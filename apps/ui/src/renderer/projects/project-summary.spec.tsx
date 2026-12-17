@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
 import { aProject } from '../__fixtures__/projects';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { ProjectSummary } from './project-summary';
 
 (
@@ -13,20 +14,13 @@ import { ProjectSummary } from './project-summary';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const LONG_TEAM =
   '👩‍👩‍👧‍👦🚀 Команда сопровождения расчётов и отчётности северного направления';
 
 function show(): HTMLElement {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root?.render(
       <ProjectSummary

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { Button } from './button';
 
 (
@@ -12,12 +13,7 @@ import { Button } from './button';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 describe('Button', () => {
   // `aria-disabled` rather than `disabled` is how a button stays hoverable so
@@ -25,9 +21,7 @@ describe('Button', () => {
   // withheld too, or it reads as live and does nothing when pressed. The base
   // carries the dimming, so this is the one place it can regress.
   it('looks withheld when aria-disabled, like a disabled one does', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(<Button aria-disabled>Send</Button>);
     });
@@ -39,9 +33,7 @@ describe('Button', () => {
   it('does not fill a withheld ghost button on hover', () => {
     // A ghost button is drawn only by its hover fill, so a withheld one that
     // still filled looked pressable — and a phone has no tooltip to say why.
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         <Button variant="ghost" aria-disabled>
@@ -60,9 +52,7 @@ describe('Button', () => {
 
   it('keeps its label in place under the spinner while busy, and takes no press', () => {
     let presses = 0;
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         <Button busy onClick={() => (presses += 1)}>
@@ -82,9 +72,7 @@ describe('Button', () => {
   });
 
   it('draws the spinner and its busy words in the resting label’s cell', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         <Button busy busyLabel="Pairing…">
@@ -109,9 +97,7 @@ describe('Button', () => {
   });
 
   it('shows its resting label alone when not busy, whatever busyLabel says', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(<Button busyLabel="Pairing…">Pair this device</Button>);
     });
@@ -121,9 +107,7 @@ describe('Button', () => {
   });
 
   it('draws only its label when not busy', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(<Button>Save</Button>);
     });

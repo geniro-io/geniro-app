@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle, RunConfig } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type ProjectQueueDto,
   type ProjectsApiUpdateProjectRequest,
@@ -232,16 +233,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
+
+const openRoot = mountRoots();
 
 /** The project's own chat as the page looks it up: `chat-1`, idle unless told otherwise. */
 function aProjectChat(over: { status?: string } = {}): SystemChatLookupDto {
@@ -314,9 +311,7 @@ async function mount(
   props: Partial<React.ComponentProps<typeof Projects>> = {},
   practicePreset: PracticeProjectPreset | null = null,
 ): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <BeforeSendGuardsContext.Provider value={guards}>

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
 import {
   referencesStagedImage,
@@ -18,20 +19,15 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 let pasteField: HTMLTextAreaElement | null = null;
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
   pasteField?.remove();
-  root = null;
-  container = null;
   pasteField = null;
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 /** A clipboard carrying one file, as a paste event's `clipboardData`. */
 function clipboard(file: File | null): DataTransfer {
@@ -50,9 +46,7 @@ interface Harness {
 }
 
 function mount(tasksApi: DaemonApis['tasks'] | null): Harness {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   let latest: ReturnType<typeof useDescriptionPaste> | null = null;
   function Probe(): null {
     latest = useDescriptionPaste({ taskId: 't1', tasksApi });
@@ -336,9 +330,7 @@ describe('useStagedDescriptionPaste', () => {
     paste: (data: DataTransfer) => { defaultPrevented: boolean };
     state: () => ReturnType<typeof useStagedDescriptionPaste>;
   } {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     let latest: ReturnType<typeof useStagedDescriptionPaste> | null = null;
     function Probe(): null {
       latest = useStagedDescriptionPaste();

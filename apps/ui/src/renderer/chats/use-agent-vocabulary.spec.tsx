@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useAgentVocabulary, vocabularyVariant } from './use-agent-vocabulary';
 
 (
@@ -11,17 +12,12 @@ import { useAgentVocabulary, vocabularyVariant } from './use-agent-vocabulary';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 /** A promise plus the handle to settle it from the test body. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -50,9 +46,7 @@ function mount(
     latest = useAgentVocabulary(current, fetchFor, null, refreshMs);
     return null;
   }
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   const render = (): void => {
     root?.render(<Probe current={kind} />);
   };
@@ -219,9 +213,7 @@ describe('useAgentVocabulary', () => {
       seen.push({ kind: current, items });
       return null;
     }
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     const render = (): void => {
       root?.render(<Probe current={kind} />);
     };

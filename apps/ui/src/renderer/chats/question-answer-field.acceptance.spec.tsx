@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { ApprovalCard, pickedLabelsOf } from './approval-card';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
@@ -29,21 +30,15 @@ beforeEach(() => {
 afterEach(() => {
   delete (HTMLTextAreaElement.prototype as { scrollHeight?: number })
     .scrollHeight;
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
 });
+
+const openRoot = mountRoots();
 
 function renderCard(
   questions: unknown[],
   onRespond: (allow: boolean, answer?: string) => void = vi.fn(),
 ): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <ApprovalCard
@@ -384,9 +379,7 @@ describe('a tall answer in a short pinned card', () => {
         return rect(0, this === field ? fieldHeight : 0);
       },
     );
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         <PinnedRequests

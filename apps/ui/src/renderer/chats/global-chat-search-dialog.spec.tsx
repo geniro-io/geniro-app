@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   ChatsApi,
   ChatSearchThread,
@@ -101,7 +102,6 @@ const RESOLVED: PullRequestRefResult = {
 } as PullRequestRefResult;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 function embeddingsIn(state: EmbeddingStatusDto['state']): SearchApi {
   const status: EmbeddingStatusDto = {
@@ -129,9 +129,7 @@ function mount(
   statusOf: (run: ChatSearchThread) => RunStatusKind = () => 'completed',
 ): void {
   const chatApi = { searchAllChats } as unknown as ChatsApi;
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => {
     root!.render(
       <GlobalChatSearchDialog
@@ -169,14 +167,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 describe('GlobalChatSearchDialog', () => {
   it('asks for the words alone once two characters are typed, and draws the hits', async () => {

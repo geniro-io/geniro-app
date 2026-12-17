@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { NoticeHost, NoticeHostProvider } from '../components/action-notice';
 import { PRACTICE_OFFER_LATER, PracticeOffer } from './practice-offer';
 
@@ -18,9 +19,7 @@ async function mount(
 ): Promise<{ onStart: () => void; onDismiss: () => void }> {
   const onStart = props.onStart ?? vi.fn();
   const onDismiss = props.onDismiss ?? vi.fn();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root?.render(
       <NoticeHostProvider>
@@ -58,11 +57,7 @@ function notice(): string | null {
   );
 }
 
-afterEach(async () => {
-  await act(async () => root?.unmount());
-  root = null;
-  container?.remove();
-});
+const openRoot = mountRoots();
 
 describe('PracticeOffer', () => {
   it('names what the practice is and how long it takes', async () => {

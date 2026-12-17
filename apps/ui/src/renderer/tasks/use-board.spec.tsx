@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type TaskWorktreeSettleResult } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type BlockedTask,
   type CreateTaskDto,
@@ -34,14 +35,7 @@ import type { StagedImage } from './use-description-paste';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const project = (over: Partial<ProjectDto> = {}): ProjectDto => aProject(over);
 
@@ -188,9 +182,7 @@ async function mount(
     handle.current = useBoard(apis, client, queues);
     return null;
   }
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(<Probe />);
   });
@@ -944,9 +936,7 @@ describe('useBoard', () => {
           />
         );
       }
-      container = document.createElement('div');
-      document.body.appendChild(container);
-      root = createRoot(container);
+      ({ root, container } = openRoot());
       await act(async () => {
         root!.render(<Panel />);
       });

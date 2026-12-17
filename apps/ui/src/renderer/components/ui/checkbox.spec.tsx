@@ -1,35 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountIntoDocument } from '../../__tests__/mount-into-document';
 import { Checkbox, CheckIndicator, Radio } from './checkbox';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
-
-function render(node: React.ReactElement): HTMLElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(node);
-  });
-  return container;
-}
+const render = mountIntoDocument();
 
 function indicatorOf(el: ParentNode): HTMLElement {
   const indicator = el.querySelector('[data-slot="check-indicator"]');

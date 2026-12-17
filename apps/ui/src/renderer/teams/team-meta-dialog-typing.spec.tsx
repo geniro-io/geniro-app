@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as switchModule from '../components/ui/switch';
 import { TeamMetaDialog } from './team-meta-dialog';
 
@@ -23,17 +24,9 @@ vi.mock('../components/ui/switch', async (importOriginal) => {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function typeText(
   field: HTMLInputElement | HTMLTextAreaElement,
@@ -52,9 +45,7 @@ function typeText(
 
 describe('team meta dialog — typing redraws the field, not the dialog', () => {
   it('leaves the limit switch alone while the name and description are typed, and submits them', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     const onSubmit = vi.fn();
     act(() => {
       root!.render(

@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   aKnowledgeDocument,
   aKnowledgeRevision,
 } from '../__fixtures__/knowledge';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
 import { KnowledgeHistory } from './knowledge-history';
 
@@ -17,12 +18,7 @@ import { KnowledgeHistory } from './knowledge-history';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 async function showVersion(
   version: ReturnType<typeof aKnowledgeRevision>,
@@ -33,9 +29,7 @@ async function showVersion(
     },
   } as unknown as DaemonApis;
   const { document: _document, ...head } = version;
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <KnowledgeHistory

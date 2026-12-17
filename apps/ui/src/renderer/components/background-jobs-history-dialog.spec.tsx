@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { BACKGROUND_JOBS, JOBS_NOW } from '../__fixtures__/background-jobs';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { BackgroundJobsHistoryDialog } from './background-jobs-history-dialog';
 
 (
@@ -11,15 +12,12 @@ import { BackgroundJobsHistoryDialog } from './background-jobs-history-dialog';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let host: HTMLDivElement | null = null;
 
 function mount(
   props: Partial<Parameters<typeof BackgroundJobsHistoryDialog>[0]>,
 ) {
   const handlers = { onClose: vi.fn(), onLoadMore: vi.fn() };
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  root = openRoot().root;
   act(() =>
     root?.render(
       <BackgroundJobsHistoryDialog
@@ -44,12 +42,7 @@ function loadMore(): HTMLButtonElement | undefined {
   );
 }
 
-afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('BackgroundJobsHistoryDialog', () => {
   it('lists every run it was given and reads the next page on Load more', () => {

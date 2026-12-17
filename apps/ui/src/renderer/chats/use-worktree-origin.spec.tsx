@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { GitInfo } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useWorktreeOrigin } from './use-worktree-origin';
 
 (
@@ -15,14 +16,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 const info = (worktreeOf: string | null): GitInfo => ({
   isRepo: true,
@@ -44,9 +41,7 @@ function render(dir: string | null): void {
 }
 
 function mount(dir: string | null): void {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   render(dir);
 }
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import {
   afterEach,
   beforeEach,
@@ -13,6 +13,7 @@ import {
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type Schedule,
   type ScheduleFire,
@@ -167,9 +168,7 @@ async function settle(): Promise<void> {
 }
 
 async function mount(): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<Harness />);
   });
@@ -205,16 +204,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   document.body.innerHTML = '';
   Reflect.deleteProperty(window, 'matchMedia');
   vi.clearAllMocks();
 });
+
+const openRoot = mountRoots();
 
 const byLabel = (
   label: string,
@@ -1228,9 +1223,7 @@ describe('notifications', () => {
 
 describe('on a phone', () => {
   it('lists Scheduled among the rows of More', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(<MorePage onNavigate={() => undefined} />);
     });

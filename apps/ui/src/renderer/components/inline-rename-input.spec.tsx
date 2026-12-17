@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { InlineRenameInput } from './inline-rename-input';
 
 (
@@ -12,10 +13,10 @@ import { InlineRenameInput } from './inline-rename-input';
 let root: Root | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   document.body.innerHTML = '';
 });
+
+const openRoot = mountRoots();
 
 async function mount(
   props: Partial<React.ComponentProps<typeof InlineRenameInput>> = {},
@@ -26,9 +27,8 @@ async function mount(
 }> {
   const onCommit = vi.fn();
   const onCancel = vi.fn();
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  const { root: opened, container } = openRoot();
+  root = opened;
   await act(async () => {
     root!.render(
       <InlineRenameInput
@@ -118,9 +118,8 @@ describe('InlineRenameInput', () => {
 
   it('keeps its keys from reaching the row around it', async () => {
     const onRowKey = vi.fn();
-    const container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    const { root: opened, container } = openRoot();
+    root = opened;
     await act(async () => {
       root!.render(
         <div onKeyDown={onRowKey}>

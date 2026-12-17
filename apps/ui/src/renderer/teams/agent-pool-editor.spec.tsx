@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, type ComponentProps, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
@@ -14,6 +14,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AgentApprovalCapability,
   AgentIdentityCapability,
@@ -38,12 +39,7 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const AGENTS = [
   { agent: 'claude', displayName: 'Claude Code', shortName: 'claude' },
@@ -89,9 +85,7 @@ function renderEditor(
   extra: Partial<ComponentProps<typeof AgentPoolEditor>> = {},
 ): ReturnType<typeof vi.fn> {
   const onChange = vi.fn();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root?.render(
       <AgentPoolEditor
@@ -244,9 +238,7 @@ describe('AgentPoolEditor', () => {
         />
       );
     }
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => root?.render(<Harness />));
     const rows = (): Element[] => [
       ...document.querySelectorAll('[data-slot="agent-pool-member"]'),

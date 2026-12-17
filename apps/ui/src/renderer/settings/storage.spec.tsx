@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppStorageUsage, WorktreeRemoval } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type StorageArchivedPeriod,
   StorageGroupIdEnum,
@@ -103,9 +104,7 @@ let removeStorageWorktree: ReturnType<
 
 beforeEach(() => {
   forgetStorageReading();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   getAppStorage = vi.fn((_unclaimed: string[]) => Promise.resolve(APP));
   removeStorageWorktree = vi.fn((_name: string) =>
     Promise.resolve({
@@ -117,11 +116,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 async function flush(): Promise<void> {
   await act(async () => {
@@ -219,7 +218,7 @@ async function pickPeriod(label: string): Promise<void> {
 
 async function remount(api: StorageClient): Promise<void> {
   act(() => root.unmount());
-  root = createRoot(container);
+  root = openRoot(container).root;
   await act(async () => root.render(<Storage api={api} remote={false} />));
 }
 

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   PluginBlock,
   PluginRunResult,
@@ -131,9 +132,7 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
 function render(props: ThreadInspectorProps): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<ThreadInspector {...props} />);
   });
@@ -154,16 +153,7 @@ function tabNamed(el: HTMLElement, name: string): HTMLElement | null {
   );
 }
 
-afterEach(() => {
-  if (root !== null) {
-    act(() => {
-      root!.unmount();
-    });
-  }
-  container?.remove();
-  container = null;
-  root = null;
-});
+const openRoot = mountRoots();
 
 describe('ThreadInspector tabs', () => {
   it('names the three tabs and marks the one the owner selects, with no Plugins tab while the thread has no plugin', () => {

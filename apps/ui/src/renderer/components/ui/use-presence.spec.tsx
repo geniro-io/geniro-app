@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { usePresence } from './use-presence';
 
 (
@@ -23,9 +24,7 @@ function Probe({ open }: { open: boolean }): React.JSX.Element | null {
 }
 
 function mountProbe(open: boolean): HTMLSpanElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<Probe open={open} />);
   });
@@ -49,14 +48,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 describe('usePresence', () => {
   it('stays mounted and leaving for exitMs after open turns false, then unmounts', () => {

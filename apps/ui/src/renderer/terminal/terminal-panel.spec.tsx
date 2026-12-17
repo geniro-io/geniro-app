@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, useEffect } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { TerminalPanel } from './terminal-panel';
 import type { TerminalEnding } from './terminal-view';
 import { type TerminalTabs, useTerminalTabs } from './use-terminal-tabs';
@@ -37,11 +38,11 @@ vi.mock('./terminal-view', () => ({
 let root: Root | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   document.body.innerHTML = '';
   views.ends.clear();
 });
+
+const openRoot = mountRoots();
 
 async function mount(
   seed: (tabs: TerminalTabs) => void,
@@ -57,9 +58,8 @@ async function mount(
     }, []);
     return <TerminalPanel terminals={tabs} onNewTab={onNewTab} />;
   }
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  const { root: opened, container } = openRoot();
+  root = opened;
   await act(async () => {
     root!.render(<Harness />);
   });

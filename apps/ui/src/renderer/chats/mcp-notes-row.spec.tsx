@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { McpNotesRow } from './mcp-notes-row';
 import { isMcpNotesRow, readMcpNotes } from './system-payload';
 
@@ -14,14 +15,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   window.location.hash = '';
 });
+
+const openRoot = mountRoots();
 
 const MANIFEST = { id: 'p-1', name: 'ManifestOS' };
 
@@ -34,9 +31,7 @@ function note(
 }
 
 function renderRow(notes: unknown[], message = 'm'): HTMLElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <McpNotesRow

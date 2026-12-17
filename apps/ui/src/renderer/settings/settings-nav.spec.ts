@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { createLiveValue } from '../components/live-value';
 import { MEMORY_SETTINGS } from './catalog/memory';
 import { settingPath, SettingsNav } from './settings-nav';
@@ -15,14 +16,7 @@ import { SETTINGS_NAV, SETTINGS_SECTIONS } from './settings-sections';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 describe('settingPath', () => {
   it('names the section a row stands in', () => {
@@ -44,9 +38,7 @@ describe('SETTINGS_NAV', () => {
 
 describe('SettingsNav search results', () => {
   it('draws a result as one 44px line, with no vertical padding on top of its two lines', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         createElement(SettingsNav, {

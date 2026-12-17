@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { click, dayCell } from '../__tests__/picker-dom';
 import type { ActivityPreset, ActivityWindow } from './activity-window';
 import { ChatScopeFilter } from './chat-scope-filter';
@@ -12,12 +13,10 @@ let root: Root | null = null;
 let host: HTMLElement | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 async function mount(
   scope: ChatListScope,
@@ -31,9 +30,7 @@ async function mount(
     ) => void;
   } = {},
 ): Promise<HTMLElement> {
-  host = document.createElement('div');
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ root, container: host } = openRoot());
   await act(async () => {
     root!.render(
       <ChatScopeFilter

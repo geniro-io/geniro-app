@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { MonitorEventCard } from './agent-event-card';
 import { readMonitorNotice } from './monitor-payload';
 import {
@@ -18,11 +19,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
   container = null;
 });
+
+const openRoot = mountRoots();
 
 /** The card of the end row the daemon writes for the user's Stop on `m1`. */
 function draw(
@@ -43,9 +43,7 @@ function draw(
     ],
   })!.monitors[0]!;
   if (container === null) {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
   }
   act(() =>
     root!.render(

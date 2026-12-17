@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, type Mock, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, type Mock, vi } from 'vitest';
 
 import { MEMORY_PROJECTS, MEMORY_TEAMS } from '../__fixtures__/memories';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as fieldModule from './field';
 import { createLiveValue, type LiveValue } from './live-value';
 import {
@@ -36,14 +37,7 @@ vi.mock('./field', async (importOriginal) => {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const VALID: MemoryFormValue = {
   title: 'A sent invoice is never edited',
@@ -72,9 +66,7 @@ function render(
     onCancel: vi.fn<() => void>(),
     store: createLiveValue(initial),
   };
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <MemoryForm

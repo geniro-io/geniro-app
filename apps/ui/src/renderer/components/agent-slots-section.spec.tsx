@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   type SlotsFixture,
   type SlotsScenario,
   slotsScenario,
 } from '../__fixtures__/agent-slots';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { agentSlotsOf, keptSlotsOf } from './agent-slots';
 import { AgentSlotsSection } from './agent-slots-section';
 
@@ -16,7 +17,6 @@ import { AgentSlotsSection } from './agent-slots-section';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let host: HTMLDivElement | null = null;
 
 function mount(
   scenario: SlotsScenario,
@@ -29,9 +29,7 @@ function mount(
   const { slots, kept } = fixture;
   const model = agentSlotsOf(slots.projects, slots.queues);
   const onOpenThread = vi.fn();
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  root = openRoot().root;
   act(() =>
     root?.render(
       <AgentSlotsSection
@@ -49,12 +47,7 @@ const all = (slot: string): HTMLElement[] => [
   ...document.querySelectorAll<HTMLElement>(`[data-slot="${slot}"]`),
 ];
 
-afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('AgentSlotsSection', () => {
   it('counts busy slots against the slots of the listed projects, with the cards waiting', () => {

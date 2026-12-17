@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   ActivityTotals,
   ChatTotals,
@@ -44,9 +45,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 async function render(element: React.ReactElement): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(element);
   });
@@ -54,15 +53,11 @@ async function render(element: React.ReactElement): Promise<HTMLDivElement> {
 }
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.clearAllMocks();
   delete (window as { matchMedia?: unknown }).matchMedia;
 });
+
+const openRoot = mountRoots();
 
 function stubPhone(): void {
   window.matchMedia = ((query: string) => ({

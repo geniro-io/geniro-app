@@ -2,7 +2,7 @@
 process.env.TZ = 'UTC';
 
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -13,6 +13,7 @@ import {
 } from '../__fixtures__/knowledge';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import type * as knowledgeDocHeadModule from './knowledge-doc-head';
@@ -127,9 +128,7 @@ function stubWidth(kind: 'phone' | 'tablet' | 'desktop'): void {
 async function mount(
   props: Partial<React.ComponentProps<typeof Knowledge>> = {},
 ): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <Knowledge
@@ -287,13 +286,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
   document.body.replaceChildren();
-  root = null;
-  container = null;
   delete (window as { matchMedia?: unknown }).matchMedia;
 });
+
+const openRoot = mountRoots();
 
 const counts = (el: HTMLElement): string[] =>
   [...el.querySelectorAll('[data-slot="quick-filters"] button')].map(

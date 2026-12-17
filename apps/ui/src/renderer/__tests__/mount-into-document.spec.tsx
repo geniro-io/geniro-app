@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { useEffect } from 'react';
+import { act, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { mountIntoDocument } from './mount-into-document';
+import { mountIntoDocument, mountRoots } from './mount-into-document';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -49,5 +49,45 @@ describe('mountIntoDocument', () => {
     mountedInTest = ['earlier', 'later'];
     expect(unmounted).toEqual([]);
     expect(document.body.childElementCount).toBe(2);
+  });
+});
+
+describe('mountRoots', () => {
+  let detached: HTMLDivElement;
+  beforeEach(() => {
+    unmounted = [];
+    mountedInTest = [];
+    detached = document.createElement('div');
+  });
+
+  afterEach(() => {
+    expect(unmounted.sort()).toEqual(mountedInTest.sort());
+    expect(document.body.childElementCount).toBe(0);
+  });
+
+  const openRoot = mountRoots();
+
+  it('hands out a root on an attached container, or on the element given as it is', () => {
+    const own = openRoot();
+    const given = openRoot(detached);
+    act(() => {
+      own.root.render(<Probe name="own" />);
+      given.root.render(<Probe name="given" />);
+    });
+    mountedInTest = ['own', 'given'];
+    expect(own.container.isConnected).toBe(true);
+    expect(given.container).toBe(detached);
+    expect(detached.isConnected).toBe(false);
+    expect(document.body.textContent).toBe('own');
+  });
+
+  it('unmounts and removes an element the spec attached itself', () => {
+    const list = document.body.appendChild(document.createElement('ul'));
+    const { root } = openRoot(list);
+    act(() => {
+      root.render(<Probe name="attached" />);
+    });
+    mountedInTest = ['attached'];
+    expect(list.textContent).toBe('attached');
   });
 });

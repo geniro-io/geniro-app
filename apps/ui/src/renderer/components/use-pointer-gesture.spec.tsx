@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type GesturePoint,
   type GesturePress,
@@ -105,19 +106,12 @@ beforeEach(() => {
   Element.prototype.setPointerCapture = vi.fn();
   Element.prototype.releasePointerCapture = vi.fn();
   Element.prototype.hasPointerCapture = vi.fn(() => true);
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   mount({ onFollow: follow, onEnd: end });
   pad = container.querySelector<HTMLDivElement>('[data-slot="pad"]')!;
 });
 
-afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
-});
+const openRoot = mountRoots();
 
 describe('usePointerGesture — following and ending', () => {
   it('follows the moves that carry a button, and ends on the release with the place it reached', () => {
@@ -230,7 +224,7 @@ describe('usePointerGesture — following and ending', () => {
     act(() => {
       root.unmount();
     });
-    root = createRoot(container);
+    root = openRoot(container).root;
     move(120, 120);
     up(120, 120);
 
@@ -244,7 +238,7 @@ describe('usePointerGesture — the threshold and the capture', () => {
     act(() => {
       root.unmount();
     });
-    root = createRoot(container);
+    root = openRoot(container).root;
     mount({ onFollow: follow, onEnd: end }, 5);
     pad = container.querySelector<HTMLDivElement>('[data-slot="pad"]')!;
   });

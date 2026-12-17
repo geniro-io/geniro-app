@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { DiffFigures } from './diff-figures';
 
 (
@@ -13,9 +14,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.JSX.Element): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root?.render(element);
   });
@@ -27,14 +26,7 @@ function figures(host: HTMLElement): HTMLElement[] {
   return Array.from(host.querySelectorAll<HTMLElement>('span > span'));
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 describe('DiffFigures', () => {
   it('draws a measured zero bare and muted, never as "+0" or "−0"', () => {

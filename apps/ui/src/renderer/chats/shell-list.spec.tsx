@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
 
@@ -34,9 +35,7 @@ function render(
   agentNameOf?: ReadonlyMap<string, string>,
   onKill?: (shell: ShellRun) => void,
 ): HTMLElement {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root.render(
       <ShellRows shells={shells} agentNameOf={agentNameOf} onKill={onKill} />,
@@ -49,10 +48,10 @@ const killButton = (el: HTMLElement): HTMLButtonElement | null =>
   el.querySelector<HTMLButtonElement>('[data-slot="shell-kill"]');
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 describe('ShellRows', () => {
   it("shows the command with its clock, and the agent's note under it", () => {
@@ -140,9 +139,7 @@ describe('ShellRows', () => {
   });
 
   it('keeps the command line to the command and its clock, the note and controls under it', () => {
-    container = document.createElement('div');
-    document.body.append(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root.render(
         <ShellRows

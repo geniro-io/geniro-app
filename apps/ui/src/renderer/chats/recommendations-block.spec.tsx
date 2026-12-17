@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -8,6 +8,7 @@ import {
   ITEMS,
   SYSTEM_ITEMS,
 } from '../__fixtures__/recommendations';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   RecommendationsApplyContext,
   RecommendationsKeepContext,
@@ -27,14 +28,7 @@ import type { RecommendationsEntry } from './transcript-groups';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const ENTRY: RecommendationsEntry = {
   type: 'recommendations',
@@ -63,9 +57,7 @@ const ENTRY: RecommendationsEntry = {
 async function render(
   apply: (runId: string, cardSeq: number, ids: string[]) => Promise<void>,
 ): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <RecommendationsApplyContext.Provider value={apply}>
@@ -136,9 +128,7 @@ describe('RecommendationsBlock', () => {
 
   it('keeps the ticked items through a redraw of the row, within the thread', async () => {
     const mount = async (): Promise<HTMLDivElement> => {
-      container = document.createElement('div');
-      document.body.appendChild(container);
-      root = createRoot(container);
+      ({ root, container } = openRoot());
       await act(async () => {
         root!.render(
           <ThreadUiMemoryContext.Provider value="analysis-keep">
@@ -167,9 +157,7 @@ describe('RecommendationsBlock', () => {
     const systemApply = vi
       .fn<SystemRecommendationsApplier['apply']>()
       .mockResolvedValue({ recorded: true });
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     const entry: RecommendationsEntry = {
       ...ENTRY,
       card: { ...ENTRY.card, sourceKind: 'system', items: SYSTEM_ITEMS },
@@ -219,9 +207,7 @@ describe('RecommendationsBlock — Keep as report', () => {
   async function renderKept(
     keep: (runId: string, cardSeq: number) => Promise<void>,
   ): Promise<HTMLDivElement> {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(
         <RecommendationsApplyContext.Provider value={vi.fn()}>
@@ -264,9 +250,7 @@ describe('RecommendationsBlock — Keep as report', () => {
   });
 
   it('reads a card settled by an earlier keep as kept, not applied', async () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(
         <RecommendationsBlock
@@ -294,9 +278,7 @@ describe('RecommendationsBlock: a contradiction', () => {
       measure?: RecommendationsMeasurer;
     } = {},
   ): Promise<HTMLDivElement> => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(
         <ThreadUiMemoryContext.Provider value="analysis-choice">

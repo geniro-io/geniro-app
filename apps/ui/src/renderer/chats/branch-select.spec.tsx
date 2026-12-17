@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { GitInfo } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { BranchSelect, BranchValueSelect } from './branch-select';
 
 (
@@ -14,9 +15,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(info: GitInfo): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <BranchSelect info={info} switching={false} onSwitch={vi.fn()} />,
@@ -25,14 +24,7 @@ function render(info: GitInfo): HTMLDivElement {
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const REPO: GitInfo = {
   isRepo: true,
@@ -140,9 +132,7 @@ describe('BranchValueSelect', () => {
     info: GitInfo,
     value: string | null,
   ): { el: HTMLDivElement; onChange: ReturnType<typeof vi.fn> } {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     const onChange = vi.fn();
     act(() => {
       root!.render(

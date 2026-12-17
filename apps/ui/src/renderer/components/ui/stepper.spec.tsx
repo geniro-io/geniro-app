@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { Stepper } from './stepper';
 
 (
@@ -12,22 +13,13 @@ import { Stepper } from './stepper';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function stepper(
   over: { value?: number; min?: number; max?: number; disabled?: boolean } = {},
 ): { el: HTMLDivElement; onChange: ReturnType<typeof vi.fn> } {
   const onChange = vi.fn();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <Stepper
@@ -160,9 +152,7 @@ describe('Stepper', () => {
 
 describe('Stepper · size', () => {
   function draw(size?: 'default' | 'sm'): HTMLElement {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         <Stepper

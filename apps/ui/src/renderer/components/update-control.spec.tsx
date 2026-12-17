@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { FooterUpdate } from '../updates/update-status';
 import { UpdateControl } from './update-control';
 
@@ -13,12 +14,7 @@ import { UpdateControl } from './update-control';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function render(update: FooterUpdate): {
   el: HTMLDivElement;
@@ -29,9 +25,7 @@ function render(update: FooterUpdate): {
   const onInstall = vi.fn();
   const onRelaunch = vi.fn();
   const onShowDetails = vi.fn();
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() =>
     root!.render(
       <UpdateControl

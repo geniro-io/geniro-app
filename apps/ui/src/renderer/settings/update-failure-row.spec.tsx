@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { UpdateEnvironment, UpdateFailure } from '../../shared/contracts';
 import { updateFailureDetails } from '../../shared/update-failure';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { UpdateFailureRow } from './update-failure-row';
 
 const clipboard = vi.hoisted(() => ({
@@ -43,12 +44,7 @@ beforeEach(() => {
   clipboard.writeClipboard.mockReset().mockResolvedValue(undefined);
 });
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function render(
   options: { busy?: boolean; remote?: boolean; failure?: UpdateFailure } = {},
@@ -59,9 +55,7 @@ function render(
 } {
   const onRetry = vi.fn();
   const onOpenLog = vi.fn();
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() =>
     root!.render(
       <UpdateFailureRow

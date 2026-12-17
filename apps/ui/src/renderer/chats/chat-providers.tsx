@@ -10,6 +10,8 @@ import {
   CallAnswerPairsContext,
   NO_CALL_ANSWER_PAIRS,
 } from './call-answers';
+import { CallStandingsContext } from './agent-event-card';
+import type { AgentStanding } from './agent-standing';
 import { RevealCallBlockContext, RevealCallContext } from './call-block';
 import {
   type CalleeContextResolver,
@@ -153,6 +155,8 @@ export interface TranscriptValues {
   revealCallBlock: ((cardId: string) => void) | null;
   /** The same jump addressed by call id. */
   revealCall: ((callId: string) => (() => void) | null) | null;
+  /** Each call's standing now — see `CallStandingsContext`. */
+  callStandings?: ReadonlyMap<string, AgentStanding> | null;
   /** Open a sub-agent's detail, or null with no detail dialog. */
   openSubagentDetail: ((block: SubagentBlockEntry) => void) | null;
   /** Each pull request's newest recorded outcome — see `RunOutcomesContext`. */
@@ -536,6 +540,7 @@ export function TranscriptContexts({
   turnDurations,
   revealCallBlock,
   revealCall,
+  callStandings = null,
   openSubagentDetail,
   runOutcomes,
   markedAnswers = NO_MARKED_ANSWERS,
@@ -571,6 +576,7 @@ export function TranscriptContexts({
                   <TurnDurationContext.Provider value={turnDurations}>
                     <RevealCallBlockContext.Provider value={revealCallBlock}>
                       <RevealCallContext.Provider value={revealCall}>
+                        <CallStandingsContext.Provider value={callStandings}>
                         <SubagentDetailContext.Provider
                           value={openSubagentDetail}>
                           <KnowledgeOpenContext.Provider value={openKnowledge}>
@@ -623,6 +629,7 @@ export function TranscriptContexts({
                             </ThreadOpenContext.Provider>
                           </KnowledgeOpenContext.Provider>
                         </SubagentDetailContext.Provider>
+                        </CallStandingsContext.Provider>
                       </RevealCallContext.Provider>
                     </RevealCallBlockContext.Provider>
                   </TurnDurationContext.Provider>

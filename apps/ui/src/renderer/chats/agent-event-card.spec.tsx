@@ -11,11 +11,13 @@ import { bareThreadIdentity } from '../components/thread-head';
 import {
   AgentEventCard,
   AgentEventStack,
+  CallStandingsContext,
   MemberEventCard,
   monitorEndText,
   MonitorEventCard,
   monitorStatusOf,
 } from './agent-event-card';
+import { agentStanding, commandsWait } from './agent-standing';
 import { RevealCallContext } from './call-block';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
 import { RunningMonitorsContext } from './running-monitors-context';
@@ -935,5 +937,62 @@ describe('MonitorEventCard inset', () => {
     for (const slot of ['monitor-event-command', 'monitor-output']) {
       expect(sideInsetsOf(el.querySelector(`[data-slot="${slot}"]`)!)).toBe(1);
     }
+  });
+});
+
+describe('a Done card of a call whose agent works on after it returned', () => {
+  const doneCard = (standing: ReturnType<typeof agentStanding> | null) =>
+    render(
+      <CallStandingsContext.Provider
+        value={new Map(standing === null ? [] : [['call-5', standing]])}>
+        <MemberEventCard
+          kind="finished"
+          name="Engineer"
+          memberId="m-engineer"
+          callId="call-5"
+          tail="woke Manager"
+        />
+      </CallStandingsContext.Provider>,
+    );
+
+  it('reads Working again with what the agent does now, never Done', () => {
+    const el = doneCard(agentStanding({ status: 'running' }));
+
+    expect(card(el).dataset.kind).toBe('resumed');
+    expect(slotText(el, 'agent-event-label')).toBe('Working again');
+    expect(slotText(el, 'agent-event-status')).toBe('Working');
+  });
+
+  it('says it waits on the command it left running', () => {
+    const el = doneCard(
+      agentStanding({
+        status: 'completed',
+        waits: [
+          commandsWait([
+            {
+              id: 'sh-1',
+              command: 'pnpm full-check',
+              startedAt: '2026-12-17T10:00:00.000Z',
+            } as Parameters<typeof commandsWait>[0][number],
+          ]),
+        ],
+      }),
+    );
+
+    expect(slotText(el, 'agent-event-label')).toBe('Working again');
+    expect(slotText(el, 'agent-event-status')).toBe('Waiting on a command');
+  });
+
+  it('reads Done again once the agent has stopped', () => {
+    const el = doneCard(agentStanding({ status: 'completed' }));
+
+    expect(card(el).dataset.kind).toBe('finished');
+    expect(slotText(el, 'agent-event-label')).toBe('Done');
+  });
+
+  it('reads Done when a later call of the conversation is the one working', () => {
+    const el = doneCard(null);
+
+    expect(card(el).dataset.kind).toBe('finished');
   });
 });

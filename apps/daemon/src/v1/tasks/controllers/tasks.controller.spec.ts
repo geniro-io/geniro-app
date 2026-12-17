@@ -8,6 +8,7 @@ import {
   REMOTE_VIA_HEADER,
   REMOTE_VIA_VALUE,
 } from '../../../auth/remote-marker';
+import type { LocalFileService } from '../../agents/services/local-file.service';
 import { startTaskRunSchema } from '../dto/task-run.dto';
 import type { TaskImageService } from '../services/task-image.service';
 import { TasksController } from './tasks.controller';
@@ -85,12 +86,44 @@ describe('TasksController', () => {
         null as never,
         null as never,
         null as never,
+        null as never,
       );
 
       await expect(
         controller.readImage('task-1', { path: '/tmp/shot.png' }),
       ).resolves.toBe(answer);
       expect(read).toHaveBeenCalledWith('task-1', '/tmp/shot.png');
+    });
+  });
+
+  describe("reading a file a card's report links", () => {
+    it("judges it against the card's own folders, under the card's own scope", async () => {
+      const rootsOf = vi.fn(() => Promise.resolve(['/cards/task-1', '/repo']));
+      const read = vi.fn(() => ({ state: 'text' }));
+      const controller = new TasksController(
+        null as never,
+        null as never,
+        null as never,
+        { rootsOf } as unknown as TaskImageService,
+        null as never,
+        null as never,
+        null as never,
+        { read } as unknown as LocalFileService,
+      );
+
+      await controller.readFile('task-1', {
+        path: '/repo/report.md',
+        confirm: 'tok',
+        head: true,
+      });
+
+      expect(rootsOf).toHaveBeenCalledWith('task-1');
+      expect(read).toHaveBeenCalledWith(
+        'task:task-1',
+        '/repo/report.md',
+        ['/cards/task-1', '/repo'],
+        { confirm: 'tok', head: true },
+      );
     });
   });
 });

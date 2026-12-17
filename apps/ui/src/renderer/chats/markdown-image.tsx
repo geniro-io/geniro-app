@@ -1,7 +1,7 @@
 import { useContext, useEffect, useState } from 'react';
 
 import { ZoomableImage } from '../components/ui/image-viewer';
-import { localPathOfHref } from './browser/chat-link';
+import { localPathOfHref } from './file-link';
 import {
   imageSizeOf,
   KnownImageContext,

@@ -202,7 +202,7 @@ function wrapDestination(destination: string, image: boolean): string | null {
 }
 
 function isLocalPath(path: string): boolean {
-  return /^\/[^/\s]/.test(path);
+  return /^(?:(?:open|reveal):)?\/[^/\s]/i.test(path);
 }
 
 function isEscaped(text: string, offset: number): boolean {

@@ -11654,6 +11654,85 @@ export interface LiveAction {
 /**
  * 
  * @export
+ * @interface LocalFileDto
+ */
+export interface LocalFileDto {
+    /**
+     * the path as it was asked for
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    state: LocalFileDtoStateEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalFileDto
+     */
+    size: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    text: string | null;
+    /**
+     * whether the text is only the head of a larger file
+     * @type {boolean}
+     * @memberof LocalFileDto
+     */
+    truncated: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    confirmReason: LocalFileDtoConfirmReasonEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    confirmToken: string | null;
+    /**
+     * the largest file shown whole, in bytes
+     * @type {number}
+     * @memberof LocalFileDto
+     */
+    limitBytes: number;
+}
+
+
+/**
+ * @export
+ */
+export const LocalFileDtoStateEnum = {
+    Text: 'text',
+    Confirm: 'confirm',
+    TooLarge: 'too-large',
+    Binary: 'binary',
+    Folder: 'folder'
+} as const;
+export type LocalFileDtoStateEnum = typeof LocalFileDtoStateEnum[keyof typeof LocalFileDtoStateEnum];
+
+/**
+ * @export
+ */
+export const LocalFileDtoConfirmReasonEnum = {
+    Outside: 'outside',
+    Sensitive: 'sensitive',
+    Linked: 'linked'
+} as const;
+export type LocalFileDtoConfirmReasonEnum = typeof LocalFileDtoConfirmReasonEnum[keyof typeof LocalFileDtoConfirmReasonEnum];
+
+/**
+ * 
+ * @export
  * @interface LocalImageDto
  */
 export interface LocalImageDto {

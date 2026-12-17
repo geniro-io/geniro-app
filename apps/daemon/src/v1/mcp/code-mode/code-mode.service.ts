@@ -35,6 +35,7 @@ import {
   lateResultText,
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
+import { scriptReadRoots } from '../../agents/utils/read-roots';
 import { runTagEnv } from '../../agents/utils/run-process-scan';
 import {
   commandGrantOptions,
@@ -62,7 +63,6 @@ import {
   offeredFunctions,
 } from './api-catalog';
 import { FilesCapability } from './files/files.capability';
-import { scriptReadRoots } from './files/read-roots';
 import { McpCapability } from './mcp/mcp.capability';
 import {
   describeCapabilityFunction,

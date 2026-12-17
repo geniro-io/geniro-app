@@ -1,8 +1,8 @@
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { repositoryRootOf } from '../../../agents/utils/repository-root';
-import { isWithin } from './readable-path';
+import { isWithinDirectory } from './path-within';
+import { repositoryRootOf } from './repository-root';
 
 /** Which of these folders the run's own tool calls name (`RunNamedPathsService.named`). */
 export type NamedByRun = (candidates: string[]) => Promise<string[]>;
@@ -33,7 +33,8 @@ export async function scriptReadRoots(
     return [];
   }
   const worktrees = (await repositoryWorktrees(own)).filter(
-    ({ real }) => !isWithin(own, real) && !isWithin(real, own),
+    ({ real }) =>
+      !isWithinDirectory(real, own) && !isWithinDirectory(own, real),
   );
   if (worktrees.length === 0) {
     return [own];
@@ -76,7 +77,7 @@ function linkedNames(
   links: readonly { real: string; given: string }[],
 ): string[] {
   return links
-    .filter((link) => isWithin(link.real, real))
+    .filter((link) => isWithinDirectory(real, link.real))
     .map((link) => `${link.given}${real.slice(link.real.length)}`);
 }
 

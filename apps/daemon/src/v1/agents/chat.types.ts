@@ -3893,6 +3893,70 @@ export const LocalImageWireSchema = z.object({
 // as `ChatMetricsWireSchema` below.
 export type LocalImageWire = z.infer<typeof LocalImageWireSchema>;
 
+/** The largest file the viewer shows whole; a larger one is offered by its head. */
+export const MAX_FILE_VIEW_BYTES = 2 * 1024 * 1024;
+
+/** How much of a file too large to show whole its head reads. */
+export const FILE_VIEW_HEAD_BYTES = 256 * 1024;
+
+/**
+ * What the viewer can show of a file: its text, a question first (it lies
+ * outside the run's folders or looks like a secret), only its size (past
+ * {@link MAX_FILE_VIEW_BYTES}), or nothing as text (bytes that are not UTF-8
+ * text, a folder).
+ */
+export const FILE_VIEW_STATES = [
+  'text',
+  'confirm',
+  'too-large',
+  'binary',
+  'folder',
+] as const;
+
+/**
+ * Why a file is shown only once the user confirms: it lies outside the thread's
+ * folders, its name says it holds a secret, or it is a hard link, whose
+ * contents may also live outside them.
+ */
+export const FILE_VIEW_CONFIRM_REASONS = [
+  'outside',
+  'sensitive',
+  'linked',
+] as const;
+
+/** One local file as the viewer reads it. */
+export const LocalFileWireSchema = z.object({
+  path: z.string().describe('the path as it was asked for'),
+  state: z.enum(FILE_VIEW_STATES),
+  size: z
+    .number()
+    .int()
+    .nullable()
+    .describe('the file size in bytes; null for a folder'),
+  text: z
+    .string()
+    .nullable()
+    .describe(
+      'the text, or its head when truncated; null unless the state is text',
+    ),
+  truncated: z
+    .boolean()
+    .describe('whether the text is only the head of a larger file'),
+  confirmReason: z.enum(FILE_VIEW_CONFIRM_REASONS).nullable(),
+  confirmToken: z
+    .string()
+    .nullable()
+    .describe(
+      'set with state confirm: sent back as confirm, it lets this one file be read once while it is still the same file',
+    ),
+  limitBytes: z
+    .number()
+    .int()
+    .describe('the largest file shown whole, in bytes'),
+});
+// No `.meta({ id })`: a response DTO ROOT, as LocalImageWireSchema above.
+export type LocalFileWire = z.infer<typeof LocalFileWireSchema>;
+
 /**
  * How much of a background command's output file is served at once.
  *

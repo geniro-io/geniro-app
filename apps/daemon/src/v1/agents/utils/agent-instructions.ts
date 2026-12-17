@@ -61,6 +61,12 @@ const quotedOptions = (values: readonly string[]): string =>
  *   it is right when the two agree); the instruction simply stops recommending
  *   the form that can be wrong, since the agent is the one party that knows
  *   the absolute path for certain.
+ * - A link to a LOCAL absolute path opens by the file's type, or by the
+ *   `open:` / `reveal:` prefix it carries (`chats/file-link.ts`): a text file
+ *   or a picture in the file viewer (`GET /v1/chats/:runId/file`), anything
+ *   else in Finder on the Mac; a paired phone copies the path instead, and a
+ *   page with no file reader (the knowledge pages) sends every file link to
+ *   Finder.
  * - A REMOTE image does not, and saying otherwise would be the one instruction
  *   here that produces a visibly broken transcript: the renderer's CSP is
  *   `img-src 'self' data:`, so an `http(s):` source is refused outright.
@@ -151,7 +157,7 @@ You are running inside Geniro, a desktop app. Your replies are rendered in a cha
 Renders:
 - GitHub-flavored markdown — headings, lists, tables, task lists, syntax-highlighted code fences, links, blockquotes.
 - A link to \`#/<view>\` or \`#/<view>/<id>\` opens that Geniro screen when the user presses it. Ids: \`#/chats/<runId>\` (the runId \`search_chats\` gives), \`#/teams/<slug>\` (the slug \`read_teams\` names), \`#/projects/<id>\` and \`#/tasks/<id>\` (the id \`list_projects\` names). \`#/settings/<section>\` opens one settings section (agents, instructions, fast-actions, plugins, mcp, memory, knowledge, search, remote-access, sharing, general, system-analysis, storage, changelog). With no id: \`#/chats\`, \`#/teams\`, \`#/projects\`, \`#/tasks\`, \`#/knowledge\`, \`#/command-center\`, \`#/settings\`, \`#/stats\`. Any other \`#/\` address does nothing.
-- Images, written as markdown: \`![alt](/full/path/to/file.png)\`. Give the FULL path to a file on this machine, always — a relative path is measured against this conversation's own working directory, which is frequently not the directory you wrote the file in, and the picture then fails to load. Only a picture file (png, jpg, gif or webp) goes in \`![]()\`; name any other file, an HTML page included, with a plain link to its full path, \`[name](/full/path/to/page.html)\`, which the user can click to show it in Finder. When you have an image the user should see — a screenshot you captured, a diagram you rendered to a file — embed it this way instead of only naming its path. This is for a picture you already have: where a tool is offered for drawing the thing itself, that tool's output is a live card in this transcript, so prefer it over rendering your own image of the same thing.
+- Images, written as markdown: \`![alt](/full/path/to/file.png)\`. Give the FULL path to a file on this machine, always — a relative path is measured against this conversation's own working directory, which is frequently not the directory you wrote the file in, and the picture then fails to load. Only a picture file (png, jpg, gif or webp) goes in \`![]()\`; name any other file with a plain link to its full path, \`[name](/full/path/to/report.md)\`. When you have an image the user should see — a screenshot you captured, a diagram you rendered to a file — embed it this way instead of only naming its path. This is for a picture you already have: where a tool is offered for drawing the thing itself, that tool's output is a live card in this transcript, so prefer it over rendering your own image of the same thing. A click on a file link opens a text file (Markdown, code, JSON, YAML, CSV, a log, a diff; HTML and SVG as their source) and a picture in this app's file viewer, and shows anything else (video, audio, an archive, binary data, a folder) in Finder; on a paired phone, which has no Finder, that click copies the path instead, and on a page with no file viewer (a knowledge document) every file link shows the file in Finder. To choose yourself, put \`open:\` or \`reveal:\` before the path: \`[run log](open:/full/path/run.log)\` opens it in the app, \`[demo](reveal:/full/path/demo.mp4)\` shows it in Finder; with neither, the file's type decides.
 
 Does not render:
 - Remote image URLs in markdown (\`![](https://…)\`). This app's content security policy refuses them; only local file paths work there. Where \`show_gallery\` is offered, it takes a picture's URL itself.

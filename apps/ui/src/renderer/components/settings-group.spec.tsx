@@ -54,7 +54,9 @@ describe('SettingsGroup', () => {
   it('draws help as a "?" after the title that a press opens', () => {
     act(() => {
       root.render(
-        <SettingsGroup title="Runs on" help="Tried in order when one can’t run.">
+        <SettingsGroup
+          title="Runs on"
+          help="Tried in order when one can’t run.">
           <p>rows</p>
         </SettingsGroup>,
       );

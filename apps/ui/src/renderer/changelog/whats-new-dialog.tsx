@@ -90,7 +90,7 @@ export function WhatsNewDialog({
           {earlier.length > 0 ? (
             <section className="flex flex-col gap-[12px]">
               {noted.length > 0 ? (
-                <h3 className="type-group-title m-0">Earlier versions</h3>
+                <h3 className="type-group-title m-0">Earlier releases</h3>
               ) : null}
               <ChangelogDigest releases={earlier} />
             </section>

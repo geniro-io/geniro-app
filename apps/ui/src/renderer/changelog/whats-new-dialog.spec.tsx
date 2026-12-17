@@ -255,7 +255,13 @@ describe('WhatsNewDialog', () => {
       ),
     ).toEqual(['One', 'Two']);
 
-    // The older releases, which have no note, read as before.
+    // The older releases, which have no note, read as before, under the
+    // heading Settings → What's new folds them under.
+    expect(
+      [...document.querySelectorAll('[data-slot="whats-new-body"] h3')].map(
+        (h) => h.textContent,
+      ),
+    ).toContain('Earlier releases');
     expect(entryLines()).toEqual(['ThirdWhy it helps.1.3.0', 'Second1.2.0']);
   });
 });

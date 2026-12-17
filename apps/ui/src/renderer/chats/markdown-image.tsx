@@ -34,10 +34,21 @@ export function MarkdownImage({
   src?: string | Blob;
   alt?: string;
 }): React.JSX.Element {
-  const load = useContext(LocalImageLoaderContext);
   // `src` is typed loosely by the markdown renderer's HTML props; only a string
   // is a reference we can do anything with.
   const written = typeof src === 'string' ? src.trim() : '';
+  // Keyed: React reuses this element for another text's picture in the same place.
+  return <PictureOf key={written} written={written} alt={alt} />;
+}
+
+function PictureOf({
+  written,
+  alt,
+}: {
+  written: string;
+  alt?: string;
+}): React.JSX.Element {
+  const load = useContext(LocalImageLoaderContext);
   const reference = localPathOf(written);
   const schemeRefusal =
     reference === '' ? 'no image source' : refusalFor(reference);

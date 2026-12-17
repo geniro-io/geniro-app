@@ -224,24 +224,38 @@ describe('ContextMeter', () => {
     expect(container.textContent).not.toContain('/');
   });
 
-  it('stays neutral below 90% and turns amber AT 90%, never red', () => {
-    // The boundary is the promise: a revert to the old traffic light is green
-    // at 59 and red at 90, so both marks and the middle are sampled.
+  it('is neutral below 70%, yellow from 70% and red from 90%, its figures with it', () => {
     const tone = (percent: number): string => {
       render(
         <ContextMeter
           contextTokens={percent * 2_000}
           contextWindowTokens={200_000}
+          withFigures
         />,
       );
-      return ring()?.getAttribute('class') ?? '';
+      const classes = [ring(), ring()?.nextElementSibling].map(
+        (element) => element?.getAttribute('class') ?? '',
+      );
+      return ['text-primary', 'text-hint', 'text-attention', 'text-destructive']
+        .filter((name) => classes.some((value) => value.includes(name)))
+        .join(' ');
     };
-    expect(tone(59)).toContain('text-primary');
-    expect(tone(59)).not.toContain('text-success');
-    expect(tone(70)).not.toContain('text-attention');
-    expect(tone(89)).not.toContain('text-attention');
-    expect(tone(90)).toContain('text-attention');
-    expect(tone(95)).not.toContain('text-destructive');
+    expect(tone(69)).toBe('text-primary text-hint');
+    expect(tone(70)).toBe('text-attention');
+    expect(tone(89)).toBe('text-attention');
+    expect(tone(90)).toBe('text-destructive');
+    expect(tone(100)).toBe('text-destructive');
+  });
+
+  it('colours by the percentage it states, so a ring reading 70% is never neutral', () => {
+    render(
+      <ContextMeter contextTokens={139_200} contextWindowTokens={200_000} />,
+    );
+
+    expect(
+      container.querySelector('button')?.getAttribute('aria-label'),
+    ).toContain('70%');
+    expect(ring()?.getAttribute('class')).toContain('text-attention');
   });
 
   it('names the percentage the run compacts at, once the window nears its limit', () => {
@@ -1236,6 +1250,69 @@ describe('the expanded readout the meter opens onto', () => {
     // and nobody else is told about is the defect this pins.
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain('daemon GET failed (500)');
+  });
+
+  it('offers Retry once the first read failed, and draws the reading it brings', async () => {
+    const load = vi
+      .fn<ChatMetricsLoader>()
+      .mockRejectedValueOnce(new Error('daemon GET failed (500)'))
+      .mockRejectedValueOnce(new Error('daemon GET failed (502)'))
+      .mockResolvedValue(METRICS);
+    renderWithLoader(load);
+    openMeter();
+    await act(async () => {});
+    const failure = (): HTMLElement | null =>
+      container.querySelector('[data-slot="context-load-failed"]');
+    const retry = async (): Promise<void> => {
+      await act(async () => {
+        failure()!.querySelector('button')!.click();
+      });
+    };
+    expect(failure()?.textContent).toContain(
+      'Couldn’t load the agent’s context and plan limits.',
+    );
+    expect(container.textContent).not.toContain('Reading the agent');
+    expect(container.textContent).not.toContain('Loading…');
+
+    await retry();
+    expect(failure()?.textContent).toContain('502');
+
+    await retry();
+    expect(failure()).toBeNull();
+    expect(headline()).toContain('62.4k');
+  });
+
+  it('keeps a failed first read on screen while a working agent’s readout asks again by itself', async () => {
+    vi.useFakeTimers();
+    try {
+      const load = vi
+        .fn<ChatMetricsLoader>()
+        .mockRejectedValueOnce(new Error('daemon GET failed (500)'))
+        .mockReturnValue(new Promise(() => {}));
+      render(
+        <ChatMetricsLoaderContext.Provider value={load}>
+          <ContextMeter
+            contextTokens={62_444}
+            contextWindowTokens={1_000_000}
+            runId="run-1"
+            live
+          />
+        </ChatMetricsLoaderContext.Provider>,
+      );
+      openMeter();
+      await act(async () => {});
+      await act(async () => {
+        vi.advanceTimersByTime(10_000);
+      });
+
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(
+        container.querySelector('[data-slot="context-load-failed"]'),
+      ).not.toBeNull();
+      expect(container.textContent).not.toContain('Reading the agent');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says it is reading while the agent has not answered yet', () => {

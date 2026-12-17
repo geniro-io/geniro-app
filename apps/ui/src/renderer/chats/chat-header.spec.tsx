@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
@@ -33,28 +33,11 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
-function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(element);
-  });
-  return container;
-}
+const render = mountIntoDocument();
 
 afterEach(() => {
   remote.value = false;
   localStorage.clear();
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
 });
 
 const baseProps = {
@@ -1303,6 +1286,42 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
       '5 of 8 goals',
     );
     expect(rows.some((row) => row.includes('Context'))).toBe(false);
+  });
+
+  it('lists Pull requests in the phone sheet with their count, and only for a thread that has some', () => {
+    stubPhoneViewport();
+    const openPullRequests = vi.fn();
+    const sheetRows = (el: HTMLElement): HTMLButtonElement[] => {
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      return [...document.querySelectorAll<HTMLButtonElement>('li > button')];
+    };
+    const without = sheetRows(
+      render(
+        <ChatHeader {...baseProps} agentKind="claude" onNotes={vi.fn()} />,
+      ),
+    );
+    expect(
+      without.some((row) => row.textContent?.includes('Pull requests')),
+    ).toBe(false);
+
+    const row = sheetRows(
+      render(
+        <ChatHeader
+          {...baseProps}
+          agentKind="claude"
+          pullRequestCount={28}
+          onOpenPullRequests={openPullRequests}
+        />,
+      ),
+    ).find((candidate) => candidate.textContent?.includes('Pull requests'))!;
+    expect(row.textContent).toContain('28');
+
+    act(() => row.click());
+    expect(openPullRequests).toHaveBeenCalledTimes(1);
   });
 
   it('adds the comments not sent to the phone sheet Changes row', () => {

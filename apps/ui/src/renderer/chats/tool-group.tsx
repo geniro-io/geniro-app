@@ -8,6 +8,7 @@ import { browserToolEntryOf, BrowserToolRow } from './browser-tool-row';
 import { FILE_CHANGE_PREVIEW_ROWS } from './diff-view';
 import { jumpAnchorProps } from './jump-target';
 import { useTurnOver } from './live-row';
+import { PathText } from './path-text';
 import { NestedThreadContext } from './subagent-context';
 import { useThreadOverride } from './thread-ui-memory';
 import { ToolBodyView } from './tool-body-view';
@@ -15,7 +16,9 @@ import { ToolCallIcon, ToolOperationIcon, toolRowAccent } from './tool-icon';
 import { liftedToolElementOf, ToolPairElementView } from './tool-pair-element';
 import {
   formatToolName,
-  shortenPath,
+  summaryIsFilePath,
+  titleNamesPath,
+  titleSays,
   type ToolBody,
   toolInputBody,
   toolLocationsBody,
@@ -107,6 +110,19 @@ function lineChanges(
   return { added, removed };
 }
 
+// An ACP agent names a call by a whole title, path and all.
+const TOOL_NAME_CLASS = 'min-w-0 truncate';
+const SHARED_NAME_CLASS = 'max-w-[70%]';
+
+// A path row takes the whole path: shortened first, it would be cut twice.
+function ToolName({ name }: { name: string }): React.JSX.Element {
+  return titleNamesPath(name) ? (
+    <PathText text={name} />
+  ) : (
+    <>{formatToolName(name)}</>
+  );
+}
+
 /** A tool row's result, as far as the call itself states it; null when it does not. */
 type ToolRowResult =
   { kind: 'failed' } | { kind: 'changed'; added: number; removed: number };
@@ -151,6 +167,8 @@ function ToolRow({
   const name = payloadString(payload, 'name') ?? 'tool';
   const summary = toolCallSummary(pair.call);
   const input = (payload as { input?: unknown } | null)?.input;
+  const beside = titleSays(name, summary) ? '' : summary;
+  const besidePath = summaryIsFilePath(input, beside);
   // Falls back to the files the call NAMED: an ACP agent discloses no
   // arguments, so the row would otherwise render empty.
   const body = toolInputBody(name, input) ?? toolLocationsBody(payload);
@@ -195,16 +213,21 @@ function ToolRow({
         <FoldChevron open={open} className="size-3" />
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
+          data-slot="tool-row-name"
+          title={name}
           className={cn(
-            'shrink-0',
+            TOOL_NAME_CLASS,
+            beside !== '' && SHARED_NAME_CLASS,
             status === 'error'
               ? 'font-medium text-destructive'
               : 'text-muted-foreground',
           )}>
-          {formatToolName(name)}
+          <ToolName name={name} />
         </span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
-          {summary}
+        <span
+          data-slot="tool-row-summary"
+          className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
+          {besidePath ? <PathText text={beside} /> : beside}
         </span>
         {outcome === null ? null : outcome.kind === 'failed' ? (
           <span
@@ -293,23 +316,27 @@ function FileChangeBlock({
   // The diff's own caption is the path it is about; `toolCallSummary` is the
   // fallback for the edit that renders as something other than a diff.
   const pathTitle = change?.caption ?? toolCallSummary(pair.call);
+  const beside = titleSays(name, pathTitle) ? '' : pathTitle;
   const outcome = toolRowResultOf(status, change);
   return (
     <div className="flex w-full flex-col gap-1.5 text-sm">
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <ToolCallIcon payload={payload} status={status} className="size-3.5" />
         <span
+          data-slot="tool-row-name"
+          title={name}
           className={cn(
-            'shrink-0 font-mono',
+            TOOL_NAME_CLASS,
+            beside !== '' && SHARED_NAME_CLASS,
+            'font-mono',
             status === 'error' ? 'font-semibold text-destructive' : undefined,
           )}>
-          {formatToolName(name)}
+          <ToolName name={name} />
         </span>
-        {/* Shortened from the FRONT, like every other path in the transcript:
-            CSS truncation eats the filename, which is the half that says what
-            changed. The whole thing stays on hover. */}
-        <span className="min-w-0 flex-1 truncate font-mono" title={pathTitle}>
-          {shortenPath(pathTitle)}
+        <span
+          className="min-w-0 flex-1 truncate font-mono"
+          title={beside === '' ? undefined : beside}>
+          <PathText text={beside} />
         </span>
         {outcome?.kind === 'changed' ? (
           <span

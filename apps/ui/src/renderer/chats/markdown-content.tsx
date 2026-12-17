@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -317,14 +317,76 @@ function urlTransform(url: string, key: string, node: HastNode): string {
  */
 export const MESSAGE_TEXT_CLASS = 'max-sm:text-[16px]';
 
+function decodedUri(url: string): string {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Picture addresses a caller vouches for, matched as written or percent-decoded,
+ * since the markdown parser re-encodes a destination it reads.
+ */
+export function trustedImages(urls: readonly string[]): ReadonlySet<string> {
+  return new Set(urls.map(decodedUri));
+}
+
+export function isTrustedImage(
+  trusted: ReadonlySet<string>,
+  src: string | undefined,
+): src is string {
+  return src !== undefined && src !== '' && trusted.has(decodedUri(src));
+}
+
+/** How a caller draws a picture its markdown names, in place of the transcript's local-file loader. */
+export type MarkdownImageRenderer = (props: {
+  src?: string;
+  alt?: string;
+}) => React.JSX.Element;
+
 /** Markdown-rendered message text (geniro web's MarkdownContent). */
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   className,
+  image,
+  trusted,
 }: {
   content: string;
   className?: string;
+  /** Draws every picture instead of the transcript's loader; pass a stable function. */
+  image?: MarkdownImageRenderer;
+  /**
+   * Picture sources kept whatever their scheme — a packaged build serves its
+   * own assets as `file:`, which the sanitizer otherwise blanks. Only these
+   * exact addresses pass; pass a stable set.
+   */
+  trusted?: ReadonlySet<string>;
 }): React.JSX.Element {
+  const transform = useMemo(
+    () =>
+      trusted === undefined
+        ? urlTransform
+        : (url: string, key: string, node: HastNode): string =>
+            key === 'src' &&
+            node.tagName === 'img' &&
+            isTrustedImage(trusted, url)
+              ? url
+              : urlTransform(url, key, node),
+    [trusted],
+  );
+  const components = useMemo<Components>(
+    () =>
+      image === undefined
+        ? COMPONENTS
+        : {
+            ...COMPONENTS,
+            img: ({ src, alt }) =>
+              image({ src: typeof src === 'string' ? src : undefined, alt }),
+          },
+    [image],
+  );
   return (
     // `break-words` HERE and not on each renderer below, because
     // `overflow-wrap` is an INHERITED property: one declaration on the root
@@ -347,8 +409,8 @@ export const MarkdownContent = memo(function MarkdownContent({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[markdownImageBlocks]}
-        components={COMPONENTS}
-        urlTransform={urlTransform}>
+        components={components}
+        urlTransform={transform}>
         {wrapSpacedPaths(content)}
       </ReactMarkdown>
     </div>

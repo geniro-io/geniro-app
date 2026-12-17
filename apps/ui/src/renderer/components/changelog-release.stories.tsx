@@ -65,3 +65,44 @@ export const Unreleased: Story = {
     },
   },
 };
+
+/** A stable release with its hand-written note above its changes. */
+export const WithReleaseNote: Story = {
+  args: {
+    release: {
+      version: '1.449.0',
+      date: '2026-12-18',
+      notes:
+        'Pick how soon you get changes.\n\n## Highlights\n\n### Update channel\nSettings → General → Updates now offers **Stable** and **Beta**.',
+      noteImages: [],
+      sections: [
+        {
+          kind: 'new',
+          entries: [
+            {
+              text: '**Updates:** pick the Stable or Beta channel',
+              description: 'Beta gets every change as soon as it is merged.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+};
+
+/** The Beta block's version: every change since the last stable. */
+export const BetaBlock: Story = {
+  args: {
+    current: true,
+    heading: 'Beta 1.449.1-beta.2',
+    subheading: 'Changes since 1.449.0',
+    release: {
+      version: '1.449.1-beta.2',
+      date: null,
+      prerelease: true,
+      sections: [
+        { kind: 'fixed', entries: [{ text: 'A fix on the beta channel' }] },
+      ],
+    },
+  },
+};

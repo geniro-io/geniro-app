@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { fetchLatestRelease } from './updater';
+import { fetchLatestRelease, type ReleaseQuery } from './updater';
+
+const STABLE: ReleaseQuery = { channel: 'stable', current: '0.0.1' };
 
 function feedResponse(
   body: unknown,
@@ -50,7 +52,7 @@ describe('fetchLatestRelease', () => {
   it('resolves the version, the macOS zip and the checksum file', async () => {
     mockFetch(() => feedResponse([release('v1.4.0', macAssets('1.4.0'))]));
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     expect(lookup).toEqual({
       ok: true,
@@ -71,6 +73,7 @@ describe('fetchLatestRelease', () => {
       // here, which is the ordinary case — see the pair of tests below for the
       // window in which they are not.
       published: '1.4.0',
+      heldBeta: null,
     });
   });
 
@@ -84,9 +87,9 @@ describe('fetchLatestRelease', () => {
       ]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
-    expect(lookup.ok && lookup.release.zip.name).toBe(
+    expect(lookup.ok && lookup.release?.zip.name).toBe(
       'Geniro-2.0.0-arm64-mac.zip',
     );
   });
@@ -96,12 +99,12 @@ describe('fetchLatestRelease', () => {
       feedResponse([release('v1.4.0', ['Geniro-1.4.0-arm64-mac.zip'])]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     // The lookup still succeeds — the REFUSAL belongs to the installer, which
     // is the only place that knows the digest is load-bearing. Surfacing it as
     // a failed check here would hide a real release from the user.
-    expect(lookup.ok && lookup.release.checksums).toBeNull();
+    expect(lookup.ok && lookup.release?.checksums).toBeNull();
   });
 
   it('offers the newest release that HAS an archive, not the newest release', async () => {
@@ -117,9 +120,9 @@ describe('fetchLatestRelease', () => {
       ]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
-    expect(lookup.ok && lookup.release.version).toBe('1.48.3');
+    expect(lookup.ok && lookup.release?.version).toBe('1.48.3');
   });
 
   it('skips drafts and pre-releases, which /releases/latest used to filter', async () => {
@@ -131,9 +134,9 @@ describe('fetchLatestRelease', () => {
       ]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
-    expect(lookup.ok && lookup.release.version).toBe('1.8.0');
+    expect(lookup.ok && lookup.release?.version).toBe('1.8.0');
   });
 
   it('orders by VERSION, not by the feed’s order', async () => {
@@ -147,9 +150,9 @@ describe('fetchLatestRelease', () => {
       ]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
-    expect(lookup.ok && lookup.release.version).toBe('1.10.0');
+    expect(lookup.ok && lookup.release?.version).toBe('1.10.0');
   });
 
   it('fails when NO release publishes a macOS archive, naming the newest tag', async () => {
@@ -160,7 +163,7 @@ describe('fetchLatestRelease', () => {
       ]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     // "No release carries an archive" and "1.4.0's archive is still uploading"
     // send the user to different places, and only the second is worth
@@ -184,10 +187,10 @@ describe('fetchLatestRelease', () => {
       ]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     expect(lookup.ok).toBe(true);
-    expect(lookup.ok && lookup.release.version).toBe('1.4.0');
+    expect(lookup.ok && lookup.release?.version).toBe('1.4.0');
     expect(lookup.ok && lookup.published).toBe('1.5.0');
   });
 
@@ -203,7 +206,7 @@ describe('fetchLatestRelease', () => {
       ]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     expect(lookup.ok && lookup.published).toBe('1.4.0');
   });
@@ -220,7 +223,7 @@ describe('fetchLatestRelease', () => {
       }),
     );
 
-    await fetchLatestRelease();
+    await fetchLatestRelease(STABLE);
 
     expect(sentHeaders?.['User-Agent']).toBeTruthy();
   });
@@ -228,7 +231,7 @@ describe('fetchLatestRelease', () => {
   it('maps a non-OK feed response to a structured error, never a throw', async () => {
     mockFetch(() => feedResponse({}, { ok: false, status: 503 }));
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     expect(lookup).toEqual({
       ok: false,
@@ -242,7 +245,7 @@ describe('fetchLatestRelease', () => {
       throw new Error('network down');
     });
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     expect(lookup.ok).toBe(false);
     expect(!lookup.ok && lookup.error).toContain('network down');
@@ -255,7 +258,7 @@ describe('fetchLatestRelease', () => {
     });
     mockFetch(() => Promise.reject(timedOut.reason as Error));
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     expect(lookup).toEqual({
       ok: false,
@@ -269,7 +272,7 @@ describe('fetchLatestRelease', () => {
       feedResponse([{ tag_name: 42, assets: [asset('Geniro-x-mac.zip')] }]),
     );
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     // A release whose version cannot be parsed is one this app cannot compare
     // against its own, so it is not a candidate however many assets it has.
@@ -284,7 +287,7 @@ describe('fetchLatestRelease', () => {
     // changed back by hand: a single object is not something to iterate.
     mockFetch(() => feedResponse({ tag_name: 'v1.4.0', assets: [] }));
 
-    const lookup = await fetchLatestRelease();
+    const lookup = await fetchLatestRelease(STABLE);
 
     expect(lookup).toEqual({
       ok: false,
@@ -330,14 +333,40 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
     return asked;
   }
 
+  it('keeps a beta on Stable held when only the checksum file can be read', async () => {
+    limited();
+
+    expect(
+      await fetchLatestRelease({ channel: 'stable', current: '1.5.0-beta.2' }),
+    ).toMatchObject({
+      ok: true,
+      release: { version: '1.4.0' },
+      heldBeta: { latestStable: '1.4.0' },
+    });
+  });
+
+  it('holds a beta whose newer stable, read off the checksum file, does not contain it', async () => {
+    limited();
+
+    expect(
+      await fetchLatestRelease({ channel: 'stable', current: '1.4.0-beta.2' }),
+    ).toEqual({
+      ok: true,
+      release: null,
+      published: '1.4.0',
+      heldBeta: { latestStable: '1.4.0' },
+    });
+  });
+
   it.each([403, 429])(
     'reads the latest release off its checksum file instead (HTTP %i)',
     async (status) => {
       limited({ status });
 
-      expect(await fetchLatestRelease()).toEqual({
+      expect(await fetchLatestRelease(STABLE)).toEqual({
         ok: true,
         published: '1.4.0',
+        heldBeta: null,
         release: {
           version: '1.4.0',
           zip: {
@@ -364,7 +393,7 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
   ])('keeps the refusal on %s', async (_what, given) => {
     const asked = limited(given);
 
-    expect(await fetchLatestRelease()).toMatchObject({
+    expect(await fetchLatestRelease(STABLE)).toMatchObject({
       ok: false,
       error:
         'release feed returned HTTP 403 (x-ratelimit-remaining 0, reset 2026-12-14T16:16:59Z)',
@@ -373,5 +402,161 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
     expect(asked.some((url) => url.startsWith('https://example.test'))).toBe(
       false,
     );
+  });
+});
+
+describe('fetchLatestRelease — channels', () => {
+  /** A feed and the `release.json` of each stable, answered by URL. */
+  function mockFeed(
+    feed: unknown[],
+    contains: Record<string, string | null> = {},
+  ): ReturnType<typeof vi.fn> {
+    const fn = vi.fn(async (url: string) => {
+      const match = /download\/release-(\d+\.\d+\.\d+)\.json$/.exec(url);
+      if (match) {
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              version: match[1],
+              containsBeta: contains[match[1]!] ?? null,
+            }),
+        } as unknown as Response;
+      }
+      return feedResponse(feed);
+    });
+    vi.stubGlobal('fetch', fn);
+    return fn;
+  }
+
+  /** A stable release with its `release.json` (named per version so the mock can tell them apart). */
+  function stable(version: string): Record<string, unknown> {
+    return {
+      tag_name: `v${version}`,
+      assets: [
+        ...macAssets(version).map(asset),
+        {
+          name: 'release.json',
+          browser_download_url: `https://example.test/download/release-${version}.json`,
+        },
+      ],
+    };
+  }
+
+  function beta(version: string): Record<string, unknown> {
+    return release(`v${version}`, macAssets(version), { prerelease: true });
+  }
+
+  const twelveBetas = Array.from({ length: 12 }, (_, i) =>
+    beta(`1.449.0-beta.${12 - i}`),
+  );
+
+  it('reads a hundred releases, so twelve betas above a stable still leave the stable in view', async () => {
+    const fn = mockFeed([...twelveBetas, stable('1.448.6')]);
+
+    const lookup = await fetchLatestRelease({
+      channel: 'stable',
+      current: '1.448.0',
+    });
+
+    expect(String(fn.mock.calls[0]?.[0])).toContain('per_page=100');
+    expect(lookup.ok && lookup.release?.version).toBe('1.448.6');
+  });
+
+  it('offers the newest beta on Beta, ordered by semver (beta.12 over beta.2)', async () => {
+    mockFeed([beta('1.449.0-beta.2'), ...twelveBetas, stable('1.448.6')]);
+
+    const lookup = await fetchLatestRelease({
+      channel: 'beta',
+      current: '1.448.6',
+    });
+
+    expect(lookup.ok && lookup.release?.version).toBe('1.449.0-beta.12');
+  });
+
+  it('answers up to date, not an error, on Stable when only betas are newer', async () => {
+    mockFeed([...twelveBetas, stable('1.448.6')]);
+
+    const lookup = await fetchLatestRelease({
+      channel: 'stable',
+      current: '1.448.6',
+    });
+
+    expect(lookup).toMatchObject({
+      ok: true,
+      release: { version: '1.448.6' },
+      published: '1.448.6',
+      heldBeta: null,
+    });
+  });
+
+  it('never offers a pre-release on Stable even when its flag is missing', async () => {
+    mockFeed([
+      release('v1.449.0-beta.3', macAssets('1.449.0-beta.3')),
+      stable('1.448.6'),
+    ]);
+
+    const lookup = await fetchLatestRelease(STABLE);
+
+    expect(lookup.ok && lookup.release?.version).toBe('1.448.6');
+  });
+
+  it('keeps a beta install off a stable that does not contain its beta, and takes one that does', async () => {
+    mockFeed([stable('1.449.1'), stable('1.449.0'), beta('1.449.1-beta.2')], {
+      '1.449.1': '1.449.0-beta.5',
+      '1.449.0': '1.449.0-beta.5',
+    });
+
+    const held = await fetchLatestRelease({
+      channel: 'stable',
+      current: '1.449.1-beta.2',
+    });
+    expect(held).toMatchObject({
+      ok: true,
+      heldBeta: { latestStable: '1.449.1' },
+    });
+    expect(held.ok && held.release?.version).not.toBe('1.449.1');
+
+    mockFeed([stable('1.450.0'), stable('1.449.1')], {
+      '1.450.0': '1.449.1-beta.4',
+      '1.449.1': '1.449.0-beta.5',
+    });
+    const moved = await fetchLatestRelease({
+      channel: 'stable',
+      current: '1.449.1-beta.2',
+    });
+    expect(moved).toMatchObject({
+      ok: true,
+      release: { version: '1.450.0' },
+      heldBeta: null,
+    });
+  });
+
+  it('reads a stable with no release.json as containing no beta', async () => {
+    mockFeed([
+      release('v1.449.0', macAssets('1.449.0')),
+      beta('1.449.0-beta.2'),
+    ]);
+
+    const lookup = await fetchLatestRelease({
+      channel: 'beta',
+      current: '1.449.0-beta.2',
+    });
+
+    expect(lookup.ok && lookup.release?.version).toBe('1.449.0-beta.2');
+    expect(lookup.ok && lookup.heldBeta).toBeNull();
+  });
+
+  it('applies plain semver for an app on a stable version, without reading release.json', async () => {
+    const fn = mockFeed([stable('1.449.1'), stable('1.449.0')]);
+
+    const lookup = await fetchLatestRelease({
+      channel: 'stable',
+      current: '1.449.0',
+    });
+
+    expect(lookup.ok && lookup.release?.version).toBe('1.449.1');
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });

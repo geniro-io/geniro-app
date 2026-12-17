@@ -56,6 +56,40 @@ describe('readRunTeamStartArgs', () => {
     expect(read.query.plan).toEqual(['Read the diffs', 'Write the review']);
   });
 
+  it('reads the profile a member names, in a start and in both edits that set one', () => {
+    const configDir = '<set:553da491>';
+    const start = readRunTeamStartArgs(
+      startArgs({
+        team: { name: 'Team', members: [{ ...reader, configDir }] },
+      }),
+    );
+    const change = readRunTeamChangeArgs(
+      changeArgs([
+        { op: 'add', member: { ...reader, id: 'second', configDir } },
+        { op: 'update', memberId: 'dev', configDir },
+      ]),
+    );
+
+    expect(start).toMatchObject({
+      ok: true,
+      query: { team: { members: [{ configDir }] } },
+    });
+    expect(change).toMatchObject({
+      ok: true,
+      query: { edits: [{ member: { configDir } }, { configDir }] },
+    });
+    expect(
+      readRunTeamStartArgs(
+        startArgs({
+          team: {
+            name: 'Team',
+            members: [{ ...reader, configDir: 'a\u0000b' }],
+          },
+        }),
+      ).ok,
+    ).toBe(false);
+  });
+
   it('refuses more members than a chat team takes', () => {
     expect(
       readRunTeamStartArgs(

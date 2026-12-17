@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, StrictMode, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -17,6 +17,7 @@ import {
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { THEMES } from '../../shared/themes';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   CapabilitiesDto,
   KeptSessionConfigStateDto,
@@ -187,6 +188,8 @@ const handle = {
 /** An update state as main would push it; `idle` unless a phase is named. */
 function updateState(overrides: Partial<UpdateState> = {}): UpdateState {
   return {
+    channel: 'stable',
+    heldBeta: null,
     phase: 'idle',
     version: null,
     progress: null,
@@ -272,10 +275,8 @@ async function mount(
   onOpenThread?: (runId: string) => void,
   practice?: PracticeController,
 ): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  const mountedRoot = createRoot(container);
-  root = mountedRoot;
+  ({ root, container } = openRoot());
+  const mountedRoot = root;
   await act(async () => {
     mountedRoot.render(
       <Settings
@@ -336,12 +337,7 @@ beforeEach(() => {
   window.geniro = createPreloadStub(geniro);
 });
 
-afterEach(async () => {
-  if (root) {
-    await act(async () => root?.unmount());
-  }
-  container.remove();
-});
+const openRoot = mountRoots();
 
 describe('Settings system analysis section', () => {
   const PAST_ANALYSIS = {
@@ -795,6 +791,41 @@ describe('Settings updates section', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('leaves the update channel off a paired phone, which may not set it', async () => {
+    runtime.remote = true;
+    try {
+      await mount('general');
+      expect(
+        container.querySelector('[aria-label="Update channel"]'),
+      ).toBeNull();
+      expect(container.querySelector('#settings-check-updates')).not.toBeNull();
+    } finally {
+      runtime.remote = false;
+    }
+  });
+
+  it('offers Stable and Beta, reads the saved channel and saves a pick at once', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...(await geniro.getSettings()),
+      updateChannel: 'beta',
+    });
+    await mount('general');
+
+    const group = container.querySelector('[aria-label="Update channel"]')!;
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Stable', 'Beta']);
+    expect(buttons[1]!.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      buttons[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(geniro.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ updateChannel: 'stable' }),
+    );
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('auto-saves the update toggle on flip — no Save button', async () => {
     await mount('general');
     // The Save button is gone; flipping the switch must persist on its own.
@@ -825,9 +856,7 @@ describe('Settings updates section', () => {
     // StrictMode tears the screen's own effect down and sets it up again before
     // use. A flag that is only ever cleared on the way out would stay cleared
     // for good, and the "Saved" flash would never appear in development.
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root?.render(
         <StrictMode>
@@ -1677,10 +1706,8 @@ describe('Settings — custom instructions', () => {
     // screen asking again could settle differently from the answer the rest of
     // the window is drawn from.
     capabilitiesApi.getCapabilities.mockClear();
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    const mountedRoot = createRoot(container);
-    root = mountedRoot;
+    ({ root, container } = openRoot());
+    const mountedRoot = root;
     await act(async () => {
       mountedRoot.render(
         <CapabilitiesContext.Provider
@@ -3302,10 +3329,8 @@ describe('Settings — sections as separate pages on a phone', () => {
         removeEventListener: () => undefined,
       })),
     );
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    const mountedRoot = createRoot(container);
-    root = mountedRoot;
+    ({ root, container } = openRoot());
+    const mountedRoot = root;
     await act(async () => {
       mountedRoot.render(<Shell />);
     });
@@ -3438,10 +3463,8 @@ describe('Settings — search across settings', () => {
   async function mountControlled(
     memoryWaiting: number | null = null,
   ): Promise<void> {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    const mountedRoot = createRoot(container);
-    root = mountedRoot;
+    ({ root, container } = openRoot());
+    const mountedRoot = root;
     await act(async () => {
       mountedRoot.render(<Controlled memoryWaiting={memoryWaiting} />);
     });

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import * as React from 'react';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { POINTER_GRACE_MS } from '../components/use-pointer-grace';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 
@@ -40,7 +41,7 @@ function renderPanel(): HTMLDivElement {
   document.body.appendChild(container);
   const trigger = document.createElement('button');
   document.body.appendChild(trigger);
-  root = createRoot(container);
+  root = openRoot(container).root;
   act(() => {
     root!.render(
       <ComposerPanel
@@ -56,15 +57,11 @@ function renderPanel(): HTMLDivElement {
 }
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 const rowOf = (el: HTMLElement, key: string): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>(
@@ -295,9 +292,7 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
   }
 
   function mount(onClose: () => void): HTMLDivElement {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(<Harness onClose={onClose} />);
     });
@@ -448,9 +443,7 @@ describe('ComposerPanel — a phone row that hands on to another control', () =>
     try {
       const onClose = vi.fn();
       const onSelect = vi.fn();
-      container = document.createElement('div');
-      document.body.appendChild(container);
-      root = createRoot(container);
+      ({ root, container } = openRoot());
       act(() => {
         root!.render(
           <ComposerPanel
@@ -524,9 +517,7 @@ describe('ComposerPanel — a phone level that closes on a pick', () => {
     try {
       const onClose = vi.fn();
       const onSelect = vi.fn();
-      container = document.createElement('div');
-      document.body.appendChild(container);
-      root = createRoot(container);
+      ({ root, container } = openRoot());
       act(() => {
         root!.render(
           <ComposerPanel

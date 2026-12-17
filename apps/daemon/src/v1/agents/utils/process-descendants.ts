@@ -204,8 +204,21 @@ export function pidsRunningCommand(
     return [];
   }
   return processes
-    .filter((row) => normalizeCommand(row.args).includes(needle))
+    .filter((row) => commandLineOf(row).includes(needle))
     .map((row) => row.pid);
+}
+
+/** Each row's command line with its blanks collapsed: one reading searches it for many commands. */
+const commandLines = new WeakMap<ProcessRow, string>();
+
+function commandLineOf(row: ProcessRow): string {
+  const known = commandLines.get(row);
+  if (known !== undefined) {
+    return known;
+  }
+  const line = normalizeCommand(row.args);
+  commandLines.set(row, line);
+  return line;
 }
 
 /**
@@ -287,6 +300,18 @@ function withoutQuoting(value: string): string {
   return value.replace(/['"\\]/g, '');
 }
 
+const unquotedRows = new WeakMap<ProcessRow, ProcessRow>();
+
+function unquotedRowOf(row: ProcessRow): ProcessRow {
+  const known = unquotedRows.get(row);
+  if (known !== undefined) {
+    return known;
+  }
+  const unquoted = { ...row, args: withoutQuoting(row.args) };
+  unquotedRows.set(row, unquoted);
+  return unquoted;
+}
+
 /**
  * Every string a command the agent wrote can appear as in the process table —
  * the command itself first, then what its shell actually leaves running.
@@ -363,10 +388,7 @@ export function commandTargets(
   command: string,
   others: readonly string[] = [],
 ): number[] {
-  const unquoted = owned.map((row) => ({
-    ...row,
-    args: withoutQuoting(row.args),
-  }));
+  const unquoted = owned.map(unquotedRowOf);
   const { whole, parts } = needleSets(command);
   let held: Set<number> | null = null;
   const apart = (rows: readonly ProcessRow[]): readonly ProcessRow[] => {

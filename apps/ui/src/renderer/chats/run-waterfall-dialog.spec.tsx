@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type {
   RunWaterfallDto,
@@ -105,7 +106,6 @@ function dto(over: Partial<RunWaterfallDto> = {}): RunWaterfallDto {
 }
 
 let root: Root | null = null;
-let host: HTMLDivElement | null = null;
 
 function show(
   data: RunWaterfallDto,
@@ -119,9 +119,7 @@ function show(
   if ((props.view ?? 'lanes') === 'lanes') {
     localStorage.setItem('geniro.waterfall.lanes', '1');
   }
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  root = openRoot().root;
   act(() => {
     root?.render(
       <AgentsApiContext.Provider value={props.agentsApi ?? null}>
@@ -147,14 +145,12 @@ function showCalls(
 }
 
 afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
   // The critical-path switch remembers itself; a spec that turned it on must
   // not hand every later spec a view that starts with it lit.
   localStorage.clear();
 });
+
+const openRoot = mountRoots();
 
 describe('RunWaterfallDialog', () => {
   it('states the wall clock and the agent time as two separate figures', () => {

@@ -1010,6 +1010,21 @@ describe('run_team cards', () => {
     expect(proposal.members[1]?.member.approval).toBe('auto');
   });
 
+  it('reads the profile an agent runs on, none on a card raised before profiles, and refuses one that is no name', () => {
+    const proposal = readTeamProposal(RUN_START_PROPOSAL);
+    if (proposal === null || proposal.mode !== 'run-start') {
+      throw new Error('expected a start card');
+    }
+    expect(proposal.members.map(({ member }) => member.profile)).toEqual([
+      null,
+      'Manifest lab',
+    ]);
+    const start = RUN_START_PROPOSAL as { lead: object };
+    expect(
+      readTeamProposal({ ...start, lead: { ...start.lead, profile: 7 } }),
+    ).toBeNull();
+  });
+
   it('reads a change card: each add, removal and update line', () => {
     const proposal = readTeamProposal(RUN_CHANGE_PROPOSAL);
     if (proposal === null || proposal.mode !== 'run-change') {

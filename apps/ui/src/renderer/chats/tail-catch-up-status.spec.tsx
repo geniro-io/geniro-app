@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { type TailCatchUp, TailCatchUpStatus } from './tail-catch-up-status';
 
 (
@@ -16,9 +17,7 @@ function render(
   catchUp: TailCatchUp | null,
   { aside = false, onRetry = vi.fn(), onShown = vi.fn() } = {},
 ): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <TailCatchUpStatus
@@ -32,14 +31,7 @@ function render(
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const behind = (phase: TailCatchUp['phase']): TailCatchUp => ({
   runId: 'r1',

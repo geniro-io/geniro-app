@@ -755,6 +755,12 @@ export interface Settings {
   /** Whether to check for app updates on launch (wired in M4). */
   checkForUpdates: boolean;
   /**
+   * Which releases an update may offer: `stable` never a pre-release, `beta`
+   * the newest of betas and stables. A missing or malformed value reads as
+   * `stable`.
+   */
+  updateChannel: UpdateChannel;
+  /**
    * Whether the left nav rail is collapsed to its icon-only width.
    *
    * Persisted rather than session state because the rail is the one piece of
@@ -1167,6 +1173,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lastModelParameters: {},
   cliPaths: {},
   checkForUpdates: true,
+  updateChannel: 'stable',
   sidebarCollapsed: false,
   notificationsEnabled: true,
   remoteAccessEnabled: false,
@@ -1291,8 +1298,22 @@ export interface SearchModelState {
   modelBytes: number;
 }
 
+export const UPDATE_CHANNELS = ['stable', 'beta'] as const;
+
+/** Which releases the app's own updates follow. */
+export type UpdateChannel = (typeof UPDATE_CHANNELS)[number];
+
 /** The whole of what main knows about updating, pushed on every change. */
 export interface UpdateState {
+  /** The channel the last check read the feed for. */
+  channel: UpdateChannel;
+  /**
+   * Set while this app runs a beta on the Stable channel and no published
+   * stable contains it: the app stays on its beta, takes no further betas, and
+   * moves to the first stable release that includes it. `latestStable` is the
+   * newest stable published, null when the feed named none.
+   */
+  heldBeta: { latestStable: string | null } | null;
   phase: UpdatePhase;
   /** The version being offered/fetched/installed; null when there is none. */
   version: string | null;
@@ -2030,6 +2051,8 @@ export interface PullRequestInfo {
    * the many renderer fixtures that build a pull request need not name it.
    */
   mergedAt?: string;
+  /** When it was closed without merging, absent for any other state and when the host gave no readable time. */
+  closedAt?: string;
   /** The branch it merges INTO, absent when gh gave no readable name. */
   baseRefName?: string;
   /** The commit {@link headRefName} is at, absent when gh gave none. */

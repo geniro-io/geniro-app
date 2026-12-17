@@ -5,6 +5,7 @@ import { app, BrowserWindow } from 'electron';
 import {
   IPC,
   UPDATE_COMMAND,
+  type UpdateChannel,
   type UpdateEnvironment,
   type UpdateFailure,
   type UpdatePhase,
@@ -36,6 +37,7 @@ import {
   fetchLatestRelease,
   type LatestRelease,
   type ReleaseLookup,
+  type ReleaseQuery,
 } from './updater';
 
 /**
@@ -152,7 +154,9 @@ export interface UpdateServiceDeps {
   bundlePath: () => string | null;
   /** Scratch directory for downloads. */
   workDir: () => string;
-  fetchLatest: () => Promise<ReleaseLookup>;
+  fetchLatest: (query: ReleaseQuery) => Promise<ReleaseLookup>;
+  /** The channel the user picked (`Settings.updateChannel`), read at every check. */
+  channel?: () => UpdateChannel;
   /** Download, verify and stage the release beside the app — never over it. */
   install: (input: InstallInput) => Promise<void>;
   /** Put the staged release in place. Only ever called at quit. */
@@ -247,6 +251,8 @@ export class UpdateService {
 
   constructor(private readonly deps: UpdateServiceDeps) {
     this.state = {
+      channel: deps.channel?.() ?? 'stable',
+      heldBeta: null,
       phase: 'idle',
       version: null,
       progress: null,
@@ -297,6 +303,19 @@ export class UpdateService {
     );
     // Never the reason this process stays alive.
     this.timer.unref?.();
+  }
+
+  /**
+   * The user picked another update channel: say so at once, and ask the feed
+   * again quietly, so an offer from the old channel does not stand under the
+   * new one.
+   */
+  channelChanged(): void {
+    const channel = this.deps.channel?.() ?? 'stable';
+    if (channel !== this.state.channel) {
+      this.emit({ channel, heldBeta: null });
+    }
+    void this.check({ announce: false });
   }
 
   /** Stop automatic checking (settings flip, or app shutdown). */
@@ -354,7 +373,11 @@ export class UpdateService {
         this.emit({ phase: 'checking', message: null, progress: null });
         this.enterStep('check', null);
       }
-      const lookup = await this.deps.fetchLatest();
+      const channel = this.deps.channel?.() ?? 'stable';
+      const lookup = await this.deps.fetchLatest({
+        channel,
+        current: this.deps.currentVersion(),
+      });
       if (this.abandoned(attempt)) {
         return this.state;
       }
@@ -386,7 +409,13 @@ export class UpdateService {
       this.lastQuietFailure = null;
       const { release } = lookup;
       const current = this.deps.currentVersion();
-      if (!isNewerVersion(release.version, current)) {
+      const found = lookup.heldBeta ?? null;
+      const heldBeta =
+        found?.latestStable === this.state.heldBeta?.latestStable &&
+        (found === null) === (this.state.heldBeta === null)
+          ? this.state.heldBeta
+          : found;
+      if (release === null || !isNewerVersion(release.version, current)) {
         this.release = null;
         // "Up to date" is only half true when a NEWER tag is published whose
         // macOS archive has not been uploaded yet: this app is on the latest it
@@ -403,6 +432,8 @@ export class UpdateService {
             ? lookup.published
             : null;
         return this.emit({
+          channel,
+          heldBeta,
           phase: 'up-to-date',
           version: current,
           message:
@@ -417,6 +448,8 @@ export class UpdateService {
         return this.state;
       }
       return this.emit({
+        channel,
+        heldBeta: null,
         phase: 'available',
         version: release.version,
         // An install that cannot replace itself still gets told what CAN — a
@@ -1038,6 +1071,7 @@ export class UpdateService {
 export function createUpdateService(
   log: UpdateLog,
   beforeRelaunch: () => void = () => undefined,
+  channel: () => UpdateChannel = () => 'stable',
 ): UpdateService {
   const logPath = updateLogPath();
   const workDir = (): string => join(app.getPath('userData'), 'updates');
@@ -1047,6 +1081,7 @@ export function createUpdateService(
     bundlePath: () => resolveBundlePath(app.getPath('exe')),
     workDir,
     fetchLatest: fetchLatestRelease,
+    channel,
     install: stageUpdate,
     apply: applyStagedUpdate,
     canWrite: canWriteBundle,

@@ -214,6 +214,14 @@ describe('CodexAdapter config', () => {
     expect(config.auth.inheritedEnvKeys).not.toContain('CODEX_HOME');
   });
 
+  it('tells a call its code mode made by the call id alone', () => {
+    const adapter = adapterWith();
+    expect(
+      adapter.isCodeModeCall('exec-f95df645-5374-455b-96de-0d60c39550bb'),
+    ).toBe(true);
+    expect(adapter.isCodeModeCall('call_Xy12')).toBe(false);
+  });
+
   it('never sizes a turn from the catalog, whose window codex does not enforce', async () => {
     // models.dev states gpt-6.1-sol at 1,050,000; codex enforces 475,000 by
     // default and 828,400 at `872k` (measured 2026-10-16).

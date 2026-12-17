@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   DeliveredWaitingMessageDto,
   WaitingMessageDto,
@@ -45,7 +46,7 @@ async function mount(
   onRemove: (id: string) => Promise<void> = async () => undefined,
 ): Promise<HTMLDivElement> {
   container = document.createElement('div');
-  root = createRoot(container);
+  root = openRoot(container).root;
   await act(async () => {
     root!.render(
       <WaitingMessagesStrip
@@ -75,11 +76,7 @@ function buttons(name: string): HTMLButtonElement[] {
   );
 }
 
-afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 describe('WaitingMessagesStrip', () => {
   it('draws nothing while no message waits', async () => {

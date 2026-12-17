@@ -78,6 +78,16 @@ export function filePathOf(input: unknown): string | null {
   );
 }
 
+/** Whether a call's one-line summary is the path of a file it names. */
+export function summaryIsFilePath(input: unknown, summary: string): boolean {
+  const record = asRecord(input);
+  return (
+    record !== null &&
+    summary !== '' &&
+    (summary === record.file_path || summary === record.path)
+  );
+}
+
 /**
  * The shell command a tool is running, under any of the spellings in use.
  *
@@ -436,21 +446,39 @@ export function stripLineNumbers(text: string): string {
   return stripped.join('\n');
 }
 
+// A command is titled by itself alone, or holds spaces.
+const TITLE_PATH = /(?<=\S )`(\/[^`\s]+)`/g;
+const TITLE_NAMING_PATH = /\S `[^`\s]*\/[^`\s]+`/;
+
+/** Whether a title is a verb and a path, rather than a command or a plain name. */
+export function titleNamesPath(toolName: string): boolean {
+  return TITLE_NAMING_PATH.test(toolName);
+}
+
+/** Whether a title already holds a text, so a row need not say it twice. */
+export function titleSays(toolName: string, text: string): boolean {
+  return text !== '' && toolName.includes(`\`${text}\``);
+}
+
 /**
  * A tool identifier as a reader should see it: `mcp__linear__get_issue` →
- * "Linear: Get issue".
+ * "Linear: Get issue". An absolute path a title names after its verb is
+ * shortened from the front; a command is never shortened.
  *
  * Ported from geniro web's `formatToolName` (`components/ui/thread-blocks.tsx`)
  * so a tool row reads the same in both apps. Only the MCP triple-underscore
- * shape is rewritten — every other name is returned verbatim, because a
- * built-in's identifier (`Bash`, `WebFetch`) is the name the user knows it by
- * and "prettifying" it would only make it harder to match against the CLI's own
- * output.
+ * shape and a title's path are rewritten — every other name is returned
+ * verbatim, because a built-in's identifier (`Bash`, `WebFetch`) is the name the
+ * user knows it by and "prettifying" it would only make it harder to match
+ * against the CLI's own output.
  */
 export function formatToolName(toolName: string): string {
   const parts = mcpToolParts(toolName);
   if (parts === null) {
-    return toolName;
+    return toolName.replace(
+      TITLE_PATH,
+      (_, path: string) => `\`${shortenPath(path)}\``,
+    );
   }
   const capitalize = (text: string): string =>
     text.length > 0 ? `${text.charAt(0).toUpperCase()}${text.slice(1)}` : text;

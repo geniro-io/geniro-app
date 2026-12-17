@@ -4,6 +4,7 @@ import {
   ChatApprovalMode,
   type CreateScheduleDto,
   type Schedule,
+  ScheduleBusy,
   ScheduleFireState,
   type ScheduleRepeat,
   ScheduleRepeatKind,
@@ -21,7 +22,26 @@ export function attentionOf(schedule: Schedule): ScheduleAttention | null {
   if (schedule.pausedReason === 'failures') {
     return 'paused';
   }
-  return schedule.lastRun?.state === ScheduleFireState.Failed ? 'failed' : null;
+  // A run that holds the schedule is what Last run shows, so an older failed start is not.
+  return schedule.busyRun === null &&
+    schedule.lastRun?.state === ScheduleFireState.Failed
+    ? 'failed'
+    : null;
+}
+
+/** Whether Run now may be pressed: not while a run is on its way, at work or waiting on the user. */
+export function runNowState(
+  schedule: Schedule,
+  pressed: boolean,
+): 'ready' | 'loading' | 'held' {
+  if (
+    pressed ||
+    schedule.busy === ScheduleBusy.Starting ||
+    schedule.busy === ScheduleBusy.Working
+  ) {
+    return 'loading';
+  }
+  return schedule.busy === ScheduleBusy.Waiting ? 'held' : 'ready';
 }
 
 export function attentionCount(schedules: readonly Schedule[] | null): number {
@@ -224,6 +244,35 @@ export function formatWhen(iso: string, now: Date = new Date()): string {
 export interface FireMark {
   state: MarkState;
   word: string;
+}
+
+/** A run's mark: what its chat does while it holds the schedule, else how its fire ended. */
+export function runMark(
+  state: ScheduleFireState,
+  hold: ScheduleBusy | null,
+): FireMark {
+  if (hold === ScheduleBusy.Waiting) {
+    return { state: 'needs-you', word: 'Waiting on you' };
+  }
+  return fireMark(
+    hold === ScheduleBusy.Working ? ScheduleFireState.Started : state,
+  );
+}
+
+/** The Last run column: the chat that holds the schedule, else the newest fire. */
+export function lastRunOf(
+  schedule: Schedule,
+): { mark: FireMark; at: string } | null {
+  const { busy, busyRun, lastRun } = schedule;
+  if (busyRun !== null) {
+    return {
+      mark: runMark(ScheduleFireState.Started, busy),
+      at: busyRun.at,
+    };
+  }
+  return lastRun === null
+    ? null
+    : { mark: fireMark(lastRun.state), at: lastRun.at };
 }
 
 export function fireMark(state: ScheduleFireState): FireMark {

@@ -26,7 +26,7 @@ import { WaitingStatus } from './chats/waiting-status';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
 import { AlertStrip } from './components/alert-strip';
 import { AppUsageButton } from './components/app-usage-button';
-import { AvatarImageLoaderContext } from './components/avatar-images';
+import { AvatarPicturesProvider } from './components/avatar-images';
 import { BackgroundJobsButton } from './components/background-jobs-button';
 import { BackgroundJobsHistoryDialog } from './components/background-jobs-history-dialog';
 import {
@@ -428,6 +428,17 @@ export function App(): React.JSX.Element {
         throw new Error('daemon unavailable');
       }
       return (await apis.teams.getTeamAvatar({ id })).dataUri;
+    },
+    [apis],
+  );
+  const uploadAvatarCrop = useLatestCallback(
+    async (cropOf: string, data: string): Promise<void> => {
+      if (apis === null) {
+        throw new Error('daemon unavailable');
+      }
+      await apis.teams.uploadTeamAvatar({
+        uploadTeamAvatarDto: { data, cropOf },
+      });
     },
     [apis],
   );
@@ -1248,7 +1259,9 @@ export function App(): React.JSX.Element {
       <PracticeSampleContext.Provider value={practice.sampleItems}>
         <PracticeProjectPresetContext.Provider value={practice.projectPreset}>
           <AgentIdentityContext.Provider value={agentIdentities}>
-            <AvatarImageLoaderContext.Provider value={loadAvatarImage}>
+            <AvatarPicturesProvider
+              load={loadAvatarImage}
+              uploadCrop={uploadAvatarCrop}>
               <BeforeSendGuardsContext.Provider value={beforeSendGuards}>
                 <NoticeHostProvider>
                   <div className="flex h-full flex-col bg-window">
@@ -1866,7 +1879,7 @@ export function App(): React.JSX.Element {
                   />
                 </NoticeHostProvider>
               </BeforeSendGuardsContext.Provider>
-            </AvatarImageLoaderContext.Provider>
+            </AvatarPicturesProvider>
           </AgentIdentityContext.Provider>
         </PracticeProjectPresetContext.Provider>
       </PracticeSampleContext.Provider>

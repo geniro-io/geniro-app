@@ -81,8 +81,21 @@ import {
 import { RetryContext } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
 import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
+import {
+  type RunningMonitors,
+  RunningMonitorsContext,
+} from './running-monitors-context';
 import { RunStagesContext } from './stage-change-row';
 import { type StartFailures, StartFailuresContext } from './start-failures';
+import {
+  NO_STOPPED_BILLS,
+  type StoppedBills,
+  StoppedBillsContext,
+} from './stopped-bill';
+import {
+  type StoppedMonitors,
+  StoppedMonitorsContext,
+} from './stopped-monitor-strip';
 import { SubagentDetailContext } from './subagent-context';
 import { TeamNoteOpenContext } from './team-note-row';
 import {
@@ -146,6 +159,8 @@ export interface TranscriptValues {
   runOutcomes: RunOutcomes;
   /** The messages marked as the answer — see `MarkedAnswersContext`. */
   markedAnswers?: ReadonlySet<string>;
+  /** What each Stop line states of the work it cut off — see `StoppedBillsContext`. */
+  stoppedBills?: StoppedBills;
   /** The open run's standing flag — see `StandingFlagContext`. */
   standingFlag?: StandingFlag | null;
   runStages: StageProgress | null;
@@ -177,6 +192,8 @@ export interface TranscriptValues {
   startFailures?: StartFailures;
   /** The card rows the dock draws — see `DockedCardsContext`. */
   dockedCards?: ReadonlySet<string>;
+  /** The monitors the user stopped unannounced — see `StoppedMonitorsContext`. */
+  stoppedMonitors?: StoppedMonitors | null;
 }
 
 /**
@@ -230,6 +247,7 @@ export function ChatProviders({
   threadStartReader = null,
   threadContext = null,
   surfaceHost = null,
+  runningMonitors = null,
   children,
 }: {
   /**
@@ -356,6 +374,8 @@ export function ChatProviders({
   threadContext?: ThreadContextReader | null;
   /** The open run's agent cards and how they reach the daemon — see `SurfaceHostContext`. */
   surfaceHost?: SurfaceHost | null;
+  /** The monitors the daemon lists running — see `RunningMonitorsContext`. */
+  runningMonitors?: RunningMonitors | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   const liveDelegates = useLiveDelegates(liveText);
@@ -435,9 +455,14 @@ export function ChatProviders({
                                                                           value={
                                                                             readFile
                                                                           }>
-                                                                          {
-                                                                            children
-                                                                          }
+                                                                          <RunningMonitorsContext.Provider
+                                                                            value={
+                                                                              runningMonitors
+                                                                            }>
+                                                                            {
+                                                                              children
+                                                                            }
+                                                                          </RunningMonitorsContext.Provider>
                                                                         </LocalFileReaderContext.Provider>
                                                                       </FolderTrustContext.Provider>
                                                                     </RecommendationsMeasureContext.Provider>
@@ -514,6 +539,7 @@ export function TranscriptContexts({
   openSubagentDetail,
   runOutcomes,
   markedAnswers = NO_MARKED_ANSWERS,
+  stoppedBills = NO_STOPPED_BILLS,
   standingFlag = null,
   runStages,
   openTeamNote,
@@ -531,6 +557,7 @@ export function TranscriptContexts({
   rowsShownOnCards = NO_ROWS_SHOWN_ON_CARDS,
   startFailures = NO_START_FAILURES,
   dockedCards = NO_DOCKED_CARDS,
+  stoppedMonitors = null,
   children,
 }: TranscriptValues & { children: React.ReactNode }): React.JSX.Element {
   return (
@@ -572,7 +599,15 @@ export function TranscriptContexts({
                                                     value={dockedCards}>
                                                     <StandingFlagContext.Provider
                                                       value={standingFlag}>
-                                                      {children}
+                                                      <StoppedBillsContext.Provider
+                                                        value={stoppedBills}>
+                                                        <StoppedMonitorsContext.Provider
+                                                          value={
+                                                            stoppedMonitors
+                                                          }>
+                                                          {children}
+                                                        </StoppedMonitorsContext.Provider>
+                                                      </StoppedBillsContext.Provider>
                                                     </StandingFlagContext.Provider>
                                                   </DockedCardsContext.Provider>
                                                 </StartFailuresContext.Provider>

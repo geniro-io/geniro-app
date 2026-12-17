@@ -678,6 +678,12 @@ describe('parseRunStatus — the run_status twin', () => {
     expect(
       parseRunStatus({ runId: 'r1', status: null, monitorsOpen: 'two' }),
     ).not.toHaveProperty('monitorsOpen');
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, monitorsStopped: 1 }),
+    ).toMatchObject({ monitorsStopped: 1 });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, monitorsStopped: 'one' }),
+    ).not.toHaveProperty('monitorsStopped');
   });
 
   it('carries what a team waits on, nothing included, and drops a kind it does not know', () => {
@@ -1500,6 +1506,21 @@ describe('parseSchedulesChanged — the schedules_changed twin', () => {
     mocks.ref.any?.('sign_ins_changed', {});
     off();
     mocks.ref.any?.('sign_ins_changed', {});
+
+    expect(seen).toBe(1);
+  });
+
+  it('tells its listeners a pull request’s standing moved until they unsubscribe', () => {
+    const client = new DaemonClient(handle, {});
+    let seen = 0;
+    const off = client.onPullRequestStandingsChanged(() => {
+      seen += 1;
+    });
+    client.connect();
+
+    mocks.ref.any?.('pull_request_standings_changed', {});
+    off();
+    mocks.ref.any?.('pull_request_standings_changed', {});
 
     expect(seen).toBe(1);
   });

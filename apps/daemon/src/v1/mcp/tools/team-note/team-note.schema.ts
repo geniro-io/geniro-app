@@ -24,6 +24,11 @@ export function teamNoteSchema(): Record<string, unknown> {
           type: 'string',
           description: `The note, standing alone for a reader without your context; at most ${TEAM_NOTE_MAX_CHARS} characters. Markdown renders.`,
         },
+        subject: {
+          type: 'string',
+          description:
+            'What the note is about: "pr:971" (or the pull request\'s URL), "ticket:ABC-12", or "type:name" for anything else ("stand:checkout-fix", "file:docs/api.md"). Required for a pointer.',
+        },
         title: {
           type: 'string',
           description: "Optional heading, written as the note's first line.",

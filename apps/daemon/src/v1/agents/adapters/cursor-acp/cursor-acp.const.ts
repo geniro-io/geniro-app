@@ -1544,6 +1544,15 @@ export const CURSOR_TRANSIENT_RESUME_DELAYS_MS: readonly number[] = [
  */
 export const CURSOR_TRANSIENT_RESUME_MAX_PER_TURN = 10;
 
+/** Asks the agent to summarise the conversation a compaction replaces. */
+export const CURSOR_COMPACT_PROMPT =
+  'Summarise this entire conversation so far. Write the summary as ' +
+  'the handover notes a fresh agent would need to carry the work on ' +
+  'with nothing else to go on: what was asked, what was decided and ' +
+  'why, what has been done, which files and commands matter, and ' +
+  'what is still open. Prefer specifics — names, paths, versions, ' +
+  'measurements — over description. Reply with the summary alone.';
+
 export const CURSOR_AGENT_FAILURE_ACTION_SENTENCES: readonly string[] = [
   'Please sign in to continue',
   'Upgrade your plan to continue',

@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { MemoryTriageConfig } from '../../shared/contracts';
 import { memoryImportRow } from '../__fixtures__/memories';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   MemoriesApi,
   MemoriesApiTriageMemoryImportRequest,
@@ -19,16 +20,8 @@ import { TRIAGE_BATCH, useMemoryTriage } from './use-memory-triage';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 type Triage = (
   request: MemoriesApiTriageMemoryImportRequest,
@@ -47,9 +40,7 @@ function mount(
     latest = useMemoryTriage(api, choice);
     return null;
   }
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => root!.render(<Probe />));
   return () => latest!;
 }

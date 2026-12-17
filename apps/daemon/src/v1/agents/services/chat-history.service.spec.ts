@@ -1193,7 +1193,47 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
       it('answers nothing for a run that holds no calls', async () => {
         await expect(
           readingService().callMessages('no-such-run', 'call-1', 5),
-        ).resolves.toEqual({ messages: [], hasOlder: false });
+        ).resolves.toEqual({
+          messages: [],
+          hasOlder: false,
+          latestTool: null,
+        });
+      });
+
+      it("names the callee's newest tool call beside its messages, across the chain, never a delegate's or an unnamed one", async () => {
+        await teamRun();
+        const tool = (
+          seq: number,
+          callId: string,
+          payload: Record<string, unknown>,
+        ): Promise<unknown> =>
+          dao.create({
+            runId: 'run-a',
+            seq,
+            kind: 'tool_call',
+            memberId: 'eng',
+            payload: JSON.stringify({ callId, ...payload }),
+          });
+        await tool(9, 'call-1', { id: 't1', name: 'Read' });
+        await tool(10, 'call-3', { id: 't2', name: 'Bash' });
+        await tool(11, 'call-3', {
+          id: 't3',
+          name: 'Grep',
+          parentToolUseId: 'agent-1',
+        });
+        await tool(12, 'call-3', { id: 't4', name: ' ' });
+        await reply(13, 'call-3', 'one');
+        await reply(14, 'call-3', 'two');
+        await reply(15, 'call-3', 'three');
+
+        const { messages, latestTool } = await readingService().callMessages(
+          'run-a',
+          'call-3',
+          3,
+        );
+
+        expect(texts(messages)).toEqual(['one', 'two', 'three']);
+        expect(latestTool?.seq).toBe(10);
       });
 
       it('answers the newest rows of a chain in seq order, across every call of it, and says more are older', async () => {
@@ -1453,7 +1493,7 @@ describe('ChatHistoryService (in-memory sqlite)', () => {
 
         expect(
           await readingService().callMessages('run-a', 'call-404', 5),
-        ).toEqual({ messages: [], hasOlder: false });
+        ).toEqual({ messages: [], hasOlder: false, latestTool: null });
       });
     });
   });

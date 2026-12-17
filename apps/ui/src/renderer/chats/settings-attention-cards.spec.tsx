@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliDetection, CliUpdates } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   detection as det,
   updateAvailable as withUpdate,
@@ -189,7 +190,7 @@ async function draw(
 
 async function remount(props: Parameters<typeof draw>[0] = {}): Promise<void> {
   act(() => root.unmount());
-  root = createRoot(container);
+  root = openRoot(container).root;
   await draw(props);
 }
 
@@ -281,15 +282,10 @@ beforeEach(() => {
       onSettingsChanged: () => () => undefined,
     },
   });
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 describe('SettingsNoticeCard', () => {
   it('draws nothing at an open notice while nothing waits in Settings', async () => {

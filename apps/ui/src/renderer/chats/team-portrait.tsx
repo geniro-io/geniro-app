@@ -28,7 +28,7 @@ import type {
   PhrasedChanges,
   RemovedMember,
 } from './team-proposal-changes';
-import { rosterOf } from './team-proposal-payload';
+import { type ProfileNames, rosterOf } from './team-proposal-payload';
 import { useThreadFlags } from './thread-ui-memory';
 
 /**
@@ -42,9 +42,20 @@ export const MEMBER_LIMIT = 6;
 /** Stages a card shows before "Show N more". */
 export const STAGE_LIMIT = 7;
 
+/** "Profile Work account", or nothing for an agent on its CLI's default profile. */
+export function profileWords(
+  configDir: string | undefined,
+  profiles: ProfileNames,
+): string | undefined {
+  return configDir === undefined
+    ? undefined
+    : `Profile ${profiles[configDir] ?? configDir}`;
+}
+
 function agentLine(
   identities: readonly AgentIdentityCapability[],
-  fields: Partial<Pick<TeamMember, 'agent' | 'model' | 'effort'>>,
+  fields: Partial<Pick<TeamMember, 'agent' | 'model' | 'effort' | 'configDir'>>,
+  profiles: ProfileNames = {},
 ): string {
   return [
     fields.agent === undefined
@@ -52,6 +63,7 @@ function agentLine(
       : agentShortName(identities, fields.agent),
     fields.model,
     fields.effort,
+    profileWords(fields.configDir, profiles),
   ]
     .filter(Boolean)
     .join(' · ');
@@ -424,9 +436,28 @@ export function memberFace(member: {
   );
 }
 
+/** A proposed picture at a size it can be judged at, beside the member it is for. */
+export function ProposedPortrait({
+  member,
+}: {
+  member: Pick<TeamMember, 'id' | 'name' | 'avatar'>;
+}): React.JSX.Element | null {
+  return member.avatar?.kind === 'picture' ? (
+    <span data-slot="team-proposed-portrait" className="block py-[4px]">
+      <MemberAvatar
+        name={member.name}
+        avatar={member.avatar}
+        colorKey={member.id}
+        size={64}
+      />
+    </span>
+  ) : null;
+}
+
 /** One member of a library card, opening onto what its row leaves out. */
 function LibraryMemberRow({
   member,
+  profiles,
   blocks,
   change,
   first,
@@ -434,6 +465,7 @@ function LibraryMemberRow({
   onToggle,
   flash,
 }: {
+  profiles: ProfileNames;
   member: TeamMember;
   /** The titles of the team instruction blocks it gets. */
   blocks: readonly string[];
@@ -472,8 +504,13 @@ function LibraryMemberRow({
         </>
       }
       role={member.role}
-      lines={<ChangeLines lines={lines} longInside />}
-      run={agentLine(identities, member)}
+      lines={
+        <>
+          <ProposedPortrait member={member} />
+          <ChangeLines lines={lines} longInside />
+        </>
+      }
+      run={agentLine(identities, member, profiles)}
       approval={<ApprovalText mode={member.approval} />}
       open={open}
       onToggle={onToggle}>
@@ -486,7 +523,7 @@ function LibraryMemberRow({
             <Detail label="Pool">
               {[member, ...pool].map((seat, index) => (
                 <span key={index} className="block">
-                  {agentLine(identities, seat)} —{' '}
+                  {agentLine(identities, seat, profiles)} —{' '}
                   <ApprovalText mode={seat.approval ?? member.approval} />
                 </span>
               ))}
@@ -565,8 +602,10 @@ export function TeamPortrait({
   setAllMembers,
   allStages,
   setAllStages,
+  profiles,
 }: {
   team: Team;
+  profiles: ProfileNames;
   changes: PhrasedChanges;
   memoryKey: string | undefined;
   flashKey: string | null;
@@ -686,6 +725,7 @@ export function TeamPortrait({
           {shownMembers.map((entry) =>
             entry.kind === 'kept' ? (
               <LibraryMemberRow
+                profiles={profiles}
                 key={entry.member.id}
                 member={entry.member}
                 blocks={entry.blocks}

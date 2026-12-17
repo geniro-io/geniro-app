@@ -46,15 +46,14 @@ export function readKnowledgeSearchArgs(
 export function knowledgeSearchResultText(
   { hits, total }: KnowledgeSearchResult,
   query: string | undefined,
-  meaningNote: string | null = null,
+  notes: readonly string[] = [],
 ): string {
-  const note = meaningNote === null ? [] : [meaningNote];
   if (hits.length === 0) {
     return [
       query
         ? `No knowledge document this run sees matches ${JSON.stringify(query)}.`
         : 'This run sees no knowledge documents.',
-      ...note,
+      ...notes,
     ].join('\n');
   }
   const shown =
@@ -64,6 +63,6 @@ export function knowledgeSearchResultText(
   return [
     `Knowledge documents this run sees — ${shown} Unmarked ones were written or approved by the user:`,
     ...hits.map(knowledgeHitLine),
-    ...note,
+    ...notes,
   ].join('\n');
 }

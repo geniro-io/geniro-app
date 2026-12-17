@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { ApprovalText } from './team-portrait';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const openRoot = mountRoots();
+
 function textOf(mode: Parameters<typeof ApprovalText>[0]['mode']): string {
   const container = document.createElement('div');
   act(() => {
-    createRoot(container).render(<ApprovalText mode={mode} />);
+    openRoot(container).root.render(<ApprovalText mode={mode} />);
   });
   return container.innerHTML;
 }

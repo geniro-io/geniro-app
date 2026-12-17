@@ -5,13 +5,14 @@ import {
   type EventOutcome,
   MemberEventCard,
   type MemberEventKind,
+  MemberEventLine,
   MonitorEventCard,
 } from './agent-event-card';
 import { type AgentCallEvent, memberIdOfEvent } from './agent-event-payload';
 import {
-  askedEventKey,
   type CallAnswerPairs,
   CallAnswerPairsContext,
+  callEventKey,
   type PairedCallAnswer,
 } from './call-answers';
 import { drawnMonitorEntries, type MonitorNotice } from './monitor-payload';
@@ -115,6 +116,29 @@ function tailOf(event: AgentCallEvent, agent: string | null): string | null {
     : `told ${agent} mid-turn`;
 }
 
+const ENDED_WORDS: Partial<Record<MemberEventKind, string>> = {
+  failed: 'failed',
+  cancelled: 'was cancelled',
+};
+
+/**
+ * The one line of a wake whose ending an earlier card already shows in full, or
+ * null for an event drawn as a card.
+ */
+function repeatLineOf(
+  event: AgentCallEvent,
+  rowId: string,
+  agent: string | null,
+  callee: string,
+  pairs: CallAnswerPairs,
+): string | null {
+  if (!pairs.repeatedEndings.has(callEventKey(rowId, event.callId))) {
+    return null;
+  }
+  const ended = ENDED_WORDS[eventKindOf(event)] ?? 'finished';
+  return `woke ${agent ?? 'the caller'} after ${callee} ${ended}`;
+}
+
 /**
  * What an event's card draws. An 'asked' event is drawn as its caller's question
  * card is, from the pairing of its own row; the other kinds as they always were.
@@ -138,7 +162,7 @@ function eventCardOf(
       outcome: eventOutcomeOf(event),
     };
   }
-  const key = askedEventKey(rowId, event.callId);
+  const key = callEventKey(rowId, event.callId);
   const passedOn = pairs.passedOn.has(key);
   const drawn = questionOutcomeOf(caller, passedOn, pairs.byQuestion.get(key));
   return {
@@ -149,7 +173,10 @@ function eventCardOf(
   };
 }
 
-/** A row telling an agent what became of its calls, one card per call. */
+/**
+ * A row telling an agent what became of its calls, one card per call — one line
+ * for a call whose ending an earlier card already shows.
+ */
 export function AgentCallEventRow({
   events,
   nodes,
@@ -171,12 +198,25 @@ export function AgentCallEventRow({
       {events.map((event, index) => {
         const memberId = memberIdOfEvent(event, nodes);
         const meta = memberId === null ? undefined : nodes?.get(memberId);
+        const name = meta?.name ?? event.callee;
+        const repeat = repeatLineOf(event, rowId, agent, name, pairs);
+        if (repeat !== null) {
+          return (
+            <MemberEventLine
+              key={`${event.callId}:${index}`}
+              kind={eventKindOf(event)}
+              memberId={memberId}
+              callId={event.callId}
+              text={repeat}
+            />
+          );
+        }
         const drawn = eventCardOf(event, rowId, agent ?? 'The caller', pairs);
         return (
           <MemberEventCard
             key={`${event.callId}:${index}`}
             kind={drawn.kind}
-            name={meta?.name ?? event.callee}
+            name={name}
             memberId={memberId}
             meta={meta}
             callId={event.callId}
@@ -200,10 +240,13 @@ export function MonitorEventRow({
   notice,
   agent,
   memoryKey,
+  seq,
 }: {
   notice: MonitorNotice;
   agent: string | null;
   memoryKey: string;
+  /** The notice row's own seq. */
+  seq: number;
 }): React.JSX.Element | null {
   const shown = drawnMonitorEntries(notice);
   if (shown.length === 0) {
@@ -218,6 +261,7 @@ export function MonitorEventRow({
           woke={notice.woke}
           agent={agent}
           memoryKey={`${memoryKey}:${index}`}
+          seq={seq}
         />
       ))}
     </AgentEventStack>

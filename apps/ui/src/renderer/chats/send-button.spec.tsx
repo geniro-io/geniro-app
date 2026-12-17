@@ -1,25 +1,21 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { SendButton } from './send-button';
 
 let container: HTMLElement;
 let root: Root;
 
 function mount(ui: React.ReactElement): HTMLButtonElement {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => root.render(ui));
   return container.querySelector('button') as HTMLButtonElement;
 }
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 const send = {
   label: 'Send',

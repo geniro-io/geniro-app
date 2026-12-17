@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   applySettingsDeepPatch,
@@ -9,6 +9,7 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { OnboardingSettings } from './onboarding-settings';
 import type * as stepRowModule from './step-row';
 import type { SettingsWriteQueue } from './step-row';
@@ -30,17 +31,9 @@ vi.mock('./step-row', async (importOriginal) => {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 beforeEach(() => {
   window.matchMedia = (query: string) => ({
@@ -83,9 +76,7 @@ describe('onboarding settings — typing redraws the field, not the step rows', 
       getSettings: () => Promise.resolve(settings),
       patchSettings,
     });
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     await act(async () => {
       root!.render(<OnboardingSettings enqueue={enqueue} onError={vi.fn()} />);
     });
@@ -120,9 +111,7 @@ describe('onboarding settings — typing redraws the field, not the step rows', 
       getSettings: () => Promise.resolve(settings),
       patchSettings,
     });
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     await act(async () => {
       root!.render(<OnboardingSettings enqueue={enqueue} onError={vi.fn()} />);
     });

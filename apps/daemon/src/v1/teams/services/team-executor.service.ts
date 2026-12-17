@@ -142,6 +142,7 @@ import { MessageSendService } from '../../agents/services/message-send.service';
 import { MilestoneBroker } from '../../agents/services/milestone.broker';
 import { MonitorBroker } from '../../agents/services/monitor.broker';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
+import { MonitorStopNotes } from '../../agents/services/monitor-stop-notes.service';
 import { NotifyBroker } from '../../agents/services/notify.broker';
 import {
   partialOwnerKey,
@@ -296,6 +297,7 @@ import {
   chatTeamIdOf,
   type TeamRun,
 } from '../../agents/utils/run-kind';
+import { runPullRequestRows } from '../../agents/utils/run-pull-request-rows';
 import {
   readPersistedResetWakes,
   resetWakesWire,
@@ -684,6 +686,8 @@ async function approvalSupportByKind(
 interface CallOpeningContext {
   text: string;
   noteSeqs: number[];
+  /** Whether `text` holds the sheet of where things are. */
+  sheet: boolean;
 }
 
 interface ParkedLeadTurn {
@@ -1240,6 +1244,8 @@ export class TeamExecutorService
     @Optional() private readonly signIns?: AccountSignIns,
     /** What the run answered, for its ending's words and whether it was news. */
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
+    /** Stopped monitors no agent was told about. Optional for the positional specs. */
+    @Optional() private readonly monitorStops?: MonitorStopNotes,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -2485,7 +2491,7 @@ export class TeamExecutorService
    * finished the work they watched, and its ending is announced.
    */
   private stillMonitoring(runId: string): boolean {
-    return (this.monitors?.list(runId).length ?? 0) > 0;
+    return (this.monitors?.stillRunning(runId).length ?? 0) > 0;
   }
 
   /**
@@ -3937,10 +3943,30 @@ export class TeamExecutorService
     return loaded === null ? null : stageNotice(loaded.stages, loaded.progress);
   }
 
+  /** Where things are now, for a turn whose conversation holds no sheet yet; null when it has one or there is nothing to say. */
+  private async notesSheetOf(
+    runId: string,
+    memberId: string,
+    caller: string,
+    prompt: string,
+  ): Promise<string | null> {
+    try {
+      return (
+        (await this.teamNotes?.sheetFor(runId, memberId, caller, prompt)) ??
+        null
+      );
+    } catch (err) {
+      this.logger.warn(
+        `team run ${runId} could not read where things are for ${memberId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
   /**
    * What a call's opening message carries after its brief, so the callee
    * starts without a `team_notes` or `memory_search` round trip: the notes
-   * its conversation has not read and, for a conversation with no session yet,
+   * its conversation has not read, the brief's own subjects first, and, for a conversation with no session yet,
    * the shared-memory entries the brief matches. `noteSeqs` are the notes
    * shown, to count as read once the CLI took the message.
    */
@@ -3954,13 +3980,16 @@ export class TeamExecutorService
     const parts: string[] = [];
     let noteSeqs: number[] = [];
     const notes = this.teamNotes?.canUse(runId, memberId)
-      ? await this.teamNotes.unreadForBrief(runId, memberId, caller)
+      ? await this.teamNotes.unreadForBrief(runId, memberId, caller, brief)
       : null;
     if (notes?.status === 'read') {
       const text = teamNotesBriefText(notes);
       if (text !== null) {
         parts.push(text);
         noteSeqs = notes.notes.map((note) => note.seq);
+      }
+      if (notes.sheet !== null) {
+        parts.push(notes.sheet);
       }
     }
     if (newConversation) {
@@ -3975,7 +4004,13 @@ export class TeamExecutorService
         );
       }
     }
-    return parts.length === 0 ? null : { text: parts.join('\n\n'), noteSeqs };
+    return parts.length === 0
+      ? null
+      : {
+          text: parts.join('\n\n'),
+          noteSeqs,
+          sheet: notes?.status === 'read' && notes.sheet !== null,
+        };
   }
 
   /**
@@ -4293,11 +4328,18 @@ export class TeamExecutorService
             callId: this.callBroker.callAnsweredBy(runId, caller),
           }),
           agentName: (memberId) => names.get(memberId) ?? memberId,
+          pullRequests: async () => {
+            const run = await this.runDao.outcomeContextOf(
+              runId,
+              this.em.fork(),
+            );
+            return runPullRequestRows(run);
+          },
         }),
       );
     }
     this.teamNoteDisposers.set(runId, disposers);
-    void broker.prime(runId);
+    void broker.prime(runId, hostToolNodes[0]?.id);
   }
 
   /**
@@ -4914,13 +4956,14 @@ export class TeamExecutorService
         this.callBroker.awaitingCalls(run.id),
         this.workingRoots.get(run.id)?.size ?? 0,
         null,
-        this.monitors?.list(run.id).length ?? 0,
+        this.monitors?.stillRunning(run.id).length ?? 0,
         projectNames.get(run.projectId ?? '') ?? null,
         false,
         null,
         null,
         this.backgroundWork.newestShellOpenedAt(run.id),
         this.callBroker.callsWaiting(run.id),
+        this.monitorStops?.count(run.id) ?? 0,
       ),
     );
   }
@@ -7609,12 +7652,26 @@ export class TeamExecutorService
         callContext?.folder === undefined
           ? cwd
           : callTurnFolder(cwd, callContext.folder);
-      // Until this member has a reading of its own, its model's known window
-      // arms the FIRST turn — see `firstTurnWindow`. Asked only of a member that
+      // A member a pass starts owns a separate conversation. Its call
+      // turns must never overwrite that conversation's session or context.
+      // A call-only member keeps pool member 1's readings on its member row.
+      const turnPoolMember = extras.poolMember ?? callContext?.poolMember;
+      const otherPoolMember =
+        callContext?.poolMember !== undefined && callContext.poolMember !== 1;
+      const separateCallState =
+        otherPoolMember ||
+        (callContext !== undefined && !onDemand.has(node.id));
+      // The member's own reading, which a separate call never takes: it runs
+      // another conversation, on another pool member's model at times.
+      const ownWindow = separateCallState
+        ? null
+        : (nodeWindows.get(node.id) ?? null);
+      // Without one, its model's known window arms the turn — see
+      // `firstTurnWindow`. Asked only of a member that
       // has a threshold, since resolving a model may probe the CLI, and ahead
       // of the stop check below so a Stop during the probe is still honoured.
       const firstWindow =
-        node.autoCompactPercent && !nodeWindows.has(node.id)
+        node.autoCompactPercent && ownWindow === null
           ? await untilStopped(
               firstTurnWindow(
                 adapter,
@@ -7661,7 +7718,7 @@ export class TeamExecutorService
           event.phase === 'finished' &&
           event.parentToolUseId === undefined
         ) {
-          this.teamNotes?.forgetShown(runId, noteConversation);
+          this.teamNotes?.contextReset(runId, noteConversation);
         }
       };
       const forgetNoteReadsLeftOpen = (): void => {
@@ -7679,6 +7736,11 @@ export class TeamExecutorService
         : null;
       const stageLine =
         plainTurn && stageMap !== null ? await this.stageNoticeOf(runId) : null;
+      // A call's opening notes carry the sheet themselves.
+      const notesSheet =
+        plainTurn && !callContext?.opening
+          ? await this.notesSheetOf(runId, node.id, caller, prompt)
+          : null;
       let deliveryNoticeAcknowledged = false;
       const threadMessages =
         plainTurn && callContext === undefined && leadIds.has(node.id)
@@ -7944,15 +8006,6 @@ export class TeamExecutorService
         );
       };
 
-      // A member a pass starts owns a separate conversation. Its call
-      // turns must never overwrite that conversation's session or context.
-      // A call-only member keeps pool member 1's readings on its member row.
-      const turnPoolMember = extras.poolMember ?? callContext?.poolMember;
-      const otherPoolMember =
-        callContext?.poolMember !== undefined && callContext.poolMember !== 1;
-      const separateCallState =
-        otherPoolMember ||
-        (callContext !== undefined && !onDemand.has(node.id));
       const stampUsage =
         otherPoolMember ||
         extras.poolMember !== undefined ||
@@ -8015,9 +8068,7 @@ export class TeamExecutorService
        */
       const questionCapable = adapter.getConfig().questionToolName !== null;
       const approval = resolveApproval(node).mode;
-      const nodeWindow = separateCallState
-        ? null
-        : (nodeWindows.get(node.id) ?? firstWindow);
+      const nodeWindow = ownWindow ?? firstWindow;
       // Asked of the adapter, never inferred from the agent kind — the team
       // twin of `ChatService`'s probe, and the answer is per INSTALLED binary
       // (an older claude rejects the flag on argv). Without it a member never
@@ -8128,6 +8179,9 @@ export class TeamExecutorService
       const openingContext = plainTurn ? (callContext?.opening ?? null) : null;
       let openingNotesShown = false;
       const markOpeningNotesShown = (): void => {
+        if (notesSheet !== null || openingContext?.sheet === true) {
+          this.teamNotes?.markSheetShown(runId, noteConversation);
+        }
         if (openingContext !== null && openingContext.noteSeqs.length > 0) {
           this.teamNotes?.markShown(
             runId,
@@ -8149,6 +8203,7 @@ export class TeamExecutorService
             deliveryNotice?.prompt ?? null,
             prompt,
             openingContext?.text ?? null,
+            notesSheet,
             threadMessages.length === 0
               ? null
               : threadMessagesPrompt(threadMessages),
@@ -8174,10 +8229,8 @@ export class TeamExecutorService
         // The member's threshold handed to the CLI ITSELF, so a turn that fills
         // the window compacts inside itself rather than running to the end and
         // being judged by `compactIfDue` when it is already too late. The same
-        // percent both rules read, so the two can only ever agree; absent while
-        // no window is known for this member or its model, and absent for good on
-        // a CLI with no such control — `compactIfDue` remains the threshold there.
-        ...(nodeWindow !== null && node.autoCompactPercent
+        // percent both rules read, so the two can only ever agree.
+        ...(node.autoCompactPercent
           ? {
               autoCompact: {
                 percent: node.autoCompactPercent,
@@ -8477,7 +8530,11 @@ export class TeamExecutorService
             return;
           }
           // Session creation alone does not mean the CLI took its prompt.
-          if (openingContext !== null && !openingNotesShown && promptTaken) {
+          if (
+            (openingContext !== null || notesSheet !== null) &&
+            !openingNotesShown &&
+            promptTaken
+          ) {
             openingNotesShown = true;
             markOpeningNotesShown();
           }
@@ -8928,6 +8985,13 @@ export class TeamExecutorService
           ) {
             if (event.phase === 'started') {
               this.partials.retire(runId, ownerKey, node.id);
+            }
+            if (event.phase === 'finished') {
+              // Every reading so far is of the conversation it replaced:
+              // `compactIfDue` judges the new one by its own, from here on.
+              firstContextTokens = null;
+              lastContextTokens = event.postTokens || null;
+              this.compactionBaselines.set(sessionKey, 'pending');
             }
             if (callContext === undefined) {
               announceCompacting(event.phase === 'started');
@@ -12340,7 +12404,7 @@ export class TeamExecutorService
       if (
         node === null ||
         cancelRequested ||
-        runFinished ||
+        (runFinished && !reopened) ||
         !liveConversations.has(caller) ||
         this.adapterFor(node.agent).getConfig().followUp.interrupts
       ) {

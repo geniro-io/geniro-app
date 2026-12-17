@@ -55,12 +55,14 @@ const note = (seq: number, callId: string | null): TeamNote => ({
   seq,
   kind: 'fact',
   text: `note ${seq}`,
+  subject: null,
   memberId: 'engineer',
   conversationId: null,
   callId,
   createdAt: '2026-11-11T10:00:00.000Z',
   supersedes: null,
   supersededBy: null,
+  settled: null,
 });
 
 const button = (seq: number, callId: string | undefined): LiveAction => ({

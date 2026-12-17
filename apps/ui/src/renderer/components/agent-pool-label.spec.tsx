@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentPoolLabel } from './agent-pool-label';
 
 (
@@ -13,23 +14,14 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLDivElement {
-  host = document.createElement('div');
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ root, container: host } = openRoot());
   act(() => {
     root!.render(element);
   });
   return host;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('AgentPoolLabel', () => {
   it('names the first member and counts the rest in ONE label', () => {

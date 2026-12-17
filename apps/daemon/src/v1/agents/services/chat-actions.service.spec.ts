@@ -93,7 +93,7 @@ describe('ChatActionsService (in-memory sqlite)', () => {
       } as unknown as ChatShellsService,
       { all: () => new Map() } as unknown as AgentAdapterRegistry,
       seqs,
-      { list: () => [] } as unknown as MonitorRegistry,
+      { stillRunning: () => [] } as unknown as MonitorRegistry,
       kindRowsPassthrough(items),
       new RunHoldRegistry(),
     );

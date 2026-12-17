@@ -338,6 +338,7 @@ describe('isSettledRunStatus', () => {
     'failed',
     'cancelled',
     'skipped',
+    'monitor-stopped',
   ];
   const unsettled: RunStatusKind[] = [
     'pending',
@@ -350,7 +351,7 @@ describe('isSettledRunStatus', () => {
     'untracked',
   ];
 
-  it('reports the four end states as settled', () => {
+  it('reports every end state as settled', () => {
     for (const kind of settled) {
       expect(isSettledRunStatus(kind), kind).toBe(true);
     }
@@ -498,6 +499,24 @@ describe('a monitor still running after its turn', () => {
     expect(displayRunStatus({ ...settled, monitorsRunning: false })).toBe(
       'completed',
     );
+  });
+
+  it('reads a finished run whose monitor the user stopped as that, not as completed', () => {
+    expect(displayRunStatus({ ...settled, monitorStopped: true })).toBe(
+      'monitor-stopped',
+    );
+    expect(
+      displayRunStatus({
+        ...settled,
+        monitorStopped: true,
+        monitorsRunning: true,
+      }),
+    ).toBe('monitoring');
+    for (const status of ['running', 'cancelled', 'failed'] as const) {
+      expect(
+        displayRunStatus({ ...settled, status, monitorStopped: true }),
+      ).toBe(status);
+    }
   });
 
   it('is outranked by the agent working, a question, and background work', () => {

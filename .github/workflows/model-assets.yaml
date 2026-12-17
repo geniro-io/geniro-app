@@ -1,14 +1,15 @@
 name: Model assets
 
 # Publishes the search model's files to the pre-release tag the manifest names;
-# the app downloads the model from that tag. Runs by itself when a push to main
-# changes the manifest or this file, and by hand from main. Only files missing
+# the app downloads the model from that tag. Runs by itself when a push to
+# develop (where changes land first, so a beta never names a tag nobody
+# published) changes the manifest or this file, and by hand from develop. Only files missing
 # or not fully uploaded are published; a file already uploaded whole is never
 # replaced, since installed apps pin its hash, so a different one fails the run.
 on:
   push:
     branches:
-      - main
+      - develop
     paths:
       - apps/ui/src/main/search-model/search-model.manifest.json
       - .github/workflows/model-assets.yaml
@@ -23,7 +24,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:

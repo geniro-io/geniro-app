@@ -37,6 +37,7 @@ import { NO_CALL_INDEX } from '../../agents/__tests__/no-call-index';
 import { NO_COMMANDS } from '../../agents/__tests__/no-commands';
 import { NO_STOPS } from '../../agents/__tests__/no-stops';
 import { notifyBrokerForSpecs } from '../../agents/__tests__/notify-broker';
+import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
 import type {
   AdapterConfig,
@@ -151,7 +152,7 @@ import type {
   SurfaceRowSink,
   SurfaceService,
 } from '../../agents/services/surface.service';
-import { TeamNoteBroker } from '../../agents/services/team-note.broker';
+import type { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import type { ThreadAnswerService } from '../../agents/services/thread-answer.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
@@ -267,6 +268,9 @@ class FakeRunDao {
   statusGate: { status: string; gate: Promise<void> } | null = null;
   private n = 0;
   async getById(id: string): Promise<Run | null> {
+    return this.runs.get(id) ?? null;
+  }
+  async outcomeContextOf(id: string): Promise<Run | null> {
     return this.runs.get(id) ?? null;
   }
   /**
@@ -1411,7 +1415,7 @@ function refuseConfigDirs(adapter: FakeAdapter): void {
 
 /** A monitor registry with one monitor running on every run. */
 const ONE_MONITOR_RUNNING = {
-  list: () => [{ id: 'm1' }],
+  stillRunning: () => [{ id: 'm1' }],
   stopRun: () => undefined,
   stopConversation: () => undefined,
   isRunningFor: () => true,
@@ -1826,7 +1830,7 @@ function setup(
       };
     },
   } as unknown as SurfaceService;
-  const teamNotes = new TeamNoteBroker(em, itemDao as unknown as ItemDao);
+  const teamNotes = teamNoteBrokerOver(em, itemDao as unknown as ItemDao);
   const milestones = new MilestoneBroker(em, {
     newestRowsOfKinds: async (runId: string) =>
       itemDao.items.filter(
@@ -3227,6 +3231,73 @@ describe('TeamExecutorService', () => {
       completeTurn(woken, 'read it');
       await drain();
       expect(threadInbox.markDelivered).toHaveBeenCalledWith(run.id, ['m1']);
+    });
+  });
+
+  it('tells a lead working in a reopened run that a call of its finished, as it does in a pass', async () => {
+    const { service, claude, callBroker, itemDao, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'calls',
+      team: teamOf([member('a'), member('callee')], { name: 'calls' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'one',
+      agent: 'callee',
+      message: 'build it',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[1]!, 'built it');
+    await drain();
+    const leadTurn = claude.starts[2]!;
+    expect(leadTurn.settled).toBe(false);
+
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'two',
+      agent: 'callee',
+      message: 'review it',
+      mode: 'async',
+    });
+    await drain();
+    completeTurn(claude.starts[3]!, 'reviewed it');
+    await drain();
+
+    expect(leadTurn.settled).toBe(false);
+    expect(leadTurn.sendUserMessage).toHaveBeenCalledTimes(1);
+    const told = itemDao.items
+      .filter((row) => row.runId === run.id && row.kind === 'system')
+      .map((row) => JSON.parse(String(row.payload)) as Record<string, unknown>)
+      .filter((payload) => 'toldWorking' in payload);
+    expect(told).toEqual([
+      expect.objectContaining({
+        toldWorking: expect.objectContaining({
+          callId: 'call-2',
+          reason: 'finished',
+          status: 'completed',
+          result: 'reviewed it',
+        }),
+      }),
+    ]);
+
+    completeTurn(leadTurn, 'still writing');
+    await drain();
+    expect(claude.starts).toHaveLength(5);
+    expect(claude.starts[4]!.input.prompt).toContain('call-2');
+    const woken = itemDao.items
+      .filter((row) => row.runId === run.id && row.kind === 'system')
+      .map((row) => JSON.parse(String(row.payload)) as { wake?: unknown })
+      .flatMap((payload) => payload.wake ?? []);
+    expect(woken.at(-1)).toMatchObject({
+      callId: 'call-2',
+      status: 'completed',
+      result: 'reviewed it',
     });
   });
 
@@ -10201,6 +10272,8 @@ describe('TeamExecutorService — agent calls', () => {
     const read = await teamNotes.read(run.id, 'b', 'b', {
       kinds: [],
       author: null,
+      subject: null,
+      query: null,
       since: null,
       before: null,
       limit: 50,
@@ -10223,6 +10296,8 @@ describe('TeamExecutorService — agent calls', () => {
     const UNREAD_NOTES = {
       kinds: [],
       author: null,
+      subject: null,
+      query: null,
       since: null,
       before: null,
       limit: 50,
@@ -10378,10 +10453,56 @@ describe('TeamExecutorService — agent calls', () => {
     });
   });
 
+  it('opens the lead’s next turn with the sheet once, and again after its context was compacted', async () => {
+    const { service, claude, teamNotes } = setup();
+    const run = await service.startRun({
+      slug: 'c',
+      team: CALL_WF,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const first = claude.starts.at(-1)!;
+    expect(first.input.prompt).not.toContain('Where things are now');
+    first.emit({ type: 'session', sessionId: 's-lead' });
+    await teamNotes.write(run.id, 'helper', 'helper', {
+      kind: 'pointer',
+      subject: 'stand:checkout-fix',
+      text: 'port 47625',
+    });
+    completeTurn(first, 'done');
+    await drain();
+
+    const turnOn = async (prompt: string, compacts = false) => {
+      await service.sendMessage(run.id, prompt);
+      await drain();
+      const turn = claude.starts.at(-1)!;
+      turn.emit({ type: 'session', sessionId: 's-lead' });
+      turn.emit({ type: 'text', text: 'on it' });
+      if (compacts) {
+        turn.emit({
+          type: 'context_compacted',
+          phase: 'finished',
+          trigger: 'auto',
+          preTokens: 900_000,
+          postTokens: 20_000,
+        });
+      }
+      completeTurn(turn, 'done');
+      await drain();
+      return turn.input.prompt;
+    };
+    expect(await turnOn('second')).toContain('port 47625');
+    expect(await turnOn('third', true)).not.toContain('Where things are now');
+    expect(await turnOn('fourth')).toContain('port 47625');
+  });
+
   describe("a call's opening message", () => {
     const UNREAD_NOTES = {
       kinds: [],
       author: null,
+      subject: null,
+      query: null,
       since: null,
       before: null,
       limit: 50,
@@ -10465,6 +10586,95 @@ describe('TeamExecutorService — agent calls', () => {
       expect(teamNotes.unreadCount(run.id, helper)).toBe(0);
       completeTurn(turn, 'booted');
       await drain();
+    });
+
+    it('carries the sheet of where things are after the notes, and a later turn of that conversation only after a compaction', async () => {
+      const { claude, callBroker, run, teamNotes } = await callingHelper();
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'pointer',
+        subject: 'stand:checkout-fix',
+        text: 'port 47625',
+      });
+      const call = (thread?: string) =>
+        void callBroker.callAgent(run.id, 'orch', {
+          title: 'stand',
+          agent: 'helper',
+          message: 'boot the stand',
+          mode: 'async',
+          ...(thread === undefined ? {} : { thread }),
+        });
+      call();
+      await drain();
+      const turn = claude.starts.at(-1)!;
+      const { prompt } = turn.input;
+      const sheetAt = prompt.indexOf('[geniro] Where things are now');
+      expect(sheetAt).toBeGreaterThan(prompt.indexOf('[geniro] Team notes'));
+      expect(prompt.slice(sheetAt)).toMatch(
+        /- stand:checkout-fix · orch: note \d+ above/,
+      );
+      turn.emit({ type: 'session', sessionId: 's-helper' });
+      turn.emit({ type: 'text', text: 'booting' });
+      await drain();
+      const sheetNow = () =>
+        teamNotes.sheetFor(
+          run.id,
+          'helper',
+          callerKey('helper', 'call-1'),
+          'go on',
+        );
+      expect(await sheetNow()).toBeNull();
+      turn.emit({
+        type: 'context_compacted',
+        phase: 'finished',
+        trigger: 'auto',
+        preTokens: 900_000,
+        postTokens: 20_000,
+      });
+      await drain();
+      expect(await sheetNow()).toContain('port 47625');
+      completeTurn(turn, 'booted');
+      await drain();
+    });
+
+    it('puts the notes about the pull request the brief names first, its repository read off the run', async () => {
+      const { claude, callBroker, run, runDao, teamNotes } =
+        await callingHelper();
+      runDao.runs.get(run.id)!.pullRequests = JSON.stringify([
+        {
+          owner: 'acme',
+          repo: 'web',
+          number: 971,
+          url: 'https://github.com/acme/web/pull/971',
+          seq: 1,
+        },
+      ]);
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'pointer',
+        subject: 'pr:971',
+        text: 'screenshots are in /shots',
+      });
+      await teamNotes.write(run.id, 'orch', 'orch', {
+        kind: 'decision',
+        text: 'use gRPC',
+      });
+      void callBroker.callAgent(run.id, 'orch', {
+        title: 'review',
+        agent: 'helper',
+        message: 'review #971',
+        mode: 'async',
+      });
+      await drain();
+
+      const { prompt } = claude.starts.at(-1)!.input;
+      const places = [
+        'Those about your task (pr:acme/web#971) come first',
+        'pointer · about pr:acme/web#971',
+        'screenshots are in /shots',
+        'use gRPC',
+        'the fixture folder is read-only',
+      ].map((words) => prompt.indexOf(words));
+      expect(places).not.toContain(-1);
+      expect(places).toEqual(places.toSorted((a, b) => a - b));
     });
 
     it('still opens the call with its notes when the memory match fails', async () => {
@@ -16624,6 +16834,57 @@ describe('TeamExecutorService — agent calls', () => {
         agentKind: 'cursor-agent',
       });
 
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
+    it('arms a call another pool member runs with that member’s own threshold and its own model’s window', async () => {
+      const harness = setup(undefined, {
+        contextWindows: {
+          [FakeContextWindowStore.key('claude', 'claude-haiku-5-5')]: 1_000_000,
+        },
+        resolutions: { haiku: 'claude-haiku-5-5' },
+      });
+      const run = await harness.service.startRun({
+        slug: 'pool-threshold',
+        team: {
+          ...CALL_WF,
+          members: CALL_WF.members.map((node) =>
+            node.id === 'helper'
+              ? {
+                  ...node,
+                  autoCompactPercent: 50,
+                  pool: [
+                    {
+                      agent: 'claude' as const,
+                      model: 'haiku',
+                      autoCompactPercent: 70,
+                    },
+                  ],
+                }
+              : node,
+          ),
+        },
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      const { claude, callBroker } = harness;
+
+      const envelope = callBroker.callAgent(run.id, 'orch', {
+        title: 'long work',
+        agent: 'helper',
+        message: 'x',
+        member: 2,
+      });
+      await drain();
+      expect(claude.starts[1]!.input.model).toBe('haiku');
+      expect(claude.starts[1]!.input.autoCompact).toEqual({
+        percent: 70,
+        windowTokens: 1_000_000,
+      });
+      completeTurn(claude.starts[1]!, 'ok');
+      await envelope;
       completeTurn(claude.starts[0]!, 'done');
       await drain();
     });
@@ -25104,6 +25365,72 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     );
   });
 
+  it('does not compact again after a turn that compacted itself and reported nothing since', async () => {
+    const { service, claude, runDao } = setup();
+    const run = await service.startRun({
+      slug: 'chain',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = turnsOf(claude, 'role-a')[0]!;
+    turn.emit({
+      type: 'context_progress',
+      contextTokens: 170_000,
+      contextWindowTokens: 200_000,
+    });
+    turn.emit({
+      type: 'context_compacted',
+      phase: 'finished',
+      trigger: 'auto',
+      preTokens: 170_000,
+      postTokens: null,
+    });
+    completeTurn(turn, 'A done');
+    await drain();
+
+    expect(promptsOf(claude)).not.toContain('/compact');
+    expect(runDao.runs.get(run.id)?.status).toBe('completed');
+  });
+
+  it('measures a turn that compacted itself against what that left behind', async () => {
+    const { service, claude } = setup();
+    const run = await service.startRun({
+      slug: 'chain',
+      team: CHAIN,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    const turn = turnsOf(claude, 'role-a')[0]!;
+    for (const contextTokens of [170_000, 105_000]) {
+      turn.emit({
+        type: 'context_progress',
+        contextTokens,
+        contextWindowTokens: 200_000,
+      });
+      if (contextTokens === 170_000) {
+        turn.emit({
+          type: 'context_compacted',
+          phase: 'finished',
+          trigger: 'auto',
+          preTokens: 170_000,
+          postTokens: null,
+        });
+      }
+    }
+    fillAndComplete(turn, 110_000, 'A done');
+    await drain();
+    expect(promptsOf(claude)).not.toContain('/compact');
+
+    await service.sendMessage(run.id, 'more');
+    await drain();
+    fillAndComplete(turnsOf(claude, 'role-a')[1]!, 130_000, 'A again');
+    await drain();
+    expect(promptsOf(claude)).toContain('/compact');
+  });
+
   it('leaves a member under its threshold alone', async () => {
     const { service, claude, runDao } = setup();
     const run = await service.startRun({
@@ -25635,7 +25962,10 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     });
     await drain();
     const first = turnsOf(claude, 'role-a')[0]!;
-    expect(first.input.autoCompact).toBeUndefined();
+    expect(first.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: null,
+    });
     fillAndComplete(first, 10_000, 'A done');
     await drain();
 
@@ -25818,7 +26148,10 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
       ),
     });
 
-    expect(first.input.autoCompact).toBeUndefined();
+    expect(first.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: null,
+    });
     await settleAs(harness, first, 'claude-haiku-5-5', 1_000_000);
   });
 
@@ -26015,7 +26348,10 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
   it('arms the next run’s first turn from the window its model measured in this one', async () => {
     const harness = setup(undefined, { resolutions: RESOLVES });
     const first = await firstTurnOfA(harness, HAIKU_CHAIN);
-    expect(first.input.autoCompact).toBeUndefined();
+    expect(first.input.autoCompact).toEqual({
+      percent: 50,
+      windowTokens: null,
+    });
     await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
 
     const next = await firstTurnOfA(harness, HAIKU_CHAIN, 'again');

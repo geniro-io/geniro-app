@@ -25,6 +25,7 @@ import {
   collectCallBlocks,
   collectSubagentBlocks,
   countTools,
+  entryEndSeq,
   entryStartSeq,
   freshLivePayload,
   groupCallActivity,
@@ -43,6 +44,7 @@ import {
   type SubagentBlockEntry,
   subagentBlockStatus,
   subagentSpokeSince,
+  type TeamNotesEntry,
   toolCallSummary,
   type ToolGroupEntry,
   toolGroupOperations,
@@ -2296,6 +2298,95 @@ describe('groupTranscript', () => {
     ]);
 
     expect(entries.map((e) => e.type)).toEqual(['script']);
+  });
+
+  describe('team notes written one after another', () => {
+    const note = (text: string, memberId = 'helper', over = {}): ChatItem =>
+      item(
+        'team_note',
+        {
+          kind: 'fact',
+          text,
+          nodeId: memberId,
+          conversationId: null,
+          ...over,
+        },
+        memberId,
+      );
+
+    it('folds them into one entry holding each, whoever wrote them, and leaves a note on its own as its row', () => {
+      const notes = [note('a'), note('b', 'reviewer'), note('c')];
+      const alone = note('d');
+      const entries = groupTranscript([
+        ...notes,
+        item('message', { text: 'done' }, 'helper'),
+        alone,
+      ]);
+
+      expect(entries.map((entry) => entry.type)).toEqual([
+        'team-notes',
+        'item',
+        'item',
+      ]);
+      const run = entries[0] as TeamNotesEntry;
+      expect(run.notes.map((row) => row.id)).toEqual(notes.map((n) => n.id));
+      expect(run.id).toBe(notes[0]!.id);
+      expect(entryStartSeq(run)).toBe(notes[0]!.seq);
+      expect(entryEndSeq(run)).toBe(notes[2]!.seq);
+    });
+
+    it("joins no member's turn block, as a single note does not", () => {
+      const entries = buildTurnBlocks(
+        groupTranscript([
+          item('message', { text: 'on it' }, 'helper'),
+          note('a'),
+          note('b'),
+        ]),
+      );
+
+      expect(entries.map((entry) => entry.type)).toEqual([
+        'turn-block',
+        'team-notes',
+      ]);
+    });
+
+    it('draws the notes one script wrote inside its card, also those stored before rows named their call', () => {
+      const SERVER = 'mcp__geniro-run-1__';
+      const inner = (row: ChatItem): ChatItem => ({
+        ...row,
+        payload: {
+          ...(row.payload as Record<string, unknown>),
+          parentCallId: 'x30',
+        },
+      });
+      const script = call(`${SERVER}execute`, 'x30', { code: '1' }, 'helper');
+      const first = inner(call(`${SERVER}team_note`, 'x30#1', {}, 'helper'));
+      const old = note('stored before');
+      const second = inner(call(`${SERVER}team_note`, 'x30#2', {}, 'helper'));
+      const tagged = note('stored since', 'helper', { scriptCallId: 'x30#2' });
+      const outside = note('not of the script');
+      const entries = groupTranscript([
+        script,
+        first,
+        old,
+        inner(result('x30#1', `Saved as note ${old.seq}. 2 unread.`, 'helper')),
+        second,
+        tagged,
+        inner(result('x30#2', `Saved as note ${tagged.seq}.`, 'helper')),
+        result('x30', '{"logs":[],"calls":2}', 'helper'),
+        outside,
+      ]);
+
+      expect(entries.map((entry) => entry.type)).toEqual(['script', 'item']);
+      const calls = (entries[0] as PairCardEntry).pair.scriptCalls ?? [];
+      expect(
+        calls.map((pair) =>
+          (pair.scriptElements ?? []).map(
+            (entry) => entry.type === 'item' && entry.item.id,
+          ),
+        ),
+      ).toEqual([[old.id], [tagged.id]]);
+    });
   });
 
   describe("a script's own rows, drawn on the calls they belong to", () => {

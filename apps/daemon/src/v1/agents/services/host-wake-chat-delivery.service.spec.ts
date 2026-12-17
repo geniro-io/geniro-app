@@ -113,6 +113,23 @@ describe('HostWakeChatDelivery', () => {
     expect(JSON.stringify(options?.hostRow)).not.toContain('#k=');
   });
 
+  it('tells a wake with no note that the user’s Stop dropped it', async () => {
+    const h = harness();
+    h.delivery.startDelivering();
+    h.setHold('wait');
+    const dropped = vi.fn();
+    h.bus.publish({ ...wake(vi.fn()), note: null, onDropped: dropped });
+
+    h.stop();
+
+    expect(dropped).toHaveBeenCalledTimes(1);
+    expect(h.oweKeyNote).not.toHaveBeenCalled();
+    h.setHold(null);
+    h.settle();
+    await Promise.resolve();
+    expect(h.sendMessage).not.toHaveBeenCalled();
+  });
+
   it('holds a wake while the agent works and delivers it when the turn settles', async () => {
     const h = harness();
     h.delivery.startDelivering();

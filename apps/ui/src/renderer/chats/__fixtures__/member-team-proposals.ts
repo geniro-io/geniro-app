@@ -83,6 +83,94 @@ export const RECORDED_REPLACE_PROPOSAL: unknown = {
   },
 };
 
+export const PROPOSED_PICTURE_ID = `${'c'.repeat(64)}.jpg`;
+const REVIEWER_PICTURED = {
+  ...REVIEWER_ASKS,
+  avatar: { kind: 'picture', value: PROPOSED_PICTURE_ID },
+};
+
+/** The reviewer's emoji replaced by a picture the agent sent as a file. */
+export const PICTURE_PROPOSAL: unknown = {
+  ...(RECORDED_REPLACE_PROPOSAL as object),
+  summary: 'Give the reviewer the portrait you picked.',
+  pictures: [{ memberId: 'reviewer', id: PROPOSED_PICTURE_ID }],
+  diff: {
+    ...(RECORDED_REPLACE_PROPOSAL as { diff: object }).diff,
+    changedMembers: [
+      {
+        id: 'reviewer',
+        fields: [
+          {
+            field: 'avatar',
+            before: '{"kind":"emoji","value":"🌌"}',
+            after: JSON.stringify(REVIEWER_PICTURED.avatar),
+          },
+        ],
+      },
+    ],
+  },
+  team: {
+    ...(RECORDED_REPLACE_PROPOSAL as { team: object }).team,
+    members: [CODER_ASKS, REVIEWER_PICTURED],
+  },
+};
+
+/** A new team whose reviewer comes with a picture. */
+export const NEW_PICTURED_PROPOSAL: unknown = {
+  mode: 'create',
+  autoAgents: [],
+  slug: 'review-pair',
+  pictures: [{ memberId: 'reviewer', id: PROPOSED_PICTURE_ID }],
+  team: (PICTURE_PROPOSAL as { team: object }).team,
+};
+
+const WORK_PROFILE = {
+  configDir: '/Users/me/work/claude',
+  name: 'Work account',
+};
+const REVIEWER_PICTURED_ON_PROFILE = {
+  ...REVIEWER_PICTURED,
+  configDir: WORK_PROFILE.configDir,
+};
+
+/** The reviewer gets a picture and a CLI profile in one change. */
+export const PICTURE_AND_PROFILE_PROPOSAL: unknown = {
+  ...(PICTURE_PROPOSAL as object),
+  summary: 'Give the reviewer the portrait you picked and your work account.',
+  profiles: [WORK_PROFILE],
+  diff: {
+    ...(PICTURE_PROPOSAL as { diff: object }).diff,
+    changedMembers: [
+      {
+        id: 'reviewer',
+        fields: [
+          {
+            field: 'avatar',
+            before: '{"kind":"emoji","value":"🌌"}',
+            after: JSON.stringify(REVIEWER_PICTURED.avatar),
+          },
+          {
+            field: 'configDir',
+            before: '(unset)',
+            after: JSON.stringify(WORK_PROFILE.configDir),
+          },
+        ],
+      },
+    ],
+  },
+  team: {
+    ...(PICTURE_PROPOSAL as { team: object }).team,
+    members: [CODER_ASKS, REVIEWER_PICTURED_ON_PROFILE],
+  },
+};
+
+/** A new team whose reviewer comes with a picture and a CLI profile. */
+export const NEW_PICTURED_ON_PROFILE_PROPOSAL: unknown = {
+  ...(NEW_PICTURED_PROPOSAL as object),
+  profiles: [WORK_PROFILE],
+  team: (PICTURE_AND_PROFILE_PROPOSAL as { team: object }).team,
+};
+
 export const REPLACE_TO_AUTO_PROPOSAL: unknown = {
   'mode': 'replace',
   'autoAgents': ['Coder (coder)', 'Tester (tester) — pool member 2'],
@@ -397,6 +485,7 @@ export const RUN_START_PROPOSAL: unknown = {
         'role': 'Reads the diff',
         'agent': 'codex',
         'model': null,
+        'profile': 'Manifest lab',
         'approval': 'auto',
       },
       'task': 'Read the diff and run the specs',
@@ -665,6 +754,9 @@ const BIG_CHANGE_MEMBERS = [
 /** A replacement of the eight-agent team: members changed past the sixth row, one removed, the stage order changed, one approval made automatic. */
 export const BIG_TEAM_CHANGE: unknown = {
   'mode': 'replace',
+  'profiles': [
+    { 'configDir': '/Users/me/work/claude', 'name': 'Work account' },
+  ],
   'autoAgents': ['Scribe (scribe)'],
   'summary':
     'Retires the legacy bot and gate, and lets the scribe run without asking.',

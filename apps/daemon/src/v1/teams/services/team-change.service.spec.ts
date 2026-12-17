@@ -20,6 +20,7 @@ import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.ad
 import type { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
+import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { TeamChangeLogDao } from '../dao/team-change-log.dao';
 import type { Team, TeamChangeLogRecord } from '../teams.types';
@@ -164,6 +165,7 @@ describe('TeamChangeService', () => {
         { fork: () => ({}) } as never,
       ),
       freshSessionBases as unknown as FreshSessionBaseService,
+      knownCliProfiles(),
     );
   });
 
@@ -297,6 +299,7 @@ describe('TeamChangeService', () => {
       } as unknown as TeamChangeLogDao),
       {} as TeamOverlayService,
       {} as FreshSessionBaseService,
+      knownCliProfiles(),
     );
 
     await expect(
@@ -1020,6 +1023,7 @@ describe('TeamChangeService', () => {
       {
         measure: () => Promise.reject(new Error('SQLITE_BUSY')),
       } as unknown as FreshSessionBaseService,
+      knownCliProfiles(),
     );
 
     const described = await sized.describe('dev-team', null);

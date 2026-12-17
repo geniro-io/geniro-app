@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { ACTION_RETRY_MS } from './use-chat-actions';
 import {
   type ReviewComment,
@@ -61,7 +62,7 @@ function Probe(props: Props): null {
 
 async function render(props: Props): Promise<void> {
   if (root === null) {
-    root = createRoot(document.createElement('div'));
+    root = openRoot(document.createElement('div')).root;
   }
   await act(async () => {
     root!.render(<Probe {...props} />);
@@ -69,11 +70,12 @@ async function render(props: Props): Promise<void> {
 }
 
 afterEach(() => {
-  act(() => root?.unmount());
   root = null;
   seen = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 function comment(id: string, status: ReviewComment['status']): ReviewComment {
   return {

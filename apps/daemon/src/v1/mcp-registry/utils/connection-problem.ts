@@ -235,6 +235,13 @@ const FIXED_WORDS: readonly string[] = [
   ...Object.values(WORDS),
 ];
 
+/** Whether a worded reason says the server gave no answer, rather than refused. */
+export function gotNoAnswer(reason: string | null): boolean {
+  return (
+    reason !== null && /^(No answer in |Timed out connecting)/.test(reason)
+  );
+}
+
 /**
  * Whether a reason is one of the worded ones above, optionally with the place
  * it names, and so carries no text a server or a command wrote.

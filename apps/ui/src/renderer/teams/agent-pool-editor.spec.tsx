@@ -1,18 +1,20 @@
 // @vitest-environment jsdom
 import { act, type ComponentProps, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
   findSettingRow,
+  modelChip,
   openModelChip,
   pageOptionTexts,
   press as pressNode,
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AgentApprovalCapability,
   AgentIdentityCapability,
@@ -37,12 +39,7 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const AGENTS = [
   { agent: 'claude', displayName: 'Claude Code', shortName: 'claude' },
@@ -88,9 +85,7 @@ function renderEditor(
   extra: Partial<ComponentProps<typeof AgentPoolEditor>> = {},
 ): ReturnType<typeof vi.fn> {
   const onChange = vi.fn();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root?.render(
       <AgentPoolEditor
@@ -243,9 +238,7 @@ describe('AgentPoolEditor', () => {
         />
       );
     }
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => root?.render(<Harness />));
     const rows = (): Element[] => [
       ...document.querySelectorAll('[data-slot="agent-pool-member"]'),
@@ -528,6 +521,63 @@ describe('AgentPoolEditor', () => {
         },
       }),
       false,
+    );
+  });
+
+  it.each([
+    {
+      name: 'a saved profile, in its colour',
+      member: { agent: 'claude', configDir: '/profiles/manifest' },
+      reads: '·Claude Manifest',
+      color: 'orange',
+    },
+    {
+      name: 'an unsaved folder, by its name',
+      member: { agent: 'claude', configDir: '/profiles/.claude-lab' },
+      reads: '·.claude-lab',
+      color: undefined,
+    },
+    {
+      name: 'no profile as the CLI’s default',
+      member: { agent: 'claude' },
+      reads: '·default profile',
+      color: undefined,
+    },
+    {
+      name: 'nothing for a CLI that takes no profile',
+      member: { agent: 'codex' },
+      reads: undefined,
+      color: undefined,
+    },
+  ] as const)('names $name on a member’s chip', ({ member, reads, color }) => {
+    renderEditor([member], null, undefined, {
+      capabilities: {
+        ...CAPABILITIES,
+        configDirs: [
+          { agent: 'claude', unavailableReason: null },
+          { agent: 'codex', unavailableReason: 'no profiles' },
+        ],
+      },
+      configProfiles: [
+        {
+          id: 'm',
+          name: 'Claude Manifest',
+          agent: 'claude',
+          dir: '/profiles/manifest',
+          color: 'orange',
+        },
+      ],
+    });
+    const chip = modelChip();
+
+    expect(chip.querySelector('[data-slot="chip-profile"]')?.textContent).toBe(
+      reads,
+    );
+    expect(chip.querySelector<HTMLElement>('[data-color]')?.dataset.color).toBe(
+      color,
+    );
+    expect(chip.getAttribute('title')?.includes('Profile:')).toBe(
+      reads !== undefined,
     );
   });
 

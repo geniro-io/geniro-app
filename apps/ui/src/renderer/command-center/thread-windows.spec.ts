@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { WindowRect } from '../components/floating-window';
 import {
   readRememberedWindowRect,
@@ -44,19 +45,15 @@ function stack(): readonly string[] {
 
 beforeEach(() => {
   localStorage.clear();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
 afterEach(() => {
-  act(() => {
-    root.unmount();
-  });
-  container.remove();
   localStorage.clear();
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 describe('threadWindowRect — where a thread window opens', () => {
   it('opens at 88% of the area, centred, on a desktop', () => {
@@ -226,7 +223,7 @@ describe('useThreadWindows — the open windows and the remembered rect', () => 
     act(() => {
       root.unmount();
     });
-    root = createRoot(container);
+    root = openRoot(container).root;
     mount();
     expect(latest.remembered).toEqual(RECT);
   });

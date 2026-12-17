@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
 import { ApprovalCard } from './approval-card';
 
@@ -23,27 +23,7 @@ vi.mock('../components/ui/button', async (importOriginal) => {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let root: Root | null = null;
-let container: HTMLDivElement | null = null;
-
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
-
-function mount(node: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => {
-    root!.render(node);
-  });
-  return container;
-}
+const mount = mountIntoDocument();
 
 function typeInto(field: HTMLTextAreaElement, value: string): void {
   act(() => {

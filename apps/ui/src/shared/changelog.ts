@@ -1,4 +1,4 @@
-import { compareVersions, parseVersion } from './version.ts';
+import { compareVersions, isPrerelease, parseVersion } from './version.ts';
 
 export const CHANGELOG_KINDS = [
   'new',
@@ -32,6 +32,12 @@ export interface ChangelogRelease {
   version: string | null;
   date: string | null;
   sections: ChangelogSection[];
+  /** A beta (`x.y.z-beta.N`) carrying changes no stable release carries yet. */
+  prerelease?: boolean;
+  /** The stable release's hand-written note, markdown. */
+  notes?: string;
+  /** The pictures `notes` names, as the bundle serves them; a picture not listed here is not drawn. */
+  noteImages?: string[];
 }
 
 export interface ChangelogDocument {
@@ -345,7 +351,9 @@ export function userFacingReleases(
         (section) => section.kind !== 'internal',
       ),
     }))
-    .filter((release) => release.sections.length > 0);
+    .filter(
+      (release) => release.sections.length > 0 || release.notes !== undefined,
+    );
 }
 
 export interface WhatsNewInput {
@@ -401,14 +409,19 @@ export function digestReleases(
 
 /**
  * Whether this launch opens "What's new", and what it marks as seen. Only a
- * packaged build takes part, and a fresh install or a downgrade records the
+ * packaged stable build takes part — a beta opens nothing and records nothing,
+ * so the next stable's dialog covers everything since the last stable seen — and a fresh install or a downgrade records the
  * running version without showing anything. A profile with no record yet that
  * has finished onboarding is shown the running version alone.
  */
 export function planWhatsNew(input: WhatsNewInput): WhatsNewPlan {
   const { current, lastSeen } = input;
   const nothing: WhatsNewPlan = { show: [], record: null, since: null };
-  if (!input.isPackaged || parseVersion(current) === null) {
+  if (
+    !input.isPackaged ||
+    parseVersion(current) === null ||
+    isPrerelease(current)
+  ) {
     return nothing;
   }
   const seen =
@@ -426,6 +439,7 @@ export function planWhatsNew(input: WhatsNewInput): WhatsNewPlan {
     input.releases.filter(
       (release) =>
         release.version !== null &&
+        release.prerelease !== true &&
         compareVersions(release.version, current) <= 0 &&
         (seen === null
           ? compareVersions(release.version, current) === 0

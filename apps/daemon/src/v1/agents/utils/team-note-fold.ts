@@ -31,10 +31,15 @@ export function foldTeamNotes(rows: readonly TeamNoteRow[]): TeamNote[] {
       payload.supersedes === undefined
         ? undefined
         : bySeq.get(payload.supersedes);
+    const alsoReplaced =
+      payload.alsoSupersedes === undefined
+        ? undefined
+        : bySeq.get(payload.alsoSupersedes);
     const note: TeamNote = {
       seq: row.seq,
       kind: payload.kind,
       text: payload.text,
+      subject: payload.subject ?? null,
       memberId: payload.nodeId,
       conversationId: payload.conversationId,
       callId: payload.callId ?? null,
@@ -42,9 +47,13 @@ export function foldTeamNotes(rows: readonly TeamNoteRow[]): TeamNote[] {
       supersedes:
         replaced !== undefined && replaced.seq < row.seq ? replaced.seq : null,
       supersededBy: null,
+      settled: null,
     };
     if (note.supersedes !== null && replaced !== undefined) {
       replaced.supersededBy = row.seq;
+    }
+    if (alsoReplaced !== undefined && alsoReplaced.seq < row.seq) {
+      alsoReplaced.supersededBy = row.seq;
     }
     notes.push(note);
     bySeq.set(note.seq, note);

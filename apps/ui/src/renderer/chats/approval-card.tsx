@@ -15,7 +15,6 @@ import {
   liveField,
   type LiveValue,
   useLiveValueFact,
-  useOwnLiveValue,
 } from '../components/live-value';
 import {
   CardCaptionProvider,
@@ -60,6 +59,7 @@ import { PlanCard, PROPOSE_PLAN, readPlan } from './plan-card';
 import { pluginCardOf, PluginProposalCard } from './plugin-proposal-card';
 import { QuestionAttachments } from './question-attachments';
 import type { QuestionAttachmentSet } from './question-attachments-payload';
+import { useQuestionDraft } from './question-draft';
 import {
   type ResourceCard,
   resourceCardOf,
@@ -626,6 +626,7 @@ function QuestionCard({
   fold,
   attached,
   runId,
+  requestId,
   headline,
   onRespond,
 }: {
@@ -639,6 +640,8 @@ function QuestionCard({
   verdictTime: string | null;
   attached?: QuestionAttachmentSet;
   runId: string | null;
+  /** The asking thread's own id of the request, the same on every surface. */
+  requestId: string | null;
   verdict: boolean | null;
   /** What the user answered, once the transcript recorded it. */
   answer: string | null;
@@ -664,9 +667,22 @@ function QuestionCard({
   // Per question, kept independently so every tab stays returnable: switching
   // away and back must show the same picks and the same typed text, and both
   // must remain changeable until the one submission is sent.
-  const [activeTab, setActiveTab] = useState(0);
-  const [picked, setPicked] = useState<Record<number, string[]>>({});
-  const textsStore = useOwnLiveValue<Record<number, string>>({});
+  const draft = useQuestionDraft({
+    runId,
+    requestId,
+    questions,
+    verdict,
+    expired,
+  });
+  const activeTab = useLiveValueFact(draft, (kept) => kept.activeTab);
+  const picked = useLiveValueFact(draft, (kept) => kept.picked);
+  const lostImages = useLiveValueFact(draft, (kept) => kept.lostImages);
+  const [textsStore, imagesStore] = useMemo(
+    () => [liveField(draft, 'texts'), liveField(draft, 'images')] as const,
+    [draft],
+  );
+  const setActiveTab = liveField(draft, 'activeTab').set;
+  const setPicked = liveField(draft, 'picked').set;
   useLiveValueFact(textsStore, (texts) =>
     questions
       .map((_, index) => ((texts[index] ?? '').trim() === '' ? '0' : '1'))
@@ -687,7 +703,7 @@ function QuestionCard({
   // Screenshots pasted into the answer. Staged here and delivered by the
   // caller as a separate message — see `onRespond`'s note for why they cannot
   // ride the answer string itself.
-  const attachments = useAttachments();
+  const attachments = useAttachments(undefined, undefined, imagesStore);
   /**
    * The images pasted into ONE tab.
    *
@@ -1164,6 +1180,15 @@ function QuestionCard({
                     attachments={imagesAt(activeIndex)}
                     onRemove={attachments.remove}
                   />
+                  {lostImages > 0 && attachments.attachments.length === 0 ? (
+                    <p
+                      data-slot="question-card-lost-images"
+                      className="m-0 text-xs text-warning">
+                      {lostImages === 1
+                        ? 'A pasted picture was too large to keep. Paste it again.'
+                        : `${lostImages} pasted pictures were too large to keep. Paste them again.`}
+                    </p>
+                  ) : null}
                   {attachments.error ? (
                     /* `ErrorText`, not a hand-rolled <p>: it supplies role="alert", so
                a failed paste is ANNOUNCED rather than only drawn. The className
@@ -1676,7 +1701,9 @@ function PermissionCard({
   const headerMeta =
     resourceHeader?.meta ??
     (headerTitle === `${requester ?? 'Agent'} wants to run a tool` ? (
-      <Tag>{toolName}</Tag>
+      <Tag className="min-w-0 max-w-full shrink" title={toolName}>
+        <span className="truncate">{toolName}</span>
+      </Tag>
     ) : undefined);
   const headerAside =
     diff === null ? undefined : (
@@ -2013,6 +2040,7 @@ function ApprovalCardBody({
   outcome = null,
   expired = false,
   requestId,
+  threadRequestId = null,
   threadTitle = null,
   threadText = null,
   onRespond,
@@ -2067,6 +2095,8 @@ function ApprovalCardBody({
    * unmount.
    */
   requestId?: string | null;
+  /** The id a relayed request has in its own thread. */
+  threadRequestId?: string | null;
   /** null while pending; the user's answer once the verdict item arrived. */
   verdict: boolean | null;
   /**
@@ -2251,6 +2281,7 @@ function ApprovalCardBody({
       fold={fold}
       attached={attached}
       runId={runId ?? null}
+      requestId={threadRequestId ?? requestId ?? null}
       headline={headline}
       onRespond={onRespond}
     />
@@ -2344,6 +2375,7 @@ function RelayedRequestCard({
         questions={card}
         options={relay.options}
         requestId={requestId}
+        threadRequestId={relay.threadRequestId ?? null}
         verdict={verdict}
         verdictOption={verdictOption}
         answer={answer}

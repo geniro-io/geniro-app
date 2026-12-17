@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import {
   type GeniroApi,
@@ -514,6 +522,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  monitorsStopped: 0,
   callsWaiting: null,
   newestShellOpenedAt: null,
   title: 'My chat',
@@ -626,6 +635,7 @@ function makeClient(): {
     },
     onPluginsChanged: () => () => undefined,
     onMcpRegistryChanged: () => () => undefined,
+    onPullRequestStandingsChanged: () => () => undefined,
     onSignInsChanged: (l: () => void) => {
       signInsChangedListeners.add(l);
       return () => {
@@ -1294,7 +1304,7 @@ beforeEach(() => {
     );
   api.updateChatSettings.mockReset();
   api.readRunArtifacts.mockReset().mockResolvedValue({ artifacts: [] });
-  api.readRunTeamNotes.mockReset().mockResolvedValue({ notes: [] });
+  api.readRunTeamNotes.mockReset().mockResolvedValue({ notes: [], sheet: [] });
   sharesApi.listShares.mockReset().mockResolvedValue({ shares: [] });
   api.readRunOutcomes.mockReset().mockResolvedValue({ pullRequests: [] });
   api.listWaitingMessages.mockReset().mockResolvedValue([]);
@@ -1609,6 +1619,7 @@ describe('Chats transcript — no sideways scroll', () => {
       el.className.includes('overflow-y-auto'),
     )!;
     expect(classesOf(scroller)).toContain('overflow-x-hidden');
+    expect(classesOf(scroller)).toContain('break-words');
   });
 });
 
@@ -4091,6 +4102,135 @@ describe('Chats — the system notifications a thread earns', () => {
     });
   });
 
+  function monitorRow(
+    seq: number,
+    monitor: string,
+    event: 'batch' | 'end',
+    end?: { kind: 'exit'; code: number } | { kind: 'stopped'; by: 'user' },
+  ): ChatItem {
+    return {
+      ...msg(seq, 'assistant', ''),
+      kind: 'system',
+      role: null,
+      payload: {
+        message: `monitor ${monitor}`,
+        woke: false,
+        monitors: [
+          {
+            id: monitor,
+            description: `watch ${monitor}`,
+            event,
+            ...(end === undefined ? {} : { end }),
+            lines: ['tick'],
+            omitted: 0,
+          },
+        ],
+      },
+    };
+  }
+
+  const openMonitor = (id: string): OpenMonitor => ({
+    id,
+    description: `watch ${id}`,
+    command: 'gh run watch',
+    memberId: null,
+    callId: null,
+    startedAt: '2026-12-17T10:00:00.000Z',
+    endsAt: '2026-12-17T11:00:00.000Z',
+  });
+
+  const monitorStates = (scope: ParentNode): (string | null)[][] =>
+    [...scope.querySelectorAll('[data-slot="monitor-event-card"]')].map(
+      (card) => [
+        card.getAttribute('data-monitor'),
+        card.querySelector('[data-slot="monitor-event-status"]')?.textContent ??
+          null,
+      ],
+    );
+
+  it('says running on a monitor’s earlier card only while the daemon lists that monitor', async () => {
+    api.listRunItems.mockResolvedValue([
+      monitorRow(1, 'm1', 'batch'),
+      monitorRow(2, 'm2', 'batch'),
+      monitorRow(3, 'm1', 'end', { kind: 'exit', code: 0 }),
+    ]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m2')],
+      throughSeq: 3,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(monitorStates(container)).toEqual([
+      ['m1', null],
+      ['m2', 'running'],
+      ['m1', 'finished'],
+    ]);
+  });
+
+  it('drops running from a monitor’s cards once it is stopped, and leaves another monitor’s', async () => {
+    api.listRunItems.mockResolvedValue([
+      monitorRow(1, 'm1', 'batch'),
+      monitorRow(2, 'm2', 'batch'),
+    ]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m1'), openMonitor('m2')],
+      throughSeq: 2,
+    });
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(monitorStates(container)).toEqual([
+      ['m1', 'running'],
+      ['m2', 'running'],
+    ]);
+
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m2')],
+      throughSeq: 3,
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await act(async () => {
+      emitItem(monitorRow(3, 'm1', 'end', { kind: 'stopped', by: 'user' }));
+      emitRunStatus({ runId: 'r1', status: null, monitorsChangedAt: 1 });
+      await vi.advanceTimersByTimeAsync(REREAD_DELAY_MS);
+    });
+    await act(async () => {
+      emitItem(monitorRow(4, 'm3', 'batch'));
+    });
+
+    expect(monitorStates(container)).toEqual([
+      ['m1', null],
+      ['m2', 'running'],
+      ['m1', 'stopped by you'],
+      ['m3', 'running'],
+    ]);
+  });
+
+  it('says running again once a later read of the run state answers', async () => {
+    api.listRunItems.mockResolvedValue([monitorRow(1, 'm1', 'batch')]);
+    api.readRunState.mockRejectedValue(new Error('daemon GET failed (500)'));
+    const { client, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(monitorStates(container)).toEqual([['m1', null]]);
+
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m1')],
+      throughSeq: 1,
+    });
+    await act(async () => {
+      fireReconnect();
+    });
+
+    expect(monitorStates(container)).toEqual([['m1', 'running']]);
+  });
+
   it('badges a background thread waiting on its monitor, and still announces the turn ending', async () => {
     twoChats();
     const { client, emitRunStatus } = makeClient();
@@ -4628,6 +4768,49 @@ describe('Chats — the system notifications a thread earns', () => {
       ...container.querySelectorAll<HTMLElement>('li[draggable="true"]'),
     ].find((row) => row.querySelector('[aria-current="true"]'));
     expect(active?.textContent).toContain('Second chat');
+  });
+});
+
+describe('Chats — the shelf’s pull requests', () => {
+  it('opens the side panel on its Pull requests tab from Show in the panel', async () => {
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        pullRequests: [87, 88].map((number) => ({
+          owner: 'acme',
+          repo: 'platform',
+          number,
+          url: `https://github.com/acme/platform/pull/${number}`,
+          seq: number,
+          opened: true,
+        })),
+      },
+    ]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="thread-pull-requests"] button',
+        )!
+        .click();
+    });
+    expect(
+      container.querySelector('[data-slot="thread-inspector"]'),
+    ).toBeNull();
+
+    await act(async () => {
+      [...document.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Show in the panel')!
+        .click();
+    });
+
+    expect(
+      container.querySelector(
+        '[data-slot="thread-inspector"] [data-slot="thread-inspector-tab"][data-tab="pulls"]',
+      ),
+    ).not.toBeNull();
   });
 });
 
@@ -7119,6 +7302,7 @@ describe('Chats team runs', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    monitorsStopped: 0,
     callsWaiting: null,
     newestShellOpenedAt: null,
     title: 'Review team',
@@ -8029,6 +8213,74 @@ describe('Chats team runs', () => {
     expect(
       document.querySelector('[data-slot="call-conversation-dialog"]'),
     ).not.toBeNull();
+  });
+
+  it('says no running on an ended monitor’s card in a call’s popup', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    api.readRunState.mockResolvedValue({ ...emptyRunState(), throughSeq: 9 });
+    const start = {
+      ...wfItem(5, 'call_started', 'orch'),
+      payload: {
+        callId: 'call-5',
+        calleeNodeId: 'helper',
+        mode: 'async',
+        message: 'look into it',
+      },
+      inCall: '',
+    };
+    const running = {
+      ...wfItem(6, 'status', 'helper'),
+      payload: { nodeId: 'helper', status: 'running', callId: 'call-5' },
+      inCall: 'call-5',
+    };
+    const reported = {
+      ...wfItem(7, 'system', 'helper'),
+      payload: {
+        message: 'monitor m1',
+        woke: true,
+        callId: 'call-5',
+        monitors: [
+          {
+            id: 'm1',
+            description: 'CI run',
+            event: 'batch',
+            lines: ['pending'],
+            omitted: 0,
+          },
+        ],
+      },
+      inCall: 'call-5',
+    };
+    api.listRunItems.mockImplementation(async (req) =>
+      req.call === 'call-5'
+        ? { items: [start, running, reported], anchors: [] }
+        : [start, running],
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    const row = container.querySelector<HTMLElement>(
+      '[data-role="call-block"]',
+    )!;
+    await act(async () => {
+      row.querySelector<HTMLButtonElement>('button[aria-expanded]')?.click();
+    });
+    await act(async () => {
+      row
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="call-show-conversation"]',
+        )!
+        .click();
+    });
+
+    const popup = document.querySelector<HTMLElement>(
+      '[data-slot="call-conversation-dialog"]',
+    )!;
+    const cards = popup.querySelectorAll('[data-slot="monitor-event-card"]');
+    expect(cards).toHaveLength(1);
+    expect(
+      popup.querySelector('[data-slot="monitor-event-status"]'),
+    ).toBeNull();
   });
 
   it('keeps the popup’s state in step with its call: opened while it works, it reads finished once the call ends', async () => {
@@ -9747,6 +9999,65 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     expect(reads()).toEqual({ ...before, notes: before.notes + 1 });
   });
 
+  it('Open in chat on a team note shuts the Notes page and marks the note’s row', async () => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: true,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    api.listRunItems.mockResolvedValue([
+      teamRow(1, 'message', { role: 'user', payload: { text: 'brief' } }),
+      teamRow(2, 'team_note', {
+        payload: {
+          kind: 'fact',
+          text: 'The totals live in cart.ts',
+          nodeId: 'mgr',
+        },
+      }),
+    ]);
+    api.readRunTeamNotes.mockResolvedValue({
+      notes: [
+        {
+          seq: 2,
+          kind: 'fact',
+          text: 'The totals live in cart.ts',
+          memberId: 'mgr',
+          conversationId: null,
+          callId: null,
+          subject: null,
+          supersedes: null,
+          supersededBy: null,
+          settled: null,
+          createdAt: '2026-08-01T10:00:00.000Z',
+        },
+      ],
+      sheet: [],
+    });
+    const { client } = makeClient();
+    setInspectorOpen('w9', true);
+    const container = await openDevTeam(client);
+    await flushChats();
+    const buttonStarting = (text: string): HTMLButtonElement =>
+      [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="thread-inspector"] button',
+        ),
+      ].find((button) => button.textContent?.trim().startsWith(text))!;
+    await clickEl(buttonStarting('Notes'));
+    await clickEl(document.querySelector('[data-slot="team-note-meta"]')!);
+    await clickEl(buttonStarting('Open in chat'));
+
+    expect(document.querySelector('[data-slot="thread-inspector"]')).toBeNull();
+    const marked = [...container.querySelectorAll('[data-slot="transcript"] *')]
+      .filter((el) => classesOf(el).includes('bg-accent/60'))
+      .map((el) => el.textContent);
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toContain('The totals live in cart.ts');
+  });
+
   it('re-reads the nodes and the totals once when a turn ends live, and not the timeline while no window shows it', async () => {
     api.listRunItems.mockResolvedValue(FIRST_PAGE);
     const { client, emitItem } = makeClient();
@@ -10363,6 +10674,7 @@ describe('Chats — handing a conversation to the user', () => {
       shellsOpen: 0,
       subagentsOut: 0,
       monitorsOpen: 0,
+      monitorsStopped: 0,
       callsWaiting: null,
       newestShellOpenedAt: null,
       title: 'Review team',
@@ -18598,7 +18910,7 @@ describe('Chats sidebar list', () => {
     ).toBeNull();
   });
 
-  it('draws the COMPOSER ring from the team’s root agent', async () => {
+  it('draws the COMPOSER ring from the team’s root agent, a live count with no window included', async () => {
     // A team run has no single context of its own, so the composer ring was
     // withheld outright. It now draws the ROOT node's — the one the user
     // prompted — while `agents[0]` stays refused, being whichever node happens
@@ -18657,7 +18969,7 @@ describe('Chats sidebar list', () => {
         error: null,
       },
     ]);
-    const { client } = makeClient();
+    const { client, emitLiveText } = makeClient();
     const container = await mount(client);
     setInspectorOpen('w1', true);
     await clickRun(container, 'Big team');
@@ -18667,6 +18979,32 @@ describe('Chats sidebar list', () => {
     expect(
       container.querySelectorAll(
         'button[aria-label="Context 9% full — 90k of 1M"]',
+      ),
+    ).toHaveLength(2);
+
+    await act(async () => {
+      emitLiveText({
+        runId: 'w1',
+        memberId: 'w-a',
+        text: '',
+        ownerKey: null,
+        thinkingTokens: null,
+        thinkingText: null,
+        thinkingSince: null,
+        thinkingStretch: null,
+        composingTool: null,
+        composingBytes: null,
+        contextTokens: 305_843,
+        contextWindowTokens: null,
+        spentInputTokens: null,
+        spentOutputTokens: null,
+        spentCacheReadTokens: null,
+        spentCostUsd: null,
+      });
+    });
+    expect(
+      container.querySelectorAll(
+        'button[aria-label="Context 31% full — 305.8k of 1M"]',
       ),
     ).toHaveLength(2);
   });

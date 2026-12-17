@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { WHOLE_SECOND } from '../__tests__/whole-second';
 import type { ShellRun } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
@@ -12,12 +13,9 @@ import { ShellOutputDialog } from './shell-output-dialog';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 async function render(element: React.ReactElement): Promise<HTMLElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   await act(async () => {
     root!.render(element);
   });
@@ -53,13 +51,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
 });
+
+const openRoot = mountRoots();
 
 describe('ShellOutputDialog', () => {
   it('shows what the command has printed, and the command itself', async () => {

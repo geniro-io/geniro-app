@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type * as taskFieldsModule from './task-fields';
 import type * as propertyChipsModule from './task-property-chips';
@@ -32,6 +32,7 @@ vi.mock('./task-property-chips', async (importOriginal) => {
   };
 });
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { aTask } from './__tests__/fixtures';
 import { NewTaskDialog } from './new-task-dialog';
 import { TaskDetail } from './task-detail';
@@ -41,21 +42,11 @@ import { TaskDetail } from './task-detail';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function mount(node: React.ReactNode): void {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => {
     root!.render(node);
   });

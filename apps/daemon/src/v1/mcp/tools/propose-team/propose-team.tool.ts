@@ -136,6 +136,7 @@ export class ProposeTeamTool extends BaseMcpTool {
       projectId: target.projectId,
       summary,
       reason,
+      ...(query.pictures === undefined ? {} : { pictures: query.pictures }),
       ...(query.overlay === undefined ? {} : { overlay: query.overlay }),
       ...(query.project === undefined ? {} : { project: query.project }),
       ...ids,

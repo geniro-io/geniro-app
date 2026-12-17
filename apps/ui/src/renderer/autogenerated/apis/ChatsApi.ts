@@ -84,6 +84,7 @@ import type {
   SweptArchivedDto,
   ThreadAnalysisDto,
   ThreadOverviewDto,
+  ToldMonitorStopDto,
   TrustFolderDto,
   UpdateChatSettingsDto,
   UploadChatFileDto,
@@ -422,6 +423,11 @@ export interface ChatsApiStopResourceAlertCommandRequest {
 
 export interface ChatsApiSweepArchivedChatsRequest {
     sweepArchivedDto: SweepArchivedDto;
+}
+
+export interface ChatsApiTellStoppedMonitorRequest {
+    runId: string;
+    monitorId: string;
 }
 
 export interface ChatsApiTrustChatFolderRequest {
@@ -4025,6 +4031,59 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async sweepArchivedChats(requestParameters: ChatsApiSweepArchivedChatsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SweptArchivedDto> {
         const response = await this.sweepArchivedChatsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async tellStoppedMonitorRaw(requestParameters: ChatsApiTellStoppedMonitorRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<ToldMonitorStopDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling tellStoppedMonitor().'
+            );
+        }
+
+        if (requestParameters['monitorId'] == null) {
+            throw new runtime.RequiredError(
+                'monitorId',
+                'Required parameter "monitorId" was null or undefined when calling tellStoppedMonitor().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/monitors/{monitorId}/tell`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"monitorId"}}`, encodeURIComponent(String(requestParameters['monitorId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async tellStoppedMonitor(requestParameters: ChatsApiTellStoppedMonitorRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ToldMonitorStopDto> {
+        const response = await this.tellStoppedMonitorRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

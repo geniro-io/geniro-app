@@ -14,6 +14,14 @@ describe('readTeamNote', () => {
     );
   });
 
+  it('reads the subject, also sent as about', () => {
+    const read = { kind: 'pointer', subject: 'pr:971', text: 'x' };
+    expect(readTeamNote(read)).toEqual(read);
+    expect(
+      readTeamNote({ kind: 'pointer', about: 'pr:971', text: 'x' }),
+    ).toEqual(read);
+  });
+
   it('reads message as the note text, and a title ahead of the text', () => {
     expect(readTeamNote({ kind: 'fact', message: 'CI uses pnpm' })).toEqual({
       kind: 'fact',
@@ -76,7 +84,7 @@ describe('readTeamNote', () => {
     }
     const read = readTeamNote({ kind: 'fact', text: 'x', action: 'read' });
     expect('error' in read && read.error.split('\n')[0]).toBe(
-      'call team_note({kind: "fact", text: "<the note>"}) — team_notes reads them.',
+      'call team_note({kind: "pointer", subject: "pr:971", text: "<the note>"}) (a pointer always takes a subject, any other kind may) — team_notes reads them.',
     );
     expect('error' in read && read.error).toContain(
       'action "read" means nothing here',
@@ -105,11 +113,25 @@ describe('readTeamNote', () => {
 
 describe('teamNoteResultText', () => {
   it('names the note and says how many notes by others are unread', () => {
-    expect(teamNoteResultText({ status: 'written', seq: 128, unread: 0 })).toBe(
-      'Saved as note 128.',
-    );
-    expect(teamNoteResultText({ status: 'written', seq: 128, unread: 2 })).toBe(
+    const saved = {
+      status: 'written',
+      seq: 128,
+      unread: 0,
+      subject: null,
+      replaced: null,
+    } as const;
+    expect(teamNoteResultText(saved)).toBe('Saved as note 128.');
+    expect(teamNoteResultText({ ...saved, unread: 2 })).toBe(
       'Saved as note 128. 2 team notes by others you have not read yet — read them with team_notes.',
+    );
+    expect(
+      teamNoteResultText({
+        ...saved,
+        subject: 'pr:acme/web#971',
+        replaced: 90,
+      }),
+    ).toBe(
+      'Saved as note 128 about pr:acme/web#971. It replaces note 90, your earlier pointer about the same subject, which readers no longer see.',
     );
   });
 

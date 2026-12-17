@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   AgentMcpServer,
@@ -47,20 +48,12 @@ const LISTING: AgentMcpListing = {
 };
 
 let root: Root | null = null;
-let host: HTMLElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 function render(props: Partial<McpAllowListControlProps> = {}) {
   const onChange = vi.fn();
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  root = openRoot().root;
   act(() =>
     root!.render(
       <McpAllowListControl

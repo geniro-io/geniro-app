@@ -1,7 +1,7 @@
 import { HOST_KNOWLEDGE_SEARCH_TOOL } from '../../../agents/chat.types';
 import type { KnowledgeCallScope } from '../../../knowledge/knowledge.types';
 import type { McpToolResult } from '../../mcp.types';
-import { KnowledgeMcpTool } from '../knowledge-mcp-tool';
+import { KnowledgeMcpTool, knowledgePlacesLine } from '../knowledge-mcp-tool';
 import { knowledgeSearchInstructions } from './knowledge-search.instructions';
 import {
   knowledgeSearchResultText,
@@ -23,7 +23,7 @@ export class KnowledgeSearchTool extends KnowledgeMcpTool {
 
   protected async answer(
     args: Record<string, unknown>,
-    { place }: KnowledgeCallScope,
+    { place, elsewhere }: KnowledgeCallScope,
   ): Promise<McpToolResult> {
     const read = readKnowledgeSearchArgs(args);
     if (!read.ok) {
@@ -38,7 +38,10 @@ export class KnowledgeSearchTool extends KnowledgeMcpTool {
       knowledgeSearchResultText(
         found,
         read.query.query,
-        read.query.query ? this.knowledge.meaningNote() : null,
+        [
+          ...(elsewhere ? [knowledgePlacesLine(place)] : []),
+          ...(read.query.query ? [this.knowledge.meaningNote()] : []),
+        ].filter((note) => note !== null),
       ),
     );
   }

@@ -6,9 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import { ProjectEventBus } from '../../projects/services/project-events.bus';
+import { knownCliProfiles } from '../__tests__/known-cli-profiles';
 import { member, teamOf } from '../__tests__/team-builders';
+import type { Team } from '../teams.types';
 import { configDirToken } from '../utils/config-dir-redaction';
-import { TeamOverlayService } from './team-overlay.service';
+import {
+  type OverlayProfileResolver,
+  TeamOverlayService,
+} from './team-overlay.service';
 import { TeamOverlayStoreService } from './team-overlay-store.service';
 import { TeamStoreService } from './team-store.service';
 
@@ -296,20 +301,28 @@ describe('TeamOverlayService', () => {
     ).toMatchObject({ ok: false, code: 'TEAM_OVERLAY_INVALID' });
   });
 
-  it('puts a read_teams token back to the profile it names, and refuses one naming none', async () => {
+  it('puts a read_teams token back to the profile it names, and refuses what its resolver refuses', async () => {
     const team = teamOf([
       member('lead', { agent: 'claude', configDir: '/profiles/work' }),
+    ]);
+    const codexTeam = teamOf([
+      member('lead', { agent: 'codex', configDir: '/profiles/work' }),
     ]);
     const proposed = (configDir: string) => ({
       members: { lead: { pool: [{ agent: 'claude' as const, configDir }] } },
     });
+
+    const resolver =
+      (own: Team): OverlayProfileResolver =>
+      (overlay, recorded) =>
+        knownCliProfiles().resolveOverlay(overlay, own, recorded);
 
     const restored = await service.prepareChange(
       'dev',
       team,
       'p1',
       proposed(configDirToken('/profiles/work')),
-      { tokens: true },
+      { resolveProfiles: resolver(team) },
     );
     expect(restored.ok && restored.overlay.members!.lead!.pool).toEqual([
       { agent: 'claude', configDir: '/profiles/work' },
@@ -320,18 +333,16 @@ describe('TeamOverlayService', () => {
         team,
         'p1',
         proposed(configDirToken('/profiles/other')),
-        { tokens: true },
+        { resolveProfiles: resolver(team) },
       ),
     ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
     expect(
       await service.prepareChange(
         'dev',
-        teamOf([
-          member('lead', { agent: 'codex', configDir: '/profiles/work' }),
-        ]),
+        codexTeam,
         'p1',
         proposed(configDirToken('/profiles/work')),
-        { tokens: true },
+        { resolveProfiles: resolver(codexTeam) },
       ),
     ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
   });

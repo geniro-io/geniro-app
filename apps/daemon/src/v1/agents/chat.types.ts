@@ -475,6 +475,8 @@ export type TeamProposalVerdict =
       overlayProject?: string;
       /** The approval wrote only that overlay or those instructions, never the team file. */
       teamUnchanged?: true;
+      /** Each proposed picture's id, and the id of the crop saved in its place. */
+      pictures?: Record<string, string>;
     }
   | { kind: 'declined'; note: string | null }
   | {
@@ -486,7 +488,7 @@ export type TeamProposalVerdict =
 
 /** Why an approved `propose_team` card wrote nothing. */
 export type TeamNotSavedCause =
-  'changed' | 'exists' | 'gone' | 'not-closed' | 'write-failed';
+  'changed' | 'exists' | 'gone' | 'picture' | 'not-closed' | 'write-failed';
 
 /**
  * What became of an APPROVED `propose_team` card, on its verdict row: the
@@ -497,7 +499,7 @@ export type TeamNotSavedCause =
  * `apps/ui/src/renderer/chats/team-proposal-payload.ts`.
  */
 export type TeamProposalOutcome =
-  | { kind: 'saved'; slug: string }
+  | { kind: 'saved'; slug: string; pictures?: Record<string, string> }
   | { kind: 'not-saved'; cause: TeamNotSavedCause }
   /** A `run_team` start card: this chat became the team. */
   | { kind: 'started' }
@@ -4508,6 +4510,9 @@ export const CallMessagesWireSchema = z.object({
   hasOlder: z
     .boolean()
     .describe('Whether the callee wrote more messages than these'),
+  latestTool: ItemWireSchema.nullable().describe(
+    'The newest tool call the callee itself made, or null when it made none',
+  ),
 });
 export type CallMessagesWire = z.infer<typeof CallMessagesWireSchema>;
 
@@ -5435,7 +5440,9 @@ export const StopDetachedProcessesSchema = z
       .array(z.string().regex(/^m\d+$/))
       .max(RUN_PROCESS_CAP)
       .optional()
-      .describe('monitors to stop; each ends `stopped` and wakes its agent'),
+      .describe(
+        'monitors to stop; each ends `stopped`, and its agent hears of it on its next turn — a called agent is woken with it',
+      ),
   })
   .refine(
     (body) => (body.pids?.length ?? 0) + (body.monitorIds?.length ?? 0) > 0,
@@ -5727,6 +5734,33 @@ export const OpenMonitorSchema = z
   })
   .meta({ id: 'OpenMonitor' });
 export type OpenMonitor = z.infer<typeof OpenMonitorSchema>;
+
+/** A monitor the user stopped that its agent has not been told about yet. */
+export const OwedMonitorStopSchema = z
+  .object({
+    id: z.string().describe('the monitor, e.g. `m1`'),
+    memberId: z
+      .string()
+      .nullable()
+      .describe('which team member started it; null for a 1:1 chat'),
+    telling: z
+      .boolean()
+      .describe(
+        'the user asked to tell the agent now, and its turn has not started yet',
+      ),
+  })
+  .meta({ id: 'OwedMonitorStop' });
+export type OwedMonitorStop = z.infer<typeof OwedMonitorStopSchema>;
+
+/** What asking to tell an agent about a stopped monitor came to. */
+export const ToldMonitorStopSchema = z.object({
+  telling: z
+    .boolean()
+    .describe(
+      'false when the agent has already been told, so nothing is left to say',
+    ),
+});
+export type ToldMonitorStop = z.infer<typeof ToldMonitorStopSchema>;
 
 /**
  * Every command the run still has running, over the WHOLE conversation.
@@ -6043,7 +6077,49 @@ export const TEAM_NOTES_MAX_LIMIT = 200;
 export const TEAM_NOTES_REPLY_BUDGET_CHARS = 60_000;
 /** What a call's opening message spends on the notes its conversation has not read. */
 export const TEAM_NOTES_BRIEF_BUDGET_CHARS = 8_000;
+export const TEAM_NOTES_QUERY_MAX_CHARS = 300;
+/** Characters of the "where things are now" sheet a turn's opening message carries, apart from the notes' own budget. */
+export const TEAM_NOTES_SHEET_BUDGET_CHARS = 2_000;
+/** A pointer's words in the sheet; the note holds the rest. */
+export const TEAM_NOTES_SHEET_POINTER_CHARS = 180;
 export const TEAM_NOTES_PER_RUN = 5_000;
+
+/** How a pull request ended. */
+export const PullRequestEndingSchema = z
+  .enum(['merged', 'closed'])
+  .meta({ id: 'PullRequestEnding' });
+export type PullRequestEnding = z.infer<typeof PullRequestEndingSchema>;
+
+/**
+ * Where a pull request stands, as Electron main read it through the user's own
+ * `gh` or `glab`. Held in memory only, never stored.
+ *
+ * TWIN PARSER: `standingOf` in `apps/ui/src/main/pull-request-state-watcher.ts`.
+ */
+export const PullRequestStandingSchema = z
+  .object({
+    state: z.enum(['open', ...PullRequestEndingSchema.options]),
+    draft: z.boolean(),
+    checks: z.enum(['passing', 'running', 'failing']).nullable(),
+    endedAt: z.iso
+      .datetime({ offset: true })
+      .nullable()
+      .describe('when it was merged or closed; null while open or not told'),
+  })
+  .meta({ id: 'PullRequestStanding' });
+export type PullRequestStanding = z.infer<typeof PullRequestStandingSchema>;
+
+/** A standing with when Electron main read it, ISO-8601. */
+export interface ReadPullRequestStanding extends PullRequestStanding {
+  readAt: string;
+}
+
+/** How long an open or closed pull request's standing is used before it is asked for again. */
+export const PULL_REQUEST_STANDING_FRESH_MS = 5 * 60_000;
+/** How long after the last thread that asked about it a pull request is still read. */
+export const PULL_REQUEST_WATCH_MS = 60 * 60_000;
+/** At most this many pull requests in one answer to Electron main. */
+export const PULL_REQUESTS_DUE_MAX = 60;
 
 /** What a team note is about — the only five things worth writing down for the team. */
 export const TeamNoteKindSchema = z
@@ -6063,7 +6139,10 @@ export type TeamNoteKind = z.infer<typeof TeamNoteKindSchema>;
 export const TeamNotePayloadSchema = z.object({
   kind: TeamNoteKindSchema,
   text: z.string(),
+  subject: z.string().optional(),
   supersedes: z.number().int().optional(),
+  /** The writer's earlier pointer about this subject, when `supersedes` names another note. */
+  alsoSupersedes: z.number().int().optional(),
   nodeId: z.string(),
   conversationId: z.string().nullable(),
   callId: z.string().optional(),
@@ -6077,6 +6156,12 @@ export const TeamNoteSchema = z
     seq: z.number().int().describe('the row that holds it; its id'),
     kind: TeamNoteKindSchema,
     text: z.string(),
+    subject: z
+      .string()
+      .nullable()
+      .describe(
+        'what it is about, like `pr:owner/repo#971` or `ticket:ABC-12`; null when its writer did not say',
+      ),
     memberId: z.string().describe('the agent that wrote it'),
     conversationId: z
       .string()
@@ -6097,9 +6182,37 @@ export const TeamNoteSchema = z
       .int()
       .nullable()
       .describe('the newest note that replaces this one'),
+    settled: PullRequestEndingSchema.nullable().describe(
+      'a pointer whose pull request was merged or closed after it was written; null for every other note, and while the state of the pull request is not known',
+    ),
   })
   .meta({ id: 'TeamNote' });
 export type TeamNote = z.infer<typeof TeamNoteSchema>;
+
+/**
+ * One line of "where things are now": a subject, where its pull request stands
+ * as the host last said, and each agent's latest pointer about it.
+ */
+export const TeamNotesSheetLineSchema = z
+  .object({
+    subject: z.string(),
+    pullRequest: PullRequestStandingSchema.extend({
+      readAt: z.string().describe('ISO-8601, when the host was last asked'),
+    })
+      .nullable()
+      .describe(
+        'null for a subject that is no pull request, and for one whose state is not known',
+      ),
+    pointers: z.array(
+      z.object({
+        seq: z.number().int(),
+        memberId: z.string(),
+        text: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: 'TeamNotesSheetLine' });
+export type TeamNotesSheetLine = z.infer<typeof TeamNotesSheetLineSchema>;
 
 /**
  * Every team note of one run, newest first, superseded ones included and
@@ -6110,6 +6223,9 @@ export type TeamNote = z.infer<typeof TeamNoteSchema>;
  */
 export const RunTeamNotesWireSchema = z.object({
   notes: z.array(TeamNoteSchema),
+  sheet: z
+    .array(TeamNotesSheetLineSchema)
+    .describe('where things are now, the newest pointer first'),
 });
 export type RunTeamNotesWire = z.infer<typeof RunTeamNotesWireSchema>;
 
@@ -6117,6 +6233,8 @@ export type RunTeamNotesWire = z.infer<typeof RunTeamNotesWireSchema>;
 export interface TeamNoteWriteInput {
   kind: TeamNoteKind;
   text: string;
+  /** As the call wrote it; a pointer without one is refused. */
+  subject?: string;
   supersedes?: number;
 }
 
@@ -6126,6 +6244,10 @@ export interface TeamNotesQuery {
   kinds: TeamNoteKind[];
   /** An agent's name or member id; null = every author. */
   author: string | null;
+  /** Only notes about this subject, in its stored form; null = about anything. */
+  subject: string | null;
+  /** Words to look for; the best match comes first. Null = no search. */
+  query: string | null;
   /** Only notes after this seq. */
   since: number | null;
   /** Only notes before this seq — the paging cursor a reply hands back. */
@@ -6137,7 +6259,15 @@ export interface TeamNotesQuery {
 }
 
 export type TeamNoteWriteOutcome =
-  | { status: 'written'; seq: number; unread: number }
+  | {
+      status: 'written';
+      seq: number;
+      unread: number;
+      /** The subject in its stored form; null when the note names none. */
+      subject: string | null;
+      /** The writer's earlier pointer about the same subject this one replaced by itself. */
+      replaced: number | null;
+    }
   | { status: 'refused'; reason: string };
 
 /** A note as a reader is shown it: who wrote it, by name. */
@@ -6158,6 +6288,20 @@ export interface TeamNotesReadOutcome {
   unreadOnly: boolean;
   /** Notes an unread-only read left out because this conversation was shown them or wrote them. */
   seenLeftOut: number;
+  /** Notes a filtered read matches and does not show: replaced by a newer one, or pointers about a pull request that has ended. */
+  hidden: { replaced: number; settled: number };
+  /** For a word search, how many of its words the best notes hold: every one, or only some. */
+  matched: 'every-word' | 'any-word' | 'meaning' | null;
+  /** Where things are now, as `teamNotesSheetText` words it: in a call's opening notes, and in a read with nothing unread to show. */
+  sheet: string | null;
+}
+
+/** The unread notes a call's opening message carries, picked for its task. */
+export interface TeamNotesBrief extends TeamNotesReadOutcome {
+  /** What the brief names that an unread note is about. */
+  taskSubjects: string[];
+  /** Of `olderRemaining`, how many are about each of those; a subject with none is left out. */
+  taskRemaining: { subject: string; count: number }[];
 }
 
 /** geniro's own tool any agent records a problem that cost work or met the user's disagreement with. */
@@ -7172,6 +7316,8 @@ export interface MonitorEnd {
   code?: number;
   /** `signal` only. */
   signal?: string;
+  /** `stopped` only: the user's Stop. */
+  by?: 'user';
 }
 
 /**
@@ -7738,6 +7884,13 @@ export interface HostWake {
    * since what it reads is the database; the wake is then dropped unsettled.
    */
   stale?: () => Promise<boolean>;
+  /** Told when no turn could be started for a wake whose {@link note} is null. */
+  onDropped?: () => void;
+  /**
+   * The user pressed for this turn: a team run no pass of this launch drives is
+   * continued through its lead for it, at the press and never later.
+   */
+  reopens?: true;
 }
 
 /** One running monitor, as `list_monitors` and the process panel see it. */
@@ -7763,7 +7916,8 @@ export interface MonitorBatch {
 /**
  * Why a monitor was stopped before its command ended.
  *
- * - `user` — Stop in the process panel: the agent is woken with `stopped`.
+ * - `user` — the user's Stop on the monitor: a callee is woken with `stopped`,
+ *   any other conversation hears of it on its next turn (`MonitorStopNotes`).
  * - `agent` — the agent's own `stop_monitor`: it already knows.
  * - `thread-stop` — the thread's Stop: the user is stopping the agent too.
  * - `teardown` — archive or delete.
@@ -8063,6 +8217,11 @@ export const RunStateWireSchema = z.object({
   monitors: z
     .array(OpenMonitorSchema)
     .describe("every conversation's monitors still running, in start order"),
+  stoppedMonitors: z
+    .array(OwedMonitorStopSchema)
+    .describe(
+      'the monitors the user stopped that their agents have not been told about yet',
+    ),
   actions: z
     .array(LiveActionSchema)
     .describe(
@@ -9277,6 +9436,8 @@ export interface RunStatusEvent {
    * thread whose agent waits on a monitor reads as waiting in every window.
    */
   monitorsOpen?: number;
+  /** {@link RunWire.monitorsStopped}, sent beside {@link monitorsOpen}. */
+  monitorsStopped?: number;
   /**
    * What this team run waits on now (`RunWire.callsWaiting`), or `undefined`
    * when this event says nothing about it.
@@ -10312,6 +10473,13 @@ export const RunWireSchema = z.object({
     .int()
     .min(0)
     .describe('Monitors this run has running; 0 when none are'),
+  monitorsStopped: z
+    .number()
+    .int()
+    .min(0)
+    .describe(
+      'Monitors the user stopped that their agents have not been told about yet; 0 when there are none',
+    ),
   callsWaiting: RunCallsWaitSchema.nullable().describe(
     'What this team run waits on while no member of it works: sub-agents, a monitor, a background command, or agents that stalled or wait on something else; null while a member works, and for a chat',
   ),
@@ -11222,6 +11390,8 @@ export const ChatSearchThreadSchema = RunWireSchema.pick({
   status: true,
   awaiting: true,
   monitorsOpen: true,
+  monitorsStopped: true,
+  outcome: true,
   callsWaiting: true,
   rootsWorking: true,
   title: true,

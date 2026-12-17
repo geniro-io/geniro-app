@@ -26,6 +26,7 @@ export class AppSettingsModule implements OnModuleInit {
       (this.snapshots.read()?.settings.configProfiles ?? []).map((profile) => ({
         name: profile.name,
         configDir: profile.dir,
+        agentKind: profile.agent,
       })),
     );
   }

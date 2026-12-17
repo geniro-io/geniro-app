@@ -4,9 +4,10 @@ import { runInNewContext } from 'node:vm';
 
 // eslint-disable-next-line no-restricted-syntax -- the control the hook is measured against
 import { act, type DependencyList, useCallback } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useLatestCallback } from './use-latest-callback';
 
 (
@@ -51,9 +52,7 @@ function render(payload: object, version: number, memoize: Memoize): Read {
 }
 
 function mount(): void {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
 }
 
 function plain(callback: Read): Read {
@@ -78,11 +77,11 @@ async function collected(ref: WeakRef<object>): Promise<boolean> {
 }
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   read = null;
   document.body.innerHTML = '';
 });
+
+const openRoot = mountRoots();
 
 describe('useLatestCallback', () => {
   it('keeps its identity while deps hold and changes it when they change', () => {

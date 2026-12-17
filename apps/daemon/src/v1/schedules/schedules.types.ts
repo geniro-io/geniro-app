@@ -95,6 +95,11 @@ export const SchedulePausedReasonSchema = z
   .enum(['failures'])
   .meta({ id: 'SchedulePausedReason' });
 
+export const ScheduleBusySchema = z
+  .enum(['starting', 'working', 'waiting'])
+  .meta({ id: 'ScheduleBusy' });
+export type ScheduleBusy = z.infer<typeof ScheduleBusySchema>;
+
 export const ScheduleWireSchema = z
   .object({
     id: z.string(),
@@ -128,6 +133,15 @@ export const ScheduleWireSchema = z
         at: z.string(),
       })
       .nullable(),
+    busy: ScheduleBusySchema.nullable().describe(
+      'What holds Run now back: a fire on its way to its chat, the last chat still at work, or that chat waiting on the user; null when a new run may start',
+    ),
+    busyRun: z
+      .object({ runId: z.string(), at: z.string() })
+      .nullable()
+      .describe(
+        'The chat a working or waiting `busy` is about and when its run was due, which `lastRun` stops naming once a later fire is skipped; null otherwise',
+      ),
     createdAt: z.string(),
     updatedAt: z.string(),
   })
@@ -191,6 +205,7 @@ export const ScheduleChangeReasonSchema = z.enum([
   'missed',
   'paused',
   'settled',
+  'busy',
 ]);
 export type ScheduleChangeReason = z.infer<typeof ScheduleChangeReasonSchema>;
 

@@ -1,29 +1,26 @@
 import { TriangleAlert } from 'lucide-react';
 
 import { Row } from '../components/ui/row';
-import { cn } from '../components/ui/utils';
 import { formatRoute } from '../routing';
 import { ChatLink } from './browser/chat-link';
-import type { McpNotesPlaces } from './system-payload';
+import type { McpNoteProject, McpNotesSummary } from './system-payload';
 
 const LINK_CLASS =
-  'block w-fit whitespace-nowrap rounded-sm text-primary underline decoration-primary/40 underline-offset-2 transition-colors is-hover:decoration-primary focus-outline';
+  'rounded-sm text-primary underline decoration-primary/40 underline-offset-2 transition-colors is-hover:decoration-primary focus-outline';
 
 /**
  * The daemon's line about the Geniro MCP servers left out of a turn, or kept
- * beside the CLI's own copy, as a compact service row. The text wraps: a row
- * names every server with its reason. Each link takes a line of its own under
- * the text: the jump-to-latest control is centred over the transcript's bottom
- * edge and would cover a link at the end of the sentence. A project's own
- * server links to that project's Settings tab; a global one to Settings → MCP
- * servers.
+ * beside the CLI's own copy, as a compact service row: one line per list, the
+ * project's own or the global one, each ending in the link to it — a project's
+ * Settings tab, or Settings → MCP servers. A row whose notes name no server
+ * draws the daemon's own line.
  */
 export function McpNotesRow({
   message,
-  places,
+  notes,
 }: {
   message: string;
-  places: McpNotesPlaces;
+  notes: McpNotesSummary;
 }): React.JSX.Element {
   return (
     <Row
@@ -33,29 +30,50 @@ export function McpNotesRow({
         <TriangleAlert aria-hidden="true" className="text-warning" />
       </span>
       <span className="min-w-0 flex-1 break-words">
-        {message}
-        {places.projects.map((project) => {
-          const label = `Open ${project.name} MCP servers`;
-          return (
-            <ChatLink
-              key={project.id}
-              href={formatRoute({
-                view: 'projects',
-                projectId: project.id,
-                tab: 'settings',
-              })}
-              title={label}
-              className={cn(LINK_CLASS, 'max-w-full truncate')}>
-              {label}
-            </ChatLink>
-          );
-        })}
-        {places.global ? (
-          <ChatLink href="#/settings/mcp" className={LINK_CLASS}>
-            Open MCP servers
-          </ChatLink>
-        ) : null}
+        {notes.places.length === 0 ? (
+          message
+        ) : (
+          <>
+            <span className="block">Not working this turn:</span>
+            {notes.places.map(({ project, servers }) => (
+              <span
+                key={project?.id ?? ''}
+                data-slot="mcp-notes-place"
+                className="block">
+                {project === null ? 'Global' : `${project.name} project`}:{' '}
+                {servers.join(', ')}. <PlaceLink project={project} />
+              </span>
+            ))}
+            {notes.kept.length === 0 ? null : (
+              <span className="block">
+                The CLI’s own copy stays on for {notes.kept.join(', ')}.
+              </span>
+            )}
+          </>
+        )}
       </span>
     </Row>
+  );
+}
+
+function PlaceLink({
+  project,
+}: {
+  project: McpNoteProject | null;
+}): React.JSX.Element {
+  return (
+    <ChatLink
+      href={
+        project === null
+          ? '#/settings/mcp'
+          : formatRoute({
+              view: 'projects',
+              projectId: project.id,
+              tab: 'settings',
+            })
+      }
+      className={LINK_CLASS}>
+      Open {project === null ? 'global' : project.name} MCP servers
+    </ChatLink>
   );
 }

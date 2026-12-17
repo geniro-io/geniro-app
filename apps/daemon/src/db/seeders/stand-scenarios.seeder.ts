@@ -176,6 +176,7 @@ export const STAND_SCENARIO_NAMES = [
   'pinned-cards',
   'artifact-looks',
   'file-links',
+  'long-lists',
   'team-analysis-runs',
   'readme',
 ] as const;
@@ -431,8 +432,138 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'pinned-cards': writePinnedCards,
   'artifact-looks': writeArtifactLooks,
   'file-links': writeFileLinks,
+  'long-lists': writeLongLists,
   readme: writeReadme,
 };
+
+/** Real public pull requests, merged first and then open, so the renderer resolves each one through `gh`. */
+const LONG_LIST_PULL_REQUEST_NUMBERS = [
+  15232, 15235, 15238, 15239, 15276, 15279, 15281, 15288, 15294, 15296, 15302,
+  15306, 15310, 15335, 15336, 15337, 15338, 15340, 15356, 15360, 15362, 15363,
+  15292, 15293, 15339, 15349, 15365, 15367,
+];
+
+const LONG_LIST_TEAM_ID = 'stand-long-lists-team';
+
+const LONG_LIST_TEAM = TeamSchema.parse({
+  name: 'Case workflow',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Ships the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+/**
+ * One finished team thread whose lists all run past what the panel shows at once: 28
+ * of 35 tasks done, in an order that is not the status order, forty steps over
+ * several days, and twenty-eight pull requests, some with recorded outcomes.
+ */
+function writeLongLists(em: EntityManager, cwd: string): void {
+  const hoursAgo = (hours: number): number => hours * 3_600;
+  const pullRequests = LONG_LIST_PULL_REQUEST_NUMBERS.map(
+    commandCenterPullRequest,
+  );
+  const steps = Array.from({ length: 40 }, (_, index): SeedItem => ({
+    kind: 'milestone',
+    payload: {
+      kind: index % 9 === 4 ? 'problem' : 'progress',
+      text:
+        index === 38
+          ? 'Restacked the filing, receipt and reporting branches on the new base and re-ran the end-to-end suite on every one of them'
+          : `Checked part ${index + 1} of the case workflow`,
+    },
+    secondsAgo: hoursAgo((40 - index) * 2),
+  }));
+  const acceptance = ['not_yet', 'changes_requested', 'not_needed'] as const;
+  const outcomes = pullRequests.slice(22).map((ref, index): SeedItem => ({
+    kind: 'run_outcome',
+    payload: {
+      prOwner: ref.owner,
+      prRepo: ref.repo,
+      prNumber: ref.number,
+      prUrl: ref.url,
+      draft: index % 2 === 0,
+      reviewRounds: index % 3,
+      acceptance: acceptance[index % 3]!,
+      questionsAsked: 0,
+      summary: 'Ready for review once the base lands',
+      teamSlug: LONG_LIST_TEAM_ID,
+      nodeId: 'lead',
+      conversationId: null,
+    } satisfies RunOutcomePayload,
+    memberId: 'lead',
+    secondsAgo: hoursAgo(1),
+  }));
+  const tasks = Array.from({ length: 35 }, (_, index) => ({
+    id: String(index + 1),
+    title:
+      index === 14
+        ? 'Close out at the end: stop the stand, clear the flag override, remove the worktrees and databases of each merged pull request, update the board card and write the memory pass'
+        : `Deliver part ${index + 1} of the case workflow`,
+    status:
+      index >= 12 && index < 16
+        ? 'pending'
+        : index >= 32
+          ? 'in_progress'
+          : 'completed',
+  }));
+  const byLead = (item: SeedItem): SeedItem => ({ ...item, memberId: 'lead' });
+  const items: SeedItem[] = [
+    { ...say('Ship the case workflow stack.'), secondsAgo: hoursAgo(81) },
+    byLead({
+      ...reply('Restacking the branches first.'),
+      secondsAgo: hoursAgo(80.5),
+    }),
+    ...steps.map(byLead),
+    ...outcomes,
+    byLead(taskList(tasks)),
+    byLead(reply('Every pull request is open and waiting for review.')),
+    byLead(turnComplete()),
+  ];
+  writeChat(em, {
+    id: 'stand-long-lists',
+    title: 'Ship the case workflow stack',
+    minutesAgo: 30,
+    cwd,
+    pullRequests,
+    items,
+    team: {
+      teamId: LONG_LIST_TEAM_ID,
+      snapshot: teamSnapshotOf(LONG_LIST_TEAM),
+      members: [{ id: 'lead', agentKind: AgentKind.Claude }],
+    },
+  });
+  patchSeededRun(em, 'stand-long-lists', {
+    runOutcomes: JSON.stringify(
+      Object.fromEntries(
+        outcomes.map((outcome) => {
+          const payload = outcome.payload as RunOutcomePayload;
+          return [
+            pullRequestOutcomeKey({
+              owner: payload.prOwner,
+              repo: payload.prRepo,
+              number: payload.prNumber,
+            }),
+            {
+              seq: items.indexOf(outcome) + 1,
+              draft: payload.draft,
+              reviewRounds: payload.reviewRounds,
+              acceptance: payload.acceptance,
+              questionsAsked: payload.questionsAsked,
+            },
+          ];
+        }),
+      ),
+    ),
+  });
+}
 
 const WAITING_QUESTIONS: HostQuestion[] = [
   {

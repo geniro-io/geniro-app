@@ -141,7 +141,8 @@ export function MemberRow({
  * One member as a row of a block that opens in place rather than navigating —
  * a team card's member: the avatar, the name with its marks, the role (which
  * wraps) and any `lines` under it (what a change sets, a task), and at the
- * right `run` (`claude · sonnet · high`) over `approval`. Below a 480px
+ * right `run` (`claude · sonnet · high`, wrapping past 60% of the row) over
+ * `approval`. Below a 480px
  * block the right column moves under the role, on one line. With `children`
  * the row is a disclosure: pressing it shows them under the row. `gone` dims
  * the row and strikes its name.
@@ -188,7 +189,7 @@ export function MemberDisclosureRow({
         struck={gone}
       />
       {run === undefined && approval === undefined ? null : (
-        <span className="flex shrink-0 flex-col items-end gap-[1px] text-right text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:basis-full @max-[480px]:flex-row @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:gap-x-[3px] @max-[480px]:pl-[36px] @max-[480px]:text-left">
+        <span className="flex max-w-[60%] min-w-0 shrink-0 flex-col items-end gap-[1px] text-right [overflow-wrap:anywhere] text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:max-w-full @max-[480px]:basis-full @max-[480px]:flex-row @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:gap-x-[3px] @max-[480px]:pl-[36px] @max-[480px]:text-left">
           {run === undefined ? null : <span>{run}</span>}
           {run === undefined || approval === undefined ? null : (
             <span aria-hidden="true" className="hidden @max-[480px]:inline">

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -21,6 +21,7 @@ import {
   TEAM_STATS,
   TIMING,
 } from '../__fixtures__/recommendations';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { ProjectRef } from '../projects/use-projects';
 import type { MeasureTextChange } from './recommendation-text-change';
 import { RecommendationsCard, systemOutcomeOf } from './recommendations-card';
@@ -31,21 +32,11 @@ import { CardLayoutProvider } from './transcript-card';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function render(node: React.ReactNode): HTMLElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => {
     root!.render(node);
   });

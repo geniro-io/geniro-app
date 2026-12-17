@@ -350,8 +350,9 @@ export class KnowledgeService implements OnModuleInit {
     actor: KnowledgeActor,
     input: KnowledgeSaveInput,
     place: RunPlace,
+    { teamOnly = false }: { teamOnly?: boolean } = {},
   ): Promise<KnowledgeSaveOutcome> {
-    return this.serialize(() => this.saveNow(actor, input, place));
+    return this.serialize(() => this.saveNow(actor, input, place, teamOnly));
   }
 
   /**
@@ -1012,6 +1013,7 @@ export class KnowledgeService implements OnModuleInit {
     actor: KnowledgeActor,
     input: KnowledgeSaveInput,
     place: RunPlace,
+    teamOnly: boolean,
   ): Promise<KnowledgeSaveOutcome> {
     if (!this.config.enabled) {
       return refused('KNOWLEDGE_DISABLED', 'the user has turned knowledge off');
@@ -1039,10 +1041,24 @@ export class KnowledgeService implements OnModuleInit {
         'the reason contains a secret geniro knows about; write it without one',
       );
     }
+    if (teamOnly && input.place !== undefined && input.place !== 'team') {
+      return refused(
+        'INVALID_DOCUMENT',
+        `\`team\` files the document in that team, and \`place\` says ${input.place} — send one of them`,
+      );
+    }
     const em = this.em.fork();
     return input.handle === undefined
       ? this.proposeNew(actor, input, reason, place, em)
-      : this.changeVisible(actor, input, input.handle, reason, place, em);
+      : this.changeVisible(
+          actor,
+          input,
+          input.handle,
+          reason,
+          place,
+          teamOnly,
+          em,
+        );
   }
 
   private async proposeNew(
@@ -1097,6 +1113,7 @@ export class KnowledgeService implements OnModuleInit {
     handle: string,
     reason: string,
     place: RunPlace,
+    teamOnly: boolean,
     em: EntityManager,
   ): Promise<KnowledgeSaveOutcome> {
     if (input.body !== undefined) {
@@ -1114,6 +1131,12 @@ export class KnowledgeService implements OnModuleInit {
     const head = (await this.visibleHeads(place, em)).find(
       (row) => row.handle === handle.trim(),
     );
+    if (teamOnly && head && levelOfKey(head.placeKey) !== 'team') {
+      return refused(
+        'NOT_FOUND',
+        `team ${place.teamSlug} has no document ${handle}; the one you read is Global, and a call naming a team never changes it`,
+      );
+    }
     const row = head ? await this.documents.getById(head.id, em) : null;
     if (!row) {
       return refused(

@@ -35,6 +35,7 @@ import { KeptSessionsController } from './controllers/kept-sessions.controller';
 import { McpController } from './controllers/mcp.controller';
 import { MemoryCheckController } from './controllers/memory-check.controller';
 import { MemoryImportController } from './controllers/memory-import.controller';
+import { PullRequestStandingsController } from './controllers/pull-request-standings.controller';
 import { ResourceAlertsController } from './controllers/resource-alerts.controller';
 import { ReviewCommentsController } from './controllers/review-comments.controller';
 import { RunGroupsController } from './controllers/run-groups.controller';
@@ -45,6 +46,7 @@ import { CallContextDao } from './dao/call-context.dao';
 import { ChatSearchIndexDao } from './dao/chat-search-index.dao';
 import { GoalDao } from './dao/goal.dao';
 import { ItemDao } from './dao/item.dao';
+import { MonitorStopNoteDao } from './dao/monitor-stop-note.dao';
 import { NodeStateDao } from './dao/node-state.dao';
 import { ProfileIdentityDao } from './dao/profile-identity.dao';
 import { ReviewCommentDao } from './dao/review-comment.dao';
@@ -149,6 +151,7 @@ import { MonitorAnnouncer } from './services/monitor-announcer.service';
 import { MonitorChatDelivery } from './services/monitor-chat-delivery.service';
 import { MonitorOutcomeSweep } from './services/monitor-outcome-sweep.service';
 import { MonitorRowWriter } from './services/monitor-row.writer';
+import { MonitorStopNotes } from './services/monitor-stop-notes.service';
 import { NotifyBroker } from './services/notify.broker';
 import { OllamaService } from './services/ollama.service';
 import { OneShotAskService } from './services/one-shot-ask.service';
@@ -166,6 +169,7 @@ import { PromptCacheKeepAliveService } from './services/prompt-cache-keep-alive.
 import { PullRequestAfterDoneService } from './services/pull-request-after-done.service';
 import { PullRequestCaptureService } from './services/pull-request-capture.service';
 import { PullRequestLifecycleService } from './services/pull-request-lifecycle.service';
+import { PullRequestStandings } from './services/pull-request-standings';
 import { QuestionAttachmentsService } from './services/question-attachments.service';
 import { RecommendationsApplyService } from './services/recommendations-apply.service';
 import { ResourceAlertEventBus } from './services/resource-alert-events.bus';
@@ -218,6 +222,7 @@ import { TaskLinkBroker } from './services/task-link.broker';
 import { TaskListCaptureService } from './services/task-list-capture.service';
 import { TeamBuilderBroker } from './services/team-builder.broker';
 import { TeamNoteBroker } from './services/team-note.broker';
+import { TeamNoteEmbeddingSource } from './services/team-note-embedding-source.service';
 import { TeamProposalBroker } from './services/team-proposal.broker';
 import { ThreadAnalysisService } from './services/thread-analysis.service';
 import { ThreadAnswerService } from './services/thread-answer.service';
@@ -257,6 +262,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   controllers: [
     AgentActivityController,
+    PullRequestStandingsController,
     AgentOptionsController,
     GeniroToolsController,
     ArtifactsController,
@@ -292,6 +298,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatArtifactsService,
     QuestionAttachmentsService,
     ChatTeamNotesService,
+    PullRequestStandings,
+    TeamNoteEmbeddingSource,
     ChatRunOutcomesService,
     ChatTimelineService,
     ChatWaterfallService,
@@ -369,6 +377,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     ActionOutcomeSweep,
     MonitorRegistry,
     MonitorRowWriter,
+    MonitorStopNoteDao,
+    MonitorStopNotes,
     MonitorAnnouncer,
     MonitorChatDelivery,
     MonitorOutcomeSweep,
@@ -852,6 +862,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     // each member's sink and reads the unread figure into call replies and wakes.
     TeamNoteBroker,
     RunOutcomeBroker,
+    // For the notifications gateway, which tells every window when one moves.
+    PullRequestStandings,
     // For the command center's cards and the team executor's endings.
     ThreadAnswerService,
     FlagBroker,
@@ -864,6 +876,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunOutcomeHistoryService,
     // For the team delivery, which records the end of output it drops.
     MonitorRowWriter,
+    // For the team delivery, the stages and the team listing.
+    MonitorStopNotes,
     // For the share service, which wakes the agent that asked once a share
     // waiting on the user's sign-in lands, and the team delivery of it.
     HostWakeBus,

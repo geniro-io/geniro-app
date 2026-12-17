@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { McpSource, McpSourceDocument } from './new-config-profile';
 import {
   NewConfigProfileDialog,
@@ -13,7 +14,6 @@ import {
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-let container: HTMLElement;
 let root: Root;
 
 const SOURCES: McpSource[] = [
@@ -25,9 +25,7 @@ async function render(
   read: (source: McpSource) => Promise<McpSourceDocument>,
   onCreate: (request: NewConfigProfileRequest) => Promise<void>,
 ): Promise<void> {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  root = openRoot().root;
   await act(async () => {
     root.render(
       <NewConfigProfileDialog
@@ -42,10 +40,7 @@ async function render(
   });
 }
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 function type(el: HTMLInputElement, value: string): void {
   act(() => {

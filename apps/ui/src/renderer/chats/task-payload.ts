@@ -227,6 +227,21 @@ export function combineTaskLists(
   });
 }
 
+const STATUS_RANK: Record<TaskStatus, number> = {
+  in_progress: 0,
+  pending: 1,
+  completed: 2,
+};
+
+/** What is running, then what is not started, then what is done. */
+export function orderTasksByStatus(
+  tasks: readonly AgentTaskRow[],
+): AgentTaskRow[] {
+  const rank = (task: AgentTaskRow): number =>
+    STATUS_RANK[task.status ?? 'pending'];
+  return [...tasks].sort((a, b) => rank(a) - rank(b));
+}
+
 /** How far along a list is — for the one-line summary a collapsed view shows. */
 export function taskProgress(tasks: readonly AgentTaskRow[]): {
   done: number;

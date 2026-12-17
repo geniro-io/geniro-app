@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 (
@@ -28,14 +29,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.unstubAllGlobals();
 });
+
+const openRoot = mountRoots();
 
 /** A probe that renders the hook's answer, not its internals. */
 function Probe(): React.JSX.Element {
@@ -44,9 +41,7 @@ function Probe(): React.JSX.Element {
 }
 
 async function mount(): Promise<HTMLSpanElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(<Probe />);
   });
@@ -96,7 +91,7 @@ describe('useSoftKeyboardOpen', () => {
     const textarea = document.createElement('textarea');
     document.body.appendChild(textarea);
     textarea.focus();
-    root = createRoot(container);
+    root = openRoot(container).root;
     await act(async () => {
       root!.render(<Probe />);
     });

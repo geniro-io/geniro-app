@@ -291,6 +291,51 @@ describe('planWhatsNew', () => {
     expect(plan.since).toBe('1.1.0');
   });
 
+  it('never opens or records on a beta, so the next stable covers everything since the last stable seen', () => {
+    expect(
+      planWhatsNew({ ...base, lastSeen: '1.1.0', current: '1.5.0-beta.3' }),
+    ).toEqual({ show: [], record: null, since: null });
+
+    const withBetas = [
+      { ...release('1.5.0-beta.3'), prerelease: true },
+      { ...release('1.5.0', 'fixed'), notes: 'The release note.' },
+      ...releases,
+    ];
+    const plan = planWhatsNew({
+      ...base,
+      releases: withBetas,
+      lastSeen: '1.1.0',
+      current: '1.5.0',
+    });
+    expect(plan.show.map((r) => r.version)).toEqual([
+      '1.5.0',
+      '1.4.0',
+      '1.2.0',
+    ]);
+    expect(plan.show[0]?.notes).toBe('The release note.');
+  });
+
+  it('keeps a release that has a note and only Internal changes', () => {
+    const plan = planWhatsNew({
+      ...base,
+      releases: [
+        { ...release('1.5.0', 'internal'), notes: 'Note.' },
+        ...releases,
+      ],
+      lastSeen: '1.4.0',
+      current: '1.5.0',
+    });
+
+    expect(plan.show).toEqual([
+      {
+        version: '1.5.0',
+        date: expect.any(String),
+        sections: [],
+        notes: 'Note.',
+      },
+    ]);
+  });
+
   it('records silently when the skipped releases hold only Internal entries', () => {
     const plan = planWhatsNew({ ...base, lastSeen: '1.2.0', current: '1.3.0' });
 

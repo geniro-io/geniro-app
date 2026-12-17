@@ -446,6 +446,12 @@ function saveLabel(entry: SaveEntry, running: boolean): string {
 }
 
 function labelOf(entry: KnowledgeToolEntry, running: boolean): string {
+  const label = actionLabel(entry, running);
+  const team = entry.elsewhere?.team ?? null;
+  return team === null ? label : `${label} in team ${team}`;
+}
+
+function actionLabel(entry: KnowledgeToolEntry, running: boolean): string {
   switch (entry.tool) {
     case 'knowledge_search':
       return running ? 'Searching knowledge' : 'Searched knowledge';
@@ -481,6 +487,22 @@ function SaveOutcomeTag({
       </span>
     </>
   );
+}
+
+function hasDetail(entry: KnowledgeToolEntry): boolean {
+  switch (entry.tool) {
+    case 'knowledge_search':
+      return (
+        entry.query !== null || entry.count !== null || entry.failure !== null
+      );
+    case 'knowledge_read':
+      return true;
+    case 'knowledge_save':
+      return (
+        entry.title !== null ||
+        (entry.outcome !== null && entry.outcome !== 'saved')
+      );
+  }
 }
 
 function Detail({
@@ -734,7 +756,7 @@ export function KnowledgeToolRow({
       <b className={cn(failed ? 'text-destructive' : undefined)}>
         {labelOf(entry, running)}
       </b>
-      {' — '}
+      {hasDetail(entry) ? ' — ' : null}
       <Detail entry={entry} />
       {running ? <Spinner className="ml-1.5 inline-block" /> : null}
       {status === 'stopped' ? (
@@ -763,12 +785,12 @@ export function KnowledgeToolRow({
     <EventRow icon={<Icon aria-hidden="true" />} time={time} {...rowProps}>
       <HoverPopover
         slot="knowledge-tool-peek"
-        trigger={<span className="min-w-0 whitespace-nowrap">{words}</span>}
+        trigger={<span className="min-w-0 truncate">{words}</span>}
         label={`${labelOf(entry, running)}${named}`}
         panelLabel={`Knowledge documents${named}`}
         align="start"
         className="min-w-0 max-w-full"
-        triggerClassName="-mx-1 w-max max-w-full min-w-0 rounded-md px-1 text-left text-[12.5px] hover:bg-accent/50 hover:text-foreground"
+        triggerClassName="-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] hover:bg-accent/50 hover:text-foreground"
         panelClassName="p-1.5"
         onOpenChange={onOpenChange}>
         {(close) => (

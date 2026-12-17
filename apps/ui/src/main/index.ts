@@ -77,6 +77,7 @@ import {
 } from './network-lockdown';
 import { adoptLoginShellPath } from './process-path';
 import { PullRequestMergeWatcher } from './pull-request-merge-watcher';
+import { PullRequestStateWatcher } from './pull-request-state-watcher';
 import { teardownThenQuit } from './quit-teardown';
 import { RemoteAccess } from './remote/remote-access';
 import { ResourceAlertsConfigPush } from './resource-alerts-config-push';
@@ -401,6 +402,7 @@ const updates = createUpdateService(
   () => {
     quitCause = 'self-update';
   },
+  () => readSettings().updateChannel,
 );
 /**
  * The autopilot's two halves, both owned by main.
@@ -521,6 +523,16 @@ const mergeWatcher = new PullRequestMergeWatcher({
   log: (message) => {
     void reportMainLog(supervisor.getHandle(), 'info', message, {
       source: 'merge-watcher',
+    });
+  },
+});
+
+/** Reads where the team threads' pull requests stand, for the daemon's notes. */
+const stateWatcher = new PullRequestStateWatcher({
+  handle: () => supervisor.getHandle(),
+  log: (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'pull-request-states',
     });
   },
 });
@@ -1018,6 +1030,7 @@ function daemonCameUp(handle: DaemonHandle): void {
   void flushMainLogs(handle);
   reapWorktrees(handle);
   void schedules.tick();
+  void stateWatcher.tick();
   keepAwake.poke();
 }
 
@@ -1229,6 +1242,7 @@ function main(): void {
     threadStarts.start();
     schedules.start();
     mergeWatcher.start();
+    stateWatcher.start();
     // Before the window exists, so no page it loads ever runs without it. A
     // failure is logged and does not hold the window: the resolver rules were
     // measured to refuse a TCP connect to an address literal as well, so this
@@ -1333,6 +1347,7 @@ function main(): void {
         () => threadStarts.stop(),
         () => schedules.stop(),
         () => mergeWatcher.stop(),
+        () => stateWatcher.stop(),
         () => keepAlive.dispose(),
         () => keepAwake.dispose(),
         () => terminals.disposeAll(),

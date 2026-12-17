@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
@@ -10,6 +10,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type AgentModelParameter,
   AgentModelSourceEnum,
@@ -27,16 +28,8 @@ import type { InheritedModelSettings } from './model-settings-select';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const MODELS = [
   { id: 'sonnet', label: 'Sonnet', source: AgentModelSourceEnum.Cli },
@@ -91,9 +84,7 @@ function mount({
   inherited?: InheritedModelSettings;
   onChange?: (next: AgentModelChoice) => void;
 }): void {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => {
     root!.render(
       <ChoiceModelSettings

@@ -409,6 +409,53 @@ describe('CommandCenter — what a board answer hands the manager', () => {
   });
 });
 
+describe('CommandCenter — the manager node’s state', () => {
+  const withManager = (over: Record<string, unknown>): unknown => {
+    const board = boardOf([cardOf('run-a', 'p1')]) as {
+      manager: Record<string, unknown>;
+    };
+    board.manager = { ...board.manager, ...over };
+    return board;
+  };
+  const managerStatus = () => probes.graph!.manager!.status;
+
+  it('reads monitors and background commands the manager left running off its run row, and Idle again once they end', async () => {
+    fakes.board = withManager({ monitorsOpen: 2 });
+    await renderPage();
+    expect(managerStatus()).toEqual({
+      state: 'waiting',
+      kind: 'monitoring',
+      text: 'On 2 monitors',
+    });
+
+    fakes.board = withManager({ shellsOpen: 1 });
+    await renderPage();
+    expect(managerStatus().kind).toBe('held');
+    expect(managerStatus().text).toBe('Waiting on a command');
+
+    fakes.board = withManager({ monitorsOpen: 0, shellsOpen: 0 });
+    await renderPage();
+    expect(managerStatus()).toEqual({
+      state: 'idle',
+      kind: null,
+      text: 'Idle',
+    });
+  });
+
+  it('marks the chat button working only while a manager turn runs, not while it waits on a monitor', async () => {
+    const workingDot = () =>
+      container.querySelector('[data-slot="command-center-chat-working"]');
+    fakes.board = withManager({ status: 'running' });
+    await renderPage();
+    expect(managerStatus().state).toBe('working');
+    expect(workingDot()).not.toBeNull();
+
+    fakes.board = withManager({ monitorsOpen: 1 });
+    await renderPage();
+    expect(workingDot()).toBeNull();
+  });
+});
+
 describe('CommandCenter — showing a thread on the canvas', () => {
   it('shows a thread linked from a card as a card on the canvas, and brings it into view', async () => {
     await renderPage();

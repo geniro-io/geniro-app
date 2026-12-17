@@ -23,6 +23,8 @@ const DOWNLOAD_FAILURE: UpdateFailure = {
 /** An `UpdateState` with only the fields a case cares about spelled out. */
 function updateState(patch: Partial<UpdateState>): UpdateState {
   return {
+    channel: 'stable',
+    heldBeta: null,
     phase: 'idle',
     version: null,
     progress: null,

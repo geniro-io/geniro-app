@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { MessageComposer } from './message-composer';
 
 let root: Root | null = null;
@@ -13,9 +14,7 @@ function render(
   actions: React.ReactNode = <button type="button">Send</button>,
   queued?: React.ReactNode,
 ): HTMLElement {
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  ({ root, container: host } = openRoot());
   act(() => {
     root!.render(
       <MessageComposer
@@ -34,12 +33,7 @@ function render(
   return host.querySelector<HTMLElement>('[data-slot="composer-card"]')!;
 }
 
-afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('MessageComposer queued messages', () => {
   it.each(['line', 'thread'] as const)(
@@ -165,9 +159,7 @@ describe('MessageComposer one-line look', () => {
 
 describe('MessageComposer shelf and alert', () => {
   function renderSlots(look: 'line' | 'thread'): HTMLElement {
-    host = document.createElement('div');
-    document.body.append(host);
-    root = createRoot(host);
+    ({ root, container: host } = openRoot());
     act(() => {
       root!.render(
         <MessageComposer

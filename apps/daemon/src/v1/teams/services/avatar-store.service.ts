@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { closeSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 
@@ -13,8 +14,15 @@ import { BadRequestException, NotFoundException } from '@packages/common';
 import { environment } from '../../../environments';
 import { atomicWrite } from '../../../utils/atomic-file';
 import { RunDao } from '../../agents/dao/run.dao';
-import { sniffImageExtension } from '../../agents/utils/artifact-image-policy';
-import { MAX_AVATAR_BYTES } from '../teams.types';
+import {
+  type ArtifactFileKind,
+  localPathOf,
+  megabytes,
+  openArtifactFile,
+  sniffImageExtension,
+} from '../../agents/utils/artifact-image-policy';
+import { localMediaRoots } from '../../agents/utils/local-media-roots';
+import { MAX_AVATAR_BYTES, MAX_UNCROPPED_AVATAR_BYTES } from '../teams.types';
 import { TEAM_BACKUP_DIR } from '../utils/team-backup';
 import { TEAM_SUFFIX, TEAMS_DIR_NAME } from '../utils/team-library-paths';
 
@@ -49,6 +57,13 @@ type AvatarExtension = keyof typeof MEDIA_TYPES;
 const AVATAR_ID = /^[0-9a-f]{64}\.(png|jpg|gif|webp)$/;
 const AVATAR_IDS_IN_TEXT = /[0-9a-f]{64}\.(?:png|jpg|gif|webp)/g;
 
+const PICTURE_FILES: ArtifactFileKind = {
+  code: 'IMAGE',
+  noun: 'image',
+  plural: 'images',
+  drawnBy: 'a team card',
+};
+
 /** Every stored-picture id a team file's text names. */
 export function avatarIdsIn(text: string | null): Set<string> {
   return new Set(text === null ? [] : text.match(AVATAR_IDS_IN_TEXT));
@@ -63,8 +78,13 @@ export function avatarIdsIn(text: string | null): Set<string> {
  * A team names its picture by that id; nothing else keeps one alive. After a
  * library write a sweep looks only at the ids it dropped; after boot and then
  * hourly it looks at every file, so an upload no team ever saved goes too. A file is
- * removed once no library team, backup or run snapshot names it. Recorded team
- * versions never hold a picture (`canonicalGraphOf` leaves faces out).
+ * removed once no library team, backup, run snapshot or standing team card
+ * names it. Recorded team versions never hold a picture (`canonicalGraphOf`
+ * leaves faces out).
+ *
+ * A picture an agent proposes is held here uncropped while its card stands;
+ * the window that approves it uploads the crop (`save` with `cropOf`), and only
+ * that crop's id reaches a team.
  */
 @Injectable()
 export class AvatarStoreService
@@ -77,6 +97,8 @@ export class AvatarStoreService
   private sweeping: Promise<unknown> = Promise.resolve();
   private bootTimer: NodeJS.Timeout | null = null;
   private sweepTimer: NodeJS.Timeout | null = null;
+  /** A proposed picture's id → the id of the newest crop made of it. */
+  private readonly crops = new Map<string, string>();
 
   constructor(
     private readonly runs: RunDao,
@@ -112,13 +134,66 @@ export class AvatarStoreService
     }
   }
 
-  async save(bytes: Buffer): Promise<string> {
+  /** Store a picture; `cropOf` names the proposed picture it was cropped from. */
+  async save(bytes: Buffer, cropOf?: string): Promise<string> {
     if (bytes.byteLength > MAX_AVATAR_BYTES) {
       throw new BadRequestException(
         'AVATAR_TOO_LARGE',
         `a picture may be at most ${MAX_AVATAR_BYTES / 1024 / 1024}MB`,
       );
     }
+    if (cropOf === undefined) {
+      return this.store(bytes);
+    }
+    this.pathOf(cropOf);
+    const id = await this.store(bytes);
+    this.crops.set(cropOf, id);
+    return id;
+  }
+
+  /**
+   * Hold a local picture file for a team card, uncropped, and answer its id.
+   * Read by the rules a published page's pictures are: only from the run's
+   * folder and the temp directories, judged by its bytes, never its name.
+   */
+  async hold(path: string, runFolder: string | null): Promise<string> {
+    const { fd, size } = openArtifactFile(
+      localPathOf(path),
+      localMediaRoots(runFolder),
+      PICTURE_FILES,
+    );
+    let bytes: Buffer;
+    try {
+      if (size > MAX_UNCROPPED_AVATAR_BYTES) {
+        throw new BadRequestException(
+          'AVATAR_TOO_LARGE',
+          `${path} is ${megabytes(size)} MB, and a picture file may be at most ${megabytes(MAX_UNCROPPED_AVATAR_BYTES)} MB`,
+        );
+      }
+      bytes = readFileSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    return this.store(bytes);
+  }
+
+  /** The crop made of a proposed picture, its sweep grace restarted, or null when none is stored. */
+  async cropOf(id: string): Promise<string | null> {
+    const crop = this.crops.get(id);
+    return crop !== undefined && (await this.holds(crop)) ? crop : null;
+  }
+
+  /** Whether `id` names a picture stored here, its sweep grace restarted when it does. */
+  async holds(id: string): Promise<boolean> {
+    if (!AVATAR_ID.test(id)) {
+      return false;
+    }
+    const touch = this.sweeping.then(() => this.touch(this.pathOf(id)));
+    this.sweeping = touch.catch(() => undefined);
+    return touch;
+  }
+
+  private async store(bytes: Buffer): Promise<string> {
     const sniffed = sniffImageExtension(bytes);
     if (sniffed === null || sniffed === 'avif') {
       throw new BadRequestException(
@@ -132,11 +207,8 @@ export class AvatarStoreService
     // and the write.
     const write = this.sweeping.then(async () => {
       await mkdir(this.root, { recursive: true });
-      if (await this.exists(path)) {
-        // Saving the same picture again must restart its sweep grace.
-        const touched = new Date(this.now());
-        await utimes(path, touched, touched);
-      } else {
+      // Saving the same picture again must restart its sweep grace.
+      if (!(await this.touch(path))) {
         await atomicWrite(path, bytes);
       }
     });
@@ -200,7 +272,7 @@ export class AvatarStoreService
         if (texts.some((text) => text.includes(id))) {
           continue;
         }
-        if (await this.runs.teamSnapshotMentions(id)) {
+        if (await this.runs.teamSnapshotOrProposalMentions(id)) {
           continue;
         }
         // An upload of the same picture since the check restarts its grace.
@@ -267,12 +339,17 @@ export class AvatarStoreService
     return join(this.root, id);
   }
 
-  private async exists(path: string): Promise<boolean> {
+  /** Restart a stored picture's sweep grace; false when there is no such file. */
+  private async touch(path: string): Promise<boolean> {
+    const now = new Date(this.now());
     try {
-      await stat(path);
+      await utimes(path, now, now);
       return true;
-    } catch {
-      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return false;
+      }
+      throw error;
     }
   }
 }

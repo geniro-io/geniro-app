@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, type ReactElement } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { MemberDisclosureRow, MemberRow } from './member-row';
 
 (
@@ -12,17 +13,10 @@ import { MemberDisclosureRow, MemberRow } from './member-row';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function mount(element: ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<ul>{element}</ul>);
   });
@@ -194,6 +188,21 @@ describe('MemberDisclosureRow', () => {
     expect(
       host.querySelector('[data-slot="member-disclosure-panel"]')?.textContent,
     ).toBe('Character: careful');
+  });
+
+  it('wraps a long run line in its part of the row, so the name keeps its place', () => {
+    const host = mount(
+      <MemberDisclosureRow
+        avatar={null}
+        name="Mira"
+        run="claude · Profile ~/a/very/long/folder (unnamed)"
+      />,
+    );
+    const run = [...host.querySelectorAll('span')].find((span) =>
+      span.textContent?.startsWith('claude'),
+    )!;
+    expect(run.classList.contains('max-w-[60%]')).toBe(true);
+    expect(run.classList.contains('[overflow-wrap:anywhere]')).toBe(true);
   });
 
   it('draws a gone row dimmed, with its name struck', () => {

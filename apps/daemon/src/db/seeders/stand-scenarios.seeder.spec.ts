@@ -145,6 +145,7 @@ describe('standScenariosFrom', () => {
       'pinned-cards',
       'artifact-looks',
       'file-links',
+      'long-lists',
     ]);
   });
 
@@ -647,6 +648,26 @@ describe('StandScenariosSeeder', () => {
         id: `${PREFIX}pinned-cards`,
       });
       expect(run?.analysisSourceRunId).toBe(`${PREFIX}pinned-cards-source`);
+    });
+  });
+
+  describe('long-lists', () => {
+    it('writes one thread holding lists longer than the panel shows at once', async () => {
+      await seed(['long-lists']);
+      const rows = await itemsOf(`${PREFIX}long-lists`);
+
+      expect(rows.filter((row) => row.kind === 'milestone')).toHaveLength(40);
+      const tasks = JSON.parse(
+        rows.find((row) => row.kind === 'task_list')?.payload ?? 'null',
+      ) as { tasks: { status: string }[] };
+      expect(tasks.tasks).toHaveLength(35);
+      expect(
+        tasks.tasks.filter((task) => task.status === 'completed'),
+      ).toHaveLength(28);
+      const run = await db.em.fork().findOne(Run, {
+        id: `${PREFIX}long-lists`,
+      });
+      expect(JSON.parse(run?.pullRequests ?? '[]')).toHaveLength(28);
     });
   });
 

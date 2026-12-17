@@ -2,8 +2,8 @@
 One template for every pull request — maintainers, contributors and AI agents
 alike. Keep the headings; delete only the hint comments.
 
-The PR TITLE becomes the commit on `main` and decides the release version, so
-use the conventional format: `type(scope): subject`.
+The PR TITLE becomes the commit on `develop` (squash-merged) and decides the
+release version, so use the conventional format: `type(scope): subject`.
   Good: fix(ui): keep the composer focused after send
         feat(daemon): add a codex model picker
   Bad:  fix #123 / update stuff / WIP

@@ -9,17 +9,25 @@ import {
 } from '../../../agents/chat.types';
 import { readTeamNotes, teamNotesResultText } from './team-notes.reader';
 
+const NOTHING_LEFT = {
+  hidden: { replaced: 0, settled: 0 },
+  matched: null,
+  sheet: null,
+};
+
 function note(overrides: Partial<TeamNoteEntry>): TeamNoteEntry {
   return {
     seq: 10,
     kind: 'fact',
     text: 'CI runs on ubuntu-22.04',
+    subject: null,
     memberId: 'engineer',
     conversationId: null,
     callId: null,
     createdAt: '2026-10-26T09:00:00.000Z',
     supersedes: null,
     supersededBy: null,
+    settled: null,
     author: 'Engineer',
     ...overrides,
   };
@@ -38,6 +46,8 @@ describe('readTeamNotes', () => {
     expect(readTeamNotes({})).toEqual({
       kinds: [],
       author: null,
+      subject: null,
+      query: null,
       since: null,
       before: null,
       limit: TEAM_NOTES_DEFAULT_LIMIT,
@@ -56,6 +66,7 @@ describe('readTeamNotes', () => {
   it.each([
     ['a kind', { kind: 'fact' }],
     ['an author', { author: 'Engineer' }],
+    ['a subject', { subject: 'pr:971' }],
     ['since, even 0', { since: 0 }],
     ['before', { before: 90 }],
     ['include_superseded, even false', { include_superseded: false }],
@@ -68,6 +79,7 @@ describe('readTeamNotes', () => {
       readTeamNotes({
         kind: 'pitfall',
         author: ' Reviewer ',
+        subject: '#971',
         since: 4,
         before: 90,
         limit: 10,
@@ -76,6 +88,8 @@ describe('readTeamNotes', () => {
     ).toEqual({
       kinds: ['pitfall'],
       author: 'Reviewer',
+      subject: 'pr:971',
+      query: null,
       since: 4,
       before: 90,
       limit: 10,
@@ -93,17 +107,24 @@ describe('readTeamNotes', () => {
     });
   });
 
-  it('reads after as since, and leads a word search refusal with the right call', () => {
+  it('reads after as since', () => {
     expect(readTeamNotes({ after: 5 })).toMatchObject({
       since: 5,
       unreadOnly: false,
     });
-    const search = readTeamNotes({ query: 'pnpm' });
-    expect('error' in search && search.error.split('\n')[0]).toBe(
-      'call team_notes({}) for the notes you have not read, or team_notes({since: 0}) for every note.',
-    );
-    expect('error' in search && search.error).toContain(
-      'team_notes has no word search',
+  });
+
+  it('reads a word search under the names models give it, and refuses one with nothing to look for', () => {
+    for (const key of ['query', 'q', 'search', 'text']) {
+      expect(readTeamNotes({ [key]: ' pnpm test ' })).toMatchObject({
+        query: 'pnpm test',
+        unreadOnly: false,
+      });
+    }
+    const empty = readTeamNotes({ query: '#!' });
+    expect('error' in empty && empty.error).toContain('no letters or digits');
+    expect('error' in empty && empty.error.split('\n')[0]).toBe(
+      'call team_notes({}) for the notes you have not read, team_notes({query: "…"}) to search them, or team_notes({since: 0}) for every note.',
     );
   });
 
@@ -174,6 +195,7 @@ describe('teamNotesResultText', () => {
         unread: 0,
         unreadOnly: false,
         seenLeftOut: 0,
+        ...NOTHING_LEFT,
       },
       query({ kind: 'decision' }),
       'note-t',
@@ -207,6 +229,7 @@ describe('teamNotesResultText', () => {
       unread: 0,
       unreadOnly: false,
       seenLeftOut: 0,
+      ...NOTHING_LEFT,
     };
     const text = teamNotesResultText(outcome, query({ since: 0 }));
     const tag = /<(note-[0-9a-f]{12})>/.exec(text)?.[1];
@@ -234,6 +257,7 @@ describe('teamNotesResultText', () => {
         unread: 0,
         unreadOnly: false,
         seenLeftOut: 0,
+        ...NOTHING_LEFT,
       },
       query({
         since: 0,
@@ -259,6 +283,7 @@ describe('teamNotesResultText', () => {
           unread: 0,
           unreadOnly,
           seenLeftOut: 0,
+          ...NOTHING_LEFT,
         },
         query(unreadOnly ? {} : { since: 0 }),
       ).split('\n')[0]!;
@@ -281,6 +306,7 @@ describe('teamNotesResultText', () => {
           unread: 3,
           unreadOnly: false,
           seenLeftOut: 0,
+          ...NOTHING_LEFT,
         },
         query({ since: 0 }),
       ),
@@ -298,6 +324,7 @@ describe('teamNotesResultText', () => {
       unread: 0,
       unreadOnly: true,
       seenLeftOut: 2,
+      ...NOTHING_LEFT,
     };
     expect(teamNotesResultText(outcome, query(), 'note-t')).toBe(
       [
@@ -325,11 +352,65 @@ describe('teamNotesResultText', () => {
           unread: 0,
           unreadOnly: true,
           seenLeftOut: 0,
+          ...NOTHING_LEFT,
         },
         query(),
         'note-t',
       ),
     ).toBe('No unread team notes.');
+  });
+
+  it('heads a word search by what matched, and names what it left out with the call that shows it', () => {
+    const found = (over: Partial<TeamNotesReadOutcome>): string =>
+      teamNotesResultText(
+        {
+          status: 'read',
+          notes: [note({ seq: 12 })],
+          olderRemaining: 0,
+          nextBefore: null,
+          unread: 0,
+          unreadOnly: false,
+          seenLeftOut: 0,
+          ...NOTHING_LEFT,
+          matched: 'every-word',
+          ...over,
+        },
+        query({ query: 'ci ubuntu' }),
+      );
+    expect(found({}).split('\n')[0]).toBe(
+      '1 team note, best match first: every word of your query found.',
+    );
+    expect(found({ matched: 'any-word', olderRemaining: 3 })).toContain(
+      'these hold some of them. 3 more match',
+    );
+    expect(
+      found({
+        notes: [],
+        matched: null,
+        hidden: { replaced: 2, settled: 1 },
+      }),
+    ).toBe(
+      'No team notes match.\n\nLeft out: 2 replaced by a newer note and 1 pointer about a merged or closed pull request — add include_superseded: true to see them.',
+    );
+  });
+
+  it('shows where things are now when nothing is unread', () => {
+    expect(
+      teamNotesResultText(
+        {
+          status: 'read',
+          notes: [],
+          olderRemaining: 0,
+          nextBefore: null,
+          unread: 0,
+          unreadOnly: true,
+          seenLeftOut: 0,
+          ...NOTHING_LEFT,
+          sheet: '[geniro] Where things are now',
+        },
+        query(),
+      ),
+    ).toBe('No unread team notes.\n\n[geniro] Where things are now');
   });
 
   it('reads the left-out line in the singular for one note', () => {
@@ -343,6 +424,7 @@ describe('teamNotesResultText', () => {
           unread: 0,
           unreadOnly: true,
           seenLeftOut: 1,
+          ...NOTHING_LEFT,
         },
         query(),
         'note-t',

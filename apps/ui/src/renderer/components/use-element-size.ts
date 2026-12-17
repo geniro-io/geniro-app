@@ -4,6 +4,7 @@ import { useLayoutEffect, useState } from 'react';
 export function useElementSize<T extends HTMLElement = HTMLDivElement>(): [
   (el: T | null) => void,
   { width: number; height: number },
+  T | null,
 ] {
   const [element, setElement] = useState<T | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -24,5 +25,5 @@ export function useElementSize<T extends HTMLElement = HTMLDivElement>(): [
     observer.observe(element);
     return () => observer.disconnect();
   }, [element]);
-  return [setElement, size];
+  return [setElement, size, element];
 }

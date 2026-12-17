@@ -27,6 +27,7 @@ function Portrait({
     <div className="w-[640px]">
       <TeamPortrait
         team={proposal.team}
+        profiles={proposal.profiles}
         changes={changes}
         memoryKey={undefined}
         flashKey={null}

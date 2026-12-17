@@ -3244,7 +3244,76 @@ export interface CallMessagesDto {
      * @memberof CallMessagesDto
      */
     hasOlder: boolean;
+    /**
+     * 
+     * @type {CallMessagesDtoLatestTool}
+     * @memberof CallMessagesDto
+     */
+    latestTool: CallMessagesDtoLatestTool | null;
 }
+/**
+ * 
+ * @export
+ * @interface CallMessagesDtoLatestTool
+ */
+export interface CallMessagesDtoLatestTool {
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    memberId: string | null;
+    /**
+     * Monotonic per-run sequence — the replay cursor
+     * @type {number}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    seq: number;
+    /**
+     * 
+     * @type {ItemKind}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    kind: ItemKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    role: string | null;
+    /**
+     * 
+     * @type {any}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    payload: any | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    createdAt: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof CallMessagesDtoLatestTool
+     */
+    inCall?: string | null;
+}
+
+
 /**
  * 
  * @export
@@ -4131,6 +4200,18 @@ export interface ChatSearchThread {
      */
     monitorsOpen: number;
     /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof ChatSearchThread
+     */
+    monitorsStopped: number;
+    /**
+     * 
+     * @type {ThreadOutcome}
+     * @memberof ChatSearchThread
+     */
+    outcome: ThreadOutcome | null;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof ChatSearchThread
@@ -4823,6 +4904,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     monitorsOpen: number;
+    /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof CommandCenterCardRun
+     */
+    monitorsStopped: number;
     /**
      * 
      * @type {RunCallsWait}
@@ -7244,6 +7331,66 @@ export const DisplayedPullRequestKindEnum = {
     Gitlab: 'gitlab'
 } as const;
 export type DisplayedPullRequestKindEnum = typeof DisplayedPullRequestKindEnum[keyof typeof DisplayedPullRequestKindEnum];
+
+/**
+ * 
+ * @export
+ * @interface DuePullRequestDto
+ */
+export interface DuePullRequestDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    owner: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    repo: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof DuePullRequestDto
+     */
+    number: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    kind?: DuePullRequestDtoKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    host?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof DuePullRequestDto
+     */
+    path?: string;
+}
+
+
+/**
+ * @export
+ */
+export const DuePullRequestDtoKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type DuePullRequestDtoKindEnum = typeof DuePullRequestDtoKindEnum[keyof typeof DuePullRequestDtoKindEnum];
 
 /**
  * 
@@ -16230,6 +16377,31 @@ export interface OpenShell {
 /**
  * 
  * @export
+ * @interface OwedMonitorStop
+ */
+export interface OwedMonitorStop {
+    /**
+     * the monitor, e.g. `m1`
+     * @type {string}
+     * @memberof OwedMonitorStop
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof OwedMonitorStop
+     */
+    memberId: string | null;
+    /**
+     * the user asked to tell the agent now, and its turn has not started yet
+     * @type {boolean}
+     * @memberof OwedMonitorStop
+     */
+    telling: boolean;
+}
+/**
+ * 
+ * @export
  * @interface PausedSpan
  */
 export interface PausedSpan {
@@ -17543,6 +17715,17 @@ export const PromptCacheTtlReason = {
 } as const;
 export type PromptCacheTtlReason = typeof PromptCacheTtlReason[keyof typeof PromptCacheTtlReason];
 
+
+/**
+ * 
+ * @export
+ */
+export const PullRequestEnding = {
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type PullRequestEnding = typeof PullRequestEnding[keyof typeof PullRequestEnding];
+
 /**
  * 
  * @export
@@ -17924,6 +18107,151 @@ export interface ReportPullRequestMergedDto {
      */
     mergedAt: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDto
+ */
+export interface ReportPullRequestStandingsDto {
+    /**
+     * 
+     * @type {Array<ReportPullRequestStandingsDtoReadingsInner>}
+     * @memberof ReportPullRequestStandingsDto
+     */
+    readings: Array<ReportPullRequestStandingsDtoReadingsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDtoPullRequestStanding
+ */
+export interface ReportPullRequestStandingsDtoPullRequestStanding {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    state: ReportPullRequestStandingsDtoPullRequestStandingStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    draft: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    checks: ReportPullRequestStandingsDtoPullRequestStandingChecksEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoPullRequestStanding
+     */
+    endedAt: string | null;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestStandingsDtoPullRequestStandingStateEnum = {
+    Open: 'open',
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type ReportPullRequestStandingsDtoPullRequestStandingStateEnum = typeof ReportPullRequestStandingsDtoPullRequestStandingStateEnum[keyof typeof ReportPullRequestStandingsDtoPullRequestStandingStateEnum];
+
+/**
+ * @export
+ */
+export const ReportPullRequestStandingsDtoPullRequestStandingChecksEnum = {
+    Passing: 'passing',
+    Running: 'running',
+    Failing: 'failing'
+} as const;
+export type ReportPullRequestStandingsDtoPullRequestStandingChecksEnum = typeof ReportPullRequestStandingsDtoPullRequestStandingChecksEnum[keyof typeof ReportPullRequestStandingsDtoPullRequestStandingChecksEnum];
+
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDtoReadingsInner
+ */
+export interface ReportPullRequestStandingsDtoReadingsInner {
+    /**
+     * 
+     * @type {ReportPullRequestStandingsDtoReadingsInnerPullRequest}
+     * @memberof ReportPullRequestStandingsDtoReadingsInner
+     */
+    pullRequest: ReportPullRequestStandingsDtoReadingsInnerPullRequest;
+    /**
+     * 
+     * @type {ReportPullRequestStandingsDtoPullRequestStanding}
+     * @memberof ReportPullRequestStandingsDtoReadingsInner
+     */
+    standing: ReportPullRequestStandingsDtoPullRequestStanding | null;
+}
+/**
+ * 
+ * @export
+ * @interface ReportPullRequestStandingsDtoReadingsInnerPullRequest
+ */
+export interface ReportPullRequestStandingsDtoReadingsInnerPullRequest {
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    owner: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    repo: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    number: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    url: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    kind?: ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    host?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ReportPullRequestStandingsDtoReadingsInnerPullRequest
+     */
+    path?: string;
+}
+
+
+/**
+ * @export
+ */
+export const ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = {
+    Github: 'github',
+    Gitlab: 'gitlab'
+} as const;
+export type ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum = typeof ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum[keyof typeof ReportPullRequestStandingsDtoReadingsInnerPullRequestKindEnum];
+
 /**
  * 
  * @export
@@ -18854,6 +19182,12 @@ export interface RunDto {
      * @memberof RunDto
      */
     monitorsOpen: number;
+    /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof RunDto
+     */
+    monitorsStopped: number;
     /**
      * 
      * @type {RunCallsWait}
@@ -19970,6 +20304,12 @@ export interface RunStateDto {
      */
     monitors: Array<OpenMonitor>;
     /**
+     * the monitors the user stopped that their agents have not been told about yet
+     * @type {Array<OwedMonitorStop>}
+     * @memberof RunStateDto
+     */
+    stoppedMonitors: Array<OwedMonitorStop>;
+    /**
      * the buttons agents published that can still be pressed, newest first
      * @type {Array<LiveAction>}
      * @memberof RunStateDto
@@ -20185,6 +20525,12 @@ export interface RunTeamNotesDto {
      * @memberof RunTeamNotesDto
      */
     notes: Array<TeamNote>;
+    /**
+     * where things are now, the newest pointer first
+     * @type {Array<TeamNotesSheetLine>}
+     * @memberof RunTeamNotesDto
+     */
+    sheet: Array<TeamNotesSheetLine>;
 }
 /**
  * 
@@ -21013,6 +21359,18 @@ export interface Schedule {
     lastRun: ScheduleLastRun | null;
     /**
      * 
+     * @type {ScheduleBusy}
+     * @memberof Schedule
+     */
+    busy: ScheduleBusy | null;
+    /**
+     * 
+     * @type {ScheduleBusyRun}
+     * @memberof Schedule
+     */
+    busyRun: ScheduleBusyRun | null;
+    /**
+     * 
      * @type {string}
      * @memberof Schedule
      */
@@ -21026,6 +21384,37 @@ export interface Schedule {
 }
 
 
+
+/**
+ * 
+ * @export
+ */
+export const ScheduleBusy = {
+    Starting: 'starting',
+    Working: 'working',
+    Waiting: 'waiting'
+} as const;
+export type ScheduleBusy = typeof ScheduleBusy[keyof typeof ScheduleBusy];
+
+/**
+ * 
+ * @export
+ * @interface ScheduleBusyRun
+ */
+export interface ScheduleBusyRun {
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleBusyRun
+     */
+    runId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ScheduleBusyRun
+     */
+    at: string;
+}
 /**
  * 
  * @export
@@ -23360,7 +23749,7 @@ export interface StopDetachedProcessesDto {
      */
     pids?: Array<number>;
     /**
-     * monitors to stop; each ends `stopped` and wakes its agent
+     * monitors to stop; each ends `stopped`, and its agent hears of it on its next turn — a called agent is woken with it
      * @type {Array<string>}
      * @memberof StopDetachedProcessesDto
      */
@@ -24139,10 +24528,10 @@ export type SystemApplyOutcomeStatusEnum = typeof SystemApplyOutcomeStatusEnum[k
 export interface SystemApplyResultDto {
     /**
      * 
-     * @type {SystemApplyResultDtoApply}
+     * @type {CallMessagesDtoLatestTool}
      * @memberof SystemApplyResultDto
      */
-    apply: SystemApplyResultDtoApply | null;
+    apply: CallMessagesDtoLatestTool | null;
     /**
      * 
      * @type {Array<SystemApplyOutcome>}
@@ -24150,69 +24539,6 @@ export interface SystemApplyResultDto {
      */
     outcomes: Array<SystemApplyOutcome>;
 }
-/**
- * 
- * @export
- * @interface SystemApplyResultDtoApply
- */
-export interface SystemApplyResultDtoApply {
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    id: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    runId: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    memberId: string | null;
-    /**
-     * Monotonic per-run sequence — the replay cursor
-     * @type {number}
-     * @memberof SystemApplyResultDtoApply
-     */
-    seq: number;
-    /**
-     * 
-     * @type {ItemKind}
-     * @memberof SystemApplyResultDtoApply
-     */
-    kind: ItemKind;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    role: string | null;
-    /**
-     * 
-     * @type {any}
-     * @memberof SystemApplyResultDtoApply
-     */
-    payload: any | null;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    createdAt: string;
-    /**
-     * 
-     * @type {string}
-     * @memberof SystemApplyResultDtoApply
-     */
-    inCall?: string | null;
-}
-
-
 
 /**
  * 
@@ -25258,6 +25584,12 @@ export interface TeamNote {
      */
     text: string;
     /**
+     * 
+     * @type {string}
+     * @memberof TeamNote
+     */
+    subject: string | null;
+    /**
      * the agent that wrote it
      * @type {string}
      * @memberof TeamNote
@@ -25293,6 +25625,12 @@ export interface TeamNote {
      * @memberof TeamNote
      */
     supersededBy: number | null;
+    /**
+     * 
+     * @type {PullRequestEnding}
+     * @memberof TeamNote
+     */
+    settled: PullRequestEnding | null;
 }
 
 
@@ -25309,6 +25647,115 @@ export const TeamNoteKind = {
     Pointer: 'pointer'
 } as const;
 export type TeamNoteKind = typeof TeamNoteKind[keyof typeof TeamNoteKind];
+
+/**
+ * 
+ * @export
+ * @interface TeamNotesSheetLine
+ */
+export interface TeamNotesSheetLine {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLine
+     */
+    subject: string;
+    /**
+     * 
+     * @type {TeamNotesSheetLinePullRequest}
+     * @memberof TeamNotesSheetLine
+     */
+    pullRequest: TeamNotesSheetLinePullRequest | null;
+    /**
+     * 
+     * @type {Array<TeamNotesSheetLinePointersInner>}
+     * @memberof TeamNotesSheetLine
+     */
+    pointers: Array<TeamNotesSheetLinePointersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface TeamNotesSheetLinePointersInner
+ */
+export interface TeamNotesSheetLinePointersInner {
+    /**
+     * 
+     * @type {number}
+     * @memberof TeamNotesSheetLinePointersInner
+     */
+    seq: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePointersInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePointersInner
+     */
+    text: string;
+}
+/**
+ * 
+ * @export
+ * @interface TeamNotesSheetLinePullRequest
+ */
+export interface TeamNotesSheetLinePullRequest {
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    state: TeamNotesSheetLinePullRequestStateEnum;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    draft: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    checks: TeamNotesSheetLinePullRequestChecksEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    endedAt: string | null;
+    /**
+     * ISO-8601, when the host was last asked
+     * @type {string}
+     * @memberof TeamNotesSheetLinePullRequest
+     */
+    readAt: string;
+}
+
+
+/**
+ * @export
+ */
+export const TeamNotesSheetLinePullRequestStateEnum = {
+    Open: 'open',
+    Merged: 'merged',
+    Closed: 'closed'
+} as const;
+export type TeamNotesSheetLinePullRequestStateEnum = typeof TeamNotesSheetLinePullRequestStateEnum[keyof typeof TeamNotesSheetLinePullRequestStateEnum];
+
+/**
+ * @export
+ */
+export const TeamNotesSheetLinePullRequestChecksEnum = {
+    Passing: 'passing',
+    Running: 'running',
+    Failing: 'failing'
+} as const;
+export type TeamNotesSheetLinePullRequestChecksEnum = typeof TeamNotesSheetLinePullRequestChecksEnum[keyof typeof TeamNotesSheetLinePullRequestChecksEnum];
 
 /**
  * 
@@ -26616,6 +27063,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     monitorsOpen: number;
     /**
+     * Monitors the user stopped that their agents have not been told about yet; 0 when there are none
+     * @type {number}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    monitorsStopped: number;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -27062,6 +27515,12 @@ export interface ThreadOverviewDtoState {
      */
     monitors: Array<OpenMonitor>;
     /**
+     * the monitors the user stopped that their agents have not been told about yet
+     * @type {Array<OwedMonitorStop>}
+     * @memberof ThreadOverviewDtoState
+     */
+    stoppedMonitors: Array<OwedMonitorStop>;
+    /**
      * the buttons agents published that can still be pressed, newest first
      * @type {Array<LiveAction>}
      * @memberof ThreadOverviewDtoState
@@ -27165,6 +27624,19 @@ export interface ThreadOverviewDtoTotals {
      * @memberof ThreadOverviewDtoTotals
      */
     pausedSpans: Array<PausedSpan>;
+}
+/**
+ * 
+ * @export
+ * @interface ToldMonitorStopDto
+ */
+export interface ToldMonitorStopDto {
+    /**
+     * false when the agent has already been told, so nothing is left to say
+     * @type {boolean}
+     * @memberof ToldMonitorStopDto
+     */
+    telling: boolean;
 }
 /**
  * 
@@ -28387,6 +28859,12 @@ export interface UploadTeamAvatarDto {
      * @memberof UploadTeamAvatarDto
      */
     data: string;
+    /**
+     * The id of the proposed picture this one was cropped from, which approving its card saves in its place
+     * @type {string}
+     * @memberof UploadTeamAvatarDto
+     */
+    cropOf?: string;
 }
 /**
  * 

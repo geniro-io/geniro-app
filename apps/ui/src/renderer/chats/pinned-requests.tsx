@@ -14,6 +14,7 @@ import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { threadQuestionRelayOfRow } from './thread-question-card';
 import { useThreadFlag } from './thread-ui-memory';
+import { TRANSCRIPT_SCROLL_CLASS } from './transcript-row';
 import { useDraftRoom } from './use-draft-room';
 import { useKeepFieldInView } from './use-keep-field-in-view';
 
@@ -321,7 +322,10 @@ export function PinnedRequests<T extends DockCard>({
         <div
           data-slot="pinned-request-cards"
           hidden={folded}
-          className="min-h-0 overflow-y-auto pb-(--dock-foot) [--dock-foot:10px]">
+          className={cn(
+            TRANSCRIPT_SCROLL_CLASS,
+            'min-h-0 pb-(--dock-foot) [--dock-foot:10px]',
+          )}>
           <div data-slot="pinned-request-content">
             <CardLayoutProvider value="docked">
               {requests.map((request) => (

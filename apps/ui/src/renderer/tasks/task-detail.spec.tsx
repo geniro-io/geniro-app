@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { dayCell } from '../__tests__/picker-dom';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { AgentIdentityContext } from '../agent-identity';
@@ -16,6 +17,8 @@ import { TaskDetail } from './task-detail';
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const openRoot = mountRoots();
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -63,9 +66,7 @@ function detail(
     ...fields
   } = over;
   unmountPrevious();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <TaskDetail
@@ -104,9 +105,7 @@ function detailWith({
   teams?: readonly { slug: string; name: string }[];
 }): HTMLDivElement {
   unmountPrevious();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <TaskDetail
@@ -767,9 +766,7 @@ describe('status', () => {
     onMove: (to: string) => void,
     over: Partial<TaskDto> = {},
   ): HTMLDivElement {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         <TaskDetail
@@ -1244,9 +1241,7 @@ async function renderCard({
   working?: boolean;
 }): Promise<void> {
   unmountPrevious();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <TaskDetail
@@ -2239,9 +2234,7 @@ describe('TaskDetail — the run’s own figures', () => {
 
   it('shows the run’s worked time and spend once the daemon has read them', async () => {
     const readChatTotals = totalsReader(42 * 60_000, 3.18);
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(
         <TaskDetail
@@ -2263,9 +2256,7 @@ describe('TaskDetail — the run’s own figures', () => {
 
   it('reads nothing for a card that has no run', async () => {
     const readChatTotals = totalsReader(0, 0);
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(
         <TaskDetail
@@ -2282,9 +2273,7 @@ describe('TaskDetail — the run’s own figures', () => {
 
   it('names the agent in the facts line by its display name', async () => {
     const readChatTotals = totalsReader(42 * 60_000, 3.18);
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root!.render(
         <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>

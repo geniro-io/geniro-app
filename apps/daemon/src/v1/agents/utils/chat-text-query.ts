@@ -13,6 +13,14 @@ function queryWords(query: string): string[] {
   return query.split(/[\s\p{Cc}]+/u).slice(0, MAX_QUERY_TERMS);
 }
 
+/** A text's words, lowercased, split the way FTS5's tokenizer splits: on anything that is not a letter or digit. */
+export function textPieces(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((piece) => piece.length > 0);
+}
+
 /**
  * The searchable pieces of a query, lowercased — what a snippet is windowed
  * on. Split the way FTS5's tokenizer splits (on anything that is not a letter
@@ -21,8 +29,7 @@ function queryWords(query: string): string[] {
 export function chatTextQueryTerms(query: string): string[] {
   return queryWords(query)
     .filter((word) => word !== 'OR')
-    .flatMap((word) => word.toLowerCase().split(/[^\p{L}\p{N}]+/u))
-    .filter((piece) => piece.length > 0);
+    .flatMap(textPieces);
 }
 
 /**

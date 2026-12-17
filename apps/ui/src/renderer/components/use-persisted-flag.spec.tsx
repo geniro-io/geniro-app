@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { usePersistedFlag } from './use-persisted-flag';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
+
+const openRoot = mountRoots();
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -29,9 +32,7 @@ function Flag({
 }
 
 function mount(node: React.ReactElement): HTMLButtonElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(node);
   });

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MonitorOwner } from '../../agents/chat.types';
 import { MonitorRegistry } from '../../agents/services/monitor.registry';
 import type { MonitorRowWriter } from '../../agents/services/monitor-row.writer';
+import type { MonitorStopNotes } from '../../agents/services/monitor-stop-notes.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { MonitorGraphDelivery } from './monitor-graph-delivery.service';
 import type { MonitorWake, TeamExecutorService } from './team-executor.service';
@@ -53,10 +54,12 @@ function fakeExecutor() {
 describe('MonitorGraphDelivery', () => {
   let registry: MonitorRegistry;
   const writeEnds = vi.fn(async () => undefined);
+  const record = vi.fn<MonitorStopNotes['record']>(async () => undefined);
 
   beforeEach(() => {
     registry = new MonitorRegistry(new ProcessRegistry());
     writeEnds.mockClear();
+    record.mockClear();
   });
 
   afterEach(async () => {
@@ -65,9 +68,12 @@ describe('MonitorGraphDelivery', () => {
   });
 
   function delivery(fake: ReturnType<typeof fakeExecutor>): void {
-    new MonitorGraphDelivery(registry, fake.executor, {
-      writeEnds,
-    } as unknown as MonitorRowWriter).onModuleInit();
+    new MonitorGraphDelivery(
+      registry,
+      fake.executor,
+      { writeEnds } as unknown as MonitorRowWriter,
+      { record, takeBack: () => false } as unknown as MonitorStopNotes,
+    ).onModuleInit();
   }
 
   it('holds output while the conversation works and wakes it once, merged, when its turn ends', async () => {
@@ -187,6 +193,52 @@ describe('MonitorGraphDelivery', () => {
     expect(fake.wakeConversation.mock.calls.at(-1)![3]).toMatchObject({
       monitors: [{ id: 'm1', event: 'end' }],
     });
+  });
+
+  it("wakes no lead for the user's Stop, and hands its unread output over", async () => {
+    const fake = fakeExecutor();
+    delivery(fake);
+    registry.start({
+      owner,
+      command: 'echo unread; while true; do sleep 1; done',
+      description: 'CI',
+      timeoutMs: 60_000,
+    });
+    await vi.waitFor(() => expect(fake.held()).toBe(true));
+    const attempts = fake.wakeConversation.mock.calls.length;
+
+    await registry.stopForUser(owner.runId, 'm1');
+    fake.answer('woken');
+    fake.endTurn();
+
+    expect(fake.wakeConversation).toHaveBeenCalledTimes(attempts);
+    expect(fake.held()).toBe(false);
+    expect(record.mock.calls[0]?.[1]).toMatchObject({
+      end: { kind: 'stopped', by: 'user' },
+      batch: { lines: ['unread'] },
+    });
+  });
+
+  it("still wakes a callee for the user's Stop, so its call does not settle on its wait", async () => {
+    const fake = fakeExecutor();
+    fake.answer('woken');
+    delivery(fake);
+    registry.start({
+      owner: { ...owner, caller: 'dev::call-2', conversationId: 'call-2' },
+      command: 'while true; do sleep 1; done',
+      description: 'CI',
+      timeoutMs: 60_000,
+    });
+
+    await registry.stopForUser(owner.runId, 'm1');
+    await registry.settled(owner.runId, 5000);
+
+    expect(record).not.toHaveBeenCalled();
+    expect(fake.wakeConversation).toHaveBeenCalledTimes(1);
+    expect(fake.wakeConversation.mock.calls[0]![1]).toBe('dev::call-2');
+    expect(fake.wakeConversation.mock.calls[0]![2]).toContain(
+      'The user stopped it.',
+    );
   });
 
   it('lets a held callee settle when its monitor ends unannounced', async () => {

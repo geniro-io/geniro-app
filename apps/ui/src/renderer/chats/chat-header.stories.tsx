@@ -62,7 +62,7 @@ const meta = {
     onWaterfall: () => undefined,
     onProcesses: () => undefined,
     onNotes: () => undefined,
-    notesCount: 12,
+    notesCount: '12 of 40',
     onExport: () => undefined,
     onAnalyze: () => undefined,
     onReflect: () => undefined,

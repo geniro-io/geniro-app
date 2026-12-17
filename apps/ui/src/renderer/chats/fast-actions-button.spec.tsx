@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { FastAction } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { FastActionsButton } from './fast-actions-button';
 
 let container: HTMLElement;
@@ -17,16 +18,11 @@ const action = (over: Partial<FastAction> = {}): FastAction => ({
 });
 
 function mount(ui: React.ReactElement): void {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => root.render(ui));
 }
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 const trigger = (): HTMLButtonElement | null =>
   container.querySelector<HTMLButtonElement>(

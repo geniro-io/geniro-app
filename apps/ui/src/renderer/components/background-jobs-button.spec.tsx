@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   BACKGROUND_JOBS,
   JOBS_NOW,
   NO_BACKGROUND_JOBS,
 } from '../__fixtures__/background-jobs';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { BackgroundJobsButton } from './background-jobs-button';
 
 (
@@ -25,9 +26,7 @@ function mount(props: Partial<Parameters<typeof BackgroundJobsButton>[0]>) {
     onShowHistory: vi.fn(),
     onRetry: vi.fn(),
   };
-  host = document.createElement('div');
-  document.body.append(host);
-  root = createRoot(host);
+  ({ root, container: host } = openRoot());
   act(() =>
     root?.render(
       <BackgroundJobsButton
@@ -47,12 +46,7 @@ function rows(): Element[] {
   return [...document.querySelectorAll('[data-slot="background-job"]')];
 }
 
-afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
-});
+const openRoot = mountRoots();
 
 describe('BackgroundJobsButton', () => {
   it('shows a spinner and the count while jobs run or wait, and a quiet glyph otherwise', () => {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { ThreadUiMemoryContext, writeThreadFlag } from '../thread-ui-memory';
 import { BrowserColumn, useDockedBrowserWidth } from './browser-column';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
@@ -19,23 +20,17 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  container = null;
-  root = null;
   localStorage.removeItem(WIDTH_KEY);
 });
+
+const openRoot = mountRoots();
 
 function DockedWidth(): React.JSX.Element {
   return <span data-slot="docked-width">{useDockedBrowserWidth()}</span>;
 }
 
 function renderColumn(runId: string): HTMLSpanElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <ThreadUiMemoryContext.Provider value={runId}>

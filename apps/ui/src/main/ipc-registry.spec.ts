@@ -56,6 +56,7 @@ const mocks = vi.hoisted(() => {
     lastModelParameters: {},
     cliPaths: {},
     checkForUpdates: true,
+    updateChannel: 'stable',
     sidebarCollapsed: false,
     notificationsEnabled: true,
     archiveRetentionDays: null,

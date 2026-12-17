@@ -5,22 +5,26 @@ import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { MarkdownContent } from './markdown-content';
 import { formatClockTime, formatDateTime } from './relative-time';
-import { TeamNoteKindBadge } from './team-note-kind';
+import { isActiveTeamNote } from './team-note-count';
+import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 
 /**
- * One team note as a row of a pickable list: one meta line (its kind, author
- * and time), its first three lines until it is picked (then every word), and
+ * One team note as a row of a pickable list: one meta line (its kind, subject,
+ * author and time), its first three lines until it is picked (then every word), and
  * the ways on from it, all on one left edge.
  */
 export function TeamNoteEntry({
   note,
   author,
+  subjectLabel,
   selected,
   onSelect,
   onJump,
 }: {
   note: TeamNote;
   author: string;
+  /** The label of what the note is about; null draws its stored form. */
+  subjectLabel: string | null;
   selected: boolean;
   /** Pick this note, or another one it names (the newer or the earlier note). */
   onSelect: (seq: number) => void;
@@ -29,6 +33,7 @@ export function TeamNoteEntry({
   const newer = note.supersededBy;
   const earlier = note.supersedes;
   const superseded = newer !== null;
+  const over = !isActiveTeamNote(note);
   return (
     <li
       data-slot="team-note"
@@ -46,7 +51,7 @@ export function TeamNoteEntry({
       className={cn(
         'group rounded-lg border-b border-border px-3 py-2.5 last:border-b-0 motion-safe:transition-colors',
         selected ? 'bg-accent' : 'cursor-pointer hover:bg-accent',
-        superseded && !selected && 'opacity-60',
+        over && !selected && 'opacity-60',
       )}>
       <div data-slot="team-note-body" className="flex min-w-0 flex-col gap-1.5">
         <button
@@ -55,8 +60,11 @@ export function TeamNoteEntry({
           onClick={() => onSelect(note.seq)}
           aria-expanded={selected}
           aria-label={`${note.kind} note by ${author}`}
-          className="flex min-w-0 items-center gap-1.5 self-start rounded-sm text-left type-meta text-hint focus-outline">
+          className="flex max-w-full min-w-0 items-center gap-1.5 self-start rounded-sm text-left type-meta text-hint focus-outline">
           <TeamNoteKindBadge kind={note.kind} />
+          {note.subject === null ? null : (
+            <TeamNoteSubjectTag subject={note.subject} label={subjectLabel} />
+          )}
           <span className="truncate">{author}</span>
           <span aria-hidden>·</span>
           <time
@@ -67,16 +75,23 @@ export function TeamNoteEntry({
           </time>
           {superseded ? (
             <span title="A newer note replaces this one" className="shrink-0">
-              · superseded
+              · replaced
             </span>
           ) : null}
+          {note.settled === null ? null : (
+            <span
+              title={`Its pull request was ${note.settled} after this was written`}
+              className="shrink-0">
+              · {note.settled}
+            </span>
+          )}
         </button>
         <MarkdownContent
           content={note.text}
           className={cn(
             'min-w-0 text-[13px] leading-[1.45]',
             !selected && 'line-clamp-3',
-            superseded && 'line-through decoration-muted-foreground/50',
+            over && 'line-through decoration-muted-foreground/50',
           )}
         />
         {selected ? (

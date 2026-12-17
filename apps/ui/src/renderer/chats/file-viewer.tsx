@@ -365,11 +365,13 @@ function RefusedState({
       heading={heading}
       actions={
         open ? (
-          <CopyableDetails
-            text={reason}
-            slot={`${slot}-details`}
-            textClassName="text-left"
-          />
+          <div className="w-full max-w-[560px] min-w-0">
+            <CopyableDetails
+              text={reason}
+              slot={`${slot}-details`}
+              textClassName="text-left break-all"
+            />
+          </div>
         ) : undefined
       }>
       {sentence}{' '}

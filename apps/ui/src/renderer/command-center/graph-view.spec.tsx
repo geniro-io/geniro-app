@@ -84,7 +84,7 @@ const MINUTE = 60_000;
 const MANAGER = {
   agentLabel: 'Claude',
   model: 'opus',
-  working: false,
+  status: { state: 'idle', kind: null, text: 'Idle' } as const,
   lastActivityAt: new Date(FIXTURE_NOW - 3 * MINUTE).toISOString(),
 };
 
@@ -396,7 +396,10 @@ describe('GraphView', () => {
       threads: graphThreadsOf(5),
       contacts,
       pendingStarts: 2,
-      manager: { ...MANAGER, working: true },
+      manager: {
+        ...MANAGER,
+        status: { state: 'working', kind: 'running', text: 'Working' },
+      },
     });
 
     const manager = all('graph-manager')[0]!;
@@ -435,6 +438,28 @@ describe('GraphView', () => {
       manager.querySelector('[data-slot="graph-manager-state"]')!.textContent,
     ).toBe('Idle');
     expect(manager.querySelector('[data-slot="spinner"]')).toBeNull();
+  });
+
+  it('shows what a waiting manager waits on, with its glyph and no loader', async () => {
+    await draw({
+      threads: graphThreadsOf(2),
+      manager: {
+        ...MANAGER,
+        status: { state: 'waiting', kind: 'monitoring', text: 'On 2 monitors' },
+      },
+    });
+    const manager = all('graph-manager')[0]!;
+    const chip = manager.querySelector<HTMLElement>(
+      '[data-slot="graph-manager-state"]',
+    )!;
+
+    expect(chip.textContent).toBe('On 2 monitors');
+    expect(chip.dataset.state).toBe('waiting');
+    expect(chip.querySelector('[data-status="monitoring"]')).not.toBeNull();
+    expect(manager.querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(manager.getAttribute('aria-label')).toMatch(
+      /^Manager, On 2 monitors: /,
+    );
   });
 
   it('keeps the manager on top before its chat exists', async () => {

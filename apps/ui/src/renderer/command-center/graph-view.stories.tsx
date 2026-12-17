@@ -28,7 +28,7 @@ const MIXED_CONTACTS = {
 const MANAGER = {
   agentLabel: 'Claude',
   model: 'opus',
-  working: true,
+  status: { state: 'working', kind: 'running', text: 'Working' } as const,
   lastActivityAt: new Date(FIXTURE_NOW - 3 * MINUTE).toISOString(),
 };
 

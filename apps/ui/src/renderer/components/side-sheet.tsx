@@ -1,6 +1,7 @@
 import { ChevronLeft, X } from 'lucide-react';
 import * as React from 'react';
 
+import { CoveredConnectionStrip } from './alert-strip';
 import { useBottomTabBarShown } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
@@ -212,6 +213,7 @@ export function SideSheet({
             {asPage ? <TitleLine>{actions}</TitleLine> : null}
           </div>
         ) : null}
+        {asPage ? <CoveredConnectionStrip /> : null}
         {topBar === undefined ? null : (
           <div
             data-slot="side-sheet-top-bar"

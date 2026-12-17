@@ -2853,6 +2853,7 @@ function writeFileLinks(
     `- [Environment](${file('.env')})`,
     `- [Old notes](${file('notes/removed.md')})`,
     `- [Shells list](open:${FILE_LINKS_OUTSIDE})`,
+    `- [Geniro settings](${join(userDataDir, 'settings.json')})`,
   ].join('\n');
   writeChat(em, {
     id: 'stand-board-files',

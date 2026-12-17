@@ -2,7 +2,15 @@
 import type * as ReactModule from 'react';
 import type React from 'react';
 import type * as ReactDomClientModule from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import type * as ApprovalCardModule from './approval-card';
 import type * as ThreadUiMemoryModule from './thread-ui-memory';
@@ -87,6 +95,8 @@ interface AppSession {
 
 let session: AppSession | null = null;
 
+const MODULE_WARMUP_MS = 120_000;
+
 async function restartApp(): Promise<AppSession> {
   vi.resetModules();
   return startApp();
@@ -134,6 +144,11 @@ async function startApp(): Promise<AppSession> {
   };
   return session;
 }
+
+beforeAll(async () => {
+  await import('./approval-card');
+  await import('./thread-ui-memory');
+}, MODULE_WARMUP_MS);
 
 beforeEach(() => {
   localStorage.clear();

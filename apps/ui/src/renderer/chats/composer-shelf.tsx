@@ -1014,7 +1014,7 @@ export function TaskListChip({
       }>
       <ShelfPanelHeader
         title={lists === 0 ? 'Tasks' : 'Tasks of every agent'}
-        summary={`${done} of ${total} done${across}`}
+        summary={`${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`}
       />
       {groups === undefined ? (
         <TaskScrollRows tasks={tasks} live={live} />

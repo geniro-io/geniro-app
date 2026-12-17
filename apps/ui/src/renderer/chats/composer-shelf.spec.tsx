@@ -969,9 +969,9 @@ describe('TaskListChip', () => {
 
     await press(el, 'open-tasks');
 
-    expect(
-      document.querySelector('[aria-label="Task list"]')!.textContent,
-    ).toContain('Tasks of every agent');
+    const panel = document.querySelector('[aria-label="Task list"]')!;
+    expect(panel.textContent).toContain('Tasks of every agent');
+    expect(panel.textContent).toContain('4 of 15 done · 2 lists');
   });
 
   it('keeps a team run with one list worded as that list', () => {

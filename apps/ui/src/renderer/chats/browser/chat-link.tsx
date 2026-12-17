@@ -24,6 +24,7 @@ import {
   fileKindOf,
   type FileLink,
   fileLinkOf,
+  needsContentProbe,
   opensInApp,
 } from '../file-link';
 import { FileViewerDialog } from '../file-viewer';
@@ -139,6 +140,21 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
     [contextMenu.onContextMenu],
   );
 
+  const actOnFile = useLatestCallback(
+    (target: { path: string; action: FileAction }): void => {
+      if (target.action === 'open') {
+        setViewerOpen(true);
+      } else if (target.action === 'copy') {
+        void writeClipboard(target.path).then(() => {
+          setPathCopied(true);
+        });
+      } else {
+        finder.show(target.path);
+      }
+    },
+    [finder.show],
+  );
+
   const onClick = useLatestCallback(
     (event: React.MouseEvent<HTMLAnchorElement>): void => {
       if (app !== null) {
@@ -153,15 +169,22 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         if (isModifiedClick(event)) {
           return;
         }
-        if (file.action === 'open') {
-          setViewerOpen(true);
-        } else if (file.action === 'copy') {
-          void writeClipboard(file.path).then(() => {
-            setPathCopied(true);
-          });
-        } else {
-          finder.show(file.path);
+        if (file.probe && readFile !== null) {
+          void readFile(file.path, {}).then(
+            (answer) => {
+              if (answer.state === 'folder') {
+                actOnFile(file);
+              } else {
+                setViewerOpen(true);
+              }
+            },
+            () => {
+              actOnFile(file);
+            },
+          );
+          return;
         }
+        actOnFile(file);
         return;
       }
       if (localPath !== null) {
@@ -178,7 +201,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         event.preventDefault();
       }
     },
-    [pane, web, file, localPath, app, finder.show],
+    [pane, web, file, localPath, app, finder.show, readFile, actOnFile],
   );
 
   const choose = useLatestCallback(
@@ -203,7 +226,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   if (file !== null) {
     return {
       onClick,
-      title: FILE_ACTION_TITLES[file.action],
+      title: file.probe ? 'Open' : FILE_ACTION_TITLES[file.action],
       leading: <FileKindIcon kind={file.kind} />,
       beside: (
         <>
@@ -282,6 +305,7 @@ function fileActionOf(link: FileLink): {
   path: string;
   kind: FileKind;
   action: FileAction;
+  probe: boolean;
 } {
   const action: FileAction = opensInApp(link)
     ? 'open'
@@ -289,10 +313,12 @@ function fileActionOf(link: FileLink): {
       ? 'copy'
       : 'reveal';
   const kind = fileKindOf(link.path);
+  const probe = needsContentProbe(link);
   return {
     path: link.path,
-    kind: action === 'open' && kind === 'folder' ? 'unknown' : kind,
+    kind: kind === 'folder' && (action === 'open' || probe) ? 'unknown' : kind,
     action,
+    probe,
   };
 }
 
@@ -350,12 +376,13 @@ export function ChatLink({
   'onClick' | 'onContextMenu'
 >): React.JSX.Element {
   const link = useChatLink(href);
-  const opensWindow = appAddressOf(href) === null;
+  const inert = href === undefined || href === '';
+  const opensWindow = !inert && appAddressOf(href) === null;
   return (
     <>
       <a
         {...anchor}
-        href={href}
+        href={inert ? undefined : href}
         title={title ?? link.title}
         target={opensWindow ? '_blank' : undefined}
         rel={opensWindow ? 'noreferrer' : undefined}

@@ -176,6 +176,88 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     expect(viewer()).not.toBeNull();
   });
 
+  it('reads a name with no extension first: a file opens in the viewer', async () => {
+    await render(<ChatLink href="/etc/shells">shells</ChatLink>);
+
+    expect(anchor().title).toBe('Open');
+    expect(
+      anchor()
+        .querySelector('[data-slot="file-link-icon"]')
+        ?.getAttribute('data-kind'),
+    ).toBe('unknown');
+    await click();
+
+    expect(read).toHaveBeenCalledWith('/etc/shells', {});
+    expect(viewer()).not.toBeNull();
+    expect(showInFinder).not.toHaveBeenCalled();
+  });
+
+  it('shows a name with no extension in Finder when it is a folder', async () => {
+    read.mockResolvedValueOnce({
+      path: '/repo/dist',
+      state: 'folder',
+      size: null,
+      text: null,
+      truncated: false,
+      confirmReason: null,
+      confirmToken: null,
+      limitBytes: 2 * 1024 * 1024,
+    });
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    await click();
+
+    expect(showInFinder.mock.calls).toEqual([['/repo/dist']]);
+    expect(viewer()).toBeNull();
+  });
+
+  it('copies the path of a folder with no extension on a phone', async () => {
+    remote.isRemote = true;
+    read.mockResolvedValueOnce({
+      path: '/repo/dist',
+      state: 'folder',
+      size: null,
+      text: null,
+      truncated: false,
+      confirmReason: null,
+      confirmToken: null,
+      limitBytes: 2 * 1024 * 1024,
+    });
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    await click();
+
+    expect(clipboard.writeClipboard).toHaveBeenCalledWith('/repo/dist');
+    expect(viewer()).toBeNull();
+  });
+
+  it('opens a file with no extension in the viewer on a phone', async () => {
+    remote.isRemote = true;
+    await render(<ChatLink href="/etc/shells">shells</ChatLink>);
+    await click();
+
+    expect(viewer()).not.toBeNull();
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled();
+  });
+
+  it('falls back to Finder when the path cannot be read at all', async () => {
+    read.mockRejectedValueOnce(new Error('daemon down'));
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    await click();
+
+    expect(showInFinder.mock.calls).toEqual([['/repo/dist']]);
+    expect(viewer()).toBeNull();
+  });
+
+  it('does not read a path the agent already chose for, or one that ends in a slash', async () => {
+    await render(<ChatLink href="reveal:/etc/shells">shells</ChatLink>);
+    await click();
+    expect(read).not.toHaveBeenCalled();
+    expect(showInFinder.mock.calls).toEqual([['/etc/shells']]);
+
+    await render(<ChatLink href="/repo/out/">out</ChatLink>);
+    await click();
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it('keeps showing the path in Finder where nothing reads files (the knowledge pages)', async () => {
     await render(<ChatLink href="open:/repo/notes.md">notes</ChatLink>, false);
 
@@ -199,15 +281,20 @@ describe('MarkdownContent — a prefixed file link', () => {
     expect(hrefs).toEqual(['open:/tmp/my%20run/a.log', 'reveal:/tmp/clip.mp4']);
   });
 
-  it('still blanks a script address', async () => {
+  it('still blanks a script address, and draws it as a link that opens nothing', async () => {
     await render(<MarkdownContent content="[x](javascript:alert(1))" />);
 
-    expect(container.querySelector('a')?.getAttribute('href')).toBe('');
+    const link = container.querySelector('a');
+    expect(link?.hasAttribute('href')).toBe(false);
+    expect(link?.hasAttribute('target')).toBe(false);
+    expect(link?.hasAttribute('rel')).toBe(false);
   });
 
-  it('blanks a prefix before a host, which names no file', async () => {
+  it('blanks a prefix before a host, which names no file, and opens no tab for it', async () => {
     await render(<MarkdownContent content="[x](open://evil.example/a)" />);
 
-    expect(container.querySelector('a')?.getAttribute('href')).toBe('');
+    const link = container.querySelector('a');
+    expect(link?.hasAttribute('href')).toBe(false);
+    expect(link?.hasAttribute('target')).toBe(false);
   });
 });

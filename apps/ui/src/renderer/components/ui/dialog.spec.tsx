@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
+import { shareCoveredConnection } from '../alert-strip';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
 import { Dialog } from './dialog';
 import { Popover } from './popover';
@@ -949,5 +950,68 @@ describe('Dialog — what a tab press would lose', () => {
     });
 
     expect(overlaysHoldInput()).toBe(false);
+  });
+});
+
+describe('Dialog — a lost daemon', () => {
+  it("shows the connection line under a full-screen dialog's header, with its Retry, and none in a card", () => {
+    const onRetry = vi.fn();
+    const covered = {
+      connection: {
+        reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+        retrying: false,
+        onRetry,
+      },
+      wrap: false,
+    };
+    const dialog = (fullScreen: boolean): React.ReactElement => (
+      <>
+        <Dialog
+          open
+          onClose={() => {}}
+          fullScreen={fullScreen}
+          title="Review changes">
+          <p>Files</p>
+        </Dialog>
+      </>
+    );
+    shareCoveredConnection(covered);
+    try {
+      act(() => {
+        root.render(dialog(true));
+      });
+      const strip = document.querySelector<HTMLElement>(
+        '[role="dialog"] [data-slot="alert-strip"]',
+      );
+      expect(strip?.textContent).toContain(
+        'Not connected to the local engine.',
+      );
+      const retry = [...strip!.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Retry',
+      );
+      act(() => {
+        retry!.click();
+      });
+      expect(onRetry).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        shareCoveredConnection(null);
+      });
+      expect(
+        document.querySelector('[role="dialog"] [data-slot="alert-strip"]'),
+      ).toBeNull();
+
+      act(() => {
+        shareCoveredConnection(covered);
+      });
+      act(() => {
+        root.render(dialog(false));
+      });
+      expect(
+        document.querySelector('[role="dialog"] [data-slot="alert-strip"]'),
+      ).toBeNull();
+    } finally {
+      shareCoveredConnection(null);
+    }
   });
 });

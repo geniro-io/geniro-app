@@ -404,7 +404,16 @@ export function ComposerPanel({
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
   const [drill, setDrill] = React.useState<readonly string[]>([]);
   const body = React.useRef<HTMLDivElement | null>(null);
+  const sheetBody = React.useRef<HTMLDivElement | null>(null);
   const hover = useRowHoverGrace();
+
+  React.useEffect(() => {
+    if (open && document.activeElement === document.body) {
+      sheetBody.current
+        ?.querySelector<HTMLElement>('button:not(:disabled)')
+        ?.focus({ preventScroll: true });
+    }
+  }, [open, drill]);
 
   React.useEffect(() => {
     if (!open) {
@@ -466,7 +475,10 @@ export function ComposerPanel({
         onClose={onClose}
         done
         title={top === null ? label : top.title}>
-        <div data-slot="composer-panel" className="flex flex-col p-[4px]">
+        <div
+          ref={sheetBody}
+          data-slot="composer-panel"
+          className="flex flex-col p-[4px]">
           {top === null ? null : (
             <button
               type="button"

@@ -40,6 +40,7 @@ import {
 } from '../../shared/shortcuts';
 // Value imports: the generated enum OBJECTS are what validate a stored mode
 // string before it reaches a run, and what name the mirror kinds.
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentSkillDto as AgentSkill,
@@ -6491,12 +6492,18 @@ export function Chats({
    * transcript row could not show.
    */
   /** Who a card asks for: the team member that raised it, else the chat's agent. */
+  const identities = useContext(AgentIdentityContext);
   const requesterOf = (item: ChatItem): string | null => {
     const member =
       typeof item.memberId === 'string'
         ? nodeMeta.get(item.memberId)?.name
         : undefined;
-    return member ?? activeRun?.agentKind ?? null;
+    if (member !== undefined) {
+      return member;
+    }
+    return activeRun?.agentKind === null || activeRun === null
+      ? null
+      : agentShortName(identities, activeRun.agentKind);
   };
   const approvalCardFor = useLatestCallback(
     (item: ChatItem): React.JSX.Element => {
@@ -9404,7 +9411,10 @@ export function Chats({
       return [
         {
           id: CHAT_AGENT_KEY,
-          name: activeRun.agentKind ?? 'agent',
+          name:
+            activeRun.agentKind === null
+              ? 'agent'
+              : agentShortName(identities, activeRun.agentKind),
           agent: activeRun.agentKind,
           // What its turns have RUN on, else what the chat asked for. The two
           // differ whenever the run row names nothing (the CLI's own current
@@ -10062,6 +10072,7 @@ export function Chats({
     threadTotals.inputTokens,
     threadTotals.outputTokens,
     threadTotals.cacheTokens,
+    identities,
   ]);
   /** A node's agent by name, for the shelf's team-note and monitor chips — the panel has its own. */
   const goalRunId = activeRun?.id ?? null;

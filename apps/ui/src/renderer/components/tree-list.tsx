@@ -48,6 +48,13 @@ export function TreeList({
     rows[0] ??
     null;
 
+  const selectedId = rows.find((row) => row.selected === true)?.id ?? null;
+  React.useEffect(() => {
+    if (selectedId !== null) {
+      elements.current.get(selectedId)?.scrollIntoView?.({ block: 'nearest' });
+    }
+  }, [selectedId]);
+
   const focusRow = (id: string): void => {
     setFocusId(id);
     elements.current.get(id)?.focus();
@@ -132,6 +139,7 @@ export function TreeList({
           aria-level={row.depth + 1}
           aria-expanded={row.open === null ? undefined : row.open}
           aria-selected={row.selected === true}
+          aria-current={row.selected === true ? 'true' : undefined}
           tabIndex={current?.id === row.id ? 0 : -1}
           title={row.title}
           onClick={() => press(row)}

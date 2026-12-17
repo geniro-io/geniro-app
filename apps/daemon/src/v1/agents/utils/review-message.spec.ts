@@ -241,3 +241,33 @@ describe('composeReviewText', () => {
     expect(text).toContain('\n    First line.\n    Second line.');
   });
 });
+
+describe('composeReviewText — a pull request read from its host', () => {
+  it('names the pull request a comment was made on, keeping two pull requests with one path apart', () => {
+    const on = (number: number, place: string): ReturnType<typeof snapshotOf> =>
+      snapshotOf({
+        number,
+        folder: place,
+        path: 'src/app.ts',
+        side: 'new',
+        startLine: 3,
+        endLine: 3,
+        quote: 'const a = 2;',
+        body: `Comment ${number}`,
+      });
+
+    const text = composeReviewText(
+      null,
+      [on(1, 'pull-request:acme/web#2'), on(2, 'pull-request:acme/web#5')],
+      FOLDER,
+    );
+
+    expect(text).toContain(
+      'pull request acme/web#2 (read from its host): src/app.ts\n  #1 · line 3 (new):',
+    );
+    expect(text).toContain(
+      'pull request acme/web#5 (read from its host): src/app.ts\n  #2 · line 3 (new):',
+    );
+    expect(text).not.toContain('pull-request:');
+  });
+});

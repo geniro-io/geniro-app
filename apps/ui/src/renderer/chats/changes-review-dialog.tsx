@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -32,6 +33,7 @@ import {
   useOwnLiveValue,
 } from '../components/live-value';
 import { LoadFailed, LoadingState } from '../components/load-state';
+import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { SearchResultList } from '../components/search-panel';
 import { TreeList, type TreeListRow } from '../components/tree-list';
 import { BottomSheet } from '../components/ui/bottom-sheet';
@@ -40,6 +42,7 @@ import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
+import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
   buildChangesTree,
@@ -157,6 +160,98 @@ function groupsOf(
   });
 }
 
+export interface FileMarks {
+  viewed: boolean;
+  drafts: number;
+  sent: number;
+}
+
+function sumMarks(
+  files: readonly ReviewFile[],
+  marksOf: (file: ReviewFile) => FileMarks,
+): FileMarks {
+  const each = files.map(marksOf);
+  return {
+    viewed: each.length > 0 && each.every((marks) => marks.viewed),
+    drafts: each.reduce((sum, marks) => sum + marks.drafts, 0),
+    sent: each.reduce((sum, marks) => sum + marks.sent, 0),
+  };
+}
+
+function commentsPhrase({ drafts, sent }: FileMarks): string {
+  const total = drafts + sent;
+  const words = `${total} ${total === 1 ? 'comment' : 'comments'}`;
+  return drafts === 0
+    ? words
+    : drafts === total
+      ? `${words}, not sent`
+      : `${words}, ${drafts} not sent`;
+}
+
+/** A tree row's Viewed tick and comment count; the tick's place is kept empty so rows never shift. */
+function TreeMarks({ marks }: { marks: FileMarks }): React.JSX.Element {
+  const total = marks.drafts + marks.sent;
+  return (
+    <>
+      {total > 0 ? (
+        <span
+          data-slot="tree-comments"
+          role="img"
+          aria-label={commentsPhrase(marks)}
+          title={commentsPhrase(marks)}
+          className={cn(
+            'flex shrink-0 items-center gap-[2px] text-[11px] tabular-nums',
+            marks.drafts > 0 ? 'text-attention' : 'text-muted-foreground',
+          )}>
+          <MessageSquare className="size-3" aria-hidden />
+          {total > 1 ? total : null}
+        </span>
+      ) : null}
+      <span className="flex size-[14px] shrink-0 items-center justify-center">
+        {marks.viewed ? (
+          <span
+            data-slot="tree-viewed"
+            role="img"
+            aria-label="Viewed"
+            title="Viewed"
+            className="flex text-success">
+            <Check className="size-[14px]" aria-hidden />
+          </span>
+        ) : null}
+      </span>
+    </>
+  );
+}
+
+const FILES_PANE_DEFAULT = 248;
+const FILES_PANE_MIN = 200;
+const FILES_PANE_MAX = 520;
+const FEED_MIN_WIDTH = 420;
+
+const SPY_LINE_PX = 24;
+
+const USER_SCROLL_INTENTS = [
+  'wheel',
+  'touchstart',
+  'keydown',
+  'mousedown',
+] as const;
+
+/** The file at the top of the reading pane: the last one whose card starts at or above its top edge. */
+export function activeKeyOf(pane: HTMLElement): string | null {
+  const line = pane.getBoundingClientRect().top + SPY_LINE_PX;
+  let active: string | null = null;
+  for (const element of pane.querySelectorAll<HTMLElement>(
+    '[data-review-key]',
+  )) {
+    if (active !== null && element.getBoundingClientRect().top > line) {
+      break;
+    }
+    active = element.getAttribute('data-review-key');
+  }
+  return active;
+}
+
 function hostRefsOf(plan: ChangesPlan): PullRequestRef[] {
   return plan.roots.flatMap((root) =>
     root.kind === 'pull-request' && root.local === null
@@ -232,7 +327,7 @@ function pullRequestsLine(
   }
   if (read !== '') {
     parts.push(
-      `${local ? 'The others are' : 'They are'} read from ${read}, read-only here.`,
+      `${local ? 'The others are' : 'They are'} read from ${read}. Comments stay in Geniro and go to this thread’s agent.`,
     );
   }
   if (failed !== '') {
@@ -334,12 +429,42 @@ export function ChangesReviewDialog({
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   const note = useOwnLiveValue('');
   const scroller = useRef<HTMLDivElement | null>(null);
+  const [bodyRef, body] = useElementSize();
+  const navMax =
+    body.width === 0
+      ? FILES_PANE_MAX
+      : Math.max(
+          FILES_PANE_MIN,
+          Math.min(FILES_PANE_MAX, body.width - FEED_MIN_WIDTH),
+        );
+  const navPane = usePanelWidth({
+    storageKey: 'review.filesWidth',
+    defaultWidth: FILES_PANE_DEFAULT,
+    minWidth: FILES_PANE_MIN,
+    maxWidth: navMax,
+    handleEdge: 'right',
+  });
+  const navWidth = Math.min(navPane.width, navMax);
+  const pinned = useRef<string | null>(null);
 
   const groups = useMemo(
     () => groupsOf(plan, fromHost.byKey),
     [plan, fromHost.byKey],
   );
   const files = useMemo(() => groups.flatMap((group) => group.files), [groups]);
+  const framed = groups.length > 1 || plan.hasPullRequests;
+  const hostKeyOf = (group: ReviewGroup): string | null =>
+    group.root.kind === 'pull-request' && group.root.local === null
+      ? pullRequestKey(group.root.result.ref)
+      : null;
+  const hostReading = (group: ReviewGroup): boolean => {
+    const key = hostKeyOf(group);
+    return key !== null && fromHost.reading.has(key);
+  };
+  const hostFailure = (group: ReviewGroup): string | null => {
+    const key = hostKeyOf(group);
+    return key === null ? null : (fromHost.failed.get(key) ?? null);
+  };
 
   const viewedOf = (file: ReviewFile): boolean =>
     flags.get(file.bodyKey) === true;
@@ -402,8 +527,17 @@ export function ChangesReviewDialog({
   const listed = new Set(
     files.map((file) => `${file.folder}\0${file.change.path}`),
   );
+  const unread = new Set(
+    groups.flatMap((group) =>
+      group.host !== null && group.answer === undefined
+        ? [`pull-request:${hostKeyOf(group)}`]
+        : [],
+    ),
+  );
   const gone = review.comments.filter(
-    (comment) => !listed.has(`${comment.folder}\0${comment.path}`),
+    (comment) =>
+      !listed.has(`${comment.folder}\0${comment.path}`) &&
+      !unread.has(comment.folder),
   );
   const drafts = review.comments.filter(
     (comment) => comment.status === 'draft',
@@ -414,10 +548,14 @@ export function ChangesReviewDialog({
   const resolved = review.comments.filter(
     (comment) => comment.status === 'resolved',
   ).length;
-  const openCount = (file: ReviewFile): number =>
-    (commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? []).filter(
-      (comment) => comment.status !== 'resolved',
-    ).length;
+  const marksOf = (file: ReviewFile): FileMarks => {
+    const own = commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? [];
+    return {
+      viewed: viewedOf(file),
+      drafts: own.filter((comment) => comment.status === 'draft').length,
+      sent: own.filter((comment) => comment.status === 'sent').length,
+    };
+  };
 
   useEffect(() => {
     if (!open || focusComment === null) {
@@ -427,6 +565,43 @@ export function ChangesReviewDialog({
       ?.querySelector(`[data-comment-number="${focusComment}"]`)
       ?.scrollIntoView({ block: 'center' });
   }, [open, focusComment, review.comments]);
+
+  useEffect(() => {
+    const pane = scroller.current;
+    if (!open || narrow || pane === null) {
+      return;
+    }
+    let frame: number | null = null;
+    const spy = (): void => {
+      frame = null;
+      if (pinned.current !== null) {
+        return;
+      }
+      const key = activeKeyOf(pane);
+      if (key !== null) {
+        setCurrent((was) => (was === key ? was : key));
+      }
+    };
+    const onScroll = (): void => {
+      frame ??= requestAnimationFrame(spy);
+    };
+    const release = (): void => {
+      pinned.current = null;
+    };
+    pane.addEventListener('scroll', onScroll, { passive: true });
+    for (const intent of USER_SCROLL_INTENTS) {
+      pane.addEventListener(intent, release, { passive: true });
+    }
+    return () => {
+      pane.removeEventListener('scroll', onScroll);
+      for (const intent of USER_SCROLL_INTENTS) {
+        pane.removeEventListener(intent, release);
+      }
+      if (frame !== null) {
+        cancelAnimationFrame(frame);
+      }
+    };
+  }, [open, narrow]);
 
   useEffect(() => {
     if (scrollTo === null) {
@@ -483,6 +658,7 @@ export function ChangesReviewDialog({
   };
 
   const jumpTo = (file: ReviewFile): void => {
+    pinned.current = file.key;
     setCurrent(file.key);
     setSheetOpen(false);
     if (!narrow) {
@@ -509,7 +685,6 @@ export function ChangesReviewDialog({
     (sum, file) => sum + (file.change.removed ?? 0),
     0,
   );
-  const readOnly = groups.every((group) => group.host !== null);
   const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
   const refresh = (): void => {
     onRefresh();
@@ -525,7 +700,7 @@ export function ChangesReviewDialog({
       viewedCount={viewedCount}
       openComments={openComments}
       resolved={resolved}
-      openCount={openCount}
+      marksOf={marksOf}
       viewedOf={viewedOf}
       selected={selected?.key ?? null}
       groupOpen={groupOpen}
@@ -582,7 +757,7 @@ export function ChangesReviewDialog({
               Cancel
             </Button>
           </>
-        ) : readOnly && drafts.length === 0 ? null : (
+        ) : (
           <Button
             type="button"
             size="sm"
@@ -630,14 +805,30 @@ export function ChangesReviewDialog({
             {`Comment #${focusComment} was deleted.`}
           </p>
         ) : null}
-        <div className="flex min-h-0 flex-1">
+        <div ref={bodyRef} className="flex min-h-0 flex-1">
           {narrow ? null : (
-            <div className="flex w-[248px] shrink-0 flex-col overflow-y-auto border-r border-border p-3">
-              {nav}
+            <div
+              data-slot="review-files-pane"
+              style={{ width: navWidth }}
+              className="relative flex shrink-0 flex-col border-r border-border">
+              <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+                {nav}
+              </div>
+              <PanelResizeHandle
+                edge="right"
+                label="Resize the file list"
+                onMouseDown={navPane.startResize}
+                value={navWidth}
+                min={navPane.minWidth}
+                max={navMax}
+                onResize={navPane.resizeTo}
+                onReset={navPane.reset}
+              />
             </div>
           )}
           <div
             ref={scroller}
+            data-slot="review-feed"
             className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
             {narrow && files.length > 0 && selected !== null ? (
               <div className="mb-3 flex items-center gap-2">
@@ -677,6 +868,7 @@ export function ChangesReviewDialog({
               </div>
             ) : null}
             <SearchResultList
+              className={framed ? 'rounded-none border-0' : undefined}
               loading={!plan.hasPullRequests && loading}
               loadingLabel="Reading the folder…"
               unavailableReason={
@@ -704,59 +896,59 @@ export function ChangesReviewDialog({
                     if (selected === null || selected.group !== group.key) {
                       return null;
                     }
-                    const shown =
-                      (groups.length === 1 && !plan.hasPullRequests) ||
-                      groupOpen(group);
-                    return (
-                      <Fragment key={group.key}>
-                        {groups.length > 1 || plan.hasPullRequests ? (
-                          <GroupHeading
-                            group={group}
-                            open={shown}
-                            pullRequests={plan.hasPullRequests}
-                            onToggle={() => setFold(group.key, !shown)}
-                          />
-                        ) : null}
-                        {shown ? (
-                          <div data-review-key={selected.key}>
-                            {card(selected)}
-                          </div>
-                        ) : null}
-                      </Fragment>
+                    const shown = !framed || groupOpen(group);
+                    const only = (
+                      <div data-review-key={selected.key}>{card(selected)}</div>
+                    );
+                    return framed ? (
+                      <GroupFrame
+                        key={group.key}
+                        group={group}
+                        open={shown}
+                        pullRequests={plan.hasPullRequests}
+                        onToggle={() => setFold(group.key, !shown)}>
+                        {only}
+                      </GroupFrame>
+                    ) : (
+                      <Fragment key={group.key}>{shown ? only : null}</Fragment>
                     );
                   }
                   const opened = groupOpen(group);
-                  const single = groups.length === 1 && !plan.hasPullRequests;
+                  const note = (
+                    <GroupNote
+                      group={group}
+                      reading={hostReading(group)}
+                      failure={hostFailure(group)}
+                      onRetry={fromHost.refresh}
+                    />
+                  );
+                  const cards = group.files.map((file) => (
+                    <div key={file.key} data-review-key={file.key}>
+                      {card(file)}
+                    </div>
+                  ));
+                  if (!framed) {
+                    return (
+                      <section
+                        key={group.key}
+                        data-slot="review-group"
+                        data-group={group.key}
+                        className="flex flex-col gap-3">
+                        {note}
+                        {cards}
+                      </section>
+                    );
+                  }
                   return (
-                    <section
+                    <GroupFrame
                       key={group.key}
-                      data-slot="review-group"
-                      data-group={group.key}
-                      className="flex flex-col gap-3">
-                      {single ? null : (
-                        <GroupHeading
-                          group={group}
-                          open={opened}
-                          pullRequests={plan.hasPullRequests}
-                          onToggle={() => setFold(group.key, !opened)}
-                        />
-                      )}
-                      {opened || single ? (
-                        <>
-                          <GroupNote
-                            group={group}
-                            reading={fromHost.loading}
-                            failure={fromHost.error}
-                            onRetry={fromHost.refresh}
-                          />
-                          {group.files.map((file) => (
-                            <div key={file.key} data-review-key={file.key}>
-                              {card(file)}
-                            </div>
-                          ))}
-                        </>
-                      ) : null}
-                    </section>
+                      group={group}
+                      open={opened}
+                      pullRequests={plan.hasPullRequests}
+                      onToggle={() => setFold(group.key, !opened)}>
+                      {note}
+                      {cards}
+                    </GroupFrame>
                   );
                 })}
                 {gone.length > 0 ? (
@@ -867,18 +1059,58 @@ function groupSource(group: ReviewGroup, pullRequests: boolean): string {
   if (root.local !== null) {
     return `From this Mac · ${folderName(root.local.folder)}`;
   }
-  return `From ${hostNameOf(root.result.ref)} · read-only`;
+  return `From ${hostNameOf(root.result.ref)}`;
+}
+
+function GroupFrame({
+  group,
+  open,
+  pullRequests,
+  onToggle,
+  children,
+}: {
+  group: ReviewGroup;
+  open: boolean;
+  pullRequests: boolean;
+  onToggle: () => void;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const foldable = group.files.length > 0;
+  const shown = open || !foldable;
+  return (
+    <section
+      data-slot="review-group"
+      data-group={group.key}
+      className="flex flex-col overflow-hidden rounded-card border border-border">
+      <GroupHeading
+        group={group}
+        open={foldable ? open : null}
+        pullRequests={pullRequests}
+        divided={shown}
+        onToggle={onToggle}
+      />
+      {shown ? (
+        <div
+          data-slot="review-group-body"
+          className="flex flex-col gap-3 p-3 max-sm:p-[8px]">
+          {children}
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 function GroupHeading({
   group,
   open,
   pullRequests,
+  divided,
   onToggle,
 }: {
   group: ReviewGroup;
   open: boolean | null;
   pullRequests: boolean;
+  divided: boolean;
   onToggle?: () => void;
 }): React.JSX.Element {
   const { root } = group;
@@ -910,7 +1142,10 @@ function GroupHeading({
   return (
     <header
       data-slot="review-group-heading"
-      className="flex flex-col gap-[2px] border-b border-border pb-2 max-sm:px-[12px] max-sm:pt-[8px]">
+      className={cn(
+        'flex flex-col gap-[2px] bg-card px-3 py-2',
+        divided && 'border-b border-border',
+      )}>
       <Row gap={2}>
         {open === null ? (
           <h3 className="type-group-title min-w-0 flex-1">{heading}</h3>
@@ -1064,7 +1299,7 @@ function ChangedFilesNav({
   viewedCount,
   openComments,
   resolved,
-  openCount,
+  marksOf,
   viewedOf,
   selected,
   groupOpen,
@@ -1080,7 +1315,7 @@ function ChangedFilesNav({
   viewedCount: number;
   openComments: number;
   resolved: number;
-  openCount: (file: ReviewFile) => number;
+  marksOf: (file: ReviewFile) => FileMarks;
   viewedOf: (file: ReviewFile) => boolean;
   selected: string | null;
   groupOpen: (group: ReviewGroup) => boolean;
@@ -1127,7 +1362,7 @@ function ChangedFilesNav({
       <FilteredTree
         filter={filter}
         groups={groups}
-        openCount={openCount}
+        marksOf={marksOf}
         viewedOf={viewedOf}
         selected={selected}
         groupOpen={groupOpen}
@@ -1143,7 +1378,7 @@ function ChangedFilesNav({
 function FilteredTree({
   filter,
   groups,
-  openCount,
+  marksOf,
   viewedOf,
   selected,
   groupOpen,
@@ -1154,7 +1389,7 @@ function FilteredTree({
 }: {
   filter: LiveValue<string>;
   groups: readonly ReviewGroup[];
-  openCount: (file: ReviewFile) => number;
+  marksOf: (file: ReviewFile) => FileMarks;
   viewedOf: (file: ReviewFile) => boolean;
   selected: string | null;
   groupOpen: (group: ReviewGroup) => boolean;
@@ -1184,6 +1419,12 @@ function FilteredTree({
     }
     const opened = needle !== '' || groupOpen(group);
     const depth = named ? 1 : 0;
+    const holdsSelected = (path: string | null): boolean =>
+      shown.some(
+        (file) =>
+          file.key === selected &&
+          (path === null || file.change.path.startsWith(`${path}/`)),
+      );
     if (named) {
       const figures = rootFiguresOf(group.root).summary;
       rows.push({
@@ -1192,10 +1433,12 @@ function FilteredTree({
         parentId: null,
         open: group.files.length === 0 ? null : opened,
         heading: true,
+        selected: !opened && holdsSelected(null),
         title: groupSource(group, anyPullRequest),
         content: (
           <>
             <GroupTitle group={group} compact />
+            <TreeMarks marks={sumMarks(group.files, marksOf)} />
             {figures === null ? null : (
               <span className="shrink-0 text-[11px] font-normal text-hint tabular-nums">
                 {figures.files}
@@ -1222,12 +1465,21 @@ function FilteredTree({
             depth: level,
             parentId,
             open: dirOpened,
+            selected: !dirOpened && holdsSelected(node.path),
             title: node.path,
             content: (
               <>
                 <RowText className="flex-1 font-mono text-[12px] text-muted-foreground">
                   {node.name}
                 </RowText>
+                <TreeMarks
+                  marks={sumMarks(
+                    group.files.filter((file) =>
+                      file.change.path.startsWith(`${node.path}/`),
+                    ),
+                    marksOf,
+                  )}
+                />
                 {dirOpened ? null : (
                   <span className="flex shrink-0 items-center gap-[6px] text-[11px] text-hint tabular-nums">
                     {node.files}
@@ -1250,7 +1502,6 @@ function FilteredTree({
         if (file === undefined) {
           continue;
         }
-        const count = openCount(file);
         rows.push({
           id: file.key,
           depth: level,
@@ -1272,12 +1523,7 @@ function FilteredTree({
               <RowText className="flex-1 font-mono text-[12px]">
                 {node.name}
               </RowText>
-              {count > 0 ? (
-                <span className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-muted-foreground">
-                  <MessageSquare className="size-3" aria-hidden />
-                  {count}
-                </span>
-              ) : null}
+              <TreeMarks marks={marksOf(file)} />
               <DiffFigures
                 added={file.change.added}
                 removed={file.change.removed}

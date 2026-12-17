@@ -4964,7 +4964,7 @@ describe('Chats — the changes chip', () => {
     ['it has no start commit', { startSha: null }],
     ['it has no folder', { cwd: null }],
   ])(
-    'draws the chip from the pull request’s own figures when %s, and opens its files read-only',
+    'draws the chip from the pull request’s own figures when %s, and opens its files for comments',
     async (_when, run) => {
       window.geniro.getPullRequestsByRef = vi.fn(
         async (refs: PullRequestRef[]) =>
@@ -5011,7 +5011,9 @@ describe('Chats — the changes chip', () => {
       expect(screen?.textContent).toContain('const a = 2;');
       expect(screen?.textContent).toContain('GitHub');
       expect(screen?.querySelector(`a[href="${mergedUrl}"]`)).not.toBeNull();
-      expect(screen?.querySelector('[aria-label^="Comment on"]')).toBeNull();
+      expect(
+        screen?.querySelector('[aria-label="Comment on src/from-the-host.ts"]'),
+      ).not.toBeNull();
     },
   );
 

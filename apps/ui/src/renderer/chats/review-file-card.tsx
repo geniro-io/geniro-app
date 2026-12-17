@@ -239,21 +239,19 @@ export function ReviewFileCard({
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          {host !== null ? null : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="text-muted-foreground"
-              aria-label={`Comment on ${change.path}`}
-              title="Comment on the whole file"
-              onClick={() => {
-                onToggleOpen(true);
-                setTarget({ kind: 'file' });
-              }}>
-              <MessageSquarePlus className="size-4" aria-hidden />
-            </Button>
-          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="text-muted-foreground"
+            aria-label={`Comment on ${change.path}`}
+            title="Comment on the whole file"
+            onClick={() => {
+              onToggleOpen(true);
+              setTarget({ kind: 'file' });
+            }}>
+            <MessageSquarePlus className="size-4" aria-hidden />
+          </Button>
           <Checkbox
             checked={viewed}
             onCheckedChange={onViewedChange}
@@ -662,7 +660,7 @@ function FileBody({
     if (line === null) {
       return <span />;
     }
-    if (!commentable || host !== null) {
+    if (!commentable) {
       return (
         <span className="pr-2 text-right text-muted-foreground select-none">
           {line}

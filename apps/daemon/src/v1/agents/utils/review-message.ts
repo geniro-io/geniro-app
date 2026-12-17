@@ -44,6 +44,14 @@ function cutQuote(quote: string): string {
   ].join('\n');
 }
 
+const PULL_REQUEST_PLACE = 'pull-request:';
+
+function placeOf(folder: string): string {
+  return folder.startsWith(PULL_REQUEST_PLACE)
+    ? `pull request ${folder.slice(PULL_REQUEST_PLACE.length)} (read from its host)`
+    : folder;
+}
+
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -100,7 +108,7 @@ export function composeReviewText(
     lines.push(
       first.folder === primaryFolder
         ? first.path
-        : `${first.folder}: ${first.path}`,
+        : `${placeOf(first.folder)}: ${first.path}`,
     );
     for (const comment of [...file].sort((a, b) => a.number - b.number)) {
       lines.push(`  #${comment.number} · ${lineLabel(comment)}:`);

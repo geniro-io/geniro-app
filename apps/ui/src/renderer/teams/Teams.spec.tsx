@@ -15,6 +15,7 @@ import {
   openModelChip,
   press as pressChipRow,
   settingRow,
+  valueRow,
 } from '../__tests__/model-chip';
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -145,10 +146,14 @@ const {
   readTeamFigures,
   readTeamHealth,
   listTeamOverlays,
+  getTeamOverlay,
+  listAgentModels,
   openProject,
   listMemories,
 } = vi.hoisted(() => ({
   listTeamOverlays: vi.fn(),
+  getTeamOverlay: vi.fn(),
+  listAgentModels: vi.fn(async (): Promise<unknown[]> => []),
   openProject: vi.fn(),
   readTeamStats: vi.fn(),
   readTeamFigures: vi.fn(),
@@ -230,6 +235,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       uploadTeamAvatar,
       readTeamHealth,
       listTeamOverlays,
+      getTeamOverlay,
     },
     memories: { listMemories },
     projects: { listProjects: vi.fn(async () => []) },
@@ -251,7 +257,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       readTeamFigures,
     },
     agents: withVocabulary({
-      listAgentModels: vi.fn(async () => []),
+      listAgentModels,
       // Each of these three answers a LISTING, not a bare array — the hooks
       // read `.efforts` / `.windows` / `.parameters` off it.
       listAgentEfforts: vi.fn(async () => ({
@@ -980,6 +986,38 @@ describe('Teams — the projects that run it', () => {
     await press('Manifest');
 
     expect(openProject).toHaveBeenCalledWith('p1', 'team');
+  });
+
+  it('says how many members a project that defaults to it changes, read from its overlay', async () => {
+    listTeamOverlays.mockImplementation(async () => ({
+      scopes: [
+        { ...scope('p1', 'Manifest', true), hasOverlay: true },
+        { ...scope('p3', 'Docs', true), hasOverlay: false },
+      ],
+    }));
+    getTeamOverlay.mockImplementation(async () => ({
+      slug: 'dev-team',
+      projectId: 'p1',
+      overlay: { members: { lead: { settings: { model: 'haiku' } } } },
+      hash: 'o-1',
+      orphans: [],
+    }));
+    await openBuilder();
+    await act(async () => {});
+
+    const counts = [
+      ...container.querySelectorAll('[data-slot="team-used-by-row"]'),
+    ].map(
+      (row) =>
+        row.querySelector('[data-slot="team-used-by-changes"]')?.textContent ??
+        null,
+    );
+    expect(counts).toEqual(['changes 1 member', null]);
+    expect(getTeamOverlay).toHaveBeenCalledTimes(1);
+    expect(getTeamOverlay).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      projectId: 'p1',
+    });
   });
 
   it('says nothing about projects when none defaults to it', async () => {
@@ -4660,5 +4698,74 @@ describe('Teams — the phone’s Teams tab pressed again', () => {
     await wait(50);
 
     expect(inBuilder()).toBe(true);
+  });
+});
+
+describe('Teams — a member’s model from its row, and its sheet in one scroll', () => {
+  beforeEach(() => {
+    listAgentModels.mockImplementation(async () => [
+      { id: 'opus', label: 'Opus', source: 'cli' },
+      { id: 'sonnet', label: 'Sonnet', source: 'cli' },
+    ]);
+  });
+
+  afterEach(() => {
+    listAgentModels.mockImplementation(async () => []);
+  });
+
+  const rowChip = (): HTMLElement | null =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="member-row"] [data-slot="member-row-control"] [aria-label="Model and its settings"]',
+    );
+
+  it('changes a member’s model from its row through the shared menu, saves the team and shows it in the sheet’s Runs on row 1', async () => {
+    await openBuilder();
+    await vi.waitFor(() => expect(rowChip()).not.toBeNull());
+
+    act(() => rowChip()!.click());
+    pressChipRow(settingRow('Model'));
+    pressChipRow(valueRow('Sonnet'));
+    await wait(900);
+
+    expect(
+      lastSaved().members.find((member) => member.id === 'lead')?.model,
+    ).toBe('sonnet');
+    expect(rowChip()?.textContent).toContain('Sonnet');
+    await press('Open Lead');
+    expect(
+      document.querySelector('[data-slot="runs-on-own"]')?.textContent,
+    ).toContain('Sonnet');
+  });
+
+  it('draws the member sheet with no tab strip: one scroll of Runs on, Instructions, Tools and Results, and a jump row to each', async () => {
+    await openBuilder();
+    await press('Open Lead');
+
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="member-sheet"] [data-slot="side-sheet"]',
+    )!;
+    expect(sheet.querySelector('[role="tablist"]')).toBeNull();
+    expect(
+      [
+        ...sheet.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="member-sheet-jumps"] button',
+        ),
+      ].map((button) => button.textContent),
+    ).toEqual(['Runs on', 'Instructions', 'Tools', 'Results']);
+    expect(
+      [...sheet.querySelectorAll('[data-section]')].map((section) =>
+        section.getAttribute('data-section'),
+      ),
+    ).toEqual(['runs-on', 'instructions', 'tools', 'results']);
+    expect(sheet.querySelector('#member-name')).not.toBeNull();
+    expect(sheet.querySelector('#member-role')).not.toBeNull();
+    expect(
+      sheet.querySelector('[data-section="runs-on"] [data-slot="runs-on-own"]'),
+    ).not.toBeNull();
+    expect(
+      sheet.querySelector(
+        '[data-section="runs-on"] [data-slot="runs-on-add-fallback"]',
+      ),
+    ).not.toBeNull();
   });
 });

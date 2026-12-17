@@ -7,6 +7,7 @@ import type { DaemonHandle, RunConfig } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { afterPopstate } from '../__tests__/after-popstate';
+import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type ProjectQueueDto,
@@ -1879,6 +1880,142 @@ describe('Projects page', () => {
           baseHash: 'o-1',
         },
       });
+      expect(teamsApi.saveTeam).not.toHaveBeenCalled();
+    });
+
+    const lastOverlay = (): Record<string, unknown> =>
+      (
+        teamsApi.saveTeamOverlay.mock.lastCall![0] as {
+          saveTeamOverlayDto: { overlay: Record<string, unknown> };
+        }
+      ).saveTeamOverlayDto.overlay;
+    const afterAutosave = (): Promise<void> =>
+      act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 900);
+        });
+      });
+    const changeKeys = (el: HTMLElement): (string | null)[] =>
+      [...el.querySelectorAll('[data-slot="project-team-change"]')].map((row) =>
+        row.getAttribute('data-change'),
+      );
+    const CHANGED = {
+      allMembers: { claude: { effort: 'high' } },
+      members: {
+        lead: {
+          settings: { model: 'haiku', approval: 'ask' },
+          extraInstructions: 'Use the staging DB.',
+        },
+      },
+      instructionBlocks: [
+        { id: 'ob1', title: 'Only here', text: 'x', audience: ['lead'] },
+      ],
+    };
+
+    it('lists every change the project makes, the chat’s per-CLI default included, with the team’s value and the project’s', async () => {
+      teamsApi.getTeamOverlay.mockResolvedValue(overlayWire(CHANGED, 'o-1'));
+      const el = await mountOpen();
+
+      expect(changeKeys(el)).toEqual([
+        'lead:model',
+        'lead:approval',
+        'lead:extraInstructions',
+        'all:claude:effort',
+      ]);
+      const model = el.querySelector<HTMLElement>(
+        '[data-change="lead:model"]',
+      )!;
+      expect(model.textContent).toContain('Lead · Model');
+      expect(model.querySelector('s')?.textContent).toBe('opus');
+      expect(model.textContent).toContain('haiku');
+      const every = el.querySelector<HTMLElement>(
+        '[data-change="all:claude:effort"]',
+      )!;
+      expect(every.textContent).toContain('Every claude member · Effort');
+      expect(every.textContent).toContain('high');
+    });
+
+    it('undoes one change with its ↺, leaving the rest', async () => {
+      teamsApi.getTeamOverlay.mockResolvedValue(overlayWire(CHANGED, 'o-1'));
+      const el = await mountOpen();
+
+      await act(async () => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-change="lead:approval"] button[aria-label^="Undo "]',
+        )!.click();
+      });
+      await afterAutosave();
+
+      expect(lastOverlay()).toEqual({
+        ...CHANGED,
+        members: {
+          lead: {
+            settings: { model: 'haiku' },
+            extraInstructions: 'Use the staging DB.',
+          },
+        },
+      });
+      expect(changeKeys(el)).not.toContain('lead:approval');
+      expect(teamsApi.saveTeam).not.toHaveBeenCalled();
+    });
+
+    it('undoes every change after one confirm, the per-CLI defaults included, and keeps the blocks only this project carries', async () => {
+      teamsApi.getTeamOverlay.mockResolvedValue(overlayWire(CHANGED, 'o-1'));
+      const el = await mountOpen();
+
+      await act(async () => {
+        buttonReading('Undo all').click();
+      });
+      expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
+      await act(async () => {
+        confirmInDialog('Undo all').click();
+      });
+      await afterAutosave();
+
+      expect(lastOverlay()).toEqual({
+        members: {},
+        instructionBlocks: CHANGED.instructionBlocks,
+      });
+      expect(
+        el.querySelector('[data-slot="project-team-no-changes"]')?.textContent,
+      ).toBe('No changes · One runs Crew as it is.');
+    });
+
+    it('says there are no changes, with no Undo all, for a project that runs the team as it is', async () => {
+      const el = await mountOpen();
+
+      expect(
+        el.querySelector('[data-slot="project-team-no-changes"]')?.textContent,
+      ).toBe('No changes · One runs Crew as it is.');
+      expect(changeKeys(el)).toEqual([]);
+      expect(el.querySelector('[data-slot="project-undo-all"]')).toBeNull();
+    });
+
+    it('changes a member’s model for the project from its row, writing the overlay and never the team', async () => {
+      const el = await mountOpen();
+      const chip = (): HTMLElement =>
+        el.querySelector<HTMLElement>(
+          '[data-slot="member-row"] [data-slot="member-row-control"] [aria-label="Model and its settings"]',
+        )!;
+      await act(async () => {
+        chip().click();
+      });
+      await act(async () => {
+        [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+          .find((option) => option.textContent?.includes('Auto-compact'))!
+          .click();
+      });
+      await act(async () => {
+        [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+          .find((option) => option.textContent?.includes('at 60%'))!
+          .click();
+      });
+      await afterAutosave();
+
+      expect(lastOverlay()).toEqual({
+        members: { lead: { settings: { autoCompactPercent: 60 } } },
+      });
+      expect(changeKeys(el)).toEqual(['lead:autoCompactPercent']);
       expect(teamsApi.saveTeam).not.toHaveBeenCalled();
     });
 

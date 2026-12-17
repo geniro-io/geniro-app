@@ -12,6 +12,7 @@ Agents often point you at a file they wrote: a report, a plan in Markdown, a log
 | Text, code, JSON, YAML, CSV, logs, diffs | opens in Geniro as numbered, highlighted lines |
 | HTML and SVG | opens in Geniro as their source; nothing in them runs |
 | A picture (png, jpg, gif, webp) | opens in the image viewer |
+| A name with no extension (`/etc/shells`, `bin/deploy`) | is read first: a text file opens in Geniro, a folder is shown in Finder |
 | Video, audio, an archive, a PDF, other binary data, a folder | is shown in Finder |
 
 The link wears a small icon for its kind of file, and its tooltip says what the click does: **Open in Geniro** or **Show in Finder**.
@@ -41,4 +42,4 @@ Links on a task card — its description and its report — work the same way, m
 
 ## On your phone
 
-On a paired phone ([your phone](your-phone.md)) text files and pictures open in the same viewer, read through your Mac. Finder and the Mac's editor are out of reach there, so **Copy path** takes their place, and a click on a link to a video, an archive or a folder copies its path.
+On a paired phone ([your phone](your-phone.md)) text files and pictures open in the same viewer, read through your Mac. Finder and the Mac's editor are out of reach there, so **Copy path** takes their place, and a click on a link to a video, an archive or a folder copies its path. A link whose address Geniro has made harmless does nothing on the phone, and its Details and copy buttons are at least 40 px to tap.

@@ -392,8 +392,8 @@ export const MarkdownContent = memo(function MarkdownContent({
     // `overflow-wrap` is an INHERITED property: one declaration on the root
     // reaches paragraphs, list items, headings, quotes and table cells at
     // once, and a renderer added later is covered without its author knowing
-    // it must be. The stronger `break-all` on `code` and `a` still wins where
-    // it is set, which is what those two need.
+    // it must be. The stronger `break-all` on `code` and `wrap-anywhere` on `a`
+    // still win where they are set, which is what those two need.
     //
     // Measured, not precautionary: a 170-character token in ordinary prose
     // (`whitespace-pre-wrap` breaks at spaces, and there are none inside one)

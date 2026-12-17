@@ -20,14 +20,12 @@ export function TranscriptLink({
       ? shortLinkText(children)
       : children;
   return (
-    // `break-all` for the same reason as inline code, and this one was
-    // measured as the widest offender in a real transcript: an autolinked
-    // URL is a single unbreakable token whose link TEXT is the URL, and one
-    // of them pushed the transcript 139px past its pane.
+    // `wrap-anywhere`, not `break-all`: a label breaks between words and only
+    // a token with no space (a URL, a path) is cut where it must be.
     <ChatLink
       href={href}
       title={shown === children ? title : (title ?? href)}
-      className="text-primary underline underline-offset-2 break-all">
+      className="text-primary underline underline-offset-2 wrap-anywhere">
       {shown}
     </ChatLink>
   );

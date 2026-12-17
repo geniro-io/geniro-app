@@ -165,7 +165,8 @@ describe('MarkdownContent — nothing overflows the transcript sideways', () => 
     const link = el.querySelector('a');
 
     expect(link?.getAttribute('href')).toContain('ticktick.com');
-    expect(link?.className).toContain('break-all');
+    expect(link?.className).toContain('wrap-anywhere');
+    expect(link?.className).not.toContain('break-all');
   });
 
   it('keeps a wide table’s overflow inside its own wrapper', () => {

@@ -137,7 +137,7 @@ function boundedAdapter(): TreeAdapter<DefaultTreeAdapterMap> {
     if (depth > MAX_NESTING) {
       throw new BadRequestException(
         'ARTIFACT_NESTING_TOO_DEEP',
-        `this page nests tags more than ${MAX_NESTING} levels deep, which no browser draws — flatten the markup`,
+        `this page nests tags more than ${MAX_NESTING} levels deep, where a browser stops nesting — flatten the markup`,
       );
     }
     depths.set(child, depth);

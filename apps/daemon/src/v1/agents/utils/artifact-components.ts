@@ -208,7 +208,7 @@ ${TONES.slice(1)
   .join('\n')}
 :where(g-chart) { display: block; min-width: 0; }
 :where(g-chart [data-g="canvas"]) { width: 100%; }
-:where(g-chart [data-g="state"]) { display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 12px; text-align: center; font-size: 13px; color: ${muted}; border: 1px dashed ${border}; border-radius: ${radius}; }
+:where(g-chart [data-g="state"], g-diagram [data-g="state"]) { display: flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 12px; text-align: center; font-size: 13px; color: ${muted}; border: 1px dashed ${border}; border-radius: ${radius}; }
 :where(g-figure) { display: block; min-width: 0; margin: 0; }
 :where(g-figure img) { display: block; max-width: 100%; height: auto; border: 1px solid ${border}; border-radius: ${radius}; }
 :where(g-figure figcaption) { margin-top: 6px; font-size: 13px; color: ${muted}; }

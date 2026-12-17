@@ -1562,16 +1562,45 @@ function componentsPass(): string {
 
     var drawing = false;
     function upgradeDiagram(node) {
+      var source = (node.textContent || '').trim();
+      var room = node.offsetHeight;
       var pre = document.createElement('pre');
-      pre.className = 'mermaid';
-      pre.textContent = (node.textContent || '').trim();
+      pre.textContent = source;
       node.textContent = '';
       node.appendChild(pre);
+      function fail() {
+        var state = part('div', 'state', WORDS.diagramFailed);
+        state.style.height = Math.max(room, 160) + 'px';
+        node.textContent = '';
+        node.appendChild(state);
+      }
       library('mermaid', function (failed) {
         if (failed) {
-          node.appendChild(part('div', 'state', WORDS.diagramFailed));
+          fail();
           return;
         }
+        if (typeof window.mermaid.parse !== 'function') {
+          pre.className = 'mermaid';
+          draw();
+          return;
+        }
+        var parsed;
+        try {
+          parsed = window.mermaid.parse(source);
+        } catch (err) {
+          fail();
+          return;
+        }
+        Promise.resolve(parsed).then(function (ok) {
+          if (ok === false) {
+            fail();
+            return;
+          }
+          pre.className = 'mermaid';
+          draw();
+        }, fail);
+      });
+      function draw() {
         if (drawing) return;
         drawing = true;
         setTimeout(function () {
@@ -1580,7 +1609,7 @@ function componentsPass(): string {
             renderMermaid(theme());
           });
         }, 0);
-      });
+      }
     }
 
     function fillAnswer(name) {

@@ -2182,6 +2182,37 @@ describe('the component pass', () => {
     });
   });
 
+  it('shows a diagram mermaid cannot parse as a failed state of its own height, and never hands it to mermaid to draw', async () => {
+    win.mermaid = {
+      initialize: vi.fn(),
+      run: vi.fn(() => Promise.resolve()),
+      parse: (text: string) =>
+        text.includes('-->')
+          ? Promise.resolve({ diagramType: 'flowchart' })
+          : Promise.reject(new Error('Syntax error in text')),
+    };
+    try {
+      await run(
+        '<g-diagram id="bad">flowchart LR\n  a -- b ==</g-diagram><g-diagram id="good">flowchart LR\n  a --> b</g-diagram>',
+      );
+      await flush();
+      await flush();
+
+      const bad = document.querySelector('#bad')!;
+      const state = bad.querySelector<HTMLElement>('[data-g="state"]')!;
+      expect(state.textContent).toBe('The diagram could not load');
+      expect(parseInt(state.style.height, 10)).toBeGreaterThanOrEqual(160);
+      expect(bad.querySelector('pre, svg')).toBeNull();
+      expect(
+        Array.from(document.querySelectorAll('.mermaid')).map(
+          (node) => node.parentElement!.id,
+        ),
+      ).toEqual(['good']);
+    } finally {
+      Reflect.deleteProperty(win, 'mermaid');
+    }
+  });
+
   it('keeps a chart’s height when it cannot be drawn, so the page does not jump', async () => {
     await run(
       '<g-chart height="200"><script type="application/json">{not json</script></g-chart><g-chart></g-chart>',

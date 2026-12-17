@@ -35,7 +35,7 @@ export function FileSourceView({
       ),
     [lines, text.length, language],
   );
-  const width = `${String(lines.length).length + 1}ch`;
+  const width = `calc(${String(lines.length).length}ch + 12px)`;
   const blocks: number[] = [];
   for (let start = 0; start < lines.length; start += LINES_PER_BLOCK) {
     blocks.push(start);
@@ -64,7 +64,7 @@ export function FileSourceView({
                 className="flex min-w-0">
                 <span
                   aria-hidden="true"
-                  className="shrink-0 pr-[12px] text-right text-hint select-none"
+                  className="shrink-0 pr-[12px] text-right whitespace-nowrap text-hint select-none"
                   style={{ width }}>
                   {start + offset + 1}
                 </span>

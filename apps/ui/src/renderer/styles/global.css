@@ -614,6 +614,12 @@
    refractor emits plain `token <type>` class names with no colours of its own.
    Scoped to [data-slot='code-block'] and the review screen's diff
    ([data-slot='review-diff']) so nothing else can pick them up. */
+[data-slot='code-block'] .token,
+[data-slot='review-diff'] .token,
+[data-slot='file-source'] .token {
+  display: inline;
+}
+
 [data-slot='code-block'] .token.comment,
 [data-slot='review-diff'] .token.comment,
 [data-slot='file-source'] .token.comment,

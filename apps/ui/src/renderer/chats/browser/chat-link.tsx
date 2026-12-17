@@ -297,7 +297,12 @@ function fileActionOf(link: FileLink): {
     : isRemoteRuntime()
       ? 'copy'
       : 'reveal';
-  return { path: link.path, kind: fileKindOf(link.path), action };
+  const kind = fileKindOf(link.path);
+  return {
+    path: link.path,
+    kind: action === 'open' && kind === 'folder' ? 'unknown' : kind,
+    action,
+  };
 }
 
 const KIND_ICONS: Record<FileKind, typeof File> = {

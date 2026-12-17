@@ -101,7 +101,7 @@ export function FileViewerDialog({
         onClose={onClose}
         src={image}
         alt={fileNameOf(path)}
-        title={path}
+        title={fileNameOf(path)}
       />
     );
   }
@@ -205,7 +205,9 @@ function TextFileDialog({
           {text === null ? null : (
             <CopyButton text={text} label="Copy contents" showLabel />
           )}
-          <FileActions path={path} editable={text !== null} />
+          {reading.kind === 'missing' ? null : (
+            <FileActions path={path} editable={text !== null} />
+          )}
         </div>
         <div
           data-slot="file-viewer-body"

@@ -333,6 +333,31 @@ describe('fetchLatestRelease once the API refuses for its request limit', () => 
     return asked;
   }
 
+  it('keeps a beta on Stable held when only the checksum file can be read', async () => {
+    limited();
+
+    expect(
+      await fetchLatestRelease({ channel: 'stable', current: '1.5.0-beta.2' }),
+    ).toMatchObject({
+      ok: true,
+      release: { version: '1.4.0' },
+      heldBeta: { latestStable: '1.4.0' },
+    });
+  });
+
+  it('holds a beta whose newer stable, read off the checksum file, does not contain it', async () => {
+    limited();
+
+    expect(
+      await fetchLatestRelease({ channel: 'stable', current: '1.4.0-beta.2' }),
+    ).toEqual({
+      ok: true,
+      release: null,
+      published: '1.4.0',
+      heldBeta: { latestStable: '1.4.0' },
+    });
+  });
+
   it.each([403, 429])(
     'reads the latest release off its checksum file instead (HTTP %i)',
     async (status) => {

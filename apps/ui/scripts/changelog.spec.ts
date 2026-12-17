@@ -361,7 +361,7 @@ describe('beta and stable releases', () => {
       `import noteImage0 from ${JSON.stringify(join(root, 'changelog/releases/2026-03-03/a.png'))};`,
     );
     expect(module).toContain(
-      '{ notes: ["Top ![a](", noteImage0, ") end"].join(\'\'), noteImages: [noteImage0] }',
+      '{ notes: ["Top ![a](<", noteImage0, ">", ") end"].join(\'\'), noteImages: [noteImage0] }',
     );
   });
 });
@@ -393,6 +393,23 @@ describe('release note checks', () => {
     expect(problemsOf('![a](../a.png)')).toContain("note's own folder");
     expect(problemsOf('Hi <img src="a.png">')).toContain('raw HTML');
     expect(problemsOf('   \n')).toContain('the note is empty');
+  });
+
+  it('refuses a picture written as a reference, whose address the check cannot read inline', () => {
+    expect(
+      problemsOf('![g][r]\n\n[r]: https://example.test/x.png\n'),
+    ).toContain('write each picture inline');
+    expect(problemsOf('![r][]\n\n[r]: https://example.test/x.png\n')).toContain(
+      'write each picture inline',
+    );
+    expect(problemsOf('![r]\n\n[r]: https://example.test/x.png\n')).toContain(
+      'write each picture inline',
+    );
+    expect(
+      problemsOf('A [link][r] and ![a](a.png)\n\n[r]: https://example.test\n', [
+        'a.png',
+      ]),
+    ).toBe('');
   });
 
   it('allows HTML-looking text inside code', () => {

@@ -797,6 +797,19 @@ describe('Settings updates section', () => {
     expect(toggle.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('leaves the update channel off a paired phone, which may not set it', async () => {
+    runtime.remote = true;
+    try {
+      await mount('general');
+      expect(
+        container.querySelector('[aria-label="Update channel"]'),
+      ).toBeNull();
+      expect(container.querySelector('#settings-check-updates')).not.toBeNull();
+    } finally {
+      runtime.remote = false;
+    }
+  });
+
   it('offers Stable and Beta, reads the saved channel and saves a pick at once', async () => {
     geniro.getSettings.mockResolvedValue({
       ...(await geniro.getSettings()),

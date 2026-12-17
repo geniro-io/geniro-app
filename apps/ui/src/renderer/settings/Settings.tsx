@@ -2216,27 +2216,29 @@ export function Settings({
                           onCheckedChange={onToggleUpdates}
                         />
                       </SettingsPanelRow>
-                      <SettingsPanelRow
-                        {...settingRow(GENERAL_SETTINGS.updateChannel)}
-                        layout="choice"
-                        description={
-                          <span data-slot="update-channel-note">
-                            {updateChannelNote(
-                              updateChannel,
-                              appVersion,
-                              update.state,
-                            ) ?? GENERAL_SETTINGS.updateChannel.description}
-                          </span>
-                        }>
-                        <SegmentedControl
-                          ariaLabel="Update channel"
-                          options={UPDATE_CHANNEL_OPTIONS}
-                          value={updateChannel}
-                          onSelect={onUpdateChannelChange}
-                          size={narrowViewport ? 'touch' : 'default'}
-                          className={narrowViewport ? 'w-full' : undefined}
-                        />
-                      </SettingsPanelRow>
+                      {remote ? null : (
+                        <SettingsPanelRow
+                          {...settingRow(GENERAL_SETTINGS.updateChannel)}
+                          layout="choice"
+                          description={
+                            <span data-slot="update-channel-note">
+                              {updateChannelNote(
+                                updateChannel,
+                                appVersion,
+                                update.state,
+                              ) ?? GENERAL_SETTINGS.updateChannel.description}
+                            </span>
+                          }>
+                          <SegmentedControl
+                            ariaLabel="Update channel"
+                            options={UPDATE_CHANNEL_OPTIONS}
+                            value={updateChannel}
+                            onSelect={onUpdateChannelChange}
+                            size={narrowViewport ? 'touch' : 'default'}
+                            className={narrowViewport ? 'w-full' : undefined}
+                          />
+                        </SettingsPanelRow>
+                      )}
                       <SettingsPanelRow
                         {...settingRow(GENERAL_SETTINGS.updateStatus)}
                         description={

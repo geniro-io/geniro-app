@@ -311,6 +311,29 @@ function urlTransform(url: string, key: string, node: HastNode): string {
  */
 export const MESSAGE_TEXT_CLASS = 'max-sm:text-[16px]';
 
+function decodedUri(url: string): string {
+  try {
+    return decodeURI(url);
+  } catch {
+    return url;
+  }
+}
+
+/**
+ * Picture addresses a caller vouches for, matched as written or percent-decoded,
+ * since the markdown parser re-encodes a destination it reads.
+ */
+export function trustedImages(urls: readonly string[]): ReadonlySet<string> {
+  return new Set(urls.map(decodedUri));
+}
+
+export function isTrustedImage(
+  trusted: ReadonlySet<string>,
+  src: string | undefined,
+): src is string {
+  return src !== undefined && src !== '' && trusted.has(decodedUri(src));
+}
+
 /** How a caller draws a picture its markdown names, in place of the transcript's local-file loader. */
 export type MarkdownImageRenderer = (props: {
   src?: string;
@@ -322,12 +345,31 @@ export const MarkdownContent = memo(function MarkdownContent({
   content,
   className,
   image,
+  trusted,
 }: {
   content: string;
   className?: string;
   /** Draws every picture instead of the transcript's loader; pass a stable function. */
   image?: MarkdownImageRenderer;
+  /**
+   * Picture sources kept whatever their scheme — a packaged build serves its
+   * own assets as `file:`, which the sanitizer otherwise blanks. Only these
+   * exact addresses pass; pass a stable set.
+   */
+  trusted?: ReadonlySet<string>;
 }): React.JSX.Element {
+  const transform = useMemo(
+    () =>
+      trusted === undefined
+        ? urlTransform
+        : (url: string, key: string, node: HastNode): string =>
+            key === 'src' &&
+            node.tagName === 'img' &&
+            isTrustedImage(trusted, url)
+              ? url
+              : urlTransform(url, key, node),
+    [trusted],
+  );
   const components = useMemo<Components>(
     () =>
       image === undefined
@@ -362,7 +404,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[markdownImageBlocks]}
         components={components}
-        urlTransform={urlTransform}>
+        urlTransform={transform}>
         {wrapSpacedPaths(content)}
       </ReactMarkdown>
     </div>

@@ -6,7 +6,11 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { betaRefusal } from '../release/guard-beta.mjs';
-import { stableRefusals } from '../release/guard-stable.mjs';
+import {
+  passedLine,
+  stableChecks,
+  stableRefusals,
+} from '../release/guard-stable.mjs';
 import { betasToDelete } from '../release/prune-betas.mjs';
 import { releaseJson } from '../release/release-json.mjs';
 import { newestStableTag } from '../release/stable-tag.mjs';
@@ -109,6 +113,20 @@ describe('guard-stable', () => {
     git('branch', 'develop');
     assert.match(stableRefusals(root, 'develop').join('\n'), /HEAD is not a merge commit/);
     assert.deepEqual(stableRefusals(root, null), []);
+  });
+
+  it('tells a hotfix where its note goes, and names only what a passing run checked', () => {
+    git('branch', 'develop');
+    git('switch', '-q', '-c', 'hotfix/y');
+    commit('fix: urgent');
+    git('switch', '-q', 'main');
+    merge('hotfix/y');
+
+    assert.match(stableRefusals(root, 'develop')[0], /on the hotfix branch itself for a hotfix/);
+    assert.equal(stableChecks(root, null).mergeShape, false);
+    assert.equal(stableChecks(root, 'develop').mergeShape, true);
+    assert.match(passedLine(false), /merge shape was not checked/);
+    assert.match(passedLine(true), /merged as a merge commit/);
   });
 
   it('takes a hotfix merged with a merge commit', () => {

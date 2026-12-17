@@ -4,7 +4,7 @@ Geniro updates itself from its own public release page, and tells you what chang
 
 ## Stable or Beta
 
-**Settings → General → Updates → Update channel** picks which releases Geniro offers:
+**Settings → General → Updates → Update channel** picks which releases Geniro offers (on the Mac only; a paired phone does not show it). The line under it names the version you run, whether it is a stable or a beta build, and the channel you picked:
 
 - **Stable** (the default, for everyone): tested releases, a few times a month. Each one comes with a release note.
 - **Beta**: also a beta after every change merged into Geniro, so you see new features first and may meet rough edges. Betas are numbered after the release they lead to, such as `1.450.0-beta.3`.

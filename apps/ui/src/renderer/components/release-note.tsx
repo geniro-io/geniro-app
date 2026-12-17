@@ -1,10 +1,12 @@
 import type React from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import type { ChangelogKind, ChangelogSection } from '../../shared/changelog';
 import {
+  isTrustedImage,
   MarkdownContent,
   type MarkdownImageRenderer,
+  trustedImages,
 } from '../chats/markdown-content';
 import {
   ChangelogEntryLine,
@@ -33,9 +35,10 @@ export function ReleaseNote({
   images: readonly string[];
   className?: string;
 }): React.JSX.Element {
+  const trusted = useMemo(() => trustedImages(images), [images]);
   const image = useLatestCallback<MarkdownImageRenderer>(
     ({ src, alt }) =>
-      src !== undefined && images.includes(src) ? (
+      isTrustedImage(trusted, src) ? (
         <ZoomableImage
           src={src}
           alt={alt}
@@ -49,11 +52,11 @@ export function ReleaseNote({
           {alt}
         </span>
       ),
-    [images],
+    [trusted],
   );
   return (
     <div data-slot="release-note" className={className}>
-      <MarkdownContent content={markdown} image={image} />
+      <MarkdownContent content={markdown} image={image} trusted={trusted} />
     </div>
   );
 }

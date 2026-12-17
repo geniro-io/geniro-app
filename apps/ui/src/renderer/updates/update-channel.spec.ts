@@ -20,12 +20,15 @@ function state(heldBeta: UpdateState['heldBeta']): UpdateState {
 }
 
 describe('updateChannelNote', () => {
-  it('names the running version and what it is', () => {
+  it('names the running version, its kind of build and the channel picked', () => {
     expect(updateChannelNote('stable', '1.448.6', state(null))).toBe(
-      'This app: 1.448.6 · Stable',
+      'This app: 1.448.6 (stable build) · Stable channel',
+    );
+    expect(updateChannelNote('beta', '1.448.6', state(null))).toBe(
+      'This app: 1.448.6 (stable build) · Beta channel',
     );
     expect(updateChannelNote('beta', '1.449.0-beta.2', state(null))).toBe(
-      'This app: 1.449.0-beta.2 · Beta',
+      'This app: 1.449.0-beta.2 (beta build) · Beta channel',
     );
   });
 
@@ -48,7 +51,7 @@ describe('updateChannelNote', () => {
         '1.449.1-beta.2',
         state({ latestStable: '1.449.0' }),
       ),
-    ).toBe('This app: 1.449.1-beta.2 · Beta');
+    ).toBe('This app: 1.449.1-beta.2 (beta build) · Beta channel');
   });
 
   it('draws nothing before the version is known', () => {

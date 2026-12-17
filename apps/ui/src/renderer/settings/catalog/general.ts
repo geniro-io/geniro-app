@@ -65,6 +65,7 @@ export const GENERAL_SETTINGS = defineSettings('general', {
     description:
       'Stable gets tested releases; Beta gets every change as soon as it is merged.',
     hint: 'Stable offers only stable releases, a few times a month, each with its own release note. Beta also offers a beta after every change that is merged, so you see new features first and may meet rough edges. Switching back from Beta never installs an older version: Geniro stays on the beta it has and moves to the next stable release that includes it.',
+    desktopOnly: true,
   },
   updateStatus: {
     label: 'Status',

@@ -1105,6 +1105,19 @@ describe('registerIpc remote-access channels', () => {
     ).toContain('toolCallLogRetentionDays');
   });
 
+  it('refuses a remote settings write of the update channel, which decides what the Mac installs', () => {
+    const entry = registry.get(IPC.updateSettings);
+    if (!entry || entry.policy.remote !== 'allow') {
+      throw new Error('updateSettings is not remotely callable');
+    }
+    expect(
+      entry.policy.refuseRemoteArgs?.([{ updateChannel: 'beta' }]),
+    ).toContain('updateChannel');
+    expect(
+      entry.policy.refuseRemoteArgs?.([{ checkForUpdates: true }]),
+    ).toBeFalsy();
+  });
+
   // A settings card is a remote write too: the phone may not set what
   // updateSettings refuses, and the card's own patch is checked the same way.
   it('the remote policy of applySettingsChange refuses a Mac-only field and passes an ordinary change', () => {

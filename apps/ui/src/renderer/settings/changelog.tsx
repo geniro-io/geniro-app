@@ -390,9 +390,7 @@ function BetaBlock({
     return null;
   }
   return (
-    <div
-      data-slot="changelog-beta"
-      className="rounded-card bg-card px-[16px] pt-[14px]">
+    <div data-slot="changelog-beta" className="border-b border-border">
       <ChangelogVersion
         release={release}
         current

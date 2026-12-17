@@ -232,6 +232,19 @@ function withoutCode(markdown: string): string {
     .replace(/`[^`\n]*`/g, '');
 }
 
+/** How many pictures name their address through a reference definition (`![a][r]`, `![r][]`, or `![r]` with `[r]: …`). */
+function referenceStyleImages(markdown: string): number {
+  const text = withoutCode(markdown);
+  const labels = new Set(
+    [...text.matchAll(/^ {0,3}\[([^\]]+)\]:/gm)].map((m) =>
+      m[1]!.trim().toLowerCase(),
+    ),
+  );
+  return [...text.matchAll(/!\[([^\]]*)\](?:\[([^\]]*)\])?(?!\()/g)].filter(
+    (m) => m[2] !== undefined || labels.has(m[1]!.trim().toLowerCase()),
+  ).length;
+}
+
 /** The repository-relative path a note's picture reference names, or null when it leaves the note's folder. */
 function imagePath(note: ReleaseNote, reference: string): string | null {
   const joined = normalize(join(note.folder, reference)).split(sep).join('/');
@@ -250,6 +263,11 @@ export function checkNote(root: string, note: ReleaseNote): string[] {
   }
   if (RAW_HTML.test(withoutCode(note.markdown))) {
     problems.push(`${note.path}: raw HTML is not allowed; write markdown only`);
+  }
+  if (referenceStyleImages(note.markdown) > 0) {
+    problems.push(
+      `${note.path}: write each picture inline as ![what it shows](file.png), not as a reference ([label]: address), so the check can read its address`,
+    );
   }
   for (const reference of noteImageReferences(note.markdown)) {
     if (/^[a-z][a-z0-9+.-]*:/i.test(reference) || reference.startsWith('/')) {
@@ -641,7 +659,11 @@ export function changelogModule(
         pieces.push(JSON.stringify(text));
         break;
       }
-      pieces.push(JSON.stringify(text.slice(0, at.index + 2)), ident(at.path));
+      pieces.push(
+        JSON.stringify(`${text.slice(0, at.index + 2)}<`),
+        ident(at.path),
+        JSON.stringify('>'),
+      );
       text = text.slice(at.index + 2 + at.path.length);
     }
     return `Object.assign(${JSON.stringify(rest)}, { notes: [${pieces.join(', ')}].join(''), noteImages: [${paths.map(ident).join(', ')}] })`;

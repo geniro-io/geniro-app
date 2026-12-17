@@ -257,14 +257,14 @@ async function containsRunningBeta(
 }
 
 /**
- * The latest release read off its own checksum file, for when the API refuses:
+ * The latest stable read off its own checksum file, for when the API refuses:
  * the redirect of `latest/download` names the version and the file names the
- * archive. Null when that cannot be read, or when this app runs a beta the
- * latest stable does not contain.
+ * archive. `release` is null when this app runs a beta that stable is newer
+ * than but does not contain; the whole answer is null when it cannot be read.
  */
 async function latestFromChecksums(
   current: string,
-): Promise<LatestRelease | null> {
+): Promise<{ version: string; release: LatestRelease | null } | null> {
   try {
     const redirect = await fetch(
       `${RELEASE_FILES}/latest/download/${CHECKSUMS_NAME}`,
@@ -285,7 +285,7 @@ async function latestFromChecksums(
       isNewerVersion(version, current) &&
       !(await containsRunningBeta(`${folder}${RELEASE_JSON_NAME}`, current))
     ) {
-      return null;
+      return { version, release: null };
     }
     const names = parseChecksums(
       await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS)),
@@ -298,12 +298,29 @@ async function latestFromChecksums(
     }
     return {
       version,
-      zip: { name: zip, url: `${folder}${zip}`, size: null },
-      checksums: { name: CHECKSUMS_NAME, url, size: null },
+      release: {
+        version,
+        zip: { name: zip, url: `${folder}${zip}`, size: null },
+        checksums: { name: CHECKSUMS_NAME, url, size: null },
+      },
     };
   } catch {
     return null;
   }
+}
+
+/** The held state: a beta on the Stable channel with no stable to move to. */
+function heldOn(
+  channel: UpdateChannel,
+  current: string,
+  release: LatestRelease | null,
+  latestStable: string | null,
+): { latestStable: string | null } | null {
+  return isPrerelease(current) &&
+    channel === 'stable' &&
+    (release === null || !isNewerVersion(release.version, current))
+    ? { latestStable }
+    : null;
 }
 
 function newestFirst<T extends { version: string }>(items: readonly T[]): T[] {
@@ -353,13 +370,13 @@ export async function fetchLatestRelease({
   const runningBeta = isPrerelease(current);
   if (!res.ok) {
     if (res.status === 403 || res.status === 429) {
-      const release = await latestFromChecksums(current);
-      if (release !== null) {
+      const latest = await latestFromChecksums(current);
+      if (latest !== null) {
         return {
           ok: true,
-          release,
-          published: release.version,
-          heldBeta: null,
+          release: latest.release,
+          published: latest.version,
+          heldBeta: heldOn(channel, current, latest.release, latest.version),
         };
       }
     }
@@ -439,14 +456,10 @@ export async function fetchLatestRelease({
     };
   }
   const release = installables.find((r) => !passedOver.has(r.version)) ?? null;
-  const held =
-    runningBeta &&
-    channel === 'stable' &&
-    (release === null || !isNewerVersion(release.version, current));
   return {
     ok: true,
     release,
     published,
-    heldBeta: held ? { latestStable } : null,
+    heldBeta: heldOn(channel, current, release, latestStable),
   };
 }

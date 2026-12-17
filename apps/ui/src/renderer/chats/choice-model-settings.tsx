@@ -113,17 +113,21 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     runModel,
     configDir,
   );
+  const listedAs =
+    model === null
+      ? null
+      : (models.models.find((entry) => entry.id === model) ??
+        models.models.find((entry) => entry.resolvedModel === model) ??
+        null);
   const [custom, setCustom] = useState<boolean | null>(null);
   const [customPicked, setCustomPicked] = useState(false);
   useEffect(() => {
     if (allowCustom && custom === null && models.models.length > 0) {
       setCustom(
-        model !== null &&
-          !model.startsWith('ollama/') &&
-          !models.models.some((entry) => entry.id === model),
+        model !== null && !model.startsWith('ollama/') && listedAs === null,
       );
     }
-  }, [allowCustom, custom, models.models, model]);
+  }, [allowCustom, custom, models.models, model, listedAs]);
   const customMode = allowCustom && (custom ?? false);
   const ownParameters = Object.keys(value.modelParameters).length > 0;
   const parameterBase = ownParameters
@@ -156,7 +160,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       flexible
       agentKind={agentKind}
       models={models.models}
-      model={model}
+      model={customMode ? model : (listedAs?.id ?? model)}
       onModelChange={(next) => {
         setCustom(false);
         setCustomPicked(false);

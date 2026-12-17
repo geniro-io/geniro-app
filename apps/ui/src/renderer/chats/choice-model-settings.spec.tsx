@@ -78,11 +78,13 @@ function mount({
   agentsApi,
   inherited,
   onChange = vi.fn(),
+  allowCustom = false,
 }: {
   value: AgentModelChoice;
   agentsApi: DaemonApis['agents'];
   inherited?: InheritedModelSettings;
   onChange?: (next: AgentModelChoice) => void;
+  allowCustom?: boolean;
 }): void {
   root = openRoot().root;
   act(() => {
@@ -95,6 +97,7 @@ function mount({
         capabilitiesLoading={false}
         recentConfigDirs={{}}
         configProfiles={[]}
+        allowCustom={allowCustom}
         {...(inherited === undefined ? {} : { inherited })}
       />,
     );
@@ -148,6 +151,62 @@ describe('changedChoice', () => {
     expect(changedChoice(card, { ...card, model: 'opus' })).toEqual({
       model: 'opus',
     });
+  });
+});
+
+function agentsListing(
+  models: { id: string; label: string; resolvedModel?: string }[],
+): DaemonApis['agents'] {
+  return withVocabulary({
+    listAgentModels: vi.fn(async () =>
+      models.map((entry) => ({ ...entry, source: AgentModelSourceEnum.Cli })),
+    ),
+    listAgentEfforts: vi.fn(async () => ({
+      efforts: [],
+      unavailableReason: null,
+    })),
+    listAgentModelParameters: vi.fn(async () => ({
+      parameters: [],
+      unavailableReason: null,
+    })),
+  }) as unknown as DaemonApis['agents'];
+}
+
+describe('ChoiceModelSettings — a stored id the CLI lists under an alias', () => {
+  const ALIASED = [
+    { id: 'sonnet', label: 'Sonnet', resolvedModel: 'claude-sonnet-5-5' },
+    { id: 'opus', label: 'Opus', resolvedModel: 'claude-opus-5-5' },
+  ];
+
+  it('shows the alias, ticks it and draws no free-text field', async () => {
+    mount({
+      value: { ...OWN, model: 'claude-opus-5-5', contextWindow: null },
+      agentsApi: agentsListing(ALIASED),
+      allowCustom: true,
+    });
+    await flush();
+
+    expect(
+      document.body.querySelector('[aria-label="Custom model id"]'),
+    ).toBeNull();
+    openModelChip();
+    press(settingRow('Model'));
+    expect(valueRow('Opus').getAttribute('aria-selected')).toBe('true');
+    expect(valueRow('Custom…').getAttribute('aria-selected')).not.toBe('true');
+  });
+
+  it('keeps the free-text field for an id no listed model runs as', async () => {
+    mount({
+      value: { ...OWN, model: 'claude-experimental-9', contextWindow: null },
+      agentsApi: agentsListing(ALIASED),
+      allowCustom: true,
+    });
+    await flush();
+
+    const field = document.body.querySelector<HTMLInputElement>(
+      '[aria-label="Custom model id"]',
+    );
+    expect(field?.value).toBe('claude-experimental-9');
   });
 });
 

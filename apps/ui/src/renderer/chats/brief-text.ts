@@ -24,21 +24,35 @@ function unwrap(
   return marker === '__' && /^\w+$/.test(content) ? match : edge + content;
 }
 
+const CODE_SPAN = '`[^`\\n]+`';
+const LINK_DESTINATION = String.raw`(?:<[^>\n]*>|[^()\n]*(?:\([^()\n]*\)[^()\n]*)*)`;
+// A code span is matched first, so a link inside one stays as written and a label may hold one.
+const LINK = new RegExp(
+  `(${CODE_SPAN})|!?\\[((?:${CODE_SPAN}|[^\\]\\n\`])*)\\]\\(${LINK_DESTINATION}\\)`,
+  'g',
+);
+const BARE_ADDRESS = /<((?:https?|mailto):[^>\s]+)>/g;
+const CUT_LINK = /!?\[([^\]\n]*)\]\([^)\n]*$/;
+
+/** A link or picture reduced to its label or alt text; code is passed through. */
+function unwrapLinks(line: string): string {
+  return line.replace(LINK, (match, code: string | undefined, label: string) =>
+    code === undefined ? label : match,
+  );
+}
+
 /** One line's markers removed, with inline code left exactly as written. */
 function plainLine(line: string): string {
-  return line
-    .replace(/^\s{0,3}#{1,6}\s+/, '')
-    .replace(/^\s{0,3}>\s?/, '')
+  return unwrapLinks(
+    line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s{0,3}>\s?/, ''),
+  )
     .split(/(`[^`\n]+`)/)
     .map((part) =>
       part.startsWith('`') && part.endsWith('`') && part.length > 1
         ? part.slice(1, -1)
         : PAIRED_EMPHASIS.reduce(
             (text, pattern) => text.replace(pattern, unwrap),
-            part
-              // An IMAGE first, or the link rule below leaves its `!` behind.
-              .replace(/!\[([^\]\n]*)\]\([^)\s]+\)/g, '$1')
-              .replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1'),
+            part.replace(BARE_ADDRESS, '$1'),
           ),
     )
     .join('');
@@ -66,6 +80,7 @@ export function plainMarkdownText(markdown: string): string {
  */
 export function plainPreview(markdown: string): string {
   const unfenced = markdown
+    .replace(CUT_LINK, '$1')
     .split('\n')
     .filter((line) => !/^\s*(?:`{3,}|~{3,})/.test(line))
     .join('\n');

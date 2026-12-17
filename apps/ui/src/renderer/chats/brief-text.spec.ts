@@ -75,6 +75,80 @@ describe('plainPreview — the sidebar row', () => {
   });
 });
 
+describe('plainPreview — links an agent writes to files and pull requests', () => {
+  it('keeps only the label of a link whose path has spaces, bare or in angle brackets', () => {
+    expect(
+      plainPreview(
+        'Report: [Release report](/Users/me/Library/Application Support/Geniro/worktrees/a/release report.md) is ready',
+      ),
+    ).toBe('Report: Release report is ready');
+    expect(
+      plainPreview(
+        'See [Release report](</Users/me/Library/Application Support/a/report.md>) now',
+      ),
+    ).toBe('See Release report now');
+  });
+
+  it('keeps the words of a link whose label is code', () => {
+    expect(
+      plainPreview(
+        'Fixed in [`chat.service.ts`](/Users/me/geniro-app/apps/daemon/chat.service.ts) and [`brief-text.ts`](/r/brief-text.ts).',
+      ),
+    ).toBe('Fixed in chat.service.ts and brief-text.ts.');
+  });
+
+  it('keeps only the label when the preview was cut inside the link', () => {
+    expect(
+      plainPreview('Done. [Release report](/var/folders/ab/T/release-rep'),
+    ).toBe('Done. Release report');
+    expect(plainPreview('Look: ![the app icon](/Users/me/Library/App')).toBe(
+      'Look: the app icon',
+    );
+  });
+
+  it('handles a title, balanced parentheses, a prefix and several links in a line', () => {
+    expect(
+      plainPreview(
+        '[a](https://x.dev/a "Title here") and [PR](https://en.wikipedia.org/wiki/Foo_(bar)) and [log](open:/tmp/a.log)',
+      ),
+    ).toBe('a and PR and log');
+  });
+
+  it('drops the angle brackets of a bare address', () => {
+    expect(plainPreview('Opened <https://github.com/o/r/pull/12> today')).toBe(
+      'Opened https://github.com/o/r/pull/12 today',
+    );
+  });
+
+  it('shows the alt text of a picture with a spaced path', () => {
+    expect(
+      plainPreview('![shot](</Users/me/Application Support/x.png>) saved'),
+    ).toBe('shot saved');
+  });
+
+  it('leaves link syntax inside code exactly as written', () => {
+    expect(plainPreview('Write `[a](b)` for a link')).toBe(
+      'Write [a](b) for a link',
+    );
+  });
+
+  it('reads a long message with a heading, a list, a fence and links as plain words', () => {
+    const message = [
+      '## Release 4.2',
+      '',
+      '- [Release report](/tmp/release report.md)',
+      '- [PR #752](https://github.com/geniro-io/geniro-app/pull/752)',
+      '',
+      '```bash',
+      'pnpm test',
+      '```',
+    ].join('\n');
+    expect(plainPreview(message)).toBe(
+      'Release 4.2 Release report PR #752 pnpm test',
+    );
+  });
+});
+
 describe('briefParts', () => {
   it('states the first line and keeps the rest without blank ends', () => {
     expect(

@@ -204,4 +204,10 @@ describe('MarkdownContent — a prefixed file link', () => {
 
     expect(container.querySelector('a')?.getAttribute('href')).toBe('');
   });
+
+  it('blanks a prefix before a host, which names no file', async () => {
+    await render(<MarkdownContent content="[x](open://evil.example/a)" />);
+
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('');
+  });
 });

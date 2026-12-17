@@ -1,4 +1,4 @@
-import { localPathOf } from './markdown-paths';
+import { localPathOf, namesPicture } from './markdown-paths';
 import { pathToOpen } from './use-show-in-finder';
 
 /** Where a link wants its file shown: in the app's viewer, in Finder, or by its type. */
@@ -27,14 +27,22 @@ export type FileKind =
  * The two prefixes an agent writes before a path to choose for itself:
  * `open:` for the app's viewer, `reveal:` for Finder (TWIN: the preamble's
  * file-link sentence, `GENIRO_UI_PREAMBLE` in the daemon's
- * `agent-instructions.ts`).
+ * `agent-instructions.ts`, and the board tools' `FILE_LINK_HINT`).
  */
 const INTENT_PREFIXES: readonly [string, FileLinkIntent][] = [
   ['open:', 'open'],
   ['reveal:', 'reveal'],
 ];
 
-/** The local file a link's address names, or null for any other address. */
+/** The local file or folder a link's address names, or null when it names none. */
+export function localPathOfHref(href: string | undefined): string | null {
+  if (href === undefined || !href.startsWith('/') || href.startsWith('//')) {
+    return null;
+  }
+  return pathToOpen(localPathOf(href));
+}
+
+/** The local file a link's address names, with the prefix it chose, or null for any other address. */
 export function fileLinkOf(href: string | undefined): FileLink | null {
   if (href === undefined) {
     return null;
@@ -42,11 +50,9 @@ export function fileLinkOf(href: string | undefined): FileLink | null {
   const prefixed = INTENT_PREFIXES.find(([prefix]) =>
     href.toLowerCase().startsWith(prefix),
   );
-  const rest = prefixed === undefined ? href : href.slice(prefixed[0].length);
-  if (!rest.startsWith('/') || rest.startsWith('//')) {
-    return null;
-  }
-  const path = pathToOpen(localPathOf(rest));
+  const path = localPathOfHref(
+    prefixed === undefined ? href : href.slice(prefixed[0].length),
+  );
   return path === null
     ? null
     : { path, intent: prefixed === undefined ? 'auto' : prefixed[1] };
@@ -55,7 +61,10 @@ export function fileLinkOf(href: string | undefined): FileLink | null {
 /** Whether an address is one of the agent's prefixed file links, which the markdown sanitizer would blank. */
 export function isPrefixedFileLink(url: string): boolean {
   const lower = url.toLowerCase();
-  return INTENT_PREFIXES.some(([prefix]) => lower.startsWith(`${prefix}/`));
+  return INTENT_PREFIXES.some(
+    ([prefix]) =>
+      lower.startsWith(`${prefix}/`) && !lower.startsWith(`${prefix}//`),
+  );
 }
 
 const MARKDOWN = new Set(['md', 'markdown', 'mdx']);
@@ -159,7 +168,6 @@ const CODE = new Set([
   'entitlements',
   'ipynb',
 ]);
-const IMAGE = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp']);
 const VIDEO = new Set(['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'wmv']);
 const AUDIO = new Set([
   'mp3',
@@ -294,7 +302,7 @@ export function fileKindOf(path: string): FileKind {
   if (TEXT.has(extension)) {
     return 'text';
   }
-  if (IMAGE.has(extension)) {
+  if (namesPicture(path)) {
     return 'image';
   }
   if (VIDEO.has(extension)) {

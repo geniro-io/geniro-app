@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { realpathSync, statSync } from 'node:fs';
+import { realpath, stat } from 'node:fs/promises';
 
 import type { TextEditorOutcome } from '../shared/contracts';
 
@@ -11,20 +11,27 @@ const OPEN_BINARY = '/usr/bin/open';
  * `open -t`: the file is handed to the app macOS keeps for plain text, never to
  * the app its type names, so a script, a `.command` or an app bundle is shown
  * as text and nothing is started. A folder (an app bundle is one) is refused.
- * The argument list goes to `execFile`, never a shell.
+ * The argument list goes to `execFile`, never a shell. Every failure is an
+ * outcome with its reason, never a rejection.
  */
-export function openInTextEditor(target: string): Promise<TextEditorOutcome> {
+export async function openInTextEditor(
+  target: string,
+): Promise<TextEditorOutcome> {
   let real: string;
   try {
-    real = realpathSync(target);
+    real = await realpath(target);
   } catch {
-    return Promise.resolve({
-      opened: false,
-      reason: 'nothing is at that path',
-    });
+    return { opened: false, reason: 'nothing is at that path' };
   }
-  if (!statSync(real).isFile()) {
-    return Promise.resolve({ opened: false, reason: 'that is not a file' });
+  try {
+    if (!(await stat(real)).isFile()) {
+      return { opened: false, reason: 'that is not a file' };
+    }
+  } catch (error) {
+    return {
+      opened: false,
+      reason: error instanceof Error ? error.message : String(error),
+    };
   }
   return new Promise((resolve) => {
     execFile(OPEN_BINARY, ['-t', real], (error) => {

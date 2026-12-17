@@ -12,6 +12,7 @@ import {
   type FileReadOptions,
   LocalFileReaderContext,
 } from './local-file-reader';
+import { LocalImageLoaderContext } from './local-image-loader';
 
 const remote = vi.hoisted(() => ({ isRemote: false }));
 vi.mock('../remote/remote-session', async (importOriginal) => ({
@@ -121,6 +122,18 @@ describe('FileViewerDialog — text', () => {
       '3',
     ]);
     expect(lines[0]?.lastElementChild?.textContent).toBe('# Report');
+  });
+
+  it('shows long Markdown as its source, with no Rendered switch, and says why', async () => {
+    const text = `# Notes\n\n${'All green.\n'.repeat(30_000)}`;
+    await open('/repo/notes.md', () => Promise.resolve(answer({ text })));
+
+    expect(slot('file-viewer-rendered')).toBeNull();
+    expect(slot('segmented-control')).toBeNull();
+    expect(slot('file-viewer-long-markdown')?.textContent).toContain(
+      'shown as its source',
+    );
+    expect(slot('file-source')).not.toBeNull();
   });
 
   it('draws JSON as highlighted numbered source, with no Rendered switch', async () => {
@@ -261,7 +274,117 @@ describe('FileViewerDialog — what is not shown at once', () => {
   });
 });
 
+describe('FileViewerDialog — what is never shown, and pictures the image route refused', () => {
+  it("refuses a file in Geniro's own data folder in words, with no way to show it", async () => {
+    await open('/Users/me/Library/Application Support/Geniro/daemon.json', () =>
+      Promise.reject(
+        new Error(
+          'daemon GET /v1/chats/r/file failed (403): {"code":"FILE_GENIRO_OWN_DATA","message":"it is never shown"}',
+        ),
+      ),
+    );
+
+    expect(slot('file-viewer-protected')?.textContent).toContain(
+      'Geniro keeps this file to itself',
+    );
+    expect(document.body.textContent).not.toContain('Show anyway');
+    expect(document.body.textContent).not.toContain('Show in Finder');
+  });
+
+  it('says why a picture the image route refused cannot be shown, with Finder beside it and no text read', async () => {
+    const read = vi.fn(() => Promise.resolve(answer({ state: 'binary' })));
+    await act(async () => {
+      root.render(
+        <LocalImageLoaderContext.Provider
+          value={() =>
+            Promise.reject(
+              new Error(
+                'daemon GET /v1/tasks/t/image failed (400): {"code":"IMAGE_OUTSIDE_ALLOWED_FOLDERS","message":"/Users/me/Desktop/shot.png is outside the folders this card may read"}',
+              ),
+            )
+          }>
+          <LocalFileReaderContext.Provider value={read}>
+            <FileViewerDialog
+              path="/Users/me/Desktop/shot.png"
+              open
+              onClose={() => undefined}
+            />
+          </LocalFileReaderContext.Provider>
+        </LocalImageLoaderContext.Provider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(slot('file-viewer-picture')?.textContent).toContain(
+      'This picture can’t be shown here',
+    );
+    expect(slot('file-viewer-picture')?.textContent).toContain(
+      'outside the folders this card may read',
+    );
+    expect(document.body.textContent).not.toContain('Not a text file');
+    expect(button('Show in Finder')).toBeDefined();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('says a hard link may also live outside the folders', async () => {
+    await open('/repo/notes.md', () =>
+      Promise.resolve(
+        answer({
+          state: 'confirm',
+          confirmReason: 'linked',
+          confirmToken: 'tok-3',
+        }),
+      ),
+    );
+
+    expect(slot('file-viewer-confirm')?.textContent).toContain(
+      'This file is a hard link',
+    );
+  });
+
+  it('counts the beginning it shows in bytes, not characters', async () => {
+    await open('/repo/notes.log', () =>
+      Promise.resolve(
+        answer({ text: 'й'.repeat(600), truncated: true, size: 5_000_000 }),
+      ),
+    );
+
+    expect(slot('file-viewer-truncated')?.textContent).toContain('1.2 KB of');
+  });
+
+  it('marks hidden and bidi characters in the source', async () => {
+    await open('/repo/check.ts', () =>
+      Promise.resolve(
+        answer({ path: '/repo/check.ts', text: 'const ok = "\u202Eevil";\n' }),
+      ),
+    );
+
+    expect(
+      slot('file-source')?.querySelector('[data-hidden-char]')?.textContent,
+    ).toBe('<U+202E>');
+    expect(slot('file-source')?.textContent).not.toContain('\u202E');
+  });
+});
+
 describe('FileViewerDialog — actions by client', () => {
+  it('says why the editor did not open when the call itself fails', async () => {
+    window.geniro = createPreloadStub({
+      openInTextEditor: () => Promise.reject(new Error('the window went away')),
+    });
+    await open('/repo/report.md', () =>
+      Promise.resolve(answer({ text: '# Report' })),
+    );
+
+    await press('Open in editor');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(document.body.textContent).toContain('the window went away');
+  });
+
   it('offers Finder and the text editor on the Mac, and opens the editor with the path', async () => {
     const openInTextEditor = vi.fn<GeniroApi['openInTextEditor']>(() =>
       Promise.resolve({ opened: true }),

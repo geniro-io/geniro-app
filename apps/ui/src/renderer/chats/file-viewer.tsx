@@ -1,6 +1,7 @@
 import {
   ExternalLink,
   FileCode,
+  FileImage,
   FileText,
   FolderOpen,
   ShieldAlert,
@@ -20,10 +21,15 @@ import { SegmentedControl } from '../components/ui/segmented-control';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { daemonErrorStatus } from '../daemon-api';
+import {
+  daemonErrorCode,
+  daemonErrorStatus,
+  readableDaemonError,
+} from '../daemon-api';
 import { formatBytes } from '../format-bytes';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { fileKindOf } from './file-link';
+import { markHiddenChars } from './hidden-char-marks';
 import { LocalFileReaderContext } from './local-file-reader';
 import { LocalImageLoaderContext } from './local-image-loader';
 import { MarkdownContent } from './markdown-content';
@@ -33,7 +39,27 @@ type Reading =
   | { kind: 'loading' }
   | { kind: 'file'; file: LocalFileDto }
   | { kind: 'missing' }
+  | { kind: 'protected'; reason: string }
+  | { kind: 'picture'; reason: string }
   | { kind: 'failed'; message: string };
+
+/** Past this many characters Markdown is shown as its source: drawing it as a page would hold the window for seconds (measured: 2 MB, over 15 s). */
+const MARKDOWN_RENDER_MAX_CHARS = 256 * 1024;
+
+/** The daemon's refusal of a file in Geniro's own data folder (TWIN: `LocalFileService.read`). */
+const GENIRO_OWN_DATA_CODE = 'FILE_GENIRO_OWN_DATA';
+
+/** What a failed read says, in the daemon's own words. */
+function reasonOf(error: unknown): string {
+  return readableDaemonError(
+    error instanceof Error ? error.message : String(error),
+  );
+}
+
+/** A file's bytes as UTF-8, the unit the daemon read it in. */
+function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).byteLength;
+}
 
 type MarkdownView = 'rendered' | 'source';
 
@@ -71,23 +97,23 @@ export function FileViewerDialog({
   const loadImage = useContext(LocalImageLoaderContext);
   const picture = fileKindOf(path) === 'image' && loadImage !== null;
   const [image, setImage] = useState<string | null>(null);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [imageFailure, setImageFailure] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !picture || loadImage === null) {
       return;
     }
     let live = true;
-    setImageFailed(false);
+    setImageFailure(null);
     loadImage(path)
       .then((url) => {
         if (live) {
           setImage(url);
         }
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (live) {
-          setImageFailed(true);
+          setImageFailure(reasonOf(error));
         }
       });
     return () => {
@@ -95,7 +121,7 @@ export function FileViewerDialog({
     };
   }, [open, picture, loadImage, path]);
 
-  if (picture && !imageFailed) {
+  if (picture && imageFailure === null) {
     return image === null ? null : (
       <ImageViewer
         open={open}
@@ -106,17 +132,27 @@ export function FileViewerDialog({
       />
     );
   }
-  return <TextFileDialog path={path} open={open} onClose={onClose} />;
+  return (
+    <TextFileDialog
+      path={path}
+      open={open}
+      onClose={onClose}
+      pictureFailure={picture ? imageFailure : null}
+    />
+  );
 }
 
 function TextFileDialog({
   path,
   open,
   onClose,
+  pictureFailure,
 }: {
   path: string;
   open: boolean;
   onClose: () => void;
+  /** Why the image route did not send this picture: shown as is, since the text route would only call it binary. */
+  pictureFailure: string | null;
 }): React.JSX.Element {
   const read = useContext(LocalFileReaderContext);
   const narrow = useNarrowViewport();
@@ -142,11 +178,13 @@ function TextFileDialog({
           setReading(
             daemonErrorStatus(error) === 404
               ? { kind: 'missing' }
-              : {
-                  kind: 'failed',
-                  message:
-                    error instanceof Error ? error.message : String(error),
-                },
+              : daemonErrorCode(error) === GENIRO_OWN_DATA_CODE
+                ? { kind: 'protected', reason: reasonOf(error) }
+                : {
+                    kind: 'failed',
+                    message:
+                      error instanceof Error ? error.message : String(error),
+                  },
           );
         });
     },
@@ -154,16 +192,24 @@ function TextFileDialog({
   );
 
   useEffect(() => {
-    if (open) {
-      setConfirmToken(null);
-      setView('rendered');
-      load({});
+    if (!open) {
+      return;
     }
-  }, [open, path, load]);
+    setConfirmToken(null);
+    setView('rendered');
+    if (pictureFailure === null) {
+      load({});
+    } else {
+      setReading({ kind: 'picture', reason: pictureFailure });
+    }
+  }, [open, path, load, pictureFailure]);
 
   const file = reading.kind === 'file' ? reading.file : null;
   const text = file?.state === 'text' ? file.text : null;
   const markdown = fileKindOf(path) === 'markdown';
+  const longMarkdown =
+    markdown && text !== null && text.length > MARKDOWN_RENDER_MAX_CHARS;
+  const rendersMarkdown = markdown && text !== null && !longMarkdown;
   const confirmed = (options: {
     head?: boolean;
   }): { confirm?: string; head?: boolean } =>
@@ -197,7 +243,7 @@ function TextFileDialog({
               {formatBytes(file.size)}
             </span>
           )}
-          {markdown && text !== null ? (
+          {rendersMarkdown ? (
             <SegmentedControl
               ariaLabel="How the file is shown"
               options={MARKDOWN_VIEWS}
@@ -209,7 +255,7 @@ function TextFileDialog({
           {text === null ? null : (
             <CopyButton text={text} label="Copy contents" showLabel />
           )}
-          {reading.kind === 'missing' ? null : (
+          {reading.kind === 'missing' || reading.kind === 'protected' ? null : (
             <FileActions path={path} editable={text !== null} />
           )}
         </div>
@@ -224,6 +270,25 @@ function TextFileDialog({
               actions={<CopyButton text={path} label="Copy path" showLabel />}>
               It was deleted or moved.
             </EmptyState>
+          ) : reading.kind === 'protected' ? (
+            <EmptyState
+              data-slot="file-viewer-protected"
+              icon={<ShieldAlert className="size-[20px] text-hint" />}
+              heading="Geniro keeps this file to itself">
+              It belongs to Geniro’s own data (its keys, settings and history),
+              so it is never shown here.
+              <ReasonLine reason={reading.reason} />
+            </EmptyState>
+          ) : reading.kind === 'picture' ? (
+            <EmptyState
+              data-slot="file-viewer-picture"
+              icon={<FileImage className="size-[20px] text-hint" />}
+              heading="This picture can’t be shown here">
+              {isRemoteRuntime()
+                ? 'Copy its path to find it on your Mac.'
+                : 'Show it in Finder to look at it.'}
+              <ReasonLine reason={reading.reason} />
+            </EmptyState>
           ) : reading.kind === 'failed' ? (
             <LoadFailed
               what="the file"
@@ -236,7 +301,8 @@ function TextFileDialog({
             <FileBody
               file={reading.file}
               path={path}
-              view={markdown ? view : 'source'}
+              view={rendersMarkdown ? view : 'source'}
+              longMarkdown={longMarkdown}
               onConfirm={(token) => {
                 setConfirmToken(token);
                 load({ confirm: token });
@@ -252,31 +318,53 @@ function TextFileDialog({
   );
 }
 
+/** What the viewer says before it shows a file that needs the user's yes, by the daemon's reason. */
+const CONFIRM_TEXT: Record<
+  NonNullable<LocalFileDto['confirmReason']>,
+  { heading: string; body: string }
+> = {
+  sensitive: {
+    heading: 'This file may hold a secret',
+    body: 'Its name looks like keys, tokens or an .env file. Show its contents only if you mean to.',
+  },
+  outside: {
+    heading: 'This file is outside the thread’s folders',
+    body: 'Geniro shows files from the thread’s own folders right away. Show this one only if you mean to.',
+  },
+  linked: {
+    heading: 'This file is a hard link',
+    body: 'Its contents may also live outside the thread’s folders. Show it only if you mean to.',
+  },
+};
+
+/** The daemon's own words for why a file is not shown, in small text under the sentence. */
+function ReasonLine({ reason }: { reason: string }): React.JSX.Element {
+  return <span className="mt-[6px] block text-[12px] text-hint">{reason}</span>;
+}
+
 function FileBody({
   file,
   path,
   view,
+  longMarkdown,
   onConfirm,
   onLoadHead,
 }: {
   file: LocalFileDto;
   path: string;
   view: MarkdownView;
+  longMarkdown: boolean;
   onConfirm: (token: string) => void;
   onLoadHead: () => void;
 }): React.JSX.Element {
   const size = useNarrowViewport() ? 'touch' : 'default';
   if (file.state === 'confirm') {
-    const sensitive = file.confirmReason === 'sensitive';
+    const reason = file.confirmReason ?? 'outside';
     return (
       <EmptyState
         data-slot="file-viewer-confirm"
         icon={<ShieldAlert className="size-[20px] text-attention" />}
-        heading={
-          sensitive
-            ? 'This file may hold a secret'
-            : 'This file is outside the thread’s folders'
-        }
+        heading={CONFIRM_TEXT[reason].heading}
         actions={
           <div className="flex flex-wrap justify-center gap-[8px]">
             <Button
@@ -291,9 +379,7 @@ function FileBody({
             </Button>
           </div>
         }>
-        {sensitive
-          ? 'Its name looks like keys, tokens or an .env file. Show its contents only if you mean to.'
-          : 'Geniro shows files from the thread’s own folders right away. Show this one only if you mean to.'}
+        {CONFIRM_TEXT[reason].body}
       </EmptyState>
     );
   }
@@ -342,8 +428,15 @@ function FileBody({
         <p
           data-slot="file-viewer-truncated"
           className="shrink-0 border-b border-border bg-attention-soft px-[16px] py-[6px] text-[12px] text-foreground">
-          Showing the beginning of the file: {formatBytes(text.length)} of{' '}
+          Showing the beginning of the file: {formatBytes(utf8Bytes(text))} of{' '}
           {formatBytes(file.size)}.
+        </p>
+      ) : null}
+      {longMarkdown ? (
+        <p
+          data-slot="file-viewer-long-markdown"
+          className="shrink-0 border-b border-border px-[16px] py-[6px] text-[12px] text-muted-foreground">
+          This Markdown is long, so it is shown as its source.
         </p>
       ) : null}
       {text === '' ? (
@@ -360,6 +453,7 @@ function FileBody({
         <FileSourceView
           text={text}
           language={languageForPath(path)}
+          renderText={markHiddenChars}
           className="px-[12px] py-[10px]"
         />
       )}
@@ -399,9 +493,14 @@ function FileActions({
           title="Open in your default text editor"
           onClick={() => {
             setEditorFailure(null);
-            void window.geniro.openInTextEditor(path).then((outcome) => {
-              setEditorFailure(outcome.opened ? null : outcome.reason);
-            });
+            void window.geniro
+              .openInTextEditor(path)
+              .then((outcome) => {
+                setEditorFailure(outcome.opened ? null : outcome.reason);
+              })
+              .catch((error: unknown) => {
+                setEditorFailure(reasonOf(error));
+              });
           }}>
           <ExternalLink className="size-[14px]" />
           Open in editor

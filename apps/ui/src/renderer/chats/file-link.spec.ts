@@ -48,6 +48,12 @@ describe('isPrefixedFileLink', () => {
     expect(isPrefixedFileLink('javascript:alert(1)')).toBe(false);
     expect(isPrefixedFileLink('open:a.md')).toBe(false);
   });
+
+  it('refuses a prefix before a host, which names no file', () => {
+    expect(isPrefixedFileLink('open://evil.example/a')).toBe(false);
+    expect(isPrefixedFileLink('reveal://host/share')).toBe(false);
+    expect(fileLinkOf('open://evil.example/a')).toBeNull();
+  });
 });
 
 describe('opensInApp — by type', () => {

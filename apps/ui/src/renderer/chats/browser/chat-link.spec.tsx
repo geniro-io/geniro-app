@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeniroApi } from '../../../shared/contracts';
 import { createPreloadStub } from '../../__fixtures__/preload-stub';
 import { Popover } from '../../components/ui/popover';
+import { localPathOfHref } from '../file-link';
 import { ThreadUiMemoryContext, writeThreadFlag } from '../thread-ui-memory';
 import { OPEN_PATH_GAP_MS } from '../use-show-in-finder';
 import { BrowserGrid } from './browser-grid';
@@ -15,7 +16,7 @@ import {
   useBrowserPane,
 } from './browser-pane-context';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
-import { ChatLink, localPathOfHref, PATH_LINK_NOTICE_MS } from './chat-link';
+import { ChatLink, PATH_LINK_NOTICE_MS } from './chat-link';
 
 const clipboard = vi.hoisted(() => ({
   writeClipboard: vi.fn((_text: string) => Promise.resolve()),

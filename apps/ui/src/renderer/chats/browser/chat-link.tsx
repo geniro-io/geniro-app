@@ -28,8 +28,7 @@ import {
 } from '../file-link';
 import { FileViewerDialog } from '../file-viewer';
 import { LocalFileReaderContext } from '../local-file-reader';
-import { localPathOf } from '../markdown-paths';
-import { pathToOpen, useShowInFinder } from '../use-show-in-finder';
+import { useShowInFinder } from '../use-show-in-finder';
 import {
   type BrowserPaneControls,
   useBrowserPane,
@@ -43,14 +42,6 @@ export const PATH_LINK_NOTICE_MS = 6000;
 /** The app's own address a link names (`#/…`), or null for any other address. */
 function appAddressOf(href: string | undefined): string | null {
   return href !== undefined && href.startsWith('#/') ? href : null;
-}
-
-/** The local file or folder a link's address names, or null when it names none. */
-export function localPathOfHref(href: string | undefined): string | null {
-  if (href === undefined || !href.startsWith('/') || href.startsWith('//')) {
-    return null;
-  }
-  return pathToOpen(localPathOf(href));
 }
 
 const LINK_MENU: MenuGroup[] = [

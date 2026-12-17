@@ -970,9 +970,10 @@ describe('a Done card of a call whose agent works on after it returned', () => {
         waits: [
           commandsWait([
             {
-              id: 'sh-1',
+              memberId: 'm-engineer',
+              callId: 'call-5',
               command: 'pnpm full-check',
-              startedAt: '2026-12-17T10:00:00.000Z',
+              startedAt: Date.parse('2026-12-17T10:00:00.000Z'),
             } as Parameters<typeof commandsWait>[0][number],
           ]),
         ],

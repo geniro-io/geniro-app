@@ -37,7 +37,8 @@ const TOKENS = Object.fromEntries(
  * style sheets loaded from a CDN (the browser does not let a page read them),
  * SVG and canvas drawing, translucent shadows, and the layout.
  */
-export const ARTIFACT_PALETTE_SCRIPT = `
+function paletteScript(skip: string): string {
+  return `
 (function () {
   var T = ${JSON.stringify(TOKENS)};
   var house = document.querySelector('style[data-geniro="house"]');
@@ -182,7 +183,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     var votes = {};
     var els = document.querySelectorAll(ACCENTS);
     for (var i = 0; i < els.length && i < 400; i++) {
-      if (els[i].closest('svg')) continue;
+      if (els[i].closest('${skip}')) continue;
       var cs = getComputedStyle(els[i]);
       [cs.color, cs.backgroundColor, cs.borderTopColor].forEach(function (value) {
         var c = parse(value);
@@ -400,7 +401,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     }
   }
   function ours(node) {
-    return !node || (node.getAttribute && node.getAttribute('data-geniro')) || (node.closest && node.closest('svg'));
+    return !node || (node.getAttribute && node.getAttribute('data-geniro')) || (node.closest && node.closest('${skip}'));
   }
   function sheets() {
     for (var i = 0; i < document.styleSheets.length; i++) {
@@ -413,7 +414,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     var list = root.querySelectorAll ? root.querySelectorAll('[style]') : [];
     if (root.getAttribute && root.getAttribute('style') !== null) restyle(root.style, false, scope(null, root));
     for (var i = 0; i < list.length; i++) {
-      if (!(list[i].closest && list[i].closest('svg'))) restyle(list[i].style, false, scope(null, list[i]));
+      if (!(list[i].closest && list[i].closest('${skip}'))) restyle(list[i].style, false, scope(null, list[i]));
     }
   }
   var pending = false;
@@ -434,7 +435,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.type === 'attributes') {
-        if (!(r.target.closest && r.target.closest('svg'))) restyle(r.target.style, false, scope(null, r.target));
+        if (!(r.target.closest && r.target.closest('${skip}'))) restyle(r.target.style, false, scope(null, r.target));
       } else {
         later();
         return;
@@ -444,3 +445,14 @@ export const ARTIFACT_PALETTE_SCRIPT = `
   window.addEventListener('load', later);
 })();
 `.trim();
+}
+
+export const ARTIFACT_PALETTE_SCRIPT = paletteScript('svg');
+
+/**
+ * The house palette for a version of the component format: the same script,
+ * leaving a `g-custom` block's own `<style>` and `style` attributes as written,
+ * as it leaves SVG.
+ */
+export const ARTIFACT_COMPONENTS_PALETTE_SCRIPT =
+  paletteScript('svg, g-custom');

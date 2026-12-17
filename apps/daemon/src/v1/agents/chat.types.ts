@@ -3128,9 +3128,66 @@ export interface HostArtifactFields {
  * knows its update landed on the page it meant.
  */
 export type HostArtifactOutcome =
-  | { status: 'published'; artifactId: string; version: number; title: string }
+  | {
+      status: 'published';
+      artifactId: string;
+      version: number;
+      title: string;
+      /** What the markup check found, for a version of the component format. */
+      markup?: PublishedArtifactMarkup;
+    }
   | { status: 'rejected'; reason: string; failure?: HostToolFailure }
   | { status: 'unavailable'; reason: string; failure?: HostToolFailure };
+
+/** What a warning of the publish-time markup check is about. */
+export type ArtifactMarkupRule =
+  | 'style-element'
+  | 'stylesheet-link'
+  | 'style-attribute'
+  | 'class'
+  | 'inline-script'
+  | 'inline-handler'
+  | 'layout-container'
+  | 'bare-table'
+  | 'bare-image'
+  | 'bare-media'
+  | 'bare-list'
+  | 'drawing'
+  | 'control'
+  | 'code-block'
+  | 'disclosure'
+  | 'unknown-component'
+  | 'misplaced-component'
+  | 'outside-set';
+
+/** One element outside the component set: where it starts, how, and what to write instead. */
+export interface ArtifactMarkupWarning {
+  line: number;
+  snippet: string;
+  rule: ArtifactMarkupRule;
+  replacement: string;
+}
+
+/** What the publish-time check found on one page (`artifact-markup-check.ts`). */
+export interface ArtifactMarkupReport {
+  warnings: ArtifactMarkupWarning[];
+  /** `<g-custom>` blocks, whose contents are free and not checked. */
+  customBlocks: number;
+  /** The share of the page's body those blocks take, 0 to 1, by characters. */
+  customShare: number;
+}
+
+/**
+ * The check's report on a published version of the component format, with the
+ * warnings the version before it had too — repeated to the agent on every
+ * version until they are fixed.
+ */
+export interface PublishedArtifactMarkup extends ArtifactMarkupReport {
+  /** The version whose warnings were compared, or null when it had none to compare. */
+  previousVersion: number | null;
+  /** 1-based positions in `warnings` of those the previous version had too. */
+  carried: number[];
+}
 
 /**
  * The row `show_artifact` writes, and the whole of what the renderer is told.

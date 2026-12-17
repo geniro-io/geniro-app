@@ -1,4 +1,5 @@
 import type { ArtifactKind } from '../chat.types';
+import { ARTIFACT_COMPONENT_STYLE } from './artifact-components';
 import {
   ARTIFACT_IMAGE_FILE,
   ARTIFACT_IMAGES_DIR,
@@ -8,7 +9,10 @@ import {
   mapImageSources,
   mapMediaSources,
 } from './artifact-html-images';
-import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
+import {
+  ARTIFACT_COMPONENTS_PALETTE_SCRIPT,
+  ARTIFACT_PALETTE_SCRIPT,
+} from './artifact-palette';
 import {
   ARTIFACT_ANSWER_EVENT,
   ARTIFACT_ANSWERS_EVENT,
@@ -16,6 +20,7 @@ import {
   ARTIFACT_CODE_STYLE,
   ARTIFACT_TABLE_STYLE,
   ARTIFACT_THEME_EVENT,
+  type ArtifactFormat,
   takesHouseStyle,
   themeVar,
   withArtifactRuntime,
@@ -736,13 +741,20 @@ const MONO_ELEMENTS = 'code, kbd, samp, pre:not(.mermaid), .g-mono';
  * element has no text of its own, only the glyph its `::before` draws, and the
  * ligature and class-named fonts are listed. Layout, spacing and sizes stay the
  * page's: forcing them would flatten every component.
+ *
+ * A version of the component format sets `g-code` in the monospace too, and
+ * leaves everything inside a `g-custom` block to that block's own styles: the
+ * house rules skip its contents, and its palette skips the block's own
+ * `<style>` and `style` attributes.
  */
-function houseStyleBlock(ground: string): string {
-  const css = `
+function houseStyleBlock(ground: string, format: ArtifactFormat): string {
+  const components = format === 'components';
+  const mono = components ? `${MONO_ELEMENTS}, g-code` : MONO_ELEMENTS;
+  const rules = `
 html, body { background: ${ground} !important; color: ${themeVar('fg')} !important; }
 body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT} !important; }
 :where(html, body, body *:not(${ICON_ELEMENTS})) { font-family: ${themeVar('font')} !important; }
-:where(${MONO_ELEMENTS}, :is(${MONO_ELEMENTS}) *) { font-family: ${themeVar('font-mono')} !important; }
+:where(${mono}, :is(${mono}) *) { font-family: ${themeVar('font-mono')} !important; }
 :where(h1, h2, h3, h4) { font-weight: ${HEADING_WEIGHT} !important; line-height: ${HEADING_LINE_HEIGHT} !important; letter-spacing: normal !important; text-transform: none !important; font-style: normal !important; }
 :where(h1) { font-size: ${HEADING_SIZE.h1} !important; }
 :where(h2) { font-size: ${HEADING_SIZE.h2} !important; }
@@ -750,7 +762,16 @@ body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT}
 :where(h4) { font-size: ${HEADING_SIZE.h4} !important; }
 ${important(ARTIFACT_CODE_STYLE)}
 `.trim();
-  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style><style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n${ARTIFACT_BREAK_STYLE}\n}</style><script data-geniro="palette">${ARTIFACT_PALETTE_SCRIPT}</script>`;
+  const css = components ? outsideCustom(rules) : rules;
+  const palette = components
+    ? ARTIFACT_COMPONENTS_PALETTE_SCRIPT
+    : ARTIFACT_PALETTE_SCRIPT;
+  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style><style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n${ARTIFACT_BREAK_STYLE}\n}</style><script data-geniro="palette">${palette}</script>`;
+}
+
+/** Each `:where(…)` rule of `css` narrowed to elements outside a `g-custom` block. */
+function outsideCustom(css: string): string {
+  return css.replace(/^(:where\(.*?\)) \{/gm, '$1:where(:not(g-custom *)) {');
 }
 
 /** `css` with every declaration made `!important`. */
@@ -772,11 +793,17 @@ function geniroStyle(
   kind: ArtifactKind | null,
   ground: string | null,
   houseGround: string,
+  format: ArtifactFormat,
 ): string {
   const base = baseStyleBlock(ground);
   return takesHouseStyle(kind)
-    ? `${base}${houseStyleBlock(houseGround)}`
+    ? `${base}${houseStyleBlock(houseGround, format)}`
     : base;
+}
+
+/** The components sheet a version of this format carries in its kit, or none. */
+function componentsOf(format: ArtifactFormat): string | null {
+  return format === 'components' ? ARTIFACT_COMPONENT_STYLE : null;
 }
 
 /** `block` spliced in just before the document's last `</body>`, or appended. */
@@ -791,8 +818,10 @@ function appendBlock(html: string, block: string): string {
 /**
  * One agent-authored document, wrapped for serving.
  *
- * The agent's markup is never parsed, sanitized or rewritten — geniro only
- * splices its own blocks in beside it. That is deliberate and it is what the
+ * The agent's markup is never sanitized or rewritten here — geniro only
+ * splices its own blocks in beside it. (The store parses a page of the component
+ * format once, at publish, only to warn the agent about markup outside the set,
+ * `artifact-markup-check.ts`; what is served is still the text it wrote.) That is deliberate and it is what the
  * sandbox is for: trying to clean HTML is a losing game played for decades,
  * while an opaque origin under `ARTIFACT_PAGE_CSP` makes the question moot —
  * the page can load libraries from the fixed CDNs and open no channel of its
@@ -811,15 +840,17 @@ function appendBlock(html: string, block: string): string {
  *
  * `kind` is the one the page was published under: a `prototype` (a mockup of
  * another product) keeps its own type and ground; every other page gets the
- * house style.
+ * house style. `format` is the version's: a `legacy` one gets exactly the
+ * blocks it always had, a `components` one the component sheet and runtime too.
  */
 export function renderArtifactPage(
   html: string,
   kind: ArtifactKind | null = null,
+  format: ArtifactFormat = 'legacy',
 ): string {
   return appendBlock(
-    withArtifactRuntime(html, kind),
-    `${geniroStyle(kind, FRAME_GROUND, 'transparent')}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
+    withArtifactRuntime(html, kind, componentsOf(format)),
+    `${geniroStyle(kind, FRAME_GROUND, 'transparent', format)}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
   );
 }
 
@@ -834,9 +865,10 @@ export function renderArtifactPage(
 export function renderArtifactDocument(
   html: string,
   kind: ArtifactKind | null = null,
+  format: ArtifactFormat = 'legacy',
 ): string {
   return appendBlock(
-    withArtifactRuntime(html, kind),
-    geniroStyle(kind, null, themeVar('bg')),
+    withArtifactRuntime(html, kind, componentsOf(format)),
+    geniroStyle(kind, null, themeVar('bg'), format),
   );
 }

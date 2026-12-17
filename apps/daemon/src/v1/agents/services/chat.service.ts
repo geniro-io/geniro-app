@@ -329,6 +329,7 @@ import { ArtifactBroker } from './artifact.broker';
 import {
   ArtifactStoreService,
   hostArtifactRowOf,
+  publishedOutcomeOf,
 } from './artifact-store.service';
 import { AttachmentStoreService } from './attachment-store.service';
 import {
@@ -10498,12 +10499,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         );
         return failedInside('the transcript row could not be written');
       }
-      return {
-        status: 'published',
-        artifactId: stored.stored.artifactId,
-        version: stored.stored.version,
-        title: stored.stored.title,
-      };
+      return publishedOutcomeOf(stored.stored);
     };
     const actionContext = {
       runId,

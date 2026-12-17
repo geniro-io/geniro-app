@@ -9,6 +9,7 @@ import {
   MAX_ARTIFACT_ID_LENGTH,
   MAX_ARTIFACT_SUMMARY_LENGTH,
   MAX_ARTIFACT_TITLE_LENGTH,
+  type PublishedArtifactMarkup,
 } from '../../../agents/chat.types';
 import type { AgentShareOutcome } from '../../../shares/shares.types';
 
@@ -187,6 +188,12 @@ export function readShareRequested(args: Record<string, unknown>): boolean {
  * The id and version are said because they are what the agent needs to REVISE:
  * an agent that let the store mint an id has no other way to learn it, and
  * would otherwise publish a second page every time it updated its plan.
+ *
+ * A version of the component format with markup outside the set opens with its
+ * warnings, BEFORE the publish line (user decision: publish and warn, as
+ * effectively as possible): each with its line, the tag as written and the
+ * component to write instead, at most {@link MAX_RECEIPT_WARNINGS}, then the
+ * ones the version before had too.
  */
 export function hostArtifactResultText(
   outcome: HostArtifactOutcome,
@@ -199,10 +206,14 @@ export function hostArtifactResultText(
     return `The artifact was not published (${outcome.reason}).`;
   }
   const { artifactId: id, version } = outcome;
-  const receipt =
+  const published =
     version === 1
       ? `Artifact published and shown to the user (artifact_id: ${id}, version 1). Pass that same artifact_id to show_artifact again to revise this page in place — as edits with base_version 1 for a small change.`
       : `Artifact ${id} updated to version ${version} and shown to the user. Edits to it next take base_version ${version}.`;
+  const receipt =
+    outcome.markup === undefined
+      ? published
+      : [...markupLines(outcome.markup, id, version), published].join('\n');
   if (share === null) {
     return receipt;
   }
@@ -214,4 +225,50 @@ export function hostArtifactResultText(
     case 'not-shared':
       return `${receipt}\nNot shared: ${share.reason}.`;
   }
+}
+
+/** The most warnings a receipt lists; the rest are counted. */
+export const MAX_RECEIPT_WARNINGS = 20;
+
+/** The markup check's lines of a receipt: the warnings, what is still open, and the g-custom share. */
+function markupLines(
+  markup: PublishedArtifactMarkup,
+  id: string,
+  version: number,
+): string[] {
+  const lines: string[] = [];
+  const { warnings } = markup;
+  if (warnings.length > 0) {
+    lines.push(
+      `Published with ${count(warnings.length, 'warning')} — this page is not finished until they are fixed (artifact_id: ${id}, version ${version}).`,
+    );
+    warnings.slice(0, MAX_RECEIPT_WARNINGS).forEach((warning, index) => {
+      lines.push(
+        `${index + 1}. line ${warning.line}  ${warning.snippet}  → ${warning.replacement}`,
+      );
+    });
+    if (warnings.length > MAX_RECEIPT_WARNINGS) {
+      lines.push(
+        `…and ${warnings.length - MAX_RECEIPT_WARNINGS} more, the same kinds of markup further down the page.`,
+      );
+    }
+    const listed = markup.carried.filter((at) => at <= MAX_RECEIPT_WARNINGS);
+    const unlisted = markup.carried.length - listed.length;
+    const fix = `Fix them with edits (base_version ${version}).`;
+    lines.push(
+      markup.previousVersion !== null && markup.carried.length > 0
+        ? `Still open from version ${markup.previousVersion}: ${[...listed, ...(unlisted > 0 ? [`${unlisted} more`] : [])].join(', ')}. ${fix}`
+        : fix,
+    );
+  }
+  if (markup.customBlocks > 0) {
+    lines.push(
+      `${count(markup.customBlocks, '<g-custom> block')} ${markup.customBlocks === 1 ? 'holds' : 'hold'} ${Math.round(markup.customShare * 100)}% of the page — keep <g-custom> for what no component expresses.`,
+    );
+  }
+  return lines;
+}
+
+function count(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }

@@ -47,6 +47,7 @@
     "ignore": "^7.0.12",
     "nestjs-zod": "~5.4.0",
     "onnxruntime-node": "1.30.0",
+    "parse5": "^7.3.0",
     "proper-lockfile": "^4.1.2",
     "quickjs-emscripten": "0.32.0",
     "reflect-metadata": "^0.2.2",

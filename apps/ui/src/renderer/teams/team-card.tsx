@@ -106,7 +106,7 @@ export const TeamCard = memo(function TeamCard({
       footerAside={
         <>
           {defaults.length > 0 ? <DefaultChip defaults={defaults} /> : null}
-          <span>{formatUpdated(summary.updatedAt)}</span>
+          <span className="shrink-0">{formatUpdated(summary.updatedAt)}</span>
         </>
       }
     />

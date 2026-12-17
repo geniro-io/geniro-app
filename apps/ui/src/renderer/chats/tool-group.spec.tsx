@@ -1325,3 +1325,58 @@ describe('a tool whose name is a whole title, as an ACP agent sends it', () => {
     expect(capped()).toBe(false);
   });
 });
+
+describe('a call made again and again in a row', () => {
+  function poll(id: string, command: string, output: string): ChatItem[] {
+    return [
+      toolItem('tool_call', { id, name: 'Bash', input: { command } }),
+      toolItem('tool_result', { id, result: output, isError: false }),
+    ];
+  }
+
+  it('reads as one row made N times, a different call keeping its own row', () => {
+    render(
+      makeGroup([
+        ...Array.from({ length: 10 }, (_, index) =>
+          poll(`toolu_cc_${index}`, 'ps -o pid= -p 16282', '16282'),
+        ).flat(),
+        ...poll('toolu_cc_last', 'tail -5 unit.log', 'ok'),
+      ]),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+    const rows = [...container.querySelectorAll('[data-slot="tool-row"]')];
+
+    expect(rows).toHaveLength(2);
+    expect(
+      rows[0]!.querySelector('[data-slot="tool-row-repeats"]')?.textContent,
+    ).toBe('×10');
+    expect(rows[1]!.querySelector('[data-slot="tool-row-repeats"]')).toBeNull();
+  });
+
+  it('keeps calls with different inputs apart', () => {
+    render(
+      makeGroup([
+        ...poll('a', 'ps -o pid= -p 1', '1'),
+        ...poll('b', 'ps -o pid= -p 2', '2'),
+      ]),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+
+    expect(container.querySelectorAll('[data-slot="tool-row"]')).toHaveLength(
+      2,
+    );
+    expect(
+      container.querySelector('[data-slot="tool-row-repeats"]'),
+    ).toBeNull();
+  });
+});

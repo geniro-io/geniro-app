@@ -109,11 +109,13 @@ export function LibraryCard({
         </div>
       )}
       <div className="mt-[2px] flex min-h-[20px] min-w-0 items-center gap-[8px] text-[12px] text-hint tabular-nums">
-        <div className="flex min-w-0 flex-1 items-center gap-[8px] truncate">
+        <div className="flex min-w-0 flex-1 basis-auto items-center gap-[8px] truncate">
           {footer}
         </div>
         {footerAside === undefined || footerAside === null ? null : (
-          <div className="flex shrink-0 items-center gap-[8px]">
+          <div
+            data-slot="library-card-footer-aside"
+            className="flex min-w-0 items-center gap-[8px] whitespace-nowrap">
             {footerAside}
           </div>
         )}

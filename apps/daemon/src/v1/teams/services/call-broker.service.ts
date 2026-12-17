@@ -802,6 +802,8 @@ function wakePrompt(
   whileWorking = false,
   /** {@link unreadTeamNotesLine}, said last. */
   unreadLine: string | null = null,
+  /** The owner's other calls still out, which its task list should still show. */
+  stillOpen: readonly StillOpenCall[] = [],
 ): string {
   const lines = [
     whileWorking
@@ -830,10 +832,30 @@ function wakePrompt(
         : `- ${item.callee} has finished ${item.callId}. Collect its result with await_agent(call_id: "${item.callId}") and carry on from there.`,
     );
   }
+  if (stillOpen.length > 0) {
+    lines.push('', stillOpenLine(stillOpen));
+  }
   if (unreadLine !== null) {
     lines.push('', unreadLine);
   }
   return lines.join('\n');
+}
+
+interface StillOpenCall {
+  callId: string;
+  callee: string;
+}
+
+/**
+ * What a woken owner still has out, and what its task list should say of it:
+ * the instruction to keep that list current goes unread by an agent mid-run,
+ * so the wake that changes it repeats it beside the calls themselves.
+ */
+function stillOpenLine(stillOpen: readonly StillOpenCall[]): string {
+  const calls = stillOpen
+    .map((call) => `${call.callId} (${call.callee})`)
+    .join(', ');
+  return `[geniro] Still running: ${calls}. If your CLI has a task list, update it before you reply: one item in progress for each call still running, each decision waiting on the user pending, and the calls above completed once you have acted on them.`;
 }
 
 /**
@@ -4609,7 +4631,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       runId,
       state,
       owner,
-      wakePrompt(asked, finished, false, this.unreadLine(state, owner)),
+      wakePrompt(
+        asked,
+        finished,
+        false,
+        this.unreadLine(state, owner),
+        this.stillOpenOf(state, owner, [...questions, ...results]),
+      ),
     );
     if (started === null) {
       return false;
@@ -4625,6 +4653,20 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     this.markTold(runId, state, owner, asked, finished, started.callId);
     return true;
+  }
+
+  /** `owner`'s calls still running that a wake about `told` does not name. */
+  private stillOpenOf(
+    state: RunCallState,
+    owner: string,
+    told: readonly string[],
+  ): StillOpenCall[] {
+    return openSubCalls(state, owner)
+      .filter(([callId]) => !told.includes(callId))
+      .map(([callId, call]) => ({
+        callId,
+        callee: this.calleeName(state, owner, call.calleeId),
+      }));
   }
 
   /** The questions and results a wake would tell `owner` about, as it names them. */

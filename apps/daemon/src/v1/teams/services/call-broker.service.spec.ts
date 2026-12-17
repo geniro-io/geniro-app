@@ -2192,6 +2192,43 @@ describe('CallBroker — parked questions (M4)', () => {
     expect(prompts).toHaveLength(1);
   });
 
+  it('names the calls still running in a wake, with the task list to keep matching them', async () => {
+    const prompts: string[] = [];
+    const { broker, deferred } = harness({
+      launch: 'defer',
+      wakeNode: (_nodeId, prompt) => {
+        prompts.push(prompt);
+        return true;
+      },
+    });
+    for (const title of ['first', 'second']) {
+      await broker.callAgent('run-1', 'orch', {
+        title,
+        agent: 'helper',
+        message: 'm',
+        mode: 'async',
+      });
+    }
+    deferred[0]!.resolve({
+      status: 'completed',
+      finalText: 'done',
+      error: null,
+      failureClass: null,
+      resetsAt: null,
+      sessionId: null,
+    });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    broker.drainCaller('run-1', 'orch');
+
+    expect(prompts).toHaveLength(1);
+    expect(prompts[0]).toContain('Helper has finished call-1');
+    expect(prompts[0]).toContain(
+      '[geniro] Still running: call-2 (Helper). If your CLI has a task list, update it before you reply',
+    );
+  });
+
   it('parkQuestion refuses unknown calls and double parking', async () => {
     const { broker, deferred } = harness({ launch: 'defer' });
     expect(

@@ -70,6 +70,23 @@ describe('LibraryCard', () => {
     expect(bare.querySelector('[data-slot="library-card-meter"]')).toBeNull();
   });
 
+  it('lets a long footer aside give way inside the card instead of running past its edge', () => {
+    const host = mount(
+      <LibraryCard
+        label="Open Atlas"
+        onOpen={() => {}}
+        top={null}
+        description={null}
+        footer="3 members"
+        footerAside={<span>a very long project name</span>}
+      />,
+    );
+    const aside = host.querySelector('[data-slot="library-card-footer-aside"]');
+    expect(aside?.className).toContain('min-w-0');
+    expect(aside?.className).not.toContain('shrink-0');
+    expect(aside?.previousElementSibling?.className).toContain('basis-auto');
+  });
+
   it('says No description in the hint colour when there is none', () => {
     const host = mount(
       <LibraryCard

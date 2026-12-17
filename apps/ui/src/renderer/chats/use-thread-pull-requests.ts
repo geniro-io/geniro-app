@@ -148,9 +148,10 @@ export function useThreadPullRequests(
           window.geniro.getPullRequestsByRef(part).then(
             (results) => ({ results, failed: false }),
             () => ({
-              results: part.map(
-                (ref): PullRequestRefResult => ({ ref, pullRequest: null }),
-              ),
+              results: part.map((ref): PullRequestRefResult => ({
+                ref,
+                pullRequest: null,
+              })),
               failed: true,
             }),
           ),

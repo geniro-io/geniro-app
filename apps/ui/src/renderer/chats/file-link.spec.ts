@@ -92,12 +92,14 @@ describe('opensInApp — by type', () => {
 });
 
 describe('needsContentProbe — a name with no extension', () => {
-  it.each(['/etc/shells', '/r/bin/foo', '/home/me/.ssh/id_rsa', '/r/node_modules'])(
-    'reads %s before choosing',
-    (path) => {
-      expect(needsContentProbe({ path, intent: 'auto' })).toBe(true);
-    },
-  );
+  it.each([
+    '/etc/shells',
+    '/r/bin/foo',
+    '/home/me/.ssh/id_rsa',
+    '/r/node_modules',
+  ])('reads %s before choosing', (path) => {
+    expect(needsContentProbe({ path, intent: 'auto' })).toBe(true);
+  });
 
   it.each(['/r/out/', '/r/Makefile', '/r/.env', '/r/a.md', '/r/a.qqq'])(
     'leaves %s to its name',
@@ -107,8 +109,12 @@ describe('needsContentProbe — a name with no extension', () => {
   );
 
   it('leaves a path the agent chose for to its prefix', () => {
-    expect(needsContentProbe({ path: '/etc/shells', intent: 'open' })).toBe(false);
-    expect(needsContentProbe({ path: '/etc/shells', intent: 'reveal' })).toBe(false);
+    expect(needsContentProbe({ path: '/etc/shells', intent: 'open' })).toBe(
+      false,
+    );
+    expect(needsContentProbe({ path: '/etc/shells', intent: 'reveal' })).toBe(
+      false,
+    );
   });
 });
 

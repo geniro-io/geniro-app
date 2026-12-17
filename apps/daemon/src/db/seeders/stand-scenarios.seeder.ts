@@ -3046,7 +3046,9 @@ function writeFileLinks(
     minutesAgo: 4,
     cwd: folder,
     items: [
-      say('Link the logs, the deploy script, the build folder and the pull request.'),
+      say(
+        'Link the logs, the deploy script, the build folder and the pull request.',
+      ),
       reply(
         [
           `- [Test run log of the nightly release candidate build with every suite included and the retries](${file('logs/test-run.log')})`,

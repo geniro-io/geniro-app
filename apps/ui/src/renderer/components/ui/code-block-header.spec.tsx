@@ -71,7 +71,9 @@ describe('CodeBlock Copy code on a phone', () => {
     const copy = copyOf();
     expect(copy?.className.split(' ')).toContain('max-sm:size-touch');
     expect(copy?.className.split(' ')).toContain('size-control');
-    expect(copy?.parentElement?.className.split(' ')).toContain('max-sm:h-touch');
+    expect(copy?.parentElement?.className.split(' ')).toContain(
+      'max-sm:h-touch',
+    );
     expect(copy?.parentElement?.className.split(' ')).toContain('h-[28px]');
   });
 

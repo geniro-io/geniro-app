@@ -126,6 +126,11 @@ describe('plainPreview — links an agent writes to files and pull requests', ()
     ).toBe('shot saved');
   });
 
+  it('says nothing for an empty message or a link with no label', () => {
+    expect(plainPreview('')).toBe('');
+    expect(plainPreview('[](/Users/me/a.md)')).toBe('');
+  });
+
   it('leaves link syntax inside code exactly as written', () => {
     expect(plainPreview('Write `[a](b)` for a link')).toBe(
       'Write [a](b) for a link',

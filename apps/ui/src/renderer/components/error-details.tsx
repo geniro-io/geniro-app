@@ -52,7 +52,11 @@ export function CopyableDetails({
       <CopyButton
         text={text}
         label="Copy details"
-        className={cn('size-5 shrink-0', PHONE_TOUCH_REACH_CLASS, copyClassName)}
+        className={cn(
+          'size-5 shrink-0',
+          PHONE_TOUCH_REACH_CLASS,
+          copyClassName,
+        )}
       />
     </div>
   );

@@ -36,10 +36,11 @@ const TOKENS = Object.fromEntries(
  * Left as the page wrote it: anything already reading a `--geniro-` token,
  * every custom property (the page's own, and the host's tokens on the root:
  * a rewritten `--geniro-radius` would read itself and every corner under it
- * would square off), a dark translucent shade (a scrim stays translucent and
- * black in both themes), style sheets loaded from a CDN (the browser does not
- * let a page read them), SVG and canvas drawing, translucent shadows, and the
- * layout.
+ * would square off), a dark translucent shade that darkens the page's own ground
+ * well past what a raised surface would (a scrim or a tooltip stays translucent
+ * and black in both themes, its text as written), style sheets loaded from a CDN
+ * (the browser does not let a page read them), SVG and canvas drawing,
+ * translucent shadows, and the layout.
  */
 function paletteScript(skip: string): string {
   return `
@@ -120,8 +121,8 @@ function paletteScript(skip: string): string {
   }
   var NEUTRAL = 0.02;
   var WARM = 0.07;
-  var SHADE_MIN = 0.25;
   var SHADE_MAX = 0.95;
+  var SHADE_GAP = 0.35;
   function neutral(t) {
     if (t.chroma < NEUTRAL) return true;
     if (Math.sqrt(Math.pow(t.a - ground.a, 2) + Math.pow(t.b - ground.b, 2)) < NEUTRAL) return true;
@@ -293,9 +294,19 @@ function paletteScript(skip: string): string {
     return null;
   }
   function shade(c) {
-    if (c.a < SHADE_MIN || c.a >= SHADE_MAX) return false;
+    if (c.a >= SHADE_MAX) return false;
     var t = describe(c);
-    return t.chroma < WARM && t.l < 0.5;
+    return t.chroma < WARM && t.l < 0.5 && ground.l - onGround(c).l >= SHADE_GAP;
+  }
+  function onShade(ctx) {
+    var els = elementsOf(ctx);
+    for (var i = 0; i < els.length; i++) {
+      var fill = fillOf(els[i]);
+      if (!fill) continue;
+      var c = parse(getComputedStyle(fill).backgroundColor);
+      return !!c && shade(c);
+    }
+    return false;
   }
   function background(c, state, ctx) {
     if (c.a < 0.04 || shade(c)) return null;
@@ -315,7 +326,7 @@ function paletteScript(skip: string): string {
     return state ? 'color-mix(in srgb, ' + T[name] + ' 85%, ' + T.bg + ')' : T[name];
   }
   function text(c, state, ctx) {
-    if (c.a < 0.04) return null;
+    if (c.a < 0.04 || onShade(ctx)) return null;
     var t = onGround(c), k = contrast(t, ground);
     if (k < 2.2) return onFill(ctx);
     if (t.chroma < WARM) return k >= 7.5 ? T.fg : T.muted;

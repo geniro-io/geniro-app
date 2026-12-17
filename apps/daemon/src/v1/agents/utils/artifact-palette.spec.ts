@@ -225,24 +225,56 @@ describe('ARTIFACT_PALETTE_SCRIPT on custom properties and translucent fills', (
     ).toBe('10px');
   });
 
-  it('keeps a dark translucent scrim translucent and black on a light and on a dark page, and a faint hover shade a visible panel', () => {
-    for (const ground of ['#ffffff', '#111111']) {
-      observers.splice(0).forEach((observer) => observer.disconnect());
-      const sheet = page(
-        `body { background: ${ground}; } .scrim { background: rgba(0,0,0,.45); } .tailwind { background: rgb(15 23 42 / .6); } .row:hover { background: rgba(0,0,0,.05); }`,
-        '<div class="scrim"></div><div class="tailwind"></div><div class="row"></div>',
-      );
-      run();
+  it('keeps a dark translucent scrim translucent and black on a light page, and a faint hover shade a visible panel', () => {
+    const sheet = page(
+      'body { background: #ffffff; } .scrim { background: rgba(0,0,0,.45); } .tailwind { background: rgb(15 23 42 / .6); } .row:hover { background: rgba(0,0,0,.05); }',
+      '<div class="scrim"></div><div class="tailwind"></div><div class="row"></div>',
+    );
+    run();
 
-      expect(ruleOf(sheet, '.scrim').getPropertyValue('background-color')).toBe(
-        'rgba(0, 0, 0, 0.45)',
+    expect(ruleOf(sheet, '.scrim').getPropertyValue('background-color')).toBe(
+      'rgba(0, 0, 0, 0.45)',
+    );
+    expect(
+      ruleOf(sheet, '.tailwind').getPropertyValue('background-color'),
+    ).toBe('rgba(15, 23, 42, 0.6)');
+    expect(
+      ruleOf(sheet, '.row:hover').getPropertyValue('background-color'),
+    ).toContain('--geniro-subtle');
+  });
+
+  it('leaves the text on a kept dark veil as written, on the veil itself and on what stands in it', () => {
+    const sheet = page(
+      'body { background: #ffffff; color: #111111; } .tip { background: rgba(0,0,0,.75); color: #ffffff; } .tip b { color: #fde68a; }',
+      '<div class="tip">a <b>b</b></div>',
+    );
+    run();
+
+    expect(ruleOf(sheet, '.tip').getPropertyValue('background-color')).toBe(
+      'rgba(0, 0, 0, 0.75)',
+    );
+    expect(ruleOf(sheet, '.tip').getPropertyValue('color')).toBe(
+      'rgb(255, 255, 255)',
+    );
+    expect(ruleOf(sheet, '.tip b').getPropertyValue('color')).toBe(
+      'rgb(253, 230, 138)',
+    );
+  });
+
+  it('gives a dark page’s translucent surface the surface token and its text the body colour, since it barely darkens the page', () => {
+    const sheet = page(
+      'body { background: #0f172a; color: #e2e8f0; } .card { background: rgba(30,41,59,.7); color: #e2e8f0; } .tail { background: rgb(15 23 42 / .6); color: #cbd5e1; }',
+      '<div class="card">a</div><div class="tail">b</div>',
+    );
+    run();
+
+    for (const selector of ['.card', '.tail']) {
+      expect(
+        ruleOf(sheet, selector).getPropertyValue('background-color'),
+      ).toMatch(/^(transparent|var\(--geniro-(surface|subtle), )/);
+      expect(ruleOf(sheet, selector).getPropertyValue('color')).toMatch(
+        /^var\(--geniro-(fg|muted), /,
       );
-      expect(
-        ruleOf(sheet, '.tailwind').getPropertyValue('background-color'),
-      ).toBe('rgba(15, 23, 42, 0.6)');
-      expect(
-        ruleOf(sheet, '.row:hover').getPropertyValue('background-color'),
-      ).toContain('--geniro-subtle');
     }
   });
 });

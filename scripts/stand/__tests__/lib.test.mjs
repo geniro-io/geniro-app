@@ -26,6 +26,7 @@ import {
   splitSeedList,
   sameProcess,
   scrubbedEnv,
+  standSettings,
   standUiEnv,
   slotPorts,
   worktreeKey,
@@ -476,6 +477,31 @@ describe('resolveWorktree on a real repository', () => {
     assert.throws(() => resolveWorktree(main), /main checkout/);
     git(linked, 'status');
     assert.throws(() => resolveWorktree(join(linked, '.git')), /not/);
+  });
+});
+
+describe('standSettings', () => {
+  it('marks onboarding done, LAN off and the after-onboarding popups shown', () => {
+    const written = standSettings({});
+    assert.equal(written.onboardingComplete, true);
+    assert.equal(written.remoteAccessEnabled, false);
+    assert.equal(written.featureGuideShown, true);
+    assert.equal(written.mcpMigrationOffered, true);
+  });
+
+  it('keeps every other key the profile already holds and overrides a popup it had pending', () => {
+    const written = standSettings({
+      cliPaths: { claude: '/stand-cli/claude' },
+      mcpMigrationOffered: false,
+      featureGuideShown: false,
+      mcpMigrationDismissed: ['url:https://example.invalid/mcp'],
+    });
+    assert.deepEqual(written.cliPaths, { claude: '/stand-cli/claude' });
+    assert.deepEqual(written.mcpMigrationDismissed, [
+      'url:https://example.invalid/mcp',
+    ]);
+    assert.equal(written.mcpMigrationOffered, true);
+    assert.equal(written.featureGuideShown, true);
   });
 });
 

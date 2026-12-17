@@ -48,6 +48,7 @@ import {
   signalList,
   slotPorts,
   splitSeedList,
+  standSettings,
   standStatePath,
   standUiEnv,
   withStandMode,
@@ -162,7 +163,7 @@ function prepareProfile(worktree, slot, values) {
   }
   writeFileSync(
     settingsPath,
-    `${JSON.stringify({ ...settings, onboardingComplete: true, remoteAccessEnabled: false }, null, 2)}\n`,
+    `${JSON.stringify(standSettings(settings), null, 2)}\n`,
   );
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;

@@ -46,7 +46,14 @@ describe('the presses behind a plain sentence take a finger on a phone', () => {
     'max-sm:after:min-w-touch',
   ];
 
-  it('stretches Details and Hide details by an invisible box, leaving the line as it was', () => {
+  const textReach = [
+    'max-sm:py-[11px]',
+    'max-sm:-my-[11px]',
+    'max-sm:px-[2px]',
+    'max-sm:-mx-[2px]',
+  ];
+
+  it('stretches Details and Hide details by padding the margin takes back, not by a box over their neighbours', () => {
     act(() =>
       root.render(
         <p>
@@ -55,8 +62,11 @@ describe('the presses behind a plain sentence take a finger on a phone', () => {
       ),
     );
     const toggle = container.querySelector('button');
-    expect(toggle?.className.split(' ')).toEqual(expect.arrayContaining(reach));
-    expect(toggle?.className.split(' ')).not.toContain('max-sm:min-h-touch');
+    expect(toggle?.className.split(' ')).toEqual(
+      expect.arrayContaining(textReach),
+    );
+    expect(toggle?.className.split(' ')).not.toContain('max-sm:after:absolute');
+    expect(toggle?.className.split(' ')).not.toContain('relative');
 
     act(() =>
       root.render(
@@ -67,11 +77,11 @@ describe('the presses behind a plain sentence take a finger on a phone', () => {
     );
     expect(container.querySelector('button')?.textContent).toBe('Hide details');
     expect(container.querySelector('button')?.className.split(' ')).toEqual(
-      expect.arrayContaining(reach),
+      expect.arrayContaining(textReach),
     );
   });
 
-  it('stretches Copy details the same way and keeps its desktop size', () => {
+  it('stretches Copy details by an invisible box and keeps its desktop size', () => {
     act(() => root.render(<CopyableDetails text="ECONNREFUSED" />));
     const copy = container.querySelector('button[aria-label="Copy details"]');
     expect(copy?.className.split(' ')).toEqual(expect.arrayContaining(reach));

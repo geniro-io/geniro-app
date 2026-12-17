@@ -2981,7 +2981,10 @@ const LINK_LONG_URL =
  * draws or hands to Finder, in its own folder, and a Done card on a board
  * whose report links the same report: Markdown, code, JSON, YAML, CSV, a log,
  * a diff, HTML, SVG, a picture, a video, a folder, an `.env`, a file past
- * the viewer's size limit, a missing file and one outside the folders.
+ * the viewer's size limit, a missing file and one outside the folders. Two
+ * more chats stand beside it: long labels, a long path and URL, files and a
+ * folder with no extension and blanked addresses; and a reply whose preview
+ * holds links.
  */
 function writeFileLinks(
   em: EntityManager,

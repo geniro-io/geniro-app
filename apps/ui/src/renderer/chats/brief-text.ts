@@ -28,16 +28,37 @@ const CODE_SPAN = '`[^`\\n]+`';
 const LINK_DESTINATION = String.raw`(?:<[^>\n]*>|[^()\n]*(?:\([^()\n]*\)[^()\n]*)*)`;
 // A code span is matched first, so a link inside one stays as written and a label may hold one.
 const LINK = new RegExp(
-  `(${CODE_SPAN})|!?\\[((?:${CODE_SPAN}|[^\\]\\n\`])*)\\]\\(${LINK_DESTINATION}\\)`,
+  `(${CODE_SPAN})|!?\\[((?:${CODE_SPAN}|[^\\]\\n\`])*)\\]\\((${LINK_DESTINATION})\\)`,
   'g',
 );
 const BARE_ADDRESS = /<((?:https?|mailto):[^>\s]+)>/g;
 const CUT_LINK = /!?\[([^\]\n]*)\]\([^)\n]*$/;
 
-/** A link or picture reduced to its label or alt text; code is passed through. */
+function destinationName(destination: string): string {
+  const address =
+    /^<([^>]*)>/.exec(destination)?.[1] ??
+    destination.trim().split(/\s+/)[0] ??
+    '';
+  if (/^[a-z][a-z\d+.-]*:/i.test(address)) {
+    return address;
+  }
+  const last = address.split('/').filter(Boolean).at(-1) ?? address;
+  try {
+    return decodeURIComponent(last);
+  } catch {
+    return last;
+  }
+}
+
 function unwrapLinks(line: string): string {
-  return line.replace(LINK, (match, code: string | undefined, label: string) =>
-    code === undefined ? label : match,
+  return line.replace(
+    LINK,
+    (match, code: string | undefined, label: string, destination: string) =>
+      code !== undefined
+        ? match
+        : label === ''
+          ? destinationName(destination)
+          : label,
   );
 }
 

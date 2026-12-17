@@ -118,7 +118,7 @@ export function CodeBlock({
           data-slot="code-block"
           data-language={grammar ?? 'text'}
           className={cn(
-            'm-0 max-h-64 overflow-auto rounded-md bg-muted px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground',
+            'm-0 max-h-64 overflow-auto rounded-md bg-muted px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground max-sm:mr-touch',
             // PLAIN TEXT WRAPS; real code scrolls.
             //
             // A `<pre>` is `white-space: pre`, so a long line runs off the
@@ -147,7 +147,7 @@ export function CodeBlock({
           label="Copy code"
           className={cn(
             PHONE_TOUCH_REACH_CLASS,
-            'absolute top-1 right-1 bg-muted opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100',
+            'absolute top-1 right-1 bg-muted opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 max-sm:top-0 max-sm:right-[6px] max-sm:opacity-100',
           )}
         />
       </div>

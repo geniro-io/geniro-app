@@ -126,9 +126,22 @@ describe('plainPreview — links an agent writes to files and pull requests', ()
     ).toBe('shot saved');
   });
 
-  it('says nothing for an empty message or a link with no label', () => {
+  it('says nothing for an empty message', () => {
     expect(plainPreview('')).toBe('');
-    expect(plainPreview('[](/Users/me/a.md)')).toBe('');
+  });
+
+  it('names a link with no label by its file, or by its address when it is a web link', () => {
+    expect(plainPreview('[](/Users/me/a.md)')).toBe('a.md');
+    expect(plainPreview('[](</Users/me/release%20report.md>)')).toBe(
+      'release report.md',
+    );
+    expect(plainPreview('[](https://example.com/pull/7)')).toBe(
+      'https://example.com/pull/7',
+    );
+    expect(
+      plainPreview('See [](docs/readme.md "Readme") and [guide](docs/g.md)'),
+    ).toBe('See readme.md and guide');
+    expect(plainPreview('![](assets/logo.png)')).toBe('logo.png');
   });
 
   it('leaves link syntax inside code exactly as written', () => {

@@ -112,6 +112,40 @@ async function click(): Promise<boolean> {
   return notPrevented;
 }
 
+function rightClick(): boolean {
+  let notPrevented = true;
+  act(() => {
+    notPrevented = anchor().dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: 40,
+        clientY: 50,
+      }),
+    );
+  });
+  return notPrevented;
+}
+
+function menuLabels(): string[] {
+  return [...document.querySelectorAll('[role="option"]')].map(
+    (option) => option.textContent ?? '',
+  );
+}
+
+function chooseMenu(label: string): void {
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((entry) => entry.textContent === label);
+  if (option === undefined) {
+    throw new Error(`no menu option "${label}"`);
+  }
+  act(() => {
+    option.click();
+  });
+}
+
 function viewer(): HTMLElement | null {
   return document.querySelector('[data-slot="file-viewer"]');
 }
@@ -210,23 +244,52 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     expect(viewer()).toBeNull();
   });
 
-  it('copies the path of a folder with no extension on a phone', async () => {
-    remote.isRemote = true;
+  it('shows a name with no extension in Finder when it is a binary file', async () => {
     read.mockResolvedValueOnce({
-      path: '/repo/dist',
-      state: 'folder',
-      size: null,
+      path: '/repo/bin/server',
+      state: 'binary',
+      size: 4096,
       text: null,
       truncated: false,
       confirmReason: null,
       confirmToken: null,
       limitBytes: 2 * 1024 * 1024,
     });
-    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    await render(<ChatLink href="/repo/bin/server">server</ChatLink>);
     await click();
 
-    expect(clipboard.writeClipboard).toHaveBeenCalledWith('/repo/dist');
+    expect(showInFinder.mock.calls).toEqual([['/repo/bin/server']]);
     expect(viewer()).toBeNull();
+  });
+
+  it('opens the viewer at once on a phone, where a path read first would be copied outside the tap', async () => {
+    remote.isRemote = true;
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+    expect(anchor().title).toBe('Open in Geniro');
+
+    act(() => {
+      anchor().dispatchEvent(
+        new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }),
+      );
+    });
+
+    expect(viewer()).not.toBeNull();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled();
+  });
+
+  it('says so when the path cannot be copied on a phone', async () => {
+    remote.isRemote = true;
+    clipboard.writeClipboard.mockRejectedValueOnce(new Error('refused'));
+    await render(<ChatLink href="/repo/demo.mp4">demo</ChatLink>);
+    await click();
+
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Couldn’t copy the path',
+    );
   });
 
   it('opens a file with no extension in the viewer on a phone', async () => {
@@ -256,6 +319,91 @@ describe('ChatLink — a file link in a chat or on a card', () => {
     await render(<ChatLink href="/repo/out/">out</ChatLink>);
     await click();
     expect(read).not.toHaveBeenCalled();
+  });
+
+  it('offers where to open on a right-click, whatever the click would do', async () => {
+    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
+
+    expect(rightClick()).toBe(false);
+    expect(menuLabels()).toEqual([
+      'Open in Geniro',
+      'Show in Finder',
+      'Copy path',
+    ]);
+    expect(viewer()).toBeNull();
+    expect(showInFinder).not.toHaveBeenCalled();
+  });
+
+  it('opens the viewer from the menu, for a folder too, without reading the path first', async () => {
+    await render(<ChatLink href="/repo/dist">dist</ChatLink>);
+
+    rightClick();
+    chooseMenu('Open in Geniro');
+
+    expect(viewer()).not.toBeNull();
+    expect(showInFinder).not.toHaveBeenCalled();
+    expect(menuLabels()).toEqual([]);
+  });
+
+  it('shows the file in Finder from the menu, a text file included', async () => {
+    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
+
+    rightClick();
+    chooseMenu('Show in Finder');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(showInFinder.mock.calls).toEqual([['/repo/notes.md']]);
+    expect(viewer()).toBeNull();
+  });
+
+  it('copies the path from the menu', async () => {
+    await render(<ChatLink href="/repo/demo.mp4">demo</ChatLink>);
+
+    rightClick();
+    chooseMenu('Copy path');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(clipboard.writeClipboard).toHaveBeenCalledWith('/repo/demo.mp4');
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Path copied',
+    );
+  });
+
+  it('keeps the question for a file that may hold a secret: the menu only opens the viewer', async () => {
+    read.mockResolvedValue({
+      path: '/home/me/.ssh/id_rsa',
+      state: 'confirm',
+      size: 1700,
+      text: null,
+      truncated: false,
+      confirmReason: 'sensitive',
+      confirmToken: 'token',
+      limitBytes: 2 * 1024 * 1024,
+    });
+    await render(<ChatLink href="/home/me/.ssh/id_rsa">key</ChatLink>);
+
+    rightClick();
+    chooseMenu('Open in Geniro');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(
+      document.querySelector('[data-slot="file-viewer-confirm"]'),
+    ).not.toBeNull();
+  });
+
+  it('offers no Finder on a phone, where it is out of reach', async () => {
+    remote.isRemote = true;
+    await render(<ChatLink href="/repo/notes.md">notes</ChatLink>);
+
+    rightClick();
+
+    expect(menuLabels()).toEqual(['Open in Geniro', 'Copy path']);
   });
 
   it('keeps showing the path in Finder where nothing reads files (the knowledge pages)', async () => {

@@ -381,7 +381,7 @@ function RefusedState({
             <CopyableDetails
               text={reason}
               slot={`${slot}-details`}
-              textClassName="text-left break-all"
+              textClassName="text-left wrap-anywhere"
             />
           </div>
         ) : undefined

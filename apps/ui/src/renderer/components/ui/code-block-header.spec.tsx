@@ -87,6 +87,17 @@ describe('CodeBlock Copy code on a phone', () => {
     expect(classes).not.toContain('relative');
     expect(classes).toEqual(
       expect.arrayContaining([
+        'opacity-0',
+        'max-sm:opacity-100',
+        'max-sm:top-0',
+        'max-sm:right-[6px]',
+      ]),
+    );
+    expect(
+      container.querySelector('[data-slot="code-block"]')?.className.split(' '),
+    ).toContain('max-sm:mr-touch');
+    expect(classes).toEqual(
+      expect.arrayContaining([
         'max-sm:after:absolute',
         'max-sm:after:h-touch',
         'max-sm:after:min-w-touch',

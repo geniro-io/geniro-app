@@ -234,7 +234,7 @@ export function HoverPopover({
           'flex cursor-pointer items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
           triggerClassName,
         )}
-        onBlur={() => {
+        onBlur={(event) => {
           // A click-opened panel is not the focus's to close: pressing a row
           // inside it moves focus off this button, and closing here unmounted
           // the row before its click arrived.
@@ -243,8 +243,12 @@ export function HoverPopover({
           }
           cancelHoverOpen();
           grace.stop();
-          // Closed once the focus has landed, so the panel's return of focus
-          // never takes back a Tab that is moving on.
+          if (event.relatedTarget === null) {
+            setHovered(false);
+            return;
+          }
+          // Focus moving to another control: closed once it has landed, so the
+          // panel's return of focus never takes back a Tab that is moving on.
           blurClose.current = setTimeout(() => {
             blurClose.current = null;
             setHovered(false);

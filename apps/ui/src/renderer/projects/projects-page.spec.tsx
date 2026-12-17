@@ -1985,7 +1985,9 @@ describe('Projects page', () => {
         members: {},
         instructionBlocks: CHANGED.instructionBlocks,
       });
-      expect(el.querySelector('[data-slot="project-team-no-changes"]')).toBeNull();
+      expect(
+        el.querySelector('[data-slot="project-team-no-changes"]'),
+      ).toBeNull();
       const blocksLine = el.querySelector<HTMLElement>(
         '[data-slot="project-team-block-changes"]',
       )!;

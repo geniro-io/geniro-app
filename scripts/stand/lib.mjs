@@ -178,6 +178,22 @@ export function isScratchProfile(profile) {
   return resolve(profile).startsWith(`${STANDS_ROOT}/`);
 }
 
+/**
+ * What a boot writes over the profile's `settings.json`: onboarding done, LAN
+ * off, and the one-time popups after onboarding — the Geniro guide and the
+ * offer to move the Mac's own CLI MCP servers, which lists their real names —
+ * already shown.
+ */
+export function standSettings(settings) {
+  return {
+    ...settings,
+    onboardingComplete: true,
+    remoteAccessEnabled: false,
+    featureGuideShown: true,
+    mcpMigrationOffered: true,
+  };
+}
+
 export function parseBootArgs(args) {
   return parseArgs({
     args,

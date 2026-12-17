@@ -10,22 +10,25 @@ import { afterEach } from 'vitest';
 export function mountIntoDocument(): (
   element: React.ReactElement,
 ) => HTMLDivElement {
-  let root: Root | null = null;
-  let container: HTMLDivElement | null = null;
+  const mounts: { root: Root; container: HTMLDivElement }[] = [];
   afterEach(() => {
     act(() => {
-      root?.unmount();
+      for (const { root } of mounts) {
+        root.unmount();
+      }
     });
-    container?.remove();
-    root = null;
-    container = null;
+    for (const { container } of mounts) {
+      container.remove();
+    }
+    mounts.length = 0;
   });
   return (element) => {
-    container = document.createElement('div');
+    const container = document.createElement('div');
     document.body.appendChild(container);
-    root = createRoot(container);
+    const root = createRoot(container);
+    mounts.push({ root, container });
     act(() => {
-      root!.render(element);
+      root.render(element);
     });
     return container;
   };

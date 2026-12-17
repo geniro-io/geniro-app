@@ -99,20 +99,6 @@ function renderSettings(
   return container;
 }
 
-function runsAsLine(el: HTMLElement): HTMLElement | null {
-  return el.querySelector<HTMLElement>(
-    'section[aria-label="Runs as"] [data-slot="project-runs-as-preview"]',
-  );
-}
-
-function sentenceOf(line: HTMLElement | null): string | null | undefined {
-  return line?.querySelector('span')?.textContent;
-}
-
-function tagOf(line: HTMLElement | null): HTMLElement | null | undefined {
-  return line?.querySelector<HTMLElement>('[data-slot="inherited-tag"]');
-}
-
 describe('ProjectDetail · practice sample', () => {
   beforeEach(() => {
     window.geniro = createPreloadStub({
@@ -144,59 +130,27 @@ describe('ProjectDetail · practice sample', () => {
   });
 });
 
-describe('ProjectDetail · Runs as preview', () => {
+describe('ProjectDetail · Runs as', () => {
   beforeEach(() => {
     window.geniro = createPreloadStub({
       getSettings: () => Promise.resolve(DEFAULT_SETTINGS),
     });
   });
 
-  it('names the agent and its model, tagged as from the project', () => {
+  it('adds no sentence under the pick for a project that runs as one agent', () => {
     const el = renderSettings(aProject({ agentKind: 'claude', model: 'opus' }));
-    const line = runsAsLine(el);
 
-    expect(sentenceOf(line)).toBe(
-      'A new card on this board runs as Claude\u00a0·\u00a0opus — its card shows',
-    );
-    expect(tagOf(line)?.getAttribute('title')).toBe('From the project');
+    expect(
+      el.querySelector('[data-slot="project-runs-as-preview"]'),
+    ).toBeNull();
   });
 
-  it('names the agent with its default model when the project sets none', () => {
-    const el = renderSettings(aProject({ agentKind: 'codex', model: null }));
-    const line = runsAsLine(el);
-
-    expect(sentenceOf(line)).toBe(
-      'A new card on this board runs as Codex\u00a0·\u00a0its default model — its card shows',
-    );
-    expect(tagOf(line)?.getAttribute('title')).toBe('From the project');
-  });
-
-  it('names the team by its name, tagged as from the project', () => {
-    const el = renderSettings(aProject({ teamSlug: 'review-crew' }));
-    const line = runsAsLine(el);
-
-    expect(sentenceOf(line)).toBe(
-      'A new card on this board runs as the team Review crew — its card shows',
-    );
-    expect(tagOf(line)?.getAttribute('title')).toBe('From the project');
-  });
-
-  it('falls back to the team slug when the library does not hold the team', () => {
-    const el = renderSettings(aProject({ teamSlug: 'gone-crew' }), []);
-
-    expect(sentenceOf(runsAsLine(el))).toBe(
-      'A new card on this board runs as the team gone-crew — its card shows',
-    );
-  });
-
-  it('asks for an agent, untagged, when the project names neither', () => {
+  it('asks for an agent when the project names neither an agent nor a team', () => {
     const el = renderSettings(aProject({ agentKind: null, teamSlug: null }));
-    const line = runsAsLine(el);
 
-    expect(sentenceOf(line)).toBe(
-      'A new card on this board has no agent yet. Pick one above.',
-    );
-    expect(tagOf(line)).toBeNull();
+    expect(
+      el.querySelector('[data-slot="project-runs-as-preview"]')?.textContent,
+    ).toBe('A new card on this board has no agent yet.');
   });
 });
 
@@ -207,16 +161,16 @@ describe('ProjectDetail · Team tab', () => {
     });
   });
 
-  it('draws a Team tab between Instructions and Settings', () => {
+  it('draws Who runs it between Instructions and Settings', () => {
     const el = renderSettings(aProject({ teamSlug: null }));
     const tabs = Array.from(el.querySelectorAll('[role="tab"]')).map((tab) =>
       tab.textContent?.trim(),
     );
 
-    expect(tabs).toEqual(['Instructions', 'Team', 'Settings']);
+    expect(tabs).toEqual(['Instructions', 'Who runs it', 'Settings']);
   });
 
-  it('offers a team on the Team tab, not in Settings, when the project names none', () => {
+  it('offers a team on Who runs it, not in Settings, when the project names none', () => {
     const el = renderSettings(aProject({ teamSlug: null }));
 
     expect(
@@ -229,17 +183,15 @@ describe('ProjectDetail · Team tab', () => {
     ).toBeNull();
   });
 
-  it('keeps who runs the project in Settings, and the team out of it', () => {
+  it('keeps Runs as on Who runs it and nowhere else', () => {
     const el = renderSettings(aProject({ teamSlug: 'review-crew' }));
 
-    expect(
-      el.querySelector(
-        '#project-panel-settings section[aria-label="Runs as"] [data-slot="project-runs-as-preview"]',
-      ),
-    ).not.toBeNull();
+    expect(el.querySelectorAll('section[aria-label="Runs as"]')).toHaveLength(
+      1,
+    );
     expect(
       el.querySelector('#project-panel-team section[aria-label="Runs as"]'),
-    ).toBeNull();
+    ).not.toBeNull();
   });
 });
 

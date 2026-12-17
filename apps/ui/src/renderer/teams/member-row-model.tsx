@@ -57,7 +57,6 @@ export function MemberRowModel({
           onAutoCompactChange={(percent) =>
             onPatch({ autoCompactPercent: percent ?? undefined })
           }
-          showProfile
         />
       </span>
       {fallbacks === 0 ? null : (

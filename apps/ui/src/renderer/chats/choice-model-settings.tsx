@@ -117,7 +117,9 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     model === null
       ? null
       : (models.models.find((entry) => entry.id === model) ??
-        models.models.find((entry) => entry.resolvedModel === model) ??
+        models.models.find(
+          (entry) => entry.id !== 'default' && entry.resolvedModel === model,
+        ) ??
         null);
   const [custom, setCustom] = useState<boolean | null>(null);
   const [customPicked, setCustomPicked] = useState(false);

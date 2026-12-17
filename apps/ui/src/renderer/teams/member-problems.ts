@@ -86,7 +86,7 @@ function collapseServerRepeats(
     const who =
       problem.poolMember === null
         ? 'this member'
-        : `pool agent ${problem.poolMember}`;
+        : `fallback ${problem.poolMember}`;
     return [
       {
         ...problem,

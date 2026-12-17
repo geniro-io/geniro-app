@@ -47,8 +47,8 @@ export function RunsOnRow({
       data-number={number}
       className="flex min-h-row min-w-0 items-center gap-[8px] px-[12px] py-[6px]">
       <RunsOnNumber>{number}</RunsOnNumber>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-[6px] [&>*]:max-w-full">
-        {agent}
+      <span className="flex shrink-0 items-center">{agent}</span>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-[6px] [&>*]:max-w-full">
         {model}
       </div>
       {mark}

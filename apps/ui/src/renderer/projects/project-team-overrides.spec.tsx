@@ -25,6 +25,51 @@ vi.mock('../daemon-api', async (importOriginal) => ({
 
 const { withVocabulary } = await import('../__tests__/agent-vocabulary-api');
 const { ProjectTeamOverrides } = await import('./project-team-overrides');
+const { ProjectTeamScope } = await import('./project-team-scope');
+const { projectTeamInstructionsOf } =
+  await import('./project-team-instructions');
+
+type ScopeProps = Omit<
+  React.ComponentProps<typeof ProjectTeamScope>,
+  'children'
+> &
+  Pick<
+    React.ComponentProps<typeof ProjectTeamOverrides>,
+    'projectName' | 'projectFolder' | 'onOpenTeam'
+  > & {
+    /** Which tab's part to draw: Who runs it, or the team's rows of the Instructions list. */
+    part?: 'who' | 'instructions';
+  };
+
+/** The page's Who runs it part over the scope that reads the team and the overlay, as the project's page draws it. */
+function Scoped({
+  projectName,
+  projectFolder,
+  onOpenTeam,
+  part = 'who',
+  ...scope
+}: ScopeProps): React.JSX.Element {
+  return (
+    <ProjectTeamScope {...scope}>
+      {(state) =>
+        part === 'instructions' ? (
+          <ul data-slot="team-instruction-rows">
+            {projectTeamInstructionsOf(state, projectName)?.rows}
+          </ul>
+        ) : (
+          <ProjectTeamOverrides
+            scope={state}
+            projectId={scope.projectId}
+            projectName={projectName}
+            projectFolder={projectFolder}
+            apis={scope.apis}
+            onOpenTeam={onOpenTeam}
+          />
+        )
+      }
+    </ProjectTeamScope>
+  );
+}
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -156,6 +201,7 @@ async function settle(): Promise<void> {
 async function mountWith(
   member: Record<string, unknown>,
   overlay: Record<string, unknown>,
+  part: 'who' | 'instructions' = 'who',
 ): Promise<void> {
   teamsApi.getTeam.mockResolvedValue({
     slug: 'crew',
@@ -170,7 +216,7 @@ async function mountWith(
   await act(async () => {
     root!.render(
       <ProjectPageSlotsContext.Provider value={{ sheet }}>
-        <ProjectTeamOverrides
+        <Scoped
           projectId="p1"
           projectName="Billing API"
           projectFolder="/work/billing"
@@ -180,11 +226,15 @@ async function mountWith(
           reloadKey={0}
           flushRef={{ current: null }}
           onOpenTeam={() => undefined}
+          part={part}
         />
       </ProjectPageSlotsContext.Provider>,
     );
   });
   await settle();
+  if (part === 'instructions') {
+    return;
+  }
   await act(async () => {
     container!
       .querySelector<HTMLButtonElement>(
@@ -193,6 +243,26 @@ async function mountWith(
       .click();
   });
   await settle();
+}
+
+async function typeInBlock(blockId: string, text: string): Promise<void> {
+  await act(async () => {
+    container!
+      .querySelector<HTMLButtonElement>(
+        `[data-block-id="${blockId}"] button[aria-expanded="false"]`,
+      )!
+      .click();
+  });
+  const field = container!.querySelector<HTMLTextAreaElement>(
+    `#block-${blockId}-text`,
+  )!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      'value',
+    )!.set!.call(field, text);
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
 }
 
 const button = (label: string): HTMLButtonElement | undefined =>
@@ -270,7 +340,7 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     await mountWith({ role: 'Reviews code.', instructions: 'Be brief.' }, {});
     expect(sheet!.querySelector('#member-name')).toBeNull();
     expect(sheet!.textContent).toContain('Reviews code.');
-    expect(sheet!.textContent).toContain('Extra instructions for Billing API');
+    expect(sheet!.textContent).toContain('Extra for Billing API');
     expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
   });
 
@@ -281,7 +351,7 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     await act(async () => {
       root!.render(
         <ProjectPageSlotsContext.Provider value={{ sheet: sheet! }}>
-          <ProjectTeamOverrides
+          <Scoped
             projectId="p1"
             projectName="Billing API"
             projectFolder="/work/billing"
@@ -332,23 +402,9 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
           { id: 'ob1', title: 'Billing', text: 'Old', audience: 'everyone' },
         ],
       },
+      'instructions',
     );
-    await act(async () => {
-      container!
-        .querySelector<HTMLButtonElement>(
-          '[data-slot="project-scope-instructions"] [data-slot="block-card"] button',
-        )!
-        .click();
-    });
-    const field =
-      container!.querySelector<HTMLTextAreaElement>('#block-ob1-text')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )!.set!.call(field, 'Run the billing suite.');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    await typeInBlock('ob1', 'Run the billing suite.');
     expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
 
     act(() => root?.unmount());
@@ -414,7 +470,7 @@ describe('ProjectTeamOverrides — before the team is read', () => {
     await act(async () => {
       root!.render(
         <ProjectPageSlotsContext.Provider value={{ sheet }}>
-          <ProjectTeamOverrides
+          <Scoped
             projectId="p1"
             projectName="Billing API"
             projectFolder="/work/billing"
@@ -456,7 +512,7 @@ describe('ProjectTeamOverrides — settings that cannot be read', () => {
     await act(async () => {
       root!.render(
         <ProjectPageSlotsContext.Provider value={{ sheet }}>
-          <ProjectTeamOverrides
+          <Scoped
             projectId="p1"
             projectName="Billing API"
             projectFolder="/work/billing"
@@ -498,7 +554,7 @@ describe('ProjectTeamOverrides — settings that break after they were read', ()
     await act(async () => {
       root!.render(
         <ProjectPageSlotsContext.Provider value={{ sheet: sheet! }}>
-          <ProjectTeamOverrides
+          <Scoped
             projectId="p1"
             projectName="Billing API"
             projectFolder="/work/billing"
@@ -566,13 +622,19 @@ describe('ProjectTeamOverrides — settings that break after they were read', ()
 });
 
 describe('ProjectTeamOverrides — the save state the page reads', () => {
-  it('reports a refused overlay write as failed, in a plain sentence, and a retry that saves again', async () => {
+  it('reports a refused overlay write as failed, and a retry that saves again', async () => {
     teamsApi.getTeam.mockResolvedValue({
       slug: 'crew',
       hash: 'team-1',
       team: crew({}),
     });
-    teamsApi.getTeamOverlay.mockResolvedValue(overlayWire({}));
+    teamsApi.getTeamOverlay.mockResolvedValue(
+      overlayWire({
+        instructionBlocks: [
+          { id: 'ob1', title: 'Billing', text: 'Old', audience: 'everyone' },
+        ],
+      }),
+    );
     teamsApi.saveTeamOverlay.mockRejectedValueOnce(
       new Error(
         'daemon PUT /v1/teams/crew/overlays/p1 failed (500): {"statusCode":500}',
@@ -590,7 +652,7 @@ describe('ProjectTeamOverrides — the save state the page reads', () => {
       act(async () => {
         root!.render(
           <ProjectPageSlotsContext.Provider value={{ sheet }}>
-            <ProjectTeamOverrides
+            <Scoped
               projectId="p1"
               projectName="Billing API"
               projectFolder="/work/billing"
@@ -601,21 +663,18 @@ describe('ProjectTeamOverrides — the save state the page reads', () => {
               flushRef={{ current: null }}
               onSaveChange={(save) => reports.push(save)}
               onOpenTeam={() => undefined}
+              part="instructions"
             />
           </ProjectPageSlotsContext.Provider>,
         );
       });
     await draw();
     await settle();
-    await press('+ Add block');
+    await typeInBlock('ob1', 'Run the billing suite.');
     await settle();
 
     const latest = reports.at(-1)!;
     expect(latest.status.get()).toBe('failed');
-    expect(container.textContent).toContain(
-      'Couldn’t save the team’s settings for this project — the daemon refused the write.',
-    );
-    expect(container.textContent).not.toContain('failed (500)');
 
     await act(async () => {
       await latest.retry();

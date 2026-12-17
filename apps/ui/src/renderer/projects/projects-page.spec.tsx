@@ -385,6 +385,18 @@ const buttonReading = (text: string): HTMLButtonElement =>
     (node) => (node.textContent ?? '').trim() === text,
   )!;
 
+/** Presses Add instruction and picks who reads it: Every run, or one member. */
+async function addInstructionFor(reader: string): Promise<void> {
+  await act(async () => {
+    buttonReading('Add instruction').click();
+  });
+  await act(async () => {
+    [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+      .find((option) => (option.textContent ?? '').trim().startsWith(reader))!
+      .click();
+  });
+}
+
 /** Opens an instruction block's collapsed row, unless it is open: a block is drawn collapsed. */
 async function openBlock(id: string): Promise<void> {
   const collapsedRow = document.body.querySelector<HTMLButtonElement>(
@@ -750,9 +762,7 @@ describe('Projects page', () => {
       document.body.querySelector('[data-block-id="b1"]')?.textContent,
     ).toContain('~300 tokens');
 
-    await act(async () => {
-      buttonReading('Add block').click();
-    });
+    await addInstructionFor('Every run');
     const added = [
       ...document.body.querySelectorAll<HTMLElement>(
         '[data-slot="block-card"]',
@@ -1410,21 +1420,24 @@ describe('Projects page', () => {
     expect(teamsApi.listTeamOverlays).not.toHaveBeenCalled();
   });
 
-  it('draws three tabs, Instructions, Team and Settings, and Settings holds who runs it, the board, configurations, lessons and knowledge', async () => {
+  it('draws three tabs, Instructions, Who runs it and Settings; Who runs it holds Runs as, Settings the board, configurations, lessons and knowledge', async () => {
     const el = await mountOpen();
 
     expect(
       [...el.querySelectorAll('[role="tab"]')].map((tab) =>
         tab.textContent?.trim(),
       ),
-    ).toEqual(['Instructions', 'Team', 'Settings']);
+    ).toEqual(['Instructions', 'Who runs it', 'Settings']);
     const settings = el.querySelector<HTMLElement>('#project-panel-settings')!;
     expect(settings.getAttribute('role')).toBe('tabpanel');
+    const settingsGroups = [
+      ...settings.querySelectorAll('section[aria-label]'),
+    ].map((section) => section.getAttribute('aria-label'));
+    expect(settingsGroups).toContain('Task board');
+    expect(settingsGroups).not.toContain('Runs as');
     expect(
-      [...settings.querySelectorAll('section[aria-label]')].map((section) =>
-        section.getAttribute('aria-label'),
-      ),
-    ).toEqual(expect.arrayContaining(['Runs as', 'Task board']));
+      el.querySelector('#project-panel-team section[aria-label="Runs as"]'),
+    ).not.toBeNull();
     expect(settings.textContent).toContain('Run configurations');
     expect(settings.textContent).toContain('Lessons from threads');
     expect(
@@ -1730,7 +1743,11 @@ describe('Projects page', () => {
       const el = await mountOpen();
 
       const section = el.querySelector('[data-slot="project-team"]')!;
-      expect(section.textContent).toContain('How Crew works in One.');
+      expect(
+        [...section.querySelectorAll('[data-slot="project-team-change"]')].map(
+          (row) => row.getAttribute('data-change'),
+        ),
+      ).toEqual(['lead:model']);
       expect(teamsApi.getTeamOverlay).toHaveBeenCalledWith({
         slug: 'crew',
         projectId: 'p1',
@@ -1741,7 +1758,7 @@ describe('Projects page', () => {
       expect(section.textContent).not.toContain('Be brief.');
     });
 
-    it('draws the team on the Team tab, and Settings keeps who runs it and the board', async () => {
+    it('draws the team and Runs as on Who runs it, and Settings keeps the board', async () => {
       const el = await mountOpen();
 
       const team = el.querySelector(
@@ -1754,6 +1771,9 @@ describe('Projects page', () => {
       expect(settings.querySelector('[data-slot="project-team"]')).toBeNull();
       expect(
         settings.querySelector('section[aria-label="Runs as"]'),
+      ).toBeNull();
+      expect(
+        el.querySelector('#project-panel-team section[aria-label="Runs as"]'),
       ).not.toBeNull();
       expect(
         settings.querySelector('section[aria-label="Task board"]'),
@@ -1763,25 +1783,12 @@ describe('Projects page', () => {
       ).toBeNull();
     });
 
-    it('adds a block with an empty overlay, narrows it to a member, and saves it to the overlay, never the team', async () => {
-      const el = await mountOpen();
+    it('adds an instruction only one member reads, from the Instructions list, and saves it to the overlay, never the team', async () => {
+      await mountOpen();
 
-      const section = el.querySelector('[data-slot="project-team"]')!;
-      expect(section.textContent).toContain('No blocks only One carries yet.');
-      await act(async () => {
-        buttonReading('+ Add block').click();
-      });
+      await addInstructionFor('Lead');
       type(field('block-block-1-title'), 'Checklist');
       type(field('block-block-1-text'), 'Run tests.');
-      for (const control of [
-        () => buttonNamed('Reaches Everyone'),
-        () => buttonReading('Picked members'),
-        () => buttonNamed('Lead'),
-      ]) {
-        await act(async () => {
-          control().click();
-        });
-      }
       await act(async () => {
         await new Promise((resolve) => {
           setTimeout(resolve, 900);
@@ -1826,18 +1833,13 @@ describe('Projects page', () => {
       );
       const el = await mountOpen();
 
-      const blocks = el.querySelector(
-        '[data-slot="project-team"] [data-slot="project-scope-instructions"]',
+      const listed = el.querySelector<HTMLElement>(
+        '#project-panel-instructions [data-block-id="block-1"]',
       )!;
-      expect(blocks).not.toBeNull();
-      expect(
-        blocks.querySelector<HTMLInputElement>('input')?.value ??
-          blocks.textContent,
-      ).toContain('Project only');
+      expect(listed.textContent).toContain('Project only');
+      expect(listed.textContent).toContain('Every Crew member');
 
-      await act(async () => {
-        buttonReading('+ Add block').click();
-      });
+      await addInstructionFor('Lead');
 
       expect(field('block-block-2-title')).not.toBeNull();
       await openBlock('block-1');
@@ -1856,7 +1858,7 @@ describe('Projects page', () => {
       expect(
         sheet.querySelector('label[for="member-project-instructions"]')
           ?.textContent,
-      ).toContain('Extra instructions for One');
+      ).toContain('Extra for One');
       const notes = sheet.querySelector<HTMLTextAreaElement>(
         '#member-project-instructions',
       )!;
@@ -1880,7 +1882,7 @@ describe('Projects page', () => {
       expect(teamsApi.saveTeam).not.toHaveBeenCalled();
     });
 
-    it('counts a member whose only project change is its extra instructions as changed', async () => {
+    it('marks a member whose only project change is its extra instructions as changed, and lists that change', async () => {
       teamsApi.getTeamOverlay.mockResolvedValue(
         overlayWire(
           { members: { lead: { extraInstructions: 'Use the staging DB.' } } },
@@ -1889,7 +1891,19 @@ describe('Projects page', () => {
       );
       const el = await mountOpen();
 
-      expect(el.textContent).toContain('1 changed for One');
+      expect(
+        el.querySelector(
+          '[data-slot="member-row"] [data-slot="member-changed-mark"]',
+        ),
+      ).not.toBeNull();
+      expect(
+        el.querySelector('[data-change="lead:extraInstructions"]')?.textContent,
+      ).toContain('“Use the staging DB.”');
+      expect(
+        el.querySelector(
+          '#project-panel-instructions [data-block-id="extra-lead"]',
+        ),
+      ).not.toBeNull();
     });
 
     it('shows No description yet in place of an empty field, and opens the field focused from Add description', async () => {
@@ -1964,7 +1978,7 @@ describe('Projects page', () => {
       expect(enter.defaultPrevented).toBe(true);
     });
 
-    it('marks a Model row the project overrides with its name, and resets it to the team’s', async () => {
+    it('marks the Runs on row the project overrides with its name, and resets it to the team’s', async () => {
       teamsApi.getTeamOverlay.mockResolvedValue(
         overlayWire(
           { members: { lead: { settings: { model: 'haiku' } } } },
@@ -1974,24 +1988,22 @@ describe('Projects page', () => {
       const el = await mountOpen();
       const sheet = await openMember(el);
 
-      const rows = [
-        ...sheet.querySelectorAll<HTMLElement>('[data-slot="overridable-row"]'),
-      ];
-      const model = rows.find((row) => row.hasAttribute('data-overridden'))!;
-      expect(rows.filter((row) => row.hasAttribute('data-overridden'))).toEqual(
-        [model],
-      );
-      expect(model.querySelector('[data-slot="scope-mark"]')?.textContent).toBe(
-        'One',
-      );
-      expect(model.textContent).toContain('Team: opus');
+      const own = sheet.querySelector<HTMLElement>(
+        '[data-slot="runs-on-own"]',
+      )!;
+      const mark = own.querySelector('[data-slot="scope-mark"]');
+      expect(mark?.getAttribute('data-scope')).toBe('project');
+      expect(mark?.textContent).toBe('One');
+      expect(
+        sheet.querySelector('[data-slot="overridable-row"][data-overridden]'),
+      ).toBeNull();
+      const reset = own.querySelector<HTMLButtonElement>(
+        '[aria-label="Reset the CLI and model to the team’s for One"]',
+      )!;
+      expect(reset.title).toContain('opus');
 
       await act(async () => {
-        sheet
-          .querySelector<HTMLButtonElement>(
-            '[aria-label="Reset Model to the team’s for One"]',
-          )!
-          .click();
+        reset.click();
       });
       await act(async () => {
         await new Promise((resolve) => {
@@ -2036,7 +2048,9 @@ describe('Projects page', () => {
         ),
       ).not.toContain('Change with chat');
       const sheet = await openMember(el);
-      expect(sheet.querySelector('section[aria-label="Model"]')).not.toBeNull();
+      expect(
+        sheet.querySelector('section[aria-label="Runs on"]'),
+      ).not.toBeNull();
     });
 
     describe('a member’s MCP servers', () => {
@@ -2092,9 +2106,7 @@ describe('Projects page', () => {
           ...document
             .querySelector<HTMLElement>('[data-slot="member-sheet"]')!
             .querySelectorAll<HTMLElement>('section'),
-        ].find(
-          (section) => section.getAttribute('aria-label') === 'Tools & MCP',
-        )!;
+        ].find((section) => section.getAttribute('aria-label') === 'Tools')!;
       const openMcpDialog = async (): Promise<void> => {
         await act(async () => {
           mcpGroup()
@@ -2450,7 +2462,7 @@ describe('Projects page', () => {
 
       await act(async () => {
         [...sheet.querySelectorAll<HTMLButtonElement>('button')]
-          .find((button) => button.textContent?.includes('Add pool member'))!
+          .find((button) => button.textContent?.includes('Add fallback'))!
           .click();
       });
       await act(async () => {
@@ -2514,7 +2526,7 @@ describe('Projects page', () => {
       await act(async () => {
         [
           ...el.querySelectorAll<HTMLButtonElement>(
-            '[data-slot="project-team"] button',
+            '[data-slot="project-manage-team"]',
           ),
         ]
           .find((b) => b.textContent === 'Manage team')!
@@ -2568,7 +2580,7 @@ describe('Projects page', () => {
       await act(async () => {
         [
           ...el.querySelectorAll<HTMLButtonElement>(
-            '[data-slot="project-team"] button',
+            '[data-slot="project-manage-team"]',
           ),
         ]
           .find((b) => b.textContent === 'Manage team')!
@@ -2694,14 +2706,14 @@ describe('Projects page', () => {
     expect(rows(el)).toHaveLength(0);
   });
 
-  it('says what a project is above the gallery once there are projects', async () => {
+  it('says what a project is only in the empty state, not above a gallery that has projects', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'Geniro', folder: '/Users/me/code/geniro' }),
     ]);
 
     const el = await mount();
 
-    expect(el.textContent).toContain(PROJECT_MEANING);
+    expect(el.textContent).not.toContain(PROJECT_MEANING);
     expect(el.querySelector('[data-slot="empty-state"]')).toBeNull();
   });
 

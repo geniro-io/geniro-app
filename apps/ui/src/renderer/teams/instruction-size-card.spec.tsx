@@ -114,11 +114,31 @@ describe('InstructionSizeCard', () => {
     ).toContain('[&>ul]:flex-row');
   });
 
-  it('says when the measured turn is one answering a call', () => {
-    expect(render().textContent).not.toContain('answering a call');
+  it('says in the size line’s tooltip when the measured turn is one answering a call', () => {
+    const titleOf = (host: HTMLElement): string =>
+      [...host.querySelectorAll('span')].find(
+        (span) => span.textContent === 'every turn',
+      )?.title ?? '';
+    expect(titleOf(render())).not.toContain('answering a call');
+    expect(titleOf(render({ size: { ...MANAGER, turn: 'call' } }))).toContain(
+      'Measured for a turn answering a call',
+    );
+  });
+
+  it('folded, keeps the bar and its legend shut until Details is pressed', () => {
+    const host = render({ folded: true });
+
+    expect(host.textContent).toContain('~37.8k tokens');
     expect(
-      render({ size: { ...MANAGER, turn: 'call' } }).textContent,
-    ).toContain('Measured for a turn answering a call');
+      host.querySelector('[data-slot="instruction-size-categories"]'),
+    ).toBeNull();
+    const details = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Details',
+    )!;
+    act(() => details.click());
+    expect(
+      host.querySelector('[data-slot="instruction-size-categories"]'),
+    ).not.toBeNull();
   });
 
   it('keeps the last measurement up while the next one runs', () => {

@@ -501,13 +501,15 @@ export function ProjectDetail({
               />
             </PropertyRow>
           </PropertyGroup>
-          <p
-            data-slot="project-runs-as-preview"
-            className="m-0 type-description text-muted-foreground">
-            {targetOf(project) === null
-              ? NO_AGENT_YET
-              : `Changes apply to ${project.name}’s runs only.`}
-          </p>
+          {targetOf(project) === null || scope !== null ? (
+            <p
+              data-slot="project-runs-as-preview"
+              className="m-0 type-description text-muted-foreground">
+              {targetOf(project) === null
+                ? NO_AGENT_YET
+                : `Changes apply to ${project.name}’s runs only.`}
+            </p>
+          ) : null}
         </SettingsGroup>
         {teamSlug === null ? (
           <SettingsGroup title="Team">

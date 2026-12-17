@@ -979,7 +979,7 @@ describe('Teams — the projects that run it', () => {
 
     await press('Manifest');
 
-    expect(openProject).toHaveBeenCalledWith('p1');
+    expect(openProject).toHaveBeenCalledWith('p1', 'team');
   });
 
   it('says nothing about projects when none defaults to it', async () => {
@@ -2150,7 +2150,7 @@ describe('Teams — instruction blocks', () => {
   it('adds a block for everyone, then narrows it to the members picked', async () => {
     await openBuilder();
 
-    await press('Add instruction block');
+    await press('Add block');
     await type(container.querySelector('#block-block-1-title'), 'Checklist');
     await type(container.querySelector('#block-block-1-text'), 'Run tests.');
     await wait(900);
@@ -2178,7 +2178,7 @@ describe('Teams — instruction blocks', () => {
 
   it('removes a block', async () => {
     await openBuilder();
-    await press('Add instruction block');
+    await press('Add block');
     await wait(900);
     expect(lastSaved().instructionBlocks).toHaveLength(1);
 
@@ -2191,7 +2191,7 @@ describe('Teams — instruction blocks', () => {
 
   it('redraws only the block while its text is typed, and writes it once the user pauses', async () => {
     await openBuilder();
-    await press('Add instruction block');
+    await press('Add block');
     await wait(900);
     const field = container.querySelector<HTMLTextAreaElement>(
       '#block-block-1-text',
@@ -2214,7 +2214,7 @@ describe('Teams — instruction blocks', () => {
 
   it('writes the block text typed just before Back, though the pause never came', async () => {
     await openBuilder();
-    await press('Add instruction block');
+    await press('Add block');
     await wait(900);
     await type(container.querySelector('#block-block-1-title'), 'Checklist');
 
@@ -2958,7 +2958,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toBe('Russian');
   });
 
-  it('shows each block’s tokens and every member’s total on the Team tab, with no member selected', async () => {
+  it('shows each block’s tokens on Setup and every member’s total on Statistics, with no member selected', async () => {
     await openBuilder();
     await wait(700);
 
@@ -2968,6 +2968,11 @@ describe('Teams — a member’s always-on instruction size', () => {
         '[data-block-id="settings"] [data-slot="block-tokens"]',
       )?.textContent,
     ).toBe('~1.5k');
+    expect(
+      container.querySelector('[data-slot="team-instruction-sizes"]'),
+    ).toBeNull();
+    await press('Statistics');
+    await wait(700);
     const totals = container.querySelector(
       '[data-slot="team-instruction-sizes"]',
     );
@@ -2995,16 +3000,16 @@ describe('Teams — a member’s always-on instruction size', () => {
     expect(block()?.textContent).toContain('carried by 1 member');
   });
 
-  it('asks nothing on another tab while no member is selected', async () => {
+  it('asks nothing on the Memory tab while no member is selected', async () => {
     await openBuilder();
-    await press('Statistics');
+    await press('Memory');
     await wait(700);
 
     expect(measureInstructionSizes).not.toHaveBeenCalled();
     expect(measureFreshSessionBases).not.toHaveBeenCalled();
   });
 
-  it('shows on the Team tab what each member’s fresh session starts with, per project', async () => {
+  it('shows on the Statistics tab what each member’s fresh session starts with, per project', async () => {
     measureFreshSessionBases.mockImplementation(async () => ({
       runsRead: 12,
       measuredAt: '2026-11-24T00:00:00.000Z',
@@ -3136,6 +3141,9 @@ describe('Teams — a member’s always-on instruction size', () => {
       ],
     }));
     await openBuilder();
+    await wait(700);
+    expect(measureFreshSessionBases).not.toHaveBeenCalled();
+    await press('Statistics');
     await wait(700);
 
     expect(measureFreshSessionBases).toHaveBeenCalledWith(
@@ -4345,12 +4353,12 @@ describe('Teams — the team page', () => {
     ).not.toBeNull();
   });
 
-  it('switches between the Team, Memory and Statistics tabs with the arrow keys', async () => {
+  it('switches between the Setup, Memory and Statistics tabs with the arrow keys', async () => {
     await openBuilder();
     const selectedTab = (): string | null | undefined =>
       container.querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent;
-    expect(selectedTab()).toBe('Team');
+    expect(selectedTab()).toBe('Setup');
 
     const tab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-selected="true"]',
@@ -4362,7 +4370,7 @@ describe('Teams — the team page', () => {
     });
     expect(selectedTab()).toBe('Memory');
     await wait(0);
-    expect(document.body.textContent).toContain('No team memories yet.');
+    expect(document.body.textContent).toContain('No notes yet.');
 
     await act(async () => {
       document.activeElement!.dispatchEvent(
@@ -4526,14 +4534,21 @@ describe('Teams — the team page', () => {
     expect(readTeamStats).not.toHaveBeenCalled();
   });
 
-  it('reads the full statistics once a member’s Results tab is shown, not on opening the member', async () => {
-    await openBuilder();
-    await press('Open Lead');
-    expect(readTeamStats).not.toHaveBeenCalled();
+  it('reads the full statistics once a member’s Results group is jumped to, not on opening the member', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      await openBuilder();
+      await press('Open Lead');
+      expect(readTeamStats).not.toHaveBeenCalled();
 
-    await press('Results');
+      await press('Results');
 
-    expect(readTeamStats).toHaveBeenCalledWith({ slug: 'dev-team' });
+      expect(readTeamStats).toHaveBeenCalledWith({ slug: 'dev-team' });
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
   });
 });
 

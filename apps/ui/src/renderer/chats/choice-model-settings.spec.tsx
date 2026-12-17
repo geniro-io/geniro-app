@@ -174,6 +174,11 @@ function agentsListing(
 
 describe('ChoiceModelSettings — a stored id the CLI lists under an alias', () => {
   const ALIASED = [
+    {
+      id: 'default',
+      label: 'Default (recommended)',
+      resolvedModel: 'claude-opus-5-5',
+    },
     { id: 'sonnet', label: 'Sonnet', resolvedModel: 'claude-sonnet-5-5' },
     { id: 'opus', label: 'Opus', resolvedModel: 'claude-opus-5-5' },
   ];

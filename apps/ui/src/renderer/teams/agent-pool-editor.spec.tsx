@@ -24,7 +24,11 @@ import type {
 import { PENDING_MODEL_SETTINGS_TEXT } from '../chats/model-settings-select';
 import type { DaemonApis } from '../daemon-api';
 import type * as remoteSession from '../remote/remote-session';
-import { AgentPoolEditor } from './agent-pool-editor';
+import {
+  PoolApprovalRows,
+  PoolRunsOnRows,
+  PoolToolsRows,
+} from './agent-pool-editor';
 import type { RegistryServers } from './node-mcp-switches';
 
 vi.mock('../remote/remote-session', async (importOriginal) => ({
@@ -78,28 +82,84 @@ function cliServerRow(name: string, turnReason: string | null = null): unknown {
   };
 }
 
+type EditorProps = {
+  members: TeamAgentPoolMember[];
+  agentsApi: DaemonApis['agents'] | null;
+  capabilities: CapabilitiesDto;
+  nodeApproval: ComponentProps<typeof PoolApprovalRows>['nodeApproval'];
+  nodeAutoCompactPercent: number | undefined;
+  configProfiles: ComponentProps<typeof PoolRunsOnRows>['configProfiles'];
+  onChange: (next: TeamAgentPoolMember[] | undefined) => void;
+} & Pick<
+  ComponentProps<typeof PoolToolsRows>,
+  'registryState' | 'onSetCopy' | 'mcpRegistryApi'
+>;
+
+/** A member's fallbacks as the sheet draws them: rows 2…N of Runs on, their approvals, and their tools. */
+function Editor({
+  members,
+  agentsApi,
+  capabilities,
+  nodeApproval,
+  nodeAutoCompactPercent,
+  configProfiles,
+  onChange,
+  registryState = null,
+  onSetCopy,
+  mcpRegistryApi = null,
+}: EditorProps): React.JSX.Element {
+  return (
+    <>
+      <div data-slot="runs-on-panel">
+        <PoolRunsOnRows
+          members={members}
+          agentsApi={agentsApi}
+          capabilities={capabilities}
+          capabilitiesLoading={false}
+          defaultAgent="claude"
+          nodeAutoCompactPercent={nodeAutoCompactPercent}
+          recentConfigDirs={{}}
+          configProfiles={configProfiles}
+          pickFolder={async () => null}
+          onChange={onChange}
+        />
+        <PoolApprovalRows
+          members={members}
+          capabilities={capabilities}
+          nodeApproval={nodeApproval}
+          onChange={onChange}
+        />
+      </div>
+      <PoolToolsRows
+        members={members}
+        agentsApi={agentsApi}
+        mcpRegistryApi={mcpRegistryApi}
+        capabilities={capabilities}
+        registryState={registryState}
+        {...(onSetCopy === undefined ? {} : { onSetCopy })}
+        onChange={onChange}
+      />
+    </>
+  );
+}
+
 function renderEditor(
   members: TeamAgentPoolMember[],
   agentsApi: DaemonApis['agents'] | null = null,
   nodeAutoCompactPercent: number | undefined = undefined,
-  extra: Partial<ComponentProps<typeof AgentPoolEditor>> = {},
+  extra: Partial<EditorProps> = {},
 ): ReturnType<typeof vi.fn> {
   const onChange = vi.fn();
   ({ root, container } = openRoot());
   act(() => {
     root?.render(
-      <AgentPoolEditor
+      <Editor
         members={members}
         agentsApi={agentsApi}
-        mcpRegistryApi={null}
         capabilities={CAPABILITIES}
-        capabilitiesLoading={false}
-        defaultAgent="claude"
         nodeApproval="acceptEdits"
         nodeAutoCompactPercent={nodeAutoCompactPercent}
-        recentConfigDirs={{}}
         configProfiles={[]}
-        pickFolder={async () => null}
         onChange={onChange}
         {...extra}
       />,
@@ -151,22 +211,22 @@ function chooseSetting(setting: string, value: string): void {
   pressNode(valueRow(value));
 }
 
-describe('AgentPoolEditor', () => {
-  it('adds a member on the team member’s own CLI', () => {
+describe('a member’s fallbacks', () => {
+  it('adds a fallback on the member’s own CLI', () => {
     const onChange = renderEditor([]);
-    press(button('Add pool member'));
+    press(button('Add fallback'));
     expect(onChange).toHaveBeenCalledWith([{ agent: 'claude' }]);
   });
 
-  it('starts a new member at the team member’s own auto-compact threshold', () => {
+  it('starts a new fallback at the member’s own auto-compact threshold', () => {
     const onChange = renderEditor([], null, 80);
-    press(button('Add pool member'));
+    press(button('Add fallback'));
     expect(onChange).toHaveBeenCalledWith([
       { agent: 'claude', autoCompactPercent: 80 },
     ]);
   });
 
-  it('sets a member’s own auto-compact threshold, and clears it with off', () => {
+  it('sets a fallback’s own auto-compact threshold, and clears it with off', () => {
     const onChange = renderEditor([{ agent: 'codex', autoCompactPercent: 80 }]);
     chooseSetting('Auto-compact', 'at 60%');
     expect(onChange).toHaveBeenLastCalledWith([
@@ -178,42 +238,48 @@ describe('AgentPoolEditor', () => {
     ]);
   });
 
-  it('sets a member’s own approval mode, showing the team member’s until it does', () => {
+  it('sets a fallback’s own approval mode, showing the member’s until it does', () => {
     const onChange = renderEditor([{ agent: 'claude' }]);
     const trigger = document.querySelector(
-      '[aria-label="Tool-approval mode for member 2"]',
+      '[aria-label="Tool-approval mode for fallback 2"]',
     );
     expect(trigger?.textContent).toContain('accept edits');
-    choose('Tool-approval mode for member 2', 'auto-approve');
+    choose('Tool-approval mode for fallback 2', 'auto-approve');
     expect(onChange).toHaveBeenLastCalledWith([
       { agent: 'claude', approval: 'auto' },
     ]);
   });
 
-  it('numbers existing members from 2 — the team member itself is member 1', () => {
+  it('numbers fallbacks from 2 — the member’s own settings are row 1', () => {
     renderEditor([{ agent: 'codex' }]);
-    expect(container?.textContent).toContain('Member 2');
+    expect(
+      document
+        .querySelector('[data-slot="runs-on-fallback"]')
+        ?.getAttribute('data-number'),
+    ).toBe('2');
+    expect(container?.textContent).toContain('Fallback 2 · Codex');
   });
 
-  it('removing the last member clears the pool rather than leaving an empty list', () => {
+  it('removing the last fallback clears the pool rather than leaving an empty list', () => {
     const onChange = renderEditor([{ agent: 'codex' }]);
-    press(button('Remove member 2'));
+    press(button('Remove fallback 2'));
     expect(onChange).toHaveBeenCalledWith(undefined);
   });
 
-  it('moves a member down', () => {
+  it('moves a fallback up, and offers no move up for the first', () => {
     const onChange = renderEditor([
       { agent: 'codex' },
       { agent: 'claude', configDir: '/p' },
     ]);
-    press(button('Move member 2 down'));
+    expect(button('Move fallback 2 up').disabled).toBe(true);
+    press(button('Move fallback 3 up'));
     expect(onChange).toHaveBeenCalledWith([
       { agent: 'claude', configDir: '/p' },
       { agent: 'codex' },
     ]);
   });
 
-  it('moves a member’s ROW with it, not just its values', () => {
+  it('moves a fallback’s ROW with it, not just its values', () => {
     // Keyed by position, the row left in place would be handed the other
     // member's settings — and with them its fetched lists and open picker.
     function Harness(): React.JSX.Element {
@@ -222,18 +288,13 @@ describe('AgentPoolEditor', () => {
         { agent: 'claude', configDir: '/p' },
       ]);
       return (
-        <AgentPoolEditor
+        <Editor
           members={members}
           agentsApi={null}
-          mcpRegistryApi={null}
           capabilities={CAPABILITIES}
-          capabilitiesLoading={false}
-          defaultAgent="claude"
           nodeApproval="auto"
           nodeAutoCompactPercent={undefined}
-          recentConfigDirs={{}}
           configProfiles={[]}
-          pickFolder={async () => null}
           onChange={(next) => setMembers(next ?? [])}
         />
       );
@@ -241,16 +302,16 @@ describe('AgentPoolEditor', () => {
     ({ root, container } = openRoot());
     act(() => root?.render(<Harness />));
     const rows = (): Element[] => [
-      ...document.querySelectorAll('[data-slot="agent-pool-member"]'),
+      ...document.querySelectorAll('[data-slot="runs-on-fallback"]'),
     ];
     const codexRow = rows()[0];
 
-    press(button('Move member 2 down'));
+    press(button('Move fallback 3 up'));
 
     expect(rows()[1]).toBe(codexRow);
   });
 
-  it('offers a member its model’s context window and other settings', async () => {
+  it('offers a fallback its model’s context window and other settings', async () => {
     const agentsApi = withVocabulary({
       listAgentModels: vi.fn(async () => []),
       listAgentEfforts: vi.fn(async () => ({
@@ -318,7 +379,7 @@ describe('AgentPoolEditor', () => {
       agentsApi,
     );
     const member = (): Element =>
-      document.querySelector('[data-slot="agent-pool-member"]')!;
+      document.querySelector('[data-slot="runs-on-fallback"]')!;
 
     expect(member().textContent).toContain('Loading models');
     expect(findSettingRow('Effort')).toBeNull();
@@ -339,7 +400,7 @@ describe('AgentPoolEditor', () => {
     expect(findSettingRow('Effort')).not.toBeNull();
   });
 
-  it('switching a member’s CLI drops the settings the old CLI offered, and keeps its threshold', () => {
+  it('switching a fallback’s CLI drops the settings the old CLI offered, and keeps its threshold', () => {
     const onChange = renderEditor([
       {
         agent: 'claude',
@@ -350,7 +411,7 @@ describe('AgentPoolEditor', () => {
         autoCompactPercent: 70,
       },
     ]);
-    const trigger = document.querySelector('[aria-label="CLI for member 2"]');
+    const trigger = document.querySelector('[aria-label="CLI for fallback 2"]');
     if (!trigger) {
       throw new Error('no CLI picker');
     }
@@ -373,12 +434,12 @@ describe('AgentPoolEditor', () => {
     );
     expect(
       [...document.querySelectorAll('button')].some(
-        (b) => (b.textContent ?? '').trim() === 'Add pool member',
+        (b) => (b.textContent ?? '').trim() === 'Add fallback',
       ),
     ).toBe(false);
   });
 
-  it('warns on a member whose CLI does not offer the approval mode it runs', () => {
+  it('warns on a fallback whose CLI does not offer the approval mode it runs', () => {
     renderEditor([
       { agent: 'codex' },
       { agent: 'claude' },
@@ -391,7 +452,7 @@ describe('AgentPoolEditor', () => {
     expect(notes[0]?.textContent).toContain('“accept edits”');
   });
 
-  it('switches a member’s OWN MCP servers off, never the team member’s', async () => {
+  it('switches a fallback’s OWN MCP servers off, in the Tools group, never the member’s', async () => {
     const agentsApi = withVocabulary({
       listAgentModels: vi.fn(async () => []),
       listAgentEfforts: vi.fn(async () => ({
@@ -449,7 +510,7 @@ describe('AgentPoolEditor', () => {
     ]);
   });
 
-  it('switches a member’s CLI copy of a Geniro server, its switch not locked', async () => {
+  it('switches a fallback’s CLI copy of a Geniro server, its switch not locked', async () => {
     const agentsApi = withVocabulary({
       listAgentModels: vi.fn(async () => []),
       listAgentEfforts: vi.fn(async () => ({
@@ -549,39 +610,42 @@ describe('AgentPoolEditor', () => {
       reads: undefined,
       color: undefined,
     },
-  ] as const)('names $name on a member’s chip', ({ member, reads, color }) => {
-    renderEditor([member], null, undefined, {
-      capabilities: {
-        ...CAPABILITIES,
-        configDirs: [
-          { agent: 'claude', unavailableReason: null },
-          { agent: 'codex', unavailableReason: 'no profiles' },
-        ],
-      },
-      configProfiles: [
-        {
-          id: 'm',
-          name: 'Claude Manifest',
-          agent: 'claude',
-          dir: '/profiles/manifest',
-          color: 'orange',
+  ] as const)(
+    'names $name on a fallback’s chip',
+    ({ member, reads, color }) => {
+      renderEditor([member], null, undefined, {
+        capabilities: {
+          ...CAPABILITIES,
+          configDirs: [
+            { agent: 'claude', unavailableReason: null },
+            { agent: 'codex', unavailableReason: 'no profiles' },
+          ],
         },
-      ],
-    });
-    const chip = modelChip();
+        configProfiles: [
+          {
+            id: 'm',
+            name: 'Claude Manifest',
+            agent: 'claude',
+            dir: '/profiles/manifest',
+            color: 'orange',
+          },
+        ],
+      });
+      const chip = modelChip();
 
-    expect(chip.querySelector('[data-slot="chip-profile"]')?.textContent).toBe(
-      reads,
-    );
-    expect(chip.querySelector<HTMLElement>('[data-color]')?.dataset.color).toBe(
-      color,
-    );
-    expect(chip.getAttribute('title')?.includes('Profile:')).toBe(
-      reads !== undefined,
-    );
-  });
+      expect(
+        chip.querySelector('[data-slot="chip-profile"]')?.textContent,
+      ).toBe(reads);
+      expect(
+        chip.querySelector<HTMLElement>('[data-color]')?.dataset.color,
+      ).toBe(color);
+      expect(chip.getAttribute('title')?.includes('Profile:')).toBe(
+        reads !== undefined,
+      );
+    },
+  );
 
-  it('offers Sign in on a Geniro server in a member’s window, signing in through the registry it was given', async () => {
+  it('offers Sign in on a Geniro server in a fallback’s window, signing in through the registry it was given', async () => {
     const agentsApi = withVocabulary({
       listAgentModels: vi.fn(async () => []),
       listAgentEfforts: vi.fn(async () => ({

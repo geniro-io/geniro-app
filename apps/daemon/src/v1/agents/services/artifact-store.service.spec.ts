@@ -366,6 +366,25 @@ describe('ArtifactStoreService', () => {
       expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
     });
 
+    it('refuses a real picture that text around it makes look like markup, as a browser draws it', async () => {
+      for (const html of [
+        '<p title="<script>"></p><img src="/etc/hosts"><p>x</p>',
+        '<!--><img src="/etc/hosts"><!-- -->',
+        '<svg><style><img src="/etc/hosts"></style></svg>',
+        '<textarea><script></textarea><img src="/etc/hosts">',
+        '<image src="/etc/hosts">',
+      ]) {
+        const result = await publish({ id: 'plan', html });
+
+        expect(result.ok).toBe(false);
+        if (result.ok) {
+          return;
+        }
+        expect(result.reason).toContain('outside the folders');
+      }
+      expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
+    });
+
     it('publishes a page whose script writes an <img tag as text, and still copies the pictures beside it', async () => {
       const bytes = pngNamed('beside');
       const shot = imageFile('beside.png', bytes);
@@ -1665,6 +1684,48 @@ describe('ArtifactStoreService', () => {
           `images/${name} is no longer stored with this page`,
         ),
       });
+    });
+
+    it('carries over an edit a picture its version stored for a path in a script string, and reads nothing for it', async () => {
+      const bytes = pngNamed('gallery');
+      const shot = imageFile('gallery.png', bytes);
+      const name = `${sha256(bytes)}.png`;
+      const key = await keyOf(`<p>see</p><img src="${shot}">`);
+      const script = (path: string) =>
+        `<script>box.innerHTML = '<img src="${path}">';</script>`;
+      writeFileSync(
+        join(root, RUN, 'plan', 'v1.source.html'),
+        `<p>see</p>${script(shot)}`,
+      );
+      writeFileSync(
+        join(root, RUN, 'plan', 'v1.html'),
+        `<p>see</p>${script(`images/${name}`)}`,
+      );
+      rmSync(shot);
+
+      const first = await patch(1, [edit('see', 'look')]);
+      const second = await patch(2, [edit('look', 'watch')]);
+
+      expect(first.ok && second.ok).toBe(true);
+      expect(store.read(RUN, 'plan', 2, key)).toBe(
+        `<p>look</p>${script(`images/${name}`)}`,
+      );
+      expect(store.read(RUN, 'plan', 3, key)).toBe(
+        `<p>watch</p>${script(`images/${name}`)}`,
+      );
+      expect(readdirSync(join(root, RUN, 'plan', 'images'))).toEqual([name]);
+    });
+
+    it('does not read a file a script string names that its page never stored', async () => {
+      const key = await keyOf('<p>see</p>');
+      const other = imageFile('other.png', pngNamed('other'));
+      const script = `<script>box.innerHTML = '<img src="${other}">';</script>`;
+
+      const result = await patch(1, [edit('see', `see${script}`)]);
+
+      expect(result.ok).toBe(true);
+      expect(store.read(RUN, 'plan', 2, key)).toBe(`<p>see${script}</p>`);
+      expect(existsSync(join(root, RUN, 'plan', 'images'))).toBe(false);
     });
 
     it('ignores a picture map entry that is not a stored picture name', async () => {

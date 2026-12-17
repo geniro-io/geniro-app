@@ -45,13 +45,13 @@ describe('mapMediaSources', () => {
 });
 
 describe('mediaTagsAreWhole', () => {
-  it('accepts closed media tags and refuses an unclosed one or a `>` inside a quoted value', () => {
+  it('accepts closed media tags, a `>` inside a quoted value among them, and refuses an unclosed one', () => {
     expect(mediaTagsAreWhole('<video src="/tmp/v.mp4" controls></video>')).toBe(
       true,
     );
     expect(mediaTagsAreWhole('<audio src="/tmp/a.mp3">')).toBe(true);
     expect(mediaTagsAreWhole('<audio title="a > b" src="/tmp/a.mp3">')).toBe(
-      false,
+      true,
     );
     expect(mediaTagsAreWhole('<p>x</p><video src="/tmp/v.mp4')).toBe(false);
   });
@@ -89,32 +89,35 @@ describe('mapImageSources', () => {
     );
   });
 
-  it('reads no src out of a tag whose quoted value holds a `>`, and leaves it as written', () => {
-    // The tag ends at that `>`, so the source after it is not in the text the scanner
-    // reads. imageTagsAreWhole refuses such a page; nothing is guessed here.
-    const html = '<img alt="a > b" src="/tmp/x.png">';
+  it('reads the src of a tag whose quoted value holds a `>`, which is part of the value', () => {
     const seen: string[] = [];
-    const out = mapImageSources(html, (src) => {
+    const out = mapImageSources('<img alt="a > b" src="/tmp/x.png">', (src) => {
       seen.push(src);
       return 'images/x.png';
     });
 
-    expect(seen).toEqual([]);
-    expect(out).toBe(html);
+    expect(seen).toEqual(['/tmp/x.png']);
+    expect(out).toBe('<img alt="a > b" src="images/x.png">');
   });
 
-  it('does not take a src= that opens a quoted alt text for the src', () => {
-    const seen: string[] = [];
-    const out = mapImageSources(
-      '<img alt="src=/tmp/nope.png" src="/tmp/y.png">',
-      (src) => {
-        seen.push(src);
-        return 'images/y.png';
-      },
-    );
+  it('does not take a src= inside another attribute value for the src', () => {
+    for (const alt of [
+      'src=/tmp/nope.png',
+      'see src=/tmp/nope.png',
+      "it's src='/tmp/nope.png'",
+    ]) {
+      const seen: string[] = [];
+      const out = mapImageSources(
+        `<img alt="${alt}" src="/tmp/y.png">`,
+        (src) => {
+          seen.push(src);
+          return 'images/y.png';
+        },
+      );
 
-    expect(seen).toEqual(['/tmp/y.png']);
-    expect(out).toBe('<img alt="src=/tmp/nope.png" src="images/y.png">');
+      expect(seen).toEqual(['/tmp/y.png']);
+      expect(out).toBe(`<img alt="${alt}" src="images/y.png">`);
+    }
   });
 
   it('maps only the first src, which is the one a browser shows', () => {
@@ -186,7 +189,7 @@ describe('mapImageSources, as a browser reads a tag', () => {
     expect(mapImageSources(html, () => 'images/a.png')).toBe(html);
   });
 
-  it('stops at the first tag that is never closed, as a browser drops the rest of the page', () => {
+  it('leaves the tag the page ends inside as written, since a browser drops it', () => {
     // The first picture is rewritten; the second tag has no `>`, so the page is
     // written back from it on, as the agent wrote it.
     const html = '<img src="/tmp/a.png"><img src="/tmp/b.png';
@@ -227,8 +230,23 @@ describe('imageTagsAreWhole', () => {
     expect(imageTagsAreWhole("<img src=/tmp/it's.png><p>don't</p>")).toBe(true);
   });
 
-  it('refuses a `>` inside a quoted value, which a browser reads as the tag ending early', () => {
-    expect(imageTagsAreWhole('<img alt="a > b" src="/tmp/x.png">')).toBe(false);
+  it('accepts a `>` inside a quoted value, which a browser reads as part of the value', () => {
+    expect(imageTagsAreWhole('<img alt="a > b" src="/tmp/x.png">')).toBe(true);
+  });
+
+  it('refuses a page that ends inside the opening of an image, however it is spelled', () => {
+    for (const end of [
+      '<img',
+      '<IMG alt="x',
+      '<image src=/tmp/a.png',
+      '<img src="/tmp/a.png"/',
+    ]) {
+      expect(imageTagsAreWhole(`<div><p>hi ${end}`)).toBe(false);
+    }
+  });
+
+  it('does not refuse a page that ends inside some other tag', () => {
+    expect(imageTagsAreWhole('<p>hi</p><div class="x')).toBe(true);
   });
 
   it('refuses a tag that never closes at the end of the page', () => {
@@ -275,7 +293,6 @@ describe('an <img inside a script, a style or a comment', () => {
     expect(imageTagsAreWhole(`${SCRIPT_STRINGS}<img src="/tmp/a.png`)).toBe(
       false,
     );
-    expect(imageTagsAreWhole('<img alt="a > b" src="/tmp/x.png">')).toBe(false);
   });
 
   it('leaves the real pictures around it to be read, in the order the page has them', () => {
@@ -385,6 +402,129 @@ describe('mapMediaSources and mediaTagsAreWhole on text', () => {
     expect(out).toBe(html);
     expect(mediaTagsAreWhole(html)).toBe(true);
     expect(mediaTagsAreWhole(`${html}<audio src="/tmp/a.mp3`)).toBe(false);
+  });
+});
+
+describe('an <img the browser draws', () => {
+  const DRAWN: [string, string][] = [
+    [
+      'after a <script in an attribute value',
+      '<p title="<script>"></p><img src="/etc/hosts"><p>x</p>',
+    ],
+    [
+      'after a <!-- in an attribute value',
+      '<p title="<!--"></p><img src="/etc/hosts"><p>--></p>',
+    ],
+    ['after an empty comment', '<!--><img src="/etc/hosts"><!-- -->'],
+    [
+      'after a comment that is only a dash',
+      '<!---><img src="/etc/hosts"><!-- -->',
+    ],
+    [
+      'after a comment closed by --!>',
+      '<!-- a --!><img src="/etc/hosts"><!-- -->',
+    ],
+    [
+      'in an svg style, which is not raw text there',
+      '<svg><style><img src="/etc/hosts"></style></svg>',
+    ],
+    [
+      'after a textarea holding a script opener',
+      '<textarea><script></textarea><img src="/etc/hosts"><p>x</p>',
+    ],
+    [
+      'written as <image, which a browser reads as <img',
+      '<image src="/etc/hosts">',
+    ],
+    [
+      'inside a template, which a script clones',
+      '<template><img src="/etc/hosts"></template>',
+    ],
+    [
+      'after a title holding a script opener',
+      '<title><script></title><img src="/etc/hosts">',
+    ],
+  ];
+
+  it.each(DRAWN)('is read when it stands %s', (_name, html) => {
+    const seen: string[] = [];
+
+    const out = mapImageSources(html, (src) => {
+      seen.push(src);
+      return 'images/x.png';
+    });
+
+    expect(seen).toEqual(['/etc/hosts']);
+    expect(out).toBe(html.replace('/etc/hosts', 'images/x.png'));
+  });
+
+  it('is text where the browser reads text: in a textarea, a title, a noscript and a script in a template', () => {
+    const seen: string[] = [];
+
+    mapImageSources(
+      '<textarea><img src="/tmp/a.png"></textarea><title><img src="/tmp/b.png"></title>' +
+        '<noscript><img src="/tmp/c.png"></noscript>' +
+        '<template><script>x = \'<img src="/tmp/d.png">\'</script></template>',
+      (src) => {
+        seen.push(src);
+        return src;
+      },
+    );
+
+    expect(seen).toEqual([]);
+  });
+
+  it('is read in order of the page even where the parser moves it, as it does out of a table', () => {
+    const seen: string[] = [];
+
+    const out = mapImageSources(
+      '<img src="/tmp/a.png"><table><img src="/tmp/b.png"><tr><td><img src="/tmp/c.png"></td></tr></table>',
+      (src) => {
+        seen.push(src);
+        return src.replace('/tmp/', 'images/');
+      },
+    );
+
+    expect(seen).toEqual(['/tmp/a.png', '/tmp/b.png', '/tmp/c.png']);
+    expect(out).toBe(
+      '<img src="images/a.png"><table><img src="images/b.png"><tr><td><img src="images/c.png"></td></tr></table>',
+    );
+  });
+
+  it('is found in a page nested a hundred thousand elements deep', () => {
+    const html = `${'<b>'.repeat(100_000)}<img src="/tmp/deep.png">`;
+    const seen: string[] = [];
+
+    mapImageSources(html, (src) => {
+      seen.push(src);
+      return src;
+    });
+
+    expect(seen).toEqual(['/tmp/deep.png']);
+  });
+
+  it('is not a media element: <video> and <audio> in an svg are left to the svg', () => {
+    const seen: string[] = [];
+
+    mapMediaSources(
+      '<svg><video src="/tmp/v.mp4"></video></svg><video src="/tmp/w.mp4">',
+      (src) => {
+        seen.push(src);
+        return src;
+      },
+    );
+
+    expect(seen).toEqual(['/tmp/w.mp4']);
+  });
+});
+
+describe('mapStoredImageSources on a page of many unclosed openers', () => {
+  it('reads it in linear time', () => {
+    const started = performance.now();
+    mapStoredImageSources('<img alt="x" '.repeat(45_000), () => 'images/a.png');
+    mapStoredMediaSources(`${'<video '.repeat(60_000)}`, () => 'media/a.mp4');
+
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
 

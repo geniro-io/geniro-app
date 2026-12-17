@@ -53,6 +53,7 @@ import {
   isArtifactMediaExtension,
   isLocalSource,
   mapImageSources,
+  mapStoredImageSources,
 } from '../utils/artifact-html-images';
 import {
   localPathOf,
@@ -789,6 +790,10 @@ export class ArtifactStoreService {
    * byte cap counts every reference, because the served page carries each one in
    * full. A spelling repeated on the page is read once; two spellings of one file
    * store one copy, since a copy is named by its bytes.
+   *
+   * Only markup names a file to read. A revision still carries over, from the
+   * copies its version stored, a path an `<img>` in a script string names, and
+   * reads nothing for it.
    */
   private preparePage(
     html: string,
@@ -798,25 +803,21 @@ export class ArtifactStoreService {
     if (!imageTagsAreWhole(html)) {
       throw new BadRequestException(
         'ARTIFACT_IMAGE_TAG_UNCLOSED',
-        'an <img> tag in this page does not close, so a picture in it cannot be read — close every tag, and write a > inside an attribute value as &gt;',
+        'an <img> tag in this page does not close, so a picture in it cannot be read — close every tag',
       );
     }
     const byPath = new Map<string, PageImage>();
     const images = new Map<string, PageImage>();
     const pictures = new Map<string, string>();
     let shown = 0;
-    const rewritten = mapImageSources(html, (src) => {
-      if (!isLocalSource(src)) {
-        return src;
-      }
-      const stored = base === null ? null : storedImageName(src);
-      const path = stored === null ? localPathOf(src) : src;
+    const place = (
+      path: string,
+      read: () => PageImage,
+      remember: boolean,
+    ): string => {
       let picture = byPath.get(path);
       if (picture === undefined) {
-        const image =
-          stored === null || base === null
-            ? this.readPageImage(path, roots, base)
-            : this.readKeptImage(base, stored);
+        const image = read();
         const { name } = image;
         picture = images.get(name);
         if (picture === undefined) {
@@ -830,7 +831,7 @@ export class ArtifactStoreService {
           images.set(name, picture);
         }
         byPath.set(path, picture);
-        if (stored === null) {
+        if (remember) {
           pictures.set(path, picture.name);
         }
       }
@@ -842,8 +843,36 @@ export class ArtifactStoreService {
         );
       }
       return `${ARTIFACT_IMAGES_DIR}/${picture.name}`;
+    };
+    const rewritten = mapImageSources(html, (src) => {
+      if (!isLocalSource(src)) {
+        return src;
+      }
+      const stored = base === null ? null : storedImageName(src);
+      const path = stored === null ? localPathOf(src) : src;
+      return place(
+        path,
+        () =>
+          stored === null || base === null
+            ? this.readPageImage(path, roots, base)
+            : this.readKeptImage(base, stored),
+        stored === null,
+      );
     });
-    return { html: rewritten, images: [...images.values()], pictures };
+    const carried =
+      base === null || base.pictures.size === 0
+        ? rewritten
+        : mapStoredImageSources(rewritten, (src) => {
+            if (!isLocalSource(src)) {
+              return src;
+            }
+            const path = localPathOf(src);
+            const name = base.pictures.get(path);
+            return name === undefined
+              ? src
+              : place(path, () => this.readKeptImage(base, name), true);
+          });
+    return { html: carried, images: [...images.values()], pictures };
   }
 
   /**

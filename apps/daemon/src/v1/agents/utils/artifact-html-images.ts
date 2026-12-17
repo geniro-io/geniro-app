@@ -1,3 +1,5 @@
+import { type DefaultTreeAdapterMap, html as parse5Html, parse } from 'parse5';
+
 /**
  * The folder, under an artifact, that holds its pictures. A stored page points at
  * a picture as `images/<name>`, and the store that writes the pictures and the
@@ -97,77 +99,112 @@ export const ARTIFACT_MEDIA_FILE = new RegExp(
   `^[0-9a-f]{64}\\.(${ARTIFACT_MEDIA_EXTENSIONS.join('|')})$`,
 );
 
-/**
- * An `<img>` tag, from its `<img` to the first `>` after it. The name ends at
- * whitespace, `/` or `>`, so `<imgx` and `<img-x` are other tags. A `>` inside a
- * quoted value ends the match early, which is why imageTagsAreWhole refuses such a
- * page rather than rewriting half a tag.
- */
+/** An `<img>` tag, from its `<img` to the first `>` after it: how a stored page's pictures are found. */
 const IMG_TAG = /<img(?=[\s/>])[^>]*>/gi;
-const IMG_OPENING = /<img(?=[\s/]|$)/i;
 
-/**
- * An `<audio>`, `<video>` or `<source>` tag, read as {@link IMG_TAG} reads an
- * image. A `<source>` inside a `<picture>` names its pictures with `srcset`, so the
- * `src` this rewrites is a media element's.
- */
+/** An `<audio>`, `<video>` or `<source>` tag, read as {@link IMG_TAG} reads an image. */
 const MEDIA_TAG = /<(?:audio|video|source)(?=[\s/>])[^>]*>/gi;
+
+/** A browser reads `<image` as `<img`. */
+const IMG_OPENING = /<(?:img|image)(?=[\s/]|$)/i;
 const MEDIA_OPENING = /<(?:audio|video|source)(?=[\s/]|$)/i;
 
-/**
- * What a browser reads as text, not as tags: an HTML comment, and the body of a
- * `<script>` or `<style>`. An `<img` there is a string or a note, never a picture.
- * An unclosed one runs to the end of the page, as the browser reads it. Left to
- * right, so a `<script` inside a comment and a `<!--` inside a script are text too.
- */
-const NOT_MARKUP =
-  /<!--[\s\S]*?(?:-->|$)|<(script|style)(?=[\s/>])[^>]*>[\s\S]*?(?:<\/\1(?=[\s/>])[^>]*>|$)/gi;
+const IMAGE_ELEMENTS: ReadonlySet<string> = new Set(['img']);
+const MEDIA_ELEMENTS: ReadonlySet<string> = new Set([
+  'audio',
+  'video',
+  'source',
+]);
 
-/**
- * The page with every byte of {@link NOT_MARKUP} a space, so each offset still points
- * at the same place in the page. Only the part up to the page's last `>` is read,
- * where every opener finds a `>` to end on and the scan stays linear.
- */
-function markupOf(html: string): string {
-  const end = html.lastIndexOf('>') + 1;
-  return (
-    html.slice(0, end).replace(NOT_MARKUP, (text) => ' '.repeat(text.length)) +
-    html.slice(end)
-  );
+type Node = DefaultTreeAdapterMap['node'];
+
+const HTML_NAMESPACE = parse5Html.NS.HTML;
+
+interface PageSources {
+  /** The `src` attributes of the elements, in the order the page has them. */
+  spans: [start: number, end: number][];
+  /** False when the page ends inside a tag that would have been one of them. */
+  whole: boolean;
 }
 
 /**
- * The first `src` attribute of a tag that has a value. The leading `(^|\s)` keeps
- * `data-src` out. The attribute's own spelling and the spacing round its `=` are
- * captured so they are written back as they were. An unquoted value runs to
- * whitespace or `>`, as a browser reads it, so an apostrophe inside it is part of the
- * path. A `src=` inside another attribute's quoted text is taken for the attribute:
- * the picture then fails to show, and the policy still judges the path.
+ * The elements a browser builds from the page's markup, found by the browser's own
+ * parser: what sits in an attribute value, a comment, a script, a style, a textarea
+ * or a title is text there, and what the parser turns into an element is one here.
  */
-const SRC = /(^|\s)(src)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
-
-/**
- * Whether a tag's quotes close before its `>`. A quote opens a value only where one
- * begins, straight after the `=`, so `alt="don't"` is one value, and `src=it's.png`
- * is an unquoted value with an apostrophe in it. Only the quote that opened a value
- * closes it.
- */
-function quotesClose(tag: string): boolean {
-  let open: string | null = null;
-  let previous = '';
-  for (const character of tag) {
-    if (open !== null) {
-      if (character === open) {
-        open = null;
+function readSources(
+  html: string,
+  names: ReadonlySet<string>,
+  opening: RegExp,
+): PageSources {
+  let cutInTag = false;
+  const document = parse(html, {
+    sourceCodeLocationInfo: true,
+    onParseError: (error) => {
+      cutInTag ||= error.code === 'eof-in-tag';
+    },
+  });
+  const spans: PageSources['spans'] = [];
+  let read = 0;
+  const pending: Node[] = [document];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    if ('tagName' in node) {
+      const location = node.sourceCodeLocation;
+      read = Math.max(
+        read,
+        location?.startTag?.endOffset ?? 0,
+        location?.endTag?.endOffset ?? 0,
+      );
+      const src = location?.attrs?.['src'];
+      if (
+        src &&
+        names.has(node.tagName) &&
+        node.namespaceURI === HTML_NAMESPACE
+      ) {
+        spans.push([src.startOffset, src.endOffset]);
       }
-    } else if ((character === '"' || character === "'") && previous === '=') {
-      open = character;
+    } else if (node.sourceCodeLocation) {
+      const { startOffset, endOffset } = node.sourceCodeLocation;
+      read = Math.max(read, endOffset < html.length ? endOffset : startOffset);
     }
-    if (!/\s/.test(character)) {
-      previous = character;
+    for (const child of 'childNodes' in node ? node.childNodes : []) {
+      pending.push(child);
+    }
+    for (const child of 'content' in node ? node.content.childNodes : []) {
+      pending.push(child);
     }
   }
-  return open === null;
+  spans.sort((a, b) => a[0] - b[0]);
+  return { spans, whole: !cutInTag || !opening.test(html.slice(read)) };
+}
+
+/**
+ * The attribute's own text (`src="…"`, `src = '…'`, `src=…`) with its value passed
+ * through `map`. The attribute's spelling, the spacing round its `=` and the quote
+ * it was written in are kept.
+ */
+const SRC_ATTRIBUTE = /^(src)(\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]*))$/i;
+
+function rewriteAttribute(
+  attribute: string,
+  map: (src: string) => string,
+): string {
+  const found = SRC_ATTRIBUTE.exec(attribute);
+  const value = found?.[3] ?? found?.[4] ?? found?.[5];
+  if (found === null || value === undefined) {
+    return attribute;
+  }
+  const mapped = map(value);
+  if (mapped === value) {
+    return attribute;
+  }
+  let quote = '';
+  if (found[3] !== undefined) {
+    quote = '"';
+  } else if (found[4] !== undefined) {
+    quote = "'";
+  }
+  return `${found[1]}${found[2]}${writeSourceValue(mapped, quote)}`;
 }
 
 /**
@@ -181,68 +218,73 @@ function writeSourceValue(value: string, quote: string): string {
   return /^[^\s"'<>=`]+$/.test(value) ? value : `"${value}"`;
 }
 
-/** One tag with its `src` value replaced by what `map` returns for it. */
-function rewriteTag(tag: string, map: (src: string) => string): string {
-  const found = SRC.exec(tag);
-  if (found === null) {
-    return tag;
+function rewriteSpans(
+  html: string,
+  spans: PageSources['spans'],
+  map: (src: string) => string,
+): string {
+  let out = '';
+  let copied = 0;
+  for (const [start, end] of spans) {
+    out +=
+      html.slice(copied, start) + rewriteAttribute(html.slice(start, end), map);
+    copied = end;
   }
-  const value = found[4] ?? found[5] ?? found[6];
-  if (value === undefined) {
-    return tag;
-  }
-  const mapped = map(value);
-  if (mapped === value) {
-    return tag;
-  }
-  let quote = '';
-  if (found[4] !== undefined) {
-    quote = '"';
-  } else if (found[5] !== undefined) {
-    quote = "'";
-  }
-  const start = found.index + (found[1] ?? '').length;
-  const end = found.index + found[0].length;
-  return `${tag.slice(0, start)}${found[2]}${found[3]}${writeSourceValue(mapped, quote)}${tag.slice(end)}`;
+  return out + html.slice(copied);
 }
 
 /**
- * Every `<img>` source in a page's markup, passed through `map`, which returns what
- * the source should say instead. Nothing else is touched: the other attributes, the
- * quoting of a source that is not changed, every byte outside an image tag, and
- * every comment, script and style (an `<img` there is text) are written back
- * exactly as they were.
- *
- * Only the part up to the page's last `>` is scanned. Every tag there closes, so each
- * match ends with its own tag and the scan stays linear. What follows is an unclosed
- * tag, which imageTagsAreWhole refuses.
+ * Every `<img>` source in a page's markup passed through `map`. Every other byte,
+ * and a tag a browser reads as text (in a comment, a script, an attribute value),
+ * is written back as it was.
  */
 export function mapImageSources(
   html: string,
   map: (src: string) => string,
 ): string {
-  return mapTagSources(html, IMG_TAG, map, false);
+  return rewriteSpans(
+    html,
+    readSources(html, IMAGE_ELEMENTS, IMG_OPENING).spans,
+    map,
+  );
+}
+
+/** Every `<audio>`, `<video>` and `<source>` source in a page's markup, as {@link mapImageSources} maps an image's. */
+export function mapMediaSources(
+  html: string,
+  map: (src: string) => string,
+): string {
+  return rewriteSpans(
+    html,
+    readSources(html, MEDIA_ELEMENTS, MEDIA_OPENING).spans,
+    map,
+  );
+}
+
+/** One tag with its `src` value replaced by what `map` returns for it. */
+const SRC_IN_TAG = /(^|\s)(src\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))/i;
+
+function rewriteTag(tag: string, map: (src: string) => string): string {
+  const found = SRC_IN_TAG.exec(tag);
+  if (found === null) {
+    return tag;
+  }
+  const start = found.index + (found[1] ?? '').length;
+  const end = found.index + found[0].length;
+  return `${tag.slice(0, start)}${rewriteAttribute(tag.slice(start, end), map)}${tag.slice(end)}`;
 }
 
 /**
- * Every `<img>` source of a stored page, a comment, script or style included:
- * serving needs it, since a version stored before they were skipped may hold a
- * stored picture's name in a script string, which the page still shows through
- * its data URI.
+ * Every `<img>` source of a stored page wherever it stands, a script string
+ * included: serving needs it, since a version stored before the markup was told
+ * from the text may hold a stored picture's name in a script string, which the
+ * page still shows through its data URI.
  */
 export function mapStoredImageSources(
   html: string,
   map: (src: string) => string,
 ): string {
-  return mapTagSources(html, IMG_TAG, map, true);
-}
-
-/** Every `<audio>`, `<video>` and `<source>` source, as {@link mapImageSources} maps an image's. */
-export function mapMediaSources(
-  html: string,
-  map: (src: string) => string,
-): string {
-  return mapTagSources(html, MEDIA_TAG, map, false);
+  return mapTags(html, IMG_TAG, map);
 }
 
 /** Every `<audio>`, `<video>` and `<source>` source of a stored page, as {@link mapStoredImageSources} reads an image's. */
@@ -250,50 +292,38 @@ export function mapStoredMediaSources(
   html: string,
   map: (src: string) => string,
 ): string {
-  return mapTagSources(html, MEDIA_TAG, map, true);
+  return mapTags(html, MEDIA_TAG, map);
 }
 
-function mapTagSources(
+/** Only the part up to the page's last `>` is scanned, where every tag closes, so the scan stays linear. */
+function mapTags(
   html: string,
   tags: RegExp,
   map: (src: string) => string,
-  everywhere: boolean,
 ): string {
-  const markup = everywhere ? html : markupOf(html);
-  const end = markup.lastIndexOf('>') + 1;
+  const end = html.lastIndexOf('>') + 1;
   let out = '';
   let copied = 0;
-  for (const found of markup.slice(0, end).matchAll(tags)) {
-    const start = found.index;
-    const stop = start + found[0].length;
-    out += html.slice(copied, start) + rewriteTag(html.slice(start, stop), map);
+  for (const found of html.slice(0, end).matchAll(tags)) {
+    const stop = found.index + found[0].length;
+    out += html.slice(copied, found.index) + rewriteTag(found[0], map);
     copied = stop;
   }
   return out + html.slice(copied);
 }
 
 /**
- * Whether every `<img` in a page's markup closes the way a browser reads it: no
- * unclosed tag at the end, and every tag's quotes close before its `>`. A page that
- * fails is refused with that reason. A `>` inside an attribute value is written as
- * `&gt;`. An `<img` in a comment, a script or a style is text and is not asked.
+ * Whether the page's `<img` tags all close: a page that ends inside one is refused
+ * with that reason, since the browser drops the tag and its picture with nothing
+ * said. A `>` inside a quoted value is part of the value, as it is to a browser.
  */
 export function imageTagsAreWhole(html: string): boolean {
-  return tagsAreWhole(html, IMG_OPENING, IMG_TAG);
+  return readSources(html, IMAGE_ELEMENTS, IMG_OPENING).whole;
 }
 
 /** Whether every `<audio`, `<video` and `<source` closes, as {@link imageTagsAreWhole} asks of images. */
 export function mediaTagsAreWhole(html: string): boolean {
-  return tagsAreWhole(html, MEDIA_OPENING, MEDIA_TAG);
-}
-
-function tagsAreWhole(html: string, opening: RegExp, tags: RegExp): boolean {
-  const markup = markupOf(html);
-  const end = markup.lastIndexOf('>') + 1;
-  if (opening.test(markup.slice(end))) {
-    return false;
-  }
-  return (markup.slice(0, end).match(tags) ?? []).every(quotesClose);
+  return readSources(html, MEDIA_ELEMENTS, MEDIA_OPENING).whole;
 }
 
 /**

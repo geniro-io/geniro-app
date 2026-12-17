@@ -262,7 +262,9 @@ async function containsRunningBeta(
  * archive. Null when that cannot be read, or when this app runs a beta the
  * latest stable does not contain.
  */
-async function latestFromChecksums(current: string): Promise<LatestRelease | null> {
+async function latestFromChecksums(
+  current: string,
+): Promise<LatestRelease | null> {
   try {
     const redirect = await fetch(
       `${RELEASE_FILES}/latest/download/${CHECKSUMS_NAME}`,
@@ -436,8 +438,7 @@ export async function fetchLatestRelease({
           : `Geniro ${published} is published, but carries no macOS archive`,
     };
   }
-  const release =
-    installables.find((r) => !passedOver.has(r.version)) ?? null;
+  const release = installables.find((r) => !passedOver.has(r.version)) ?? null;
   const held =
     runningBeta &&
     channel === 'stable' &&

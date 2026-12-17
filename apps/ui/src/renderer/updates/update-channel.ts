@@ -25,8 +25,7 @@ export function updateChannelNote(
   }
   const held = state?.heldBeta ?? null;
   if (channel === 'stable' && held !== null && isPrerelease(appVersion)) {
-    const latest =
-      held.latestStable === null ? '' : ` (${held.latestStable})`;
+    const latest = held.latestStable === null ? '' : ` (${held.latestStable})`;
     return `You are on ${appVersion}, newer than the latest stable${latest}. Geniro stays on it, gets no more betas, and moves to the next stable release that includes it.`;
   }
   const running = isPrerelease(appVersion) ? 'Beta' : 'Stable';

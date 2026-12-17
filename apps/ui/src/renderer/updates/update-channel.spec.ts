@@ -43,7 +43,11 @@ describe('updateChannelNote', () => {
 
   it('draws no held sentence on Beta, where the app keeps taking betas', () => {
     expect(
-      updateChannelNote('beta', '1.449.1-beta.2', state({ latestStable: '1.449.0' })),
+      updateChannelNote(
+        'beta',
+        '1.449.1-beta.2',
+        state({ latestStable: '1.449.0' }),
+      ),
     ).toBe('This app: 1.449.1-beta.2 · Beta');
   });
 

@@ -5,11 +5,11 @@ import { app, BrowserWindow } from 'electron';
 import {
   IPC,
   UPDATE_COMMAND,
+  type UpdateChannel,
   type UpdateEnvironment,
   type UpdateFailure,
   type UpdatePhase,
   type UpdateState,
-  type UpdateChannel,
   type UpdateStep,
 } from '../shared/contracts';
 import {

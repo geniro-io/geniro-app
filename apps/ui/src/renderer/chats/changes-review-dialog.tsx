@@ -553,7 +553,9 @@ export function ChangesReviewDialog({
           </>
         )}
       </span>
-      <span className="shrink-0 text-[12.5px] text-muted-foreground">
+      <span
+        data-slot="review-scope"
+        className="shrink-0 text-[12.5px] text-muted-foreground max-sm:min-w-0 max-sm:shrink">
         {plan.hasPullRequests ? scopeLine(plan) : 'since the thread started'}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">

@@ -1803,6 +1803,12 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
       expect(body).toContain('in 2 pull requests and the thread’s folder');
       expect(body).toContain('GitLab could not be read');
       expect(body).not.toContain('read from GitLab');
+      const scope = document.querySelector('[data-slot="review-scope"]')!;
+      expect(scope.textContent).toBe(
+        'in 2 pull requests and the thread’s folder',
+      );
+      expect(scope.classList).toContain('max-sm:shrink');
+      expect(scope.classList).toContain('max-sm:min-w-0');
     } finally {
       vi.unstubAllGlobals();
     }

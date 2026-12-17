@@ -85,7 +85,7 @@ import { TeamNoteKindBadge } from './team-note-kind';
 import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
-import type { HostReading } from './use-changes-source';
+import type { ChangesReading } from './use-changes-source';
 import { unsentCommentsPhrase } from './use-review-comments';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
@@ -388,30 +388,30 @@ export function ResetWakeChip({
  * said by the chip's absence, exactly as a thread with no pull requests is.
  */
 export function FolderChangesChip({
-  summary,
-  truncated = false,
+  reading,
   unsentComments = 0,
-  host = null,
   onOpen,
 }: {
-  summary: ChangesSummary | null;
-  /** More files changed than were read, so every figure here is a floor. */
-  truncated?: boolean;
+  reading: ChangesReading | null;
   /** Review comments written on these changes and not sent to the agent yet. */
   unsentComments?: number;
-  host?: HostReading | null;
   onOpen: () => void;
 }): React.JSX.Element | null {
-  const figures = host === null ? summary : host.summary;
-  const note = host?.note ?? null;
-  const floor = host === null ? truncated : host.partial;
-  if (note === null && (figures === null || figures.files === 0)) {
+  const figures = reading?.summary ?? null;
+  const note = reading?.note ?? null;
+  if (
+    reading === null ||
+    (note === null && (figures === null || figures.files === 0))
+  ) {
     return null;
   }
+  const floor = reading.partial;
   const noun = figures?.files === 1 ? 'file' : 'files';
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
-  const label = `${changesSentence(figures, floor, host !== null)}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list${note === null ? '' : `. ${note}`}`;
+  const parts =
+    reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
+  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -458,14 +458,21 @@ export function FolderChangesChip({
 function changesSentence(
   figures: ChangesSummary | null,
   floor: boolean,
-  fromPullRequests: boolean,
+  reading: ChangesReading,
 ): string {
+  const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
   if (figures === null) {
-    return 'The changes of this thread’s pull requests are not counted';
+    return `The changes of this thread’s ${requests} are not counted`;
   }
   const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
-  if (fromPullRequests) {
-    return `${floor ? 'At least ' : ''}${count} changed in this thread’s pull requests`;
+  if (reading.pullRequests > 0) {
+    const where =
+      reading.folders > 0
+        ? 'in this thread’s work'
+        : reading.pullRequests === 1
+          ? `in this thread’s ${requests}`
+          : `in this thread’s ${reading.pullRequests} ${requests}`;
+    return `${floor ? 'At least ' : ''}${count} changed ${where}`;
   }
   return floor
     ? `More than ${figures.files} files changed since this chat started, and the line counts cover only those`

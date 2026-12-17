@@ -80,6 +80,10 @@ function lookOf(pullRequest: PullRequestInfo): PullRequestLook {
   };
 }
 
+export function pullRequestStateWord(pullRequest: PullRequestInfo): string {
+  return lookOf(pullRequest).word;
+}
+
 /**
  * The state as a glyph, and the ONLY place a row states it: violet merged,
  * sky open, grey draft and closed. It carries its word for a reader who

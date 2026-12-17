@@ -602,7 +602,7 @@ import {
   type CallTarget,
   useCallMessageQueues,
 } from './use-call-message-queues';
-import { changesSourceOf } from './use-changes-source';
+import { changesPlanOf, changesReadingOf } from './use-changes-source';
 import {
   type PressHooks,
   pressStartsTurn,
@@ -7106,23 +7106,30 @@ export function Chats({
     changesPullRequestsOf(openedByActiveThread),
   );
   const refreshChatChanges = chatChanges.refresh;
-  const changesHost = useMemo(
+  const changesPlan = useMemo(
     () =>
-      changesSourceOf({
-        localFiles: chatChanges.summary?.files ?? 0,
-        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
-        folderSettled: chatChanges.settled && workFolders.settled,
+      changesPlanOf({
+        folders: chatChanges.folders,
         pullRequests: activeRun?.pullRequests,
         byKey: resolvedThreadPullRequests,
       }),
+    [chatChanges.folders, activeRun?.pullRequests, resolvedThreadPullRequests],
+  );
+  const changesReading = useMemo(
+    () =>
+      changesReadingOf({
+        plan: changesPlan,
+        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
+        folderSettled: chatChanges.settled && workFolders.settled,
+        truncated: chatChanges.truncated,
+      }),
     [
-      chatChanges.summary,
-      chatChanges.settled,
-      workFolders.settled,
+      changesPlan,
       activeRun?.cwd,
       activeRun?.startSha,
-      activeRun?.pullRequests,
-      resolvedThreadPullRequests,
+      chatChanges.settled,
+      chatChanges.truncated,
+      workFolders.settled,
     ],
   );
   // What the DIALOG asks for when it opens: past the freshness floor, because
@@ -12272,16 +12279,11 @@ export function Chats({
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
             "since" to answer about, so only their pull requests can. */}
-      {changesHost !== null ||
-      (activeRun?.cwd !== null && activeRun?.startSha !== null) ? (
-        <FolderChangesChip
-          summary={chatChanges.summary}
-          truncated={chatChanges.truncated}
-          host={changesHost}
-          unsentComments={unsentComments}
-          onOpen={openChatChanges}
-        />
-      ) : null}
+      <FolderChangesChip
+        reading={changesReading}
+        unsentComments={unsentComments}
+        onOpen={openChatChanges}
+      />
       <ThreadPullRequestChips
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
@@ -13485,12 +13487,11 @@ export function Chats({
                               }))}
                               onOpenAgents={() => openInspector('agents')}
                               changesCount={
-                                (changesHost === null
-                                  ? chatChanges.summary
-                                  : changesHost.summary
-                                )?.files ?? null
+                                changesReading?.summary?.files ?? null
                               }
-                              changesTruncated={changesHost?.partial === true}
+                              changesTruncated={
+                                changesReading?.partial === true
+                              }
                               unsentComments={unsentComments}
                               onOpenChanges={openChatChanges}
                               inspectorOpen={inspectorOpen}
@@ -14742,15 +14743,13 @@ export function Chats({
                                   window.geniro.readFileLines(request)
                           }
                           focusComment={reviewFocus}
-                          changes={chatChanges.changes}
-                          elsewhere={chatChanges.elsewhere}
+                          plan={changesPlan}
                           truncated={chatChanges.truncated}
                           unavailableReason={chatChanges.unavailableReason}
                           movedOffStart={chatChanges.movedOffStart}
                           upstreamBase={chatChanges.upstreamBase}
                           error={chatChanges.error}
                           loading={chatChanges.loading}
-                          host={changesHost}
                           onRefresh={readChangesNow}
                           onClose={closeChatChanges}
                         />

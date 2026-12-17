@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   FileLines,
   GitChange,
+  PullRequestInfo,
   PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
@@ -13,6 +14,11 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
+import {
+  type ChangesPlan,
+  changesPlanOf,
+  pullRequestRootKey,
+} from './use-changes-source';
 import type { ReviewComment, ReviewController } from './use-review-comments';
 
 (
@@ -33,6 +39,95 @@ vi.mock('../components/ui/button', async (importOriginal) => {
 });
 
 type DialogProps = Parameters<typeof ChangesReviewDialog>[0];
+
+interface HeldFolder {
+  folder: string;
+  changes: GitChange[];
+  upstreamBase: DialogProps['upstreamBase'];
+  baseSha: string | null;
+}
+
+type ScreenInput = Omit<DialogProps, 'plan'> & {
+  changes?: GitChange[];
+  elsewhere?: HeldFolder[];
+  host?: {
+    pullRequests: { ref: PullRequestRef; title: string | null }[];
+    omitted: number;
+  };
+  plan?: ChangesPlan;
+};
+
+function infoTitled(ref: PullRequestRef, title: string): PullRequestInfo {
+  return {
+    number: ref.number,
+    title,
+    state: 'merged',
+    isDraft: false,
+    headRefName: `feat/${ref.number}`,
+    isCrossRepository: false,
+    headRepositoryOwner: ref.owner,
+    author: 'someone',
+    url: ref.url,
+    updatedAt: '2026-11-24T10:00:00.000Z',
+    added: null,
+    removed: null,
+    changedFiles: null,
+  };
+}
+
+function propsOf({
+  changes = [],
+  elsewhere = [],
+  host,
+  plan,
+  ...rest
+}: ScreenInput): DialogProps {
+  if (plan !== undefined) {
+    return { ...rest, plan };
+  }
+  if (host !== undefined) {
+    return {
+      ...rest,
+      plan: {
+        roots: host.pullRequests.map(({ ref, title }) => ({
+          kind: 'pull-request',
+          key: pullRequestRootKey(ref),
+          result: {
+            ref,
+            pullRequest: title === null ? null : infoTitled(ref, title),
+          },
+          answered: true,
+          local: null,
+        })),
+        omitted: host.omitted,
+        hasPullRequests: true,
+      },
+    };
+  }
+  return {
+    ...rest,
+    plan: changesPlanOf({
+      folders: [
+        {
+          folder: rest.folder,
+          primary: true,
+          changes,
+          upstreamBase: rest.upstreamBase ?? null,
+          pullRequest: null,
+        },
+        ...elsewhere.map((held) => ({
+          folder: held.folder,
+          primary: false,
+          changes: held.changes,
+          upstreamBase: held.upstreamBase ?? null,
+          pullRequest: null,
+        })),
+      ],
+      pullRequests: [],
+      byKey: new Map(),
+    }),
+  };
+}
 
 const FOLDER = '/work/shop';
 const THREAD = 'run-1';
@@ -174,7 +269,7 @@ function review(over: Partial<ReviewController> = {}): ReviewController {
   };
 }
 
-function screen(over: Partial<DialogProps> = {}): DialogProps {
+function screen(over: Partial<ScreenInput> = {}): ScreenInput {
   return {
     open: true,
     folder: FOLDER,
@@ -198,17 +293,17 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 const originalMatchMedia = window.matchMedia;
 
-async function update(props: DialogProps): Promise<void> {
+async function update(props: ScreenInput): Promise<void> {
   await act(async () => {
     root!.render(
       <ThreadUiMemoryContext.Provider value={THREAD}>
-        <ChangesReviewDialog {...props} />
+        <ChangesReviewDialog {...propsOf(props)} />
       </ThreadUiMemoryContext.Provider>,
     );
   });
 }
 
-async function mount(props: DialogProps): Promise<void> {
+async function mount(props: ScreenInput): Promise<void> {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -470,9 +565,6 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
       },
     ],
     omitted: 3,
-    summary: { files: 2, added: 2, removed: 2 },
-    partial: false,
-    note: null,
   };
 
   const hostRead = vi.fn(async (refs: readonly PullRequestRef[]) =>
@@ -514,7 +606,7 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
     vi.unstubAllGlobals();
   });
 
-  const hostScreen = (over: Partial<DialogProps> = {}): DialogProps =>
+  const hostScreen = (over: Partial<ScreenInput> = {}): ScreenInput =>
     screen({
       changes: [],
       unavailableReason: 'git could not read this folder’s changes.',
@@ -533,8 +625,8 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
     expect(dialog).toContain('img/pic.png');
     expect(dialog).toContain('GitHub sends no diff for this file');
     expect(dialog).toContain('More files changed than one read lists');
-    expect(dialog).toContain('so they are read from GitHub and GitLab');
-    expect(dialog).toContain('The newest 2 of 5 pull requests are shown.');
+    expect(dialog).toContain('the others are read from GitHub and GitLab');
+    expect(dialog).toContain('3 older ones are not shown.');
     expect(dialog).not.toContain('git could not read');
     expect(
       document.querySelector('a[href="https://github.com/acme/web/pull/2"]'),
@@ -1007,11 +1099,13 @@ describe('ChangesReviewDialog — more lines', () => {
 });
 
 describe('ChangesReviewDialog — a phone-width screen', () => {
-  it('draws one file at a time, picked from File, with Previous and Next', async () => {
+  it('draws one file at a time, picked from Files, with Previous and Next', async () => {
     stubViewport(true);
     await mount(screen({ changes: [FILE_A, FILE_B] }));
 
-    expect(control('File')).not.toBeNull();
+    expect(
+      document.querySelector('[data-slot="review-files-button"]'),
+    ).not.toBeNull();
     expect(text()).toContain('@@ -20,3 +20,4 @@');
     expect(text()).not.toContain('@@ -1,2 +1,2 @@');
 
@@ -1384,6 +1478,216 @@ async function typeIntoFilter(
     field.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+
+describe('ChangesReviewDialog — the tree of pull requests and folders', () => {
+  const REF: PullRequestRef = {
+    owner: 'acme',
+    repo: 'web',
+    number: 2,
+    url: 'https://github.com/acme/web/pull/2',
+  };
+  const DOC = change({
+    path: 'docs/guide.md',
+    diff: [
+      'diff --git a/docs/guide.md b/docs/guide.md',
+      'index 1..2 100644',
+      '--- a/docs/guide.md',
+      '+++ b/docs/guide.md',
+      '@@ -1 +1 @@',
+      '-old guide',
+      '+new guide',
+    ].join('\n'),
+    added: 1,
+    removed: 1,
+  });
+  const treePlan = (
+    files: GitChange[] = [FILE_A, FILE_B, DOC],
+  ): ChangesPlan => ({
+    roots: [
+      {
+        kind: 'pull-request',
+        key: pullRequestRootKey(REF),
+        result: { ref: REF, pullRequest: infoTitled(REF, 'Tree work') },
+        answered: true,
+        local: {
+          folder: FOLDER,
+          primary: true,
+          changes: files,
+          upstreamBase: null,
+          pullRequest: { repository: 'acme/web', headRefName: 'feat/2' },
+        },
+      },
+    ],
+    omitted: 0,
+    hasPullRequests: true,
+  });
+  const items = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>(
+      '[role="tree"] [role="treeitem"]',
+    ),
+  ];
+  const item = (label: string): HTMLElement | undefined =>
+    items().find((one) => one.textContent?.includes(label));
+  const key = async (target: HTMLElement, name: string): Promise<void> => {
+    await act(async () => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: name, bubbles: true }),
+      );
+    });
+  };
+
+  const scrolled = vi.fn();
+  beforeEach(() => {
+    localStorage.clear();
+    scrolled.mockClear();
+    Element.prototype.scrollIntoView = scrolled;
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it('roots the tree at the pull request, its files under their folders, and folds the pull request away on a press', async () => {
+    await mount(screen({ plan: treePlan() }));
+
+    const root = item('#2')!;
+    expect(root.getAttribute('aria-level')).toBe('1');
+    expect(root.getAttribute('aria-expanded')).toBe('true');
+    expect(item('src')?.getAttribute('aria-level')).toBe('2');
+    expect(item('a.ts')?.getAttribute('aria-level')).toBe('3');
+
+    await act(async () => {
+      root.click();
+    });
+
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('false');
+    expect(item('a.ts')).toBeUndefined();
+    expect(document.querySelector('[data-review-key]')).toBeNull();
+  });
+
+  it('folds a folder of the tree, leaving the others', async () => {
+    await mount(screen({ plan: treePlan() }));
+
+    await act(async () => {
+      item('src')!.click();
+    });
+
+    expect(item('src')?.getAttribute('aria-expanded')).toBe('false');
+    expect(item('a.ts')).toBeUndefined();
+    expect(item('guide.md')).not.toBeUndefined();
+  });
+
+  it('keeps what was folded when the screen is opened again', async () => {
+    await mount(screen({ plan: treePlan() }));
+    await act(async () => {
+      item('src')!.click();
+    });
+    await unmount();
+
+    await mount(screen({ plan: treePlan() }));
+
+    expect(item('src')?.getAttribute('aria-expanded')).toBe('false');
+    expect(item('a.ts')).toBeUndefined();
+  });
+
+  it('shows a filter’s match inside a folded folder without unfolding it for good', async () => {
+    await mount(screen({ plan: treePlan() }));
+    await act(async () => {
+      item('src')!.click();
+    });
+    const filter = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Filter files"]',
+    )!;
+
+    await typeIntoFilter(filter, 'b.ts');
+    expect(item('b.ts')).not.toBeUndefined();
+    expect(item('guide.md')).toBeUndefined();
+
+    await typeIntoFilter(filter, '');
+    expect(item('src')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('walks the tree with the arrow keys, folds with Left, unfolds with Right and opens a file with Enter', async () => {
+    await mount(screen({ plan: treePlan() }));
+    const root = item('#2')!;
+
+    await key(root, 'ArrowLeft');
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('false');
+    await key(item('#2')!, 'ArrowRight');
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('true');
+    await key(item('#2')!, 'ArrowRight');
+    expect(document.activeElement).toBe(item('docs'));
+    await key(item('docs')!, 'ArrowDown');
+    await key(item('guide.md')!, 'Enter');
+
+    expect(item('guide.md')?.getAttribute('aria-selected')).toBe('true');
+    expect(item('a.ts')?.getAttribute('aria-selected')).toBe('false');
+    expect(scrolled.mock.contexts.at(-1)).toBe(
+      [...document.querySelectorAll('[data-review-key]')].find((element) =>
+        element.textContent?.includes('docs/guide.md'),
+      ),
+    );
+  });
+
+  it('names a merge request by its ! number and as a merge request', async () => {
+    const mergeRequest: PullRequestRef = {
+      owner: 'group',
+      repo: 'api',
+      number: 9,
+      url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/api',
+    };
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [FILE_A],
+          truncated: false,
+          unavailableReason: null,
+        })),
+      ),
+    });
+    try {
+      await mount(
+        screen({
+          host: {
+            pullRequests: [{ ref: mergeRequest, title: 'Fix' }],
+            omitted: 0,
+          },
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(item('!9')).not.toBeUndefined();
+      expect(document.body.textContent).toContain('in 1 merge request');
+      expect(document.body.textContent).toContain('From GitLab · read-only');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('opens the same tree in a sheet from Files on a phone, and a pick shows that file', async () => {
+    stubViewport(true);
+    await mount(screen({ plan: treePlan() }));
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="review-files-button"]')!
+        .click();
+    });
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => {
+      item('guide.md')!.click();
+    });
+
+    expect(text()).toContain('new guide');
+    expect(text()).not.toContain('const b = 3;');
+  });
+});
 
 describe('ChangesReviewDialog — the file filter', () => {
   it('leaves the dialog buttons alone while the filter is typed, and narrows the list to the match', async () => {

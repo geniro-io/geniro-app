@@ -1,6 +1,8 @@
 import {
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
+  FolderTree,
   MessageSquare,
   RefreshCw,
 } from 'lucide-react';
@@ -14,7 +16,10 @@ import type {
   PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
-import { pullRequestKey } from '../../shared/pull-request-ref';
+import {
+  pullRequestKey,
+  pullRequestLabel,
+} from '../../shared/pull-request-ref';
 import { DiffFigures } from '../components/diff-figures';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
@@ -25,15 +30,20 @@ import {
   useLiveValueFact,
   useOwnLiveValue,
 } from '../components/live-value';
+import { LoadFailed, LoadingState } from '../components/load-state';
 import { SearchResultList } from '../components/search-panel';
+import { TreeList, type TreeListRow } from '../components/tree-list';
+import { BottomSheet } from '../components/ui/bottom-sheet';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
-import { Select } from '../components/ui/select';
+import { FoldChevron } from '../components/ui/fold-chevron';
+import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { buildChangesTree, type ChangeTreeNode } from './changes-tree';
 import { folderName } from './directory-select';
 import { PullRequestAccessNote } from './pull-request-access';
+import { PullRequestStateIcon, pullRequestStateWord } from './pull-request-row';
 import {
   ReviewCommentThread,
   reviewFieldKeys,
@@ -42,21 +52,22 @@ import {
 import { ReviewFileCard, STATUS_META } from './review-file-card';
 import { useThreadFlags } from './thread-ui-memory';
 import {
+  type ChangesPlan,
+  type ChangesRoot,
   hostNameOf,
-  type HostReading,
   pullRequestHeading,
+  requestNounOf,
+  rootFiguresOf,
 } from './use-changes-source';
-import type { WorkFolderChanges } from './use-chat-changes';
 import { usePullRequestChanges } from './use-pull-request-changes';
 import type { ReviewComment, ReviewController } from './use-review-comments';
-
-const NO_WORK_FOLDERS: readonly WorkFolderChanges[] = [];
-const NO_REFS: readonly PullRequestRef[] = [];
 
 type HostName = ReturnType<typeof hostNameOf>;
 
 /** Diff lines the cards open with, before the rest start folded behind their headers. */
 const OPEN_ROW_BUDGET = 2_000;
+
+const FOLD_FLAG = 'changes-fold:';
 
 interface ReviewFile {
   key: string;
@@ -65,21 +76,15 @@ interface ReviewFile {
   bodyKey: string;
   anyKey: string;
   host: HostName | null;
+  group: string;
 }
 
-interface SectionPullRequest {
-  heading: string;
-  url: string;
-  title: string | null;
-  answer: PullRequestChanges | undefined;
-}
-
-interface FolderSection {
-  folder: string;
-  primary: boolean;
-  upstreamBase: GitChanges['upstreamBase'];
-  pullRequest: SectionPullRequest | null;
+interface ReviewGroup {
+  key: string;
+  root: ChangesRoot;
   files: ReviewFile[];
+  host: HostName | null;
+  answer: PullRequestChanges | undefined;
 }
 
 /** FNV-1a over the diff body: cheap, and it needs no secure context, which a phone's page lacks. */
@@ -93,6 +98,7 @@ function bodyHash(text: string): string {
 }
 
 function reviewFile(
+  group: string,
   folder: string,
   change: GitChange,
   host: HostName | null = null,
@@ -105,56 +111,72 @@ function reviewFile(
     bodyKey: `review-viewed:${id}\0${bodyHash(change.diff ?? '')}`,
     anyKey: `review-viewed-any:${id}`,
     host,
+    group,
   };
 }
 
-function hostSections(
-  host: HostReading,
+function groupsOf(
+  plan: ChangesPlan,
   answers: ReadonlyMap<string, PullRequestChanges>,
-): FolderSection[] {
-  return host.pullRequests.map(({ ref, title }) => {
-    const key = pullRequestKey(ref);
+): ReviewGroup[] {
+  return plan.roots.map((root) => {
+    if (root.kind === 'folder' || root.local !== null) {
+      const reading = root.kind === 'folder' ? root.reading : root.local!;
+      return {
+        key: root.key,
+        root,
+        files: reading.changes.map((change) =>
+          reviewFile(root.key, reading.folder, change),
+        ),
+        host: null,
+        answer: undefined,
+      };
+    }
+    const key = pullRequestKey(root.result.ref);
     const folder = `pull-request:${key}`;
     const answer = answers.get(key);
-    const hostName = hostNameOf(ref);
+    const host = hostNameOf(root.result.ref);
     return {
-      folder,
-      primary: false,
-      upstreamBase: null,
-      pullRequest: {
-        heading: pullRequestHeading(ref),
-        url: ref.url,
-        title,
-        answer,
-      },
+      key: root.key,
+      root,
       files: (answer?.changes ?? []).map((change) =>
-        reviewFile(folder, change, hostName),
+        reviewFile(root.key, folder, change, host),
       ),
+      host,
+      answer,
     };
   });
 }
 
-function hostNames(host: HostReading): string {
-  return [...new Set(host.pullRequests.map(({ ref }) => hostNameOf(ref)))].join(
-    ' and ',
+function hostRefsOf(plan: ChangesPlan): PullRequestRef[] {
+  return plan.roots.flatMap((root) =>
+    root.kind === 'pull-request' && root.local === null
+      ? [root.result.ref]
+      : [],
   );
 }
 
-function requestNoun(host: HostReading, count: number): string {
-  const merge = host.pullRequests.every(
-    ({ ref }) => hostNameOf(ref) === 'GitLab',
-  );
-  return `${merge ? 'merge' : 'pull'} request${count === 1 ? '' : 's'}`;
-}
-
-function hostLine(host: HostReading): string {
-  const names = hostNames(host);
-  const noun = requestNoun(host, host.pullRequests.length + host.omitted);
+function pullRequestsLine(plan: ChangesPlan): string {
+  const hosts = [
+    ...new Set(
+      plan.roots.flatMap((root) =>
+        root.kind === 'pull-request' && root.local === null
+          ? [hostNameOf(root.result.ref)]
+          : [],
+      ),
+    ),
+  ].join(' and ');
   const left =
-    host.omitted === 0
+    plan.omitted === 0
       ? ''
-      : ` The newest ${host.pullRequests.length} of ${host.pullRequests.length + host.omitted} ${noun} are shown.`;
-  return `This thread’s folder holds none of these changes, so they are read from ${names}. Read-only here: comment on them on ${names}.${left}`;
+      : ` ${plan.omitted} older ${plan.omitted === 1 ? 'one is' : 'ones are'} not shown.`;
+  const read =
+    hosts === ''
+      ? 'Each is read from the folder on this Mac that has it checked out, so what is not pushed yet is included.'
+      : `One checked out in a folder on this Mac is read from that folder, so what is not pushed yet is included; the others are read from ${hosts}, read-only here.`;
+  return `Grouped by the thread’s ${requestNounOf(
+    plan.roots.find((root) => root.kind === 'pull-request')!.result.ref,
+  )}s. ${read}${left}`;
 }
 
 function baseLine({
@@ -180,7 +202,8 @@ function baseLine({
 
 /**
  * The thread's changes as a review: every changed file as a line-numbered,
- * highlighted unified diff, with Viewed marks kept on this device and comments
+ * highlighted unified diff, grouped under the pull request it belongs to (or
+ * the folder that holds it), with Viewed marks kept on this device and comments
  * on lines, ranges and whole files that go to the thread's agent as one review.
  * Read-only toward the tree: nothing here stages, reverts or touches git.
  */
@@ -188,8 +211,7 @@ export function ChangesReviewDialog({
   open,
   folder,
   startSha,
-  changes,
-  elsewhere = NO_WORK_FOLDERS,
+  plan,
   truncated,
   unavailableReason: reason,
   movedOffStart = false,
@@ -199,7 +221,6 @@ export function ChangesReviewDialog({
   review,
   readFileLines,
   focusComment = null,
-  host = null,
   onRefresh,
   onClose,
 }: {
@@ -209,8 +230,7 @@ export function ChangesReviewDialog({
   startSha: string | null;
   baseSha: string | null;
   threadId: string;
-  changes: GitChange[];
-  elsewhere?: readonly WorkFolderChanges[];
+  plan: ChangesPlan;
   truncated: boolean;
   unavailableReason: string | null;
   movedOffStart?: boolean;
@@ -222,7 +242,6 @@ export function ChangesReviewDialog({
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   /** A comment to bring into view as the screen opens. */
   focusComment?: number | null;
-  host?: HostReading | null;
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -235,10 +254,7 @@ export function ChangesReviewDialog({
     return () => window.removeEventListener('focus', onRefresh);
   }, [open, onRefresh]);
 
-  const hostRefs = useMemo(
-    () => host?.pullRequests.map(({ ref }) => ref) ?? NO_REFS,
-    [host],
-  );
+  const hostRefs = useMemo(() => hostRefsOf(plan), [plan]);
   const fromHost = usePullRequestChanges(hostRefs);
 
   const narrow = useNarrowViewport();
@@ -247,37 +263,16 @@ export function ChangesReviewDialog({
   const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [current, setCurrent] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [scrollTo, setScrollTo] = useState<string | null>(null);
   const note = useOwnLiveValue('');
   const scroller = useRef<HTMLDivElement | null>(null);
 
-  const sections = useMemo<FolderSection[]>(
-    () =>
-      host !== null
-        ? hostSections(host, fromHost.byKey)
-        : [
-            {
-              folder,
-              primary: true,
-              upstreamBase,
-              pullRequest: null,
-              files: changes.map((change) => reviewFile(folder, change)),
-            },
-            ...elsewhere.map((held) => ({
-              folder: held.folder,
-              primary: false,
-              upstreamBase: held.upstreamBase,
-              pullRequest: null,
-              files: held.changes.map((change) =>
-                reviewFile(held.folder, change),
-              ),
-            })),
-          ],
-    [host, fromHost.byKey, folder, changes, elsewhere, upstreamBase],
+  const groups = useMemo(
+    () => groupsOf(plan, fromHost.byKey),
+    [plan, fromHost.byKey],
   );
-  const files = useMemo(
-    () => sections.flatMap((section) => section.files),
-    [sections],
-  );
+  const files = useMemo(() => groups.flatMap((group) => group.files), [groups]);
 
   const viewedOf = (file: ReviewFile): boolean =>
     flags.get(file.bodyKey) === true;
@@ -291,6 +286,31 @@ export function ChangesReviewDialog({
     });
   };
   const viewedCount = files.filter(viewedOf).length;
+
+  const groupOpen = (group: ReviewGroup): boolean => {
+    const folded = flags.get(`${FOLD_FLAG}${group.key}`);
+    return folded === null
+      ? !(group.files.length > 0 && group.files.every(viewedOf))
+      : !folded;
+  };
+  const dirOpen = (group: string, path: string): boolean =>
+    flags.get(`${FOLD_FLAG}${group}\0${path}`) !== true;
+  const setFold = (id: string, opened: boolean): void =>
+    flags.set(`${FOLD_FLAG}${id}`, !opened);
+  const setEveryFold = (opened: boolean): void => {
+    for (const group of groups) {
+      setFold(group.key, opened);
+      const walk = (nodes: readonly ChangeTreeNode[]): void => {
+        for (const node of nodes) {
+          if (node.type === 'dir') {
+            setFold(`${group.key}\0${node.path}`, opened);
+            walk(node.children);
+          }
+        }
+      };
+      walk(buildChangesTree(group.files.map((file) => file.change)));
+    }
+  };
 
   const startsOpen = useMemo(() => {
     const opened = new Set<string>();
@@ -327,6 +347,10 @@ export function ChangesReviewDialog({
   const resolved = review.comments.filter(
     (comment) => comment.status === 'resolved',
   ).length;
+  const openCount = (file: ReviewFile): number =>
+    (commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? []).filter(
+      (comment) => comment.status !== 'resolved',
+    ).length;
 
   useEffect(() => {
     if (!open || focusComment === null) {
@@ -336,6 +360,16 @@ export function ChangesReviewDialog({
       ?.querySelector(`[data-comment-number="${focusComment}"]`)
       ?.scrollIntoView({ block: 'center' });
   }, [open, focusComment, review.comments]);
+
+  useEffect(() => {
+    if (scrollTo === null) {
+      return;
+    }
+    [...(scroller.current?.querySelectorAll('[data-review-key]') ?? [])]
+      .find((element) => element.getAttribute('data-review-key') === scrollTo)
+      ?.scrollIntoView({ block: 'start' });
+    setScrollTo(null);
+  }, [scrollTo]);
 
   const selected =
     files.find((file) => file.key === current) ?? files[0] ?? null;
@@ -375,10 +409,13 @@ export function ChangesReviewDialog({
 
   const jumpTo = (file: ReviewFile): void => {
     setCurrent(file.key);
+    setSheetOpen(false);
     if (!narrow) {
-      scroller.current
-        ?.querySelector(`[data-review-key="${CSS.escape(file.key)}"]`)
-        ?.scrollIntoView({ block: 'start' });
+      const group = groups.find((one) => one.key === file.group);
+      if (group !== undefined && !groupOpen(group)) {
+        setFold(group.key, true);
+      }
+      setScrollTo(file.key);
     }
   };
 
@@ -390,17 +427,38 @@ export function ChangesReviewDialog({
     (sum, file) => sum + (file.change.removed ?? 0),
     0,
   );
+  const readOnly = groups.every((group) => group.host !== null);
   const sendLabel = `Send review · ${drafts.length} ${drafts.length === 1 ? 'comment' : 'comments'}`;
-  const hostPending = fromHost.loading && fromHost.byKey.size === 0;
   const refresh = (): void => {
     onRefresh();
     fromHost.refresh();
   };
+  const pullRequestCount = plan.roots.filter(
+    (root) => root.kind === 'pull-request',
+  ).length;
+  const nav = (
+    <ChangedFilesNav
+      filter={filter}
+      groups={groups}
+      fileCount={files.length}
+      viewedCount={viewedCount}
+      openComments={openComments}
+      resolved={resolved}
+      openCount={openCount}
+      viewedOf={viewedOf}
+      selected={selected?.key ?? null}
+      groupOpen={groupOpen}
+      dirOpen={dirOpen}
+      onFold={setFold}
+      onEveryFold={setEveryFold}
+      jumpTo={jumpTo}
+    />
+  );
   const title = (
     <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
       <span className="shrink-0 text-[14px] font-semibold">Review changes</span>
       <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
-        {host !== null && files.length === 0 ? null : (
+        {plan.hasPullRequests && files.length === 0 ? null : (
           <>
             {files.length === 1 ? '1 file' : `${files.length} files`}
             {measured ? (
@@ -414,9 +472,12 @@ export function ChangesReviewDialog({
         )}
       </span>
       <span className="shrink-0 text-[12.5px] text-muted-foreground">
-        {host === null
-          ? 'since the thread started'
-          : `in ${host.pullRequests.length} ${requestNoun(host, host.pullRequests.length)}`}
+        {plan.hasPullRequests
+          ? `in ${pullRequestCount + plan.omitted} ${requestNounOf(
+              plan.roots.find((root) => root.kind === 'pull-request')!.result
+                .ref,
+            )}${pullRequestCount + plan.omitted === 1 ? '' : 's'}`
+          : 'since the thread started'}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
         <Button
@@ -425,7 +486,7 @@ export function ChangesReviewDialog({
           size="icon"
           className="text-muted-foreground"
           aria-label="Refresh"
-          title={host === null ? 'Read the folder again' : 'Read again'}
+          title={plan.hasPullRequests ? 'Read again' : 'Read the folder again'}
           onClick={refresh}>
           <RefreshCw className="size-4" aria-hidden />
         </Button>
@@ -442,7 +503,7 @@ export function ChangesReviewDialog({
               Cancel
             </Button>
           </>
-        ) : host !== null && drafts.length === 0 ? null : (
+        ) : readOnly && drafts.length === 0 ? null : (
           <Button
             type="button"
             size="sm"
@@ -461,15 +522,12 @@ export function ChangesReviewDialog({
     <Dialog open={open} onClose={onClose} fullScreen title={title}>
       <div className="flex h-full min-h-0 flex-col">
         <p className="shrink-0 border-b border-border px-5 py-2 text-[12px] text-muted-foreground">
-          {host === null
-            ? baseLine({ startSha, movedOffStart, upstreamBase })
-            : hostLine(host)}
+          {plan.hasPullRequests
+            ? pullRequestsLine(plan)
+            : baseLine({ startSha, movedOffStart, upstreamBase })}
         </p>
-        {host === null && error ? (
+        {error ? (
           <ErrorText className="shrink-0 px-5 py-2">{error}</ErrorText>
-        ) : null}
-        {host !== null && fromHost.error ? (
-          <ErrorText className="shrink-0 px-5 py-2">{fromHost.error}</ErrorText>
         ) : null}
         {review.error ? (
           <ErrorText className="shrink-0 px-5 py-2">{review.error}</ErrorText>
@@ -495,17 +553,9 @@ export function ChangesReviewDialog({
         ) : null}
         <div className="flex min-h-0 flex-1">
           {narrow ? null : (
-            <ChangedFilesNav
-              filter={filter}
-              sections={sections}
-              fileCount={files.length}
-              viewedCount={viewedCount}
-              openComments={openComments}
-              resolved={resolved}
-              commentsByFile={commentsByFile}
-              viewedOf={viewedOf}
-              jumpTo={jumpTo}
-            />
+            <div className="flex w-[248px] shrink-0 flex-col overflow-y-auto border-r border-border p-3">
+              {nav}
+            </div>
           )}
           <div
             ref={scroller}
@@ -521,27 +571,21 @@ export function ChangesReviewDialog({
                   onClick={() => setCurrent(files[selectedIndex - 1]!.key)}>
                   <ChevronLeft className="size-4" aria-hidden />
                 </Button>
-                <Select
-                  aria-label="File"
-                  groups={sections.flatMap((section) =>
-                    section.files.length === 0
-                      ? []
-                      : [
-                          {
-                            ...(section.pullRequest === null
-                              ? {}
-                              : { label: section.pullRequest.heading }),
-                            items: section.files.map((file) => ({
-                              value: file.key,
-                              label: file.change.path,
-                            })),
-                          },
-                        ],
-                  )}
-                  value={selected.key}
-                  onValueChange={setCurrent}
-                  flexible
-                />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  data-slot="review-files-button"
+                  aria-haspopup="dialog"
+                  aria-expanded={sheetOpen}
+                  title={selected.change.path}
+                  className="min-w-0 flex-1 justify-start"
+                  onClick={() => setSheetOpen(true)}>
+                  <FolderTree className="size-4 shrink-0" aria-hidden />
+                  <span className="shrink-0">Files</span>
+                  <RowText className="font-mono text-[12px] text-muted-foreground">
+                    {`${selectedIndex + 1}/${files.length} · ${selected.change.path.split('/').pop()}`}
+                  </RowText>
+                </Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -554,49 +598,80 @@ export function ChangesReviewDialog({
               </div>
             ) : null}
             <SearchResultList
-              loading={host === null ? loading : hostPending}
-              loadingLabel={
-                host === null
-                  ? 'Reading the folder…'
-                  : `Reading from ${hostNames(host)}…`
-              }
+              loading={!plan.hasPullRequests && loading}
+              loadingLabel="Reading the folder…"
               unavailableReason={
-                host !== null || elsewhere.length > 0 ? null : reason
+                plan.hasPullRequests || plan.roots.length > 1 ? null : reason
               }
               partialReason={
-                host === null && truncated
+                truncated
                   ? 'More files changed than this view lists — showing the first of them by path.'
                   : null
               }
-              isEmpty={host === null && files.length === 0 && gone.length === 0}
+              isEmpty={
+                !plan.hasPullRequests && files.length === 0 && gone.length === 0
+              }
               empty={
                 <EmptyState>
                   Nothing has changed in this folder since the chat started.
                 </EmptyState>
               }>
               <div className="flex flex-col gap-3">
-                {host === null && reason && elsewhere.length > 0 ? (
+                {!plan.hasPullRequests && reason && plan.roots.length > 1 ? (
                   <EmptyState>{reason}</EmptyState>
                 ) : null}
-                {sections.map((section) => {
-                  const shown = narrow
-                    ? section.files.filter((file) => file === selected)
-                    : section.files;
-                  return (
-                    <Fragment key={section.folder}>
-                      {section.pullRequest !== null &&
-                      (shown.length > 0 || section.files.length === 0) ? (
-                        <PullRequestHeading
-                          pullRequest={section.pullRequest}
-                          reading={fromHost.loading}
-                        />
-                      ) : null}
-                      {shown.map((file) => (
-                        <div key={file.key} data-review-key={file.key}>
-                          {card(file)}
+                {groups.map((group) => {
+                  if (narrow) {
+                    if (selected === null || selected.group !== group.key) {
+                      return null;
+                    }
+                    return (
+                      <Fragment key={group.key}>
+                        {groups.length > 1 || plan.hasPullRequests ? (
+                          <GroupHeading
+                            group={group}
+                            open={null}
+                            pullRequests={plan.hasPullRequests}
+                          />
+                        ) : null}
+                        <div data-review-key={selected.key}>
+                          {card(selected)}
                         </div>
-                      ))}
-                    </Fragment>
+                      </Fragment>
+                    );
+                  }
+                  const opened = groupOpen(group);
+                  const single = groups.length === 1 && !plan.hasPullRequests;
+                  return (
+                    <section
+                      key={group.key}
+                      data-slot="review-group"
+                      data-group={group.key}
+                      className="flex flex-col gap-3">
+                      {single ? null : (
+                        <GroupHeading
+                          group={group}
+                          open={opened}
+                          pullRequests={plan.hasPullRequests}
+                          onToggle={() => setFold(group.key, !opened)}
+                        />
+                      )}
+                      {opened || single ? (
+                        <>
+                          <GroupNote
+                            group={group}
+                            reading={fromHost.loading}
+                            failure={fromHost.error}
+                            onRetry={fromHost.refresh}
+                          />
+                          {group.files.map((file) => (
+                            <div key={file.key} data-review-key={file.key}>
+                              {card(file)}
+                            </div>
+                          ))}
+                        </>
+                      ) : null}
+                    </section>
                   );
                 })}
                 {gone.length > 0 ? (
@@ -625,136 +700,195 @@ export function ChangesReviewDialog({
           </div>
         </div>
       </div>
+      {narrow ? (
+        <BottomSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          title="Files">
+          {nav}
+        </BottomSheet>
+      ) : null}
     </Dialog>
   );
 }
 
-function FileTree({
-  nodes,
-  depth,
-  fileOf,
-  openCount,
-  viewed,
-  onPick,
+function GroupTitle({
+  group,
+  compact,
 }: {
-  nodes: readonly ChangeTreeNode[];
-  depth: number;
-  fileOf: (change: GitChange) => ReviewFile | null;
-  openCount: (file: ReviewFile) => number;
-  viewed: (file: ReviewFile) => boolean;
-  onPick: (file: ReviewFile) => void;
+  group: ReviewGroup;
+  compact: boolean;
 }): React.JSX.Element {
+  const { root } = group;
+  if (root.kind === 'folder') {
+    return (
+      <RowText className="flex-1" title={root.reading.folder}>
+        {root.reading.primary
+          ? 'This thread’s folder'
+          : folderName(root.reading.folder)}
+      </RowText>
+    );
+  }
+  const info = root.result.pullRequest;
   return (
-    <ul className="m-0 flex list-none flex-col p-0">
-      {nodes.map((node) => {
-        if (node.type === 'dir') {
-          return (
-            <li key={`dir:${node.path}`}>
-              <p
-                className="truncate py-0.5 font-mono text-xs text-muted-foreground"
-                style={{ paddingLeft: `${0.375 + depth * 0.75}rem` }}
-                title={node.path}>
-                {node.name}/
-              </p>
-              <FileTree
-                nodes={node.children}
-                depth={depth + 1}
-                fileOf={fileOf}
-                openCount={openCount}
-                viewed={viewed}
-                onPick={onPick}
-              />
-            </li>
-          );
-        }
-        const file = fileOf(node.change);
-        if (file === null) {
-          return null;
-        }
-        const count = openCount(file);
-        return (
-          <li key={file.key}>
-            <button
-              type="button"
-              title={file.change.path}
-              style={{ paddingLeft: `${0.375 + depth * 0.75}rem` }}
-              className={cn(
-                'flex min-h-[28px] w-full cursor-pointer items-center gap-2 rounded py-1 pr-1.5 text-left hover:bg-sidebar-accent',
-                viewed(file) && 'opacity-60',
-              )}
-              onClick={() => onPick(file)}>
-              <span
-                aria-hidden
-                className={cn(
-                  'text-[10px]',
-                  STATUS_META[file.change.status].className,
-                )}>
-                ●
-              </span>
-              <span className="min-w-0 flex-1 truncate font-mono text-xs">
-                {node.name}
-              </span>
-              {count > 0 ? (
-                <span className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-muted-foreground">
-                  <MessageSquare className="size-3" aria-hidden />
-                  {count}
-                </span>
-              ) : null}
-              <DiffFigures
-                added={file.change.added}
-                removed={file.change.removed}
-                className="text-[11px]"
-              />
-            </button>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      {info === null ? null : <PullRequestStateIcon pullRequest={info} />}
+      <span className="shrink-0 font-mono text-[12px]">
+        {compact
+          ? pullRequestLabel(root.result.ref)
+          : pullRequestHeading(root.result.ref)}
+      </span>
+      <RowText
+        className={cn(
+          'flex-1',
+          !compact && 'font-normal text-muted-foreground',
+        )}
+        title={info?.title}>
+        {info?.title ?? ''}
+      </RowText>
+    </>
   );
 }
 
-function PullRequestHeading({
-  pullRequest,
-  reading,
+function groupSource(group: ReviewGroup, pullRequests: boolean): string {
+  const { root } = group;
+  if (root.kind === 'folder') {
+    const lead = pullRequests ? 'Not in a pull request · ' : '';
+    if (root.reading.primary) {
+      return `${lead}Changed since the thread started`;
+    }
+    const against =
+      root.reading.upstreamBase === null
+        ? ''
+        : `, against ${root.reading.upstreamBase.ref}`;
+    return `${lead === '' ? 'In ' : lead}a worktree this chat’s agents worked in${against}`;
+  }
+  if (root.local !== null) {
+    return `From this Mac · ${folderName(root.local.folder)}`;
+  }
+  return `From ${hostNameOf(root.result.ref)} · read-only`;
+}
+
+function GroupHeading({
+  group,
+  open,
+  pullRequests,
+  onToggle,
 }: {
-  pullRequest: SectionPullRequest;
-  reading: boolean;
+  group: ReviewGroup;
+  open: boolean | null;
+  pullRequests: boolean;
+  onToggle?: () => void;
 }): React.JSX.Element {
-  const { heading, url, title, answer } = pullRequest;
-  const note =
-    answer === undefined
-      ? reading
-        ? 'Reading…'
-        : null
-      : answer.unavailableReason === null
-        ? answer.truncated
-          ? 'More files changed than one read lists — showing the first of them by path.'
-          : answer.changes.length === 0
-            ? 'No files changed.'
-            : null
-        : answer.unavailableReason;
+  const { root } = group;
+  const figures = rootFiguresOf(root).summary;
+  const info = root.kind === 'pull-request' ? root.result.pullRequest : null;
+  const heading = (
+    <Row gap={2} className="w-full">
+      {open === null ? null : (
+        <FoldChevron open={open} className="size-[14px] text-hint" />
+      )}
+      <GroupTitle group={group} compact={false} />
+      {info === null ? null : (
+        <span className="shrink-0 text-[12px] font-normal text-muted-foreground max-sm:hidden">
+          {pullRequestStateWord(info)}
+        </span>
+      )}
+      {figures === null ? null : (
+        <span className="flex shrink-0 items-center gap-[6px] text-[12px] font-normal text-muted-foreground tabular-nums">
+          {`${figures.files} ${figures.files === 1 ? 'file' : 'files'}`}
+          <DiffFigures
+            added={figures.added}
+            removed={figures.removed}
+            className="text-[11px]"
+          />
+        </span>
+      )}
+    </Row>
+  );
   return (
     <header
-      data-slot="review-pull-request"
-      className="flex flex-col gap-1 px-3 pt-2">
-      <h3 className="type-group-title min-w-0 break-words">
-        <a
-          href={url}
-          target="_blank"
-          rel="noreferrer"
-          className="rounded-sm underline decoration-border underline-offset-2 focus-outline is-hover:decoration-foreground">
-          {heading}
-        </a>
-        {title === null ? null : (
-          <span className="font-normal text-muted-foreground"> {title}</span>
+      data-slot="review-group-heading"
+      className="flex flex-col gap-[2px] border-b border-border pb-2">
+      <Row gap={2}>
+        {open === null ? (
+          <h3 className="type-group-title min-w-0 flex-1">{heading}</h3>
+        ) : (
+          <h3 className="type-group-title min-w-0 flex-1">
+            <button
+              type="button"
+              aria-expanded={open}
+              className="w-full cursor-pointer rounded-md text-left focus-outline"
+              onClick={onToggle}>
+              {heading}
+            </button>
+          </h3>
         )}
-      </h3>
-      {answer?.access !== undefined ? (
-        <PullRequestAccessNote access={answer.access} />
-      ) : note === null ? null : (
-        <p className="type-meta text-muted-foreground">{note}</p>
-      )}
+        {root.kind === 'pull-request' ? (
+          <a
+            href={root.result.ref.url}
+            target="_blank"
+            rel="noreferrer"
+            title={`Open on ${hostNameOf(root.result.ref)}`}
+            aria-label={`Open ${pullRequestHeading(root.result.ref)} on ${hostNameOf(root.result.ref)}`}
+            className="flex size-[24px] shrink-0 items-center justify-center rounded-md text-muted-foreground focus-outline is-hover:bg-accent">
+            <ExternalLink className="size-[14px]" aria-hidden />
+          </a>
+        ) : null}
+      </Row>
+      <p className="type-meta pl-[22px] text-muted-foreground max-sm:pl-0">
+        {groupSource(group, pullRequests)}
+      </p>
     </header>
+  );
+}
+
+function GroupNote({
+  group,
+  reading,
+  failure,
+  onRetry,
+}: {
+  group: ReviewGroup;
+  reading: boolean;
+  failure: string | null;
+  onRetry: () => void;
+}): React.JSX.Element | null {
+  const { root, answer } = group;
+  if (root.kind === 'folder' || root.local !== null) {
+    return group.files.length === 0 ? (
+      <p className="type-meta text-muted-foreground">No files changed.</p>
+    ) : null;
+  }
+  if (answer === undefined) {
+    if (failure !== null && !reading) {
+      return (
+        <LoadFailed
+          layout="inline"
+          what={`the files of ${pullRequestHeading(root.result.ref)}`}
+          message={failure}
+          onRetry={onRetry}
+        />
+      );
+    }
+    return reading ? (
+      <LoadingState className="h-auto justify-start p-0">
+        {`Reading from ${hostNameOf(root.result.ref)}…`}
+      </LoadingState>
+    ) : null;
+  }
+  if (answer.access !== undefined) {
+    return <PullRequestAccessNote access={answer.access} />;
+  }
+  const text =
+    answer.unavailableReason ??
+    (answer.truncated
+      ? 'More files changed than one read lists — showing the first of them by path.'
+      : answer.changes.length === 0
+        ? 'No files changed.'
+        : null);
+  return text === null ? null : (
+    <p className="type-meta text-muted-foreground">{text}</p>
   );
 }
 
@@ -822,32 +956,37 @@ function FinishReview({
 
 function ChangedFilesNav({
   filter,
-  sections,
+  groups,
   fileCount,
   viewedCount,
   openComments,
   resolved,
-  commentsByFile,
+  openCount,
   viewedOf,
+  selected,
+  groupOpen,
+  dirOpen,
+  onFold,
+  onEveryFold,
   jumpTo,
 }: {
   filter: LiveValue<string>;
-  sections: readonly FolderSection[];
+  groups: readonly ReviewGroup[];
   fileCount: number;
   viewedCount: number;
   openComments: number;
   resolved: number;
-  commentsByFile: ReadonlyMap<string, readonly { status: string }[]>;
+  openCount: (file: ReviewFile) => number;
   viewedOf: (file: ReviewFile) => boolean;
+  selected: string | null;
+  groupOpen: (group: ReviewGroup) => boolean;
+  dirOpen: (group: string, path: string) => boolean;
+  onFold: (id: string, open: boolean) => void;
+  onEveryFold: (open: boolean) => void;
   jumpTo: (file: ReviewFile) => void;
 }): React.JSX.Element {
-  const needle = useLiveValueFact(filter, (value) =>
-    value.trim().toLowerCase(),
-  );
   return (
-    <nav
-      aria-label="Changed files"
-      className="flex w-[248px] shrink-0 flex-col gap-2 overflow-y-auto border-r border-border p-3">
+    <nav aria-label="Changed files" className="flex min-w-0 flex-col gap-2">
       <LiveInput
         text={filter}
         className="shrink-0"
@@ -860,57 +999,204 @@ function ChangedFilesNav({
           ? ` · ${openComments} open · ${resolved} resolved`
           : ''}
       </p>
-      {sections.map((section) => (
-        <div key={section.folder} className="flex flex-col">
-          {section.pullRequest !== null ? (
-            <p
-              className="px-1 pt-2 pb-1 font-mono text-xs break-all text-foreground"
-              title={section.pullRequest.title ?? undefined}>
-              {section.pullRequest.heading}
-            </p>
-          ) : section.primary ? null : (
-            <p
-              className="px-1 pt-2 pb-1 text-xs text-muted-foreground"
-              title={section.folder}>
-              In{' '}
-              <span className="font-mono text-foreground">
-                {folderName(section.folder)}
-              </span>{' '}
-              — a worktree this chat’s agents worked in
-              {section.upstreamBase === null ? null : (
-                <>
-                  , against{' '}
-                  <span className="font-mono text-foreground">
-                    {section.upstreamBase.ref}
-                  </span>
-                </>
-              )}
-            </p>
-          )}
-          <FileTree
-            nodes={buildChangesTree(
-              section.files
-                .filter(
-                  (file) =>
-                    needle === '' ||
-                    file.change.path.toLowerCase().includes(needle),
-                )
-                .map((file) => file.change),
-            )}
-            depth={0}
-            fileOf={(change) =>
-              section.files.find((file) => file.change === change) ?? null
-            }
-            openCount={(file) =>
-              (
-                commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? []
-              ).filter((comment) => comment.status !== 'resolved').length
-            }
-            viewed={viewedOf}
-            onPick={jumpTo}
-          />
-        </div>
-      ))}
+      <Row gap={1} className="justify-end">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-[24px] px-[6px] text-[12px] text-muted-foreground"
+          title="Fold every pull request and folder"
+          onClick={() => onEveryFold(false)}>
+          Collapse all
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="h-[24px] px-[6px] text-[12px] text-muted-foreground"
+          title="Unfold every pull request and folder"
+          onClick={() => onEveryFold(true)}>
+          Expand all
+        </Button>
+      </Row>
+      <FilteredTree
+        filter={filter}
+        groups={groups}
+        openCount={openCount}
+        viewedOf={viewedOf}
+        selected={selected}
+        groupOpen={groupOpen}
+        dirOpen={dirOpen}
+        onFold={onFold}
+        jumpTo={jumpTo}
+      />
     </nav>
+  );
+}
+
+function FilteredTree({
+  filter,
+  groups,
+  openCount,
+  viewedOf,
+  selected,
+  groupOpen,
+  dirOpen,
+  onFold,
+  jumpTo,
+}: {
+  filter: LiveValue<string>;
+  groups: readonly ReviewGroup[];
+  openCount: (file: ReviewFile) => number;
+  viewedOf: (file: ReviewFile) => boolean;
+  selected: string | null;
+  groupOpen: (group: ReviewGroup) => boolean;
+  dirOpen: (group: string, path: string) => boolean;
+  onFold: (id: string, open: boolean) => void;
+  jumpTo: (file: ReviewFile) => void;
+}): React.JSX.Element {
+  const needle = useLiveValueFact(filter, (value) =>
+    value.trim().toLowerCase(),
+  );
+  const byKey = new Map(
+    groups.flatMap((group) => group.files.map((file) => [file.key, file])),
+  );
+  const rows: TreeListRow[] = [];
+  const anyPullRequest = groups.some(
+    (group) => group.root.kind === 'pull-request',
+  );
+  const named = groups.length > 1 || anyPullRequest;
+  for (const group of groups) {
+    const shown = group.files.filter(
+      (file) =>
+        needle === '' || file.change.path.toLowerCase().includes(needle),
+    );
+    if (needle !== '' && shown.length === 0) {
+      continue;
+    }
+    const opened = needle !== '' || groupOpen(group);
+    const depth = named ? 1 : 0;
+    if (named) {
+      const figures = rootFiguresOf(group.root).summary;
+      rows.push({
+        id: group.key,
+        depth: 0,
+        parentId: null,
+        open: opened,
+        heading: true,
+        title: groupSource(group, anyPullRequest),
+        content: (
+          <>
+            <GroupTitle group={group} compact />
+            {figures === null ? null : (
+              <span className="shrink-0 text-[11px] font-normal text-hint tabular-nums">
+                {figures.files}
+              </span>
+            )}
+          </>
+        ),
+      });
+    }
+    if (!opened) {
+      continue;
+    }
+    const walk = (
+      nodes: readonly ChangeTreeNode[],
+      level: number,
+      parentId: string | null,
+    ): void => {
+      for (const node of nodes) {
+        if (node.type === 'dir') {
+          const id = `${group.key}\0${node.path}`;
+          const dirOpened = needle !== '' || dirOpen(group.key, node.path);
+          rows.push({
+            id,
+            depth: level,
+            parentId,
+            open: dirOpened,
+            title: node.path,
+            content: (
+              <>
+                <RowText className="flex-1 font-mono text-[12px] text-muted-foreground">
+                  {node.name}
+                </RowText>
+                {dirOpened ? null : (
+                  <span className="flex shrink-0 items-center gap-[6px] text-[11px] text-hint tabular-nums">
+                    {node.files}
+                    <DiffFigures
+                      added={node.added}
+                      removed={node.removed}
+                      className="text-[11px]"
+                    />
+                  </span>
+                )}
+              </>
+            ),
+          });
+          if (dirOpened) {
+            walk(node.children, level + 1, id);
+          }
+          continue;
+        }
+        const file = shown.find((one) => one.change === node.change);
+        if (file === undefined) {
+          continue;
+        }
+        const count = openCount(file);
+        rows.push({
+          id: file.key,
+          depth: level,
+          parentId,
+          open: null,
+          selected: file.key === selected,
+          dimmed: viewedOf(file),
+          title: file.change.path,
+          content: (
+            <>
+              <span
+                aria-hidden
+                className={cn(
+                  'text-[10px]',
+                  STATUS_META[file.change.status].className,
+                )}>
+                ●
+              </span>
+              <RowText className="flex-1 font-mono text-[12px]">
+                {node.name}
+              </RowText>
+              {count > 0 ? (
+                <span className="flex shrink-0 items-center gap-1 text-[11px] tabular-nums text-muted-foreground">
+                  <MessageSquare className="size-3" aria-hidden />
+                  {count}
+                </span>
+              ) : null}
+              <DiffFigures
+                added={file.change.added}
+                removed={file.change.removed}
+                className="text-[11px]"
+              />
+            </>
+          ),
+        });
+      }
+    };
+    walk(
+      buildChangesTree(shown.map((file) => file.change)),
+      depth,
+      named ? group.key : null,
+    );
+  }
+  return (
+    <TreeList
+      label="Changed files"
+      rows={rows}
+      onToggle={onFold}
+      onActivate={(id) => {
+        const file = byKey.get(id);
+        if (file !== undefined) {
+          jumpTo(file);
+        }
+      }}
+    />
   );
 }

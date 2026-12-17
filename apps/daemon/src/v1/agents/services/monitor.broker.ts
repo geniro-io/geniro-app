@@ -97,7 +97,7 @@ export class MonitorBroker extends HostSinkBroker<MonitorSink> {
       () =>
         Promise.resolve(
           this.monitors
-            .list(runId, caller)
+            .stillRunning(runId, caller)
             .map(({ owner: _owner, ...listing }) => listing),
         ),
     );

@@ -35,23 +35,17 @@ export interface ManualSlots {
   running: readonly ActiveTask[];
 }
 
-/** A project with autopilot off and nothing running: one line. */
-export interface IdleSlots {
-  kind: 'idle';
-  project: ProjectDto;
-  color: ProfileColor | null;
-}
-
-export type SlotsEntry = ArmedSlots | ManualSlots | IdleSlots;
+export type SlotsEntry = ArmedSlots | ManualSlots;
 
 /** What marks the usage glyph: cards wait for a slot, or a paused autopilot holds them. */
 export type HeldTone = 'none' | 'info' | 'attention';
 
 export interface AgentSlots {
+  /** The projects with a run, or with cards waiting for a slot. */
   entries: readonly SlotsEntry[];
   /** Whether any project runs on autopilot — the only ones the figures count. */
   anyArmed: boolean;
-  /** Slots in use across armed projects, never past each one's cap. */
+  /** Slots in use across the listed autopilot projects, never past each one's cap. */
   busy: number;
   capacity: number;
   waiting: number;
@@ -115,7 +109,8 @@ export function keptCells(
  * The slots section from the project list and each project's queue read.
  * Projects whose queue is not read yet are left out, so they light nothing.
  * Autopilot projects come first, paused ones included, then projects with
- * a card started by hand, then the idle ones.
+ * a card started by hand. A project with nothing running and no card waiting
+ * is left out of `entries`.
  */
 export function agentSlotsOf(
   projects: readonly ProjectDto[],
@@ -126,7 +121,6 @@ export function agentSlotsOf(
   );
   const armed: ArmedSlots[] = [];
   const manual: ManualSlots[] = [];
-  const idle: IdleSlots[] = [];
   for (const project of projects) {
     const queue = queues.get(project.id);
     if (queue === undefined) {
@@ -136,8 +130,6 @@ export function agentSlotsOf(
     if (!queue.enabled) {
       if (queue.active.length > 0) {
         manual.push({ kind: 'manual', project, color, running: queue.active });
-      } else {
-        idle.push({ kind: 'idle', project, color });
       }
       continue;
     }
@@ -157,14 +149,17 @@ export function agentSlotsOf(
   const pausedHolding = armed.some(
     (entry) => entry.paused !== null && entry.waiting > 0,
   );
+  const listed = armed.filter(
+    (entry) => entry.running.length > 0 || entry.waiting > 0,
+  );
   return {
-    entries: [...armed, ...manual, ...idle],
+    entries: [...listed, ...manual],
     anyArmed: armed.length > 0,
-    busy: armed.reduce(
+    busy: listed.reduce(
       (sum, entry) => sum + Math.min(entry.running.length, entry.cap),
       0,
     ),
-    capacity: armed.reduce((sum, entry) => sum + entry.cap, 0),
+    capacity: listed.reduce((sum, entry) => sum + entry.cap, 0),
     waiting,
     tone: pausedHolding ? 'attention' : waiting > 0 ? 'info' : 'none',
   };
@@ -180,11 +175,9 @@ export function keptSlotsOf(
 ): KeptSlots {
   const teamNames = new Map(
     (slots?.entries ?? []).flatMap((entry) =>
-      entry.kind === 'idle'
-        ? []
-        : entry.running.flatMap((active) =>
-            active.teamName === null ? [] : [[active.runId, active.teamName]],
-          ),
+      entry.running.flatMap((active) =>
+        active.teamName === null ? [] : [[active.runId, active.teamName]],
+      ),
     ),
   );
   const working = Math.min(

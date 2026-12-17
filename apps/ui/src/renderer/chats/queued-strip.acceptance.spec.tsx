@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, type ComponentProps } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { QueuedStrip } from './queued-strip';
 
 (
@@ -17,9 +18,7 @@ const noop = (): void => {};
 function render(
   props: Partial<ComponentProps<typeof QueuedStrip>> = {},
 ): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <QueuedStrip
@@ -47,12 +46,7 @@ function render(
   return container;
 }
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const note = (el: HTMLElement): HTMLElement =>
   el.querySelector<HTMLElement>('[data-slot="queued-note"]')!;

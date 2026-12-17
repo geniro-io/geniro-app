@@ -1,4 +1,5 @@
 import { awakeTimeout, type AwakeTimer } from '../../../../utils/sleep-watch';
+import { autoCompactDue } from '../../utils/auto-compact';
 import { readHostContext, wrapHostContext } from '../../utils/host-context';
 import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
 import { mcpToolName } from '../../utils/mcp-tool-name';
@@ -42,6 +43,14 @@ import {
   type AcpToolLocation,
   type AcpUsageSnapshot,
 } from './acp.types';
+import {
+  type AcpFinishedCall,
+  CARRY_ON_PROMPT,
+  COMPACTION_SPEECH_PATIENCE,
+  compactionContinuationPrompt,
+  compactionSummaryPrompt,
+  MAX_UNSEEN_CALLS,
+} from './acp-compaction';
 import { buildAcpImageBlocks } from './acp-content';
 import {
   acpOffersModel,
@@ -658,6 +667,13 @@ export interface AcpSessionOptions {
    * than make this seam async for everyone.
    */
   readContext?: (sessionId: string) => AcpContextReading | null;
+  /**
+   * The prompt that asks for a summary of the conversation, for an agent with
+   * no compaction control of its own. With it, and a {@link readContext} to
+   * judge by, a turn that passes its threshold is compacted between two of its
+   * steps (`AcpTurnDriver.startCompaction`).
+   */
+  compactionPrompt?: string;
   /**
    * Whether the agent's own store holds this session with no conversation in
    * it, so a refused load of it loses nothing. Absent, or false: a refused load
@@ -1303,6 +1319,28 @@ export class AcpTurnDriver {
    */
   private readonly openToolCalls = new Set<string>();
   /**
+   * The compaction under way inside this turn, or null: the running prompt is
+   * being stopped, then a summary is asked for in the same session, then a new
+   * session is opened for the turn to go on in.
+   */
+  private compaction: {
+    phase: 'stopping' | 'summarizing' | 'opening';
+    preTokens: number | null;
+    summary: string[];
+  } | null = null;
+  /** What this turn asks for: its prompt, or the one a compaction goes on with. */
+  private promptText: string;
+  /** Messages the agent was given during this turn, in order. */
+  private readonly deliveredMessages: string[] = [];
+  /** Their pictures, until a compaction carries them with the turn's own. */
+  private readonly deliveredImages: AcpImageBlock[] = [];
+  /** Calls that ended since the agent last spoke or thought, oldest first. */
+  private readonly unseenCalls: AcpFinishedCall[] = [];
+  /** Tool calls this turn has seen end. */
+  private endedToolCalls = 0;
+  /** Of those, the ones in a row that ended past the threshold with no word between. */
+  private silentCallsPastThreshold = 0;
+  /**
    * Delegates the agent WAITED on whose result arrived after it last produced
    * anything — results it has not yet acted on, and so results a failed
    * request takes with it.
@@ -1540,6 +1578,7 @@ export class AcpTurnDriver {
     // `AcpSession.openTurn`'s catch each turn it into one honest `error` event
     // — instead of throwing out of the message pump mid-handshake.
     this.imageBlocks = buildAcpImageBlocks(options.input.images);
+    this.promptText = options.input.prompt;
   }
 
   /**
@@ -1665,6 +1704,11 @@ export class AcpTurnDriver {
     message: string,
     id: JsonRpcId,
   ): AgentEvent[] {
+    if (kind === 'session' && this.compaction?.phase === 'opening') {
+      return this.stopRequested
+        ? []
+        : this.abandonCompaction(`a new session was refused (${message})`);
+    }
     if (kind === 'session' || kind === 'session_load') {
       const refusal = this.session.options.folderRefusal?.(message) ?? null;
       if (refusal !== null) {
@@ -1832,6 +1876,9 @@ export class AcpTurnDriver {
       return this.flushPending();
     }
     if (kind === 'prompt') {
+      if (this.compaction?.phase === 'summarizing' && !this.stopRequested) {
+        return this.abandonCompaction(`the summary failed (${message})`);
+      }
       return this.onPromptFailed(message);
     }
     return [{ type: 'error', message: `acp ${kind} failed: ${message}` }];
@@ -2003,12 +2050,22 @@ export class AcpTurnDriver {
   private onSessionReady(result: unknown): AgentEvent[] {
     const events: AgentEvent[] = [];
     const root = asRecord(result);
+    const minted = root ? asString(root.sessionId) : null;
+    if (this.compaction?.phase === 'opening') {
+      if (this.stopRequested) {
+        return [];
+      }
+      if (minted === null) {
+        return this.abandonCompaction('the agent returned no new session');
+      }
+      this.adoptCompactedSession();
+    }
     // `session/new` mints an id; `session/load` returns none, because the id is
     // the one we just sent.
     this.session.sessionId =
-      (root ? asString(root.sessionId) : null) ??
-      this.options.input.resumeSessionId?.trim() ??
-      null;
+      minted ?? this.options.input.resumeSessionId?.trim() ?? null;
+    this.session.contextBaseline = null;
+    this.session.contextBaselineOwed = this.compaction !== null;
     // What a successful load replayed is what the conversation holds; a fresh
     // session holds nothing, and this is null for one.
     this.session.deliveredInstructions = this.replayedInstructions;
@@ -2023,7 +2080,9 @@ export class AcpTurnDriver {
         },
       ];
     }
-    events.push({ type: 'session', sessionId: this.session.sessionId });
+    if (this.compaction === null) {
+      events.push({ type: 'session', sessionId: this.session.sessionId });
+    }
     // The mode the agent OPENED in, and therefore the one a later turn that
     // wants no particular mode has to ask to be put back into.
     const openedIn = asString(asRecord(root?.modes)?.currentModeId);
@@ -2176,6 +2235,7 @@ export class AcpTurnDriver {
     }
     this.conversationAtPrompt =
       this.readSavedConversation(Number.MAX_SAFE_INTEGER)?.messages ?? null;
+    const waiting = this.compaction === null ? [] : this.takeCarriedPrompt();
     const id = this.session.sendRequest(
       ACP_AGENT_METHODS.sessionPrompt,
       {
@@ -2194,6 +2254,9 @@ export class AcpTurnDriver {
       if (this.promptInstructions !== null) {
         this.session.deliveredInstructions = this.promptInstructions;
       }
+      this.finishCompaction(events);
+    } else {
+      events.unshift(...this.dropped(waiting));
     }
   }
 
@@ -2247,7 +2310,7 @@ export class AcpTurnDriver {
     // A cancel already in flight: the prompt it stops has not answered yet,
     // and a second interrupt now would stop a prompt this turn has not even
     // sent. The message rides with the one already waiting.
-    if (this.interruptedPromptId !== null) {
+    if (this.interruptedPromptId !== null || this.compaction !== null) {
       this.queuedFollowUps.push(message);
       return true;
     }
@@ -2256,6 +2319,9 @@ export class AcpTurnDriver {
     if (!this.promptOutstanding) {
       const events: AgentEvent[] = [];
       const sent = this.sendFollowUpPrompt([message], events);
+      if (sent) {
+        this.noteDelivered([message]);
+      }
       for (const event of events) {
         this.session.emit(event);
       }
@@ -2344,8 +2410,249 @@ export class AcpTurnDriver {
       ...this.flushPending(),
       ...this.closeInterruptedToolCalls(),
     ];
-    events.push(...this.sendQueuedFollowUps());
+    events.push(...this.afterInterrupt());
     return events;
+  }
+
+  /** What the stopped prompt made way for: a compaction, or a message. */
+  private afterInterrupt(): AgentEvent[] {
+    return this.compaction === null
+      ? this.sendQueuedFollowUps()
+      : this.askForSummary();
+  }
+
+  /**
+   * Whether the conversation is past its threshold at a moment its prompt can
+   * be stopped without losing anything: nothing running, parked or still being
+   * written.
+   */
+  private compactionDue(): boolean {
+    const { compactionPrompt } = this.session.options;
+    const { autoCompact, prompt } = this.options.input;
+    const reading = this.contextReading;
+    return (
+      compactionPrompt !== undefined &&
+      prompt !== compactionPrompt &&
+      autoCompact !== undefined &&
+      autoCompact !== null &&
+      reading !== null &&
+      this.compaction === null &&
+      this.promptOutstanding &&
+      this.interruptedPromptId === null &&
+      !this.stopRequested &&
+      this.openToolCalls.size === 0 &&
+      this.heldToolCalls.size === 0 &&
+      this.session.parkedPermissions.size === 0 &&
+      this.session.parkedQuestions.size === 0 &&
+      this.session.runningBackgroundDelegates() === 0 &&
+      autoCompactDue(
+        autoCompact.percent,
+        {
+          tokens: reading.usedTokens,
+          window: reading.windowTokens ?? autoCompact.windowTokens,
+        },
+        this.session.contextBaseline,
+      )
+    );
+  }
+
+  /**
+   * Compact the conversation inside the running turn when it is due — true
+   * when the running prompt has been told to stop for it.
+   *
+   * The turn goes on by itself in a new session, so its owner sees one turn:
+   * the same events as a CLI compacting on its own, then a `session` naming
+   * the new conversation.
+   */
+  private startCompaction(events: AgentEvent[]): boolean {
+    const sessionId = this.session.sessionId;
+    if (
+      sessionId === null ||
+      !this.compactionDue() ||
+      !this.session.write(
+        encodeNotification(ACP_AGENT_METHODS.sessionCancel, { sessionId }),
+      )
+    ) {
+      return false;
+    }
+    this.silentCallsPastThreshold = 0;
+    this.emitContextReading(events);
+    this.compaction = {
+      phase: 'stopping',
+      preTokens: this.contextReading?.usedTokens ?? null,
+      summary: [],
+    };
+    this.interruptedPromptId = this.latestPromptId;
+    this.armInterruptDeadline();
+    events.push(...this.flushPending(), {
+      type: 'context_compacted',
+      phase: 'started',
+      trigger: 'auto',
+      preTokens: null,
+      postTokens: null,
+    });
+    return true;
+  }
+
+  private askForSummary(): AgentEvent[] {
+    const events: AgentEvent[] = [];
+    if (this.compaction === null) {
+      return events;
+    }
+    this.compaction.phase = 'summarizing';
+    const id = this.session.sendRequest(
+      ACP_AGENT_METHODS.sessionPrompt,
+      {
+        sessionId: this.session.sessionId,
+        prompt: [
+          {
+            type: 'text',
+            text: compactionSummaryPrompt(
+              this.session.options.compactionPrompt ?? '',
+              this.unseenCalls.splice(0),
+            ),
+          },
+        ],
+      },
+      'prompt',
+      events,
+    );
+    if (id === null) {
+      return [...this.dropped(this.queuedFollowUps.splice(0)), ...events];
+    }
+    this.latestPromptId = id;
+    this.promptOutstanding = true;
+    return events;
+  }
+
+  /** The summary prompt ended: open the session it is carried into. */
+  private onSummaryComplete(stopReason: string | null): AgentEvent[] {
+    const failure = this.agentFailure;
+    const summary = this.compaction?.summary.join('').trim() ?? '';
+    if (failure !== null || stopReason !== 'end_turn' || summary === '') {
+      return this.abandonCompaction(
+        failure ?? 'the agent wrote no complete summary',
+      );
+    }
+    this.promptOutstanding = false;
+    const events = [
+      ...this.flushPending(),
+      ...this.closeInterruptedToolCalls(),
+    ];
+    if (this.compaction !== null) {
+      this.compaction.phase = 'opening';
+      this.compaction.summary = [summary];
+    }
+    this.session.request(
+      ACP_AGENT_METHODS.sessionNew,
+      {
+        cwd: this.options.input.cwd,
+        mcpServers: this.session.grantedMcpServers,
+      },
+      'session',
+      events,
+    );
+    return events;
+  }
+
+  /** The new session is open: nothing of the old conversation describes it. */
+  private adoptCompactedSession(): void {
+    this.session.holdReplaced();
+    this.replayedInstructions = null;
+    this.session.resumed = false;
+    this.session.currentModelId = null;
+    this.contextReading = null;
+    this.usage.contextUsed = null;
+    this.requestProgressed = false;
+    this.unconsumedDelegates.clear();
+    this.unseenCalls.length = 0;
+  }
+
+  /** The prompt that carries the summary is out: the compaction happened. */
+  private finishCompaction(events: AgentEvent[]): void {
+    if (this.compaction === null) {
+      return;
+    }
+    const { preTokens, summary } = this.compaction;
+    events.push(
+      {
+        type: 'context_compacted',
+        phase: 'finished',
+        trigger: 'auto',
+        preTokens,
+        postTokens: null,
+      },
+      { type: 'notice', origin: 'cli', message: summary.join('') },
+    );
+    this.compaction = null;
+  }
+
+  /** Tell the owner which conversation it holds, now that the agent saved it. */
+  private announceCompactedSession(events: AgentEvent[]): void {
+    if (this.session.sessionId !== null && this.session.releaseReplaced()) {
+      events.push({ type: 'session', sessionId: this.session.sessionId });
+    }
+  }
+
+  /**
+   * The compaction did not happen: the old session still holds everything, so
+   * the turn goes on in it, and is compacted again only once it has grown.
+   */
+  private abandonCompaction(why: string): AgentEvent[] {
+    this.session.contextBaseline = this.compaction?.preTokens ?? null;
+    this.compaction = null;
+    this.agentFailure = null;
+    this.promptOutstanding = false;
+    const events: AgentEvent[] = [
+      ...this.flushPending(),
+      ...this.closeInterruptedToolCalls(),
+      {
+        type: 'context_compacted',
+        phase: 'failed',
+        trigger: 'auto',
+        preTokens: null,
+        postTokens: null,
+      },
+      {
+        type: 'notice',
+        severity: 'warning',
+        message: `Automatic compaction did not take — ${why}. The agent goes on with the whole conversation.`,
+      },
+    ];
+    const waiting = this.queuedFollowUps.splice(0);
+    const sent: AgentEvent[] = [];
+    if (
+      this.sendFollowUpPrompt([{ text: CARRY_ON_PROMPT }, ...waiting], sent)
+    ) {
+      this.noteDelivered(waiting);
+      return [...events, ...sent];
+    }
+    return [...events, ...this.dropped(waiting), ...sent];
+  }
+
+  /**
+   * Make the turn's prompt the one that goes on after a compaction, with the
+   * messages that waited for it — answered back so a failed send reports them.
+   */
+  private takeCarriedPrompt(): FollowUpMessage[] {
+    const waiting = this.queuedFollowUps.splice(0);
+    this.promptText = compactionContinuationPrompt({
+      summary: this.compaction?.summary.join('') ?? '',
+      task: this.options.input.prompt,
+      delivered: this.deliveredMessages,
+      waiting: waiting.map((message) => message.text),
+    });
+    this.noteDelivered(waiting);
+    this.imageBlocks.push(...this.deliveredImages.splice(0));
+    return waiting;
+  }
+
+  /** What a later compaction restates: the new session holds none of it. */
+  private noteDelivered(messages: readonly FollowUpMessage[]): void {
+    for (const message of messages) {
+      this.deliveredMessages.push(message.text);
+      this.deliveredImages.push(...buildAcpImageBlocks(message.images));
+    }
   }
 
   /**
@@ -2369,17 +2676,18 @@ export class AcpTurnDriver {
       }
       this.interruptedPromptId = null;
       this.session.options.logger?.warn(
-        `acp: prompt ${String(interrupted)} did not answer its session/cancel within ${INTERRUPT_ACK_DEADLINE_MS}ms — sending the waiting message anyway`,
+        `acp: prompt ${String(interrupted)} did not answer its session/cancel within ${INTERRUPT_ACK_DEADLINE_MS}ms — going on without its answer`,
       );
-      const events: AgentEvent[] = [
-        {
+      const events: AgentEvent[] = [];
+      if (this.compaction === null) {
+        events.push({
           type: 'notice',
           severity: 'warning',
           message:
             'The agent did not confirm it had stopped before your message — it was sent anyway, and the agent may carry on with its earlier work beside it.',
-        },
-      ];
-      events.push(...this.sendQueuedFollowUps());
+        });
+      }
+      events.push(...this.afterInterrupt());
       for (const event of events) {
         this.session.emit(event);
       }
@@ -2546,9 +2854,11 @@ export class AcpTurnDriver {
   private sendQueuedFollowUps(): AgentEvent[] {
     const waiting = this.queuedFollowUps.splice(0);
     const events: AgentEvent[] = [];
-    return this.sendFollowUpPrompt(waiting, events)
-      ? events
-      : [...this.dropped(waiting), ...events];
+    if (this.sendFollowUpPrompt(waiting, events)) {
+      this.noteDelivered(waiting);
+      return events;
+    }
+    return [...this.dropped(waiting), ...events];
   }
 
   /**
@@ -2675,6 +2985,16 @@ export class AcpTurnDriver {
       this.stopRequested = true;
       return true;
     }
+    if (this.compaction?.phase === 'opening') {
+      // The summary has answered and the prompt that carries it is not out:
+      // the old session is still this conversation's, whole.
+      this.stopRequested = true;
+      this.promptHeld = false;
+      this.withdrawn = true;
+      this.configSteps.length = 0;
+      this.dropWaitingMessages();
+      return true;
+    }
     if (!this.promptHeld || this.session.sessionId === null) {
       return false;
     }
@@ -2682,6 +3002,12 @@ export class AcpTurnDriver {
     this.withdrawn = true;
     this.configSteps.length = 0;
     return true;
+  }
+
+  private dropWaitingMessages(): void {
+    for (const event of this.dropped(this.queuedFollowUps.splice(0))) {
+      this.session.emit(event);
+    }
   }
 
   /**
@@ -3227,10 +3553,10 @@ export class AcpTurnDriver {
       instructions === this.session.deliveredInstructions
     ) {
       this.promptInstructions = null;
-      return this.options.input.prompt;
+      return this.promptText;
     }
     this.promptInstructions = instructions;
-    return wrapHostContext(this.options.input.prompt, instructions);
+    return wrapHostContext(this.promptText, instructions);
   }
 
   /**
@@ -3302,6 +3628,12 @@ export class AcpTurnDriver {
       this.dropSupersededFailure(id);
       return this.flushPending();
     }
+    if (this.compaction?.phase === 'summarizing' && !this.stopRequested) {
+      const reason = asString(asRecord(result)?.stopReason);
+      if (reason !== 'cancelled') {
+        return this.onSummaryComplete(reason);
+      }
+    }
     // The turn's own last prompt has answered. A mid-turn message still
     // waiting here was overtaken by a Stop, which ends the turn it was for —
     // reported, since its row already reads as sent.
@@ -3372,6 +3704,7 @@ export class AcpTurnDriver {
     // context reading rides is cleared on settle, so one emitted after it would
     // be published into a state the client has already been told to drop.
     this.emitContextReading(events);
+    this.announceCompactedSession(events);
     // Ahead of it for the same reason: a delegate nothing can watch is closed
     // with the turn that launched it, and a close after the settle would put
     // the run back to work in the client's eyes.
@@ -3858,7 +4191,7 @@ export class AcpTurnDriver {
    * Without a reading, whether the agent produced anything stands in for it.
    */
   private requestSaved(): boolean {
-    const probe = promptProbe(this.options.input.prompt);
+    const probe = promptProbe(this.promptText);
     if (this.conversationAtPrompt === null || probe === null) {
       return this.requestProgressed;
     }
@@ -3998,6 +4331,10 @@ export class AcpTurnDriver {
     }
     if (reading === null || reading.usedTokens === null) {
       return;
+    }
+    if (this.session.contextBaselineOwed) {
+      this.session.contextBaseline = reading.usedTokens;
+      this.session.contextBaselineOwed = false;
     }
     // The store is rewritten several times a turn and the figure does not move
     // with every rewrite, so a mid-turn reading equal to the one already on
@@ -4699,6 +5036,7 @@ export class AcpTurnDriver {
         update,
       );
     }
+    const endedBefore = this.endedToolCalls;
     const events = this.onSessionUpdate(asString(update.sessionUpdate), update);
     // The turn's THIRD reading moment, and the one a first turn depends on.
     // The other two are boundaries: the session reply, where a conversation
@@ -4713,7 +5051,37 @@ export class AcpTurnDriver {
     // re-reading for; during a `session/load` replay `sessionId` is not yet
     // set, so the reading cannot fire against the previous turn's figures.
     this.emitContextReading(events, CONTEXT_REREAD_MS);
+    if (this.compaction === null && this.contextReading !== null) {
+      // A figure of its own is written with the session's first checkpoint.
+      this.announceCompactedSession(events);
+    }
+    if (this.endedToolCalls > endedBefore && this.compactionDue()) {
+      this.silentCallsPastThreshold += 1;
+      if (this.silentCallsPastThreshold >= COMPACTION_SPEECH_PATIENCE) {
+        this.startCompaction(events);
+      }
+    }
     return events;
+  }
+
+  /**
+   * The agent spoke or thought: it has read every result before this, which
+   * makes it the one moment its prompt can be stopped with nothing lost. Answers
+   * the events to emit instead of the words, or null to take them as usual.
+   */
+  private onAgentSpeaks(): AgentEvent[] | null {
+    if (this.compaction?.phase === 'stopping') {
+      return [];
+    }
+    const events: AgentEvent[] = [];
+    if (this.unseenCalls.length > 0) {
+      this.unseenCalls.length = 0;
+      if (this.startCompaction(events)) {
+        return events;
+      }
+    }
+    this.silentCallsPastThreshold = 0;
+    return null;
   }
 
   /**
@@ -5054,6 +5422,14 @@ export class AcpTurnDriver {
           return [];
         }
         this.forgetOutlivedFailure();
+        const instead = this.onAgentSpeaks();
+        if (instead !== null) {
+          return instead;
+        }
+        if (this.compaction !== null) {
+          this.compaction.summary.push(text);
+          return [];
+        }
         this.textChunks.push(text);
         this.requestProgressed = true;
         this.progressedSinceResume = true;
@@ -5082,6 +5458,10 @@ export class AcpTurnDriver {
         // whole of it while chunks were arriving. Measured on a real turn:
         // thought chunks at 16.8–20.0s and again at 32.1–34.4s, none of it on
         // screen until the block closed.
+        const instead = this.onAgentSpeaks();
+        if (instead !== null) {
+          return instead;
+        }
         this.requestProgressed = true;
         this.progressedSinceResume = true;
         this.unconsumedDelegates.clear();
@@ -5097,6 +5477,9 @@ export class AcpTurnDriver {
         this.requestProgressed = true;
         this.progressedSinceResume = true;
         const toolCall = this.toolCallOf(update);
+        if (this.compaction?.phase === 'summarizing') {
+          this.compaction.summary.length = 0;
+        }
         this.session.toolNames.set(toolCall.toolCallId, toolCall.name);
         if (toolCall.rawInput !== null) {
           this.session.toolInputs.set(toolCall.toolCallId, toolCall.rawInput);
@@ -5138,6 +5521,7 @@ export class AcpTurnDriver {
         // carries the path an undisclosed edit is otherwise missing.
         const diffs = readAcpDiffs(update.content);
         this.openToolCalls.delete(toolCall.toolCallId);
+        this.endedToolCalls += 1;
         const background = this.delegateBackgroundEvents(toolCall);
         if (
           this.session.delegateToolCalls.has(toolCall.toolCallId) &&
@@ -5147,28 +5531,38 @@ export class AcpTurnDriver {
           // yet produced anything from that answer — see `unconsumedDelegates`.
           this.unconsumedDelegates.add(toolCall.toolCallId);
         }
+        const name =
+          this.session.toolNames.get(toolCall.toolCallId) ??
+          (toolCall.name.length > 0 ? toolCall.name : null);
+        const outcome = this.settledOutcome(
+          toolCall,
+          this.isBookkeepingResult(toolCall.toolCallId)
+            ? // The pair still CLOSES — the block reads `completed` off
+              // the result's existence — it just carries no body to frame
+              // as the delegate's report.
+              null
+            : this.settledBody(
+                toolCall.toolCallId,
+                toolCall.rawOutput ??
+                  (diffs.length > 0 ? { diffs } : (update.content ?? null)),
+              ),
+        );
+        this.unseenCalls.push({
+          name,
+          input: this.session.toolInputs.get(toolCall.toolCallId) ?? null,
+          ...outcome,
+        });
+        if (this.unseenCalls.length > MAX_UNSEEN_CALLS) {
+          this.unseenCalls.shift();
+        }
         return [
           ...this.releaseHeldToolCalls(toolCall.toolCallId),
           ...this.flushTextBlock(),
           {
             type: 'tool_result',
             id: toolCall.toolCallId,
-            name:
-              this.session.toolNames.get(toolCall.toolCallId) ??
-              (toolCall.name.length > 0 ? toolCall.name : null),
-            ...this.settledOutcome(
-              toolCall,
-              this.isBookkeepingResult(toolCall.toolCallId)
-                ? // The pair still CLOSES — the block reads `completed` off
-                  // the result's existence — it just carries no body to frame
-                  // as the delegate's report.
-                  null
-                : this.settledBody(
-                    toolCall.toolCallId,
-                    toolCall.rawOutput ??
-                      (diffs.length > 0 ? { diffs } : (update.content ?? null)),
-                  ),
-            ),
+            name,
+            ...outcome,
           },
           // …and, when this call launched a delegate that OUTLIVES it, the row
           // that says so. It rides the settled launching call because that is

@@ -20,8 +20,8 @@ interface Database {
 describe('readOffThread', () => {
   let orm: MikroORM;
 
-  async function open(dbName: string): Promise<void> {
-    orm = await MikroORM.init(
+  const connect = (dbName: string) =>
+    MikroORM.init(
       defineConfig({
         ...GENIRO_ORM_RUNTIME,
         dbName,
@@ -31,12 +31,20 @@ describe('readOffThread', () => {
         discovery: { checkDuplicateFieldNames: false },
       }),
     );
+
+  const pragmaOf = async (of: MikroORM) =>
+    (await of.em.getConnection().getNativeClient()) as unknown as {
+      pragma: (text: string) => unknown;
+    };
+
+  async function open(
+    dbName: string,
+    journal: 'wal' | 'rollback' = 'wal',
+  ): Promise<void> {
+    orm = await connect(dbName);
     await orm.schema.create();
-    if (dbName !== ':memory:') {
-      const client = (await orm.em
-        .getConnection()
-        .getNativeClient()) as unknown as { pragma: (text: string) => unknown };
-      client.pragma('journal_mode = WAL');
+    if (dbName !== ':memory:' && journal === 'wal') {
+      (await pragmaOf(orm)).pragma('journal_mode = WAL');
     }
     await orm.em.fork().insertMany(
       Run,
@@ -69,22 +77,32 @@ describe('readOffThread', () => {
   });
 
   it('leaves the event loop turning while the statement runs', async () => {
-    let turns = 0;
-    const ticking = setInterval(() => {
-      turns += 1;
-    }, 1);
+    await orm.close(true);
+    const file = join(tempDir('off-thread-'), 'geniro.db');
+    // Under WAL every open connection keeps a shared lock, so no lock could hold the reader.
+    await open(file, 'rollback');
+    const holder = await connect(file);
+    const holding = await pragmaOf(holder);
+    holding.pragma('locking_mode = EXCLUSIVE');
+    holding.pragma('user_version = 1');
+    const order: string[] = [];
 
-    const [row] = await readOffThread(
+    const reading = readOffThread(
       orm.em,
       db()
-        .selectFrom('runs as a')
-        .innerJoin('runs as b', (join) => join.onTrue())
-        .select((eb) => eb.fn.count<number>('a.title').as('n')),
-    );
-    clearInterval(ticking);
+        .selectFrom('runs')
+        .select((eb) => eb.fn.count<number>('title').as('n')),
+    ).then((rows) => {
+      order.push('rows');
+      return rows;
+    });
+    setImmediate(() => {
+      order.push('turn');
+      void holder.close(true);
+    });
 
-    expect(row).toEqual({ n: 1500 * 1500 });
-    expect(turns).toBeGreaterThan(0);
+    expect(await reading).toEqual([{ n: 1500 }]);
+    expect(order).toEqual(['turn', 'rows']);
   });
 
   it('rejects with what SQLite said when the statement fails', async () => {

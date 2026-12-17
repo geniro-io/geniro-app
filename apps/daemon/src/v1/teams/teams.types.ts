@@ -299,6 +299,17 @@ export type MemberAvatar = z.infer<typeof MemberAvatarSchema>;
 /** The most a member's uploaded picture may weigh, in bytes. */
 export const MAX_AVATAR_BYTES = 1_048_576;
 
+/**
+ * The most a picture file may weigh before it is cropped, in bytes.
+ *
+ * TWIN LIMIT: `MAX_PICKED_FILE_BYTES` in
+ * `apps/ui/src/renderer/components/avatar-picker.tsx`.
+ */
+export const MAX_UNCROPPED_AVATAR_BYTES = 8 * 1_048_576;
+
+/** How many pictures one `propose_team` call may set. */
+export const MAX_PROPOSED_PICTURES = 20;
+
 /** How many members a library card's portrait row draws. */
 export const TEAM_PORTRAIT_SIZE = 6;
 
@@ -988,6 +999,13 @@ export const TeamAvatarUploadSchema = z.object({
     .min(1)
     .max(Math.ceil(MAX_AVATAR_BYTES / 3) * 4)
     .describe('The picture’s bytes, base64-encoded'),
+  cropOf: z
+    .string()
+    .max(MAX_AVATAR_VALUE_LENGTH)
+    .optional()
+    .describe(
+      'The id of the proposed picture this one was cropped from, which approving its card saves in its place',
+    ),
 });
 
 export const TeamAvatarIdSchema = z.object({
@@ -1044,6 +1062,11 @@ export const TeamProposalProjectSchema = z.object({
 });
 export type TeamProposalProject = z.infer<typeof TeamProposalProjectSchema>;
 
+/** What a library card calls each CLI profile folder its team, or the team it replaces, names. */
+const ProposalProfilesSchema = z
+  .array(z.object({ configDir: z.string(), name: z.string() }))
+  .optional();
+
 const TeamProposalBaseSchema = z.object({
   team: TeamSchema,
   /** The library file the approval writes, fixed when the card was raised. */
@@ -1064,6 +1087,14 @@ const TeamProposalBaseSchema = z.object({
    * may leave one out.
    */
   autoAgents: z.array(z.string()),
+  /**
+   * The members whose picture the agent sent as a file, each with the id its
+   * uncropped copy is held under while the card stands: `team` names that id,
+   * and an approval saves the crop the approving window made of it instead.
+   */
+  pictures: z
+    .array(z.object({ memberId: z.string(), id: z.string() }))
+    .optional(),
 });
 
 /**
@@ -1079,10 +1110,12 @@ const TeamProposalBaseSchema = z.object({
  */
 const CreateTeamProposalSchema = TeamProposalBaseSchema.extend({
   mode: z.literal('create'),
+  profiles: ProposalProfilesSchema,
 });
 
 const ReplaceTeamProposalSchema = TeamProposalBaseSchema.extend({
   mode: z.literal('replace'),
+  profiles: ProposalProfilesSchema,
   replacesName: z.string(),
   baseHash: z.string(),
   diff: z.custom<TeamDiff>(
@@ -1101,6 +1134,8 @@ export const RunTeamCardMemberSchema = z.object({
   role: z.string(),
   agent: AgentKindSchema,
   model: z.string().nullable(),
+  /** The name of the CLI profile it runs on; null is the CLI's default one, and a card raised before the field existed. */
+  profile: z.string().nullable().default(null),
   approval: ApprovalModeSchema,
 });
 export type RunTeamCardMember = z.infer<typeof RunTeamCardMemberSchema>;
@@ -1120,7 +1155,7 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
     /** Each changed field as it reads now and as the change writes it. */
     fields: z.array(
       z.object({
-        field: z.enum(['role', 'instructions', 'model', 'effort']),
+        field: z.enum(['role', 'instructions', 'model', 'effort', 'profile']),
         before: z.string().nullable(),
         after: z.string().nullable(),
       }),
@@ -1195,6 +1230,8 @@ export interface RunTeamMemberRequest {
   agent: AgentKind;
   model?: string;
   effort?: string;
+  /** A known CLI profile, as its token or its folder. */
+  configDir?: string;
 }
 
 /** `run_team`'s start form: this chat becomes a team with these agents. */
@@ -1217,6 +1254,7 @@ export type RunTeamEdit =
       instructions?: string;
       model?: string;
       effort?: string;
+      configDir?: string;
     };
 
 /** `run_team`'s change form: the running team, changed for this run only. */
@@ -1233,9 +1271,13 @@ export function isRunTeamProposal(
   return proposal.mode === 'run-start' || proposal.mode === 'run-change';
 }
 
+/** The local picture files an agent proposes as members' faces, by member id. */
+export type PictureRequest = Readonly<Record<string, string>>;
+
 /** What an agent sends `propose_team`. */
 export interface TeamProposalRequest {
   team: unknown;
+  pictures?: PictureRequest;
   /** The library slug this proposal replaces; absent for a new team. */
   replaces?: string;
   summary?: string;
@@ -1249,6 +1291,7 @@ export interface TeamProposalRequest {
 export interface TeamChangeProposalRequest {
   slug: string;
   edits: TeamEdit[];
+  pictures?: PictureRequest;
   /** The whole overlay document of `projectId`, as the agent sends it. */
   overlay?: unknown;
   /** The project `overlay` belongs to, which must default to this team. */

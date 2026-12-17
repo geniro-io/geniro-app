@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { boardCard } from '../__fixtures__/board-cards';
@@ -8,6 +8,7 @@ import {
   approvalRequest,
   questionRequest,
 } from '../__fixtures__/open-requests';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { TranscriptCardFooter } from '../components/transcript-card';
 import { ZoomableImage } from '../components/ui/image-viewer';
 import { AttentionGallery } from './attention-gallery';
@@ -21,11 +22,11 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
   root = null;
   container = null;
 });
+
+const openRoot = mountRoots();
 
 const QUESTION: AttentionCard = {
   key: 'request:q:q-1',
@@ -77,7 +78,7 @@ function paint(
   if (!container.isConnected) {
     document.body.appendChild(container);
   }
-  root ??= createRoot(container);
+  root ??= openRoot(container).root;
   act(() =>
     root!.render(
       <AttentionGallery
@@ -116,9 +117,7 @@ const PICTURE_SRC =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
 function paintPictures(cards: readonly AttentionCard[]): void {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() =>
     root!.render(
       <AttentionGallery

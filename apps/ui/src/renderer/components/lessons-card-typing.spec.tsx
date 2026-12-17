@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   LESSON_CORRECTION,
   LESSON_REFINES,
   REFLECTION_FOOTER,
 } from '../__fixtures__/lessons';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { formatUsd } from '../chats/agent-activity';
 import { formatDuration } from '../stats/stats-format';
 import { type LessonOutcomeView, LessonsCard } from './lessons-card';
@@ -35,23 +36,14 @@ const LOOK = { formatDuration, formatUsd };
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 async function render(
   props: Parameters<typeof LessonsCard>[0] extends infer P
     ? Partial<P> & { lessons: P extends { lessons: infer L } ? L : never }
     : never,
 ): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
       <LessonsCard

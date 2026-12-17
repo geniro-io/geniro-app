@@ -304,10 +304,10 @@ function ActionStopTargets({
       <span className="break-all">
         Stops:{' '}
         {targets.map((target, index) => (
-          <span key={target.pid} className="whitespace-nowrap">
+          <span key={target.pid}>
             {index === 0 ? null : ', '}
-            <code className="font-mono">{target.command}</code> (pid{' '}
-            {target.pid})
+            <code className="font-mono">{target.command}</code>{' '}
+            <span className="whitespace-nowrap">(pid {target.pid})</span>
           </span>
         ))}{' '}
         and what it started.
@@ -397,7 +397,7 @@ function ActionMessage({
       <p
         data-slot="action-message"
         className={cn(
-          'text-[12.5px] leading-snug whitespace-pre-wrap text-muted-foreground',
+          'max-w-full text-[12.5px] leading-snug break-words whitespace-pre-wrap text-muted-foreground',
           long && !expanded && 'line-clamp-3',
         )}>
         <span className="font-medium">Sends: </span>

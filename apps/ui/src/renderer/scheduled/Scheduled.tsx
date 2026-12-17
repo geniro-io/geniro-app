@@ -100,6 +100,7 @@ export function Scheduled({
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
+  const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,
@@ -150,6 +151,21 @@ export function Scheduled({
   );
   const closeDetail = narrow ? closeForPhone : () => setOpenId(null);
 
+  const marked = (
+    set: typeof setPending,
+    scheduleId: string,
+    on: boolean,
+  ): void =>
+    set((current) => {
+      const next = new Set(current);
+      if (on) {
+        next.add(scheduleId);
+      } else {
+        next.delete(scheduleId);
+      }
+      return next;
+    });
+
   const guarded = async (
     scheduleId: string,
     act: (api: DaemonApis['schedules']) => Promise<void>,
@@ -157,52 +173,41 @@ export function Scheduled({
     if (apis === null) {
       return;
     }
-    setPending((current) => new Set([...current, scheduleId]));
+    marked(setPending, scheduleId, true);
     try {
       await act(apis.schedules);
     } catch (err: unknown) {
       setActionError(describeDaemonError(err));
     } finally {
-      setPending((current) => {
-        const next = new Set(current);
-        next.delete(scheduleId);
-        return next;
-      });
-      list.reload();
+      marked(setPending, scheduleId, false);
+      void list.reload();
     }
   };
 
-  const runNow = (schedule: Schedule): Promise<void> => {
+  const runNow = async (schedule: Schedule): Promise<void> => {
     if (apis === null) {
-      return Promise.resolve();
+      return;
     }
     const { id, name } = schedule;
-    setPending((current) => new Set([...current, id]));
-    return apis.schedules
-      .runScheduleNow({ scheduleId: id })
-      .then(() => {
-        void window.geniro.nudgeSchedules().catch(() => undefined);
-      })
-      .catch((err: unknown) => {
-        if (daemonErrorCode(err) === 'SCHEDULE_RUN_ACTIVE') {
-          notice.show({
-            id: 'schedule-run-active',
-            icon: <Clock />,
-            title: RUN_ACTIVE_TITLE,
-            detail: `${name} is still running, so no second run was started.`,
-          });
-          return;
-        }
-        setActionError(describeDaemonError(err));
-      })
-      .finally(() => {
-        setPending((current) => {
-          const next = new Set(current);
-          next.delete(id);
-          return next;
+    marked(setPressed, id, true);
+    try {
+      await apis.schedules.runScheduleNow({ scheduleId: id });
+      void window.geniro.nudgeSchedules().catch(() => undefined);
+    } catch (err: unknown) {
+      if (daemonErrorCode(err) === 'SCHEDULE_RUN_ACTIVE') {
+        notice.show({
+          id: 'schedule-run-active',
+          icon: <Clock />,
+          title: RUN_ACTIVE_TITLE,
+          detail: `${name} is still running, so no second run was started.`,
         });
-        list.reload();
-      });
+      } else {
+        setActionError(describeDaemonError(err));
+      }
+    }
+    // Held until the re-read lands, so the button never shows free before the daemon's own word on it.
+    await list.reload();
+    marked(setPressed, id, false);
   };
 
   const toggle = (schedule: Schedule): Promise<void> =>
@@ -242,7 +247,7 @@ export function Scheduled({
       });
     }
     setEditing(null);
-    list.reload();
+    void list.reload();
   };
 
   const confirmDelete = async (): Promise<void> => {
@@ -257,7 +262,7 @@ export function Scheduled({
         setOpenId(null);
       }
       setDeleting(null);
-      list.reload();
+      void list.reload();
     } catch (err: unknown) {
       setDeleteError(describeDaemonError(err));
     } finally {
@@ -387,7 +392,7 @@ export function Scheduled({
               data={schedules}
               error={list.error}
               loading="Loading scheduled tasks…"
-              onRetry={list.reload}
+              onRetry={() => void list.reload()}
               empty={
                 <EmptyState
                   icon={<CalendarClock aria-hidden="true" />}
@@ -440,7 +445,8 @@ export function Scheduled({
                               schedule={schedule}
                               who={whoOf(schedule)}
                               selected={schedule.id === shownId}
-                              busy={pending.has(schedule.id)}
+                              pressed={pressed.has(schedule.id)}
+                              pending={pending.has(schedule.id)}
                               actions={actions}
                             />
                           ))}
@@ -461,7 +467,8 @@ export function Scheduled({
           projectName={projectName(shown.projectId)}
           who={whoOf(shown)}
           history={history}
-          busy={pending.has(shown.id)}
+          pressed={pressed.has(shown.id)}
+          pending={pending.has(shown.id)}
           onClose={closeDetail}
           onEdit={(schedule) => actions.onMenu(schedule, 'edit')}
           onRunNow={(schedule) => void runNow(schedule)}

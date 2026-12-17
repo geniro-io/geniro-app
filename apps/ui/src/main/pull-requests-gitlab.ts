@@ -37,8 +37,8 @@ interface FieldSet {
 
 const MERGE_REQUEST_FIELDS: FieldSet = {
   selection:
-    'iid title state draft webUrl sourceBranch targetBranch diffHeadSha updatedAt mergedAt author { username } sourceProject { fullPath }',
-  complexity: 21,
+    'iid title state draft webUrl sourceBranch targetBranch diffHeadSha updatedAt mergedAt closedAt author { username } sourceProject { fullPath }',
+  complexity: 26,
 };
 
 /** Selected apart because an older GitLab lacks them; their absence costs size and checks alone. */
@@ -164,6 +164,8 @@ function readMergeRequestRow(
   const sourcePath = objectOf(row.sourceProject)?.fullPath;
   const mergedAt =
     state === 'merged' ? timeOrUndefined(row.mergedAt) : undefined;
+  const closedAt =
+    state === 'closed' ? timeOrUndefined(row.closedAt) : undefined;
   const stats = objectOf(row.diffStatsSummary);
   const pipeline = objectOf(row.headPipeline)?.status;
   const checks =
@@ -185,6 +187,7 @@ function readMergeRequestRow(
     url: row.webUrl,
     updatedAt: row.updatedAt,
     ...(mergedAt === undefined ? {} : { mergedAt }),
+    ...(closedAt === undefined ? {} : { closedAt }),
     added: numberOrNull(stats?.additions),
     removed: numberOrNull(stats?.deletions),
     changedFiles: numberOrNull(stats?.fileCount),

@@ -10,6 +10,7 @@ export function emptyRunState(): RunStateDto {
     artifactRows: [],
     shells: [],
     monitors: [],
+    stoppedMonitors: [],
     actions: [],
     surfaces: [],
     openToolCalls: [],

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import {
@@ -16,12 +17,7 @@ import {
 
 let root: Root | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  root = null;
-});
+const openRoot = mountRoots();
 
 function harness(analysis: unknown) {
   const listeners = new Set<(event: RunStatusEvent) => void>();
@@ -52,7 +48,7 @@ function harness(analysis: unknown) {
     return null;
   }
   const container = document.createElement('div');
-  root = createRoot(container);
+  root = openRoot(container).root;
   return {
     getThreadAnalysis,
     mark: () => mark,

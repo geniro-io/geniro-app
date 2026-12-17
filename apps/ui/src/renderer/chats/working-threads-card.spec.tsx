@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { createLiveValue } from '../components/live-value';
 import {
   bareThreadIdentity,
@@ -22,10 +23,7 @@ import {
 let container: HTMLElement;
 let root: Root;
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 const AGENT: ThreadIdentity = {
   ...bareThreadIdentity('Export the CSV'),
@@ -57,9 +55,7 @@ function render(
     size?: 'default' | 'compact';
   } = {},
 ): HTMLElement {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root.render(
       <WorkingThreadsCard
@@ -73,9 +69,7 @@ function render(
 }
 
 function renderCorner(threads: readonly WorkingThread[]): HTMLElement {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root.render(<WorkingThreadsCorner threads={createLiveValue(threads)} />);
   });
@@ -638,7 +632,7 @@ describe('WorkingThreadsCard', () => {
       container = document.createElement('div');
       container.setAttribute(WORKING_THREADS_CEILING, '');
       document.body.append(container);
-      root = createRoot(container);
+      root = openRoot(container).root;
       act(() => {
         root.render(<WorkingThreadsCard threads={[thread({})]} />);
       });

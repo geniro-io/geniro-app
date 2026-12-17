@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   StageMoveResultDto,
   StageProgress,
@@ -15,16 +16,8 @@ import { type RunStages, StagesSection } from './stages-section';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const PROGRESS: StageProgress = {
   rev: 2,
@@ -78,9 +71,7 @@ const NAMES: Record<string, string> = { lead: 'Lead', reviewer: 'Reviewer' };
 const agentName = (memberId: string): string => NAMES[memberId] ?? memberId;
 
 function mount(over: Partial<RunStages> = {}): HTMLElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => {
     root!.render(
       <StagesSection

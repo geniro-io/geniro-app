@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { BrowserAuthRequest } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   RunGroupColor,
   type RunGroupDto,
@@ -61,19 +62,12 @@ vi.mock('../components/nav-list-item', async (importOriginal) => {
 let root: Root | null = null;
 let container: HTMLElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function mount(node: React.ReactNode, host: 'ul' | 'div' = 'div'): void {
   container = document.createElement(host);
   document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot(container).root;
   act(() => {
     root!.render(node);
   });
@@ -138,12 +132,14 @@ function teamNote(seq: number, text: string): TeamNote {
     seq,
     kind: 'fact',
     text,
+    subject: null,
     memberId: 'backend',
     conversationId: null,
     callId: null,
     createdAt: '2026-10-26T09:00:00.000Z',
     supersedes: null,
     supersededBy: null,
+    settled: null,
   };
 }
 

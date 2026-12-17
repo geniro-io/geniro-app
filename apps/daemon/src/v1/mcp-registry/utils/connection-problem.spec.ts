@@ -9,10 +9,12 @@ import {
 } from '@modelcontextprotocol/client';
 import { describe, expect, it } from 'vitest';
 
+import { McpConnectTimeoutError } from '../services/mcp-client-pool.service';
 import {
   answeredError,
   authRefusal,
   connectionProblem,
+  gotNoAnswer,
   isWordedProblem,
   neverSent,
   NotSentError,
@@ -225,6 +227,25 @@ describe('systemErrorOf', () => {
       systemErrorOf(fetchFailed(new AggregateError([inner], 'many'))),
     ).toMatchObject({ code: 'ECONNREFUSED' });
     expect(systemErrorOf(new Error('Error POSTing to endpoint'))).toBeNull();
+  });
+});
+
+describe('gotNoAnswer', () => {
+  it('reads a wait that ran out as no answer, however it was waited on', () => {
+    for (const error of [
+      new McpConnectTimeoutError('mcp.example.com', 30_000),
+      new SdkError(SdkErrorCode.RequestTimeout, 'Request timed out'),
+      systemError('connect ETIMEDOUT', { code: 'ETIMEDOUT' }),
+    ]) {
+      expect(gotNoAnswer(connectionProblem(error))).toBe(true);
+    }
+  });
+
+  it('reads a refusal, a closed connection and no reason at all as an answer or nothing', () => {
+    expect(gotNoAnswer('Connection refused — 127.0.0.1:9')).toBe(false);
+    expect(gotNoAnswer('Not authorized (HTTP 401)')).toBe(false);
+    expect(gotNoAnswer('Connection closed')).toBe(false);
+    expect(gotNoAnswer(null)).toBe(false);
   });
 });
 

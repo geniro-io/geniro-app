@@ -75,14 +75,7 @@ function setup(
   });
   const signal = vi.fn();
   const monitors = {
-    stop: vi.fn((_runId: string, id: string) =>
-      id === 'm1'
-        ? { status: 'stopped' as const }
-        : {
-            status: 'refused' as const,
-            reason: `no running monitor ${id} of yours`,
-          },
-    ),
+    stopForUser: vi.fn(async (_runId: string, id: string) => id === 'm1'),
   } as unknown as MonitorRegistry;
   const reaper = new RunProcessReaper(attribution, {
     held: () => (options.roots?.length ?? 0) > 0,
@@ -118,7 +111,7 @@ describe('POST /v1/chats/:runId/processes/stop', () => {
     expect(
       await controller.stopDetachedProcesses(RUN, { monitorIds: ['m1', 'm9'] }),
     ).toEqual({ stoppedPids: [], stoppedMonitorIds: ['m1'] });
-    expect(monitors.stop).toHaveBeenCalledWith(RUN, 'm1', 'user');
+    expect(monitors.stopForUser).toHaveBeenCalledWith(RUN, 'm1');
     expect(signal).not.toHaveBeenCalled();
   });
 

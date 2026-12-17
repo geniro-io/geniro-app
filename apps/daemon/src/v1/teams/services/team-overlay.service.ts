@@ -1,6 +1,3 @@
-import { homedir } from 'node:os';
-import { sep } from 'node:path';
-
 import { EntityManager } from '@mikro-orm/sqlite';
 import {
   Injectable,
@@ -27,10 +24,7 @@ import {
   type TeamOverlaySnapshot,
   type TeamOverlayWire,
 } from '../teams.types';
-import {
-  firstLineOf,
-  restoreOverlayConfigDirs,
-} from '../utils/config-dir-redaction';
+import { firstLineOf } from '../utils/config-dir-redaction';
 import type { BuilderOverlayRef } from '../utils/team-chat-instructions';
 import {
   applyTeamOverlay,
@@ -38,6 +32,7 @@ import {
   overlayDiffText,
   overlayOrphans,
 } from '../utils/team-overlay';
+import { underHome } from '../utils/under-home';
 import {
   type StoredTeamOverlay,
   TeamOverlayStoreService,
@@ -59,15 +54,16 @@ export type PreparedOverlayChange =
       effective: Team;
       diffText: string;
     }
-  | {
-      ok: false;
-      code:
-        | 'TEAM_OVERLAY_INVALID'
-        | 'TEAM_OVERLAY_UNREADABLE'
-        | 'OVERLAY_INACTIVE'
-        | 'CONFIG_DIR_UNKNOWN';
-      message: string;
-    };
+  | { ok: false; code: string; message: string };
+
+/** Puts the folder behind every `configDir` an overlay names, given the teams whose profiles it may keep. */
+export type OverlayProfileResolver = (
+  overlay: TeamOverlay,
+  recorded: readonly Team[],
+) => Promise<
+  | { ok: true; value: TeamOverlay }
+  | { ok: false; code: string; message: string }
+>;
 
 export type WrittenOverlay = StoredTeamOverlay & {
   backup: string | null;
@@ -180,15 +176,15 @@ export class TeamOverlayService
   /**
    * Parse an overlay an agent sent for `projectId`'s copy of `slug`, refuse
    * one the project's runs would not use or the team cannot take, and diff it
-   * against the file as it stands. With `tokens`, a `read_teams` token in a
-   * `configDir` is put back to the profile it names.
+   * against the file as it stands. `resolveProfiles` puts the folder behind each
+   * `configDir` back, or refuses the overlay.
    */
   async prepareChange(
     slug: string,
     team: Team,
     projectId: string,
     proposed: unknown,
-    options: { tokens?: boolean } = {},
+    options: { resolveProfiles?: OverlayProfileResolver } = {},
   ): Promise<PreparedOverlayChange> {
     const parsed = TeamOverlaySchema.safeParse(proposed);
     if (!parsed.success) {
@@ -219,19 +215,15 @@ export class TeamOverlayService
       };
     }
     let next: TeamOverlay = parsed.data;
-    if (options.tokens) {
-      const restored = restoreOverlayConfigDirs(next, team, [
+    if (options.resolveProfiles !== undefined) {
+      const resolved = await options.resolveProfiles(next, [
         team,
         ...storedProfiles(team, current?.overlay, projectId),
       ]);
-      if (!restored.ok) {
-        return {
-          ok: false,
-          code: 'CONFIG_DIR_UNKNOWN',
-          message: restored.message,
-        };
+      if (!resolved.ok) {
+        return resolved;
       }
-      next = restored.overlay;
+      next = resolved.value;
     }
     let effective: Team;
     try {
@@ -700,14 +692,6 @@ const BROKEN_OVERLAY_CODES = new Set([
   'TEAM_OVERLAY_UNREADABLE',
   'TEAM_OVERLAY_INVALID',
 ]);
-
-/** `path` with the user's home folder written `~`. */
-function underHome(path: string): string {
-  const home = homedir();
-  return path.startsWith(`${home}${sep}`)
-    ? `~${path.slice(home.length)}`
-    : path;
-}
 
 function storedProfiles(
   team: Team,

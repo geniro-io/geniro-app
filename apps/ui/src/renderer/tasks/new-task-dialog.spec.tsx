@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { press, settingRow, valueRow } from '../__tests__/model-chip';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import {
   type NewTaskAttachments,
@@ -31,14 +32,10 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   runtime.remote = false;
 });
+
+const openRoot = mountRoots();
 
 /** A board pointed at claude, in a folder, with nothing else pinned. */
 const context = (over: Partial<TaskFieldsContext> = {}): TaskFieldsContext => ({
@@ -68,9 +65,7 @@ function open(over: Partial<React.ComponentProps<typeof NewTaskDialog>> = {}): {
   onCreate: ReturnType<typeof vi.fn<CreateHandler>>;
 } {
   const onCreate = vi.fn<CreateHandler>();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <NewTaskDialog
@@ -242,9 +237,7 @@ describe('the properties a draft carries', () => {
         );
       });
     };
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     draw('a');
     await act(async () => {
       await Promise.resolve();
@@ -626,9 +619,7 @@ describe('what a draft stages for the card it becomes', () => {
         );
       });
     };
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     render(true);
 
     openChip('Attach');

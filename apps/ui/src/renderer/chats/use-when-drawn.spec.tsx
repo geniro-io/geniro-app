@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useWhenDrawn } from './use-when-drawn';
 
 (
@@ -11,10 +12,7 @@ import { useWhenDrawn } from './use-when-drawn';
 
 let root: Root | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
-});
+const openRoot = mountRoots();
 
 function mount(): {
   show: (drawn: string | null, active: string | null) => void;
@@ -29,7 +27,7 @@ function mount(): {
     whenDrawn = useWhenDrawn(props.drawn, props.active, activeRef);
     return null;
   };
-  root = createRoot(document.createElement('div'));
+  root = openRoot(document.createElement('div')).root;
   return {
     show: (drawn, active) => {
       activeRef.current = active;

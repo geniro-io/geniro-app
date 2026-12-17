@@ -478,6 +478,25 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     }
   });
 
+  it('has goals kept current and the agent’s own task list kept while work runs in parallel', () => {
+    const goals = lineStartingWith('- `goals`');
+    expect(goals).toContain(
+      'add one the moment the user asks for a new outcome',
+    );
+    expect(goals).toContain('as soon as that holds');
+
+    const list = lineStartingWith('- If your CLI has a task list');
+    expect(list).toContain('runs in parallel');
+    expect(list).toContain('each decision waiting on the user');
+    expect(list).toContain('every wake that changed something');
+    expect(list).toContain('a decision stays pending');
+    expect(list).toContain('compacted');
+    expect(list).toContain('team note');
+    for (const preamble of [GENIRO_UI_PREAMBLE_CODE_MODE, GENIRO_UI_PREAMBLE]) {
+      expect(preamble).toContain(list);
+    }
+  });
+
   it('sends a wait on slow output to monitor rather than a sleep loop', () => {
     const line = lineStartingWith(`- \`${HOST_MONITOR_TOOL}\``);
 

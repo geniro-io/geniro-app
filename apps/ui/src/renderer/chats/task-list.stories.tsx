@@ -58,6 +58,21 @@ type Story = StoryObj<typeof meta>;
 
 export const Open: Story = {};
 
+export const Long: Story = {
+  args: {
+    entry: {
+      ...taskCard(),
+      tasks: Array.from({ length: 35 }, (_, index) => ({
+        id: String(index + 1),
+        title: `Step ${index + 1} of the migration plan`,
+        status:
+          index < 28 ? 'completed' : index === 28 ? 'in_progress' : 'pending',
+        activeForm: null,
+      })),
+    },
+  },
+};
+
 export const Shut: Story = {
   args: { entry: { ...taskCard(), latest: false } },
 };

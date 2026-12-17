@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   AgentMcpServer,
@@ -30,14 +31,7 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function listing(
   ...servers: {
@@ -77,9 +71,7 @@ function listing(
 }
 
 function render(props: Parameters<typeof McpSection>[0]): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<McpSection {...props} />);
   });

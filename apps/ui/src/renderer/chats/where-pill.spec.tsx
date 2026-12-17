@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { type GitInfo, PROFILE_COLORS } from '../../shared/contracts';
 import { aProject } from '../__fixtures__/projects';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { WherePill, type WhereProject } from './where-pill';
 
@@ -40,9 +41,7 @@ let container: HTMLDivElement | null = null;
 function render(
   props: Partial<React.ComponentProps<typeof WherePill>> = {},
 ): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <WherePill
@@ -65,14 +64,7 @@ function render(
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const pill = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[data-slot="where-pill"]')!;

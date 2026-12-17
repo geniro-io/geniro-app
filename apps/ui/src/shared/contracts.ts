@@ -2041,6 +2041,8 @@ export interface PullRequestInfo {
    * the many renderer fixtures that build a pull request need not name it.
    */
   mergedAt?: string;
+  /** When it was closed without merging, absent for any other state and when the host gave no readable time. */
+  closedAt?: string;
   /** The branch it merges INTO, absent when gh gave no readable name. */
   baseRefName?: string;
   /** The commit {@link headRefName} is at, absent when gh gave none. */

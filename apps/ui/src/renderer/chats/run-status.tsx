@@ -15,7 +15,7 @@ import { cn } from '../components/ui/utils';
 /**
  * Everything a run or a node can be, display-wise: the run statuses, the
  * node-only `skipped`, and the five no daemon row ever carries —
- * `needs-input`, `held`, `monitoring`, the call-only `stalled` and the
+ * `needs-input`, `held`, `monitoring`, `monitor-stopped`, the call-only `stalled` and the
  * sub-agent-only `untracked`. See
  * {@link displayRunStatus}.
  *
@@ -38,6 +38,7 @@ export type RunStatusKind =
   | 'running'
   | 'held'
   | 'monitoring'
+  | 'monitor-stopped'
   | 'stalled'
   | 'needs-input'
   | 'completed'
@@ -131,6 +132,9 @@ export const RUN_STATUS_META: Record<RunStatusKind, RunStatusMeta> = {
   'needs-input': markOf('needs-you', 'needs more info'),
   completed: markOf('completed', 'completed'),
   failed: markOf('failed', 'failed'),
+  // The user stopped what a finished turn waited on, and its agent has not been
+  // told: the thread waits for nothing, and its work is not done either.
+  'monitor-stopped': markOf('stopped', 'monitor stopped'),
   cancelled: markOf('stopped', 'cancelled'),
   // Amber like `needs-input`, but not a question mark: nothing here waits on
   // the user, and at 12px two question glyphs side by side in one panel read
@@ -179,6 +183,7 @@ export function displayRunStatus({
   shellsRunning = false,
   subagentsOut = false,
   monitorsRunning = false,
+  monitorStopped = false,
   callsWaiting = null,
 }: {
   /** The status on the run row, as the daemon last reported it. */
@@ -271,6 +276,13 @@ export function displayRunStatus({
    */
   monitorsRunning?: boolean;
   /**
+   * The user stopped a monitor and its agent has not heard of it
+   * ({@link endedOnStoppedMonitor}). Read only over a `completed` row nothing else keeps
+   * live, and withheld from the notification readings like
+   * {@link monitorsRunning}.
+   */
+  monitorStopped?: boolean;
+  /**
    * What a TEAM run waits on while nobody in it works (`RunDto.callsWaiting`):
    * on a monitor or on sub-agents it reads as a chat doing the same does, on
    * anything else it is `held`. Read only over a `running` row, and withheld from the notification
@@ -333,7 +345,21 @@ export function displayRunStatus({
   if (monitorsRunning && status === 'completed') {
     return 'monitoring';
   }
+  if (monitorStopped && status === 'completed') {
+    return 'monitor-stopped';
+  }
   return status;
+}
+
+/**
+ * Whether a finished turn of this run stands on a monitor the user stopped
+ * before its agent heard of it. A thread that recorded how it ended is done
+ * whatever it left running.
+ */
+export function endedOnStoppedMonitor(
+  run: Partial<Pick<RunDto, 'monitorsStopped' | 'outcome'>>,
+): boolean {
+  return (run.monitorsStopped ?? 0) > 0 && (run.outcome ?? null) === null;
 }
 
 /** What a run row carries about the run's live state, as the daemon publishes it for every run. */
@@ -346,7 +372,8 @@ export type RunRowReading = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'callsWaiting'
->;
+> &
+  Partial<Pick<RunDto, 'monitorsStopped' | 'outcome'>>;
 
 /**
  * {@link displayRunStatus} read off the run row alone, for a surface that holds
@@ -362,6 +389,7 @@ export function runRowStatus(run: RunRowReading): RunStatusKind {
     shellsRunning: (run.shellsOpen ?? 0) > 0,
     subagentsOut: (run.subagentsOut ?? 0) > 0,
     monitorsRunning: (run.monitorsOpen ?? 0) > 0,
+    monitorStopped: endedOnStoppedMonitor(run),
     callsWaiting: run.callsWaiting ?? null,
   });
 }
@@ -595,6 +623,8 @@ export function threadStatusPhrase({
       return 'Done';
     case 'failed':
       return 'Failed';
+    case 'monitor-stopped':
+      return 'Monitor stopped';
     case 'cancelled':
       return 'Stopped';
     case 'pending':
@@ -679,6 +709,7 @@ export function isSettledRunStatus(status: RunStatusKind): boolean {
     status === 'completed' ||
     status === 'failed' ||
     status === 'cancelled' ||
+    status === 'monitor-stopped' ||
     status === 'skipped'
   );
 }

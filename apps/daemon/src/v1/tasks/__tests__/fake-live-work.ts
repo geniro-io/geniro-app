@@ -10,6 +10,7 @@ export function fakeLiveWork(): {
   liveWork: RunLiveWork;
   hold: (runId: string, name: string) => void;
   release: (runId: string) => void;
+  announce: (runId: string) => void;
 } {
   const held = new Map<string, string>();
   const changes = new Subject<string>();
@@ -23,6 +24,9 @@ export function fakeLiveWork(): {
     },
     release: (runId) => {
       held.delete(runId);
+      changes.next(runId);
+    },
+    announce: (runId) => {
       changes.next(runId);
     },
   };

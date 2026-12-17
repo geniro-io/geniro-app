@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, StrictMode, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -17,6 +17,7 @@ import {
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { THEMES } from '../../shared/themes';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   CapabilitiesDto,
   KeptSessionConfigStateDto,
@@ -272,10 +273,8 @@ async function mount(
   onOpenThread?: (runId: string) => void,
   practice?: PracticeController,
 ): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  const mountedRoot = createRoot(container);
-  root = mountedRoot;
+  ({ root, container } = openRoot());
+  const mountedRoot = root;
   await act(async () => {
     mountedRoot.render(
       <Settings
@@ -336,12 +335,7 @@ beforeEach(() => {
   window.geniro = createPreloadStub(geniro);
 });
 
-afterEach(async () => {
-  if (root) {
-    await act(async () => root?.unmount());
-  }
-  container.remove();
-});
+const openRoot = mountRoots();
 
 describe('Settings system analysis section', () => {
   const PAST_ANALYSIS = {
@@ -825,9 +819,7 @@ describe('Settings updates section', () => {
     // StrictMode tears the screen's own effect down and sets it up again before
     // use. A flag that is only ever cleared on the way out would stay cleared
     // for good, and the "Saved" flash would never appear in development.
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     await act(async () => {
       root?.render(
         <StrictMode>
@@ -1677,10 +1669,8 @@ describe('Settings — custom instructions', () => {
     // screen asking again could settle differently from the answer the rest of
     // the window is drawn from.
     capabilitiesApi.getCapabilities.mockClear();
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    const mountedRoot = createRoot(container);
-    root = mountedRoot;
+    ({ root, container } = openRoot());
+    const mountedRoot = root;
     await act(async () => {
       mountedRoot.render(
         <CapabilitiesContext.Provider
@@ -3302,10 +3292,8 @@ describe('Settings — sections as separate pages on a phone', () => {
         removeEventListener: () => undefined,
       })),
     );
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    const mountedRoot = createRoot(container);
-    root = mountedRoot;
+    ({ root, container } = openRoot());
+    const mountedRoot = root;
     await act(async () => {
       mountedRoot.render(<Shell />);
     });
@@ -3438,10 +3426,8 @@ describe('Settings — search across settings', () => {
   async function mountControlled(
     memoryWaiting: number | null = null,
   ): Promise<void> {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    const mountedRoot = createRoot(container);
-    root = mountedRoot;
+    ({ root, container } = openRoot());
+    const mountedRoot = root;
     await act(async () => {
       mountedRoot.render(<Controlled memoryWaiting={memoryWaiting} />);
     });

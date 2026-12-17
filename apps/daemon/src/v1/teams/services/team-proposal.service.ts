@@ -48,6 +48,7 @@ import {
   type LibraryTeamProposal,
   type PendingTeamProposal,
   PendingTeamProposalSchema,
+  type PictureRequest,
   type ProposalOutcome,
   type Team,
   type TeamChangeProposalRequest,
@@ -61,17 +62,21 @@ import {
 import { appliedEditsOf } from '../utils/card-edits';
 import {
   firstLineOf,
+  nameConfigDirLines,
+  profilesOf,
   redactConfigDirText,
-  restoreConfigDirs,
 } from '../utils/config-dir-redaction';
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
 import { fromLegacyPendingProposal } from '../utils/legacy-proposal';
+import { withPictures } from '../utils/proposed-pictures';
 import { backUpTeam, readTeamSource } from '../utils/team-backup';
 import { checkTeam } from '../utils/team-check';
 import { diffTeams } from '../utils/team-diff';
 import { parseTeamYaml } from '../utils/team-yaml';
 import { agentsThatRunAuto } from '../utils/unattended';
+import { AvatarStoreService } from './avatar-store.service';
 import { ChatTeamService } from './chat-team.service';
+import { CliProfilesService } from './cli-profiles.service';
 import { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamExecutorService } from './team-executor.service';
@@ -92,6 +97,8 @@ export type AppliedProposal =
       backup: string | null;
       /** The project instructions the same approval wrote. */
       project?: { name: string; revision: number };
+      /** Each proposed picture's id, and the id of the crop saved in its place. */
+      pictures?: Record<string, string>;
     }
   /**
    * A replacement whose file changed since the card was raised; `overlay`
@@ -107,7 +114,9 @@ export type AppliedProposal =
   /** A new team whose slug was taken since the card was raised. */
   | { outcome: 'exists' }
   /** A replacement whose file was deleted since the card was raised. */
-  | { outcome: 'gone' };
+  | { outcome: 'gone' }
+  /** A proposed picture the approving window sent no crop of. */
+  | { outcome: 'picture' };
 
 /**
  * The one path an agent's whole-team proposal reaches the library by.
@@ -147,6 +156,7 @@ export class TeamProposalService {
     private readonly changeLog: TeamChangeLogService,
     private readonly overlays: TeamOverlayService,
     private readonly projects: ProjectsService,
+    private readonly cliProfiles: CliProfilesService,
     /** A team run's cards; optional only so specs that build no team run need not supply it. */
     @Optional() private readonly teamCards?: TeamCardsService,
     /** `run_team`'s cards; optional for the same reason. */
@@ -154,6 +164,7 @@ export class TeamProposalService {
     /** Absent (the positional specs): every run is this profile's. */
     @Optional() private readonly profiles?: ProfileIdentityService,
     @Optional() private readonly knowledge?: KnowledgeService,
+    @Optional() private readonly avatars?: AvatarStoreService,
   ) {}
 
   /** Who raises and answers this run's card: its lead's host for a team run, else the chat. */
@@ -176,7 +187,11 @@ export class TeamProposalService {
     request: TeamProposalRequest,
     origin?: RowOrigin,
   ): Promise<ProposalOutcome> {
-    return this.raiseSerialized(runId, () => this.prepare(request), origin);
+    return this.raiseSerialized(
+      runId,
+      () => this.prepare(request, runId),
+      origin,
+    );
   }
 
   /**
@@ -632,7 +647,11 @@ export class TeamProposalService {
     );
   }
 
-  async prepare(request: TeamProposalRequest): Promise<PreparedProposal> {
+  async prepare(
+    request: TeamProposalRequest,
+    /** The chat asking, whose folder its pictures may come from. */
+    runId?: string,
+  ): Promise<PreparedProposal> {
     const checked = checkTeam(request.team);
     if (!checked.ok) {
       return { ok: false, code: checked.code, message: checked.message };
@@ -650,20 +669,32 @@ export class TeamProposalService {
         return refusalOf(error, 'TEAM_NOT_FOUND', firstLineOf);
       }
     }
-    const restored = restoreConfigDirs(checked.team, current?.team ?? null);
-    if (!restored.ok) {
-      return {
-        ok: false,
-        code: 'CONFIG_DIR_UNKNOWN',
-        message: restored.message,
-      };
+    const resolved = await this.cliProfiles.resolveTeam(
+      checked.team,
+      current === null ? [] : [current.team],
+    );
+    if (!resolved.ok) {
+      return resolved;
     }
-    const team = restored.team;
-    const notRunnable = await this.runnableRefusal(team);
+    const notRunnable = await this.runnableRefusal(resolved.value);
     if (notRunnable !== null) {
       return notRunnable;
     }
-    const summarized = summarizedFor(team, request);
+    const pictured = await this.pictured(
+      resolved.value,
+      current?.team ?? null,
+      request.pictures,
+      runId,
+    );
+    if (!pictured.ok) {
+      return pictured;
+    }
+    const { team, held } = pictured;
+    const summarized = {
+      ...summarizedFor(team, request),
+      ...this.profilesShownOf(team, current?.team),
+      ...held,
+    };
     if (current === null) {
       return {
         ok: true,
@@ -748,11 +779,24 @@ export class TeamProposalService {
     const edited =
       asked.edits.length === 0
         ? ({ ok: true, team: current } as const)
-        : editTeam(current, asked.edits, TEAM_FILE_EDIT_COPY, true);
+        : editTeam(current, asked.edits, TEAM_FILE_EDIT_COPY);
     if (!edited.ok) {
       return { ok: false, code: edited.error, message: edited.message };
     }
-    const team = edited.team;
+    const resolved = await this.cliProfiles.resolveTeam(edited.team, [current]);
+    if (!resolved.ok) {
+      return resolved;
+    }
+    const pictured = await this.pictured(
+      resolved.value,
+      current,
+      request.pictures,
+      runId,
+    );
+    if (!pictured.ok) {
+      return pictured;
+    }
+    const { team, held } = pictured;
     const diff = diffTeams(current, team);
     const overlay = await this.overlayHalf(request, team);
     if ('code' in overlay) {
@@ -774,6 +818,8 @@ export class TeamProposalService {
       proposal: {
         mode: 'replace',
         ...summarizedFor(overlay.effective, request),
+        ...this.profilesShownOf(team, current),
+        ...held,
         slug: request.slug,
         replacesName: current.name,
         diff,
@@ -844,6 +890,89 @@ export class TeamProposalService {
     });
   }
 
+  /**
+   * The proposed team with each picture file held in the avatar store and named
+   * on its member. A face naming anything but a stored picture, or one the team
+   * already names, is refused, so no path ever reaches a team file.
+   */
+  private async pictured(
+    team: Team,
+    current: Team | null,
+    pictures: PictureRequest | undefined,
+    runId: string | undefined,
+  ): Promise<
+    | { ok: true; team: Team; held: Pick<TeamProposal, 'pictures'> }
+    | Extract<PreparedProposal, { ok: false }>
+  > {
+    const already = new Set(
+      current?.members.map(({ avatar }) => avatar?.value) ?? [],
+    );
+    for (const { id, avatar } of team.members) {
+      if (
+        avatar?.kind === 'picture' &&
+        !already.has(avatar.value) &&
+        !(await this.avatars?.holds(avatar.value ?? ''))
+      ) {
+        return {
+          ok: false,
+          code: 'PICTURE_NOT_STORED',
+          message: `the \`avatar\` of '${id}' names no stored picture — send the image file in \`pictures\` instead and leave \`avatar\` out`,
+        };
+      }
+    }
+    if (pictures === undefined) {
+      return { ok: true, team, held: {} };
+    }
+    const asked = Object.entries(pictures);
+    const unknown = asked.find(
+      ([memberId]) => !team.members.some(({ id }) => id === memberId),
+    );
+    if (unknown !== undefined) {
+      return {
+        ok: false,
+        code: 'UNKNOWN_MEMBER',
+        message: `\`pictures\` names '${unknown[0]}', which is no member of this team — its members are ${team.members.map(({ id }) => id).join(', ')}`,
+      };
+    }
+    if (this.avatars === undefined) {
+      throw new Error('no avatar store to hold a proposed picture');
+    }
+    const folder =
+      runId === undefined
+        ? null
+        : ((await this.runDao.getById(runId, this.em.fork()))?.cwd ?? null);
+    const ids = new Map<string, string>();
+    try {
+      for (const [memberId, path] of asked) {
+        ids.set(memberId, await this.avatars.hold(path, folder));
+      }
+    } catch (error) {
+      return refusalOf(error, 'PICTURE_UNREADABLE', (message) => message);
+    }
+    return {
+      ok: true,
+      team: withPictures(team, (memberId) => ids.get(memberId)),
+      held: {
+        pictures: [...ids].map(([memberId, id]) => ({ memberId, id })),
+      },
+    };
+  }
+
+  /** The crop the approving window sent of each picture the card proposes, by the picture's id; null when one is missing. */
+  private async cropsOf(
+    proposal: LibraryTeamProposal,
+  ): Promise<Record<string, string> | null> {
+    const crops: Record<string, string> = {};
+    for (const { id } of proposal.pictures ?? []) {
+      const crop = (await this.avatars?.cropOf(id)) ?? null;
+      if (crop === null) {
+        return null;
+      }
+      crops[id] = crop;
+    }
+    return crops;
+  }
+
   private async runnableRefusal(
     team: Team,
   ): Promise<Extract<PreparedProposal, { ok: false }> | null> {
@@ -866,6 +995,25 @@ export class TeamProposalService {
             message: hidePaths(error.message).slice(0, MAX_REFUSAL_LENGTH),
           };
     }
+  }
+
+  /** What the card calls each profile folder its teams name; nothing when they name none. */
+  private profilesShownOf(
+    ...teams: (Team | undefined)[]
+  ): Pick<LibraryTeamProposal, 'profiles'> {
+    const folders = new Set(
+      teams.flatMap((team) =>
+        team === undefined ? [] : profilesOf(team).map(({ path }) => path),
+      ),
+    );
+    return folders.size === 0
+      ? {}
+      : {
+          profiles: [...folders].map((configDir) => ({
+            configDir,
+            name: this.cliProfiles.cardNameOf(configDir),
+          })),
+        };
   }
 
   /** The projects that run `slug` by default — whose instructions a card may change beside the team. */
@@ -967,7 +1115,10 @@ export class TeamProposalService {
       team,
       projectId,
       request.overlay,
-      { tokens: true },
+      {
+        resolveProfiles: (overlay, recorded) =>
+          this.cliProfiles.resolveOverlay(overlay, team, recorded),
+      },
     );
     if (!prepared.ok) {
       return {
@@ -985,7 +1136,9 @@ export class TeamProposalService {
         projectName,
         overlay: next,
         baseHash: current?.hash ?? null,
-        diffText,
+        diffText: nameConfigDirLines(diffText, (configDir) =>
+          this.cliProfiles.cardNameOf(configDir),
+        ),
       },
       effective,
     };
@@ -1002,6 +1155,32 @@ export class TeamProposalService {
     if (isRunTeamProposal(proposal)) {
       throw new Error('a run_team card writes no library file');
     }
+    const held = proposal.pictures ?? [];
+    if (held.length === 0) {
+      return this.write(proposal, by);
+    }
+    const pictures = await this.cropsOf(proposal);
+    if (pictures === null) {
+      return { outcome: 'picture' };
+    }
+    const heldFor = new Map(held.map(({ memberId, id }) => [memberId, id]));
+    const applied = await this.write(
+      {
+        ...proposal,
+        team: withPictures(
+          proposal.team,
+          (memberId) => pictures[heldFor.get(memberId) ?? ''],
+        ),
+      },
+      by,
+    );
+    return applied.outcome === 'saved' ? { ...applied, pictures } : applied;
+  }
+
+  private async write(
+    proposal: LibraryTeamProposal,
+    by: { runId: string; note: string | null } | null,
+  ): Promise<AppliedProposal> {
     if (
       by &&
       typeof proposal.recommendationCardSeq === 'number' &&
@@ -1393,6 +1572,9 @@ function verdictOf(
         backup: applied.backup,
         note,
         ...(applied.project === undefined ? {} : { project: applied.project }),
+        ...(applied.pictures === undefined
+          ? {}
+          : { pictures: applied.pictures }),
         ...(proposal.mode === 'replace' && proposal.overlay !== undefined
           ? { overlayProject: proposal.overlay.projectName }
           : {}),
@@ -1426,6 +1608,14 @@ function verdictOf(
         kind: 'not-saved',
         cause: 'gone',
         reason: `the team '${proposal.slug}' was deleted after you proposed replacing it`,
+        note,
+      };
+    case 'picture':
+      return {
+        kind: 'not-saved',
+        cause: 'picture',
+        reason:
+          'the app sent no cropped copy of the picture you proposed, so nothing was written — propose it again',
         note,
       };
   }
@@ -1470,7 +1660,13 @@ function outcomeOf(
 ): TeamProposalOutcome | undefined {
   switch (verdict.kind) {
     case 'saved':
-      return { kind: 'saved', slug: verdict.slug };
+      return {
+        kind: 'saved',
+        slug: verdict.slug,
+        ...(verdict.pictures === undefined
+          ? {}
+          : { pictures: verdict.pictures }),
+      };
     case 'not-saved':
       return { kind: 'not-saved', cause: verdict.cause };
     case 'declined':

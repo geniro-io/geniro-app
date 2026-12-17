@@ -395,7 +395,7 @@ export function DisclosureRow({
         )}
         <span
           className={cn(
-            'shrink-0',
+            'max-w-[80%] shrink-0 truncate',
             // The advisory's caption is a LABEL on a panel; the quiet row's is
             // the sentence itself, and uppercase small-caps beside the plain
             // notes around it read as a different kind of row.

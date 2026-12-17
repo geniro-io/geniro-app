@@ -94,6 +94,7 @@ interface NewRunSpec {
   taskInstructions: (kind: 'agent' | 'team') => string | undefined;
   /** The card the run works, or the project a cardless run belongs to. */
   owner: { taskId: string; taskIdentifier?: string } | { projectId: string };
+  startedBy: TaskRunStarter;
 }
 
 /**
@@ -322,6 +323,7 @@ export class TaskRunsService implements OnModuleInit {
         taskInstructions: (kind) =>
           composeTaskInstructions(labelInstructions, kind),
         owner: { taskId: task.id, ...identifierOf(task, project) },
+        startedBy: input.startedBy ?? 'user',
       });
       runId = run.id;
       const wire = await this.recordRun(taskId, run.id, placed);
@@ -361,6 +363,7 @@ export class TaskRunsService implements OnModuleInit {
       groupId: await this.groupFor(project, project.folder, target),
       taskInstructions: () => undefined,
       owner: { projectId: project.id },
+      startedBy: input.startedBy,
     });
     if (input.schedule !== undefined) {
       try {
@@ -478,6 +481,8 @@ export class TaskRunsService implements OnModuleInit {
       approval: this.chats.offeredApproval(target.agentKind, target.approval),
       configDir: target.configDir ?? undefined,
       taskInstructions: spec.taskInstructions('agent'),
+      startedUnattended:
+        spec.startedBy === 'autopilot' || spec.startedBy === 'schedule',
     });
   }
 

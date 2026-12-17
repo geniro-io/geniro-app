@@ -131,7 +131,8 @@ export function cardRunStatusOf(
   if (status === 'waiting') {
     return null;
   }
-  return status === 'done' ? 'completed' : runRowStatus(card.run);
+  const own = runRowStatus(card.run);
+  return status === 'done' && own !== 'monitor-stopped' ? 'completed' : own;
 }
 
 /** The status chip's words: the thread's status as the chat header says it, or what only the board knows. */

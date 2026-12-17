@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import {
@@ -21,10 +22,7 @@ import {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-});
+const openRoot = mountRoots();
 
 const THREADS: AskingThread[] = [
   {
@@ -86,7 +84,7 @@ async function mount(
     return null;
   }
   container = document.createElement('div');
-  root = createRoot(container);
+  root = openRoot(container).root;
   await act(async () => {
     root!.render(<Probe />);
   });

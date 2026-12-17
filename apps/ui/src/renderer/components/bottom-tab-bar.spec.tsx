@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
 import { registerOverlayCloser } from './overlay-closers';
@@ -14,14 +15,7 @@ import { registerOverlayCloser } from './overlay-closers';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function render(
   view: AppView,
@@ -35,9 +29,7 @@ function render(
     root?.unmount();
   });
   container?.remove();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <BottomTabBar

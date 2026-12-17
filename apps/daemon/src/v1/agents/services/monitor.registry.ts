@@ -6,6 +6,7 @@ import {
 
 import {
   MONITOR_RUN_MAX,
+  type MonitorBatch,
   type MonitorEnd,
   type MonitorEvent,
   type MonitorOwner,
@@ -48,6 +49,16 @@ interface RunningMonitor {
   window: NodeJS.Timeout | null;
   cause: MonitorStopCause | 'flooded' | null;
   ended: Promise<void>;
+  /** Set once its end was announced at the user's Stop, ahead of its process's exit. */
+  announced: Promise<void> | null;
+}
+
+/**
+ * A callee is woken by the user's Stop on its monitor: the monitor holds its
+ * call open, and a call left with no word would settle on "I am waiting".
+ */
+function wakesOnUserStop(monitor: RunningMonitor): boolean {
+  return monitor.owner.conversationId !== null;
 }
 
 /**
@@ -142,6 +153,7 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
       ended: new Promise((resolve) => {
         resolveEnded = resolve;
       }),
+      announced: null,
     };
     monitors.set(id, monitor);
     this.running.set(runId, monitors);
@@ -201,7 +213,26 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
     }
     monitor.cause = cause;
     monitor.stream.stop();
+    if (cause === 'user' && !wakesOnUserStop(monitor)) {
+      // Not at the process's exit: a daemon that stops in between would leave
+      // the monitor without an end, and the next boot would wake its agent.
+      monitor.announced = this.announceEnd(
+        monitor,
+        { kind: 'stopped', by: 'user' },
+        this.lastBatch(monitor),
+      );
+    }
     return { status: 'stopped' };
+  }
+
+  /** The user's Stop on one monitor, resolved once what it owes its agent is written. */
+  async stopForUser(runId: string, id: string): Promise<boolean> {
+    const monitor = this.running.get(runId)?.get(id);
+    if (this.stop(runId, id, 'user').status !== 'stopped') {
+      return false;
+    }
+    await monitor?.announced;
+    return true;
   }
 
   /** Stop every monitor the run has running. */
@@ -381,20 +412,20 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
     monitor: RunningMonitor,
     outcome: ManagedStreamEnd,
   ): Promise<void> {
-    if (monitor.window !== null) {
-      clearTimeout(monitor.window);
-      monitor.window = null;
-    }
     const monitors = this.running.get(monitor.owner.runId);
     monitors?.delete(monitor.id);
     if (monitors?.size === 0) {
       this.running.delete(monitor.owner.runId);
     }
+    if (monitor.announced !== null) {
+      await monitor.announced;
+      return;
+    }
+    let batch = this.lastBatch(monitor);
     if (this.stopping) {
       return;
     }
     const cause = monitor.cause;
-    let batch = monitor.batcher.take(true);
     if (outcome.spawnError !== undefined) {
       batch = {
         lines: [
@@ -408,7 +439,7 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
       cause === 'flooded'
         ? { kind: 'flooded' }
         : cause !== null
-          ? { kind: 'stopped' }
+          ? { kind: 'stopped', ...(cause === 'user' ? { by: 'user' } : {}) }
           : outcome.timedOut
             ? { kind: 'timeout' }
             : outcome.code !== null
@@ -416,6 +447,24 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
               : outcome.signal !== null
                 ? { kind: 'signal', signal: outcome.signal }
                 : { kind: 'exit', code: 127 };
+    await this.announceEnd(monitor, end, batch);
+  }
+
+  /** What the monitor printed and no batch carried yet. */
+  private lastBatch(monitor: RunningMonitor): MonitorBatch | null {
+    if (monitor.window !== null) {
+      clearTimeout(monitor.window);
+      monitor.window = null;
+    }
+    return monitor.batcher.take(true);
+  }
+
+  private async announceEnd(
+    monitor: RunningMonitor,
+    end: MonitorEnd,
+    batch: MonitorBatch | null,
+  ): Promise<void> {
+    const cause = monitor.cause;
     const ended =
       this.endedOf.get(monitor.owner.runId) ??
       new Map<string, { caller: string; end: MonitorEnd }>();
@@ -435,7 +484,10 @@ export class MonitorRegistry implements BeforeApplicationShutdown {
       monitor: this.snapshot(monitor),
       end,
       batch,
-      wake: cause === null || cause === 'flooded' || cause === 'user',
+      wake:
+        cause === null ||
+        cause === 'flooded' ||
+        (cause === 'user' && wakesOnUserStop(monitor)),
       stoppedBy: cause === 'flooded' ? null : cause,
     });
   }

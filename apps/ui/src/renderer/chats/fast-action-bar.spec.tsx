@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { FastAction } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { FastActionBar } from './fast-action-bar';
 
 let container: HTMLElement;
@@ -20,9 +21,7 @@ const render = (
   actions: FastAction[],
   onManage?: () => void,
 ): (() => string[]) => {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   const pressed: string[] = [];
   act(() => {
     root.render(
@@ -40,10 +39,7 @@ const buttons = (): HTMLButtonElement[] => [
   ...container.querySelectorAll<HTMLButtonElement>('[data-slot="fast-action"]'),
 ];
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 describe('FastActionBar', () => {
   it('invites the first one where a user with none would look for it', () => {

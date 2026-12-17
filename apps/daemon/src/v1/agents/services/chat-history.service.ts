@@ -198,7 +198,8 @@ export class ChatHistoryService {
    * the messages a person sent it there, so a sent message stays in sight):
    * never a page of the conversation, and read per call and kind off the
    * `(runId, inCall, kind, seq)` index, so a long call is walked only as far as
-   * `limit`. One row past `limit` says whether more exist.
+   * `limit`. One row past `limit` says whether more exist. Its newest named
+   * tool call rides beside them, however many messages came after it.
    *
    * TWIN PARSER: `isCalleeRow` in
    * apps/ui/src/renderer/chats/use-recent-call-messages.ts takes the same rows
@@ -212,9 +213,9 @@ export class ChatHistoryService {
   ): Promise<CallMessagesWire> {
     const keys = await this.conversationKeys(runId, { call: callId });
     if (keys === undefined) {
-      return { messages: [], hasOlder: false };
+      return { messages: [], hasOlder: false, latestTool: null };
     }
-    const [rows, sent] = await Promise.all([
+    const [rows, sent, tools] = await Promise.all([
       this.itemDao.newestRowsInCalls(runId, keys, {
         ...(steps ? CALL_STEP_ROWS : CALL_MESSAGE_ROWS),
         ownThread: true,
@@ -227,12 +228,19 @@ export class ChatHistoryService {
             limit: limit + 1,
           })
         : [],
+      this.itemDao.newestRowsInCalls(runId, keys, {
+        kinds: ['tool_call'],
+        said: 'name',
+        ownThread: true,
+        limit: 1,
+      }),
     ]);
     rows.push(...sent);
     const newest = rows.sort((a, b) => a.seq - b.seq).slice(-(limit + 1));
     return {
       messages: servedRows(newest.slice(-limit).map(itemToWire)),
       hasOlder: newest.length > limit,
+      latestTool: servedRows(tools.slice(-1).map(itemToWire))[0] ?? null,
     };
   }
 

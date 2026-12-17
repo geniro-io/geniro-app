@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RunSettledContext } from './live-row';
 import { TaskListCard, TaskRows, TaskScrollRows } from './task-list';
 import type { AgentTaskRow } from './task-payload';
+import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { TaskListEntry } from './transcript-groups';
 
 (
@@ -96,11 +97,11 @@ describe('TaskListCard', () => {
   it('lists every task and says how far along the list is', () => {
     render(<TaskListCard entry={card()} />);
     expect(taskTexts()).toEqual([
-      'Read the file',
       // The present-continuous label for the one being worked on — what the
       // CLI's own UI shows there, and the reason the daemon carries the field.
       'Editing the file',
       'Run the tests',
+      'Read the file',
     ]);
     expect(container.textContent).toContain('1 of 3');
   });
@@ -123,6 +124,86 @@ describe('TaskListCard', () => {
   it('renders nothing at all for an empty list', () => {
     render(<TaskListCard entry={card({ tasks: [] })} />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+describe('a long task list in the transcript', () => {
+  const long: AgentTaskRow[] = Array.from({ length: 35 }, (_, index) => ({
+    id: String(index + 1),
+    title: `Task number ${index + 1}`,
+    status: index < 28 ? 'completed' : index === 28 ? 'in_progress' : 'pending',
+    activeForm: null,
+  }));
+
+  function showAll(): HTMLButtonElement | null {
+    return container.querySelector<HTMLButtonElement>('[data-slot="show-all"]');
+  }
+
+  it('draws ten rows until Show all is pressed, and folds them back', () => {
+    render(<TaskListCard entry={card({ tasks: long })} />);
+    expect(taskTexts()).toHaveLength(10);
+    expect(showAll()?.textContent).toBe('Show all 35 tasks');
+    expect(container.textContent).toContain('28 of 35');
+
+    act(() => showAll()!.click());
+    expect(taskTexts()).toHaveLength(35);
+    expect(showAll()?.textContent).toBe('Show fewer');
+    expect(container.textContent).toContain('28 of 35');
+
+    act(() => showAll()!.click());
+    expect(taskTexts()).toHaveLength(10);
+  });
+
+  it('puts what is running first, then what is not started, then what is done', () => {
+    render(<TaskListCard entry={card({ tasks: long })} />);
+    expect(taskTexts().slice(0, 8)).toEqual([
+      'Task number 29',
+      'Task number 30',
+      'Task number 31',
+      'Task number 32',
+      'Task number 33',
+      'Task number 34',
+      'Task number 35',
+      'Task number 1',
+    ]);
+  });
+
+  it('keeps a status it cannot name ahead of the finished tasks', () => {
+    render(
+      <TaskListCard
+        entry={card({
+          tasks: [
+            { id: '1', title: 'Done', status: 'completed', activeForm: null },
+            { id: '2', title: 'Unknown', status: null, activeForm: null },
+            { id: '3', title: 'Waiting', status: 'pending', activeForm: null },
+          ],
+        })}
+      />,
+    );
+    expect(taskTexts()).toEqual(['Unknown', 'Waiting', 'Done']);
+  });
+
+  it('offers no press for a list of ten', () => {
+    render(<TaskListCard entry={card({ tasks: long.slice(0, 10) })} />);
+    expect(taskTexts()).toHaveLength(10);
+    expect(showAll()).toBeNull();
+  });
+
+  it('keeps Show all pressed for the newer card of the same list, and no other list', () => {
+    const inThread = (entry: TaskListEntry): React.JSX.Element => (
+      <ThreadUiMemoryContext.Provider value="run-long-list">
+        <TaskListCard key={entry.id} entry={entry} />
+      </ThreadUiMemoryContext.Provider>
+    );
+    render(inThread(card({ tasks: long })));
+    act(() => showAll()!.click());
+
+    render(inThread(card({ id: 'c2', seq: 9, tasks: long })));
+    expect(taskTexts()).toHaveLength(35);
+
+    render(inThread(card({ id: 'c3', callId: 'call-1', tasks: long })));
+    expect(taskTexts()).toHaveLength(10);
+    localStorage.clear();
   });
 });
 

@@ -7,8 +7,8 @@ import {
   isInfoNotice,
   isMcpNotesRow,
   isWarningNotice,
-  mcpNotesPlaces,
   noticeCaption,
+  readMcpNotes,
 } from './system-payload';
 import { readThreadMessageRow } from './thread-message-payload';
 import { payloadString } from './transcript-payload';
@@ -18,7 +18,7 @@ type ThreadRowOf = NonNullable<ReturnType<typeof readThreadMessageRow>>;
 type AgentCallEventsOf = NonNullable<ReturnType<typeof readAgentCallEvents>>;
 type MonitorNoticeOf = NonNullable<ReturnType<typeof readMonitorNotice>>;
 type CompactionOf = NonNullable<ReturnType<typeof compactionFacts>>;
-type McpPlacesOf = ReturnType<typeof mcpNotesPlaces>;
+type McpNotesOf = ReturnType<typeof readMcpNotes>;
 
 /**
  * What a `system` row draws. One reader decides it for every place that reads a
@@ -31,7 +31,7 @@ export type SystemRowView =
   | {
       readonly kind: 'mcp-notes';
       readonly message: string;
-      readonly places: McpPlacesOf;
+      readonly notes: McpNotesOf;
     }
   | { readonly kind: 'thread'; readonly row: ThreadRowOf }
   | { readonly kind: 'agent-call'; readonly events: AgentCallEventsOf }
@@ -72,7 +72,7 @@ export function readSystemRowView(payload: unknown): SystemRowView {
     return { kind: 'settings-notice', row: settingsNotice };
   }
   if (isMcpNotesRow(payload)) {
-    return { kind: 'mcp-notes', message, places: mcpNotesPlaces(payload) };
+    return { kind: 'mcp-notes', message, notes: readMcpNotes(payload) };
   }
   const threadRow = readThreadMessageRow(payload);
   if (threadRow !== null) {

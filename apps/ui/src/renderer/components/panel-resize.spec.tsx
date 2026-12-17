@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   panelDragging,
   PanelResizeHandle,
@@ -18,16 +19,14 @@ let root: Root;
 
 beforeEach(() => {
   localStorage.clear();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.restoreAllMocks();
 });
+
+const openRoot = mountRoots();
 
 /** Frames are run by hand, so a test sees what one frame draws. */
 function holdFrames(): () => void {
@@ -200,7 +199,7 @@ describe('usePanelWidth (left-edge handle)', () => {
     expect(width()).toBe(480);
 
     act(() => root.unmount());
-    root = createRoot(container);
+    root = openRoot(container).root;
     localStorage.setItem('test.rightPanelWidth', '50');
     act(() => {
       root.render(<RightPanel />);

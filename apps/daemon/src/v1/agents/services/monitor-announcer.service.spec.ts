@@ -8,6 +8,7 @@ import type {
 import { AgentEventBus } from './agent-events.bus';
 import type { MonitorRegistry } from './monitor.registry';
 import { MonitorAnnouncer } from './monitor-announcer.service';
+import type { MonitorStopNotes } from './monitor-stop-notes.service';
 
 const snapshot: MonitorSnapshot = {
   id: 'm1',
@@ -37,13 +38,21 @@ describe('MonitorAnnouncer', () => {
         listener = l;
         return () => undefined;
       },
-      list: (runId: string) =>
+      stillRunning: (runId: string) =>
         running.filter((monitor) => monitor.owner.runId === runId),
     } as unknown as MonitorRegistry;
     const bus = new AgentEventBus();
     const seen: RunStatusEvent[] = [];
     bus.allStatuses().subscribe((event) => seen.push(event));
-    new MonitorAnnouncer(registry, bus).onModuleInit();
+    let owed = 0;
+    let changed: (runId: string) => void = () => undefined;
+    const stops = {
+      count: () => owed,
+      onChanged: (l: (runId: string) => void) => {
+        changed = l;
+      },
+    } as unknown as MonitorStopNotes;
+    new MonitorAnnouncer(registry, bus, stops).onModuleInit();
 
     listener!({
       type: 'batch',
@@ -75,6 +84,28 @@ describe('MonitorAnnouncer', () => {
         status: null,
         monitorsChangedAt: expect.any(Number),
         monitorsOpen: 0,
+      }),
+    ]);
+
+    // The user's Stop is one announce, with both counts: none in between
+    // says nothing runs and nothing was stopped.
+    seen.length = 0;
+    listener!({
+      type: 'end',
+      monitor: snapshot,
+      end: { kind: 'stopped', by: 'user' },
+      batch: null,
+      wake: false,
+      stoppedBy: 'user',
+    });
+    expect(seen).toEqual([]);
+    owed = 1;
+    changed('run-a');
+    expect(seen).toEqual([
+      expect.objectContaining({
+        runId: 'run-a',
+        monitorsOpen: 0,
+        monitorsStopped: 1,
       }),
     ]);
   });

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { placeTooltip, TOOLTIP_OPEN_DELAY_MS, TooltipLayer } from './tooltip';
 
@@ -14,9 +15,7 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 
 function mount(ui: React.ReactNode): HTMLDivElement {
-  host = document.createElement('div');
-  document.body.appendChild(host);
-  root = createRoot(host);
+  ({ root, container: host } = openRoot());
   act(() => {
     root!.render(
       <>
@@ -76,12 +75,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => root?.unmount());
-  host?.remove();
-  root = null;
-  host = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 describe('TooltipLayer', () => {
   it('draws an element’s title itself after a rest, and keeps the system’s away', () => {

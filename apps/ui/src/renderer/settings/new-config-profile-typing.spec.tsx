@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as helpHintModule from '../components/help-hint';
 import type { McpSource, McpSourceDocument } from './new-config-profile';
 import {
@@ -29,20 +30,14 @@ vi.mock('../components/help-hint', async (importOriginal) => {
 
 const SOURCES: McpSource[] = [{ label: 'Default', configDir: null }];
 
-let container: HTMLElement;
 let root: Root;
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 async function render(
   onCreate: (request: NewConfigProfileRequest) => Promise<void>,
 ): Promise<void> {
-  container = document.createElement('div');
-  document.body.append(container);
-  root = createRoot(container);
+  root = openRoot().root;
   const read = (): Promise<McpSourceDocument> =>
     Promise.resolve({ servers: [] } as unknown as McpSourceDocument);
   await act(async () => {

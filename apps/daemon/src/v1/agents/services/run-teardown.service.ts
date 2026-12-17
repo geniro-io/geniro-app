@@ -20,6 +20,7 @@ import { AttachmentStoreService } from './attachment-store.service';
 import { ChatUploadStoreService } from './chat-upload-store.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { MonitorRegistry } from './monitor.registry';
+import { MonitorStopNotes } from './monitor-stop-notes.service';
 import { PartialStreamService } from './partial-stream.service';
 import { ProcessRegistry } from './process-registry';
 import { RunProcessReaper } from './run-process-reaper.service';
@@ -95,6 +96,7 @@ export class RunTeardownService {
     @Optional() private readonly surfaces?: UiSurfaceDao,
     @Optional() private readonly reviewComments?: ReviewCommentDao,
     @Optional() private readonly contextReadings?: SessionContextReadingDao,
+    @Optional() private readonly monitorStops?: MonitorStopNotes,
   ) {}
 
   /**
@@ -256,6 +258,7 @@ export class RunTeardownService {
       await this.wallTurns.hardDeleteIncludingSoftDeleted({ runId }, em);
       await this.surfaces?.hardDeleteIncludingSoftDeleted({ runId }, em);
       await this.reviewComments?.hardDeleteIncludingSoftDeleted({ runId }, em);
+      await this.monitorStops?.forgetRun(runId, em);
       await this.contextReadings?.hardDeleteIncludingSoftDeleted({ runId }, em);
       await this.runDao.hardDeleteIncludingSoftDeleted({ id: runId }, em);
       this.attachments.removeRun(runId);

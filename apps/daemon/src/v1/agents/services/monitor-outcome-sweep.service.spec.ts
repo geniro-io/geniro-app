@@ -13,6 +13,7 @@ import type { MonitorRegistry } from './monitor.registry';
 import type { MonitorChatDelivery } from './monitor-chat-delivery.service';
 import { MonitorOutcomeSweep } from './monitor-outcome-sweep.service';
 import type { MonitorRowWriter } from './monitor-row.writer';
+import type { MonitorStopNotes } from './monitor-stop-notes.service';
 
 const stand = vi.hoisted(() => ({ on: false }));
 vi.mock('../../../environments', async (importOriginal) => {
@@ -101,6 +102,7 @@ function harness(
     row(3, 'm2', 'start'),
   ],
   toolCalls: Pick<Item, 'memberId' | 'seq' | 'payload'>[] = [],
+  stoppedByUser: string[] = [],
 ) {
   const em = { fork: () => em } as unknown as EntityManager;
   const write = vi.fn(async () => true);
@@ -124,6 +126,17 @@ function harness(
     { holdInterrupted } as unknown as MonitorChatDelivery,
     { oweRunNote, oweKeyNote } as unknown as AgentSessionRegistry,
     { noteUsedIds } as unknown as MonitorRegistry,
+    {
+      messageOf: (_runId: string, id: string) =>
+        stoppedByUser.includes(id)
+          ? {
+              id,
+              description: 'CI',
+              batch: { lines: ['unread'], omitted: 0 },
+              end: { kind: 'stopped', by: 'user' },
+            }
+          : null,
+    } as unknown as MonitorStopNotes,
   );
   return {
     sweep,
@@ -148,6 +161,30 @@ describe('MonitorOutcomeSweep', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('closes a monitor the user stopped right before the restart as stopped, and wakes nobody for it', async () => {
+    const h = harness(
+      { teamId: null, archivedAt: null },
+      [row(1, 'm1', 'start')],
+      [],
+      ['m1'],
+    );
+
+    expect(await h.sweep.sweep('self-update', ['run-1'])).toEqual([]);
+
+    expect(h.holdInterrupted).not.toHaveBeenCalled();
+    expect(h.write).toHaveBeenCalledTimes(1);
+    expect(h.write).toHaveBeenCalledWith(
+      expect.objectContaining({ runId: 'run-1' }),
+      expect.objectContaining({
+        id: 'm1',
+        event: 'end',
+        end: { kind: 'stopped', by: 'user' },
+        lines: ['unread'],
+      }),
+      false,
+    );
   });
 
   it('on a stand, writes a chat’s interrupted end and owes it a note, holding no wake', async () => {

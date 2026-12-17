@@ -42,6 +42,7 @@ import { AgentSessionRegistry } from './agent-session.registry';
 import { MonitorRegistry } from './monitor.registry';
 import { MonitorChatDelivery } from './monitor-chat-delivery.service';
 import { MonitorRowWriter } from './monitor-row.writer';
+import { MonitorStopNotes } from './monitor-stop-notes.service';
 
 /** A stop after which nobody is woken: the user did not choose it. */
 const UNCHOSEN_STOPS: readonly InterruptCause[] = ['crash', 'unknown'];
@@ -114,6 +115,7 @@ export class MonitorOutcomeSweep {
     private readonly chats: MonitorChatDelivery,
     private readonly sessions: AgentSessionRegistry,
     private readonly monitors: MonitorRegistry,
+    private readonly stopNotes: MonitorStopNotes,
   ) {}
 
   /**
@@ -128,9 +130,21 @@ export class MonitorOutcomeSweep {
     try {
       let interrupted = 0;
       const unsettled: string[] = [];
-      for (const [runId, cutOff] of await this.cutOffByRun(runIds)) {
+      for (const [runId, open] of await this.cutOffByRun(runIds)) {
+        const cutOff = open.filter(
+          ({ id }) => this.stopNotes.messageOf(runId, id) === null,
+        );
         interrupted += cutOff.length;
-        if (await this.close(runId, cutOff, cause)) {
+        // The user stopped these as the daemon went away, before their end row.
+        const unwritten = await this.writeEnds(
+          runId,
+          open.filter((monitor) => !cutOff.includes(monitor)),
+          ({ id }) => this.stopNotes.messageOf(runId, id)!,
+          false,
+        );
+        const waiting =
+          cutOff.length > 0 && (await this.close(runId, cutOff, cause));
+        if (unwritten || waiting) {
           unsettled.push(runId);
         }
       }

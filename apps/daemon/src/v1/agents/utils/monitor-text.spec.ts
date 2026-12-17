@@ -24,12 +24,14 @@ const message = (kind: 'stopped' | 'timeout') => ({
 });
 
 describe('monitorMessageText', () => {
-  it('tells the agent the user stopped its monitor from the process panel', () => {
+  it('tells the agent the user stopped its monitor, and not to start it again unasked', () => {
     const text = monitorMessageText(message('stopped'));
     expect(text).toContain(
       '<message from="long wait · monitor · stopped" monitor="m2">',
     );
-    expect(text).toContain('The user stopped it from the process panel.');
+    expect(text).toContain(
+      'The user stopped it. Do not start it again unless the user asks for it.',
+    );
   });
 
   it('names no one for an end that is not a stop', () => {

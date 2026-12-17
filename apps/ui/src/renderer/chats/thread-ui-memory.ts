@@ -8,6 +8,7 @@ import {
 } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
+import { forgetQuestionDrafts } from './question-draft';
 
 /**
  * The thread whose UI state the components below are remembering — the open
@@ -172,6 +173,7 @@ export function writeThreadFlag(
  * its folds are only storage — the same rule `forgetContextReading` follows.
  */
 export function forgetThread(runId: string): void {
+  forgetQuestionDrafts(runId);
   localStorage.removeItem(storageKey(runId));
   parsed.delete(runId);
   localStorage.setItem(
@@ -182,6 +184,23 @@ export function forgetThread(runId: string): void {
 }
 
 const noSubscription = (): (() => void) => () => {};
+
+/** Re-renders the caller when one of `keys` changes in thread `runId`, whoever wrote it. */
+export function useWatchedThreadFlags(
+  runId: string | null,
+  keys: readonly string[],
+): void {
+  const subscribeToRun = useLatestCallback(
+    (notify: () => void) =>
+      runId === null ? noSubscription() : subscribe(runId, notify),
+    [runId],
+  );
+  useSyncExternalStore(subscribeToRun, () =>
+    runId === null
+      ? ''
+      : keys.map((key) => String(readThreadFlag(runId, key))).join(),
+  );
+}
 
 /**
  * The reader's own press on one fold of the open thread, or null when they have

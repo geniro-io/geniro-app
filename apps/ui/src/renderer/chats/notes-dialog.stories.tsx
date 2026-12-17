@@ -14,12 +14,14 @@ function note(seq: number, over: Partial<TeamNote>): TeamNote {
     seq,
     kind: 'fact',
     text: '',
+    subject: null,
     memberId: 'backend',
     conversationId: null,
     callId: null,
     createdAt: new Date(Date.now() - (300 - seq) * 60_000).toISOString(),
     supersedes: null,
     supersededBy: null,
+    settled: null,
     ...over,
   };
 }
@@ -50,6 +52,7 @@ const NOTES: TeamNote[] = [
   }),
   note(171, {
     kind: 'pointer',
+    subject: 'pr:acme/web#412',
     text: 'The API contract lives in `docs/orders-api.md`; PR #412 has the first draft.',
   }),
   note(150, {
@@ -93,6 +96,52 @@ export const OpenedOnANote: Story = {
 
 export const OpenedOnASupersededNote: Story = {
   args: { initialSelected: 120 },
+};
+
+export const WithWhereThingsAre: Story = {
+  args: {
+    teamNotesSheet: [
+      {
+        subject: 'pr:acme/web#412',
+        pullRequest: {
+          state: 'open',
+          draft: true,
+          checks: 'failing',
+          endedAt: null,
+          readAt: new Date().toISOString(),
+        },
+        pointers: [
+          {
+            seq: 171,
+            memberId: 'backend',
+            text: 'The API contract lives in `docs/orders-api.md`; PR #412 has the first draft.',
+          },
+        ],
+      },
+      {
+        subject: 'stand:checkout-fix',
+        pullRequest: null,
+        pointers: [
+          {
+            seq: 160,
+            memberId: 'frontend',
+            text: 'port 47625, scratch profile',
+          },
+        ],
+      },
+      {
+        subject: 'pr:acme/web#405',
+        pullRequest: {
+          state: 'merged',
+          draft: false,
+          checks: null,
+          endedAt: new Date().toISOString(),
+          readAt: new Date().toISOString(),
+        },
+        pointers: [],
+      },
+    ],
+  },
 };
 
 export const OnlyTheUsersNotes: Story = {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import {
   afterEach,
   beforeEach,
@@ -22,6 +22,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   AgentModelSourceEnum,
   ChatApprovalMode,
@@ -70,6 +71,8 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
     missed: null,
     pausedNotifiedAt: null,
     lastRun: null,
+    busy: null,
+    busyRun: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...over,
@@ -203,9 +206,7 @@ async function settle(): Promise<void> {
 }
 
 async function mount(): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<Harness />);
   });
@@ -232,15 +233,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   document.body.innerHTML = '';
   vi.clearAllMocks();
 });
+
+const openRoot = mountRoots();
 
 function must<T>(value: T | null | undefined, what: string): T {
   if (value === null || value === undefined) {

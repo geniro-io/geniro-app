@@ -9,6 +9,7 @@ import {
   SINGLE_AGENT_NODE,
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
+import { NodeStateDao } from '../../agents/dao/node-state.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { ChatService } from '../../agents/services/chat.service';
 import { isAnalysisRun } from '../../agents/utils/analysed-runs';
@@ -37,6 +38,7 @@ import { diffTeams } from '../utils/team-diff';
 import { triggerMemberId } from '../utils/team-roster';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { agentsThatRunAuto } from '../utils/unattended';
+import { CliProfilesService } from './cli-profiles.service';
 import { RunTeamService } from './run-team.service';
 import { TeamExecutorService } from './team-executor.service';
 import { TeamHealthService } from './team-health.service';
@@ -76,6 +78,8 @@ export class ChatTeamService {
     private readonly executor: TeamExecutorService,
     private readonly runTeams: RunTeamService,
     private readonly health: TeamHealthService,
+    private readonly profiles: CliProfilesService,
+    private readonly nodeStates: NodeStateDao,
   ) {}
 
   /** Which form of `run_team` a run takes, or why it takes none. */
@@ -115,9 +119,14 @@ export class ChatTeamService {
     }
     const approval = memberApprovalOf(run.approval);
     const lead = chatLeadOf(run);
-    const members = request.team.members.map((member) =>
-      memberOf(member, approval, run),
-    );
+    const members: TeamMember[] = [];
+    for (const asked of request.team.members) {
+      const member = await this.memberOf(asked, approval, run);
+      if ('code' in member) {
+        return member;
+      }
+      members.push(member);
+    }
     const team: Team = {
       name: request.team.name,
       members: [lead, ...members],
@@ -143,9 +152,9 @@ export class ChatTeamService {
       reason: request.reason,
       autoAgents: agentsThatRunAuto(team),
       plan: request.plan,
-      lead: cardMemberOf(lead),
+      lead: this.cardMemberOf(lead),
       members: members.map((member) => ({
-        member: cardMemberOf(member),
+        member: this.cardMemberOf(member),
         task: tasks.get(member.id) ?? '',
       })),
     };
@@ -200,11 +209,14 @@ export class ChatTeamService {
             `the team already has (or had) an agent with id '${edit.member.id}'`,
           );
         }
-        const member = memberOf(edit.member, approval, run);
+        const member = await this.memberOf(edit.member, approval, run);
+        if ('code' in member) {
+          return member;
+        }
         members.push(member);
         changes.push({
           op: 'add',
-          member: cardMemberOf(member),
+          member: this.cardMemberOf(member),
           task: edit.member.task,
         });
         continue;
@@ -244,6 +256,23 @@ export class ChatTeamService {
         }
         fields.push({ field, before: target[field] ?? null, after });
         target[field] = after;
+      }
+      if (edit.configDir !== undefined) {
+        const found = await this.profiles.find(target.agent, edit.configDir);
+        if (!found.ok) {
+          return found;
+        }
+        if (found.profile.configDir !== target.configDir) {
+          if (await this.hasWorked(runId, target.id)) {
+            return refused('PROFILE_IN_USE', profileInUse(target.name));
+          }
+          fields.push({
+            field: 'profile',
+            before: this.profileNameOf(target),
+            after: this.profiles.cardNameOf(found.profile.configDir),
+          });
+          target.configDir = found.profile.configDir;
+        }
       }
       if (fields.length === 0 && edit.task === undefined) {
         return refused(
@@ -339,7 +368,9 @@ export class ChatTeamService {
       this.remarkGrants.delete(runId);
       return null;
     }
-    const at = request.edits.findIndex((edit) => edit.op !== 'remove');
+    const at = request.edits.findIndex(
+      (edit) => edit.op !== 'remove' && !namesProfile(edit),
+    );
     const edit = request.edits[at];
     if (edit === undefined) {
       return null;
@@ -445,12 +476,16 @@ export class ChatTeamService {
     const removed = proposal.changes.flatMap((change) =>
       change.op === 'remove' ? [change.memberId] : [],
     );
-    const applied = await this.executor.changeRunTeam(
-      runId,
-      proposal.team,
-      proposal.baseHash,
-      removed,
-    );
+    const startedSince = await this.workedSince(runId, proposal.changes);
+    const applied =
+      startedSince === null
+        ? await this.executor.changeRunTeam(
+            runId,
+            proposal.team,
+            proposal.baseHash,
+            removed,
+          )
+        : { status: 'refused' as const, reason: startedSince };
     if (applied.status === 'refused') {
       await cards.deliverOwnedCardVerdict(
         runId,
@@ -483,6 +518,84 @@ export class ChatTeamService {
       answer,
       { kind: 'changed' },
     );
+  }
+
+  /** Why a card that moves an agent to another profile no longer applies, or null. */
+  private async workedSince(
+    runId: string,
+    changes: readonly RunTeamChange[],
+  ): Promise<string | null> {
+    for (const change of changes) {
+      if (
+        change.op === 'update' &&
+        change.fields.some(({ field }) => field === 'profile') &&
+        (await this.hasWorked(runId, change.memberId))
+      ) {
+        return profileInUse(change.name);
+      }
+    }
+    return null;
+  }
+
+  /** Whether a member has a CLI conversation, which lives in the profile it ran on. */
+  private async hasWorked(runId: string, memberId: string): Promise<boolean> {
+    const state = await this.nodeStates.getByRunNode(
+      runId,
+      memberId,
+      this.em.fork(),
+    );
+    return (
+      state !== null &&
+      (state.agentSessionId !== null || state.sessionIds !== null)
+    );
+  }
+
+  private profileNameOf(member: Pick<TeamMember, 'configDir'>): string | null {
+    return member.configDir === undefined
+      ? null
+      : this.profiles.cardNameOf(member.configDir);
+  }
+
+  /** A member as it would run, or why the profile it names cannot be used. */
+  private async memberOf(
+    request: RunTeamMemberRequest,
+    approval: ApprovalMode,
+    run: Run,
+  ): Promise<TeamMember | Refusal> {
+    let configDir =
+      request.agent === run.agentKind
+        ? (run.configDir ?? undefined)
+        : undefined;
+    if (request.configDir !== undefined) {
+      const found = await this.profiles.find(request.agent, request.configDir);
+      if (!found.ok) {
+        return refused(found.code, `${request.name}: ${found.message}`);
+      }
+      configDir = found.profile.configDir;
+    }
+    return {
+      id: request.id,
+      name: request.name,
+      role: request.role,
+      instructions: request.instructions,
+      agent: request.agent,
+      ...(request.model === undefined ? {} : { model: request.model }),
+      ...(request.effort === undefined ? {} : { effort: request.effort }),
+      ...(configDir === undefined ? {} : { configDir }),
+      approval,
+    };
+  }
+
+  private cardMemberOf(member: TeamMember): RunTeamCardMember {
+    return {
+      memberId: member.id,
+      name: member.name,
+      role: member.role ?? '',
+      agent: member.agent,
+      model: member.model ?? null,
+      profile: this.profileNameOf(member),
+      approval: member.approval,
+    };
   }
 
   /** Promote the chat, once no turn of it runs. */
@@ -590,41 +703,21 @@ function chatLeadOf(run: Run): TeamMember {
   };
 }
 
-function memberOf(
-  request: RunTeamMemberRequest,
-  approval: ApprovalMode,
-  run: Run,
-): TeamMember {
-  return {
-    id: request.id,
-    name: request.name,
-    role: request.role,
-    instructions: request.instructions,
-    agent: request.agent,
-    ...(request.model === undefined ? {} : { model: request.model }),
-    ...(request.effort === undefined ? {} : { effort: request.effort }),
-    ...(run.configDir !== null && request.agent === run.agentKind
-      ? { configDir: run.configDir }
-      : {}),
-    approval,
-  };
+/** Whether an edit picks the account an agent runs on, which only a card may decide. */
+function namesProfile(edit: RunTeamEdit): boolean {
+  return (
+    (edit.op === 'add' && edit.member.configDir !== undefined) ||
+    (edit.op === 'update' && edit.configDir !== undefined)
+  );
 }
 
-function cardMemberOf(member: TeamMember): RunTeamCardMember {
-  return {
-    memberId: member.id,
-    name: member.name,
-    role: member.role ?? '',
-    agent: member.agent,
-    model: member.model ?? null,
-    approval: member.approval,
-  };
+function profileInUse(name: string): string {
+  return `${name} has already worked, and its conversation lives in the profile it ran on — remove it and add an agent with a new id on the other profile`;
 }
 
-function refused(
-  code: string,
-  message: string,
-): { ok: false; code: string; message: string } {
+type Refusal = { ok: false; code: string; message: string };
+
+function refused(code: string, message: string): Refusal {
   return { ok: false, code, message };
 }
 
@@ -633,7 +726,7 @@ function startPrompt(proposal: RunStartProposal, note: string): string {
   const plan = proposal.plan.map((line, at) => `${at + 1}. ${line}`);
   const agents = proposal.members.map(
     ({ member, task }) =>
-      `- ${member.name} (id ${member.memberId}, ${member.agent}${member.model === null ? '' : ` · ${member.model}`}): ${member.role} Task: ${task}`,
+      `- ${member.name} (id ${member.memberId}, ${member.agent}${member.model === null ? '' : ` · ${member.model}`}${member.profile === null ? '' : ` · profile ${member.profile}`}): ${member.role} Task: ${task}`,
   );
   return [
     '(The user pressed Start: this chat is now a team, and you lead it. Hand each agent its task with call_agent, then bring the results together.',

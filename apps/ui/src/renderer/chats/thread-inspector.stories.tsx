@@ -304,12 +304,14 @@ function note(seq: number, over: Partial<TeamNote>): TeamNote {
     seq,
     kind: 'fact',
     text: '',
+    subject: null,
     memberId: 'mira',
     conversationId: null,
     callId: null,
     createdAt: minutesAgo(300 - seq),
     supersedes: null,
     supersededBy: null,
+    settled: null,
     ...over,
   };
 }

@@ -47,7 +47,9 @@ interface PullRequestLook {
   dot: string;
 }
 
-function lookOf(pullRequest: PullRequestInfo): PullRequestLook {
+function lookOf(
+  pullRequest: Pick<PullRequestInfo, 'state' | 'isDraft'>,
+): PullRequestLook {
   if (pullRequest.state === 'merged') {
     return {
       word: 'merged',
@@ -97,7 +99,7 @@ export function PullRequestStateIcon({
   neutral = false,
   className,
 }: {
-  pullRequest: PullRequestInfo;
+  pullRequest: Pick<PullRequestInfo, 'state' | 'isDraft'>;
   /** A label colours only an open pull request; the rest read in muted ink. */
   neutral?: boolean;
   className?: string;

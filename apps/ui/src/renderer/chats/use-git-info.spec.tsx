@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { GitInfo } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { useGitInfo } from './use-git-info';
 
 (
@@ -14,10 +15,10 @@ import { useGitInfo } from './use-git-info';
 let root: Root | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   delete (window as { geniro?: unknown }).geniro;
 });
+
+const openRoot = mountRoots();
 
 const REPO: GitInfo = {
   isRepo: true,
@@ -39,7 +40,7 @@ describe('useGitInfo', () => {
       return null;
     }
     await act(async () => {
-      root = createRoot(document.createElement('div'));
+      root = openRoot(document.createElement('div')).root;
       root.render(<Probe />);
     });
     const answered = seen.at(-1)!;

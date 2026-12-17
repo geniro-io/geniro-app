@@ -194,6 +194,41 @@ describe('tool-call origin — a CLI’s own code mode', () => {
     expect((await journal(db)).map((row) => row.origin)).toEqual(['cliScript']);
   });
 
+  it('counts a codex call its code mode made as cliScript, and a direct model’s as direct', async () => {
+    await db.seedRun(RUN);
+    await db.seedMember(RUN, 'dev', 'codex');
+    // Item ids as codex 0.177.4 reports them: one made inside its code mode,
+    // one a model without it made itself.
+    const ids = ['exec-f95df645-5374-455b-96de-0d60c39550bb', 'call_Xy12'];
+    for (const [index, id] of ids.entries()) {
+      await db.feed(
+        RUN,
+        'tool_call',
+        { id, name: 'shell' },
+        at(index * 2),
+        'dev',
+      );
+      await db.feed(
+        RUN,
+        'tool_result',
+        { id, name: null, isError: false },
+        at(index * 2 + 1),
+        'dev',
+      );
+    }
+
+    const rows = (await db.toolUsage.list()).rows;
+    expect(rowOf(rows, 'shell', '')).toMatchObject({
+      calls: 2,
+      cliScriptCalls: 1,
+      scriptCalls: 0,
+    });
+    expect((await journal(db)).map((row) => row.origin)).toEqual([
+      'cliScript',
+      null,
+    ]);
+  });
+
   it('counts a claude call made under a sub-agent as subagent and journals nothing for it', async () => {
     await db.seedRun(RUN);
     await db.seedMember(RUN, 'dev', 'claude');

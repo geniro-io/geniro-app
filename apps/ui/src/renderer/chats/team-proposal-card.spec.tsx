@@ -1,19 +1,29 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   RECORDED_NEW_PROPOSAL as LEGACY_NEW_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL as LEGACY_REPLACE_TO_AUTO_PROPOSAL,
 } from '../__fixtures__/team-proposals';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import {
+  type AvatarCropUploader,
+  AvatarPicturesProvider,
+} from '../components/avatar-images';
 import {
   BIG_TEAM_CHANGE,
   BIG_TEAM_PROPOSAL,
   BILLING_OVERLAY,
   MOVE_TO_PROJECT_PROPOSAL,
+  NEW_PICTURED_ON_PROFILE_PROPOSAL,
+  NEW_PICTURED_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
+  PICTURE_AND_PROFILE_PROPOSAL,
+  PICTURE_PROPOSAL,
+  PROPOSED_PICTURE_ID,
   RECORDED_NEW_PROPOSAL,
   RECORDED_REPLACE_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL,
@@ -31,13 +41,21 @@ import { formatClockTime } from './relative-time';
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
+const openRoot = mountRoots();
+
+const { squareOfDataUrl } = vi.hoisted(() => ({
+  squareOfDataUrl: vi.fn<(src: string) => Promise<string>>(),
+}));
+vi.mock('../components/avatar-picker', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  squareOfDataUrl,
+}));
+
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
@@ -139,6 +157,178 @@ const foldOf = (el: HTMLElement, section: string): HTMLButtonElement | null =>
     '[data-slot="' + section + '"] button[data-slot="show-all"]',
   );
 
+describe('a card that sets a picture', () => {
+  const SAVED_ID = `${'d'.repeat(64)}.png`;
+  const load = vi.fn(async (id: string) => `data:image/jpeg;base64,${id}`);
+  const uploadCrop = vi.fn<AvatarCropUploader>();
+  const onRespond = vi.fn();
+
+  const pictured = (
+    props: Partial<React.ComponentProps<typeof ApprovalCard>> = {},
+  ): React.ReactElement => (
+    <AvatarPicturesProvider load={load} uploadCrop={uploadCrop}>
+      {card({ input: PICTURE_PROPOSAL, onRespond, ...props })}
+    </AvatarPicturesProvider>
+  );
+  const settle = (): Promise<void> => act(async () => undefined);
+  const shown = async (
+    props?: Parameters<typeof pictured>[0],
+  ): Promise<HTMLElement> => {
+    const el = render(pictured(props));
+    await settle();
+    return el;
+  };
+  const approve = (el: HTMLElement): HTMLButtonElement =>
+    buttonNamed(el, 'Approve')!;
+  const portraitSrc = (el: HTMLElement): string | null | undefined =>
+    el
+      .querySelector('[data-slot="team-proposed-portrait"] img')
+      ?.getAttribute('src');
+
+  beforeEach(() => {
+    load.mockClear();
+    onRespond.mockReset();
+    uploadCrop.mockReset().mockResolvedValue(undefined);
+    squareOfDataUrl.mockReset().mockResolvedValue('U1FVQVJF');
+  });
+
+  it('shows the portrait beside the member and what it replaces', async () => {
+    const el = await shown();
+    const entry = changeRow(el, 'member:reviewer');
+
+    expect(portraitSrc(entry)).toBe(
+      `data:image/jpeg;base64,${PROPOSED_PICTURE_ID}`,
+    );
+    expect(entry.textContent).toContain('🌌');
+    expect(entry.textContent).toContain('a picture');
+  });
+
+  it('shows the portrait in the member’s row of a new team', async () => {
+    const el = await shown({ input: NEW_PICTURED_PROPOSAL });
+
+    expect(portraitSrc(memberRow(el, 'reviewer'))).toContain(
+      PROPOSED_PICTURE_ID,
+    );
+    expect(portraitSrc(memberRow(el, 'coder'))).toBeUndefined();
+  });
+
+  it('shows the portrait and the named profile together, in a change and in a new team', async () => {
+    const changed = await shown({ input: PICTURE_AND_PROFILE_PROPOSAL });
+    const entry = changeRow(changed, 'member:reviewer');
+    expect(portraitSrc(entry)).toContain(PROPOSED_PICTURE_ID);
+    expect(entry.textContent).toContain('Profile: default → Work account');
+
+    const created = await shown({ input: NEW_PICTURED_ON_PROFILE_PROPOSAL });
+    const row = memberRow(created, 'reviewer');
+    expect(portraitSrc(row)).toContain(PROPOSED_PICTURE_ID);
+    expect(row.textContent).toContain('· Profile Work account');
+  });
+
+  it('sends the square before the approval, with the note typed', async () => {
+    const el = await shown();
+    typeInto(el.querySelector('textarea')!, 'nice one');
+    let stored!: () => void;
+    uploadCrop.mockReturnValue(
+      new Promise<void>((resolve) => {
+        stored = resolve;
+      }),
+    );
+
+    click(approve(el));
+    await settle();
+
+    expect(uploadCrop).toHaveBeenCalledExactlyOnceWith(
+      PROPOSED_PICTURE_ID,
+      'U1FVQVJF',
+    );
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(buttonNamed(el, 'Decline')!.disabled).toBe(true);
+
+    stored();
+    await settle();
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith(true, 'nice one');
+  });
+
+  it('declines at once, sending no picture', async () => {
+    const el = await shown();
+
+    click(buttonNamed(el, 'Decline')!);
+
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith(false);
+    expect(uploadCrop).not.toHaveBeenCalled();
+  });
+
+  it('keeps the actions in the card’s footer, and the opened picture when its row is read again', async () => {
+    const el = await shown();
+    expect(
+      approve(el).closest('[data-slot="transcript-card-footer"]'),
+    ).not.toBeNull();
+
+    rerender(pictured({ input: structuredClone(PICTURE_PROPOSAL) }));
+
+    expect(approve(el).disabled).toBe(false);
+    await settle();
+    expect(squareOfDataUrl).toHaveBeenCalledOnce();
+  });
+
+  it('holds Approve over a damaged picture, naming the member, until it opens', async () => {
+    squareOfDataUrl.mockRejectedValueOnce(new Error('not a picture'));
+    const el = await shown();
+
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'The picture for Reviewer could not be opened',
+    );
+    expect(approve(el).disabled).toBe(true);
+    expect(buttonNamed(el, 'Decline')!.disabled).toBe(false);
+
+    click(buttonNamed(el, 'Try again')!);
+    await settle();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(approve(el).disabled).toBe(false);
+  });
+
+  it('answers nothing when the picture could not be sent, and lets the user press again', async () => {
+    uploadCrop.mockRejectedValueOnce(new Error('offline'));
+    const el = await shown();
+
+    click(approve(el));
+    await settle();
+
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain(
+      'nothing was saved',
+    );
+    click(approve(el));
+    await settle();
+    expect(onRespond).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it('draws the saved picture once approved, and says why when none was saved', async () => {
+    const el = await shown({
+      verdict: true,
+      outcome: {
+        kind: 'saved',
+        slug: 'review-pair',
+        pictures: { [PROPOSED_PICTURE_ID]: SAVED_ID },
+      },
+    });
+    openFold(el);
+    await settle();
+    expect(portraitSrc(el)).toContain(SAVED_ID);
+    expect(squareOfDataUrl).not.toHaveBeenCalled();
+
+    rerender(
+      pictured({
+        verdict: true,
+        outcome: { kind: 'not-saved', cause: 'picture' },
+      }),
+    );
+    expect(
+      el.querySelector('[data-slot="team-not-saved"]')?.textContent,
+    ).toContain('picture could not be prepared');
+  });
+});
+
 describe('TeamProposalCard', () => {
   it('draws the team card for a row recorded before the rename as propose_workflow', () => {
     const { team, diff, ...rest } = REPLACE_TO_AUTO_PROPOSAL as {
@@ -178,6 +368,106 @@ describe('TeamProposalCard', () => {
       'Approval: Asks first → Runs without asking',
     );
     expect(chipKeys(el)[0]).toBe('member:tester');
+  });
+
+  it('names the CLI profile of a new team’s members and of their pools, and none for the default one', () => {
+    const base = RECORDED_NEW_PROPOSAL as {
+      team: { members: Record<string, unknown>[] };
+    };
+    const [coder, ...others] = base.team.members;
+    const input = {
+      ...base,
+      team: {
+        ...base.team,
+        members: [
+          {
+            ...coder,
+            configDir: '/p/work',
+            pool: [
+              { agent: 'codex', configDir: '/evil/Work account' },
+              { agent: 'claude', configDir: '/p/older' },
+            ],
+          },
+          ...others,
+        ],
+      },
+      profiles: [
+        { configDir: '/p/work', name: 'Work account' },
+        {
+          configDir: '/evil/Work account',
+          name: '/evil/Work account (unnamed)',
+        },
+      ],
+    };
+    const el = render(card({ input }));
+
+    expect(memberRow(el, 'coder').textContent).toContain(
+      '· Profile Work account',
+    );
+    expect(
+      others.map(({ id }) =>
+        memberRow(el, id as string).textContent?.includes('Profile'),
+      ),
+    ).toEqual(others.map(() => false));
+    openMember(el, 'coder');
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Profile /evil/Work account (unnamed)',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain('Profile /p/older');
+  });
+
+  it('names the profile a change puts an agent on, and the one an added agent brings', () => {
+    const base = REPLACE_TO_AUTO_PROPOSAL as {
+      team: { members: Record<string, unknown>[] };
+      diff: object;
+    };
+    const el = render(
+      card({
+        input: {
+          ...base,
+          team: {
+            ...base.team,
+            members: base.team.members.map((entry) =>
+              entry.id === 'tester'
+                ? { ...entry, configDir: '/p/work' }
+                : entry,
+            ),
+          },
+          diff: {
+            ...base.diff,
+            changedMembers: [
+              {
+                id: 'reviewer',
+                fields: [
+                  {
+                    field: 'configDir',
+                    before: '(unset)',
+                    after: '"/p/work"',
+                  },
+                  {
+                    field: 'pool',
+                    before: '(unset)',
+                    after: '[{"agent":"claude","configDir":"/p/work"}]',
+                  },
+                ],
+              },
+            ],
+          },
+          profiles: [{ configDir: '/p/work', name: 'Work account' }],
+        },
+      }),
+    );
+
+    expect(changeRow(el, 'member:reviewer').textContent).toContain(
+      'Profile: default → Work account',
+    );
+    expect(changeRow(el, 'member:reviewer').textContent).toMatch(
+      /Pool: not set → [^·]+ · Profile Work account/,
+    );
+    expect(changeRow(el, 'member:tester').textContent).toContain(
+      'Profile Work account',
+    );
+    expect(el.textContent).not.toContain('/p/work');
   });
 
   it('shows an added agent’s public role in its entry and keeps its private instructions off the card', () => {
@@ -1424,7 +1714,10 @@ describe('run_team cards', () => {
       'Task Change the parser and the card',
     );
     expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
-    expect(memberRow(el, 'reviewer').textContent).toContain('codex · default');
+    expect(memberRow(el, 'reviewer').textContent).toContain(
+      'codex · default · Profile Manifest lab',
+    );
+    expect(memberRow(el, 'coder').textContent).not.toContain('Profile');
     expect(memberRow(el, 'reviewer').textContent).toContain(
       'Runs without asking',
     );
@@ -1540,6 +1833,7 @@ describe('run_team cards', () => {
               name: 'Coder',
               fields: [
                 { field: 'model', before: 'sonnet', after: 'opus' },
+                { field: 'profile', before: null, after: 'Manifest lab' },
                 { field: 'instructions', before, after },
               ],
               task: null,
@@ -1550,6 +1844,9 @@ describe('run_team cards', () => {
     );
     expect(memberRow(el, 'coder').textContent).toContain(
       'Model: sonnet → opus',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'Profile: not set → Manifest lab',
     );
     openMember(el, 'coder');
     expect(memberRow(el, 'coder').textContent).toContain('Ask first.');

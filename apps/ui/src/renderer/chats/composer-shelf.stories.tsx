@@ -53,12 +53,14 @@ function note(seq: number, over: Partial<TeamNote>): TeamNote {
     seq,
     kind: 'fact',
     text: '',
+    subject: null,
     memberId: 'backend',
     conversationId: null,
     callId: null,
     createdAt: new Date(Date.now() - (300 - seq) * 60_000).toISOString(),
     supersedes: null,
     supersededBy: null,
+    settled: null,
     ...over,
   };
 }
@@ -596,7 +598,11 @@ export const AgentsChipAlwaysShown: Story = {
               runId="story-run"
               api={{
                 listCallMessages: () =>
-                  Promise.resolve({ hasOlder: false, messages: [] }),
+                  Promise.resolve({
+                    hasOlder: false,
+                    latestTool: null,
+                    messages: [],
+                  }),
               }}
               client={{ onItem: () => () => {}, onReconnect: () => () => {} }}
               onOpenConversation={() => {}}

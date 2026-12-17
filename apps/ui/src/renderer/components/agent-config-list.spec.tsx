@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type {
   CliDetection,
@@ -10,6 +10,7 @@ import type {
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import {
   AgentConfigList,
@@ -198,23 +199,14 @@ const shownButtons = (el: HTMLElement): HTMLButtonElement[] =>
   [...el.querySelectorAll('button')].filter((b) => !b.closest('.hidden'));
 
 function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 describe('AgentConfigList — CLI sign-in control', () => {
   const baseProps = {
@@ -1626,9 +1618,7 @@ describe('AgentConfigList — typing a binary path redraws the field, not the ca
   it('leaves the card’s fields alone while a path is typed, and reports each change', () => {
     const onBinaryPathChange = vi.fn();
     const paths = createLiveValue<Partial<Record<CliKind, string>>>({});
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(
         <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>

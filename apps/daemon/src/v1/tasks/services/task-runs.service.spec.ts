@@ -170,6 +170,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    monitorsStopped: 0,
     callsWaiting: null,
     newestShellOpenedAt: null,
     title: null,
@@ -699,6 +700,22 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       ).toEqual(['autopilot_card_start', 'card_start']);
     });
   });
+
+  it.each([
+    ['autopilot', true],
+    ['user', false],
+    ['manager', false],
+    [undefined, false],
+  ] as const)(
+    "records whether a card's chat was started without a user: by %s → %s",
+    async (startedBy, startedUnattended) => {
+      const task = await seed();
+
+      await service.start(task.id, { ...start(), startedBy });
+
+      expect(createChat.mock.calls[0]![0]).toMatchObject({ startedUnattended });
+    },
+  );
 
   it('refuses an autopilot start while a card it is blocked by is not done, and lets a Run press through', async () => {
     const blocker = await tasks.create({ projectId, title: 'design system' });
@@ -2932,6 +2949,16 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         expect(run).toMatchObject({
           scheduleId: 'sched-1',
           scheduleFireId: 'fire-1',
+        });
+      });
+
+      it('makes a chat no user started', async () => {
+        cutFireWorktree('fire-1');
+
+        await service.startProjectRun(scheduled());
+
+        expect(createChat.mock.calls[0]![0]).toMatchObject({
+          startedUnattended: true,
         });
       });
 

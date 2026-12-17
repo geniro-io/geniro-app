@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { openFold, pressFold } from '../__tests__/receipt';
 import {
   bareThreadIdentity,
@@ -80,15 +81,10 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
-afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
-});
+const openRoot = mountRoots();
 
 const slotText = (name: string): string | null | undefined =>
   container.querySelector(`[data-slot="${name}"]`)?.textContent;
@@ -1630,7 +1626,7 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBeUndefined();
 
     act(() => root.unmount());
-    root = createRoot(container);
+    root = openRoot(container).root;
     act(() => root.render(view));
     expect(card().dataset.folded).toBeUndefined();
     expect(toggle().getAttribute('aria-expanded')).toBe('true');

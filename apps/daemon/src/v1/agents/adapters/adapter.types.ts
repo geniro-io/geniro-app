@@ -1229,6 +1229,12 @@ type AgentEventBody =
        */
       insideTurn?: boolean;
       /**
+       * True when this only bills work the user's Stop cut off: the process
+       * closed before the CLI printed a result of its own. Set by `spawn-cli`
+       * alone.
+       */
+      billsStopped?: boolean;
+      /**
        * True when this ends a turn whose prompt was answered INSIDE a
        * continuation — the CLI emitted no result of its own for it, so the turn
        * settles on the continuation's (see `spawn-cli`'s
@@ -3464,8 +3470,10 @@ export interface TurnAutoCompact {
   /**
    * The MODEL's own window in tokens: as this conversation last measured it,
    * or before its first reading, as that model was last measured anywhere.
+   * Null when nothing has measured it: a CLI told its threshold at spawn is
+   * then told none, and one geniro compacts itself is judged on its readings.
    */
-  windowTokens: number;
+  windowTokens: number | null;
 }
 
 export interface AgentTurnInput {
@@ -3525,11 +3533,9 @@ export interface AgentTurnInput {
   /**
    * The threshold this conversation should compact at, and the window it is a
    * share of — handed to the CLI so it compacts ITSELF mid-turn (see
-   * {@link AdapterConfig.autoCompact}). Absent when the user set no threshold,
-   * or when nothing has measured this conversation's window yet: the window is
-   * read from what the LAST turn reported, so the first turn of a brand-new
-   * conversation runs unflagged and geniro's between-turn rule covers it until
-   * a figure exists. An adapter whose CLI has no such control ignores it.
+   * {@link AdapterConfig.autoCompact}). Absent when the user set no threshold.
+   * For a CLI with no such control the ACP driver compacts between two steps
+   * of the turn itself (`AcpSessionOptions.compactionPrompt`).
    */
   autoCompact?: TurnAutoCompact | null;
   /** Prior CLI session id to resume; null/undefined starts a fresh session. */

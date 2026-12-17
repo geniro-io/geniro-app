@@ -18,6 +18,7 @@ import {
 } from '../chats/run-status';
 import { AttentionBar } from '../components/attention-bar';
 import { CARD_HOVER_CLASS } from '../components/card-hover';
+import { textWidth } from '../components/text-width';
 import {
   archiveThreadAction,
   ArchiveThreadButton,
@@ -114,27 +115,13 @@ const MESSAGE_WIDTH_PX = THREAD_CARD_WIDTH - PAD_X_PX * 2;
 /** About how many characters fit one line where text cannot be measured. */
 const MESSAGE_LINE_CHARS = 44;
 
-let measureContext: CanvasRenderingContext2D | null | undefined;
-
 /** How wide `text` runs in the card's preview font, or null where nothing can measure it. */
-function textWidth(text: string): number | null {
-  if (measureContext === undefined) {
-    try {
-      measureContext =
-        typeof document === 'undefined'
-          ? null
-          : document.createElement('canvas').getContext('2d');
-    } catch {
-      measureContext = null;
-    }
-    if (measureContext !== null && measureContext !== undefined) {
-      const family = getComputedStyle(document.body).fontFamily;
-      measureContext.font = `12px ${family === '' ? 'sans-serif' : family}`;
-    }
+function previewWidth(text: string): number | null {
+  if (typeof document === 'undefined') {
+    return null;
   }
-  return measureContext === null || measureContext === undefined
-    ? null
-    : measureContext.measureText(text).width;
+  const family = getComputedStyle(document.body).fontFamily;
+  return textWidth(text, `12px ${family === '' ? 'sans-serif' : family}`);
 }
 
 /** The latest message as the card shows it: one line of plain text, or empty. */
@@ -148,7 +135,7 @@ export function previewLines(message: string | null): 0 | 1 | 2 {
   if (text === '') {
     return 0;
   }
-  const width = textWidth(text);
+  const width = previewWidth(text);
   if (width === null) {
     return text.length <= MESSAGE_LINE_CHARS ? 1 : 2;
   }

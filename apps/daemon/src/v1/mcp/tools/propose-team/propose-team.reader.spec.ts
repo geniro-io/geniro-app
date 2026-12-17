@@ -113,6 +113,35 @@ describe('readProposeTeamArgs', () => {
     );
   });
 
+  it('reads pictures beside a team, beside edits, or as the whole change', () => {
+    const pictures = { lead: '/tmp/lead.jpg' };
+    const account = { summary: 'a portrait', reason: 'the user asked' };
+
+    expect(readProposeTeamArgs({ team: TEAM, pictures })).toEqual({
+      ok: true,
+      query: { team: TEAM, pictures },
+    });
+    const alone = readProposeTeamArgs({
+      replaces: 'team',
+      pictures,
+      ...account,
+    });
+    expect(alone).toEqual({
+      ok: true,
+      query: { edits: [], replaces: 'team', pictures, ...account },
+    });
+    expect(
+      proposalTargetOf(
+        { edits: [], pictures, ...account },
+        { team: 'own', project: null },
+      ),
+    ).toEqual({ kind: 'team', slug: 'own', projectId: null });
+    expect(readProposeTeamArgs({ replaces: 'team', pictures }).ok).toBe(false);
+    expect(
+      readProposeTeamArgs({ replaces: 'team', pictures: {}, ...account }).ok,
+    ).toBe(false);
+  });
+
   it('refuses a misspelt target rather than proposing a second team', () => {
     expect(readProposeTeamArgs({ team: TEAM, replace: 'team' }).ok).toBe(false);
     expect(readProposeTeamArgs({ team: 'name: Team' }).ok).toBe(false);

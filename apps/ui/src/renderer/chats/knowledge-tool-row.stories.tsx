@@ -136,6 +136,22 @@ export const Saved: Story = {
   },
 };
 
+export const SavedInATeam: Story = {
+  args: {
+    entry: {
+      tool: 'knowledge_save',
+      handle: 'commit-format',
+      title: 'Commit format',
+      whenToRead: 'Writing a commit.',
+      outcome: 'saved',
+      created: true,
+      note: null,
+      documents: [{ ...COMMIT_FORMAT, level: null, reviewed: null }],
+      elsewhere: { project: null, team: 'dev-team' },
+    },
+  },
+};
+
 export const ProposedNewDocument: Story = {
   args: {
     entry: {

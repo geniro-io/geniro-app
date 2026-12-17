@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   McpRegistryServer,
@@ -23,7 +24,6 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 beforeEach(() => {
   vi.useFakeTimers({
@@ -32,14 +32,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 async function wait(ms: number): Promise<void> {
   await act(async () => {
@@ -80,9 +76,7 @@ function mount(
     latest = useNodeMcp(agentsApi, props.agent, props.configDir);
     return null;
   }
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  root = openRoot().root;
   act(() => {
     root!.render(<Probe agent={agent} configDir={configDir} />);
   });
@@ -113,9 +107,7 @@ describe('useNodeMcp — while the daemon is still reading', () => {
       useNodeMcp(api, 'claude', null);
       return null;
     }
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     act(() => {
       root!.render(<Counted />);
     });
@@ -503,9 +495,7 @@ describe('useMemberRegistryServers', () => {
       latest = useMemberRegistryServers(api, null, client);
       return null;
     }
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     act(() => {
       root!.render(<Probe />);
     });

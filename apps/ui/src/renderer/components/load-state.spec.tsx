@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { DataState, LoadFailed } from './load-state';
 
 (
@@ -12,19 +13,12 @@ import { DataState, LoadFailed } from './load-state';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => root?.unmount());
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function render(
   props: Partial<React.ComponentProps<typeof DataState<string[]>>>,
 ): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(
       <DataState<string[]>
@@ -141,9 +135,7 @@ describe('DataState', () => {
 
 describe('LoadFailed inline', () => {
   it('puts what did not load, the readable reason and Retry on one line', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     const onRetry = vi.fn();
     act(() => {
       root!.render(

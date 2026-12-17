@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { RunConfig } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import { NewChatButton } from './new-chat-button';
 
 (
@@ -14,17 +15,15 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 function config(over: Partial<RunConfig> = {}): RunConfig {
   return {
@@ -196,9 +195,7 @@ describe('NewChatButton', () => {
 
     act(() => root.unmount());
     container.remove();
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
 
     render([]);
     openMenu();

@@ -5,10 +5,12 @@ import type { MonitorEvent } from '../chat.types';
 import { isInertRunRefusal } from '../utils/inert-run-refusal';
 import {
   holdMonitorMessage,
+  isQuietStop,
   type MonitorMessage,
   monitorMessageOf,
   monitorWake,
   promptNamingRunning,
+  takeHeldInto,
   undeliveredMonitorNote,
   undeliveredMonitorNotice,
 } from '../utils/monitor-text';
@@ -16,6 +18,7 @@ import { AgentSessionRegistry } from './agent-session.registry';
 import { ChatService } from './chat.service';
 import { MonitorRegistry } from './monitor.registry';
 import { type MonitorRowOwner, MonitorRowWriter } from './monitor-row.writer';
+import { MonitorStopNotes } from './monitor-stop-notes.service';
 import { RunNoticeWriter } from './run-notice.writer';
 
 interface HeldOutput {
@@ -42,7 +45,8 @@ interface SendFailures {
  * goes out when the turn ends, as a turn of its own whose opening row is the
  * monitor row rather than a user message. A question, plan or project card left
  * for the user holds it too: the user's answer starts the next turn, and this
- * waits for that turn's end. The thread's Stop drops what is held.
+ * waits for that turn's end. The thread's Stop drops what is held, and the
+ * user's Stop on the monitor hands it to {@link MonitorStopNotes}.
  *
  * A send that cannot start a turn before its opening row is written (a folder
  * gone, a failed write) is tried again — at the chat's next settled turn, or
@@ -74,6 +78,7 @@ export class MonitorChatDelivery implements OnModuleInit {
     private readonly rows: MonitorRowWriter,
     private readonly sessions: AgentSessionRegistry,
     private readonly notices: RunNoticeWriter,
+    private readonly stopNotes: MonitorStopNotes,
   ) {}
 
   onModuleInit(): void {
@@ -111,12 +116,18 @@ export class MonitorChatDelivery implements OnModuleInit {
     }
   }
 
-  private receive(event: MonitorEvent): void {
+  private receive(event: MonitorEvent): void | Promise<void> {
     const { monitor } = event;
     if (monitor.owner.target !== 'chat' || event.type === 'start') {
       return;
     }
     const runId = monitor.owner.runId;
+    if (isQuietStop(event)) {
+      return this.stopNotes.record(
+        monitor.owner,
+        takeHeldInto(this.held.get(runId)?.messages, monitorMessageOf(event)),
+      );
+    }
     if (event.type === 'end' && !event.wake) {
       // Stopped by the agent itself or with the thread: nothing more is sent,
       // including output held from before the stop.
@@ -301,7 +312,10 @@ export class MonitorChatDelivery implements OnModuleInit {
   ): void {
     const later = this.held.get(owner.runId);
     const merged = new Map<string, MonitorMessage>();
-    for (const message of [...sent, ...(later?.messages.values() ?? [])]) {
+    for (const message of [
+      ...sent.filter((m) => !this.stopNotes.takeBack(owner.runId, m)),
+      ...(later?.messages.values() ?? []),
+    ]) {
       holdMonitorMessage(merged, message);
     }
     this.held.set(owner.runId, { owner, messages: merged });

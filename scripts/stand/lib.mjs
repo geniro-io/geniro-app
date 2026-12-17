@@ -178,6 +178,39 @@ export function isScratchProfile(profile) {
   return resolve(profile).startsWith(`${STANDS_ROOT}/`);
 }
 
+/**
+ * What a boot writes over the profile's `settings.json`: onboarding done, LAN
+ * off, and the one-time popups after onboarding — the Geniro guide and the
+ * offer to move the Mac's own CLI MCP servers, which lists their real names —
+ * already shown.
+ */
+export function standSettings(settings) {
+  return {
+    ...settings,
+    onboardingComplete: true,
+    remoteAccessEnabled: false,
+    featureGuideShown: true,
+    mcpMigrationOffered: true,
+  };
+}
+
+/**
+ * Run in the stand's renderer until it answers `done`. The practice offer goes
+ * through the app's own deep patch: `practice` is read as one strict object,
+ * so a partial one written into `settings.json` is dropped whole.
+ */
+export const STAND_RENDERER_SETTLE = `(async () => {
+  if (!window.geniro?.getSettings) return 'not-ready';
+  const settings = await window.geniro.getSettings();
+  if (settings.onboardingComplete && settings.practice.offerShown) return 'done';
+  await window.geniro.patchSettings({
+    onboardingComplete: true,
+    practice: { offerShown: true },
+  });
+  location.reload();
+  return 'reloaded';
+})()`;
+
 export function parseBootArgs(args) {
   return parseArgs({
     args,

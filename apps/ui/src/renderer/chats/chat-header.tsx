@@ -14,6 +14,7 @@ import {
   FolderGit2,
   FolderOpen,
   GitBranch,
+  GitPullRequest,
   Globe,
   History,
   IdCard,
@@ -354,7 +355,10 @@ function pillReadingOf({
     glyphClass: meta.className,
     spin: meta.spin,
     ground: STATUS_GROUND[status] ?? null,
-    settled: status === 'completed' || status === 'cancelled',
+    settled:
+      status === 'completed' ||
+      status === 'cancelled' ||
+      status === 'monitor-stopped',
   };
 }
 
@@ -885,6 +889,8 @@ export function ChatHeader({
   actions = null,
   members = EMPTY_MEMBERS,
   onOpenAgents,
+  pullRequestCount = 0,
+  onOpenPullRequests,
   changesCount = null,
   changesTruncated = false,
   unsentComments = 0,
@@ -971,6 +977,9 @@ export function ChatHeader({
   members?: readonly HeaderMember[];
   /** Opens the inspector's Agents tab; absent leaves the faces unpressable. */
   onOpenAgents?: () => void;
+  /** The phone sheet's Pull requests row, drawn while the thread has one. */
+  pullRequestCount?: number;
+  onOpenPullRequests?: () => void;
   /** The phone sheet's Changes value: the changed files; null shows none. */
   changesCount?: number | null;
   changesTruncated?: boolean;
@@ -999,8 +1008,8 @@ export function ChatHeader({
   onWaterfall?: () => void;
   onProcesses?: () => void;
   onNotes?: () => void;
-  /** The count of thread notes, drawn beside Thread notes. */
-  notesCount?: number | null;
+  /** The team notes' figure (`teamNoteCount`), drawn beside Thread notes. */
+  notesCount?: string | null;
   onExport?: () => void;
   onAnalyze?: () => void;
   /** What the thread's analysis stands at: the Analyze row opens it once it exists. */
@@ -1100,7 +1109,7 @@ export function ChatHeader({
       label: 'Thread notes',
       icon: NotebookPen,
       run: onNotes,
-      hint: notesCount === null ? undefined : String(notesCount),
+      hint: notesCount ?? undefined,
     },
     {
       value: 'export',
@@ -1213,6 +1222,12 @@ export function ChatHeader({
       run: onOpenProgress,
     },
     {
+      icon: GitPullRequest,
+      label: 'Pull requests',
+      value: String(pullRequestCount),
+      run: pullRequestCount > 0 ? onOpenPullRequests : undefined,
+    },
+    {
       icon: FileDiff,
       label: 'Changes',
       value: changesValue(changesCount, changesTruncated, unsentComments),
@@ -1221,7 +1236,7 @@ export function ChatHeader({
     {
       icon: NotebookPen,
       label: 'Notes',
-      value: notesCount === null ? null : String(notesCount),
+      value: notesCount,
       run: onNotes,
     },
     {

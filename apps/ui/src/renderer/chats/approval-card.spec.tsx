@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   answerButtonsOf,
   openFold,
@@ -46,23 +47,14 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 /** TWIN LIMIT: mirrors approval-card.tsx / the daemon's chat.types.ts. */
 const MAX_ANSWER_LENGTH = 32_768;
@@ -298,6 +290,24 @@ describe('ApprovalCard', () => {
     );
     expect(el.textContent).toContain('Read File');
     expect(el.querySelector('pre')?.textContent ?? null).not.toBe('null');
+  });
+
+  it('lets a title-sized tool name in the header give way', () => {
+    const name = `Edit \`/Users/dev/${'very-long-folder/'.repeat(12)}file.tsx\``;
+    const el = render(
+      <ApprovalCard
+        toolName={name}
+        input={{ path: '/proj/file.tsx' }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const tag = el.querySelector('[data-slot="tag"]')!;
+
+    expect(tag.className.split(' ')).toContain('min-w-0');
+    expect(tag.className.split(' ')).not.toContain('shrink-0');
+    expect(tag.firstElementChild!.className.split(' ')).toContain('truncate');
+    expect(tag.getAttribute('title')).toBe(name);
   });
 
   it('renders the settled state with no buttons once a verdict exists', () => {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { Switch } from './switch';
 
 (
@@ -12,14 +13,7 @@ import { Switch } from './switch';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 /** Tailwind's spacing step in CSS pixels — `*-4` is `1rem` at the default root. */
 const STEP_PX = 4;
@@ -75,9 +69,7 @@ function geometryOf(track: HTMLElement): {
 }
 
 function renderSwitch(props: Parameters<typeof Switch>[0]): HTMLElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<Switch {...props} />);
   });
@@ -149,9 +141,7 @@ describe('Switch geometry', () => {
   });
 
   it('takes the phone size below sm by default and keeps sm small everywhere', () => {
-    const host = document.createElement('div');
-    document.body.append(host);
-    const root = createRoot(host);
+    const { root, container: host } = openRoot();
     act(() => {
       root.render(
         <>
@@ -171,7 +161,5 @@ describe('Switch geometry', () => {
       'max-sm:translate-x-[18px]',
     );
     expect(small?.className).not.toContain('max-sm:');
-    act(() => root.unmount());
-    host.remove();
   });
 });

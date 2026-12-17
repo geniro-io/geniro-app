@@ -9,10 +9,10 @@ import {
   questionOutcomeOf,
   unansweredWords,
 } from './agent-event-rows';
-import { AnswerLabel } from './answer-label';
+import { AnswerBlock } from './answer-block';
 import { messageAttachments } from './attachment-payload';
 import { CallAnswerPairsContext } from './call-answers';
-import { callErrorOf } from './call-error';
+import { callErrorOf, callStopReasonOf } from './call-error';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
 import { compactionDetail } from './compaction-payload';
 import { DisclosureRow } from './disclosure-row';
@@ -68,6 +68,7 @@ import {
   stageChangeSuperseded,
   stageTitleOf,
 } from './stage-change-row';
+import { billsStoppedWork, StoppedBillsContext } from './stopped-bill';
 import { NestedThreadContext } from './subagent-context';
 import { subagentIdOf } from './subagent-payload';
 import { unsentMessageIds } from './system-payload';
@@ -89,6 +90,7 @@ import {
   toolLocationsBody,
   toolResultBody,
 } from './tool-render';
+import { callResultStatus } from './transcript-groups';
 import {
   isDeliveryAcknowledgement,
   payloadBoolean,
@@ -216,6 +218,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   const nested = useContext(NestedThreadContext);
   const memberTurnEnds = useContext(MemberTurnEndsContext);
   const durations = useContext(TurnDurationContext);
+  const stoppedBills = useContext(StoppedBillsContext);
   const runOutcomes = useContext(RunOutcomesContext);
   const answerPairs = useContext(CallAnswerPairsContext);
   const nodeName = (id: string | null): string | null =>
@@ -259,15 +262,16 @@ export const TranscriptItem = memo(function TranscriptItem({
           role={
             subagentIdOf(item) === null || nested ? undefined : tag('sub-agent')
           }>
-          <AnswerLabel itemId={item.id} />
-          <MessageAttachments runId={item.runId} attachments={attachments} />
-          {/* An image alone is a complete message — don't render an empty
-              markdown block under it. */}
-          {review !== null ? (
-            <ReviewMessageCard review={review} />
-          ) : text ? (
-            <MarkdownContent content={text} className={MESSAGE_TEXT_CLASS} />
-          ) : null}
+          <AnswerBlock itemId={item.id}>
+            <MessageAttachments runId={item.runId} attachments={attachments} />
+            {/* An image alone is a complete message — don't render an empty
+                markdown block under it. */}
+            {review !== null ? (
+              <ReviewMessageCard review={review} />
+            ) : text ? (
+              <MarkdownContent content={text} className={MESSAGE_TEXT_CLASS} />
+            ) : null}
+          </AnswerBlock>
         </MessageBubble>
       );
       if (
@@ -460,7 +464,7 @@ export const TranscriptItem = memo(function TranscriptItem({
                 ? 'Interrupted'
                 : 'Stopped by you'
             }
-            item={item}
+            item={stoppedBills.byStop.get(item.id) ?? item}
             worked={durations.get(item.id)}
           />
         </TurnEndLine>
@@ -478,6 +482,13 @@ export const TranscriptItem = memo(function TranscriptItem({
       // `settlesOnContinuation`.
       if (settlesOnContinuation(item)) {
         return null;
+      }
+      if (billsStoppedWork(item)) {
+        return stoppedBills.stated.has(item.id) ? null : (
+          <TurnEndLine tone="stopped">
+            <TurnEndFigures label="Stopped" item={item} worked={undefined} />
+          </TurnEndLine>
+        );
       }
       const stop = teamPassStatus(payloadString(item.payload, 'stopReason'));
       if (stop === 'failed') {
@@ -582,7 +593,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         return <SettingsNoticeCard row={view.row} />;
       }
       if (view.kind === 'mcp-notes') {
-        return <McpNotesRow message={view.message} places={view.places} />;
+        return <McpNotesRow message={view.message} notes={view.notes} />;
       }
       // Anything between this thread and another one: one card, not the
       // sentence the daemon wrote for it.
@@ -617,6 +628,7 @@ export const TranscriptItem = memo(function TranscriptItem({
             notice={view.notice}
             agent={nodeName(item.memberId)}
             memoryKey={`monitor:${item.id}`}
+            seq={item.seq}
           />
         );
       }
@@ -759,6 +771,25 @@ export const TranscriptItem = memo(function TranscriptItem({
           <MessageBubble variant="note">
             {tag(`✓ result from ${callee}`)}
           </MessageBubble>
+        );
+      }
+      if (callResultStatus(item.payload) === 'cancelled') {
+        const reason = callStopReasonOf(payloadString(item.payload, 'error'));
+        return (
+          <div data-slot="call-stopped" className="flex min-w-0 flex-col">
+            <TurnEndLine tone="stopped">
+              <TurnEndFigures
+                label="Stopped"
+                item={stoppedBills.byStop.get(item.id) ?? item}
+                worked={undefined}
+              />
+            </TurnEndLine>
+            {reason === null ? null : (
+              <p className="m-0 pl-[21px] text-[12px] break-words text-hint">
+                {reason}
+              </p>
+            )}
+          </div>
         );
       }
       const failedCallId = payloadString(item.payload, 'callId');

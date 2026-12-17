@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
@@ -163,16 +164,14 @@ const standingFacts = (): string | undefined =>
   container.querySelector('[data-slot="agent-standing-facts"]')?.textContent;
 
 beforeEach(() => {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.useRealTimers();
 });
+
+const openRoot = mountRoots();
 
 const realMatchMedia = window.matchMedia;
 
@@ -2894,7 +2893,7 @@ describe('CallBlock', () => {
     expect(container.querySelector('[aria-expanded="false"]')).not.toBeNull();
 
     act(() => root.unmount());
-    root = createRoot(container);
+    root = openRoot(container).root;
     renderRows([started, previous, handOff], new Set([handOff.id]));
     expect(
       container.querySelector('[data-slot="work-chip"]')?.textContent,
@@ -4167,7 +4166,7 @@ describe('a call’s figures in the team activity header', () => {
     expect(container.querySelector('[data-slot="call-totals"]')).toBeNull();
   });
 
-  it('presses each row’s figures right in two lines on a desktop and a phone, the agent over a clock that leads its readings with no reserved width', () => {
+  it('ends each row’s readings with the clock at the right edge under the state, whatever else they state', () => {
     renderCalls(
       callsOf([
         { callId: 'call-1', status: 'running' },
@@ -4183,9 +4182,8 @@ describe('a call’s figures in the team activity header', () => {
           ],
         },
         'call-2': {
-          contextTokens: 10_000,
-          contextWindowTokens: 200_000,
-          spend: { tokens: null, costUsd: 0.05 },
+          contextTokens: null,
+          contextWindowTokens: null,
           clocks: [
             clock({
               closedMs: 5_000,
@@ -4202,17 +4200,20 @@ describe('a call’s figures in the team activity header', () => {
       ),
     ];
     expect(cells).toHaveLength(2);
+    expect(
+      cells.map(
+        (cell) =>
+          cell.querySelector('[data-slot="call-summary-context"]') !== null,
+      ),
+    ).toEqual([true, false]);
     for (const cell of cells) {
-      const context = cell.querySelector(
-        '[data-slot="call-summary-context"]',
-      )?.parentElement;
-      expect(context).not.toBeNull();
-      expect(context?.className).not.toContain('max-sm:hidden');
-    }
-    for (const cell of cells) {
-      expect(cell.className).toContain('flex-col');
-      expect(cell.className).toContain('items-end');
-      expect(cell.classList.contains('gap-[5px]')).toBe(true);
+      const aside = cell.closest('[data-slot="work-row-aside"]');
+      expect(aside?.classList.contains('grid')).toBe(true);
+      expect(
+        aside?.querySelector('[data-slot="work-row-state"]')?.classList,
+      ).toContain('sm:col-start-2');
+      expect(cell.classList.contains('contents')).toBe(true);
+      expect(cell.classList.contains('max-sm:flex')).toBe(true);
       const titleLine = cell.firstElementChild;
       expect(titleLine?.getAttribute('data-slot')).toBe(
         'call-header-agent-line',
@@ -4220,19 +4221,17 @@ describe('a call’s figures in the team activity header', () => {
       expect(titleLine?.classList.contains('h-[1lh]')).toBe(true);
       expect(titleLine?.classList.contains('text-[13px]')).toBe(true);
       expect(titleLine?.classList.contains('max-sm:contents')).toBe(true);
-      expect(cell.className).toContain('max-sm:flex-row');
       expect(cell.parentElement?.getAttribute('data-slot')).toBe(
         'work-row-figures',
       );
       expect(cell.parentElement?.className).toContain('max-sm:ml-auto');
       const line = cell.querySelector('[data-slot="call-header-readings"]');
       expect(line?.parentElement).toBe(cell);
-      expect(line?.firstElementChild?.getAttribute('data-slot')).toBe(
+      expect(line?.classList.contains('col-span-2')).toBe(true);
+      expect(line?.classList.contains('justify-self-end')).toBe(true);
+      expect(line?.lastElementChild?.getAttribute('data-slot')).toBe(
         'call-summary-worked',
       );
-      expect(
-        line?.querySelector('[data-slot="call-summary-context"]'),
-      ).not.toBeNull();
       const clock = line?.querySelector(
         '[data-slot="call-summary-worked"] > span',
       );

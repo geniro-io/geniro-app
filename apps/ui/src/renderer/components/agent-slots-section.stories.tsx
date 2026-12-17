@@ -46,7 +46,7 @@ type Story = StoryObj<typeof meta>;
 /** Every slot taken, two cards waiting for one. */
 export const AllBusy: Story = {};
 
-/** Autopilot on, nothing running: every slot free. */
+/** Autopilot on, nothing running: no project is listed, one line says so. */
 export const AllFree: Story = { args: { scenario: 'free' } };
 
 /** Slots in use, nothing waiting, and a card run by hand where autopilot is off. */

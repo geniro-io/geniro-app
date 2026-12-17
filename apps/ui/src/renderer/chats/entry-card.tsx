@@ -15,6 +15,7 @@ import { waitingNoteOf } from './pinned-requests';
 import { RecommendationsBlock } from './recommendations-block';
 import { ScriptBlock } from './script-block';
 import { TaskListCard } from './task-list';
+import { TeamNotesRun } from './team-note-row';
 import { ThreadStartCard } from './thread-start-card';
 import type { CardEntry } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-payload';
@@ -116,5 +117,12 @@ export const EntryCard = memo(function EntryCard({
       return <ActionCard entry={entry} />;
     case 'workflow':
       return <WorkflowCard entry={entry} />;
+    case 'team-notes':
+      return (
+        <TeamNotesRun
+          entry={entry}
+          authorOf={(id) => (id === null ? null : (nodes?.get(id)?.name ?? id))}
+        />
+      );
   }
 });

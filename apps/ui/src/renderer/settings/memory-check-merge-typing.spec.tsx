@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import { memoryEntry } from '../__fixtures__/memories';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as selectModule from '../components/ui/select';
 import { MemoryCheckPanel } from './memory-check-panel';
 import type { MemoryCheck } from './use-memory-check';
@@ -51,16 +52,8 @@ const FINDING = {
 };
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function typeText(
   field: HTMLInputElement | HTMLTextAreaElement,
@@ -79,9 +72,7 @@ function typeText(
 
 describe('memory check merge — typing redraws the field, not the form', () => {
   it('leaves the filing pickers alone while the merged title is typed, and saves it', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     const merge = vi.fn().mockResolvedValue(null);
     const check = {
       pairs: {

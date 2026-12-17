@@ -11,6 +11,7 @@ import {
   CallMessageChannelContext,
 } from './call-message-box';
 import { FolderTrustContext, readOpenRefusals } from './folder-trust';
+import { StoppedBillsContext } from './stopped-bill';
 import {
   buildSubagentBlocks,
   type CallBlockEntry,
@@ -394,6 +395,55 @@ export const FailedCall: Story = {
   },
 };
 
+/** How a stopped call ends in its whole conversation: by the user's Stop, with a reason, and with the bill of what was cut off. */
+export const StoppedCallEndings: Story = {
+  args: { block: pooledBlock() },
+  render: () => {
+    const ending = (seq: number, error: string) =>
+      row(
+        seq,
+        'call_result',
+        {
+          callId: `call-${seq}`,
+          calleeNodeId: 'engineer',
+          status: 'error',
+          error,
+        },
+        'manager',
+      );
+    const stopped = ending(
+      1,
+      'CALLEE_CANCELLED: the callee turn was cancelled',
+    );
+    const billed = ending(2, 'CALLEE_CANCELLED: the callee turn was cancelled');
+    const bill = {
+      ...stopped,
+      id: 'bill',
+      kind: 'turn_complete' as const,
+      payload: { usage: { costUsd: 3 }, billsStopped: true },
+    };
+    return (
+      <StoppedBillsContext.Provider
+        value={{
+          byStop: new Map([[billed.id, bill]]),
+          stated: new Set([bill.id]),
+        }}>
+        <div className="flex max-w-[480px] flex-col gap-4">
+          <TranscriptItem item={stopped} nodes={teamNodes} />
+          <TranscriptItem item={billed} nodes={teamNodes} />
+          <TranscriptItem
+            item={ending(
+              3,
+              'CALLEE_CANCELLED: Engineer was stopped by the user — it had produced nothing for 10m',
+            )}
+            nodes={teamNodes}
+          />
+        </div>
+      </StoppedBillsContext.Provider>
+    );
+  },
+};
+
 const squadNodes: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
   ['mira', { name: 'Mira', kind: 'agent', agent: 'claude', role: 'Manager' }],
   [
@@ -580,6 +630,7 @@ function SquadHarness({
                   ),
                 ],
                 hasOlder: false,
+                latestTool: null,
               }),
           },
           client: {

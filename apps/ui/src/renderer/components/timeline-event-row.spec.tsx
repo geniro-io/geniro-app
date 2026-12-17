@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { Play, ShieldAlert } from 'lucide-react';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   TimelineEventRow,
   type TimelineEventRowProps,
@@ -17,14 +18,7 @@ import {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const AT = new Date('2026-11-17T11:58:00').toISOString();
 
@@ -34,9 +28,7 @@ function draw(over: Partial<TimelineEventRowProps> = {}): HTMLElement {
     root?.unmount();
   });
   container?.remove();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   const props: TimelineEventRowProps = {
     icon: Play,
     tone: 'success',

@@ -17,6 +17,7 @@ import {
   notifyBrokerForSpecs,
   notifySinkFor,
 } from '../../agents/__tests__/notify-broker';
+import { teamNoteBrokerOver } from '../../agents/__tests__/team-note-broker';
 import { GENIRO_MCP_CALL_TOOLS } from '../../agents/adapters/adapter.types';
 import {
   type AnalysisTurn,
@@ -130,10 +131,8 @@ import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
 import { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { TeamBuilderBroker } from '../../agents/services/team-builder.broker';
-import {
-  TeamNoteBroker,
-  type TeamNoteSink,
-} from '../../agents/services/team-note.broker';
+import type { TeamNoteBroker } from '../../agents/services/team-note.broker';
+import { type TeamNoteSink } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import type { ThreadReaderService } from '../../agents/services/thread-reader.service';
 import { UserQuestionBroker } from '../../agents/services/user-question.broker';
@@ -681,7 +680,7 @@ function teamNoteBroker(
     teamNoteRows: () => Promise.resolve([...rows]),
     teamNoteCount: () => Promise.resolve(rows.length),
   } as unknown as ItemDao;
-  return new TeamNoteBroker(em, items);
+  return teamNoteBrokerOver(em, items);
 }
 
 /** A monitor broker whose runs have no monitor rows of an earlier launch. */
@@ -6020,6 +6019,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(Object.keys(schemaOf(HOST_PROPOSE_TEAM_TOOL).properties)).toEqual([
       'team',
       'edits',
+      'pictures',
       'replaces',
       'overlay',
       'overlayProjectId',
@@ -7737,6 +7737,7 @@ describe('McpServerService — the team-note tools', () => {
       callId: null,
     }),
     agentName: (memberId) => (memberId === 'agent' ? 'Writer' : 'Reader'),
+    pullRequests: () => Promise.resolve([]),
   });
 
   const teamService = (teamNotes: TeamNoteBroker): McpServerService =>
@@ -8152,7 +8153,7 @@ describe('team_notes through the MCP endpoint', () => {
   beforeEach(() => {
     rows.length = 0;
     const em = { fork: () => em } as unknown as EntityManager;
-    broker = new TeamNoteBroker(em, {
+    broker = teamNoteBrokerOver(em, {
       teamNoteRows: () => Promise.resolve([...rows]),
       teamNoteCount: () => Promise.resolve(rows.length),
     } as unknown as ItemDao);
@@ -8173,6 +8174,7 @@ describe('team_notes through the MCP endpoint', () => {
           callId: null,
         }),
         agentName: (id) => id,
+        pullRequests: () => Promise.resolve([]),
       });
     }
     endpoint = new McpServerService(

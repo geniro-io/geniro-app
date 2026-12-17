@@ -6,6 +6,7 @@ import type { MonitorEvent, MonitorOwner } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import {
+  isQuietStop,
   monitorFactsOf,
   type MonitorMessage,
   monitorMessageOf,
@@ -125,7 +126,7 @@ export class MonitorRowWriter implements OnModuleInit {
   }
 }
 
-/** The row this writer owes an event, or null when a delivery writes it. */
+/** The row this writer owes an event, or null when a delivery or `MonitorStopNotes` writes it. */
 function rowEntryOf(event: MonitorEvent): MonitorRowPayload | null {
   if (event.type === 'start') {
     return monitorRowEntry(
@@ -138,7 +139,7 @@ function rowEntryOf(event: MonitorEvent): MonitorRowPayload | null {
       'start',
     );
   }
-  return event.type === 'end' && !event.wake
+  return event.type === 'end' && !event.wake && !isQuietStop(event)
     ? monitorRowEntry(monitorMessageOf(event), 'end')
     : null;
 }

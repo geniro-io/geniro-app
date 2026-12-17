@@ -13,6 +13,7 @@ import {
   type KnowledgeSaveOutcome,
 } from '../../../knowledge/knowledge.types';
 import type { ToolArgs } from '../../mcp.types';
+import { knowledgePlaceWords } from '../knowledge-mcp-tool';
 import { readToolArgs } from '../tool-args';
 
 const LONGEST_TEXT = KNOWLEDGE_BODY_MAX_BYTES * 4;
@@ -132,18 +133,40 @@ export function readKnowledgeSaveArgs(
   return read;
 }
 
+/** Where a save that named a place landed, at which revision and how it stands. */
+function savedWhere(
+  outcome: Extract<KnowledgeSaveOutcome, { kind: 'applied' | 'proposed' }>,
+): string {
+  const { place, rev } = outcome.document;
+  const standing =
+    outcome.kind === 'applied'
+      ? `rev ${rev}, active, unreviewed`
+      : outcome.created
+        ? `rev ${rev}, proposed`
+        : `still at rev ${rev}, the change proposed`;
+  return `\nPlace: ${knowledgePlaceWords(place)}. Document: \`${outcome.document.handle}\`, ${standing}.`;
+}
+
 /**
- * What the agent reads back.
+ * What the agent reads back; a call that named a place is also told where the
+ * document stands.
  *
  * TWIN PARSER: `saveReadingOf` in `apps/ui/src/renderer/chats/knowledge-tool-row.tsx`
  * reads this text for the transcript row; reword it there too.
  */
-export function knowledgeSaveResultText(outcome: KnowledgeSaveOutcome): string {
+export function knowledgeSaveResultText(
+  outcome: KnowledgeSaveOutcome,
+  elsewhere = false,
+): string {
+  const where =
+    elsewhere && (outcome.kind === 'applied' || outcome.kind === 'proposed')
+      ? savedWhere(outcome)
+      : '';
   switch (outcome.kind) {
     case 'applied':
-      return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.`;
+      return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.${where}`;
     case 'proposed':
-      return `Proposed ${outcome.created ? `a new document \`${outcome.document.handle}\`` : `a change to \`${outcome.document.handle}\``}: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.`;
+      return `Proposed ${outcome.created ? `a new document \`${outcome.document.handle}\`` : `a change to \`${outcome.document.handle}\``}: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.${where}`;
     case 'stale':
       return `Not saved: \`${outcome.current.handle}\` is at rev ${outcome.current.rev} now. Read it again and redo your edits against that text.`;
     case 'refused':

@@ -7,8 +7,10 @@ import type {
   McpListContext,
   McpToolResult,
 } from '../../mcp.types';
-import { KnowledgeMcpTool } from '../knowledge-mcp-tool';
-import type { ThreadToolGates } from '../thread-tools-offer';
+import {
+  KnowledgeMcpTool,
+  type KnowledgeToolGates,
+} from '../knowledge-mcp-tool';
 import {
   knowledgeItemInstructions,
   knowledgeSaveInstructions,
@@ -34,7 +36,7 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
 
   constructor(
     knowledge: KnowledgeService,
-    gates: ThreadToolGates,
+    gates: KnowledgeToolGates,
     private readonly items: Pick<KnowledgeItemsService, 'carryOut'>,
   ) {
     super(knowledge, gates);
@@ -108,15 +110,17 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
 
   protected async answer(
     args: Record<string, unknown>,
-    { place, actor }: KnowledgeCallScope,
+    { place, actor, elsewhere, teamOnly }: KnowledgeCallScope,
   ): Promise<McpToolResult> {
     const read = readKnowledgeSaveArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const outcome = await this.knowledge.save(actor, read.query, place);
+    const outcome = await this.knowledge.save(actor, read.query, place, {
+      teamOnly,
+    });
     return this.masked(
-      knowledgeSaveResultText(outcome),
+      knowledgeSaveResultText(outcome, elsewhere === true),
       outcome.kind === 'refused',
     );
   }

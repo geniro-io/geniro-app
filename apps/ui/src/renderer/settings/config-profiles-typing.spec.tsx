@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ConfigProfile } from '../../shared/contracts';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type * as rowActionsModule from '../components/row-actions-menu';
 import { ConfigProfileList } from './config-profiles';
 
@@ -32,17 +33,9 @@ const PROFILE: ConfigProfile = {
   agent: 'claude',
 };
 
-let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 function typeText(field: HTMLInputElement, text: string): void {
   const setter = Object.getOwnPropertyDescriptor(
@@ -57,9 +50,7 @@ function typeText(field: HTMLInputElement, text: string): void {
 
 describe('config profiles — typing redraws the name, not the list', () => {
   it('leaves the row menus alone while the name is typed, and saves it on leaving the field', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    root = openRoot().root;
     const changes: ConfigProfile[][] = [];
     act(() => {
       root!.render(

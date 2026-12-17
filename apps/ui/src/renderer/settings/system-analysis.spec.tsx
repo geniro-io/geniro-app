@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type AgentFlagRunKind,
   type CommandCenterCardRun,
@@ -316,17 +317,15 @@ function pastRowIds(): string[] {
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   install({ lastAnalysisConfig: REMEMBERED });
 });
 
 afterEach(() => {
-  act(() => root.unmount());
-  container.remove();
   vi.unstubAllGlobals();
 });
+
+const openRoot = mountRoots();
 
 describe('SystemAnalysisPage', () => {
   it('names the past analyses loading and says none exist only after the list answers', async () => {
@@ -656,7 +655,7 @@ describe('SystemAnalysisPage', () => {
 
     act(() => root.unmount());
     expect(listeners.size).toBe(0);
-    root = createRoot(container);
+    root = openRoot(container).root;
   });
 
   it('opens the report of the past analysis whose row is pressed', async () => {

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type ShortcutHandlers,
   typingAt,
@@ -16,10 +17,10 @@ import {
 let root: Root | null = null;
 
 afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
   document.body.innerHTML = '';
 });
+
+const openRoot = mountRoots();
 
 function Harness({
   handlers,
@@ -46,9 +47,8 @@ async function mount(
   handlers: ShortcutHandlers,
   enabled = true,
 ): Promise<HTMLElement> {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  const { root: opened, container } = openRoot();
+  root = opened;
   await act(async () => {
     root!.render(<Harness handlers={handlers} enabled={enabled} />);
   });

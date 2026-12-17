@@ -16,6 +16,7 @@ import {
   documentOf,
   headOf,
   ordinaryChat,
+  ownPlacesOnly,
 } from '../__tests__/knowledge-tool-fixtures';
 import { KnowledgeSaveTool } from './knowledge-save.tool';
 
@@ -152,7 +153,7 @@ describe('KnowledgeSaveTool', () => {
 
   describe('an applied knowledge item', () => {
     const analysisGates = () => {
-      const gates = ordinaryChat();
+      const gates = ownPlacesOnly();
       gates.analysis.register(CALL.runId, CALL.memberId, {
         turn: {
           analysisRunId: CALL.runId,

@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useContext } from 'react';
 
-import { ShowAllButton } from '../components/show-all';
+import { ShowAllButton, useShowAll } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { CodeBlock } from '../components/ui/code-block';
 import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
@@ -53,7 +53,6 @@ import {
   waitingLine,
 } from './script-payload';
 import { TaskOpenContext, ThreadOpenContext } from './thread-title';
-import { useThreadFlag } from './thread-ui-memory';
 import { ToolBodyView } from './tool-body-view';
 import { toolPairStatus } from './tool-group';
 import {
@@ -102,14 +101,15 @@ export function ScriptBlock({
   const holdsElement = rows.some(
     (row) => row.kind === 'entries' || row.kind === 'element',
   );
-  const [allShown, setAllShown] = useThreadFlag(
+  const {
+    shown: shownRows,
+    expanded: allShown,
+    setExpanded: setAllShown,
+  } = useShowAll(
+    rows,
+    SCRIPT_ROWS_SHOWN,
     memoryKey === undefined ? undefined : `${memoryKey}:all`,
-    false,
   );
-  const shownRows =
-    allShown || rows.length <= SCRIPT_ROWS_SHOWN
-      ? rows
-      : rows.slice(0, SCRIPT_ROWS_SHOWN);
   const summary = summarizeScript(view);
   const issue = issueOf(view);
   const described = view.answer?.described ?? [];

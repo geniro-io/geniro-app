@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GeniroApi } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { ApprovalCard } from './approval-card';
 import {
+  KnownImageContext,
   type LocalImageLoader,
   LocalImageLoaderContext,
 } from './local-image-loader';
@@ -388,5 +390,110 @@ describe('a chat image takes a line of its own', () => {
         'rounded-lg',
       ]),
     );
+  });
+});
+
+describe('a block drawn again with another text', () => {
+  const urlOf = (path: string): string => `data:image/png;base64,${path}`;
+  const sources = (): (string | null)[] =>
+    [...container.querySelectorAll('[data-slot="markdown-image"]')].map(
+      (image) => image.getAttribute('src'),
+    );
+
+  /** Reads every picture and, as a thread does, remembers the ones it read. */
+  function threadPictures(): (element: React.ReactElement) => Promise<void> {
+    const read = new Set<string>();
+    const load = async (path: string): Promise<string> => {
+      read.add(path);
+      return urlOf(path);
+    };
+    const known = (path: string) =>
+      read.has(path) ? { url: urlOf(path), width: 10, height: 10 } : null;
+    return async (element) => {
+      await act(async () => {
+        root.render(
+          <LocalImageLoaderContext.Provider value={load}>
+            <KnownImageContext.Provider value={known}>
+              {element}
+            </KnownImageContext.Provider>
+          </LocalImageLoaderContext.Provider>,
+        );
+      });
+    };
+  }
+
+  it('shows the new picture when the thread has read it before', async () => {
+    const show = threadPictures();
+    await show(<MarkdownContent key="other" content="![b](/tmp/b.png)" />);
+    await show(<MarkdownContent content="![a](/tmp/a.png)" />);
+    expect(sources()).toEqual([urlOf('/tmp/a.png')]);
+
+    await show(<MarkdownContent content="![b](/tmp/b.png)" />);
+
+    expect(sources()).toEqual([urlOf('/tmp/b.png')]);
+  });
+
+  it('never leaves the old picture up while the new one is read, or after it could not be', async () => {
+    let refuse: (reason: Error) => void = () => undefined;
+    const load: LocalImageLoader = (path) =>
+      path === '/tmp/a.png'
+        ? Promise.resolve(urlOf(path))
+        : new Promise((_resolve, reject) => {
+            refuse = reject;
+          });
+    await render('![a](/tmp/a.png)', load);
+    await render('![b](/tmp/b.png)', load);
+    expect(sources()).toEqual([]);
+
+    await act(async () => refuse(new Error('gone')));
+    expect(unavailable()).toContain('/tmp/b.png');
+
+    await render('![a](/tmp/a.png)', load);
+    expect(sources()).toEqual([urlOf('/tmp/a.png')]);
+  });
+
+  it('gives each tab of a question card the pictures of its own question and options', async () => {
+    const show = threadPictures();
+    const questions = ['a', 'b'].map((name) => ({
+      question: `Which one? ![${name}](/tmp/${name}.png)`,
+      header: name,
+      options: [
+        {
+          label: `Option ${name}`,
+          description: null,
+          preview: `![${name}](/tmp/${name}-option.png)`,
+        },
+      ],
+      multiSelect: false,
+    }));
+    await show(
+      <ApprovalCard
+        toolName="ask_user_question"
+        input={null}
+        questions={questions}
+        runId="run-1"
+        requestId="request-1"
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const openTab = (index: number): Promise<void> =>
+      act(async () => {
+        container
+          .querySelectorAll<HTMLButtonElement>('[role="tab"]')
+          [index]!.click();
+      });
+    const picturesOf = (name: string): string[] => [
+      urlOf(`/tmp/${name}.png`),
+      urlOf(`/tmp/${name}-option.png`),
+    ];
+
+    expect(sources()).toEqual(picturesOf('a'));
+    await openTab(1);
+    expect(sources()).toEqual(picturesOf('b'));
+    await openTab(0);
+    expect(sources()).toEqual(picturesOf('a'));
+    await openTab(1);
+    expect(sources()).toEqual(picturesOf('b'));
   });
 });

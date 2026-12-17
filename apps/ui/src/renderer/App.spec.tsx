@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module';
 
 import { act, type ComponentProps, StrictMode } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import {
   afterEach,
   beforeAll,
@@ -259,6 +259,7 @@ import {
 import type { MenuCommand } from '../shared/shortcuts';
 import { createPreloadStub } from './__fixtures__/preload-stub';
 import { afterPopstate } from './__tests__/after-popstate';
+import { mountRoots } from './__tests__/mount-into-document';
 import { App } from './App';
 import type * as changelogDataModule from './changelog/changelog-data';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
@@ -312,9 +313,7 @@ function stubMatchMedia(narrow: boolean): void {
 
 beforeEach(() => {
   testOver = false;
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   stubMatchMedia(false);
 });
 
@@ -323,14 +322,14 @@ afterEach(async () => {
   // Its outcome was the test's to report; here it only has to have ended.
   await body?.catch(() => undefined);
   body = null;
-  act(() => root.unmount());
-  container.remove();
   delete (window as { geniro?: unknown }).geniro;
   runtimeOverride.remote = null;
   // A test that navigates leaves its hash behind, and the next App would open
   // on that screen rather than the one its test is about.
   history.replaceState(null, '', '/');
 });
+
+const openRoot = mountRoots();
 
 const flush = async (): Promise<void> => {
   await act(async () => {
@@ -1910,7 +1909,7 @@ describe('App — the phone’s navigation', () => {
     await act(async () => {
       root.unmount();
     });
-    root = createRoot(container);
+    root = openRoot(container).root;
     stubMatchMedia(true);
     await act(async () => {
       root.render(<App />);
@@ -2006,7 +2005,7 @@ describe('App — phone pages and the tab bar', () => {
   };
   const launchAt = async (hash: string): Promise<void> => {
     act(() => root.unmount());
-    root = createRoot(container);
+    root = openRoot(container).root;
     history.replaceState(null, '', hash);
     await act(async () => {
       root.render(<App />);
@@ -2287,7 +2286,7 @@ describe('App — phone pages and the tab bar', () => {
 
   it('pushes no history entry for a Settings section on a WIDE window, where sections are not pages', async () => {
     act(() => root.unmount());
-    root = createRoot(container);
+    root = openRoot(container).root;
     history.replaceState(null, '', '#/settings');
     stubMatchMedia(false);
     const push = vi.spyOn(history, 'pushState');

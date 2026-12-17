@@ -279,8 +279,8 @@ export class CodexAdapter extends AgentAdapter {
       // `CODEX_TOOL_NAMES` is every tool this adapter maps, and none publishes
       // an artifact.
       artifactToolNames: [],
-      // codex has no code mode of its own: every tool call is a turn item of the model.
-      codeModeCallIdPrefix: null,
+      // Per call: codex's model catalog turns its code mode on per model.
+      codeModeCallIdPrefix: 'exec-',
       approval: {
         modes: ['auto', 'ask', 'acceptEdits', 'plan'],
         probedModes: [],

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import {
   afterEach,
   beforeEach,
@@ -13,6 +13,7 @@ import {
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type Schedule,
   type ScheduleFire,
@@ -24,7 +25,7 @@ import { MorePage } from '../components/more-page';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useScheduleNotifications } from '../notifications/use-schedule-notifications';
-import { attentionCount } from './schedule-model';
+import { attentionCount, formatWhen } from './schedule-model';
 import { Scheduled } from './Scheduled';
 import { useSchedules } from './use-schedules';
 
@@ -64,6 +65,8 @@ function aSchedule(over: Partial<Schedule> = {}): Schedule {
     missed: null,
     pausedNotifiedAt: null,
     lastRun: null,
+    busy: null,
+    busyRun: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     updatedAt: '2026-01-01T00:00:00.000Z',
     ...over,
@@ -165,9 +168,7 @@ async function settle(): Promise<void> {
 }
 
 async function mount(): Promise<HTMLDivElement> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(<Harness />);
   });
@@ -203,16 +204,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
   document.body.innerHTML = '';
   Reflect.deleteProperty(window, 'matchMedia');
   vi.clearAllMocks();
 });
+
+const openRoot = mountRoots();
 
 const byLabel = (
   label: string,
@@ -478,6 +475,33 @@ describe('the Scheduled list', () => {
     expect(row.textContent).toContain('Failed');
   });
 
+  it.each(['working', 'waiting'] as const)(
+    'drops the failed start while an earlier run is %s, counter included',
+    async (busy) => {
+      const failedStart = aSchedule({
+        lastRun: {
+          fireId: 'f2',
+          runId: null,
+          state: ScheduleFireState.Failed,
+          at: '2026-03-02T11:00:00.000Z',
+        },
+      });
+      const carriedOn: Schedule = {
+        ...failedStart,
+        busy,
+        busyRun: { runId: 'run-1', at: '2026-03-02T09:00:00.000Z' },
+      };
+      api.listSchedules.mockResolvedValue({ schedules: [carriedOn] });
+      const el = await mount();
+      const row = rowNamed(el, 'Dependency check');
+
+      expect(row.textContent).not.toContain('Last run failed');
+      expect(row.getAttribute('data-attention')).toBeNull();
+      expect(attentionCount([carriedOn])).toBe(0);
+      expect(attentionCount([failedStart])).toBe(1);
+    },
+  );
+
   it('counts the schedules that need attention', () => {
     expect(
       attentionCount([
@@ -592,6 +616,215 @@ describe('Run now and Pause', () => {
       scheduleId: 's1',
       updateScheduleDto: { enabled: false },
     });
+  });
+});
+
+describe('Run now while a run is at work', () => {
+  const button = (label: string): HTMLButtonElement =>
+    byLabel(label) as HTMLButtonElement;
+  const spinning = (node: HTMLButtonElement): boolean =>
+    node.disabled &&
+    node.getAttribute('aria-busy') === 'true' &&
+    node.querySelector('[data-slot="spinner"]') !== null;
+  const fired = (scheduleId = 's1'): Promise<void> => {
+    act(() => {
+      for (const listener of changed) {
+        listener({ scheduleId, reason: 'busy' });
+      }
+    });
+    return settle();
+  };
+  const started = { fireId: 'f1', runId: 'run-1', state: 'started' } as const;
+  const ranAt = '2026-03-02T09:00:00.000Z';
+  const running = aSchedule({
+    busy: 'working',
+    busyRun: { runId: 'run-1', at: ranAt },
+    lastRun: { ...started, at: ranAt },
+  });
+  const openRuns = async (el: HTMLDivElement): Promise<Element[]> => {
+    press(byLabel('Dependency check', rowNamed(el, 'Dependency check')));
+    await settle();
+    return [...document.body.querySelectorAll('[data-slot="schedule-fire"]')];
+  };
+  const markOf = (node: Element): string | null | undefined =>
+    node.querySelector('[data-slot="state-mark"]')?.textContent;
+
+  it('spins and holds the press for a run at work, and leaves Pause and other schedules alone', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [running, aSchedule({ id: 's2', name: 'Release notes' })],
+    });
+    await mount();
+
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+    expect(button('Pause Dependency check').disabled).toBe(false);
+    expect(button('Run Release notes now').disabled).toBe(false);
+  });
+
+  it('is busy from the press, once per double press, and free again only when the daemon says so', async () => {
+    let answer: (fire: ScheduleFire) => void = () => undefined;
+    api.runScheduleNow.mockReturnValue(
+      new Promise<ScheduleFire>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await mount();
+
+    press(button('Run Dependency check now'));
+    press(button('Run Dependency check now'));
+    expect(api.runScheduleNow).toHaveBeenCalledTimes(1);
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+
+    let reread: (list: { schedules: Schedule[] }) => void = () => undefined;
+    api.listSchedules.mockReturnValue(
+      new Promise<{ schedules: Schedule[] }>((resolve) => {
+        reread = resolve;
+      }),
+    );
+    answer(aFire());
+    await settle();
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+
+    api.listSchedules.mockResolvedValue({
+      schedules: [aSchedule({ busy: 'starting' })],
+    });
+    reread({ schedules: [aSchedule({ busy: 'starting' })] });
+    await settle();
+    expect(spinning(button('Run Dependency check now'))).toBe(true);
+
+    api.listSchedules.mockResolvedValue({ schedules: [aSchedule()] });
+    await fired();
+    expect(button('Run Dependency check now').disabled).toBe(false);
+  });
+
+  it('is pressable again after a request that failed', async () => {
+    api.runScheduleNow.mockRejectedValue(new Error('offline'));
+    await mount();
+
+    press(button('Run Dependency check now'));
+    await settle();
+
+    expect(button('Run Dependency check now').disabled).toBe(false);
+  });
+
+  it('holds without a spinner while the run waits on the user, and says so', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [{ ...running, busy: 'waiting' }],
+    });
+    const el = await mount();
+
+    const held = button('Run Dependency check now');
+    expect(held.disabled).toBe(true);
+    expect(held.getAttribute('aria-busy')).toBeNull();
+    expect(rowNamed(el, 'Dependency check').textContent).toContain(
+      'Waiting on you',
+    );
+  });
+
+  it('reads Running while work outlives the turn that completed', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        {
+          ...running,
+          lastRun: { ...started, state: 'done', at: ranAt },
+        },
+      ],
+    });
+    api.listScheduleFires.mockResolvedValue({
+      fires: [aFire(), aFire({ id: 'f0', runId: 'run-0' })],
+      more: false,
+    });
+    const el = await mount();
+
+    expect(markOf(rowNamed(el, 'Dependency check'))).toBe('Running');
+
+    const [held, earlier] = await openRuns(el);
+    expect(markOf(held!)).toBe('Running');
+    expect(markOf(earlier!)).toBe('Completed');
+  });
+
+  it.each([
+    ['working', 'Running'],
+    ['waiting', 'Waiting on you'],
+  ] as const)(
+    'reads the %s run, not the skip recorded over it',
+    async (busy, word) => {
+      const skippedAt = '2026-03-02T11:30:00.000Z';
+      api.listSchedules.mockResolvedValue({
+        schedules: [
+          {
+            ...running,
+            busy,
+            lastRun: {
+              fireId: 'f2',
+              runId: null,
+              state: 'skipped',
+              at: skippedAt,
+            },
+          },
+        ],
+      });
+      api.listScheduleFires.mockResolvedValue({
+        fires: [
+          aFire({
+            id: 'f2',
+            state: ScheduleFireState.Skipped,
+            runId: null,
+            branch: null,
+          }),
+          aFire({ state: ScheduleFireState.Started }),
+        ],
+        more: false,
+      });
+      const el = await mount();
+
+      const row = rowNamed(el, 'Dependency check');
+      expect(markOf(row)).toBe(word);
+      expect(row.textContent).toContain(formatWhen(ranAt));
+      expect(row.textContent).not.toContain(formatWhen(skippedAt));
+
+      const [skip, held] = await openRuns(el);
+      expect(skip!.textContent).toContain(
+        'Skipped — previous run still working',
+      );
+      expect(markOf(held!)).toBe(word);
+    },
+  );
+
+  it('holds the missed row, the detail head and a missed run in the history alike', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        {
+          ...running,
+          missed: {
+            dueAt: '2026-03-02T09:00:00.000Z',
+            count: 1,
+            notifiedAt: '2026-03-02T09:05:00.000Z',
+          },
+        },
+      ],
+    });
+    api.listScheduleFires.mockResolvedValue({
+      fires: [
+        aFire({
+          id: 'f2',
+          state: ScheduleFireState.Missed,
+          runId: null,
+          branch: null,
+        }),
+      ],
+      more: false,
+    });
+    const el = await mount();
+
+    expect(spinning(button('Run missed Dependency check now'))).toBe(true);
+    press(byLabel('Dependency check', rowNamed(el, 'Dependency check')));
+    await settle();
+
+    const all = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('button'),
+    ].filter((node) => node.textContent?.includes('Run now'));
+    expect(all).toHaveLength(4);
+    expect(all.every(spinning)).toBe(true);
   });
 });
 
@@ -990,9 +1223,7 @@ describe('notifications', () => {
 
 describe('on a phone', () => {
   it('lists Scheduled among the rows of More', () => {
-    container = document.createElement('div');
-    document.body.appendChild(container);
-    root = createRoot(container);
+    ({ root, container } = openRoot());
     act(() => {
       root!.render(<MorePage onNavigate={() => undefined} />);
     });

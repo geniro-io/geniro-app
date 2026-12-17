@@ -1,17 +1,15 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it } from 'vitest';
 
+import { teamNoteBrokerOver } from '../__tests__/team-note-broker';
 import type {
   ItemWire,
   TeamNoteWriteInput,
   TeamNoteWriteOutcome,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
-import {
-  TeamNoteBroker,
-  type TeamNoteSink,
-  type TeamNoteWriter,
-} from './team-note.broker';
+import type { TeamNoteBroker } from './team-note.broker';
+import { type TeamNoteSink, type TeamNoteWriter } from './team-note.broker';
 
 /** An in-memory `items` table for `team_note` rows, payloads kept as JSON text. */
 class FakeItems {
@@ -65,13 +63,14 @@ function sinkFor(items: FakeItems, runId: string): TeamNoteSink {
       items.persist(runId, payload),
     writer: writerOf,
     agentName: (memberId) => NAMES[memberId] ?? memberId,
+    pullRequests: () => Promise.resolve([]),
   };
 }
 
 function setUp(): { broker: TeamNoteBroker; items: FakeItems } {
   const items = new FakeItems();
   const em = { fork: () => em } as unknown as EntityManager;
-  return { broker: new TeamNoteBroker(em, items.dao()), items };
+  return { broker: teamNoteBrokerOver(em, items.dao()), items };
 }
 
 function written(outcome: TeamNoteWriteOutcome | { status: string }): void {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Root } from 'react-dom/client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type AnalysisConfig,
@@ -9,6 +9,7 @@ import {
   type Settings,
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AgentApprovalCapability,
   ChatsApi,
@@ -24,14 +25,7 @@ import { AnalyzeThreadDialog } from './analyze-thread-dialog';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const COMPOSER: AnalysisConfig = {
   agent: 'claude',
@@ -83,9 +77,7 @@ async function render(
   analyzeThread: ReturnType<typeof vi.fn>,
   onStarted = vi.fn(),
 ): Promise<{ show: (next: RunDto | null) => Promise<void> }> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   const draw = (shown: RunDto | null): React.JSX.Element => (
     <AnalyzeThreadDialog
       subject={shown === null ? null : { kind: 'thread', run: shown }}
@@ -499,9 +491,7 @@ describe('AnalyzeThreadDialog', () => {
         .fn()
         .mockResolvedValue({ inPeriod: 12, analysed: 12, maxRuns: 100 }),
     ): Promise<{ rerender: () => Promise<void> }> {
-      container = document.createElement('div');
-      document.body.appendChild(container);
-      root = createRoot(container);
+      ({ root, container } = openRoot());
       const api = {
         analyzeTeam,
         checkTeamAnalysisJudge,

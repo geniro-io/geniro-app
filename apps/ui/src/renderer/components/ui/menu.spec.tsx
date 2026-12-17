@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import * as React from 'react';
 import { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
+import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { mountRoots } from '../../__tests__/mount-into-document';
 import { stubCssZoom } from '../../__tests__/stub-css-zoom';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { POINTER_GRACE_MS } from '../use-pointer-grace';
@@ -18,23 +19,14 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
 function render(element: React.ReactElement): HTMLDivElement {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
+  ({ root, container } = openRoot());
   act(() => {
     root!.render(element);
   });
   return container;
 }
 
-afterEach(() => {
-  act(() => {
-    root?.unmount();
-  });
-  container?.remove();
-  root = null;
-  container = null;
-});
+const openRoot = mountRoots();
 
 const rows = (el: HTMLElement): HTMLElement[] => [
   ...el.querySelectorAll<HTMLElement>('[role="option"]'),

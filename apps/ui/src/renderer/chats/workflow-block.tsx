@@ -95,7 +95,7 @@ function AgentRow({ agent }: { agent: WorkflowAgentRow }): React.JSX.Element {
     <li
       data-slot="workflow-agent"
       data-state={agent.state}
-      className="flex min-h-[26px] items-center gap-[9px] pl-[23px] text-[12.5px] text-muted-foreground">
+      className="flex min-h-[26px] items-center gap-[9px] pl-[23px] text-[12.5px] text-muted-foreground max-sm:flex-wrap max-sm:gap-y-0">
       <AgentMark state={agent.state} />
       <RowText
         className={cn(
@@ -105,7 +105,9 @@ function AgentRow({ agent }: { agent: WorkflowAgentRow }): React.JSX.Element {
         {agent.label ?? `agent ${agent.index}`}
       </RowText>
       {spend.length === 0 ? null : (
-        <span className="shrink-0 text-[12px] text-hint tabular-nums">
+        <span
+          data-slot="workflow-agent-spend"
+          className="max-w-full min-w-0 shrink-0 text-[12px] text-hint tabular-nums max-sm:basis-full max-sm:pl-[23px] sm:truncate">
           {spend.join(' · ')}
         </span>
       )}

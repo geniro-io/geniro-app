@@ -38,8 +38,12 @@ function harness() {
   const wakeConversation = vi.fn<TeamExecutorService['wakeConversation']>(
     () => answer,
   );
+  const continueAsHost = vi.fn<TeamExecutorService['continueAsHost']>(
+    async () => true,
+  );
   const executor = {
     wakeConversation,
+    continueAsHost,
     onConversationTurnEnded: (
       listener: (runId: string, caller: string) => void,
     ) => {
@@ -55,6 +59,7 @@ function harness() {
   return {
     bus,
     wakeConversation,
+    continueAsHost,
     oweKeyNote,
     answer: (next: MonitorWake) => {
       answer = next;
@@ -162,6 +167,48 @@ describe('HostWakeGraphDelivery', () => {
 
     expect(h.oweKeyNote).not.toHaveBeenCalled();
     expect(delivered).not.toHaveBeenCalled();
+  });
+
+  it('continues a run no pass drives for a wake the user pressed for, and only at the press', async () => {
+    const h = harness();
+    h.answer('refused');
+    const dropped = vi.fn();
+    const pressed: HostWake = {
+      ...wake(),
+      note: null,
+      reopens: true,
+      onDropped: dropped,
+    };
+
+    h.bus.publish(pressed);
+    expect(h.continueAsHost).toHaveBeenCalledWith(
+      'run-1',
+      'manager',
+      pressed.prompt,
+      expect.objectContaining({ message: 'Shared "Report"' }),
+    );
+    expect(dropped).not.toHaveBeenCalled();
+
+    const later = harness();
+    later.bus.publish(pressed);
+    later.answer('refused');
+    later.endTurn();
+    expect(later.continueAsHost).not.toHaveBeenCalled();
+    expect(dropped).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a pressed wake was dropped when the run could not be continued', async () => {
+    const h = harness();
+    h.answer('refused');
+    h.continueAsHost.mockResolvedValue(false);
+    const dropped = vi.fn();
+    h.bus.publish({
+      ...wake(),
+      note: null,
+      reopens: true,
+      onDropped: dropped,
+    });
+    await vi.waitFor(() => expect(dropped).toHaveBeenCalledTimes(1));
   });
 
   it('ignores a chat’s wake', () => {

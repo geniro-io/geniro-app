@@ -169,6 +169,7 @@ export const STAND_SCENARIO_NAMES = [
   'crowded-threads',
   'pinned-cards',
   'artifact-looks',
+  'file-links',
   'team-analysis-runs',
   'readme',
 ] as const;
@@ -423,6 +424,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'crowded-threads': writeCrowdedThreads,
   'pinned-cards': writePinnedCards,
   'artifact-looks': writeArtifactLooks,
+  'file-links': writeFileLinks,
   readme: writeReadme,
 };
 
@@ -2789,6 +2791,161 @@ function writeArtifactLooks(
     needsYou: '',
     report: 'The three pages are up, with the journal once more as a mockup.',
   });
+}
+
+/** A system file outside every seeded folder, plain text and harmless, for the viewer's question. */
+const FILE_LINKS_OUTSIDE = '/etc/shells';
+
+/**
+ * One finished thread whose last reply links a file of every kind the viewer
+ * draws or hands to Finder, in its own folder, and a Done card on a board
+ * whose report links the same report: Markdown, code, JSON, YAML, CSV, a log,
+ * a diff, HTML, SVG, a picture, a video, a folder, an `.env`, a file past
+ * the viewer's size limit, a missing file and one outside the folders.
+ */
+function writeFileLinks(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const at = new Date();
+  const folder = standProjectFolder(userDataDir, 'file-links');
+  const file = writeFileLinkFiles(folder);
+  const project = writeBoardProject(
+    em,
+    {
+      key: 'files',
+      name: 'Release notes',
+      taskKey: 'REL',
+      folder,
+      taskCounter: 1,
+      autopilotEnabled: false,
+    },
+    at,
+  );
+  const links = [
+    '## Release 4.2 — files',
+    '',
+    `- [Release report](${file('release report.md')})`,
+    `- [Gateway client](${file('src/gateway-client.ts')})`,
+    `- [Retry settings](${file('config/retry.json')})`,
+    `- [Deploy config](${file('config/deploy.yaml')})`,
+    `- [Latency table](${file('data/latency.csv')})`,
+    `- [Test run log](${file('logs/test-run.log')})`,
+    `- [Patch](${file('changes.diff')})`,
+    `- [Preview page](${file('preview/index.html')})`,
+    `- [Logo](${file('assets/logo.svg')})`,
+    `- [Sign-in screenshot](${file('assets/sign-in.png')})`,
+    `- [Demo video](${file('assets/demo.mp4')})`,
+    `- [Assets folder](${file('assets')}/)`,
+    `- [Full trace, in the app](open:${file('logs/trace.log')})`,
+    `- [Report, in Finder](reveal:${join(folder, 'release report.md')})`,
+    `- [Environment](${file('.env')})`,
+    `- [Old notes](${file('notes/removed.md')})`,
+    `- [Shells list](open:${FILE_LINKS_OUTSIDE})`,
+  ].join('\n');
+  writeChat(em, {
+    id: 'stand-board-files',
+    title: 'Release 4.2 files',
+    minutesAgo: 3,
+    cwd: folder,
+    items: [
+      say('Write the release report and link every file you made.'),
+      reply(links),
+      turnComplete(),
+    ],
+  });
+  writeBoardCard(
+    em,
+    project,
+    {
+      key: 'files',
+      number: 1,
+      title: 'Write the release 4.2 report',
+      status: 'done',
+      report: {
+        markdown: `The report is written: [release report](${file('release report.md')}), with the [test run log](${file('logs/test-run.log')}) and the [demo video](${file('assets/demo.mp4')}).`,
+        reportedAt: new Date(at.getTime() - 2 * 60_000),
+      },
+    },
+    at,
+  );
+}
+
+/** Writes the linked files into `folder`; answers each one's path, the angle-bracket form for one with a space. */
+function writeFileLinkFiles(folder: string): (name: string) => string {
+  const files: Record<string, string | Buffer> = {
+    'release report.md': [
+      '# Release 4.2',
+      '',
+      'The gateway client now **retries** on 429 with backoff.',
+      '',
+      '## Checks',
+      '',
+      '| Check | Result |',
+      '| --- | --- |',
+      '| Unit tests | 412 passed |',
+      '| Smoke run | green |',
+      '',
+      '```ts',
+      'await client.send(request, { retries: 3 });',
+      '```',
+      '',
+    ].join('\n'),
+    'src/gateway-client.ts': [
+      "import { setTimeout as wait } from 'node:timers/promises';",
+      '',
+      'export async function send(request: Request, retries = 3): Promise<Response> {',
+      '  for (let attempt = 0; ; attempt += 1) {',
+      '    const response = await fetch(request);',
+      '    if (response.status !== 429 || attempt === retries) {',
+      '      return response;',
+      '    }',
+      '    await wait(1000 * 4 ** attempt);',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+    'config/retry.json': `${JSON.stringify({ retries: 3, backoffMs: [1000, 4000, 16000], on: [429, 503] }, null, 2)}\n`,
+    'config/deploy.yaml':
+      'service: gateway\nreplicas: 3\nprobe:\n  path: /health\n  intervalSeconds: 10\n',
+    'data/latency.csv':
+      'endpoint,p50_ms,p95_ms\n/v1/send,42,118\n/v1/status,8,21\n',
+    'logs/test-run.log': Array.from(
+      { length: 60 },
+      (_, index) =>
+        `2026-12-17T10:${String(index).padStart(2, '0')}:00Z info suite ${index + 1} passed`,
+    ).join('\n'),
+    'logs/trace.log': `${'trace line with nothing secret in it\n'.repeat(80_000)}`,
+    'changes.diff': [
+      '--- a/src/gateway-client.ts',
+      '+++ b/src/gateway-client.ts',
+      '@@ -1,3 +1,4 @@',
+      "+import { setTimeout as wait } from 'node:timers/promises';",
+      ' export async function send(request: Request): Promise<Response> {',
+      '-  return fetch(request);',
+      '+  return retry(request);',
+      ' }',
+      '',
+    ].join('\n'),
+    'preview/index.html':
+      '<!doctype html>\n<title>Preview</title>\n<script>document.title = "ran"</script>\n<p>Release 4.2</p>\n',
+    'assets/logo.svg':
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>\n',
+    'assets/sign-in.png': syntheticScreenshot(480, 300),
+    'assets/demo.mp4': Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]),
+    '.env': 'API_KEY=demo-not-a-real-key\n',
+  };
+  for (const [name, contents] of Object.entries(files)) {
+    const path = join(folder, name);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, contents);
+  }
+  rmSync(join(folder, 'notes'), { recursive: true, force: true });
+  return (name) => {
+    const path = join(folder, name);
+    return /\s/.test(path) ? `<${path}>` : path;
+  };
 }
 
 /** A `show_artifact` row announcing a page of a solo thread, with the kind it was published as. */

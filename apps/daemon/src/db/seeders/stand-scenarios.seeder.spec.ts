@@ -15,7 +15,10 @@ import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
-import { ACTION_LABEL_MAX } from '../../v1/agents/chat.types';
+import {
+  ACTION_LABEL_MAX,
+  MAX_FILE_VIEW_BYTES,
+} from '../../v1/agents/chat.types';
 import { CallContextDao } from '../../v1/agents/dao/call-context.dao';
 import { GoalDao } from '../../v1/agents/dao/goal.dao';
 import { ItemDao } from '../../v1/agents/dao/item.dao';
@@ -87,6 +90,7 @@ import {
   standScenariosFrom,
   StandScenariosSeeder,
 } from './stand-scenarios.seeder';
+import { fixtureId } from './ui-fixtures.seeder';
 
 type Db = Awaited<ReturnType<typeof standFixtureDb>>;
 
@@ -140,6 +144,7 @@ describe('standScenariosFrom', () => {
       'crowded-threads',
       'pinned-cards',
       'artifact-looks',
+      'file-links',
     ]);
   });
 
@@ -1558,6 +1563,37 @@ describe('StandScenariosSeeder', () => {
           JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')),
         ).toMatchObject({ version: 1, kind: row.kind });
       }
+    });
+  });
+
+  describe('file-links', () => {
+    it('links a file of every kind from its own folder, a missing one and one outside it', async () => {
+      await seed(['file-links']);
+      const folder = join(userDataRoot, 'stand-folders', 'file-links');
+      const reply = (await itemsOf(fixtureId('stand-board-files')))
+        .filter((row) => row.kind === 'message')
+        .map((row) => (JSON.parse(row.payload) as { text: string }).text)
+        .at(-1);
+
+      for (const name of [
+        'src/gateway-client.ts',
+        'config/retry.json',
+        'logs/test-run.log',
+        'assets/sign-in.png',
+        'assets/demo.mp4',
+        '.env',
+      ]) {
+        expect(existsSync(join(folder, name))).toBe(true);
+        expect(reply).toContain(join(folder, name));
+      }
+      expect(reply).toContain(`](<${join(folder, 'release report.md')}>)`);
+      expect(reply).toContain(`](open:${join(folder, 'logs/trace.log')})`);
+      expect(reply).toContain(`](reveal:${join(folder, 'release report.md')})`);
+      expect(statSync(join(folder, 'logs/trace.log')).size).toBeGreaterThan(
+        MAX_FILE_VIEW_BYTES,
+      );
+      expect(existsSync(join(folder, 'notes/removed.md'))).toBe(false);
+      expect(reply).toContain('](open:/etc/shells)');
     });
   });
 

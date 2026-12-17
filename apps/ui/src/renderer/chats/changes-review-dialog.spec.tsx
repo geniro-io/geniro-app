@@ -2335,3 +2335,75 @@ describe('ChangesReviewDialog — the file list’s width', () => {
     ).toBeNull();
   });
 });
+
+describe('ChangesReviewDialog — one frame per pull request', () => {
+  it('draws a folded file card with no divider under its header, so no line doubles its border', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+    const header = (): HTMLElement =>
+      document.querySelector<HTMLElement>(
+        '[data-slot="review-file-card"] header',
+      )!;
+    expect(header().classList).toContain('border-b');
+
+    await press(must('Fold src/a.ts'));
+
+    expect(header().classList).not.toContain('border-b');
+  });
+
+  it('frames each pull request once, the feed itself unbordered, its divider only between heading and files', async () => {
+    const REF: PullRequestRef = {
+      owner: 'acme',
+      repo: 'web',
+      number: 2,
+      url: 'https://github.com/acme/web/pull/2',
+    };
+    await mount(
+      screen({
+        plan: {
+          roots: [
+            {
+              kind: 'pull-request',
+              key: pullRequestRootKey(REF),
+              result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
+              answered: true,
+              local: {
+                folder: FOLDER,
+                primary: true,
+                changes: [FILE_A],
+                upstreamBase: null,
+                pullRequest: { repository: 'acme/web', headRefName: 'feat/2' },
+              },
+            },
+          ],
+          omitted: 0,
+          hasPullRequests: true,
+        },
+      }),
+    );
+
+    const frame = document.querySelector<HTMLElement>(
+      '[data-slot="review-group"]',
+    )!;
+    expect(frame.classList).toContain('border');
+    expect(
+      frame.querySelector('[data-slot="review-group-heading"]')!.classList,
+    ).toContain('border-b');
+    expect(
+      frame.querySelector('[data-slot="review-group-body"] [data-review-key]'),
+    ).not.toBeNull();
+    const list = frame.parentElement!.parentElement!;
+    expect(list.classList).toContain('border-0');
+
+    await act(async () => {
+      frame
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="review-group-heading"] button[aria-expanded]',
+        )!
+        .click();
+    });
+    expect(
+      frame.querySelector('[data-slot="review-group-heading"]')!.classList,
+    ).not.toContain('border-b');
+    expect(frame.querySelector('[data-slot="review-group-body"]')).toBeNull();
+  });
+});

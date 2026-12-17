@@ -205,7 +205,11 @@ export function ReviewFileCard({
       data-slot="review-file-card"
       data-path={change.path}
       className="rounded-lg border border-border bg-card">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-lg border-b border-border bg-card px-3 py-2">
+      <header
+        className={cn(
+          'sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
+          open && 'rounded-b-none border-b border-border',
+        )}>
         <button
           type="button"
           aria-expanded={open}

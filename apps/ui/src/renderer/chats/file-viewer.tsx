@@ -255,7 +255,12 @@ function TextFileDialog({
             />
           ) : null}
           {text === null ? null : (
-            <CopyButton text={text} label="Copy contents" showLabel />
+            <CopyButton
+              text={text}
+              label="Copy contents"
+              showLabel
+              className={PANEL_ACTION_CLASS}
+            />
           )}
           {reading.kind === 'missing' || reading.kind === 'protected' ? null : (
             <FileActions path={path} editable={text !== null} />
@@ -271,7 +276,14 @@ function TextFileDialog({
               data-slot="file-viewer-missing"
               icon={<FileX className="size-[20px] text-hint" />}
               heading="File not found"
-              actions={<CopyButton text={path} label="Copy path" showLabel />}>
+              actions={
+                <CopyButton
+                  text={path}
+                  label="Copy path"
+                  showLabel
+                  className={PANEL_ACTION_CLASS}
+                />
+              }>
               It was deleted or moved.
             </EmptyState>
           ) : reading.kind === 'protected' ? (
@@ -342,7 +354,6 @@ const CONFIRM_TEXT: Record<
   },
 };
 
-/** The daemon's own words for why a file is not shown, in small text under the sentence. */
 /** A file not shown, said in one plain sentence; the daemon's own words wait behind Details. */
 function RefusedState({
   slot,
@@ -370,6 +381,7 @@ function RefusedState({
               text={reason}
               slot={`${slot}-details`}
               textClassName="text-left break-all"
+              copyClassName={DETAILS_COPY_CLASS}
             />
           </div>
         ) : undefined
@@ -377,6 +389,7 @@ function RefusedState({
       {sentence}{' '}
       <DetailsToggle
         open={open}
+        className={DETAILS_TOGGLE_CLASS}
         onClick={() => {
           setOpen(!open);
         }}
@@ -505,8 +518,11 @@ function FileBody({
   );
 }
 
-/** The header's actions wear the copy control's look, so Copy, Finder and the editor read as one row. */
-const PANEL_ACTION_CLASS = 'text-muted-foreground';
+/** The header's actions wear the copy control's look, so Copy, Finder and the editor read as one row; a phone's take a finger. */
+const PANEL_ACTION_CLASS = 'text-muted-foreground max-sm:h-touch';
+const DETAILS_TOGGLE_CLASS =
+  'max-sm:inline-flex max-sm:min-h-touch max-sm:items-center max-sm:align-middle';
+const DETAILS_COPY_CLASS = 'max-sm:size-touch';
 
 /** Show in Finder and Open in text editor on the Mac; Copy path on a phone. */
 function FileActions({
@@ -519,7 +535,14 @@ function FileActions({
   const finder = useShowInFinder();
   const [editorFailure, setEditorFailure] = useState<string | null>(null);
   if (isRemoteRuntime()) {
-    return <CopyButton text={path} label="Copy path" showLabel />;
+    return (
+      <CopyButton
+        text={path}
+        label="Copy path"
+        showLabel
+        className={PANEL_ACTION_CLASS}
+      />
+    );
   }
   const failure = finder.failure ?? editorFailure;
   return (

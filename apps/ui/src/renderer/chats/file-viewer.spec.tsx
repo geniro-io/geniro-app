@@ -351,6 +351,52 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     expect(new Set(looks).size).toBe(1);
   });
 
+  it('gives every press of the viewer a finger on a phone and keeps the desktop size', async () => {
+    const classOf = (label: string): string =>
+      [...document.querySelectorAll('button')].find(
+        (entry) =>
+          entry.textContent?.trim() === label ||
+          entry.getAttribute('aria-label') === label,
+      )?.className ?? '';
+    const takesAFinger = (
+      label: string,
+      phone: string,
+      desktop: string,
+    ): void => {
+      const classes = classOf(label).split(' ');
+      expect(classes).toContain(phone);
+      expect(classes).toContain(desktop);
+    };
+
+    await open('/repo/report.md', () =>
+      Promise.resolve(answer({ text: '# Report' })),
+    );
+    for (const label of ['Copy contents', 'Show in Finder', 'Open in editor']) {
+      takesAFinger(label, 'max-sm:h-touch', 'h-control');
+    }
+
+    await open('/repo/gone.md', () =>
+      Promise.reject(
+        new Error(
+          'daemon GET /v1/chats/r/file failed (404): {"code":"FILE_NOT_FOUND"}',
+        ),
+      ),
+    );
+    takesAFinger('Copy path', 'max-sm:h-touch', 'h-control');
+
+    await open('/Users/me/Library/Application Support/Geniro/daemon.json', () =>
+      Promise.reject(
+        new Error(
+          'daemon GET /v1/chats/r/file failed (403): {"code":"FILE_GENIRO_OWN_DATA","message":"it is never shown"}',
+        ),
+      ),
+    );
+    takesAFinger('Details', 'max-sm:min-h-touch', 'underline');
+    await press('Details');
+    takesAFinger('Hide details', 'max-sm:min-h-touch', 'underline');
+    takesAFinger('Copy details', 'max-sm:size-touch', 'size-5');
+  });
+
   it('marks a missing and a large file with an icon, as every other state', async () => {
     await open('/repo/gone.md', () =>
       Promise.reject(

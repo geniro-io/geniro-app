@@ -397,6 +397,35 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     takesAFinger('Copy details', 'max-sm:size-touch', 'size-5');
   });
 
+  it('draws the Rendered and Source switch at the phone size on a phone only', async () => {
+    const renderedClass = (): string =>
+      [...document.querySelectorAll('button')].find(
+        (entry) => entry.textContent?.trim() === 'Rendered',
+      )?.className ?? '';
+
+    await open('/repo/report.md', () =>
+      Promise.resolve(answer({ text: '# Report' })),
+    );
+    expect(renderedClass().split(' ')).toContain('h-[24px]');
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      await open('/repo/report.md', () =>
+        Promise.resolve(answer({ text: '# Report' })),
+      );
+      expect(renderedClass().split(' ')).toContain('h-[26px]');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('marks a missing and a large file with an icon, as every other state', async () => {
     await open('/repo/gone.md', () =>
       Promise.reject(

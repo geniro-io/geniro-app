@@ -251,7 +251,8 @@ function TextFileDialog({
               options={MARKDOWN_VIEWS}
               value={view}
               onSelect={setView}
-              size="sm"
+              size={narrow ? 'touch' : 'sm'}
+              className={narrow ? 'w-fit' : undefined}
             />
           ) : null}
           {text === null ? null : (

@@ -211,10 +211,10 @@ describe('MonitorChatDelivery', () => {
       timeoutMs: 5000,
     });
     await registry.settled(owner.runId, 5000);
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
 
     chat.settle();
-    await until(() => chat.sendMessage.mock.calls.length >= 2);
+    await until(() => chat.sendMessage.mock.calls.length === 2);
     expect(chat.sendMessage.mock.calls[1]![1]).toContain('hi');
   });
 
@@ -261,12 +261,12 @@ describe('MonitorChatDelivery', () => {
       description: 'CI',
       timeoutMs: 60_000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     await registry.stopForUser(owner.runId, 'm1');
     takeBack.mockReturnValue(true);
 
     refuse(new ConflictException('RUN_BUSY', 'a turn is running'));
-    await until(() => takeBack.mock.calls.length >= 1);
+    await until(() => takeBack.mock.calls.length === 1);
     chat.settle();
 
     expect(takeBack.mock.calls[0]![1].batch.lines).toEqual(['late']);
@@ -295,7 +295,7 @@ describe('MonitorChatDelivery', () => {
     });
     chat.setHold(null);
     chat.settle();
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     const prompt = chat.sendMessage.mock.calls[0]?.[1];
     expect(prompt).toContain('SEED_EXIT=0');
     expect(prompt).toContain(
@@ -358,7 +358,7 @@ describe('MonitorChatDelivery', () => {
     chat.stop();
     chat.setHold(null);
     chat.settle();
-    await until(() => ends.length >= 1);
+    await until(() => ends.length === 1);
     expect(chat.sendMessage).not.toHaveBeenCalled();
     expect(ends[0]?.entry.id).toBe('m1');
   });
@@ -374,7 +374,7 @@ describe('MonitorChatDelivery', () => {
       timeoutMs: 5000,
     });
     await registry.settled(owner.runId, 5000);
-    await until(() => ends.length >= 1);
+    await until(() => ends.length === 1);
     expect(chat.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -396,7 +396,7 @@ describe('MonitorChatDelivery', () => {
       description: 'loop',
       timeoutMs: 60_000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     await registry.settled(owner.runId, 5000);
     expect(stoppedBy).toEqual(['teardown']);
   });
@@ -411,7 +411,7 @@ describe('MonitorChatDelivery', () => {
       description: 'loop',
       timeoutMs: 60_000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     // New output does not retry early: the retry waits for its moment.
     await new Promise((resolve) => {
       setTimeout(resolve, 800);
@@ -420,7 +420,7 @@ describe('MonitorChatDelivery', () => {
     expect(registry.isRunning(owner.runId)).toBe(true);
 
     chat.settle();
-    await until(() => chat.sendMessage.mock.calls.length >= 2);
+    await until(() => chat.sendMessage.mock.calls.length === 2);
     // Nothing was lost: the failed message went out with what came after it.
     expect(chat.sendMessage.mock.calls[1]![3]?.hostRow).toMatchObject({
       monitors: [{ id: 'm1', event: 'batch', lines: ['first', 'second'] }],
@@ -473,7 +473,7 @@ describe('MonitorChatDelivery', () => {
       timeoutMs: 60_000,
     });
     for (let attempt = 1; attempt <= MONITOR_SEND_ATTEMPTS; attempt += 1) {
-      await until(() => chat.sendMessage.mock.calls.length >= attempt);
+      await until(() => chat.sendMessage.mock.calls.length === attempt);
       expect(stoppedBy).toEqual([]);
       if (attempt < MONITOR_SEND_ATTEMPTS) {
         expect(service.owesOutput('run-1')).toBe(true);
@@ -481,7 +481,7 @@ describe('MonitorChatDelivery', () => {
       }
     }
     await registry.settled(owner.runId, 5000);
-    await until(() => warnings.length >= 1);
+    await until(() => warnings.length === 1);
     expect(stoppedBy).toEqual(['teardown']);
     expect(chat.sendMessage).toHaveBeenCalledTimes(MONITOR_SEND_ATTEMPTS);
     // The agent never got the output, so its next turn carries it.
@@ -514,7 +514,7 @@ describe('MonitorChatDelivery', () => {
       description: 'loop',
       timeoutMs: 60_000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     await registry.settled(owner.runId, 5000);
     chat.settle();
     await new Promise((resolve) => {
@@ -554,7 +554,7 @@ describe('MonitorChatDelivery', () => {
       description: 'loop',
       timeoutMs: 60_000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     await new Promise((resolve) => {
       setTimeout(resolve, 1000);
     });
@@ -577,7 +577,7 @@ describe('MonitorChatDelivery', () => {
       description: 'once',
       timeoutMs: 5000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     chat.stop();
     fail(new Error('the folder is gone'));
     await new Promise((resolve) => {
@@ -600,7 +600,7 @@ describe('MonitorChatDelivery', () => {
       description: 'loop',
       timeoutMs: 60_000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     // The agent stops it during the user's next turn: nothing is left to retry.
     chat.setHold('wait');
     registry.stop(owner.runId, 'm1', 'agent');
@@ -613,15 +613,23 @@ describe('MonitorChatDelivery', () => {
       description: 'next',
       timeoutMs: 5000,
     });
-    await until(() => chat.sendMessage.mock.calls.length >= 2);
-    // Its line and its exit may reach the chat as two sends close together, so
-    // what is pinned is what every send after the failed one carries.
-    const later = chat.sendMessage.mock.calls
-      .slice(1)
-      .map(([, sent]) => sent)
-      .join('\n');
-    expect(later).toContain('again');
-    expect(later).not.toContain('monitor="m1"');
+    // Its line and its exit can reach the chat as one send or, on a loaded
+    // machine, as two: what is pinned is what the sends after the failed one
+    // carry together, each line once.
+    const monitorsSent = () =>
+      chat.sendMessage.mock.calls
+        .slice(1)
+        .flatMap(([, , , options]) => options?.hostRow?.monitors ?? []);
+    await until(() => monitorsSent().some((entry) => entry.event === 'end'));
+
+    expect(monitorsSent().flatMap((entry) => entry.lines)).toEqual(['again']);
+    expect(monitorsSent().every((entry) => entry.id === 'm2')).toBe(true);
+    expect(
+      chat.sendMessage.mock.calls
+        .slice(1)
+        .map(([, sent]) => sent)
+        .join('\n'),
+    ).not.toContain('monitor="m1"');
   }, 20_000);
 
   it('records the end of output whose sends never wrote their opening row', async () => {
@@ -636,12 +644,12 @@ describe('MonitorChatDelivery', () => {
     });
     await registry.settled(owner.runId, 5000);
     for (let attempt = 1; attempt <= MONITOR_SEND_ATTEMPTS; attempt += 1) {
-      await until(() => chat.sendMessage.mock.calls.length >= attempt);
+      await until(() => chat.sendMessage.mock.calls.length === attempt);
       if (attempt < MONITOR_SEND_ATTEMPTS) {
         chat.settle();
       }
     }
-    await until(() => ends.length >= 1);
+    await until(() => ends.length === 1);
     expect(ends[0]?.entry.id).toBe('m1');
   });
 
@@ -666,7 +674,7 @@ describe('MonitorChatDelivery', () => {
     expect(chat.sendMessage).not.toHaveBeenCalled();
 
     service.startDelivering();
-    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await until(() => chat.sendMessage.mock.calls.length === 1);
     expect(chat.sendMessage.mock.calls[0]![1]).toContain(
       'interrupted — geniro restarted',
     );

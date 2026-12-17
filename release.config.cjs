@@ -4,7 +4,7 @@
 module.exports = {
   branches: [
     'main',
-    { 'name': 'develop', 'channel': 'next', 'prerelease': 'rc' },
+    { 'name': 'develop', 'channel': 'beta', 'prerelease': 'beta' },
   ],
   plugins: [
     [

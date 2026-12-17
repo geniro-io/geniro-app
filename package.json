@@ -29,6 +29,7 @@
     "test:e2e:local": "turbo run test:e2e:local",
     "generate:api": "pnpm --filter @geniro/ui generate:api",
     "changelog:check": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON apps/ui/scripts/changelog-cli.ts check",
+    "changelog:changes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON apps/ui/scripts/changelog-cli.ts changes",
     "changelog:fold": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON apps/ui/scripts/changelog-cli.ts fold",
     "rebuild:native": "electron-rebuild -f -w better-sqlite3 && node scripts/check-native.mjs",
     "postinstall": "./scripts/postinstall.sh",

@@ -84,3 +84,35 @@ export const FirstVersion: Story = {
     releases: RELEASES.slice(0, 1),
   },
 };
+
+/** A stable release with its hand-written note: the note on top, then its changes folded by kind, then the older releases as before. */
+export const WithReleaseNote: Story = {
+  args: {
+    current: '1.351.0',
+    releases: [
+      {
+        version: '1.351.0',
+        date: '2026-12-18',
+        notes:
+          'Pick how soon you get changes: stable releases, or a beta after every merge.\n\n## Highlights\n\n### Update channel\nSettings → General → Updates now offers **Stable** and **Beta**.\n\n## Fixed\n- An update never picks a beta on Stable',
+        noteImages: [],
+        sections: [
+          {
+            kind: 'new',
+            entries: [
+              {
+                text: '**Updates:** pick the Stable or Beta channel',
+                description: 'Beta gets every change as soon as it is merged.',
+              },
+            ],
+          },
+          {
+            kind: 'fixed',
+            entries: [{ text: 'An update never picks a beta on Stable' }],
+          },
+        ],
+      },
+      ...RELEASES,
+    ],
+  },
+};

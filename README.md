@@ -59,7 +59,7 @@ Updates, the first-run setup and what to do when an update fails: [Install and f
 A team is a set of members, each one agent with its own CLI, model, role and instructions. Pick who handles your first message and that member leads, calling the others as the work needs them.
 Teams are plain `*.team.yaml` files you can export, review and share, and an agent pool gives one member up to 8 setups. [Teams in detail](docs/features/teams.md).
 
-<img src="docs/screenshots/team-page.png" alt="A team's page: its members' faces beside its runs, spend and time, the Team, Memory and Statistics tabs, a row per member with its role, CLI and model, the stages with the members who own them, and the team instructions" width="100%">
+<img src="docs/screenshots/team-page.png" alt="A team's page: its members' faces beside its runs, spend and time, the Setup, Memory and Statistics tabs, a row per member with its role and its CLI and model as a button, the stages with the members who own them, and the team instructions" width="100%">
 
 ### The run's stages
 

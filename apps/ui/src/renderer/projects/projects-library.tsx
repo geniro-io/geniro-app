@@ -79,11 +79,6 @@ export function ProjectsLibrary({
       />
       <div className={PAGE_BODY_SCROLL}>
         <div className={cn(COLUMN, 'flex flex-col gap-[22px] py-[20px]')}>
-          {projects !== null && projects.length > 0 ? (
-            <p className="type-description text-muted-foreground">
-              {PROJECT_MEANING}
-            </p>
-          ) : null}
           {banner}
 
           <DataState

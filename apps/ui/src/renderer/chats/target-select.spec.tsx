@@ -125,6 +125,15 @@ describe('TargetSelect', () => {
     expect(options(el).map(labelOf)).toContain('Cursor (long name)');
   });
 
+  it('names the agent in full on the closed chip where a row asks for it', () => {
+    const el = render(
+      { value: 'cursor-agent', fullName: true },
+      PUBLISHED_IDENTITIES,
+    );
+
+    expect(trigger(el).textContent).toBe('Cursor (long name)');
+  });
+
   it('still finds an agent by its binary name, which its label no longer says', () => {
     const el = render({}, PUBLISHED_IDENTITIES);
     options(el);

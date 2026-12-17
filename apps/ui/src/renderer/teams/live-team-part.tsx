@@ -27,10 +27,22 @@ export function memberNamesOf(team: Team | null): string {
 }
 
 const identities = new WeakMap<Team, string>();
-/** The members' names and roles, as a member row draws them. */
+/** The members' names, roles and what each runs on, as a member row draws them. */
 export function memberIdentitiesOf(team: Team | null): string {
   return cachedFact(identities, team, (open) =>
-    open.members.map((member) => [member.id, member.name, member.role]),
+    open.members.map((member) => [
+      member.id,
+      member.name,
+      member.role,
+      member.agent,
+      member.model,
+      member.effort,
+      member.contextWindow,
+      member.modelParameters,
+      member.configDir,
+      member.autoCompactPercent,
+      member.pool?.length ?? 0,
+    ]),
   );
 }
 

@@ -290,17 +290,17 @@ describe('the team and project rule steps', () => {
       'Open Projects.',
     ],
     [
-      'the Settings tab while another tab is open',
+      'the Who runs it tab while another tab is open',
       'team' as const,
       sample,
-      '<button id="project-tab-settings" aria-selected="false">Settings</button>',
-      'Open the Settings tab.',
+      '<button id="project-tab-team" aria-selected="false">Who runs it</button>',
+      'Open the Who runs it tab.',
     ],
     [
-      'Choose a team… on the Settings tab',
+      'Choose a team… on the Who runs it tab',
       'team' as const,
       sample,
-      '<button id="project-tab-settings" aria-selected="true">Settings</button><button aria-label="Choose a team for Shop website (sample)">Choose a team…</button>',
+      '<button id="project-tab-team" aria-selected="true">Who runs it</button><button aria-label="Choose a team for Shop website (sample)">Choose a team…</button>',
       'Open Choose a team… and pick a team. Its members then run this project.',
     ],
     [
@@ -325,11 +325,11 @@ describe('the team and project rule steps', () => {
       'Open the Instructions tab.',
     ],
     [
-      'Add block on the Instructions tab',
+      'Add instruction on the Instructions tab',
       'rule' as const,
       sample,
-      '<div id="project-panel-instructions"><button>Add block</button></div>',
-      'Press Add block, then write a rule, for example: run the end-to-end tests.',
+      '<div id="project-panel-instructions"><button>Add instruction</button></div>',
+      'Press Add instruction, pick Every run, then write a rule, for example: run the end-to-end tests.',
     ],
   ])('points at %s', (_case, step, context, markup, text) => {
     html(markup);

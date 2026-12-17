@@ -2187,7 +2187,7 @@ describe('deleting a working card from the board', () => {
 });
 
 describe('the autopilot popover on the every-project board', () => {
-  it('opens the project page on its Settings tab', async () => {
+  it('opens the project page on its Who runs it tab', async () => {
     mocks.listProjects.mockResolvedValue([
       aProject({
         id: 'p-paused',
@@ -2207,12 +2207,12 @@ describe('the autopilot popover on the every-project board', () => {
     await act(async () => {
       [...document.body.querySelectorAll('button')]
         .find((node) =>
-          (node.textContent ?? '').includes('Change in project settings'),
+          (node.textContent ?? '').includes('Change who runs it'),
         )!
         .click();
     });
 
-    expect(onOpenProjectPage).toHaveBeenCalledWith('p-paused', 'settings');
+    expect(onOpenProjectPage).toHaveBeenCalledWith('p-paused', 'team');
   });
 });
 

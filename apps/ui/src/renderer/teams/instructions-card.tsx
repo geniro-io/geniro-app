@@ -58,7 +58,8 @@ export function AudienceSummary({
   );
 }
 
-function BlockCard({
+/** One block of a team's (or a project's overlay's) instructions as a row: its title, text and audience, typed text committed through `pendingTexts`. */
+export function TeamBlockCard({
   block,
   members,
   issues,
@@ -66,10 +67,13 @@ function BlockCard({
   sizes,
   sizeId,
   pendingTexts,
+  summary,
   onChange,
   onRemove,
 }: {
   block: InstructionBlock;
+  /** The shut row's audience, in place of the avatars of the members it names. */
+  summary?: React.ReactNode;
   members: readonly MemberRef[];
   issues: readonly BlockIssue[];
   warnings: readonly string[];
@@ -106,7 +110,9 @@ function BlockCard({
           ? undefined
           : `${size.chars.toLocaleString('en-US')} characters, carried by ${size.reaches} ${size.reaches === 1 ? 'member' : 'members'} on every turn`
       }
-      summary={<AudienceSummary audience={audience} members={members} />}
+      summary={
+        summary ?? <AudienceSummary audience={audience} members={members} />
+      }
       carriedBy={
         size === undefined
           ? undefined
@@ -187,7 +193,7 @@ export function InstructionsCard({
       {...(addLabel === undefined ? {} : { addLabel })}
       {...(onAdd === undefined ? {} : { onAdd })}>
       {blocks.map((block) => (
-        <BlockCard
+        <TeamBlockCard
           key={block.id}
           block={block}
           members={members}

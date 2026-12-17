@@ -93,6 +93,7 @@ export function MemberRow({
   meta,
   size,
   sizeSlot,
+  control,
   selected = false,
 }: {
   /** The accessible name of the row's press, `Open Tess`. */
@@ -106,6 +107,8 @@ export function MemberRow({
   size?: React.ReactNode;
   /** In place of `size`, a part that draws its own {@link MEMBER_ROW_SIZE_CLASS} cell, or nothing. */
   sizeSlot?: React.ReactNode;
+  /** A control at the right, before the chevron (a member's model chip); not drawn on a phone, where the row opens the member. */
+  control?: React.ReactNode;
   selected?: boolean;
 }): React.JSX.Element {
   return (
@@ -131,6 +134,13 @@ export function MemberRow({
           <span className={MEMBER_ROW_SIZE_CLASS}>{size}</span>
         )}
         {sizeSlot}
+        {control === undefined ? null : (
+          <span
+            data-slot="member-row-control"
+            className="flex max-w-[280px] min-w-0 items-center gap-[6px] text-foreground max-sm:hidden">
+            {control}
+          </span>
+        )}
         <ChevronRight aria-hidden="true" className="size-[14px] shrink-0" />
       </span>
     </NavListItem>

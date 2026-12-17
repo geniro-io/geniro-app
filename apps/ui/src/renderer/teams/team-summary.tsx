@@ -109,7 +109,10 @@ export function TeamSummary({
   return (
     <section
       data-slot="team-summary"
-      className={cn('flex min-h-[28px] flex-col gap-[8px]', className)}>
+      className={cn(
+        '@container flex min-h-[28px] flex-col gap-[8px]',
+        className,
+      )}>
       <Row className="min-h-[28px] flex-nowrap gap-x-[12px] gap-y-[8px] sm:flex-wrap sm:gap-x-[18px]">
         <AvatarStack
           people={people}
@@ -120,12 +123,12 @@ export function TeamSummary({
         <SummaryFigure
           value={memberCount}
           label={memberCount === 1 ? 'member' : 'members'}
-          className="max-sm:hidden"
+          className="max-sm:hidden @max-[820px]:hidden"
         />
         <SummaryFigure
           value={stageCount}
           label={stageCount === 1 ? 'stage' : 'stages'}
-          className="max-sm:hidden"
+          className="max-sm:hidden @max-[820px]:hidden"
         />
         <SummaryFigure
           value={figures.runs === null ? null : runsText(figures.runs)}
@@ -146,9 +149,9 @@ export function TeamSummary({
         {defaultFor === null || first !== null ? (
           <span
             data-slot="team-default-for"
-            className="flex items-baseline gap-[5px] text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden">
-            <span>default for </span>
-            <span className="font-medium text-foreground">
+            className="flex min-w-0 items-baseline gap-[5px] text-[12.5px] whitespace-nowrap text-muted-foreground max-sm:hidden">
+            <span className="shrink-0">default for </span>
+            <span className="min-w-0 truncate font-medium text-foreground">
               {first ?? '—'}
               {others.length > 0 ? ` +${others.length}` : ''}
             </span>

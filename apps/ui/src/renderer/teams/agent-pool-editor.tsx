@@ -1,11 +1,9 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowUp, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { ConfigProfile } from '../../shared/contracts';
 import type {
-  AgentApprovalCapability,
   AgentKind,
-  AgentMcpAllowListCapability,
   ApprovalMode as TeamApproval,
   CapabilitiesDto,
   TeamAgentPoolMember,
@@ -40,28 +38,17 @@ import {
   type RegistryServers,
   withNodeSwitches,
 } from './node-mcp-switches';
+import { RunsOnNumber, RunsOnRow } from './runs-on-row';
 import { useNodeMcp } from './use-node-mcp';
 
 /**
- * Members a pool may hold BESIDES the team member's own.
+ * Fallbacks a member may hold BESIDES its own settings.
  *
  * TWIN: the daemon's `MAX_AGENT_POOL_EXTRA_MEMBERS` (`teams.types.ts`), which
  * refuses a longer pool on save. Change one, change the other.
  */
-const MAX_POOL_EXTRA_MEMBERS = 7;
+export const MAX_POOL_EXTRA_MEMBERS = 7;
 
-/**
- * A team member's AGENT POOL: further configurations a turn of that member can run
- * under — another account, another model, another CLI.
- *
- * The member's own settings above are member 1, so this lists members 2, 3, …
- * and says so; the numbers are the ones a calling agent picks a member by.
- * Each row asks its OWN CLI for its models, efforts and MCP servers, under its
- * own profile, because a member is a different account as often as a different
- * CLI. A row offers every setting the card above does: its own approval mode
- * (the team member's until it picks one) and its own auto-compact threshold (never
- * until it picks one — a new member starts from the team member's).
- */
 /**
  * Signing a member's MCP server in — the builder's ONE sign-in controller
  * (`useCliLogin`), shared with the team member's own MCP dialog: one browser
@@ -81,58 +68,43 @@ export interface PoolMcpSignIn {
 
 const NO_TEAMS: readonly [] = [];
 
-export function AgentPoolEditor({
+/** The whole list after an edit; undefined once the last fallback is removed. */
+type PoolChange = (next: TeamAgentPoolMember[] | undefined) => void;
+
+/**
+ * A member's fallbacks as rows 2…N of its Runs on chain: each its own CLI and
+ * model chip (asking that CLI, under its own profile), moved up or removed,
+ * then Add fallback. Each row's key moves WITH it: a fallback has no id, and
+ * keyed by position a reorder would hand each row the other's open picker.
+ */
+export function PoolRunsOnRows({
   members,
   agentsApi,
-  mcpRegistryApi,
   capabilities,
   capabilitiesLoading,
-  registryState = null,
   defaultAgent,
-  mcpFolder = null,
-  nodeApproval,
   nodeAutoCompactPercent,
   recentConfigDirs,
   configProfiles,
   pickFolder,
-  mcpSignIn,
-  onSetCopy,
   onChange,
   pendingTexts = null,
 }: {
   members: readonly TeamAgentPoolMember[];
   agentsApi: DaemonApis['agents'] | null;
-  /** The daemon's MCP registry, which a member window signs a Geniro server in with; null, none offers Sign in. */
-  mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
-  /** `GET /v1/capabilities`: each CLI's approval modes, profile support and MCP allow-list. */
   capabilities: CapabilitiesDto | null;
   capabilitiesLoading: boolean;
-  /** The Geniro servers the members can get; absent, no member window draws them. */
-  registryState?: RegistryServers | null;
-  /** The CLI a newly added member starts on — the team member's own. */
+  /** The CLI a new fallback starts on — the member's own. */
   defaultAgent: AgentKind;
-  /** A project's folder, where each member's MCP servers are listed; absent, the folderless listing. */
-  mcpFolder?: string | null;
-  /** The team member's own mode — what a pool member that names none runs. */
-  nodeApproval: TeamApproval;
-  /** The team member's own threshold, which a NEW pool member starts from. */
+  /** The member's own threshold, which a new fallback starts from. */
   nodeAutoCompactPercent: number | undefined;
   recentConfigDirs: Partial<Record<AgentKind, readonly string[]>>;
   configProfiles: readonly ConfigProfile[];
   /** The native folder picker; null when the user cancelled. */
   pickFolder: () => Promise<string | null>;
-  /** Absent leaves every member's MCP dialog without a Sign in. */
-  mcpSignIn?: PoolMcpSignIn;
-  /** Switches a member's CLI copy of a Geniro server; absent, the copy row stays locked. */
-  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
-  /** The whole list after an edit; undefined once the last member is removed. */
-  onChange: (next: TeamAgentPoolMember[] | undefined) => void;
+  onChange: PoolChange;
   pendingTexts?: PendingTexts | null;
 }): React.JSX.Element {
-  // A row key per member, moved WITH it: a member has no id of its own, and
-  // keyed by position a reorder hands each row the other's fetched lists and
-  // open picker. Rebuilt only when the list arrives from elsewhere (another
-  // team member selected, the YAML replaced) at a different length.
   const keys = useRef<string[]>([]);
   if (keys.current.length !== members.length) {
     keys.current = members.map((_, i) => keys.current[i] ?? randomId());
@@ -143,12 +115,12 @@ export function AgentPoolEditor({
   const replace = (index: number, member: TeamAgentPoolMember): void => {
     commit(members.map((current, i) => (i === index ? member : current)));
   };
-  const move = (index: number, by: -1 | 1): void => {
+  const moveUp = (index: number): void => {
     const next = [...members];
     const [moved] = next.splice(index, 1);
-    next.splice(index + by, 0, moved!);
+    next.splice(index - 1, 0, moved!);
     const [key] = keys.current.splice(index, 1);
-    keys.current.splice(index + by, 0, key!);
+    keys.current.splice(index - 1, 0, key!);
     commit(next);
   };
   const remove = (index: number): void => {
@@ -169,115 +141,261 @@ export function AgentPoolEditor({
   };
 
   return (
-    <div data-slot="agent-pool" className="flex flex-col gap-2">
-      <p className="text-xs text-muted-foreground">
-        {members.length === 0
-          ? 'Add fallback accounts, models or CLIs. Calls and team turns, including the root agent, use the settings above first and try later members in order if they cannot run.'
-          : 'Member 1 is the settings above. Calls and team turns, including the root agent, fall back in pool order when a member cannot run. A member that hit a usage limit is skipped until it resets, then the root moves back to it. A calling agent can select a specific member at your request.'}
-      </p>
+    <>
+      {members.map((member, index) => {
+        const number = index + 2;
+        const choice = memberChoice(member);
+        return (
+          <RunsOnRow
+            key={keys.current[index]}
+            slot="runs-on-fallback"
+            number={number}
+            agent={
+              <TargetSelect
+                value={member.agent}
+                teams={NO_TEAMS}
+                cliDetections={null}
+                fullName
+                aria-label={`CLI for fallback ${number}`}
+                onChange={(agent) => {
+                  if (agent !== member.agent) {
+                    replace(index, {
+                      agent: agent as AgentKind,
+                      ...(member.autoCompactPercent !== undefined
+                        ? { autoCompactPercent: member.autoCompactPercent }
+                        : {}),
+                    });
+                  }
+                }}
+              />
+            }
+            model={
+              <ChoiceModelSettings
+                key={member.agent}
+                value={choice}
+                onChange={(next) =>
+                  replace(index, {
+                    ...member,
+                    ...memberChoicePatch(changedChoice(choice, next)),
+                  })
+                }
+                agentsApi={agentsApi}
+                capabilities={capabilities}
+                capabilitiesLoading={capabilitiesLoading}
+                recentConfigDirs={recentConfigDirs}
+                configProfiles={configProfiles}
+                autoCompactPercent={member.autoCompactPercent ?? null}
+                onAutoCompactChange={(percent) =>
+                  replace(index, {
+                    ...member,
+                    autoCompactPercent: percent ?? undefined,
+                  })
+                }
+                onBrowseConfigDir={() =>
+                  void pickFolder().then((chosen) => {
+                    if (chosen !== null) {
+                      replace(index, { ...member, configDir: chosen });
+                    }
+                  })
+                }
+                showProfile="stacked"
+                allowCustom
+                pending={pendingTexts}
+              />
+            }
+            actions={
+              <>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Move fallback ${number} up`}
+                  title={
+                    index === 0
+                      ? 'Already the first fallback'
+                      : `Try it before fallback ${number - 1}`
+                  }
+                  disabled={index === 0}
+                  onClick={() => moveUp(index)}>
+                  <ArrowUp aria-hidden />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Remove fallback ${number}`}
+                  title={`Remove fallback ${number}`}
+                  onClick={() => remove(index)}>
+                  <X aria-hidden />
+                </Button>
+              </>
+            }
+          />
+        );
+      })}
+      {members.length < MAX_POOL_EXTRA_MEMBERS ? (
+        <button
+          type="button"
+          data-slot="runs-on-add-fallback"
+          className="flex min-h-[40px] w-full items-center gap-[8px] px-[12px] text-left text-[13px] text-muted-foreground transition-colors duration-fast ease-standard is-hover:bg-accent/50 is-hover:text-foreground focus-outline-inset last:rounded-b-card"
+          onClick={add}>
+          <RunsOnNumber>
+            <Plus aria-hidden="true" className="size-[11px]" />
+          </RunsOnNumber>
+          Add fallback
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/** Each fallback's own tool-approval mode, under the member's: a fallback that names none runs the member's. */
+export function PoolApprovalRows({
+  members,
+  capabilities,
+  nodeApproval,
+  onChange,
+}: {
+  members: readonly TeamAgentPoolMember[];
+  capabilities: CapabilitiesDto | null;
+  /** The member's own mode — what a fallback that names none runs. */
+  nodeApproval: TeamApproval;
+  onChange: PoolChange;
+}): React.JSX.Element {
+  return (
+    <>
+      {members.map((member, index) => {
+        const number = index + 2;
+        const approval = capabilities?.approvals.find(
+          (entry) => entry.agent === member.agent,
+        );
+        const effective = member.approval ?? nodeApproval;
+        const unoffered =
+          approval?.modes.includes(effective) === false ? effective : null;
+        return (
+          <div
+            key={`${index}:${member.agent}`}
+            data-slot="runs-on-fallback-approval">
+            <SettingRow width="compact" label={`Approval · ${number}`}>
+              <ApprovalModeSelect
+                capability={approval}
+                withheld={PLAN_WITHHELD}
+                value={effective}
+                ariaLabel={`Tool-approval mode for fallback ${number}`}
+                onChange={(next) =>
+                  onChange(
+                    members.map((current, i) =>
+                      i === index
+                        ? { ...current, approval: next as TeamApproval }
+                        : current,
+                    ),
+                  )
+                }
+              />
+            </SettingRow>
+            {unoffered === null ? null : (
+              <p
+                data-slot="agent-pool-approval-note"
+                className="m-0 px-3 pb-2 text-xs text-warning">
+                This CLI does not offer the “
+                {MODE_LABELS.find((mode) => mode.value === unoffered)?.label ??
+                  unoffered}
+                ” approval this fallback uses — calls on it may stop to ask.
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/**
+ * Each fallback's MCP servers and what it loads, in the Tools group: its own
+ * switches over its own profile's servers, never the member's.
+ */
+export function PoolToolsRows({
+  members,
+  agentsApi,
+  mcpRegistryApi,
+  capabilities,
+  registryState = null,
+  mcpFolder = null,
+  mcpSignIn,
+  onSetCopy,
+  onChange,
+}: {
+  members: readonly TeamAgentPoolMember[];
+  agentsApi: DaemonApis['agents'] | null;
+  /** The daemon's MCP registry, which a fallback's window signs a Geniro server in with; null, none offers Sign in. */
+  mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
+  capabilities: CapabilitiesDto | null;
+  /** The Geniro servers the fallbacks can get; absent, no window draws them. */
+  registryState?: RegistryServers | null;
+  /** A project's folder, where each fallback's MCP servers are listed; absent, the folderless listing. */
+  mcpFolder?: string | null;
+  /** Absent leaves every fallback's MCP dialog without a Sign in. */
+  mcpSignIn?: PoolMcpSignIn;
+  /** Switches a fallback's CLI copy of a Geniro server; absent, the copy row stays locked. */
+  onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
+  onChange: PoolChange;
+}): React.JSX.Element | null {
+  if (members.length === 0) {
+    return null;
+  }
+  return (
+    <div data-slot="pool-tools" className="flex flex-col gap-[8px]">
       {members.map((member, index) => (
-        <PoolMemberRow
-          key={keys.current[index]}
+        <PoolToolsRow
+          key={`${index}:${member.agent}:${member.configDir ?? ''}`}
           number={index + 2}
           member={member}
           agentsApi={agentsApi}
-          capabilities={capabilities}
-          capabilitiesLoading={capabilitiesLoading}
-          registryState={registryState ?? null}
           mcpRegistryApi={mcpRegistryApi}
-          approval={capabilities?.approvals.find(
-            (entry) => entry.agent === member.agent,
-          )}
-          allowListCapability={allowListCapabilityOf(
-            capabilities?.mcpAllowLists,
-            member.agent,
-          )}
+          capabilities={capabilities}
+          registryState={registryState}
           mcpFolder={mcpFolder}
-          nodeApproval={nodeApproval}
-          recentConfigDirs={recentConfigDirs}
-          configProfiles={configProfiles}
-          canMoveUp={index > 0}
-          canMoveDown={index < members.length - 1}
-          onChange={(next) => replace(index, next)}
-          pendingTexts={pendingTexts}
-          onBrowse={async () => {
-            const chosen = await pickFolder();
-            if (chosen !== null) {
-              replace(index, { ...member, configDir: chosen });
-            }
-          }}
-          onMove={(by) => move(index, by)}
-          onRemove={() => remove(index)}
           mcpSignIn={mcpSignIn}
           onSetCopy={onSetCopy}
+          onChange={(next) =>
+            onChange(
+              members.map((current, i) => (i === index ? next : current)),
+            )
+          }
         />
       ))}
-      {members.length < MAX_POOL_EXTRA_MEMBERS ? (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="self-start"
-          onClick={add}>
-          <Plus aria-hidden />
-          Add pool member
-        </Button>
-      ) : null}
     </div>
   );
 }
 
-function PoolMemberRow({
+function PoolToolsRow({
   number,
   member,
   agentsApi,
-  capabilities,
-  capabilitiesLoading,
-  registryState,
   mcpRegistryApi,
-  approval,
-  allowListCapability,
+  capabilities,
+  registryState,
   mcpFolder,
-  nodeApproval,
-  recentConfigDirs,
-  configProfiles,
-  canMoveUp,
-  canMoveDown,
-  onChange,
-  onBrowse,
-  onMove,
-  onRemove,
   mcpSignIn,
   onSetCopy,
-  pendingTexts = null,
+  onChange,
 }: {
   number: number;
   member: TeamAgentPoolMember;
   agentsApi: DaemonApis['agents'] | null;
-  capabilities: CapabilitiesDto | null;
-  capabilitiesLoading: boolean;
-  registryState: RegistryServers | null;
   mcpRegistryApi: DaemonApis['mcpRegistry'] | null;
-  approval: AgentApprovalCapability | undefined;
-  allowListCapability: AgentMcpAllowListCapability | undefined;
+  capabilities: CapabilitiesDto | null;
+  registryState: RegistryServers | null;
   mcpFolder: string | null;
-  nodeApproval: TeamApproval;
-  recentConfigDirs: Partial<Record<AgentKind, readonly string[]>>;
-  configProfiles: readonly ConfigProfile[];
-  canMoveUp: boolean;
-  canMoveDown: boolean;
-  onChange: (member: TeamAgentPoolMember) => void;
-  onBrowse: () => Promise<void>;
-  onMove: (by: -1 | 1) => void;
-  onRemove: () => void;
   mcpSignIn?: PoolMcpSignIn;
   onSetCopy?: (copy: CliCopy, on: boolean | null) => void;
-  pendingTexts?: PendingTexts | null;
+  onChange: (member: TeamAgentPoolMember) => void;
 }): React.JSX.Element {
   const configDir = member.configDir ?? null;
-  // Read on mount like the card above's, not on the press: the daemon's
-  // refusal is the only thing that says this member's profile path is wrong.
-  const choice = memberChoice(member);
+  const allowListCapability = allowListCapabilityOf(
+    capabilities?.mcpAllowLists,
+    member.agent,
+  );
   const mcp = useNodeMcp(agentsApi, member.agent, configDir, mcpFolder);
   const registry =
     registryState === null
@@ -301,16 +419,11 @@ function PoolMemberRow({
             }),
         });
   const [mcpOpen, setMcpOpen] = useState(false);
-  // Whether the sign-in in flight is THIS member's: the panel and the busy row
-  // belong to the dialog it was pressed in, and two members on one CLI share
-  // server names.
   const ownsSignIn =
     mcpSignIn?.scope !== null &&
     mcpSignIn?.scope !== undefined &&
     mcpSignIn.scope.agent === member.agent &&
     mcpSignIn.scope.configDir === configDir;
-  // Only the LISTING can say whether a sign-in landed, so a settled one makes
-  // the member that started it read its servers again.
   const refreshMcp = mcp.refresh;
   const settledToken = mcpSignIn?.settledToken ?? 0;
   const seenToken = useRef(settledToken);
@@ -322,128 +435,26 @@ function PoolMemberRow({
       }
     }
   }, [settledToken, ownsSignIn, refreshMcp]);
-  const effectiveApproval = member.approval ?? nodeApproval;
-  // A mode this CLI does not offer runs as whatever the CLI falls back to,
-  // which can stop an unattended call to ask.
-  const unofferedApproval =
-    approval?.modes.includes(effectiveApproval) === false
-      ? effectiveApproval
-      : null;
+  const agentLabel =
+    capabilities?.agents.find((entry) => entry.agent === member.agent)
+      ?.displayName ?? member.agent;
 
   return (
     <div
       data-slot="agent-pool-member"
       className="@container flex flex-col divide-y divide-border rounded-card bg-card">
-      <div className="flex items-center gap-1 px-3 py-1.5">
-        <span className="flex-1 text-xs font-medium text-foreground">
-          Member {number}
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={`Move member ${number} up`}
-          disabled={!canMoveUp}
-          onClick={() => onMove(-1)}>
-          <ArrowUp aria-hidden />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={`Move member ${number} down`}
-          disabled={!canMoveDown}
-          onClick={() => onMove(1)}>
-          <ArrowDown aria-hidden />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={`Remove member ${number}`}
-          onClick={onRemove}>
-          <Trash2 aria-hidden />
-        </Button>
+      <div className="flex min-h-[32px] items-center gap-[8px] px-3 py-1.5 text-xs text-muted-foreground">
+        <RunsOnNumber>{number}</RunsOnNumber>
+        <span className="min-w-0 truncate">{`Fallback ${number} · ${agentLabel}`}</span>
       </div>
-      <SettingRow width="compact" label="Agent">
-        <TargetSelect
-          value={member.agent}
-          teams={NO_TEAMS}
-          cliDetections={null}
-          aria-label={`CLI for member ${number}`}
-          // Every CLI setting belongs to the CLI that offered it, so another
-          // CLI starts the member from that CLI's defaults — the approval
-          // included, whose modes differ per CLI, and the switched-off MCP
-          // servers, which name that CLI's own servers. The threshold is a share of
-          // the window, which means the same on any CLI, so it stays.
-          onChange={(agent) => {
-            if (agent !== member.agent) {
-              onChange({
-                agent: agent as AgentKind,
-                ...(member.autoCompactPercent !== undefined
-                  ? { autoCompactPercent: member.autoCompactPercent }
-                  : {}),
-              });
-            }
-          }}
-        />
-      </SettingRow>
-      <SettingRow width="compact" label="Approval">
-        <ApprovalModeSelect
-          capability={approval}
-          withheld={PLAN_WITHHELD}
-          value={effectiveApproval}
-          ariaLabel={`Tool-approval mode for member ${number}`}
-          onChange={(next) =>
-            onChange({ ...member, approval: next as TeamApproval })
-          }
-        />
-      </SettingRow>
-      <SettingRow width="compact" label="Model">
-        <ChoiceModelSettings
-          key={member.agent}
-          value={choice}
-          onChange={(next) =>
-            onChange({
-              ...member,
-              ...memberChoicePatch(changedChoice(choice, next)),
-            })
-          }
-          agentsApi={agentsApi}
-          capabilities={capabilities}
-          capabilitiesLoading={capabilitiesLoading}
-          recentConfigDirs={recentConfigDirs}
-          configProfiles={configProfiles}
-          autoCompactPercent={member.autoCompactPercent ?? null}
-          onAutoCompactChange={(percent) =>
-            onChange({ ...member, autoCompactPercent: percent ?? undefined })
-          }
-          onBrowseConfigDir={() => void onBrowse()}
-          showProfile
-          allowCustom
-          pending={pendingTexts}
-        />
-      </SettingRow>
-      {unofferedApproval === null ? null : (
-        <p
-          data-slot="agent-pool-approval-note"
-          className="px-3 py-1.5 text-xs text-warning">
-          This CLI does not offer the “
-          {MODE_LABELS.find((mode) => mode.value === unofferedApproval)
-            ?.label ?? unofferedApproval}
-          ” approval this member uses — calls on it may stop to ask.
-        </p>
-      )}
       {mcp.invalidConfigDir === null ? (
         <SettingRow width="compact" label="MCP">
           <McpDialogButton
             variant="chip"
             chipNamesItself={false}
-            title={`MCP servers — member ${number}`}
+            title={`MCP servers — fallback ${number}`}
             open={mcpOpen}
             onOpenChange={setMcpOpen}
-            // This member's OWN switches over its own profile's servers —
-            // never member 1's, which name another profile's servers.
             listing={withNodeSwitches(
               mcp.listing,
               member.mcpDisabled,
@@ -475,7 +486,6 @@ function PoolMemberRow({
             signingIn={ownsSignIn ? mcpSignIn.signingIn : null}
             loginServer={ownsSignIn ? mcpSignIn.loginServer : null}
             loginPanel={ownsSignIn ? mcpSignIn.loginPanel : null}
-            // This member's PROFILE, the file its own rows came from.
             configActions={
               agentsApi
                 ? mcpConfigActions(agentsApi, {
@@ -493,7 +503,7 @@ function PoolMemberRow({
       )}
       {mcp.invalidConfigDir === null && allowListCapability ? (
         <McpAllowListControl
-          ariaLabel={`Servers member ${number} loads`}
+          ariaLabel={`Servers fallback ${number} loads`}
           allowed={member.mcpAllowed}
           listing={mcp.listing}
           disabled={member.mcpDisabled}

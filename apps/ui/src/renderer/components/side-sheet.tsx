@@ -99,6 +99,37 @@ export function SideSheet({
     return pushEscapeLayer({ close });
   }, [open, close]);
 
+  const asideRef = React.useRef<HTMLElement | null>(null);
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    let opener =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const remember = (event: FocusEvent): void => {
+      if (
+        event.target instanceof HTMLElement &&
+        !(asideRef.current?.contains(event.target) ?? false)
+      ) {
+        opener = event.target;
+      }
+    };
+    document.addEventListener('focusin', remember);
+    return () => {
+      document.removeEventListener('focusin', remember);
+      const active = document.activeElement;
+      const lost =
+        active === null ||
+        active === document.body ||
+        (asideRef.current?.contains(active) ?? false);
+      if (lost && opener?.isConnected === true) {
+        opener.focus({ preventScroll: true });
+      }
+    };
+  }, [open]);
+
   const narrow = useNarrowViewport();
   const tabBarShown = useBottomTabBarShown();
 
@@ -124,6 +155,7 @@ export function SideSheet({
         />
       ) : null}
       <aside
+        ref={asideRef}
         aria-label={typeof title === 'string' ? title : label}
         data-slot="side-sheet"
         data-placement={placement}

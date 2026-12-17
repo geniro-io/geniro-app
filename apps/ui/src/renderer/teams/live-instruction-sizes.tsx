@@ -99,6 +99,7 @@ export function LiveInstructionSizeCard({
       loading={loading}
       error={error}
       blockName={blockName}
+      folded
     />
   );
 }

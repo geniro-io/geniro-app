@@ -122,9 +122,7 @@ describe('StageJourney', () => {
       (child) => child.getAttribute('data-slot') !== 'stage-rail',
     );
     expect(lines).toHaveLength(1);
-    expect(lines[0]!.textContent).toBe(
-      'First messageAAdaReceives what the user writes and starts the run→ 1 Plan',
-    );
+    expect(lines[0]!.textContent).toBe('First messageAAda→ 1 Plan');
   });
 
   it('puts Add stage’s plus on the same line as its label', () => {

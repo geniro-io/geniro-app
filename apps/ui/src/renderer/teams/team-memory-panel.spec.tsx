@@ -185,14 +185,14 @@ describe('TeamMemoryPanel', () => {
     expect(memories.listMemories).toHaveBeenCalledTimes(1);
 
     expect(container.textContent).toContain('Loading team memories…');
-    expect(container.textContent).not.toContain('No team memories yet.');
+    expect(container.textContent).not.toContain('No notes yet.');
 
     await act(async () => {
       answer({ memories: [], tracks: [], next: null });
     });
 
     expect(container.textContent).not.toContain('Loading team memories…');
-    expect(container.textContent).toContain('No team memories yet.');
+    expect(container.textContent).toContain('No notes yet.');
   });
 
   it('draws the rows the daemon lists for this team’s scope, named for the team', async () => {
@@ -433,7 +433,7 @@ describe('TeamMemoryPanel', () => {
     await render(apis);
 
     expect(container.querySelector('[data-slot="search-field"]')).toBeNull();
-    expect(container.textContent).toContain('No team memories yet.');
+    expect(container.textContent).toContain('No notes yet.');
   });
 
   it('says in the group what team memory is, naming the team', async () => {
@@ -442,7 +442,7 @@ describe('TeamMemoryPanel', () => {
 
     expect(
       container.querySelector('[aria-label="Team memory"]')!.textContent,
-    ).toContain('Notes only Review crew’s runs read');
+    ).toContain('Notes every Review crew run reads.');
   });
 
   it('opens New memory in a dialog that says the scope is this team, in words', async () => {

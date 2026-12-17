@@ -125,7 +125,7 @@ function configurationProblemsOf(
   leads: boolean,
 ): HealthProblem[] {
   const poolMember = index === 0 ? null : index + 1;
-  const who = index === 0 ? 'this member' : `pool agent ${poolMember}`;
+  const who = index === 0 ? 'this member' : `fallback ${poolMember}`;
   const forWho = index === 0 ? '' : ` for ${who}`;
   const about = {
     agent: facts.agent,

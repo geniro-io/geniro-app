@@ -803,7 +803,7 @@ function wakePrompt(
   /** {@link unreadTeamNotesLine}, said last. */
   unreadLine: string | null = null,
   /** The owner's other calls still out, which its task list should still show. */
-  stillOpen: readonly StillOpenCall[] = [],
+  stillOpen: StillOpen | null = null,
 ): string {
   const lines = [
     whileWorking
@@ -832,7 +832,7 @@ function wakePrompt(
         : `- ${item.callee} has finished ${item.callId}. Collect its result with await_agent(call_id: "${item.callId}") and carry on from there.`,
     );
   }
-  if (stillOpen.length > 0) {
+  if (stillOpen !== null && stillOpen.calls.length > 0) {
     lines.push('', stillOpenLine(stillOpen));
   }
   if (unreadLine !== null) {
@@ -846,16 +846,29 @@ interface StillOpenCall {
   callee: string;
 }
 
+/** An owner's other calls still out, and whether its task list is to be named beside them. */
+interface StillOpen {
+  calls: readonly StillOpenCall[];
+  reminder: { tools: string | null } | null;
+}
+
 /**
  * What a woken owner still has out, and what its task list should say of it:
  * the instruction to keep that list current goes unread by an agent mid-run,
  * so the wake that changes it repeats it beside the calls themselves.
  */
-function stillOpenLine(stillOpen: readonly StillOpenCall[]): string {
-  const calls = stillOpen
+function stillOpenLine({ calls, reminder }: StillOpen): string {
+  const running = `[geniro] Still running: ${calls
     .map((call) => `${call.callId} (${call.callee})`)
-    .join(', ');
-  return `[geniro] Still running: ${calls}. If your CLI has a task list, update it before you reply: one item in progress for each call still running, each decision waiting on the user pending, and the calls above completed once you have acted on them.`;
+    .join(', ')}.`;
+  if (reminder === null) {
+    return running;
+  }
+  const where =
+    reminder.tools === null
+      ? 'if your CLI keeps one'
+      : `with ${reminder.tools}`;
+  return `${running} Before you reply, put them on your task list ${where}: one item in progress per call still running, one pending per decision waiting on the user, and the calls above completed once you have acted on them.`;
 }
 
 /**
@@ -4660,13 +4673,16 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     state: RunCallState,
     owner: string,
     told: readonly string[],
-  ): StillOpenCall[] {
-    return openSubCalls(state, owner)
-      .filter(([callId]) => !told.includes(callId))
-      .map(([callId, call]) => ({
-        callId,
-        callee: this.calleeName(state, owner, call.calleeId),
-      }));
+  ): StillOpen {
+    return {
+      calls: openSubCalls(state, owner)
+        .filter(([callId]) => !told.includes(callId))
+        .map(([callId, call]) => ({
+          callId,
+          callee: this.calleeName(state, owner, call.calleeId),
+        })),
+      reminder: state.capability.taskListReminder?.(owner) ?? null,
+    };
   }
 
   /** The questions and results a wake would tell `owner` about, as it names them. */

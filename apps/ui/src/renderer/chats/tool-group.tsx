@@ -505,7 +505,7 @@ const GroupedTools = memo(function GroupedTools({
         type="button"
         aria-expanded={open}
         onClick={() => setOverride(!open)}
-        className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground">
+        className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors focus-outline-inset hover:text-foreground">
         <FoldChevron open={open} className="size-3.5" />
         {/*
           Said out loud, because the alternative is what the user reported:

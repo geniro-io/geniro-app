@@ -112,6 +112,8 @@ function harness(options?: {
   conversationWorksOffTurn?: RunCallCapability['conversationWorksOffTurn'];
   /** Each conversation's unread team notes; default: no team-note tools. */
   unreadTeamNotes?: RunCallCapability['unreadTeamNotes'];
+  /** Whether a wake names the task list beside the calls still out; default: no CLI known. */
+  taskListReminder?: RunCallCapability['taskListReminder'];
   currentStage?: RunCallCapability['currentStage'];
   /** Each conversation's running monitors; default: none. */
   monitorsOf?: RunCallCapability['monitorsOf'];
@@ -256,6 +258,9 @@ function harness(options?: {
     ...(options?.unreadTeamNotes === undefined
       ? {}
       : { unreadTeamNotes: options.unreadTeamNotes }),
+    ...(options?.taskListReminder === undefined
+      ? {}
+      : { taskListReminder: options.taskListReminder }),
     ...(options?.conversationHoldsWork === undefined
       ? {}
       : { conversationHoldsWork: options.conversationHoldsWork }),
@@ -2192,41 +2197,69 @@ describe('CallBroker — parked questions (M4)', () => {
     expect(prompts).toHaveLength(1);
   });
 
-  it('names the calls still running in a wake, with the task list to keep matching them', async () => {
-    const prompts: string[] = [];
-    const { broker, deferred } = harness({
-      launch: 'defer',
-      wakeNode: (_nodeId, prompt) => {
-        prompts.push(prompt);
-        return true;
-      },
-    });
-    for (const title of ['first', 'second']) {
-      await broker.callAgent('run-1', 'orch', {
-        title,
-        agent: 'helper',
-        message: 'm',
-        mode: 'async',
+  describe('a wake with calls still running', () => {
+    async function wakeWith(
+      taskListReminder?: RunCallCapability['taskListReminder'],
+    ): Promise<string> {
+      const prompts: string[] = [];
+      const { broker, deferred } = harness({
+        launch: 'defer',
+        wakeNode: (_nodeId, prompt) => {
+          prompts.push(prompt);
+          return true;
+        },
+        ...(taskListReminder === undefined ? {} : { taskListReminder }),
       });
+      for (const title of ['first', 'second']) {
+        await broker.callAgent('run-1', 'orch', {
+          title,
+          agent: 'helper',
+          message: 'm',
+          mode: 'async',
+        });
+      }
+      deferred[0]!.resolve({
+        status: 'completed',
+        finalText: 'done',
+        error: null,
+        failureClass: null,
+        resetsAt: null,
+        sessionId: null,
+      });
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      broker.drainCaller('run-1', 'orch');
+      expect(prompts).toHaveLength(1);
+      expect(prompts[0]).toContain('Helper has finished call-1');
+      return prompts[0]!;
     }
-    deferred[0]!.resolve({
-      status: 'completed',
-      finalText: 'done',
-      error: null,
-      failureClass: null,
-      resetsAt: null,
-      sessionId: null,
-    });
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-    broker.drainCaller('run-1', 'orch');
 
-    expect(prompts).toHaveLength(1);
-    expect(prompts[0]).toContain('Helper has finished call-1');
-    expect(prompts[0]).toContain(
-      '[geniro] Still running: call-2 (Helper). If your CLI has a task list, update it before you reply',
-    );
+    it("names the CLI's own task-list tools and asks for them before the reply", async () => {
+      const prompt = await wakeWith(() => ({
+        tools:
+          'TaskCreate, TaskUpdate and TaskList (load them through your tool search first when they are deferred)',
+      }));
+
+      expect(prompt).toContain(
+        '[geniro] Still running: call-2 (Helper). Before you reply, put them on your task list with TaskCreate, TaskUpdate and TaskList (load them through your tool search first when they are deferred): one item in progress per call still running',
+      );
+    });
+
+    it('speaks of the task list alone for a CLI whose list tools are not named', async () => {
+      const prompt = await wakeWith(() => ({ tools: null }));
+
+      expect(prompt).toContain(
+        '[geniro] Still running: call-2 (Helper). Before you reply, put them on your task list if your CLI keeps one:',
+      );
+    });
+
+    it("names only the calls once the conversation's list holds open tasks", async () => {
+      const prompt = await wakeWith(() => null);
+
+      expect(prompt).toContain('[geniro] Still running: call-2 (Helper).');
+      expect(prompt).not.toContain('task list');
+    });
   });
 
   it('parkQuestion refuses unknown calls and double parking', async () => {

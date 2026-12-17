@@ -9,10 +9,13 @@ import { toolInputSchema } from '../tool-args';
 /** How long the line `description` may be: a title, not a report. */
 export const EXECUTE_DESCRIPTION_MAX_CHARS = 200;
 
+const NO_SCRIPT =
+  'no script: send it as `code` (or `script`), a non-empty string';
+
 export const ExecuteArgsSchema = z.object({
   code: z
-    .string()
-    .min(1)
+    .string({ error: NO_SCRIPT })
+    .min(1, { error: NO_SCRIPT })
     .describe(
       'The BODY of an async JavaScript function (TypeScript annotations are stripped before it runs). It may `await` and must `return` what you want back; call Geniro as `await geniro.<name>(input)`.',
     ),

@@ -19,8 +19,17 @@ describe('readExecute', () => {
     expect(read.ok).toBe(false);
   });
 
-  it('still refuses a call with no script at all', () => {
-    expect(readExecute({ description: 'Nothing' }).ok).toBe(false);
+  it.each([
+    ['no script at all', { description: 'Nothing' }],
+    ['an empty script', { script: '' }],
+    ['an empty code', { code: '' }],
+  ])('refuses %s, naming both fields', (_case, args) => {
+    const read = readExecute(args);
+
+    expect(read.ok).toBe(false);
+    expect(read.ok ? '' : read.error).toContain(
+      'no script: send it as `code` (or `script`), a non-empty string',
+    );
   });
 
   it('declares script in the schema, so a client that checks arguments itself sends it on', () => {

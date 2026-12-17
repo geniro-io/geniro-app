@@ -4980,6 +4980,13 @@ export interface AdapterConfig {
    * code mode of its own.
    */
   readonly codeModeCallIdPrefix: string | null;
+  /**
+   * The words that name this CLI's own task-list tools and how to reach them,
+   * said when a team lead is reminded to keep its list matching the calls it
+   * has out. Null where the tools are not named (a CLI whose list tools were
+   * not measured): the reminder then speaks of "your task list" alone.
+   */
+  readonly taskListTools: string | null;
 
   // ── Approval policy ─────────────────────────────────────────────────────
   readonly approval: {

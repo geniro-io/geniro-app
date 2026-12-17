@@ -1464,6 +1464,29 @@ describe('a call made again and again in a row', () => {
     ).toBeNull();
   });
 
+  it('draws the design system focus ring on the group header and on a row', () => {
+    render(
+      makeGroup([
+        toolItem('tool_call', {
+          id: 'f1',
+          name: 'Bash',
+          input: { command: 'pwd' },
+        }),
+        toolItem('tool_result', { id: 'f1', result: '/tmp', isError: false }),
+      ]),
+      true,
+    );
+    const header = container.querySelector<HTMLButtonElement>(
+      '[data-role="tool-group"] > button',
+    )!;
+    act(() => header.click());
+
+    expect(header.className).toContain('focus-outline-inset');
+    expect(
+      container.querySelector('[data-slot="tool-row"]')?.className,
+    ).toContain('focus-outline-inset');
+  });
+
   it('keeps calls with different inputs apart', () => {
     render(
       makeGroup([

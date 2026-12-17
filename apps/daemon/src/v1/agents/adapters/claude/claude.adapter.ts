@@ -182,6 +182,7 @@ import {
   CLAUDE_SKIP_PERMISSIONS_FLAG,
   CLAUDE_STRICT_MCP_CONFIG_FLAG,
   CLAUDE_SYSTEM_PROMPT_INLINE_MAX_BYTES,
+  CLAUDE_TASK_LIST_TOOLS,
   CLAUDE_THINKING_DISPLAY_ACCEPTED,
   CLAUDE_THINKING_DISPLAY_ARGS,
   CLAUDE_THINKING_DISPLAY_PROBE_ARGS,
@@ -521,6 +522,7 @@ export class ClaudeAdapter extends AgentAdapter {
       // The Artifact tool, whose reply carries the published page's URL.
       artifactToolNames: ['Artifact'],
       codeModeCallIdPrefix: CLAUDE_CODE_MODE_CALL_ID_PREFIX,
+      taskListTools: CLAUDE_TASK_LIST_TOOLS,
       approval: {
         /** Every `--permission-mode` value the CLI exposes, plus the `auto` bypass. */
         modes: ['auto', 'ask', 'acceptEdits', 'plan'],

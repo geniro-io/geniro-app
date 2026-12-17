@@ -545,6 +545,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       artifactToolNames: [],
       // cursor-agent has no code mode of its own: every tool call is an ACP tool call of the model.
       codeModeCallIdPrefix: null,
+      taskListTools: null,
       approval: {
         /**
          * Real, unlike the `-p` transport this replaces:

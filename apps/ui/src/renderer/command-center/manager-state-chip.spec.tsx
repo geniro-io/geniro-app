@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import type { Root } from 'react-dom/client';
-import { describe, expect, it } from 'vitest';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { mountRoots } from '../__tests__/mount-into-document';
 import { type ManagerState, ManagerStateChip } from './manager-state-chip';
 
 (
@@ -13,10 +12,19 @@ import { type ManagerState, ManagerStateChip } from './manager-state-chip';
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 
-const openRoot = mountRoots();
+afterEach(() => {
+  act(() => {
+    root?.unmount();
+  });
+  container?.remove();
+  root = null;
+  container = null;
+});
 
 function draw(state: ManagerState): HTMLElement {
-  ({ root, container } = openRoot());
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
   act(() => {
     root!.render(<ManagerStateChip state={state} />);
   });

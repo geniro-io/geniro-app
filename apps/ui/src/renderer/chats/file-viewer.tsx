@@ -43,8 +43,8 @@ type Reading =
   | { kind: 'picture'; reason: string }
   | { kind: 'failed'; message: string };
 
-/** Past this many characters Markdown is shown as its source: drawing it as a page would hold the window for seconds (measured: 2 MB, over 15 s). */
-const MARKDOWN_RENDER_MAX_CHARS = 256 * 1024;
+/** Past this many characters Markdown is shown as its source: drawn as a page, 250 KB held a phone-speed window 1.1 s (measured with a 4× slower CPU). */
+const MARKDOWN_RENDER_MAX_CHARS = 128 * 1024;
 
 /** The daemon's refusal of a file in Geniro's own data folder (TWIN: `LocalFileService.read`). */
 const GENIRO_OWN_DATA_CODE = 'FILE_GENIRO_OWN_DATA';

@@ -125,7 +125,7 @@ describe('FileViewerDialog — text', () => {
   });
 
   it('shows long Markdown as its source, with no Rendered switch, and says why', async () => {
-    const text = `# Notes\n\n${'All green.\n'.repeat(30_000)}`;
+    const text = `# Notes\n\n${'All green.\n'.repeat(14_000)}`;
     await open('/repo/notes.md', () => Promise.resolve(answer({ text })));
 
     expect(slot('file-viewer-rendered')).toBeNull();

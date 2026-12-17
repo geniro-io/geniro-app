@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useMemo } from 'react';
 import ReactMarkdown, {
   type Components,
   defaultUrlTransform,
@@ -311,14 +311,34 @@ function urlTransform(url: string, key: string, node: HastNode): string {
  */
 export const MESSAGE_TEXT_CLASS = 'max-sm:text-[16px]';
 
+/** How a caller draws a picture its markdown names, in place of the transcript's local-file loader. */
+export type MarkdownImageRenderer = (props: {
+  src?: string;
+  alt?: string;
+}) => React.JSX.Element;
+
 /** Markdown-rendered message text (geniro web's MarkdownContent). */
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   className,
+  image,
 }: {
   content: string;
   className?: string;
+  /** Draws every picture instead of the transcript's loader; pass a stable function. */
+  image?: MarkdownImageRenderer;
 }): React.JSX.Element {
+  const components = useMemo<Components>(
+    () =>
+      image === undefined
+        ? COMPONENTS
+        : {
+            ...COMPONENTS,
+            img: ({ src, alt }) =>
+              image({ src: typeof src === 'string' ? src : undefined, alt }),
+          },
+    [image],
+  );
   return (
     // `break-words` HERE and not on each renderer below, because
     // `overflow-wrap` is an INHERITED property: one declaration on the root
@@ -341,7 +361,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         rehypePlugins={[markdownImageBlocks]}
-        components={COMPONENTS}
+        components={components}
         urlTransform={urlTransform}>
         {wrapSpacedPaths(content)}
       </ReactMarkdown>

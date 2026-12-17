@@ -593,6 +593,8 @@ describe('App — What’s new across an in-app update', () => {
     await flush();
     await act(async () => {
       pushUpdate?.({
+        channel: 'stable',
+        heldBeta: null,
         phase: 'ready',
         version: '9.1.0',
         currentVersion: '9.1.0',

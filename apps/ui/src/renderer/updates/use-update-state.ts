@@ -67,6 +67,8 @@ export function useUpdateState(): UpdateController {
         return next;
       } catch (err) {
         setState((prev) => ({
+          channel: 'stable',
+          heldBeta: null,
           version: null,
           currentVersion: '',
           canInstall: false,

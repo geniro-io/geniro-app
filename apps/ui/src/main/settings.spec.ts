@@ -157,6 +157,19 @@ describe('readSettings', () => {
     expect(settings.onboardingComplete).toBe(true);
   });
 
+  it('reads the update channel as Stable when absent or malformed, and keeps Beta', () => {
+    writeRaw({ onboardingComplete: true });
+    expect(readSettings().updateChannel).toBe('stable');
+
+    writeRaw({ updateChannel: 'beta' });
+    expect(readSettings().updateChannel).toBe('beta');
+
+    writeRaw({ updateChannel: 'nightly', onboardingComplete: true });
+    const settings = readSettings();
+    expect(settings.updateChannel).toBe('stable');
+    expect(settings.onboardingComplete).toBe(true);
+  });
+
   it('a recorded changelog version survives a read, and a malformed one costs only that key', () => {
     writeRaw({ lastSeenChangelogVersion: '1.317.0' });
     expect(readSettings().lastSeenChangelogVersion).toBe('1.317.0');

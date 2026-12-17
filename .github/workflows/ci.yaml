@@ -63,6 +63,11 @@ jobs:
       - name: Lint
         run: pnpm lint
 
+      # Every fragment and every release note parses, and a note's pictures are
+      # local files of an allowed type and size.
+      - name: Check the changelog
+        run: pnpm -s changelog:check
+
       # The only gate that compiles the story files. `check-types` covers their
       # types and the unit suite never renders them, so without this a broken
       # story reaches the catalog with every other check green.
@@ -118,6 +123,34 @@ jobs:
 
       - name: Run unit tests
         run: pnpm test:unit
+
+  # A pull request into main releases a stable when it merges, and no stable
+  # ships without a new release note (changelog/releases/<date>/notes.md). A
+  # required check of the `release` ruleset on main, and deliberately not in
+  # CI Pass: a pull request into develop never needs a note.
+  release-notes:
+    runs-on: ubuntu-22.04
+    name: Release notes
+    if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: A new release note since the last stable
+        run: |
+          set -euo pipefail
+          git fetch --tags --force --prune
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/guard-stable.mjs --notes-only
+
+      - name: The changelog and its notes parse
+        run: node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON apps/ui/scripts/changelog-cli.ts check
 
   # NOTE: no integration-tests job yet — `pnpm test:integration` is a no-op
   # placeholder (no *.int.ts exist; see AGENTS.md). When integration tests land

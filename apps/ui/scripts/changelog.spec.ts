@@ -13,10 +13,16 @@ import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  changelogModule,
   checkChangelog,
   foldChangelog,
   loadChangelog,
+  NOTE_IMAGE_MAX_BYTES,
+  releaseBody,
+  renderUnreleasedChanges,
+  resolveChangeReleases,
   resolveFragmentReleases,
+  unreleasedChanges,
 } from './changelog';
 
 const REPO_ROOT = resolve(import.meta.dirname, '..', '..', '..');
@@ -261,5 +267,212 @@ describe('the repository changelog', () => {
     const { releases } = checkChangelog(REPO_ROOT);
 
     expect(releases).toBeGreaterThan(0);
+  });
+});
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+function writeNote(date: string, body: string, pictures: string[] = []): void {
+  const dir = join(root, 'changelog', 'releases', date);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'notes.md'), body);
+  for (const picture of pictures) {
+    writeFileSync(join(dir, picture), PNG);
+  }
+}
+
+describe('beta and stable releases', () => {
+  it('resolves a fragment to the lowest beta and the lowest stable containing it', () => {
+    writeFragment('a.md', '### Fixed\n\n- A fix\n');
+    commit('fix: a (#11)', '2026-03-01');
+    run('tag', 'v1.0.1-beta.2');
+    run('tag', 'v1.0.1-beta.10');
+    run('tag', 'v1.0.1');
+
+    expect(
+      resolveChangeReleases(root, ['changelog/unreleased/a.md']).get(
+        'changelog/unreleased/a.md',
+      ),
+    ).toEqual({
+      beta: { version: '1.0.1-beta.2', date: '2026-03-01' },
+      stable: { version: '1.0.1', date: '2026-03-01' },
+    });
+  });
+
+  it('files a change only a beta carries under that beta, marked as a pre-release', () => {
+    writeFragment('b.md', '### Improved\n\n- Faster\n');
+    commit('feat: b (#12)', '2026-03-02');
+    run('tag', 'v1.1.0-beta.1');
+
+    const beta = loadChangelog(root).find((r) => r.version === '1.1.0-beta.1');
+
+    expect(beta).toMatchObject({
+      prerelease: true,
+      sections: [{ kind: 'improved', entries: [{ text: 'Faster' }] }],
+    });
+  });
+
+  it('lays a note on the stable that carries it, its pictures named by path', () => {
+    writeNote('2026-03-03', 'One line.\n\n![The channel row](channel.png)\n', [
+      'channel.png',
+    ]);
+    writeFragment('c.md', '### Fixed\n\n- C\n');
+    commit('docs(release): notes (#13)', '2026-03-03');
+    run('tag', 'v1.1.0');
+
+    const release = loadChangelog(root).find((r) => r.version === '1.1.0');
+
+    expect(release?.notes).toBe(
+      'One line.\n\n![The channel row](changelog/releases/2026-03-03/channel.png)',
+    );
+    expect(release?.noteImages).toEqual([
+      'changelog/releases/2026-03-03/channel.png',
+    ]);
+  });
+
+  it('keeps a note only a beta carries out of every release, on the unreleased group', () => {
+    writeNote('2026-03-04', 'Not out yet.\n');
+    commit('docs(release): notes', '2026-03-04');
+    run('tag', 'v1.1.0-beta.1');
+
+    const releases = loadChangelog(root);
+
+    expect(releases.find((r) => r.version === null)?.notes).toBe(
+      'Not out yet.',
+    );
+    expect(releases.some((r) => r.version === '1.1.0-beta.1')).toBe(false);
+  });
+
+  it('imports each note picture as an asset and builds the note from its URL', () => {
+    const module = changelogModule(root, [
+      {
+        version: '1.1.0',
+        date: '2026-03-03',
+        sections: [],
+        notes: 'Top ![a](changelog/releases/2026-03-03/a.png) end',
+        noteImages: ['changelog/releases/2026-03-03/a.png'],
+      },
+    ]);
+
+    expect(module).toContain(
+      `import noteImage0 from ${JSON.stringify(join(root, 'changelog/releases/2026-03-03/a.png'))};`,
+    );
+    expect(module).toContain(
+      '{ notes: ["Top ![a](", noteImage0, ") end"].join(\'\'), noteImages: [noteImage0] }',
+    );
+  });
+});
+
+describe('release note checks', () => {
+  function problemsOf(body: string, pictures: string[] = []): string {
+    writeNote('2026-04-01', body, pictures);
+    try {
+      checkChangelog(root);
+      return '';
+    } catch (err) {
+      return (err as Error).message;
+    }
+  }
+
+  it('passes a note with a picture beside it', () => {
+    expect(problemsOf('Text\n\n![a](a.png)\n', ['a.png'])).toBe('');
+  });
+
+  it('refuses a missing picture, a wrong type, a remote or absolute address and raw HTML', () => {
+    expect(problemsOf('![a](missing.png)')).toContain('does not exist');
+    expect(problemsOf('![a](a.gif)', ['a.gif'])).toContain('must be .png');
+    expect(problemsOf('![a](https://example.test/a.png)')).toContain(
+      'not a remote or absolute address',
+    );
+    expect(problemsOf('![a](/tmp/a.png)')).toContain(
+      'not a remote or absolute address',
+    );
+    expect(problemsOf('![a](../a.png)')).toContain("note's own folder");
+    expect(problemsOf('Hi <img src="a.png">')).toContain('raw HTML');
+    expect(problemsOf('   \n')).toContain('the note is empty');
+  });
+
+  it('allows HTML-looking text inside code', () => {
+    expect(problemsOf('Use `<details>` freely.\n')).toBe('');
+  });
+
+  it('refuses a picture over the size limit', () => {
+    writeNote('2026-04-01', '![a](big.png)\n');
+    writeFileSync(
+      join(root, 'changelog', 'releases', '2026-04-01', 'big.png'),
+      Buffer.alloc(NOTE_IMAGE_MAX_BYTES + 1),
+    );
+    expect(() => checkChangelog(root)).toThrow(/the limit is 500 KB/);
+  });
+});
+
+describe('changes and release bodies', () => {
+  it('lists every change no stable carries yet, by kind, with its pull request', () => {
+    writeFragment('d.md', '### New\n\n- Channels\n\n  Pick Beta.\n');
+    commit('feat(ui): channels (#21)', '2026-05-01');
+    run('tag', 'v1.1.0-beta.1');
+    writeFragment('e.md', '### Fixed\n\n- A fix\n');
+    commit('fix(ui): fix', '2026-05-02');
+
+    expect(renderUnreleasedChanges(unreleasedChanges(root))).toBe(
+      [
+        '2 change(s) not in a stable release yet:',
+        '',
+        '### New (1)',
+        '',
+        '- Channels — #21, changelog/unreleased/d.md',
+        '  Pick Beta.',
+        '',
+        '### Fixed (1)',
+        '',
+        '- A fix — changelog/unreleased/e.md',
+      ].join('\n'),
+    );
+  });
+
+  it('writes a beta body from the changes that beta carries first', () => {
+    writeFragment('f.md', '### Fixed\n\n- F\n');
+    commit('fix: f', '2026-05-03');
+    run('tag', 'v1.0.1-beta.1');
+    writeFragment('g.md', '### Fixed\n\n- G\n\n### Internal\n\n- CI\n');
+    commit('fix: g', '2026-05-04');
+    run('tag', 'v1.0.1-beta.2');
+
+    expect(releaseBody(root, 'v1.0.1-beta.2')).toBe(
+      'Beta 1.0.1-beta.2. Changes in this beta:\n\n### Fixed\n\n- G\n',
+    );
+  });
+
+  it('writes a stable body as the note, pictures at the tag, then every change folded by kind', () => {
+    writeNote('2026-05-05', 'Summary.\n\n![Row](row.png)\n', ['row.png']);
+    writeFragment('h.md', '### New\n\n- H\n\n  What H is.\n');
+    commit('docs(release): notes', '2026-05-05');
+    run('tag', 'v1.1.0');
+
+    expect(releaseBody(root, 'v1.1.0')).toBe(
+      [
+        'Summary.',
+        '',
+        '![Row](https://raw.githubusercontent.com/geniro-io/geniro-app/v1.1.0/changelog/releases/2026-05-05/row.png)',
+        '',
+        '## All changes in 1.1.0',
+        '',
+        '<details><summary>New (1)</summary>',
+        '',
+        '- H',
+        '',
+        '  What H is.',
+        '',
+        '</details>',
+        '',
+      ].join('\n'),
+    );
+  });
+
+  it('refuses a tag that is neither a stable nor a beta', () => {
+    expect(() => releaseBody(root, 'v1.0.0-rc1')).toThrow(/is not a vX.Y.Z/);
   });
 });

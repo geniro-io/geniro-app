@@ -28,6 +28,7 @@ import {
   resolveDaemonInspect,
   type ResourceAlertSettings,
   type Settings as SettingsShape,
+  type UpdateChannel,
 } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
 import {
@@ -88,6 +89,10 @@ import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
+import {
+  UPDATE_CHANNEL_OPTIONS,
+  updateChannelNote,
+} from '../updates/update-channel';
 import { updateStatusLine, updateStatusText } from '../updates/update-status';
 import { useUpdateState } from '../updates/use-update-state';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -477,6 +482,7 @@ export function Settings({
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
   const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [checkForUpdates, setCheckForUpdates] = useState(true);
+  const [updateChannel, setUpdateChannel] = useState<UpdateChannel>('stable');
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [resourceAlerts, setResourceAlerts] = useState<ResourceAlertSettings>(
     DEFAULT_RESOURCE_ALERTS,
@@ -541,6 +547,7 @@ export function Settings({
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const checkForUpdatesDirtyRef = useRef(false);
+  const updateChannelDirtyRef = useRef(false);
   const themeDirtyRef = useRef(false);
   const notificationsDirtyRef = useRef(false);
   const resourceAlertsDirtyRef = useRef(false);
@@ -637,6 +644,9 @@ export function Settings({
       binaryPaths.set((prev) => ({ ...s.cliPaths, ...prev }));
       if (!checkForUpdatesDirtyRef.current) {
         setCheckForUpdates(s.checkForUpdates);
+      }
+      if (!updateChannelDirtyRef.current) {
+        setUpdateChannel(s.updateChannel);
       }
       if (!notificationsDirtyRef.current) {
         setNotificationsEnabled(s.notificationsEnabled);
@@ -1243,6 +1253,15 @@ export function Settings({
       }
     },
     [apis, configProfiles, saveState.save, signInToCli, offerMigrationFor],
+  );
+
+  const onUpdateChannelChange = useLatestCallback(
+    (next: UpdateChannel): void => {
+      updateChannelDirtyRef.current = true;
+      setUpdateChannel(next);
+      void persist({ updateChannel: next });
+    },
+    [persist],
   );
 
   const onToggleUpdates = useLatestCallback(
@@ -2195,6 +2214,27 @@ export function Settings({
                           id="settings-check-updates"
                           checked={checkForUpdates}
                           onCheckedChange={onToggleUpdates}
+                        />
+                      </SettingsPanelRow>
+                      <SettingsPanelRow
+                        {...settingRow(GENERAL_SETTINGS.updateChannel)}
+                        layout="choice"
+                        description={
+                          <span data-slot="update-channel-note">
+                            {updateChannelNote(
+                              updateChannel,
+                              appVersion,
+                              update.state,
+                            ) ?? GENERAL_SETTINGS.updateChannel.description}
+                          </span>
+                        }>
+                        <SegmentedControl
+                          ariaLabel="Update channel"
+                          options={UPDATE_CHANNEL_OPTIONS}
+                          value={updateChannel}
+                          onSelect={onUpdateChannelChange}
+                          size={narrowViewport ? 'touch' : 'default'}
+                          className={narrowViewport ? 'w-full' : undefined}
                         />
                       </SettingsPanelRow>
                       <SettingsPanelRow

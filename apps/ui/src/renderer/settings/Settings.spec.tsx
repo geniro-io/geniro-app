@@ -187,6 +187,8 @@ const handle = {
 /** An update state as main would push it; `idle` unless a phase is named. */
 function updateState(overrides: Partial<UpdateState> = {}): UpdateState {
   return {
+    channel: 'stable',
+    heldBeta: null,
     phase: 'idle',
     version: null,
     progress: null,
@@ -793,6 +795,28 @@ describe('Settings updates section', () => {
     });
 
     expect(toggle.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('offers Stable and Beta, reads the saved channel and saves a pick at once', async () => {
+    geniro.getSettings.mockResolvedValue({
+      ...(await geniro.getSettings()),
+      updateChannel: 'beta',
+    });
+    await mount('general');
+
+    const group = container.querySelector('[aria-label="Update channel"]')!;
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Stable', 'Beta']);
+    expect(buttons[1]!.getAttribute('aria-pressed')).toBe('true');
+
+    await act(async () => {
+      buttons[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(geniro.updateSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ updateChannel: 'stable' }),
+    );
+    expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('auto-saves the update toggle on flip — no Save button', async () => {

@@ -9,6 +9,8 @@ const resolved = (): Promise<void> => Promise.resolve();
 function controller(phase: UpdateState['phase']): UpdateController {
   return {
     state: {
+      channel: 'stable',
+      heldBeta: null,
       phase,
       version: '2.4.0',
       progress: null,

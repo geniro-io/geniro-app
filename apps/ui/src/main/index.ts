@@ -401,6 +401,7 @@ const updates = createUpdateService(
   () => {
     quitCause = 'self-update';
   },
+  () => readSettings().updateChannel,
 );
 /**
  * The autopilot's two halves, both owned by main.

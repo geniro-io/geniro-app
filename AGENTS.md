@@ -26,12 +26,12 @@ Agents may file issues and open pull requests. The human version is [`CONTRIBUTI
 
 **Opening a pull request**
 
-1. Work on a branch, never `main` (its ruleset requires a pull request passing `CI Pass`, but admins can bypass it, so never push to `main` directly anyway). Without push access: `gh repo fork geniro-io/geniro-app --clone`, push to the fork, `gh pr create -R geniro-io/geniro-app`.
-2. The PR title is the release: squash-merge PRs so semantic-release reads the title (a merge commit makes it read the branch's own commit messages instead), so use `type(scope): subject` (`fix(ui): …`, `feat(daemon): …`). Commit messages use the same format.
+1. Work on a branch and open the pull request against `develop`, the default branch; never push to `develop` or `main` (their rulesets require a pull request passing `CI Pass`, but admins can bypass them, so never push directly anyway). Without push access: `gh repo fork geniro-io/geniro-app --clone`, push to the fork, `gh pr create -R geniro-io/geniro-app`.
+2. The PR title is the release: squash-merge PRs into `develop` so semantic-release reads the title (a merge commit makes it read the branch's own commit messages instead), so use `type(scope): subject` (`fix(ui): …`, `feat(daemon): …`). Commit messages use the same format. Only the maintainer merges into `main`, always with a merge commit: the release PR `develop` → `main`, and a hotfix PR (see _Releases_ below).
 3. Every PR body follows `.github/pull_request_template.md`. `gh pr create --body` replaces the template, so write its headings yourself, in order: `## Why` (with `Closes #N` when there is an issue), `## What changed`, `## How it was verified`, `## Not in this PR` ("nothing" when empty), `## AI assistance` (name the agent), `## Checklist` (tick only what was actually done).
 4. Before pushing, `pnpm full-check` passes; it runs `lint` as CI does, without fixing. When lint reports a problem, run `pnpm lint:fix` and commit what it changed. A changed daemon route or wire schema also needs `pnpm generate:api` with the regenerated client committed.
 5. A change that adds a user-facing feature or changes how one behaves also updates that feature's page under `docs/features/` (or adds a page and lists it in `docs/features/README.md`), with any figure or screenshot it cites. `README.md` changes only when one of its six headline features, the install steps or the agents table change. A removed feature leaves its page, and the README too if it was a headline. Internal refactors, fixes that change nothing a user sees, and docs-only changes need no feature-page edit. For the same change, ask the person you work for whether geniro.io should show it too; the site lives in its own repository, so never change it from a pull request here.
-6. Every PR adds one changelog fragment, `changelog/unreleased/<short-slug>.md`: what changed, in a user's words, under `### New` (each with a short description under it), `### Improved`, `### Fixed` or `### Internal` (nothing user-visible). Never edit `CHANGELOG.md` or write a version in a feature PR; the release that carries the fragment is read from git at build time. Format and rules: `.claude/rules/changelog.md`.
+6. Every PR adds one changelog fragment, `changelog/unreleased/<short-slug>.md`: what changed, in a user's words, under `### New` (each with a short description under it), `### Improved`, `### Fixed` or `### Internal` (nothing user-visible). Never edit `CHANGELOG.md` or write a version in a feature PR; the release that carries the fragment is read from git at build time. Before a stable release the maintainer has the release note drafted (`changelog/releases/<YYYY-MM-DD>/notes.md`); a feature PR never writes one. Format and rules: `.claude/rules/changelog.md`.
 7. One concern per PR; open it with `--draft` while unfinished.
 
 The issue-heading and PR-heading lists above are twins of the forms and the template: change one, change the other in the same commit.
@@ -162,9 +162,17 @@ pnpm --filter @geniro/ui build:mac       # DMG + zip into release/dist/
 ### Changelog
 
 ```bash
-pnpm changelog:check    # parse CHANGELOG.md and every changelog/unreleased/ fragment
-pnpm changelog:fold     # move released fragments into CHANGELOG.md (its own PR, never a feature PR)
+pnpm changelog:check    # parse CHANGELOG.md, every changelog/unreleased/ fragment and every release note
+pnpm changelog:changes  # every change no stable release carries yet, by kind, with its PR — the input of a release note
+pnpm changelog:fold     # move released fragments into CHANGELOG.md (its own PR, never a feature PR; never run unasked)
 ```
+
+### Releases
+
+- Two channels. Every merge into `develop` publishes a beta, `vX.Y.Z-beta.N`, as a GitHub pre-release (the newest five are kept); a stable `vX.Y.Z` is cut only when the maintainer merges the release PR `develop` → `main` with a merge commit, and only with a new release note (the `release.yaml` guards and the `Release notes` check). The app's Settings → General → Updates picks Stable (default) or Beta.
+- After every stable, the release workflow opens `back-merge/vX.Y.Z` → `develop`; the maintainer merges it with a merge commit, and no beta is cut until then.
+- An urgent fix goes on `hotfix/<slug>` from `main`, into `main` by PR with a merge commit, a fragment and a short note; it is merged back like any release.
+- Workflow logic lives in `scripts/release/` (tested by `scripts/__tests__/release-scripts.test.mjs`); rules: `.claude/rules/changelog.md` → _Release notes_.
 
 ### Regenerating the renderer's daemon client
 

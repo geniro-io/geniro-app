@@ -20,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Build and publish this existing draft release (e.g. v1.242.5) instead of cutting a new version'
+        description: 'Build and publish this existing draft release (e.g. v1.242.5 or v1.243.0-beta.2) instead of cutting a new version'
         required: false
         default: ''
 
@@ -41,6 +41,9 @@ jobs:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.tag == '' }}
     outputs:
       released: ${{ steps.semantic.outputs.released }}
+      tag: ${{ steps.tag.outputs.tag }}
+      version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -67,6 +70,34 @@ jobs:
         run: |
           git config user.email "ci@geniro.app"
           git config user.name "Geniro Bot"
+          git fetch --tags --force --prune
+
+      # develop publishes betas. A stable cut on main since the last back-merge
+      # would leave betas counting from the old stable, so nothing is tagged
+      # until develop holds it; the message names the back-merge PR to merge.
+      - name: Guard the beta (develop)
+        if: ${{ github.ref_name == 'develop' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LATEST="$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          PR=""
+          if [[ -n "$LATEST" ]]; then
+            PR="$(gh pr list -R "$GITHUB_REPOSITORY" --head "back-merge/$LATEST" --state open --json number -q '.[0].number' || true)"
+          fi
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/guard-beta.mjs "$PR"
+
+      # main releases a stable only for a merge that brings a new release note,
+      # merged as a merge commit (an admin merge through the bypass skips the
+      # PR's own checks, so they are made again here). Nothing is tagged when
+      # either fails.
+      - name: Guard the stable (main)
+        if: ${{ github.ref_name == 'main' }}
+        run: |
+          set -euo pipefail
+          git fetch origin develop:refs/remotes/origin/develop || echo "No develop branch yet: the merge-shape check does not apply."
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/guard-stable.mjs origin/develop
 
       - name: Up version
         id: semantic
@@ -83,44 +114,57 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The tag this run cut, read off HEAD rather than "the highest tag": a
+      # `sort -V | tail -1` over every tag picks `v1.449.0-beta.3` over
+      # `v1.449.0`, since the suffixed string sorts after.
+      - name: Resolve the new tag
+        id: tag
+        if: ${{ steps.semantic.outputs.released == 'true' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF_NAME" == "develop" ]]; then
+            SHAPE='^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$'
+            PRERELEASE=true
+          else
+            SHAPE='^v[0-9]+\.[0-9]+\.[0-9]+$'
+            PRERELEASE=false
+          fi
+          TAG="$(git tag --points-at HEAD --list 'v*' | grep -E "$SHAPE" | sort -V | tail -n 1 || true)"
+          if [[ -z "$TAG" ]]; then
+            echo "::error::semantic-release reported a release, but no tag of the expected shape points at HEAD."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
   create-release:
     runs-on: ubuntu-22.04
     name: Create Release
     needs: [version]
-    if: ${{ needs.version.outputs.released == 'true' && github.ref_name == 'main' }}
+    if: ${{ needs.version.outputs.released == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - name: Get version tag
-        id: tags
-        run: |
-          git fetch --tags --force --prune
-
-          CURRENT_TAG="$(git tag --merged HEAD --list 'v[0-9]*' | sort -V | tail -n 1)"
-          VERSION="${CURRENT_TAG#v}"
-
-          if [[ -z "$VERSION" ]]; then
-            echo "No v* tag found, skipping release"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "current_tag=$CURRENT_TAG" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "skip=false" >> "$GITHUB_OUTPUT"
-
-      - name: Generate changelog
-        if: steps.tags.outputs.skip != 'true'
-        uses: orhun/git-cliff-action@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
         with:
-          config: cliff.toml
-          args: --tag ${{ steps.tags.outputs.current_tag }} --latest --strip header
+          node-version: ${{ env.NODE_VERSION }}
+
+      # The body is the text the app shows: a stable's release note with its
+      # changes folded by kind, a beta's own changes. Read from git tags, so
+      # every tag must be here.
+      - name: Write the release body
         env:
-          OUTPUT: CHANGES.md
-          GITHUB_REPO: ${{ github.repository }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git fetch --tags --force --prune
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON apps/ui/scripts/changelog-cli.ts release-body "$TAG" > CHANGES.md
+          cat CHANGES.md
 
       # Created as a DRAFT, and published by `build-app` once the macOS archive
       # is attached to it. The release is otherwise visible ~14 seconds into a
@@ -137,14 +181,14 @@ jobs:
       # jobs. Both now leave a draft for a maintainer to look at instead of an
       # installable-looking release nobody can install.
       - name: Create GitHub Release (draft)
-        if: steps.tags.outputs.skip != 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ steps.tags.outputs.current_tag }}
-          name: "geniro v${{ steps.tags.outputs.version }}"
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: "geniro v${{ needs.version.outputs.version }}"
           body_path: CHANGES.md
           generate_release_notes: false
           draft: true
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
 
   # Build the macOS app and attach the .dmg, .zip and SHA256SUMS.txt to the
   # release, so it can be installed via Homebrew or the install script.
@@ -165,30 +209,32 @@ jobs:
     runs-on: macos-15 # arm64 runner — the only published arch
     name: Build & attach macOS app
     needs: [version, create-release]
-    if: ${{ !cancelled() && github.ref_name == 'main' && ((needs.version.outputs.released == 'true' && needs.create-release.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
+    if: ${{ !cancelled() && ((needs.version.outputs.released == 'true' && needs.create-release.result == 'success') || (github.event_name == 'workflow_dispatch' && inputs.tag != '')) }}
     permissions:
       contents: write
     outputs:
       version: ${{ steps.tag.outputs.version }}
+      prerelease: ${{ steps.tag.outputs.prerelease }}
       sha256: ${{ steps.sha.outputs.sha256 }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-          ref: ${{ inputs.tag || '' }}
+          ref: ${{ inputs.tag || needs.version.outputs.tag || '' }}
 
       - name: Resolve release tag
         id: tag
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REBUILD_TAG: ${{ inputs.tag || '' }}
+          NEW_TAG: ${{ needs.version.outputs.tag || '' }}
         run: |
           set -euo pipefail
           git fetch --tags --force --prune
           if [[ -n "$REBUILD_TAG" ]]; then
-            if [[ ! "$REBUILD_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::'$REBUILD_TAG' is not a v<x.y.z> tag."
+            if [[ ! "$REBUILD_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+              echo "::error::'$REBUILD_TAG' is not a v<x.y.z> or v<x.y.z>-beta.<n> tag."
               exit 1
             fi
             # Never re-upload over a published release: users already verified its checksums.
@@ -198,10 +244,16 @@ jobs:
             fi
             CURRENT_TAG="$REBUILD_TAG"
           else
-            CURRENT_TAG="$(git tag --merged HEAD --list 'v[0-9]*' | sort -V | tail -n 1)"
+            CURRENT_TAG="$NEW_TAG"
+          fi
+          if [[ "$CURRENT_TAG" == *-beta.* ]]; then
+            PRERELEASE=true
+          else
+            PRERELEASE=false
           fi
           echo "current_tag=$CURRENT_TAG" >> "$GITHUB_OUTPUT"
           echo "version=${CURRENT_TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
 
       - name: Setup PNPM
         uses: pnpm/action-setup@v5
@@ -312,16 +364,34 @@ jobs:
           fi
           echo "sha256=$SHA" >> "$GITHUB_OUTPUT"
 
+      # What a stable contains of develop's betas: the app on a beta moves only to
+      # a stable whose `containsBeta` is at or above its own version, so a
+      # hotfix numbered like a beta never replaces that beta. A stable without
+      # it reads as containing no beta.
+      - name: Write release.json (stable)
+        if: ${{ steps.tag.outputs.prerelease != 'true' }}
+        env:
+          V: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/release-json.mjs "v${V}" > release/dist/release.json
+          cat release/dist/release.json
+
       - name: Attach artifacts to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           V: ${{ steps.tag.outputs.version }}
         run: |
-          gh release upload "v${V}" \
-            "release/dist/Geniro-${V}-arm64.dmg" \
-            "release/dist/Geniro-${V}-arm64-mac.zip" \
-            "release/dist/SHA256SUMS.txt" \
-            --clobber
+          set -euo pipefail
+          FILES=(
+            "release/dist/Geniro-${V}-arm64.dmg"
+            "release/dist/Geniro-${V}-arm64-mac.zip"
+            "release/dist/SHA256SUMS.txt"
+          )
+          if [[ -f release/dist/release.json ]]; then
+            FILES+=("release/dist/release.json")
+          fi
+          gh release upload "v${V}" "${FILES[@]}" --clobber
 
       # ONLY now does the release exist as far as every consumer is concerned —
       # the in-app updater, the install script and the cask all read published
@@ -330,16 +400,26 @@ jobs:
       # belongs ahead of it, so a failure leaves a draft rather than a
       # published release missing the artifact that failed.
       #
-      # `--latest` explicitly, rather than leaving it to GitHub's own guess:
-      # publishing a draft does not by itself move the `latest` pointer the app
-      # and the install script resolve against.
+      # `--latest` explicitly for a stable, rather than leaving it to GitHub's
+      # own guess: publishing a draft does not by itself move the `latest`
+      # pointer the install script and the cask resolve against. A beta is a
+      # pre-release and never Latest, so Stable users, /releases/latest and the
+      # install script never see it.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           V: ${{ steps.tag.outputs.version }}
-        run: gh release edit "v${V}" --draft=false --latest
+          PRERELEASE: ${{ steps.tag.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          if [[ "$PRERELEASE" == "true" ]]; then
+            gh release edit "v${V}" --draft=false --prerelease --latest=false
+          else
+            gh release edit "v${V}" --draft=false --latest
+          fi
 
-  # Update the Homebrew cask in the tap repo. Opt-in: gated on the repo variable
+  # Update the Homebrew cask in the tap repo, for a stable release only: a beta
+  # never moves the cask. Opt-in: gated on the repo variable
   # HOMEBREW_TAP_REPO (e.g. "geniro-io/homebrew-tap") ALONE — with it unset the
   # job is skipped and the release still ships the .dmg/.zip for the install
   # script.
@@ -356,7 +436,7 @@ jobs:
     runs-on: ubuntu-22.04
     name: Bump Homebrew cask
     needs: [build-app]
-    if: ${{ !cancelled() && needs.build-app.result == 'success' && vars.HOMEBREW_TAP_REPO != '' }}
+    if: ${{ !cancelled() && needs.build-app.result == 'success' && needs.build-app.outputs.prerelease != 'true' && vars.HOMEBREW_TAP_REPO != '' }}
     steps:
       - name: Checkout tap
         uses: actions/checkout@v5
@@ -431,3 +511,89 @@ jobs:
             git commit -m "geniro ${V}"
             git push
           fi
+
+  # Keep the newest five betas on the releases page: after each new beta, the
+  # older beta releases are deleted, pages and files. Never a stable, never a
+  # release whose tag is not a beta's, and never a tag — the changelog reads
+  # betas from the tags.
+  prune-betas:
+    runs-on: ubuntu-22.04
+    name: Keep the newest five betas
+    needs: [build-app]
+    if: ${{ !cancelled() && needs.build-app.result == 'success' && needs.build-app.outputs.prerelease == 'true' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Delete older beta releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release list -R "$GITHUB_REPOSITORY" --json tagName,isPrerelease --limit 200 \
+            | node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/prune-betas.mjs > old-betas.txt
+          while read -r TAG; do
+            [[ -z "$TAG" ]] && continue
+            echo "Deleting the release of $TAG (the tag stays)"
+            gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes
+          done < old-betas.txt
+
+  # After every stable or hotfix, main's release goes back into develop through
+  # a PR the maintainer merges with "Create a merge commit" (the beta guard
+  # refuses the next beta until then). The branch sits at the released commit,
+  # which already carries CI Pass from its push to main. Skipped while develop
+  # does not exist (the bridge release). Needs the repository setting "Allow
+  # GitHub Actions to create and approve pull requests"; nothing here approves.
+  back-merge:
+    runs-on: ubuntu-22.04
+    name: Open the back-merge PR
+    needs: [version, build-app]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref_name == 'main' && needs.build-app.result == 'success' }}
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.version.outputs.tag }}
+
+      - name: Push back-merge/<version> and open its PR into develop
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if ! git ls-remote --exit-code --heads origin develop > /dev/null; then
+            echo "No develop branch yet: nothing to merge back."
+            exit 0
+          fi
+          BRANCH="back-merge/$TAG"
+          git push origin "HEAD:refs/heads/$BRANCH"
+          printf '%s\n' \
+            "Brings release $TAG from main back into develop, so the next beta counts from it." \
+            "" \
+            "Merge with **Create a merge commit** — a squash leaves develop without the release tag and the next beta refuses to build." \
+            > back-merge-body.md
+          gh pr create -R "$GITHUB_REPOSITORY" --base develop --head "$BRANCH" \
+            --title "chore(release): merge $TAG back into develop" \
+            --body-file back-merge-body.md
+
+      - name: Delete merged back-merge branches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git ls-remote --heads origin 'back-merge/*' | awk '{print $2}' | sed 's#^refs/heads/##' | while read -r BRANCH; do
+            MERGED="$(gh pr list -R "$GITHUB_REPOSITORY" --head "$BRANCH" --state merged --json number -q 'length')"
+            if [[ "$MERGED" != "0" ]]; then
+              echo "Deleting $BRANCH (its PR is merged)"
+              git push origin --delete "$BRANCH"
+            fi
+          done

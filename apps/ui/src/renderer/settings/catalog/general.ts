@@ -60,6 +60,12 @@ export const GENERAL_SETTINGS = defineSettings('general', {
       'Tells you when a new version exists; never installs by itself.',
     hint: 'On, Geniro asks its public release page whether a newer version exists when it starts and every few minutes after, and tells you when one does. It never installs or restarts by itself: you press Update now, then Restart now. Off, it checks only when you press Check now.',
   },
+  updateChannel: {
+    label: 'Update channel',
+    description:
+      'Stable gets tested releases; Beta gets every change as soon as it is merged.',
+    hint: 'Stable offers only stable releases, a few times a month, each with its own release note. Beta also offers a beta after every change that is merged, so you see new features first and may meet rough edges. Switching back from Beta never installs an older version: Geniro stays on the beta it has and moves to the next stable release that includes it.',
+  },
   updateStatus: {
     label: 'Status',
     hint: "Where Geniro's own update stands: up to date, a new version available, downloading, or ready to restart. Check now asks right away; Update now downloads and installs the new version; Restart now closes Geniro, with every running agent, and opens the new version.",

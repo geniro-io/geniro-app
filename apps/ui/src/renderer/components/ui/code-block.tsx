@@ -5,6 +5,7 @@ import { refractor } from 'refractor';
 
 import { CopyButton } from '../copy-button';
 import { registered } from './code-language';
+import { PHONE_TOUCH_REACH_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -83,11 +84,15 @@ export function CodeBlock({
           'group/code flex min-w-0 flex-col overflow-hidden rounded-lg bg-window',
           className,
         )}>
-        <div className="flex h-[28px] shrink-0 items-center justify-between gap-2 pl-[12px] pr-[6px]">
+        <div className="flex h-[28px] shrink-0 items-center justify-between gap-2 pl-[12px] pr-[6px] max-sm:h-touch">
           <span className="min-w-0 truncate font-mono text-[11px] text-hint">
             {languageLabel}
           </span>
-          <CopyButton text={code} label="Copy code" className="shrink-0" />
+          <CopyButton
+            text={code}
+            label="Copy code"
+            className="shrink-0 max-sm:size-touch"
+          />
         </div>
         <pre
           data-slot="code-block"
@@ -140,7 +145,10 @@ export function CodeBlock({
         <CopyButton
           text={code}
           label="Copy code"
-          className="absolute top-1 right-1 bg-muted opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100"
+          className={cn(
+            PHONE_TOUCH_REACH_CLASS,
+            'absolute top-1 right-1 bg-muted opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100',
+          )}
         />
       </div>
     </div>

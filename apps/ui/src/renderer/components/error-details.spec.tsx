@@ -3,7 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ErrorDetails } from './error-details';
+import {
+  CopyableDetails,
+  DetailsToggle,
+  ErrorDetails,
+} from './error-details';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -36,5 +40,45 @@ describe('ErrorDetails', () => {
     expect(box?.className).toContain('overflow-auto');
     expect(box?.className).toContain('break-words');
     expect(box?.className).toContain('whitespace-pre-wrap');
+  });
+});
+
+describe('the presses behind a plain sentence take a finger on a phone', () => {
+  const reach = [
+    'max-sm:after:absolute',
+    'max-sm:after:h-touch',
+    'max-sm:after:min-w-touch',
+  ];
+
+  it('stretches Details and Hide details by an invisible box, leaving the line as it was', () => {
+    act(() =>
+      root.render(
+        <p>
+          It failed. <DetailsToggle open={false} />
+        </p>,
+      ),
+    );
+    const toggle = container.querySelector('button');
+    expect(toggle?.className.split(' ')).toEqual(expect.arrayContaining(reach));
+    expect(toggle?.className.split(' ')).not.toContain('max-sm:min-h-touch');
+
+    act(() =>
+      root.render(
+        <p>
+          It failed. <DetailsToggle open />
+        </p>,
+      ),
+    );
+    expect(container.querySelector('button')?.textContent).toBe('Hide details');
+    expect(container.querySelector('button')?.className.split(' ')).toEqual(
+      expect.arrayContaining(reach),
+    );
+  });
+
+  it('stretches Copy details the same way and keeps its desktop size', () => {
+    act(() => root.render(<CopyableDetails text="ECONNREFUSED" />));
+    const copy = container.querySelector('button[aria-label="Copy details"]');
+    expect(copy?.className.split(' ')).toEqual(expect.arrayContaining(reach));
+    expect(copy?.className.split(' ')).toContain('size-5');
   });
 });

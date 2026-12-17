@@ -391,10 +391,10 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
         ),
       ),
     );
-    takesAFinger('Details', 'max-sm:min-h-touch', 'underline');
+    takesAFinger('Details', 'max-sm:after:h-touch', 'underline');
     await press('Details');
-    takesAFinger('Hide details', 'max-sm:min-h-touch', 'underline');
-    takesAFinger('Copy details', 'max-sm:size-touch', 'size-5');
+    takesAFinger('Hide details', 'max-sm:after:h-touch', 'underline');
+    takesAFinger('Copy details', 'max-sm:after:h-touch', 'size-5');
   });
 
   it('draws the Rendered and Source switch at the phone size on a phone only', async () => {

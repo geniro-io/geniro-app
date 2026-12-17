@@ -56,3 +56,39 @@ describe('CodeBlock header layout', () => {
     expect(container.textContent).not.toContain('ts-as-written');
   });
 });
+
+describe('CodeBlock Copy code on a phone', () => {
+  const copyOf = (): HTMLElement | null =>
+    container.querySelector('button[aria-label="Copy code"]');
+
+  it('takes a 40px press in the header row and keeps 28px on a desktop', () => {
+    act(() =>
+      root.render(
+        <CodeBlock code="const key = 1;" language="typescript" header />,
+      ),
+    );
+
+    const copy = copyOf();
+    expect(copy?.className.split(' ')).toContain('max-sm:size-touch');
+    expect(copy?.className.split(' ')).toContain('size-control');
+    expect(copy?.parentElement?.className.split(' ')).toContain('max-sm:h-touch');
+    expect(copy?.parentElement?.className.split(' ')).toContain('h-[28px]');
+  });
+
+  it('stretches the floating button by an invisible box and keeps it absolutely placed', () => {
+    act(() =>
+      root.render(<CodeBlock code="const key = 1;" language="typescript" />),
+    );
+
+    const classes = copyOf()?.className.split(' ') ?? [];
+    expect(classes).toContain('absolute');
+    expect(classes).not.toContain('relative');
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'max-sm:after:absolute',
+        'max-sm:after:h-touch',
+        'max-sm:after:min-w-touch',
+      ]),
+    );
+  });
+});

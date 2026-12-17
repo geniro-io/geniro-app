@@ -268,7 +268,9 @@ function ruleTarget(context: CoachContext): CoachTarget | null {
       ? null
       : ([...panel.querySelectorAll<HTMLElement>('button')].find(
           (button) =>
-            button.textContent?.trim() === 'Add instruction' && visible(button),
+            (button.getAttribute('aria-label') ??
+              button.textContent?.trim()) === 'Add instruction' &&
+            visible(button),
         ) ?? null);
   if (add !== null) {
     return {

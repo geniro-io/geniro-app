@@ -117,7 +117,11 @@ function ExtraRow({
       text={shown}
       fixedTitle
       removeLabel="Remove"
-      summary={<Tag>{`${name} · extra`}</Tag>}
+      summary={
+        <Tag className="min-w-0">
+          <span className="min-w-0 truncate">{`${name} · extra`}</span>
+        </Tag>
+      }
       carriedBy={`after ${name}’s own instructions`}
       onTitleChange={() => undefined}
       onTextChange={(next) => {

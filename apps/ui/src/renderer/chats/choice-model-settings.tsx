@@ -94,8 +94,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   pending?: PendingTexts | null;
   /** The caller's own folder dialog for the profile; absent opens one in the chosen profile. */
   onBrowseConfigDir?: () => void;
-  /** Name the profile on the chip itself, as a team member's chip does. */
-  showProfile?: boolean;
+  /** Name the profile on the chip itself, as a team member's chip does; `stacked` on a second line. */
+  showProfile?: boolean | 'stacked';
 }): React.JSX.Element {
   const { agent: agentKind, model, configDir } = value;
   const runModel = model ?? inherited?.model ?? null;

@@ -26,6 +26,55 @@ function render(element: React.ReactElement): HTMLDivElement {
 const openRoot = mountRoots();
 
 describe('SideSheet', () => {
+  it('gives focus back to what opened it when it closes with focus inside', () => {
+    function Harness({ open }: { open: boolean }): React.JSX.Element {
+      return (
+        <>
+          <button type="button">Ada</button>
+          <SideSheet open={open} onClose={() => {}} title="Ada">
+            <input aria-label="Name" />
+          </SideSheet>
+        </>
+      );
+    }
+    const host = render(<Harness open={false} />);
+    const opener = host.querySelector('button')!;
+    opener.focus();
+    act(() => {
+      root!.render(<Harness open />);
+    });
+    host.querySelector<HTMLInputElement>('input[aria-label="Name"]')!.focus();
+    act(() => {
+      root!.render(<Harness open={false} />);
+    });
+    expect(document.activeElement).toBe(opener);
+  });
+
+  it('leaves focus where the user moved it outside the sheet', () => {
+    function Harness({ open }: { open: boolean }): React.JSX.Element {
+      return (
+        <>
+          <button type="button">Ada</button>
+          <button type="button">Elsewhere</button>
+          <SideSheet open={open} onClose={() => {}} title="Ada">
+            <input aria-label="Name" />
+          </SideSheet>
+        </>
+      );
+    }
+    const host = render(<Harness open={false} />);
+    const [opener, elsewhere] = host.querySelectorAll('button');
+    opener!.focus();
+    act(() => {
+      root!.render(<Harness open />);
+    });
+    elsewhere!.focus();
+    act(() => {
+      root!.render(<Harness open={false} />);
+    });
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('calls onClose on Escape', () => {
     const onClose = vi.fn();
     render(

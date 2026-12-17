@@ -140,7 +140,9 @@ export function InstructionBlockCard({
             ) : null}
           </span>
           {summary === undefined || summary === null ? null : (
-            <span className="flex shrink-0 items-center">{summary}</span>
+            <span className="flex shrink-0 items-center max-sm:max-w-[45%] max-sm:min-w-0 max-sm:shrink [&>*]:max-w-full">
+              {summary}
+            </span>
           )}
           {sizeText === null ? null : (
             <span

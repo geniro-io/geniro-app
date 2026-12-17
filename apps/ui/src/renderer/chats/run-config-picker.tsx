@@ -326,7 +326,7 @@ export function RunConfigPicker({
   const body = (
     <SettingsGroup
       title="Run configurations"
-      hint={asDialog ? undefined : 'Saved new-chat setups.'}
+      help={asDialog ? undefined : 'Saved new-chat setups.'}
       actions={
         !asDialog && editing ? null : (
           <Button type="button" variant="ghost" size="sm" onClick={startNew}>

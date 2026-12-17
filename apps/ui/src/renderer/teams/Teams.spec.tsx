@@ -4736,6 +4736,10 @@ describe('Teams — a member’s model from its row, and its sheet in one scroll
     expect(
       document.querySelector('[data-slot="runs-on-own"]')?.textContent,
     ).toContain('Sonnet');
+    const sheetText =
+      document.querySelector('[data-slot="member-sheet"]')?.textContent ?? '';
+    expect(sheetText).toContain('· Sonnet');
+    expect(sheetText).not.toContain('· sonnet');
   });
 
   it('draws the member sheet with no tab strip: one scroll of Runs on, Instructions, Tools and Results, and a jump row to each', async () => {

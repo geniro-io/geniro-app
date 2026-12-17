@@ -7,7 +7,8 @@
 - **Projects:** a project's page has Instructions, Who runs it and Settings tabs, and Runs as moved to Who runs it
 - **Projects:** Who runs it lists every change the project makes to its team, team value against project value, with undo for one or all
 - **Projects:** the Instructions tab lists everything a run there reads, with who reads each, and one Add instruction asks who should read it
-- Fewer explanation lines on the team and project pages: most moved into tooltips
+- Fewer explanation lines on the team and project pages: most moved behind a ? that a tap or the keyboard opens
+- Closing a member's panel puts the keyboard focus back on the row that opened it
 
 ### Fixed
 

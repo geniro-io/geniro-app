@@ -591,19 +591,19 @@ describe('a member’s fallbacks', () => {
     {
       name: 'a saved profile, in its colour',
       member: { agent: 'claude', configDir: '/profiles/manifest' },
-      reads: '·Claude Manifest',
+      reads: 'Claude Manifest',
       color: 'orange',
     },
     {
       name: 'an unsaved folder, by its name',
       member: { agent: 'claude', configDir: '/profiles/.claude-lab' },
-      reads: '·.claude-lab',
+      reads: '.claude-lab',
       color: undefined,
     },
     {
       name: 'no profile as the CLI’s default',
       member: { agent: 'claude' },
-      reads: '·default profile',
+      reads: 'default profile',
       color: undefined,
     },
     {

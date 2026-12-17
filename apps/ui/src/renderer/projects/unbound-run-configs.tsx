@@ -36,7 +36,7 @@ export function UnboundRunConfigs({
       <SettingsGroup
         title="Run configurations without a project"
         count={unbound.length}
-        hint="They stay in the + menu under No project until moved.">
+        help="They stay in the + menu under No project until moved.">
         <SettingsList aria-label="Without a project">
           {unbound.map((config) => (
             <SettingsPanelRow
@@ -45,31 +45,33 @@ export function UnboundRunConfigs({
               description={
                 <RunConfigSummary config={config} projectName={null} />
               }>
-              <ProjectSelect
-                variant="ghost"
-                projects={projects}
-                value={null}
-                noneLabel="Move to…"
-                aria-label={`Project for ${config.name}`}
-                onChange={(projectId) => {
-                  if (projectId !== null) {
-                    onMove(config.id, projectId);
-                  }
-                }}
-              />
-              <ConfirmActionButton
-                variant="ghost"
-                size="icon"
-                className="shrink-0 rounded-control text-muted-foreground"
-                aria-label={`Delete ${config.name}`}
-                title="Delete"
-                question={`Delete ${config.name}?`}
-                description="The saved configuration is deleted. Chats it started are kept."
-                confirmLabel="Delete"
-                busyLabel="Deleting…"
-                onConfirm={() => onDelete(config.id)}>
-                <Trash2 className="size-[14px]" aria-hidden />
-              </ConfirmActionButton>
+              <span className="flex shrink-0 items-center gap-[4px]">
+                <ProjectSelect
+                  variant="ghost"
+                  projects={projects}
+                  value={null}
+                  noneLabel="Move to…"
+                  aria-label={`Project for ${config.name}`}
+                  onChange={(projectId) => {
+                    if (projectId !== null) {
+                      onMove(config.id, projectId);
+                    }
+                  }}
+                />
+                <ConfirmActionButton
+                  variant="ghost"
+                  size="icon"
+                  className="shrink-0 rounded-control text-muted-foreground"
+                  aria-label={`Delete ${config.name}`}
+                  title="Delete"
+                  question={`Delete ${config.name}?`}
+                  description="The saved configuration is deleted. Chats it started are kept."
+                  confirmLabel="Delete"
+                  busyLabel="Deleting…"
+                  onConfirm={() => onDelete(config.id)}>
+                  <Trash2 className="size-[14px]" aria-hidden />
+                </ConfirmActionButton>
+              </span>
             </SettingsPanelRow>
           ))}
         </SettingsList>

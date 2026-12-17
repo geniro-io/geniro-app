@@ -389,7 +389,7 @@ const buttonReading = (text: string): HTMLButtonElement =>
 /** Presses Add instruction and picks who reads it: Every run, or one member. */
 async function addInstructionFor(reader: string): Promise<void> {
   await act(async () => {
-    buttonReading('Add instruction').click();
+    buttonNamed('Add instruction').click();
   });
   await act(async () => {
     [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
@@ -761,7 +761,12 @@ describe('Projects page', () => {
     await mountOpen();
     expect(
       document.body.querySelector('[data-block-id="b1"]')?.textContent,
-    ).toContain('~300 tokens');
+    ).toContain('~300');
+    expect(
+      document.body
+        .querySelector('[data-block-id="b1"]')
+        ?.getAttribute('data-open'),
+    ).toBe('false');
 
     await addInstructionFor('Every run');
     const added = [
@@ -2279,7 +2284,7 @@ describe('Projects page', () => {
               '[aria-label="Model and its settings"] [data-slot="chip-profile"]',
             ),
           ].map((profile) => profile.textContent),
-        ).toEqual(['·.claude-manifest', '·default profile']);
+        ).toEqual(['.claude-manifest', 'default profile']);
       });
 
       it('offers Sign in on a pool member’s own server, under its profile and the project’s folder', async () => {

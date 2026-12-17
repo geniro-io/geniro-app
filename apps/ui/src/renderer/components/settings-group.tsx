@@ -1,5 +1,6 @@
 import type React from 'react';
 
+import { HelpHint } from './help-hint';
 import { cn } from './ui/utils';
 
 /**
@@ -7,8 +8,8 @@ import { cn } from './ui/utils';
  * optional count in the hint colour and the group's own actions at the right,
  * or under the title when they do not fit beside it), an optional one-line
  * note, then its rows — a `SettingsPanel`, the tonal block whose rows a
- * hairline separates. The title carries no "?"; its explanation is the title's
- * tooltip.
+ * hairline separates. Its explanation is the title's tooltip (`hint`), or a
+ * "?" after the title (`help`) that a press, a tap or keyboard focus opens.
  */
 export function SettingsGroup({
   title,
@@ -16,6 +17,7 @@ export function SettingsGroup({
   description,
   note,
   hint,
+  help,
   actions,
   className,
   children,
@@ -29,6 +31,8 @@ export function SettingsGroup({
   note?: React.ReactNode;
   /** The plain-language explanation, shown as the title's tooltip. */
   hint?: string;
+  /** The explanation behind a "?" after the title. */
+  help?: React.ReactNode;
   /** Buttons that act on the whole group (Re-check, New entry). */
   actions?: React.ReactNode;
   className?: string;
@@ -45,6 +49,11 @@ export function SettingsGroup({
           title={hint}>
           {title}
         </h2>
+        {help === undefined || help === null ? null : (
+          <HelpHint subject={title} slot="settings-group-help">
+            {help}
+          </HelpHint>
+        )}
         {note === undefined || note === null ? null : (
           <span className="min-w-0 truncate text-[12px]/[16px] text-hint">
             {note}

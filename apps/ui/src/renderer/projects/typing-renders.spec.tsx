@@ -119,6 +119,13 @@ describe('project instructions — typing redraws the field, not the list', () =
         }),
         updateProject,
       );
+      act(() => {
+        document.body
+          .querySelector<HTMLButtonElement>(
+            '[data-block-id="b1"] button[aria-expanded="false"]',
+          )!
+          .click();
+      });
       const field =
         document.body.querySelector<HTMLTextAreaElement>('#block-b1-text')!;
       const before = renders.blockList;

@@ -57,3 +57,18 @@ export const Sheet: Story = {
     </ThemePair>
   ),
 };
+
+/** A group whose explanation is a "?" after its title, opened by a press, a tap or keyboard focus. */
+export const WithHelp: Story = {
+  render: () => (
+    <ThemePair>
+      <SettingsGroup
+        title="Runs on"
+        help="The member's own CLI and model first, then each fallback in order when one cannot run.">
+        <SettingsPanel className="w-[440px]">
+          <SettingsPanelRow label="Approval">auto-approve</SettingsPanelRow>
+        </SettingsPanel>
+      </SettingsGroup>
+    </ThemePair>
+  ),
+};

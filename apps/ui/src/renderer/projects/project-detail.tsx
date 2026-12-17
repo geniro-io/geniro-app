@@ -467,7 +467,7 @@ export function ProjectDetail({
         className="flex flex-col gap-[28px]">
         <SettingsGroup
           title="Runs as"
-          hint="Who a new chat, a card and the autopilot start with."
+          help="Who a new chat, a card and the autopilot start with."
           actions={
             scope === null ? null : (
               <Button

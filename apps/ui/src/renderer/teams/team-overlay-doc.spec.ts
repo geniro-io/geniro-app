@@ -315,6 +315,28 @@ describe('changedMemberCount', () => {
       ),
     ).toBe(0);
   });
+
+  it('counts a member that reads a project-only block, and every member for a block to everyone', () => {
+    const block = { id: 'b1', title: 'Only here', text: 'x' };
+    expect(
+      changedMemberCount(
+        { members: [LEAD, QA] },
+        { instructionBlocks: [{ ...block, audience: ['qa'] }] },
+      ),
+    ).toBe(1);
+    expect(
+      changedMemberCount(
+        { members: [LEAD, QA] },
+        { instructionBlocks: [{ ...block, audience: 'everyone' }] },
+      ),
+    ).toBe(2);
+    expect(
+      changedMemberCount(
+        { members: [LEAD, QA] },
+        { instructionBlocks: [{ ...block, audience: ['gone'] }] },
+      ),
+    ).toBe(0);
+  });
 });
 
 describe('withoutChanges', () => {

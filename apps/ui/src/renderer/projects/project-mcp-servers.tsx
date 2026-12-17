@@ -184,7 +184,7 @@ export function ProjectMcpServers({
     <SettingsGroup
       title="Geniro MCP servers"
       count={servers === null ? null : servers.length}
-      hint="Geniro’s own servers, served to this project’s chats and cards whatever CLI they run — not your CLIs’ own servers. Open one to see its settings, edit, move or delete it; a global one can be switched off for this project alone."
+      help="Geniro’s own servers, served to this project’s chats and cards whatever CLI they run — not your CLIs’ own servers. Open one to see its settings, edit, move or delete it; a global one can be switched off for this project alone."
       actions={tools.actions}>
       {shownError === null ||
       (servers === null && shownError === controller.serversError) ? null : (

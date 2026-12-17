@@ -31,7 +31,9 @@ import { AnalyzeThreadDialog } from '../chats/analyze-thread-dialog';
 import { useBeforeSendGuard } from '../chats/before-send-guards';
 import { startChangeChat } from '../chats/improvement-chat-setup';
 import { mcpConfigActions } from '../chats/mcp-config-actions';
+import { modelDisplayName } from '../chats/model-options';
 import { openSystemChat, teamChatSubject } from '../chats/system-chat';
+import { useAgentModels } from '../chats/use-agent-models';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
@@ -1409,6 +1411,11 @@ export function Teams({
   // The inspector's model rows come from the selected member's CLI under its
   // own profile — each listing is an account fact.
   const selectedConfigDir = selected?.configDir ?? null;
+  const selectedModels = useAgentModels(
+    selected === null ? null : (apis?.agents ?? null),
+    selected?.agent ?? null,
+    selectedConfigDir,
+  ).models;
   // What this member loads wherever the run lands: the user's global servers
   // plus whatever its own config directory brings.
   const memberMcp = useNodeMcp(
@@ -2274,7 +2281,9 @@ export function Teams({
                 committedName={committed.name}
                 subtitle={[
                   agentLabelOf(selected.agent),
-                  selected.model,
+                  selected.model === undefined
+                    ? undefined
+                    : modelDisplayName(selectedModels, selected.model),
                   committed.role,
                 ]
                   .filter(
@@ -2443,7 +2452,7 @@ export function Teams({
             </SettingsGroup>
             <SettingsGroup
               title="Fresh session"
-              hint="What a member’s new CLI session already holds before any work, in the team’s newest runs.">
+              help="What a member’s new CLI session already holds before any work, in the team’s newest runs.">
               <div data-slot="team-fresh-session-base">
                 <LiveTeamPart store={teamStore} read={memberNamesOf}>
                   {(open) => (

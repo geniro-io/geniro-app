@@ -288,6 +288,13 @@ describe('ProjectDetail · saving the instructions', () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(measure).toHaveBeenCalledTimes(1);
+      act(() => {
+        document.body
+          .querySelector<HTMLButtonElement>(
+            '[data-block-id="b1"] button[aria-expanded="false"]',
+          )!
+          .click();
+      });
       const before = renders.summary;
 
       typeIntoField(

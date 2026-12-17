@@ -155,6 +155,7 @@ export function PoolRunsOnRows({
                 value={member.agent}
                 teams={NO_TEAMS}
                 cliDetections={null}
+                fullName
                 aria-label={`CLI for fallback ${number}`}
                 onChange={(agent) => {
                   if (agent !== member.agent) {
@@ -197,7 +198,7 @@ export function PoolRunsOnRows({
                     }
                   })
                 }
-                showProfile
+                showProfile="stacked"
                 allowCustom
                 pending={pendingTexts}
               />

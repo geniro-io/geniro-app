@@ -342,6 +342,14 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
     expect(sheet!.textContent).toContain('Reviews code.');
     expect(sheet!.textContent).toContain('Extra for Billing API');
     expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
+    expect(
+      [
+        ...sheet!.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="member-sheet-jumps"] button',
+        ),
+      ].map((jump) => jump.textContent),
+    ).toEqual(['Runs on', 'Instructions', 'Tools', 'Results']);
+    expect(sheet!.querySelector('[data-section="results"]')).not.toBeNull();
   });
 
   it('keeps the extra instructions typed while the overlay is read back after a chat turn', async () => {

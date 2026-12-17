@@ -161,7 +161,7 @@ export function TeamMemoryPanel({
           title="Team memory"
           count={entries.length > 0 && !searching ? entries.length : null}
           description={`Notes every ${teamName} run reads.`}
-          hint={`Read beside your own memory and the project’s. ${teamName}’s members save what they learn here, and you can add your own.`}
+          help={`Read beside your own memory and the project’s. ${teamName}’s members save what they learn here, and you can add your own.`}
           actions={
             <Button
               type="button"

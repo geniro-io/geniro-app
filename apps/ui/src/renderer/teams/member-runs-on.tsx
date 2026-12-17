@@ -129,6 +129,7 @@ export function MemberRunsOn({
             value={member.agent}
             teams={NO_TEAMS}
             cliDetections={null}
+            fullName
             aria-label="CLI for this member"
             onChange={(next) => {
               const agent = next as AgentKind;
@@ -166,7 +167,7 @@ export function MemberRunsOn({
               onPatch({ autoCompactPercent: percent ?? undefined })
             }
             onBrowseConfigDir={onBrowseConfigDir}
-            showProfile
+            showProfile="stacked"
             allowCustom
             pending={pendingTexts}
           />

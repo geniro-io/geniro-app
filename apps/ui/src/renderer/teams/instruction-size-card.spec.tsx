@@ -114,13 +114,15 @@ describe('InstructionSizeCard', () => {
     ).toContain('[&>ul]:flex-row');
   });
 
-  it('says in the size line’s tooltip when the measured turn is one answering a call', () => {
-    const titleOf = (host: HTMLElement): string =>
-      [...host.querySelectorAll('span')].find(
-        (span) => span.textContent === 'every turn',
-      )?.title ?? '';
-    expect(titleOf(render())).not.toContain('answering a call');
-    expect(titleOf(render({ size: { ...MANAGER, turn: 'call' } }))).toContain(
+  it('says behind a "?" when the measured turn is one answering a call', () => {
+    const helpOf = (host: HTMLElement): HTMLButtonElement | null =>
+      host.querySelector<HTMLButtonElement>(
+        'button[aria-label="About the turn measured"]',
+      );
+    expect(helpOf(render())).toBeNull();
+    const help = helpOf(render({ size: { ...MANAGER, turn: 'call' } }))!;
+    act(() => help.click());
+    expect(document.body.textContent).toContain(
       'Measured for a turn answering a call',
     );
   });

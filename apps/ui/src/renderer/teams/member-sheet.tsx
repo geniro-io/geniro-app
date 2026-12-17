@@ -12,6 +12,7 @@ import { ConfirmActionButton } from '../components/confirm-action-button';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
 import { LiveExpandableTextarea } from '../components/expandable-textarea';
+import { HelpHint } from '../components/help-hint';
 import { LiveInput } from '../components/live-text-fields';
 import {
   type LiveValue,
@@ -556,7 +557,7 @@ export function MemberSheet({
       }}
       data-section={id}
       className="scroll-mt-[4px]">
-      <SettingsGroup title={SECTION_TITLES[id]} hint={hint}>
+      <SettingsGroup title={SECTION_TITLES[id]} help={hint}>
         {children}
       </SettingsGroup>
     </div>
@@ -656,9 +657,11 @@ export function MemberSheet({
                       projectName={project.name}
                       color={project.color}
                     />
+                    <HelpHint subject={`Extra for ${project.name}`}>
+                      {`Added after its own instructions in ${project.name}’s runs only. The team’s text is edited on the team’s page.`}
+                    </HelpHint>
                   </span>
                 }
-                title={`Added after its own instructions in ${project.name}’s runs only. The team’s text is edited on the team’s page.`}
                 htmlFor="member-project-instructions">
                 <MemberTextField
                   pending={pendingTexts}

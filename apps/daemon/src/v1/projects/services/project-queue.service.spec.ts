@@ -393,7 +393,12 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     it('gives the slot back when its card leaves for a releasing column while its turn is still open', async () => {
       await arm({ autopilotMaxConcurrent: 1 });
       const run = await addRun('running');
-      const task = await addTask('asking in its turn', 'in_progress', 0, run.id);
+      const task = await addTask(
+        'asking in its turn',
+        'in_progress',
+        0,
+        run.id,
+      );
       await addTask('next', 'todo', 0);
 
       expect((await service.readRaw(projectId)).handOutWork).toBe(false);

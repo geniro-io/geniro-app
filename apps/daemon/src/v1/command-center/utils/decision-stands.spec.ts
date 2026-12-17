@@ -52,7 +52,14 @@ describe('decisionStands', () => {
   it.each([
     ['the user replied', card({ reply: { at: FINISHED_AT, text: 'ok' } })],
     ['a later turn ended with no outcome', card({ outcomeOutdated: true })],
-    ['the outcome asks nothing', card({ run: { outcome: { needsYou: ' ' } as CommandCenterCard['run']['outcome'] } })],
+    [
+      'the outcome asks nothing',
+      card({
+        run: {
+          outcome: { needsYou: ' ' } as CommandCenterCard['run']['outcome'],
+        },
+      }),
+    ],
     ['the thread failed', card({ run: { status: 'failed' } })],
     ['the board names no finish', card({ column: 'working', finishKey: null })],
   ])('does not stand once %s', (_why, input) => {

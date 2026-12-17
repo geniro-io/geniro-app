@@ -23,7 +23,8 @@ const deciding = (id: string, needsYou: string): CommandCenterCard =>
 
 describe('CommandCenterSlotHolds', () => {
   it('installs a reader that names the asked runs whose thread waits on a decision, the manager’s dismissals applied', async () => {
-    let reader: ((runIds: readonly string[]) => Promise<ReadonlySet<string>>) | null =
+    let reader:
+      ((runIds: readonly string[]) => Promise<ReadonlySet<string>>) | null =
       null;
     const queue = {
       useDecisionHolds: (next: typeof reader) => {

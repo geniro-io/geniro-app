@@ -264,6 +264,7 @@ import { App } from './App';
 import type * as changelogDataModule from './changelog/changelog-data';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
+import { CoveredConnectionStrip } from './components/alert-strip';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
 import type * as tasksModule from './tasks/Tasks';
@@ -1729,6 +1730,44 @@ describe('App — the connection banner’s Retry', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(container.querySelector('[data-slot="titlebar"]')).toBeNull();
+  });
+
+  it('hands the lost connection, with its Retry, to the surfaces drawn over the strip', async () => {
+    const ensureDaemon = vi.fn(() => Promise.resolve(HANDLE));
+    window.geniro = createPreloadStub({ ensureDaemon });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const covering = openRoot();
+    await act(async () => {
+      covering.root.render(<CoveredConnectionStrip />);
+    });
+
+    expect(covering.container.textContent).toContain(
+      'Not connected to the local engine.',
+    );
+    const retry = [...covering.container.querySelectorAll('button')].find(
+      (button) => button.textContent?.trim() === 'Retry',
+    );
+    await act(async () => {
+      retry!.click();
+    });
+    await flush();
+    expect(ensureDaemon).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      root.render(<></>);
+    });
+    expect(covering.container.textContent).toBe('');
   });
 });
 

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
+import { shareCoveredConnection } from '../alert-strip';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
 import { Dialog } from './dialog';
 import { Popover } from './popover';
@@ -949,5 +950,182 @@ describe('Dialog — what a tab press would lose', () => {
     });
 
     expect(overlaysHoldInput()).toBe(false);
+  });
+});
+
+describe('Dialog — a lost daemon', () => {
+  it("shows the connection line under a full-screen dialog's header, with its Retry, and none in a card", () => {
+    const onRetry = vi.fn();
+    const covered = {
+      connection: {
+        reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+        retrying: false,
+        onRetry,
+      },
+      wrap: false,
+    };
+    const dialog = (fullScreen: boolean): React.ReactElement => (
+      <>
+        <Dialog
+          open
+          onClose={() => {}}
+          fullScreen={fullScreen}
+          title="Review changes">
+          <p>Files</p>
+        </Dialog>
+      </>
+    );
+    shareCoveredConnection(covered);
+    try {
+      act(() => {
+        root.render(dialog(true));
+      });
+      const strip = document.querySelector<HTMLElement>(
+        '[role="dialog"] [data-slot="alert-strip"]',
+      );
+      expect(strip?.textContent).toContain(
+        'Not connected to the local engine.',
+      );
+      const retry = [...strip!.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Retry',
+      );
+      act(() => {
+        retry!.click();
+      });
+      expect(onRetry).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        shareCoveredConnection(null);
+      });
+      expect(
+        document.querySelector('[role="dialog"] [data-slot="alert-strip"]'),
+      ).toBeNull();
+
+      act(() => {
+        shareCoveredConnection(covered);
+      });
+      act(() => {
+        root.render(dialog(false));
+      });
+      expect(
+        document.querySelector('[role="dialog"] [data-slot="alert-strip"]'),
+      ).toBeNull();
+    } finally {
+      shareCoveredConnection(null);
+    }
+  });
+});
+
+describe('Dialog — focus once the lost daemon is back', () => {
+  const lost = {
+    connection: {
+      reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+      retrying: false,
+      onRetry: () => undefined,
+    },
+    wrap: false,
+  };
+  const review = (
+    <Dialog open onClose={() => {}} fullScreen title="Review changes">
+      <button type="button">README.md</button>
+    </Dialog>
+  );
+  const retryButton = (): HTMLButtonElement =>
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] [data-slot="alert-strip"] button',
+      ),
+    ].find((button) => button.textContent === 'Retry')!;
+
+  it('gives focus back to what held it when the line came, once Retry has brought the daemon back', () => {
+    try {
+      act(() => {
+        root.render(review);
+      });
+      const file = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent === 'README.md',
+      )!;
+      act(() => {
+        file.focus();
+      });
+      act(() => {
+        shareCoveredConnection(lost);
+      });
+      act(() => {
+        retryButton().focus();
+      });
+
+      act(() => {
+        shareCoveredConnection(null);
+      });
+
+      expect(document.activeElement).toBe(file);
+    } finally {
+      shareCoveredConnection(null);
+    }
+  });
+
+  it('keeps focus inside the dialog when nothing held it as the line came', () => {
+    try {
+      act(() => {
+        root.render(review);
+      });
+      act(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+      });
+      act(() => {
+        shareCoveredConnection(lost);
+      });
+      act(() => {
+        retryButton().focus();
+      });
+
+      act(() => {
+        shareCoveredConnection(null);
+      });
+
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(document.activeElement).not.toBe(document.body);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    } finally {
+      shareCoveredConnection(null);
+    }
+  });
+});
+
+describe('Dialog — its name', () => {
+  it('is named by its title, or by its label when the title holds controls', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={() => {}} fullScreen title="New schedule">
+          <p>Form</p>
+        </Dialog>,
+      );
+    });
+    const named = document.querySelector('[role="dialog"]')!;
+    expect(
+      document.getElementById(named.getAttribute('aria-labelledby')!)
+        ?.textContent,
+    ).toBe('New schedule');
+
+    act(() => {
+      root.render(
+        <Dialog
+          open
+          onClose={() => {}}
+          fullScreen
+          label="Review changes"
+          title={
+            <span>
+              Review changes <button type="button">Refresh</button>
+            </span>
+          }>
+          <p>Files</p>
+        </Dialog>,
+      );
+    });
+    const labelled = document.querySelector('[role="dialog"]')!;
+    expect(labelled.getAttribute('aria-label')).toBe('Review changes');
+    expect(labelled.hasAttribute('aria-labelledby')).toBe(false);
   });
 });

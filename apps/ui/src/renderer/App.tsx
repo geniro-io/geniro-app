@@ -24,7 +24,11 @@ import {
 } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
-import { AlertStrip } from './components/alert-strip';
+import {
+  AlertStrip,
+  type AlertStripConnection,
+  shareCoveredConnection,
+} from './components/alert-strip';
 import { AppUsageButton } from './components/app-usage-button';
 import { AvatarPicturesProvider } from './components/avatar-images';
 import { BackgroundJobsButton } from './components/background-jobs-button';
@@ -810,6 +814,38 @@ export function App(): React.JSX.Element {
     }
   }, [attachDaemon]);
 
+  const daemonConnection = useMemo((): AlertStripConnection | null => {
+    if (
+      (handle === null && view !== 'settings') ||
+      connected ||
+      (handle === null && startError === null)
+    ) {
+      return null;
+    }
+    return {
+      reason: connectionError ?? startError,
+      retrying: reconnecting,
+      onRetry: () => void connectDaemon(),
+    };
+  }, [
+    handle,
+    view,
+    connected,
+    startError,
+    connectionError,
+    reconnecting,
+    connectDaemon,
+  ]);
+
+  useEffect(() => {
+    shareCoveredConnection(
+      daemonConnection === null
+        ? null
+        : { connection: daemonConnection, wrap: remote },
+    );
+    return () => shareCoveredConnection(null);
+  }, [daemonConnection, remote]);
+
   useEffect(() => {
     let cancelled = false;
     const unsubscribeRestart = window.geniro.onDaemonRestarted(attachDaemon);
@@ -1347,15 +1383,7 @@ export function App(): React.JSX.Element {
                     )}
                     {showStartup ? null : (
                       <AlertStrip
-                        connection={
-                          connected || (handle === null && startError === null)
-                            ? null
-                            : {
-                                reason: connectionError ?? startError,
-                                retrying: reconnecting,
-                                onRetry: () => void connectDaemon(),
-                              }
-                        }
+                        connection={daemonConnection}
                         alerts={resourceAlerts.alerts}
                         agentName={agentName}
                         stoppingId={resourceAlerts.stoppingId}

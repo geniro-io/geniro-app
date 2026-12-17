@@ -2,6 +2,32 @@ import { useCardLayout } from '../components/transcript-card';
 import { ChatLink } from './browser/chat-link';
 import { shortLinkText } from './short-link';
 
+const LONG_TOKEN_LENGTH = 16;
+const AFTER_SLASH = /(?<=[^\s/]\/)(?!\/)/;
+
+/** A path or address with no space breaks after a folder's slash, before it falls back to breaking anywhere. */
+function breakAfterSlashes(text: string): React.ReactNode {
+  const tokens = text.split(/(\s+)/);
+  if (
+    !tokens.some(
+      (token) => token.length >= LONG_TOKEN_LENGTH && AFTER_SLASH.test(token),
+    )
+  ) {
+    return text;
+  }
+  return tokens.flatMap((token, tokenIndex) =>
+    token.length < LONG_TOKEN_LENGTH
+      ? [token]
+      : token
+          .split(AFTER_SLASH)
+          .flatMap((part, index) =>
+            index === 0
+              ? [part]
+              : [<wbr key={`${tokenIndex}-${index}`} />, part],
+          ),
+  );
+}
+
 /**
  * A transcript link, with the chat's link rules (`chats/browser/chat-link.tsx`).
  */
@@ -20,15 +46,11 @@ export function TranscriptLink({
       ? shortLinkText(children)
       : children;
   return (
-    // `break-all` for the same reason as inline code, and this one was
-    // measured as the widest offender in a real transcript: an autolinked
-    // URL is a single unbreakable token whose link TEXT is the URL, and one
-    // of them pushed the transcript 139px past its pane.
     <ChatLink
       href={href}
       title={shown === children ? title : (title ?? href)}
-      className="text-primary underline underline-offset-2 break-all">
-      {shown}
+      className="text-primary underline underline-offset-2 wrap-anywhere">
+      {typeof shown === 'string' ? breakAfterSlashes(shown) : shown}
     </ChatLink>
   );
 }

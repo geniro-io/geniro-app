@@ -1,5 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 
+import { TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
+
 /**
  * The composer shelf's one chip look: separate chips with equal gaps, one per
  * kind of thing, in two roles that differ by meaning.
@@ -11,10 +13,6 @@ import { cva, type VariantProps } from 'class-variance-authority';
  * their users: those would import it back, and a cycle through a `const` is a
  * temporal-dead-zone crash rather than a type error.
  */
-
-/** On a touch screen an invisible box stretches a short control's press target past 44px. */
-export const TOUCH_REACH_CLASS =
-  'relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-[10px]';
 
 /**
  * Every chip is 24px high whatever it holds, so the row's `items-center` puts

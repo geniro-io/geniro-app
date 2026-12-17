@@ -320,6 +320,20 @@ export function fileKindOf(path: string): FileKind {
   return 'unknown';
 }
 
+/**
+ * Whether a link's own words do not say what its path is: a plain link to a
+ * name with no extension (`/etc/shells`, `bin/foo`, `id_rsa`) reads as a folder
+ * by its name, yet is as often a file. Only the path itself tells, so a click
+ * reads it first.
+ */
+export function needsContentProbe(link: FileLink): boolean {
+  return (
+    link.intent === 'auto' &&
+    !link.path.endsWith('/') &&
+    fileKindOf(link.path) === 'folder'
+  );
+}
+
 const OPENS_IN_APP: ReadonlySet<FileKind> = new Set<FileKind>([
   'markdown',
   'text',

@@ -1493,7 +1493,10 @@ export function ChatHeader({
       )}
 
       {phone ? (
-        <BottomSheet open={sheetOpen} onClose={() => setSheetOpen(false)}>
+        <BottomSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          label="Thread actions">
           <ul className="m-0 list-none p-0 pb-[12px]">
             {sheetRows.map((row) => (
               <SheetRow

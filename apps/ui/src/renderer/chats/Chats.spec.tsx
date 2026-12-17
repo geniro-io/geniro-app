@@ -280,6 +280,7 @@ vi.mock('../remote/remote-session', async (importOriginal) => {
 const chatHeaderRenders = vi.hoisted(() => ({
   count: 0,
   members: [] as readonly { name: string; lead: boolean; called: boolean }[],
+  changesCount: null as number | null | undefined,
 }));
 vi.mock('./chat-header', async (importOriginal) => {
   const actual = await importOriginal<typeof chatHeaderModule>();
@@ -291,6 +292,7 @@ vi.mock('./chat-header', async (importOriginal) => {
     ) {
       chatHeaderRenders.count += 1;
       chatHeaderRenders.members = props.members ?? [];
+      chatHeaderRenders.changesCount = props.changesCount;
       return createElement(actual.ChatHeader, props);
     },
   };
@@ -4668,6 +4670,7 @@ describe('Chats — the changes chip', () => {
       movedOffStart: false,
       upstreamBase: null,
       baseSha: null,
+      pullRequest: null,
     }));
     window.geniro.getChangesSince = getChangesSince;
     window.geniro.getPullRequestsByRef = vi.fn(
@@ -4728,6 +4731,7 @@ describe('Chats — the changes chip', () => {
     movedOffStart: false,
     upstreamBase: null,
     baseSha: null,
+    pullRequest: null,
   };
   const mergedInfo = {
     number: 87,
@@ -4923,6 +4927,44 @@ describe('Chats — the changes chip', () => {
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
       'mine.ts',
     );
+  });
+
+  it('draws the changes of a pull request on a thread opened off the sidebar’s list, its folder gone', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          params?.scope === 'all'
+            ? [
+                {
+                  ...run1,
+                  status: 'completed',
+                  archivedAt: '2026-12-01T00:00:00.000Z',
+                  cwd: '/gone',
+                  startSha: 'e'.repeat(40),
+                  pullRequests: [mergedRow],
+                },
+              ]
+            : [],
+        ),
+    );
+    window.geniro.getChangesSince = vi.fn(async () => ({
+      ...goneFolder,
+      unavailableReason: 'Not a git repository.',
+    }));
+    const getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+    );
+    window.geniro.getPullRequestsByRef = getPullRequestsByRef;
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { openRunId: 'r1' });
+    await flushChats();
+    await flushChats();
+
+    expect(getPullRequestsByRef).toHaveBeenCalledWith([
+      expect.objectContaining({ number: 87, url: mergedUrl }),
+    ]);
+    expect(chipOf(container)?.textContent).toContain('3 files');
+    expect(chatHeaderRenders.changesCount).toBe(3);
   });
 });
 

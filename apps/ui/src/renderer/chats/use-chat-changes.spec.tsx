@@ -30,6 +30,7 @@ const reading = (changes: GitChange[]): GitChanges => ({
   movedOffStart: false,
   upstreamBase: null,
   baseSha: START_SHA,
+  pullRequest: null,
 });
 
 let root: Root | null = null;
@@ -270,6 +271,7 @@ describe('useChatChanges', () => {
         changes: [change('apps/web/card-padding.ts', 2, 2)],
         upstreamBase: null,
         baseSha: START_SHA,
+        pullRequest: null,
       },
     ]);
   });

@@ -239,6 +239,61 @@ describe('GitLab merge requests', () => {
       container.remove();
     });
 
+    const readOf = async (
+      runs: readonly { pullRequests?: RunPullRequest[] }[],
+    ): Promise<{ current: ReadonlyMap<string, PullRequestRefResult> }> => {
+      const seen = { current: new Map() as ReadonlyMap<string, PullRequestRefResult> };
+      const Probe = (): null => {
+        seen.current = useThreadPullRequests(runs).byKey;
+        return null;
+      };
+      container = document.createElement('div');
+      root = createRoot(container);
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return seen;
+    };
+
+    it('asks about a list longer than one call takes in parts, and keeps every answer', async () => {
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(
+          refs.map((ref) => ({
+            ref,
+            pullRequest: null,
+          })),
+        ),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const rows = Array.from({ length: 501 }, (_, index) =>
+        row('platform', index + 1, index + 1),
+      );
+
+      const seen = await readOf([{ pullRequests: rows }]);
+
+      expect(asked.mock.calls.map(([refs]) => refs.length)).toEqual([500, 1]);
+      expect(seen.current.size).toBe(501);
+    });
+
+    it('answers a resolve that failed as read with nothing, rather than as not asked yet', async () => {
+      const asked = vi.fn(() => Promise.reject(new Error('gh crashed')));
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+
+      const seen = await readOf([{ pullRequests: [row('platform', 5, 1)] }]);
+
+      expect(asked).toHaveBeenCalled();
+      expect([...seen.current.values()]).toEqual([
+        expect.objectContaining({ pullRequest: null }),
+      ]);
+    });
+
     it('asks the Electron channel for a run’s merge request with its kind, host and path', async () => {
       const asked = vi.fn(() => Promise.resolve([]));
       (window as unknown as { geniro: unknown }).geniro = {

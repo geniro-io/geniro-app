@@ -752,6 +752,7 @@ interface ComposerProject {
 const FOLDER_PROJECT: ComposerProject = { projectId: null, source: 'folder' };
 const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
+const NO_RUN_ROWS: readonly ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
@@ -7069,7 +7070,19 @@ export function Chats({
    * and listing it beside these put the thread's own pull request on the panel
    * twice.
    */
-  const { byKey: resolvedThreadPullRequests } = useThreadPullRequests(runs);
+  const { byKey: listedPullRequests } = useThreadPullRequests(runs);
+  const activeRunRows = useMemo(
+    () => (isHosted || activeRun === null ? NO_RUN_ROWS : [activeRun]),
+    [isHosted, activeRun],
+  );
+  const { byKey: activePullRequests } = useThreadPullRequests(activeRunRows);
+  const resolvedThreadPullRequests = useMemo(
+    () =>
+      activePullRequests.size === 0
+        ? listedPullRequests
+        : new Map([...listedPullRequests, ...activePullRequests]),
+    [listedPullRequests, activePullRequests],
+  );
   const openedByActiveThread = useMemo(
     () => threadPullRequestsOf(activeRun ?? null, resolvedThreadPullRequests),
     [activeRun, resolvedThreadPullRequests],

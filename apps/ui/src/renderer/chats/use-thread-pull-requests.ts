@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type {
-  ChangesPullRequest,
-  PullRequestInfo,
-  PullRequestRef,
-  PullRequestRefResult,
+import {
+  type ChangesPullRequest,
+  MAX_PULL_REQUEST_REFS,
+  type PullRequestInfo,
+  type PullRequestRef,
+  type PullRequestRefResult,
 } from '../../shared/contracts';
 import type { PullRequestRef as ParsedPullRequestRef } from '../../shared/pull-request-ref';
 import {
@@ -138,25 +139,39 @@ export function useThreadPullRequests(
       }
       const generation = issued.current + 1;
       issued.current = generation;
-      try {
-        const results = await window.geniro.getPullRequestsByRef(wanted);
-        // Last to RESOLVE is not last to be asked for: a refresh fired while a
-        // slower read is in flight must not have the older answer land second.
-        if (issued.current !== generation) {
-          return;
-        }
-        readAt.current = Date.now();
-        setByKey((previous) => {
-          const next = new Map(previous);
-          for (const result of results) {
-            next.set(keyOf(result.ref), result);
-          }
-          return next;
-        });
-      } catch {
-        // One failed resolve costs this pass and nothing else — the next focus,
-        // or the next thread to open a pull request, asks again.
+      const parts: PullRequestRef[][] = [];
+      for (let at = 0; at < wanted.length; at += MAX_PULL_REQUEST_REFS) {
+        parts.push(wanted.slice(at, at + MAX_PULL_REQUEST_REFS));
       }
+      const answers = await Promise.all(
+        parts.map((part) =>
+          window.geniro.getPullRequestsByRef(part).then(
+            (results) => ({ results, failed: false }),
+            () => ({
+              results: part.map(
+                (ref): PullRequestRefResult => ({ ref, pullRequest: null }),
+              ),
+              failed: true,
+            }),
+          ),
+        ),
+      );
+      if (issued.current !== generation) {
+        return;
+      }
+      readAt.current = Date.now();
+      setByKey((previous) => {
+        const next = new Map(previous);
+        for (const { results, failed } of answers) {
+          for (const result of results) {
+            const key = keyOf(result.ref);
+            if (!failed || !next.has(key)) {
+              next.set(key, result);
+            }
+          }
+        }
+        return next;
+      });
     },
     [],
   );

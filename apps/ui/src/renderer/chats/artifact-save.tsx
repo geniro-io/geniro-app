@@ -12,13 +12,7 @@ import {
 } from './published-artifact';
 
 export interface ArtifactSaver {
-  /**
-   * Whether this window can save a page at all: it can address the page, and the
-   * save panel opens on the computer the reader sits at. A paired browser reads
-   * the page here, but the panel would open on the Mac, so every control that
-   * stands for the save (the icon, the dialog's, a menu entry) is drawn only
-   * where this is true.
-   */
+  /** False in a paired browser, whose save panel would open on the Mac, and where no page URL can be built. */
   canSave: boolean;
   save: (artifact: PublishedArtifact) => void;
   /** True while the document is being fetched or the panel is open. */
@@ -79,11 +73,8 @@ export function useArtifactSaver(): ArtifactSaver {
 /**
  * The control itself — an icon button, drawn wherever a page can be reached.
  *
- * It renders NOTHING where {@link ArtifactSaver.canSave} is false: without a URL
- * builder in context, on the rule the frame beside it follows (a page this app
- * cannot address is one it cannot fetch), and in a paired browser, whose save
- * channel is refused remotely. Either way a button here would be a press that
- * does nothing, or one that ends in an error about the Mac.
+ * It renders NOTHING where {@link ArtifactSaver.canSave} is false: a press there
+ * would do nothing, or end in an error about the Mac.
  */
 export function ArtifactSaveButton({
   artifact,

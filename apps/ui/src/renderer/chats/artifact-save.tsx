@@ -4,6 +4,7 @@ import { useContext, useState } from 'react';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { artifactFileName, buildArtifactFile } from './artifact-export';
 import {
   ArtifactUrlContext,
@@ -11,6 +12,14 @@ import {
 } from './published-artifact';
 
 export interface ArtifactSaver {
+  /**
+   * Whether this window can save a page at all: it can address the page, and the
+   * save panel opens on the computer the reader sits at. A paired browser reads
+   * the page here, but the panel would open on the Mac, so every control that
+   * stands for the save (the icon, the dialog's, a menu entry) is drawn only
+   * where this is true.
+   */
+  canSave: boolean;
   save: (artifact: PublishedArtifact) => void;
   /** True while the document is being fetched or the panel is open. */
   saving: boolean;
@@ -34,6 +43,7 @@ export interface ArtifactSaver {
  */
 export function useArtifactSaver(): ArtifactSaver {
   const urlFor = useContext(ArtifactUrlContext);
+  const canSave = urlFor !== null && !isRemoteRuntime();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,15 +73,17 @@ export function useArtifactSaver(): ArtifactSaver {
     [urlFor],
   );
 
-  return { save, saving, error };
+  return { canSave, save, saving, error };
 }
 
 /**
  * The control itself — an icon button, drawn wherever a page can be reached.
  *
- * It renders NOTHING without a URL builder in context, on the rule the frame
- * beside it follows: a page this app cannot address is one it cannot fetch, so
- * a button here would be a press that silently does nothing.
+ * It renders NOTHING where {@link ArtifactSaver.canSave} is false: without a URL
+ * builder in context, on the rule the frame beside it follows (a page this app
+ * cannot address is one it cannot fetch), and in a paired browser, whose save
+ * channel is refused remotely. Either way a button here would be a press that
+ * does nothing, or one that ends in an error about the Mac.
  */
 export function ArtifactSaveButton({
   artifact,
@@ -82,8 +94,7 @@ export function ArtifactSaveButton({
   saver: ArtifactSaver;
   className?: string;
 }): React.JSX.Element | null {
-  const urlFor = useContext(ArtifactUrlContext);
-  if (urlFor === null) {
+  if (!saver.canSave) {
     return null;
   }
   return (

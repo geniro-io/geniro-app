@@ -82,10 +82,13 @@ export function Dialog({
   initialFocus,
   coversBrowser = true,
   dismissible = true,
+  label,
 }: {
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  /** The dialog's name for assistive tech, in place of a title that holds more than its name. */
+  label?: string;
   children: React.ReactNode;
   className?: string;
   /** Fill the window, with no card border, rounded corners or content padding. */
@@ -116,6 +119,7 @@ export function Dialog({
   dismissible?: boolean;
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
+  const titleId = React.useId();
   const insideViewer = React.useContext(InViewerDialog);
   const isViewer = fullScreen || viewer;
   const close = usePhoneBackEntry(
@@ -214,6 +218,10 @@ export function Dialog({
       popover="manual"
       role="dialog"
       aria-modal="true"
+      aria-label={label}
+      aria-labelledby={
+        label === undefined && title !== undefined ? titleId : undefined
+      }
       data-covers-browser={coversBrowser ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
@@ -281,6 +289,7 @@ export function Dialog({
               nothing: text is left-aligned in its box either way, and the ✕
               was already at the edge through `justify-between`. */}
           <div
+            id={titleId}
             data-slot="dialog-title"
             className="min-w-0 flex-1 type-page-header">
             {title}

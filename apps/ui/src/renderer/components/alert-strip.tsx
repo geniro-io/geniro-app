@@ -16,7 +16,9 @@ import { resourceAlertParts } from '../resource-alerts/resource-alert-text';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
 import { Expand } from './ui/expand';
+import { FOCUSABLE_SELECTOR } from './ui/focus-trap';
 import { Popover } from './ui/popover';
+import { useReturnFocus } from './ui/return-focus';
 import { cn } from './ui/utils';
 
 export interface AlertStripConnection {
@@ -70,32 +72,54 @@ function subscribeCovered(listener: () => void): () => void {
   };
 }
 
+/** The surface holding `line`, or its first tab stop when the surface itself takes no focus. */
+function surfaceOf(line: HTMLElement | null): HTMLElement | null {
+  const surface = line?.parentElement ?? null;
+  if (surface === null || surface.hasAttribute('tabindex')) {
+    return surface;
+  }
+  return (
+    [...surface.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].find(
+      (element) => element.tabIndex >= 0 && !line?.contains(element),
+    ) ?? null
+  );
+}
+
 /**
  * The strip's connection line again, inside a surface drawn over the strip (a
  * full-screen dialog, a phone page or layer), so a lost daemon shows on every
- * screen.
+ * screen. Once it goes, focus it held goes back to what held focus when it came,
+ * else to the surface.
  */
 export function CoveredConnectionStrip(): React.JSX.Element | null {
   const covered = useSyncExternalStore(
     subscribeCovered,
     () => coveredConnection,
   );
+  const lineRef = useRef<HTMLDivElement | null>(null);
+  useReturnFocus(
+    covered !== null,
+    () => surfaceOf(lineRef.current),
+    () => lineRef.current,
+  );
   if (covered === null) {
     return null;
   }
   return (
-    <AlertStrip
-      connection={covered.connection}
-      alerts={NO_ALERTS}
-      agentName={String}
-      stoppingId={null}
-      error={null}
-      onOpenProcesses={ignore}
-      onStop={ignore}
-      onDismiss={ignore}
-      wrap={covered.wrap}
-      className="shrink-0"
-    />
+    <div ref={lineRef} className="contents">
+      <AlertStrip
+        connection={covered.connection}
+        alerts={NO_ALERTS}
+        agentName={String}
+        stoppingId={null}
+        error={null}
+        onOpenProcesses={ignore}
+        onStop={ignore}
+        onDismiss={ignore}
+        wrap={covered.wrap}
+        className="shrink-0"
+      />
+    </div>
   );
 }
 

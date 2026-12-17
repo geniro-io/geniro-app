@@ -34,8 +34,12 @@ const TOKENS = Object.fromEntries(
  * never a status: as a border it becomes the body text colour, as its text does.
  *
  * Left as the page wrote it: anything already reading a `--geniro-` token,
- * style sheets loaded from a CDN (the browser does not let a page read them),
- * SVG and canvas drawing, translucent shadows, and the layout.
+ * every custom property (the page's own, and the host's tokens on the root:
+ * a rewritten `--geniro-radius` would read itself and every corner under it
+ * would square off), a dark translucent shade (a scrim stays translucent and
+ * black in both themes), style sheets loaded from a CDN (the browser does not
+ * let a page read them), SVG and canvas drawing, translucent shadows, and the
+ * layout.
  */
 function paletteScript(skip: string): string {
   return `
@@ -116,6 +120,8 @@ function paletteScript(skip: string): string {
   }
   var NEUTRAL = 0.02;
   var WARM = 0.07;
+  var SHADE_MIN = 0.25;
+  var SHADE_MAX = 0.95;
   function neutral(t) {
     if (t.chroma < NEUTRAL) return true;
     if (Math.sqrt(Math.pow(t.a - ground.a, 2) + Math.pow(t.b - ground.b, 2)) < NEUTRAL) return true;
@@ -286,8 +292,13 @@ function paletteScript(skip: string): string {
     }
     return null;
   }
+  function shade(c) {
+    if (c.a < SHADE_MIN || c.a >= SHADE_MAX) return false;
+    var t = describe(c);
+    return t.chroma < WARM && t.l < 0.5;
+  }
   function background(c, state, ctx) {
-    if (c.a < 0.04) return null;
+    if (c.a < 0.04 || shade(c)) return null;
     var t = onGround(c), d = Math.abs(t.l - ground.l);
     if (quiet(t)) {
       if (d >= 0.35) return spansArea(ctx) ? T.subtle : T.fg;
@@ -383,6 +394,7 @@ function paletteScript(skip: string): string {
     var props = [];
     for (var i = 0; i < style.length; i++) props.push(style[i]);
     props.forEach(function (prop) {
+      if (prop.indexOf('--') === 0) return;
       var role = roleOf(prop);
       if (!role) return;
       var next = remap(style.getPropertyValue(prop), role, state, ctx);

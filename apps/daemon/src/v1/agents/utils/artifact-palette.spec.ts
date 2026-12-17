@@ -72,6 +72,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   document.head.innerHTML = '';
   document.body.innerHTML = '';
+  document.documentElement.removeAttribute('style');
 });
 
 describe('ARTIFACT_PALETTE_SCRIPT', () => {
@@ -187,6 +188,62 @@ describe('ARTIFACT_PALETTE_SCRIPT', () => {
     expect(document.getElementById('drawn')!.getAttribute('style')).toBe(
       'fill: #dc2626; color: #dc2626',
     );
+  });
+});
+
+describe('ARTIFACT_PALETTE_SCRIPT on custom properties and translucent fills', () => {
+  const settle = (): Promise<void> =>
+    new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+  it('leaves the host’s tokens on the root and a page’s own custom properties as written, so a radius read without a fallback stays 8px', async () => {
+    document.documentElement.style.setProperty('--geniro-radius', '8px');
+    const sheet = page(
+      ':root { --card-radius: 12px; } .card { border-radius: var(--geniro-radius); } .own { border-radius: var(--card-radius); }',
+      '<div class="card own"></div>',
+    );
+    run();
+
+    expect(
+      document.documentElement.style.getPropertyValue('--geniro-radius'),
+    ).toBe('8px');
+    expect(ruleOf(sheet, ':root').getPropertyValue('--card-radius')).toBe(
+      '12px',
+    );
+    expect(ruleOf(sheet, '.card').getPropertyValue('border-radius')).toBe(
+      'var(--geniro-radius)',
+    );
+    expect(ruleOf(sheet, '.own').getPropertyValue('border-radius')).toContain(
+      '--geniro-radius',
+    );
+
+    document.documentElement.style.setProperty('--geniro-radius', '10px');
+    await settle();
+    expect(
+      document.documentElement.style.getPropertyValue('--geniro-radius'),
+    ).toBe('10px');
+  });
+
+  it('keeps a dark translucent scrim translucent and black on a light and on a dark page, and a faint hover shade a visible panel', () => {
+    for (const ground of ['#ffffff', '#111111']) {
+      observers.splice(0).forEach((observer) => observer.disconnect());
+      const sheet = page(
+        `body { background: ${ground}; } .scrim { background: rgba(0,0,0,.45); } .tailwind { background: rgb(15 23 42 / .6); } .row:hover { background: rgba(0,0,0,.05); }`,
+        '<div class="scrim"></div><div class="tailwind"></div><div class="row"></div>',
+      );
+      run();
+
+      expect(ruleOf(sheet, '.scrim').getPropertyValue('background-color')).toBe(
+        'rgba(0, 0, 0, 0.45)',
+      );
+      expect(
+        ruleOf(sheet, '.tailwind').getPropertyValue('background-color'),
+      ).toBe('rgba(15, 23, 42, 0.6)');
+      expect(
+        ruleOf(sheet, '.row:hover').getPropertyValue('background-color'),
+      ).toContain('--geniro-subtle');
+    }
   });
 });
 

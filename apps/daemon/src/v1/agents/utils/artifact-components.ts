@@ -1,5 +1,8 @@
 import { themeVar } from './artifact-runtime';
 
+/** Room a `g-code` block keeps at its right for the copy button over it. */
+export const CODE_COPY_ROOM = '104px';
+
 /**
  * The components a page of the new format is built from, each a custom element
  * the agent writes as a tag. Styled by {@link ARTIFACT_COMPONENT_STYLE}, upgraded
@@ -214,6 +217,9 @@ ${TONES.slice(1)
 :where(g-code) { position: relative; display: block; min-width: 0; }
 :where(g-code:not([data-g-ready])) { overflow-x: auto; white-space: pre; font-family: ${mono}; font-size: 12px; }
 :where(g-code pre) { margin: 0; padding: 10px 12px; overflow-x: auto; font-size: 12px; line-height: 1.55; background: ${subtle}; border-radius: ${radius}; }
+@media screen {
+  :where(g-code[data-g-ready] > pre) { padding-right: ${CODE_COPY_ROOM}; }
+}
 :where(g-code [data-g="copy"]) { position: absolute; top: 6px; right: 6px; padding: 2px 8px; font: inherit; font-size: 12px; color: ${fg}; background: ${surface}; border: 1px solid ${border}; border-radius: calc(${radius} - 2px); cursor: pointer; }
 :where(g-compare) { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 @container (min-width: 640px) { :where(g-compare) { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); } }

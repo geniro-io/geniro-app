@@ -1,5 +1,7 @@
 import type {
+  AgentKind,
   InstructionBlock,
+  Team,
   TeamAgentPoolMember,
   TeamMember,
   TeamOverlay,
@@ -197,7 +199,7 @@ export function overrideFields(
   });
 }
 
-/** Back to the team's value for `fields` (the whole Model group when `agent` is among them). */
+/** Back to the team's value for `fields` (every CLI-bound field when `agent` is among them; the approval only when named). */
 export function resetFields(
   overlay: TeamOverlay,
   memberId: string,
@@ -205,7 +207,13 @@ export function resetFields(
 ): TeamOverlay {
   return withOwn(overlay, memberId, (own) => {
     if (fields.includes('agent')) {
-      return { ...own, settings: {} };
+      const approval = fields.includes('approval')
+        ? undefined
+        : own.settings?.approval;
+      return {
+        ...own,
+        settings: approval === undefined ? {} : { approval },
+      };
     }
     const settings = { ...own.settings };
     for (const field of fields) {
@@ -361,4 +369,211 @@ export function withoutOrphan(
     return { ...overlay, members };
   }
   return overlay;
+}
+
+/** A member field a project's overlay can change, as the Changes list names it. */
+export type OverlayChangeField =
+  | OverlaySettingsField
+  | 'pool'
+  | 'mcpDisabled'
+  | 'mcpRegistryDisabled'
+  | 'mcpAllowed'
+  | 'extraInstructions';
+
+export const OVERLAY_FIELD_LABEL: Record<OverlayChangeField, string> = {
+  agent: 'Agent',
+  model: 'Model',
+  effort: 'Effort',
+  contextWindow: 'Context window',
+  modelParameters: 'Model settings',
+  autoCompactPercent: 'Auto-compact',
+  approval: 'Approval',
+  configDir: 'Profile',
+  pool: 'Fallbacks',
+  mcpDisabled: 'MCP servers',
+  mcpRegistryDisabled: 'Geniro servers',
+  mcpAllowed: 'Servers it loads',
+  extraInstructions: 'Extra instructions',
+};
+
+/** A value as the Changes list compares it: absent, or what the field holds. */
+export type OverlayChangeValue = unknown;
+
+/**
+ * One thing a project's overlay changes in its team: a member's setting, or a
+ * default the project's chat set for every member of one CLI (`allMembers`).
+ * `teamValue` is what runs without the change; `undo` gives the overlay back
+ * without it alone.
+ */
+export interface OverlayChange {
+  key: string;
+  /** The member it changes; null for an every-member-of-a-CLI default. */
+  memberId: string | null;
+  /** The CLI an every-member default is for; null for a member's own change. */
+  cli: AgentKind | null;
+  field: OverlayChangeField;
+  teamValue: OverlayChangeValue;
+  projectValue: OverlayChangeValue;
+  undo: (overlay: TeamOverlay) => TeamOverlay;
+}
+
+function withoutAllMembersField(
+  overlay: TeamOverlay,
+  cli: AgentKind,
+  field: OverlayModelField,
+): TeamOverlay {
+  const allMembers = { ...overlay.allMembers };
+  const defaults = { ...allMembers[cli] };
+  delete defaults[field];
+  if (Object.keys(defaults).length === 0) {
+    delete allMembers[cli];
+  } else {
+    allMembers[cli] = defaults;
+  }
+  return { ...overlay, allMembers };
+}
+
+const SETTINGS_ORDER: readonly OverlaySettingsField[] = [
+  'agent',
+  ...OVERLAY_MODEL_FIELDS,
+];
+
+/**
+ * Every change a project's overlay makes to its team, one row each, in the
+ * team's member order then the per-CLI defaults: what the project's page lists
+ * under Changes. The overlay's own blocks are additions, not changes, and are
+ * left out.
+ */
+export function overlayChanges(
+  team: Pick<Team, 'members'>,
+  overlay: TeamOverlay,
+): OverlayChange[] {
+  const changes: OverlayChange[] = [];
+  for (const member of team.members) {
+    const own = overlay.members?.[member.id];
+    if (own === undefined) {
+      continue;
+    }
+    const teamSide = effectiveMemberOf(member, { ...overlay, members: {} });
+    const projectSide = effectiveMemberOf(member, overlay);
+    const settings = own.settings ?? {};
+    for (const field of SETTINGS_ORDER) {
+      if (settings[field] === undefined) {
+        continue;
+      }
+      changes.push({
+        key: `${member.id}:${field}`,
+        memberId: member.id,
+        cli: null,
+        field,
+        teamValue: teamSide[field],
+        projectValue: settings[field],
+        undo: (current) => resetFields(current, member.id, [field]),
+      });
+    }
+    if (own.pool !== undefined) {
+      changes.push({
+        key: `${member.id}:pool`,
+        memberId: member.id,
+        cli: null,
+        field: 'pool',
+        teamValue: member.pool ?? [],
+        projectValue: own.pool,
+        undo: (current) => withMemberPool(current, member.id, undefined),
+      });
+    }
+    if (own.mcpDisabled !== undefined) {
+      changes.push({
+        key: `${member.id}:mcpDisabled`,
+        memberId: member.id,
+        cli: null,
+        field: 'mcpDisabled',
+        teamValue: member.mcpDisabled ?? [],
+        projectValue: projectSide.mcpDisabled ?? [],
+        undo: (current) => withMemberMcpDisabled(current, member.id, undefined),
+      });
+    }
+    if (own.mcpRegistryDisabled !== undefined) {
+      changes.push({
+        key: `${member.id}:mcpRegistryDisabled`,
+        memberId: member.id,
+        cli: null,
+        field: 'mcpRegistryDisabled',
+        teamValue: member.mcpRegistryDisabled ?? [],
+        projectValue: projectSide.mcpRegistryDisabled ?? [],
+        undo: (current) =>
+          withMemberMcpRegistryDisabled(current, member.id, undefined),
+      });
+    }
+    if (own.mcpAllowed !== undefined) {
+      changes.push({
+        key: `${member.id}:mcpAllowed`,
+        memberId: member.id,
+        cli: null,
+        field: 'mcpAllowed',
+        teamValue: member.mcpAllowed ?? null,
+        projectValue: own.mcpAllowed,
+        undo: (current) => withMemberMcpAllowed(current, member.id, undefined),
+      });
+    }
+    if ((own.extraInstructions ?? '').trim() !== '') {
+      changes.push({
+        key: `${member.id}:extraInstructions`,
+        memberId: member.id,
+        cli: null,
+        field: 'extraInstructions',
+        teamValue: null,
+        projectValue: own.extraInstructions,
+        undo: (current) => withExtraInstructions(current, member.id, ''),
+      });
+    }
+  }
+  for (const [cli, defaults] of Object.entries(overlay.allMembers ?? {})) {
+    if (defaults === undefined) {
+      continue;
+    }
+    for (const field of OVERLAY_MODEL_FIELDS) {
+      if (defaults[field] === undefined) {
+        continue;
+      }
+      changes.push({
+        key: `all:${cli}:${field}`,
+        memberId: null,
+        cli: cli as AgentKind,
+        field,
+        teamValue: null,
+        projectValue: defaults[field],
+        undo: (current) =>
+          withoutAllMembersField(current, cli as AgentKind, field),
+      });
+    }
+  }
+  return changes;
+}
+
+/** How many of the team's members run differently in the project: a change of its own, or a per-CLI default reaching its CLI. */
+export function changedMemberCount(
+  team: Pick<Team, 'members'>,
+  overlay: TeamOverlay,
+): number {
+  const changed = new Set(
+    overlayChanges(team, overlay).flatMap((change) =>
+      change.memberId === null ? [] : [change.memberId],
+    ),
+  );
+  for (const member of team.members) {
+    const agent = overlay.members?.[member.id]?.settings?.agent ?? member.agent;
+    const defaults = overlay.allMembers?.[agent];
+    if (defaults !== undefined && Object.keys(defaults).length > 0) {
+      changed.add(member.id);
+    }
+  }
+  return changed.size;
+}
+
+/** Every change undone at once: the member changes and the per-CLI defaults; the overlay's own blocks stay. */
+export function withoutChanges(overlay: TeamOverlay): TeamOverlay {
+  const next: TeamOverlay = { ...overlay, members: {} };
+  delete next.allMembers;
+  return next;
 }

@@ -96,6 +96,26 @@ export const Open: Story = {
   ),
 };
 
+/** A member's extra text for one project: its title names what it is, and is not edited. */
+export const FixedTitle: Story = {
+  args: { initial: [] },
+  render: () => (
+    <ul className="w-[640px]">
+      <InstructionBlockCard
+        id="extra"
+        title="Extra for Grace"
+        text="Compare every price with the catalog fixture before you approve."
+        defaultOpen
+        fixedTitle
+        removeLabel="Remove"
+        onTitleChange={() => undefined}
+        onTextChange={() => undefined}
+        onRemove={() => undefined}
+      />
+    </ul>
+  ),
+};
+
 export const WithIssues: Story = {
   args: { initial: [] },
   render: () => (

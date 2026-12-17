@@ -1558,8 +1558,8 @@ export function App(): React.JSX.Element {
                                     setSettingsSectionOpen(true);
                                     setView('settings');
                                   }}
-                                  onOpenProject={(projectId) => {
-                                    setProjectRequest({ projectId });
+                                  onOpenProject={(projectId, tab) => {
+                                    setProjectRequest({ projectId, tab });
                                     setView('projects');
                                   }}
                                   onOpenThread={openThreadFromPage}

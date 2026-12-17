@@ -14,11 +14,11 @@ import {
 } from '../components/tab-strip';
 import { cn } from '../components/ui/utils';
 
-export type TeamTab = 'team' | 'memory' | 'stats';
+export type TeamTab = 'setup' | 'memory' | 'stats';
 
 /**
  * A team's page: the 46px header (Teams › name, the save state, the actions),
- * the summary strip, any banner, then the Team / Memory / Statistics tabs. The
+ * the summary strip, any banner, then the Setup / Memory / Statistics tabs. The
  * page scrolls in its own column — never the window — with the member sheet
  * beside it on the right, so the page narrows while the sheet is open.
  */
@@ -32,7 +32,7 @@ export function TeamPage({
   tab,
   onTab,
   memoryCount,
-  teamTab,
+  setupTab,
   memoryTab,
   statsTab,
   sheet,
@@ -48,7 +48,7 @@ export function TeamPage({
   onTab: (tab: TeamTab) => void;
   /** Team memories; null while not counted. */
   memoryCount: number | null;
-  teamTab: React.ReactNode;
+  setupTab: React.ReactNode;
   memoryTab: React.ReactNode;
   statsTab: React.ReactNode;
   sheet?: React.ReactNode;
@@ -56,7 +56,7 @@ export function TeamPage({
 }): React.JSX.Element {
   const idPrefix = useId();
   const tabs: TabStripTab<TeamTab>[] = [
-    { id: 'team', label: 'Team' },
+    { id: 'setup', label: 'Setup' },
     { id: 'memory', label: 'Memory', count: memoryCount },
     { id: 'stats', label: 'Statistics' },
   ];
@@ -103,7 +103,7 @@ export function TeamPage({
               label="Team sections"
               idPrefix={idPrefix}
             />
-            {panel('team', teamTab)}
+            {panel('setup', setupTab)}
             {panel('memory', memoryTab)}
             {panel('stats', statsTab)}
           </div>

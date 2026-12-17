@@ -189,7 +189,9 @@ function configTarget(
   );
 }
 
-function unselectedTab(tab: 'settings' | 'instructions'): HTMLElement | null {
+function unselectedTab(
+  tab: 'team' | 'settings' | 'instructions',
+): HTMLElement | null {
   const element = document.getElementById(tabId('project', tab));
   return element !== null &&
     visible(element) &&
@@ -229,9 +231,9 @@ function teamTarget(
       text: 'Open Choose a team… and pick a team. Its members then run this project.',
     };
   }
-  const settings = unselectedTab('settings');
-  return settings !== null
-    ? { element: settings, text: 'Open the Settings tab.' }
+  const whoRuns = unselectedTab('team');
+  return whoRuns !== null
+    ? { element: whoRuns, text: 'Open the Who runs it tab.' }
     : intoProject(context.projectName);
 }
 
@@ -255,9 +257,9 @@ function ruleTarget(context: CoachContext): CoachTarget | null {
         text: 'Open a member to give it a rule only for this project.',
       };
     }
-    const settings = unselectedTab('settings');
-    return settings !== null
-      ? { element: settings, text: 'Open the Settings tab.' }
+    const whoRuns = unselectedTab('team');
+    return whoRuns !== null
+      ? { element: whoRuns, text: 'Open the Who runs it tab.' }
       : intoProject(context.projectName);
   }
   const panel = document.getElementById(tabPanelId('project', 'instructions'));
@@ -266,12 +268,12 @@ function ruleTarget(context: CoachContext): CoachTarget | null {
       ? null
       : ([...panel.querySelectorAll<HTMLElement>('button')].find(
           (button) =>
-            button.textContent?.trim() === 'Add block' && visible(button),
+            button.textContent?.trim() === 'Add instruction' && visible(button),
         ) ?? null);
   if (add !== null) {
     return {
       element: add,
-      text: 'Press Add block, then write a rule, for example: run the end-to-end tests.',
+      text: 'Press Add instruction, pick Every run, then write a rule, for example: run the end-to-end tests.',
     };
   }
   const instructions = unselectedTab('instructions');

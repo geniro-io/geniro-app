@@ -35,7 +35,8 @@ export function UnboundRunConfigs({
     <div data-slot="unbound-run-configs">
       <SettingsGroup
         title="Run configurations without a project"
-        count={`${unbound.length} · they stay in the + menu under No project until moved`}>
+        count={unbound.length}
+        hint="They stay in the + menu under No project until moved.">
         <SettingsList aria-label="Without a project">
           {unbound.map((config) => (
             <SettingsPanelRow

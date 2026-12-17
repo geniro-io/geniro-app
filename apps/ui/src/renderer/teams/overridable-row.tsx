@@ -79,7 +79,7 @@ function ScopeReset({
 }
 
 /** The group heading's mark: the tag, and the reset beside it once overridden. */
-function ScopeMark(props: ScopeProps): React.JSX.Element {
+export function ScopeMark(props: ScopeProps): React.JSX.Element {
   if (!props.overridden) {
     return <ScopeTag {...props} />;
   }

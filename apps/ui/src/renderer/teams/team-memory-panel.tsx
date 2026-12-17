@@ -160,7 +160,8 @@ export function TeamMemoryPanel({
         <SettingsGroup
           title="Team memory"
           count={entries.length > 0 && !searching ? entries.length : null}
-          description={`Notes only ${teamName}’s runs read, beside your own memory and the project’s. Its members save what they learn here, and you can add your own.`}
+          description={`Notes every ${teamName} run reads.`}
+          hint={`Read beside your own memory and the project’s. ${teamName}’s members save what they learn here, and you can add your own.`}
           actions={
             <Button
               type="button"
@@ -206,7 +207,7 @@ export function TeamMemoryPanel({
               <EmptyState icon={<Brain aria-hidden="true" />}>
                 {searching
                   ? 'No team memories match this search.'
-                  : 'No team memories yet. Add a note every run of this team should know, or let its members save what they learn.'}
+                  : 'No notes yet.'}
               </EmptyState>
             ) : null
           ) : (

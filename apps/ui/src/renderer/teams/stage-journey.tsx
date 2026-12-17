@@ -338,6 +338,7 @@ export function EntryCard({
         aria-invalid={handler === null || undefined}
         aria-describedby={handler === null ? errorId : undefined}
         disabled={disabled}
+        title="Receives what the user writes and starts the run"
         className={ROW}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         <PathRail first last={last} split="row" />
@@ -372,9 +373,6 @@ export function EntryCard({
                   aria-hidden="true"
                   className="size-[14px] shrink-0 text-hint"
                 />
-              </span>
-              <span className="hidden min-w-0 flex-1 truncate text-[12.5px] text-muted-foreground sm:block">
-                Receives what the user writes and starts the run
               </span>
             </>
           )}

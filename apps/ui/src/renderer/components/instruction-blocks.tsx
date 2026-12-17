@@ -60,9 +60,14 @@ export function InstructionBlockCard({
   onTitleChange,
   onTextChange,
   onRemove,
+  fixedTitle = false,
+  removeLabel = 'Delete block',
 }: {
   id: string;
   title: string;
+  /** The title names what the block is (a member's extra text) and is not edited here. */
+  fixedTitle?: boolean;
+  removeLabel?: string;
   text: string;
   issues?: readonly InstructionBlockIssue[];
   size?: InstructionBlockMeasure;
@@ -166,15 +171,21 @@ export function InstructionBlockCard({
       data-open="true"
       className="flex flex-col gap-[10px] px-[12px] py-[10px]">
       <div className="flex items-center gap-[8px]">
-        <Input
-          id={`block-${id}-title`}
-          aria-label="Block title"
-          value={title}
-          placeholder="Untitled block"
-          aria-invalid={at('title').length > 0 || undefined}
-          className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
-          onChange={(event) => onTitleChange(event.target.value)}
-        />
+        {fixedTitle ? (
+          <span className="min-w-0 flex-1 truncate px-[10px] text-[13px] leading-[32px] font-medium">
+            {name}
+          </span>
+        ) : (
+          <Input
+            id={`block-${id}-title`}
+            aria-label="Block title"
+            value={title}
+            placeholder="Untitled block"
+            aria-invalid={at('title').length > 0 || undefined}
+            className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
+            onChange={(event) => onTitleChange(event.target.value)}
+          />
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -232,7 +243,7 @@ export function InstructionBlockCard({
           className="ml-auto shrink-0 text-destructive"
           onClick={onRemove}>
           <Trash2 aria-hidden="true" className="size-[14px]" />
-          Delete block
+          {removeLabel}
         </Button>
       </div>
     </li>

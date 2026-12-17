@@ -80,14 +80,12 @@ import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { useProjectRefs } from '../projects/use-projects';
 import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
-import { AgentPoolEditor } from './agent-pool-editor';
+import { PoolToolsRows } from './agent-pool-editor';
 import { HeldProblems } from './held-problems';
 import { InstructionsCard } from './instructions-card';
 import {
   LiveInstructionSizeCard,
   LiveTeamInstructionSizes,
-  MembersCountLine,
-  MemberSizeLabel,
 } from './live-instruction-sizes';
 import {
   LiveTeamPart,
@@ -96,12 +94,12 @@ import {
   memberNamesOf,
 } from './live-team-part';
 import { MemberMcpRow } from './member-mcp-row';
-import { MemberMeta } from './member-meta';
-import { MemberModelGroup } from './member-model-group';
 import { MemberPerformance } from './member-performance';
 import { memberLabels } from './member-pick';
 import { type MemberProblem, memberProblemsOf } from './member-problems';
-import { MemberSheet, type MemberTab } from './member-sheet';
+import { MemberRowModel } from './member-row-model';
+import { MemberRunsOn } from './member-runs-on';
+import { MemberSheet } from './member-sheet';
 import {
   type MemberField,
   validateInstructionBlock,
@@ -311,7 +309,8 @@ export function Teams({
   /** Opens a Settings section, for a member warning whose fix lives there. */
   onOpenSettings?: (section: 'agents' | 'mcp') => void;
   /** Opens a project's page, where its overrides of this team are edited. */
-  onOpenProject?: (projectId: string) => void;
+  /** Open a project's page — on Who runs it, where its changes of this team are listed. */
+  onOpenProject?: (projectId: string, tab: 'team') => void;
   /** Opens a chat on the Chats screen — the builder chat with `draft` in its composer, an analysis. */
   onOpenThread?: (runId: string, draft?: string) => void;
   /** Bumped by the shell when the Teams tab is pressed while it is on show. */
@@ -444,23 +443,17 @@ export function Teams({
     stageId: string | null;
     add: boolean;
   } | null>(null);
-  const [tab, setTab] = useState<TeamTab>('team');
+  const [tab, setTab] = useState<TeamTab>('setup');
   const memorySearch = useOwnLiveValue('');
   const memoryQuery = useSettledLiveValue(memorySearch, SEARCH_DEBOUNCE_MS);
-  // The sheet is read for one member at a time, on its Role tab each time.
   const sheetMemberId = selection?.id ?? null;
-  const [sheetTab, setSheetTab] = useState<{
-    member: string | null;
-    tab: MemberTab;
-  }>({ member: null, tab: 'role' });
-  if (sheetTab.member !== sheetMemberId) {
-    setSheetTab({ member: sheetMemberId, tab: 'role' });
-  }
+  const [resultsShownFor, setResultsShownFor] = useState<string | null>(null);
   const teamFigures = useTeamFigures(apis, activeSlug, client, active);
   // The full read holds the daemon for long on a big ledger, so it waits for
   // something on screen that draws it, and is kept once read.
   const statsShown =
-    tab === 'stats' || (sheetMemberId !== null && sheetTab.tab === 'results');
+    tab === 'stats' ||
+    (sheetMemberId !== null && resultsShownFor === sheetMemberId);
   const [statsSlug, setStatsSlug] = useState<string | null>(null);
   const statsKey = statsShown
     ? activeSlug
@@ -645,7 +638,7 @@ export function Teams({
     setNotice(null);
     markSaved(null, null);
     setStagesDialog(null);
-    setTab('team');
+    setTab('setup');
     setLeavePrompt(false);
     void refreshList();
   }, [refreshList]);
@@ -1551,12 +1544,12 @@ export function Teams({
     api,
     activeSlug ?? '',
     sizesDraft,
-    active && (selected !== null || tab === 'team'),
+    active && (selected !== null || tab === 'setup' || tab === 'stats'),
   );
   const freshSessionBases = useFreshSessionBases(
     api,
     activeSlug ?? null,
-    active && tab === 'team',
+    active && tab === 'stats',
   );
   const blockName = useLatestCallback((blockId: string): string => {
     const block = teamStore
@@ -1913,17 +1906,13 @@ export function Teams({
     : teamScopes.scopes
         .filter((scope) => scope.defaultTeamSlug === activeSlug)
         .map((scope) => scope.projectName);
-  const membersCountLine = (
-    <MembersCountLine sizes={instructionSizes} count={members.length} />
-  );
-
-  const teamTab = (
+  const setupTab = (
     <MenuAnchorContext.Provider value="viewport">
       <div className="flex flex-col gap-[22px]">
         <SettingsGroup
           className="[&>header_h2]:type-group-title"
           title="Members"
-          count={membersCountLine}
+          count={members.length}
           actions={
             <Button type="button" variant="ghost" onClick={addMember}>
               <Plus aria-hidden="true" />
@@ -1953,7 +1942,6 @@ export function Teams({
                   const blocking =
                     issues.length > 0 ||
                     setup.some((problem) => problem.level === 'error');
-                  const poolSize = member.pool?.length ?? 0;
                   return (
                     <MemberRow
                       key={member.id}
@@ -1972,8 +1960,12 @@ export function Teams({
                       marks={
                         <>
                           {member.id === handlerKnown ? <LeadTag /> : null}
-                          {poolSize > 0 ? (
-                            <Tag>{`pool of ${poolSize + 1}`}</Tag>
+                          {(member.pool?.length ?? 0) > 0 ? (
+                            <Tag
+                              className="sm:hidden"
+                              title={`${member.pool?.length} ${member.pool?.length === 1 ? 'fallback' : 'fallbacks'}`}>
+                              {`+${member.pool?.length}`}
+                            </Tag>
                           ) : null}
                           {hasProblem ? (
                             <WarnPill
@@ -1996,17 +1988,14 @@ export function Teams({
                         </>
                       }
                       role={member.role}
-                      meta={
-                        <MemberMeta
+                      control={
+                        <MemberRowModel
                           agentsApi={apis?.agents ?? null}
-                          agent={member.agent}
-                          model={member.model}
-                        />
-                      }
-                      sizeSlot={
-                        <MemberSizeLabel
-                          sizes={instructionSizes}
-                          memberId={member.id}
+                          capabilities={capabilities}
+                          capabilitiesLoading={capabilitiesLoading}
+                          sources={profileSources}
+                          member={member}
+                          onPatch={(patch) => patchMember(member.id, patch)}
                         />
                       }
                     />
@@ -2064,7 +2053,7 @@ export function Teams({
         </SettingsGroup>
 
         <SettingsGroup
-          title="Team instructions"
+          title="Instructions"
           count={
             team.instructionBlocks.length === 0
               ? null
@@ -2086,43 +2075,8 @@ export function Teams({
                   warnings={blockWarnings}
                   sizes={instructionSizes}
                   pendingTexts={pendingTexts}
-                  onAdd={addBlock}
                   onChange={patchBlock}
                   onRemove={removeBlock}
-                />
-              )}
-            </LiveTeamPart>
-          </div>
-        </SettingsGroup>
-
-        <SettingsGroup
-          title="Instruction size"
-          description="What each member’s every turn carries before its prompt. A project adds its instructions on top — its page measures them.">
-          <div data-slot="team-instruction-size">
-            <LiveTeamPart store={teamStore} read={memberNamesOf}>
-              {(open) => (
-                <LiveTeamInstructionSizes
-                  sizes={instructionSizes}
-                  members={open.members}
-                  labels={memberLabels(open.members)}
-                />
-              )}
-            </LiveTeamPart>
-          </div>
-        </SettingsGroup>
-
-        <SettingsGroup
-          title="Fresh session"
-          description="What a member’s new CLI session already holds before any work, in the team’s newest runs.">
-          <div data-slot="team-fresh-session-base">
-            <LiveTeamPart store={teamStore} read={memberNamesOf}>
-              {(open) => (
-                <TeamFreshSessionBases
-                  members={open.members}
-                  labels={memberLabels(open.members)}
-                  bases={freshSessionBases.bases?.members ?? null}
-                  loading={freshSessionBases.loading}
-                  error={freshSessionBases.error}
                 />
               )}
             </LiveTeamPart>
@@ -2135,16 +2089,22 @@ export function Teams({
             slug={activeSlug}
             readKey={active}
             reading={teamScopes}
-            onOpenProject={onOpenProject}
+            team={team}
+            {...(onOpenProject === undefined
+              ? {}
+              : {
+                  onOpenProject: (projectId: string) =>
+                    onOpenProject(projectId, 'team'),
+                })}
           />
         )}
       </div>
     </MenuAnchorContext.Provider>
   );
 
-  const modelGroup =
+  const runsOnGroup =
     selected === null ? null : (
-      <MemberModelGroup
+      <MemberRunsOn
         agentsApi={apis?.agents ?? null}
         capabilities={capabilities}
         capabilitiesLoading={capabilitiesLoading}
@@ -2153,6 +2113,11 @@ export function Teams({
         sources={profileSources}
         onBrowseConfigDir={() => void chooseMemberConfigDir()}
         onPatch={patchSelected}
+        pool={{
+          onChange: (pool) => patchSelected({ pool }),
+          pickFolder: () => window.geniro.pickProjectFolder(),
+          scope: null,
+        }}
         pendingTexts={pendingTexts}
       />
     );
@@ -2253,26 +2218,18 @@ export function Teams({
       </LiveTeamPart>
     );
 
-  const poolGroup =
+  const poolTools =
     selected === null ? null : (
-      <AgentPoolEditor
+      <PoolToolsRows
         key={selected.id}
         members={selected.pool ?? []}
         agentsApi={apis?.agents ?? null}
         capabilities={capabilities}
-        capabilitiesLoading={capabilitiesLoading}
         registryState={memberRegistryState}
         mcpRegistryApi={apis?.mcpRegistry ?? null}
         onSetCopy={writeMemberCopy}
-        defaultAgent={selected.agent}
-        nodeApproval={selected.approval}
-        nodeAutoCompactPercent={selected.autoCompactPercent}
-        recentConfigDirs={recentConfigDirs}
-        configProfiles={configProfiles}
-        pickFolder={() => window.geniro.pickProjectFolder()}
         mcpSignIn={mcpSignIn.pool}
         onChange={(pool) => patchSelected({ pool })}
-        pendingTexts={pendingTexts}
       />
     );
 
@@ -2345,15 +2302,16 @@ export function Teams({
                 fullScreen={narrow}
                 active={active}
                 focusName={focusNameOf === selected.id}
-                tab={sheetTab.tab}
-                onTabChange={(next) =>
-                  setSheetTab({ member: selected.id, tab: next })
+                runsOn={runsOnGroup}
+                tools={
+                  <div className="flex flex-col gap-[8px]">
+                    {toolsGroup}
+                    {poolTools}
+                  </div>
                 }
-                modelGroup={modelGroup}
-                toolsGroup={toolsGroup}
-                poolGroup={poolGroup}
                 sizeLine={sheetSizeLine}
                 performance={sheetPerformance}
+                onResultsShown={() => setResultsShownFor(selected.id)}
                 removeWarning={removeWarningOf(selected.id)}
                 canRemove={members.length > 1}
                 uploadAvatar={uploadAvatar}
@@ -2419,7 +2377,7 @@ export function Teams({
             ? teamMemories.entries.length
             : null
         }
-        teamTab={teamTab}
+        setupTab={setupTab}
         memoryTab={
           activeSlug === null ? null : (
             <TeamMemoryPanel
@@ -2439,34 +2397,68 @@ export function Teams({
           )
         }
         statsTab={
-          <LiveTeamPart store={teamStore} read={memberNamesOf}>
-            {(open) => {
-              const labels = memberLabels(open.members);
-              return (
-                <TeamStatsTab
-                  stats={teamStats.data}
-                  loading={teamStats.loading}
-                  error={teamStats.error}
-                  onRetry={teamStats.reload}
-                  memberOf={(memberId) => {
-                    const member = open.members.find(
-                      (entry) => entry.id === memberId,
-                    );
-                    return member === undefined
-                      ? null
-                      : {
-                          name: labels.get(memberId) ?? memberId,
-                          avatar: member.avatar,
-                        };
-                  }}
-                  stageTitleOf={(stageId) =>
-                    stages.find((stage) => stage.id === stageId)?.title ??
-                    stageId
-                  }
-                />
-              );
-            }}
-          </LiveTeamPart>
+          <div className="flex flex-col gap-[28px]">
+            <LiveTeamPart store={teamStore} read={memberNamesOf}>
+              {(open) => {
+                const labels = memberLabels(open.members);
+                return (
+                  <TeamStatsTab
+                    stats={teamStats.data}
+                    loading={teamStats.loading}
+                    error={teamStats.error}
+                    onRetry={teamStats.reload}
+                    memberOf={(memberId) => {
+                      const member = open.members.find(
+                        (entry) => entry.id === memberId,
+                      );
+                      return member === undefined
+                        ? null
+                        : {
+                            name: labels.get(memberId) ?? memberId,
+                            avatar: member.avatar,
+                          };
+                    }}
+                    stageTitleOf={(stageId) =>
+                      stages.find((stage) => stage.id === stageId)?.title ??
+                      stageId
+                    }
+                  />
+                );
+              }}
+            </LiveTeamPart>
+            <SettingsGroup
+              title="Instruction size"
+              description="What each member’s every turn carries before its prompt.">
+              <div data-slot="team-instruction-size">
+                <LiveTeamPart store={teamStore} read={memberNamesOf}>
+                  {(open) => (
+                    <LiveTeamInstructionSizes
+                      sizes={instructionSizes}
+                      members={open.members}
+                      labels={memberLabels(open.members)}
+                    />
+                  )}
+                </LiveTeamPart>
+              </div>
+            </SettingsGroup>
+            <SettingsGroup
+              title="Fresh session"
+              hint="What a member’s new CLI session already holds before any work, in the team’s newest runs.">
+              <div data-slot="team-fresh-session-base">
+                <LiveTeamPart store={teamStore} read={memberNamesOf}>
+                  {(open) => (
+                    <TeamFreshSessionBases
+                      members={open.members}
+                      labels={memberLabels(open.members)}
+                      bases={freshSessionBases.bases?.members ?? null}
+                      loading={freshSessionBases.loading}
+                      error={freshSessionBases.error}
+                    />
+                  )}
+                </LiveTeamPart>
+              </div>
+            </SettingsGroup>
+          </div>
         }
         sheet={sheet}
       />

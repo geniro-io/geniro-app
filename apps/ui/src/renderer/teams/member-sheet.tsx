@@ -23,12 +23,6 @@ import { PanelResizeHandle, usePanelWidth } from '../components/panel-resize';
 import { ReadOnlyText } from '../components/read-only-text';
 import { SettingsGroup } from '../components/settings-group';
 import { SideSheet } from '../components/side-sheet';
-import {
-  tabId,
-  tabPanelId,
-  TabStrip,
-  type TabStripTab,
-} from '../components/tab-strip';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
 import { Menu, type MenuItem } from '../components/ui/menu';
@@ -58,34 +52,33 @@ export interface MemberSheetProject {
   onManageTeam: () => void;
 }
 
-export type MemberTab = 'role' | 'model' | 'tools' | 'results';
+export type MemberSection = 'runs-on' | 'instructions' | 'tools' | 'results';
 
-const TAB_PREFIX = 'member-sheet';
-
-const TABS: readonly TabStripTab<MemberTab>[] = [
-  { id: 'role', label: 'Role' },
-  { id: 'model', label: 'Model' },
-  { id: 'tools', label: 'Tools' },
-  { id: 'results', label: 'Results' },
-];
-
-const PANEL_LABELS: Record<MemberTab, string> = {
-  role: 'Role & instructions',
-  model: 'Model',
-  tools: 'Tools & MCP',
-  results: 'Performance',
+const SECTION_TITLES: Record<MemberSection, string> = {
+  'runs-on': 'Runs on',
+  instructions: 'Instructions',
+  tools: 'Tools',
+  results: 'Results',
 };
+
+const RUNS_ON_HINT =
+  'Row 1 is the member’s own CLI and model. Calls and team turns, including the root agent, try the fallbacks below it in order when one cannot run. A fallback that hit a usage limit is skipped until it resets, then the root moves back to it. A calling agent can pick a specific one at your request.';
+
+const TOOLS_HINT = 'Every member can call every other member.';
 
 /** A field's label at the left, its hint at the right of the same line. */
 function FieldRow({
   label,
   htmlFor,
   hint,
+  title,
   children,
 }: {
   label: React.ReactNode;
   htmlFor?: string;
   hint?: React.ReactNode;
+  /** What the field is for, as the label's tooltip. */
+  title?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -93,6 +86,7 @@ function FieldRow({
       <div className="flex min-w-0 items-baseline justify-between gap-[8px]">
         <Label
           htmlFor={htmlFor}
+          title={title}
           className="text-[12px] font-normal text-muted-foreground">
           {label}
         </Label>
@@ -200,18 +194,6 @@ const MemberRoleFields = memo(function MemberRoleFields({
         />
         {fieldErrorsOf(issuesFor, 'name')}
       </FieldRow>
-      <FieldRow label="Character" htmlFor="member-character" hint="optional">
-        <MemberTextField
-          pending={pendingTexts}
-          id="member-character"
-          title="Character"
-          value={member.character ?? ''}
-          rows={2}
-          placeholder="Terse and precise."
-          onCommit={(next) => onPatch({ character: next || undefined })}
-        />
-        {fieldErrorsOf(issuesFor, 'character')}
-      </FieldRow>
       <FieldRow
         label="Role"
         htmlFor="member-role"
@@ -244,6 +226,18 @@ const MemberRoleFields = memo(function MemberRoleFields({
           onCommit={(next) => onPatch({ instructions: next || undefined })}
         />
         {fieldErrorsOf(issuesFor, 'instructions')}
+      </FieldRow>
+      <FieldRow label="Character" htmlFor="member-character">
+        <MemberTextField
+          pending={pendingTexts}
+          id="member-character"
+          title="Character"
+          value={member.character ?? ''}
+          rows={2}
+          placeholder="Terse and precise."
+          onCommit={(next) => onPatch({ character: next || undefined })}
+        />
+        {fieldErrorsOf(issuesFor, 'character')}
       </FieldRow>
       {sizeLine}
     </fieldset>
@@ -278,12 +272,42 @@ function TeamText({
   );
 }
 
+/** The sheet's jump row: a press scrolls its group to the top of the sheet. */
+function SectionJumps({
+  sections,
+  onJump,
+}: {
+  sections: readonly MemberSection[];
+  onJump: (section: MemberSection) => void;
+}): React.JSX.Element {
+  return (
+    <nav
+      aria-label="Member sections"
+      data-slot="member-sheet-jumps"
+      className="-mx-[16px] flex gap-[6px] overflow-x-auto px-[16px] pb-[10px] [scrollbar-width:none]">
+      {sections.map((section) => (
+        <Button
+          key={section}
+          type="button"
+          variant="outline"
+          size="sm"
+          data-jump={section}
+          className="shrink-0 rounded-pill"
+          onClick={() => onJump(section)}>
+          {SECTION_TITLES[section]}
+        </Button>
+      ))}
+    </nav>
+  );
+}
+
 /**
- * Everything about one member, beside the page rather than over it: its
- * face, name and character, what it does and how, the model it runs, its
- * tools and its pool, and how it has worked. It is non-modal — another card
- * switches it — and on a phone it becomes a page of its own with a back
- * arrow. Problems the editor would refuse stay pinned at its top.
+ * Everything about one member, beside the page rather than over it, in one
+ * scroll: what it runs on (its own CLI and model, then its fallbacks), its
+ * instructions, its tools and how it has worked, with a jump row under the
+ * head. It is non-modal — another card switches it — and on a phone it
+ * becomes a page of its own with a back arrow. Problems the editor would
+ * refuse stay pinned at its top.
  */
 export function MemberSheet({
   member,
@@ -294,13 +318,11 @@ export function MemberSheet({
   fullScreen,
   active,
   focusName = false,
-  tab: shownTab,
-  onTabChange,
-  modelGroup,
-  toolsGroup,
-  poolGroup,
+  runsOn,
+  tools,
   sizeLine,
   performance,
+  onResultsShown,
   removeWarning,
   canRemove,
   uploadAvatar,
@@ -330,15 +352,15 @@ export function MemberSheet({
   active: boolean;
   /** Put the cursor in Name as the sheet opens (a member just added). */
   focusName?: boolean;
-  /** The tab on show, for an owner that reads what only that tab draws; absent, the sheet keeps its own. */
-  tab?: MemberTab;
-  onTabChange?: (tab: MemberTab) => void;
-  modelGroup: React.ReactNode;
-  toolsGroup: React.ReactNode;
-  poolGroup: React.ReactNode;
+  /** The Runs on chain: its own CLI and model, the fallbacks, the approvals. */
+  runsOn: React.ReactNode;
+  /** Its MCP servers, and each fallback's. */
+  tools: React.ReactNode;
   sizeLine: React.ReactNode;
-  /** How it has worked for the team: its figures and the analyses' marks; null draws nothing. */
+  /** How it has worked for the team: its figures and the analyses' marks; null draws no Results group. */
   performance: React.ReactNode;
+  /** The Results group came into view (scrolled to, or its jump pressed): the heavy read may start. */
+  onResultsShown?: () => void;
   /** What removing breaks (stages it owns, the first message), or null. */
   removeWarning: string | null;
   canRemove: boolean;
@@ -361,21 +383,22 @@ export function MemberSheet({
     maxWidth: 720,
     handleEdge: 'left',
   });
-  const [ownTab, setOwnTab] = useState<MemberTab>('role');
-  const tab = shownTab ?? ownTab;
-  const setTab = (next: MemberTab): void => {
-    setOwnTab(next);
-    onTabChange?.(next);
-  };
   const [pickerOpen, setPickerOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
   const avatarRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLButtonElement | null>(null);
   const nameRef = useRef<HTMLInputElement | null>(null);
+  const sectionRefs = useRef<
+    Partial<Record<MemberSection, HTMLElement | null>>
+  >({});
   const name = committedName ?? member.name;
   const shownName = name || member.id;
   const patch = useLatestCallback(onPatch, []);
+  const resultsShown = useLatestCallback(
+    () => onResultsShown?.(),
+    [onResultsShown],
+  );
   const shownNameStore = useOwnLiveValue(shownName);
   useLayoutEffect(() => {
     shownNameStore.set(shownName);
@@ -386,6 +409,40 @@ export function MemberSheet({
       nameRef.current?.focus();
     }
   }, [member.id, focusName]);
+
+  const hasResults = performance !== null && performance !== undefined;
+  useEffect(() => {
+    const results = sectionRefs.current.results;
+    if (!hasResults || !active || !results) {
+      return;
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        resultsShown();
+        observer.disconnect();
+      }
+    });
+    observer.observe(results);
+    return () => observer.disconnect();
+  }, [hasResults, active, member.id, resultsShown]);
+
+  const sections: MemberSection[] = hasResults
+    ? ['runs-on', 'instructions', 'tools', 'results']
+    : ['runs-on', 'instructions', 'tools'];
+  const jumpTo = (section: MemberSection): void => {
+    if (section === 'results') {
+      resultsShown();
+    }
+    sectionRefs.current[section]?.scrollIntoView({
+      block: 'start',
+      behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+        ? 'auto'
+        : 'smooth',
+    });
+  };
 
   const menuItems: MenuItem[] =
     project === null
@@ -403,43 +460,42 @@ export function MemberSheet({
         ]
       : [{ value: 'manage', label: 'Manage team' }];
 
-  const actions =
-    menuItems.length === 0 ? undefined : (
-      <>
-        <Button
-          ref={menuRef}
-          type="button"
-          variant="ghost"
-          size="icon"
-          data-menu-trigger
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-label={`More actions for ${shownName}`}
-          title="More actions"
-          onClick={() => setMenuOpen((open) => !open)}>
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-        <Menu
-          open={menuOpen}
-          groups={[{ items: menuItems }]}
-          anchor="viewport"
-          triggerRef={menuRef}
-          align="end"
-          side="bottom"
-          onSelect={(value) => {
-            setMenuOpen(false);
-            if (value === 'picture') {
-              setPickerOpen(true);
-            } else if (value === 'remove') {
-              setRemoveOpen(true);
-            } else if (value === 'manage') {
-              project?.onManageTeam();
-            }
-          }}
-          onClose={() => setMenuOpen(false)}
-        />
-      </>
-    );
+  const actions = (
+    <>
+      <Button
+        ref={menuRef}
+        type="button"
+        variant="ghost"
+        size="icon"
+        data-menu-trigger
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        aria-label={`More actions for ${shownName}`}
+        title="More actions"
+        onClick={() => setMenuOpen((open) => !open)}>
+        <MoreHorizontal aria-hidden="true" />
+      </Button>
+      <Menu
+        open={menuOpen}
+        groups={[{ items: menuItems }]}
+        anchor="viewport"
+        triggerRef={menuRef}
+        align="end"
+        side="bottom"
+        onSelect={(value) => {
+          setMenuOpen(false);
+          if (value === 'picture') {
+            setPickerOpen(true);
+          } else if (value === 'remove') {
+            setRemoveOpen(true);
+          } else if (value === 'manage') {
+            project?.onManageTeam();
+          }
+        }}
+        onClose={() => setMenuOpen(false)}
+      />
+    </>
+  );
 
   const lead = (
     <span className="relative shrink-0">
@@ -480,8 +536,6 @@ export function MemberSheet({
     </span>
   );
 
-  const sub = subtitle;
-
   const banner =
     problems.length === 0 ? undefined : (
       <HeldProblems
@@ -491,19 +545,21 @@ export function MemberSheet({
       />
     );
 
-  const panel = (
-    id: MemberTab,
+  const section = (
+    id: MemberSection,
     children: React.ReactNode,
+    hint?: string,
   ): React.JSX.Element => (
-    <section
-      role="tabpanel"
-      aria-label={PANEL_LABELS[id]}
-      id={tabPanelId(TAB_PREFIX, id)}
-      aria-labelledby={tabId(TAB_PREFIX, id)}
-      hidden={tab !== id}
-      className="flex min-w-0 flex-col gap-[18px]">
-      {children}
-    </section>
+    <div
+      ref={(node) => {
+        sectionRefs.current[id] = node;
+      }}
+      data-section={id}
+      className="scroll-mt-[4px]">
+      <SettingsGroup title={SECTION_TITLES[id]} hint={hint}>
+        {children}
+      </SettingsGroup>
+    </div>
   );
 
   const footer =
@@ -519,7 +575,7 @@ export function MemberSheet({
         variant="ghost"
         className="gap-[8px] rounded-control"
         question={`Restore the team’s settings for ${shownName}?`}
-        description={`Every setting, the pool and the MCP switches ${project.name} changed for this member go back to the team’s. Its extra instructions for ${project.name} stay.`}
+        description={`Every setting, the fallbacks and the MCP switches ${project.name} changed for this member go back to the team’s. Its extra instructions for ${project.name} stay.`}
         confirmLabel="Restore"
         busyLabel="Restoring…"
         onConfirm={project.onRestoreTeamSettings}>
@@ -538,18 +594,10 @@ export function MemberSheet({
         onClose={onClose}
         title={shownName}
         lead={lead}
-        sub={sub}
+        sub={subtitle}
         actions={actions}
         banner={banner}
-        tabs={
-          <TabStrip
-            tabs={TABS}
-            value={tab}
-            onSelect={setTab}
-            label="Member sections"
-            idPrefix={TAB_PREFIX}
-          />
-        }
+        tabs={<SectionJumps sections={sections} onJump={jumpTo} />}
         footer={footer}
         width={width}
         placement={tablet ? 'over' : 'beside'}
@@ -574,9 +622,18 @@ export function MemberSheet({
               : `${project.name} · Team`,
           sub: saveState,
         }}
-        bodyClassName="gap-[18px]">
-        {panel(
-          'role',
+        bodyClassName="gap-[24px]">
+        {section(
+          'runs-on',
+          <>
+            {runsOn}
+            {fieldErrorsOf(issuesFor, 'settings')}
+            {fieldErrorsOf(issuesFor, 'pool')}
+          </>,
+          RUNS_ON_HINT,
+        )}
+        {section(
+          'instructions',
           project === null ? (
             <MemberRoleFields
               member={member}
@@ -588,19 +645,20 @@ export function MemberSheet({
               onPatch={patch}
             />
           ) : (
-            <>
+            <div className="flex min-w-0 flex-col gap-[18px]">
               <TeamText label="Role" text={member.role} />
               <TeamText label="Instructions" text={member.instructions} />
               <FieldRow
                 label={
                   <span className="flex min-w-0 items-center gap-[8px]">
-                    {`Extra instructions for ${project.name}`}
+                    {`Extra for ${project.name}`}
                     <ProjectTag
                       projectName={project.name}
                       color={project.color}
                     />
                   </span>
                 }
+                title={`Added after its own instructions in ${project.name}’s runs only. The team’s text is edited on the team’s page.`}
                 htmlFor="member-project-instructions">
                 <MemberTextField
                   pending={pendingTexts}
@@ -610,41 +668,13 @@ export function MemberSheet({
                   rows={4}
                   onCommit={project.onExtraInstructions}
                 />
-                <p className="m-0 text-[12px] text-hint">
-                  Added after its own instructions in {project.name}’s runs
-                  only. The team’s text is edited on the team’s page.
-                </p>
               </FieldRow>
-            </>
+              {sizeLine}
+            </div>
           ),
         )}
-        {panel(
-          'model',
-          <>
-            {modelGroup}
-            {project === null ? null : (
-              <p className="m-0 text-[12px] text-hint">
-                Changing a row overrides it for {project.name}; the arrow brings
-                the team’s value back.
-              </p>
-            )}
-            {fieldErrorsOf(issuesFor, 'settings')}
-            <SettingsGroup title="Pool">
-              {poolGroup}
-              {fieldErrorsOf(issuesFor, 'pool')}
-            </SettingsGroup>
-          </>,
-        )}
-        {panel(
-          'tools',
-          <>
-            {toolsGroup}
-            <p className="m-0 text-[12.5px] text-muted-foreground">
-              Every member can call every other member.
-            </p>
-          </>,
-        )}
-        {panel('results', performance)}
+        {section('tools', tools, TOOLS_HINT)}
+        {hasResults ? section('results', performance) : null}
       </SideSheet>
       <ConfirmDialog
         open={removeOpen}

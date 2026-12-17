@@ -28,6 +28,8 @@ import {
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { Label } from '../components/ui/label';
+import { Menu, type MenuGroup } from '../components/ui/menu';
+import { Tag } from '../components/ui/tag';
 import { useDebouncedPersist } from '../components/use-debounced-persist';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
@@ -41,6 +43,7 @@ import {
   newProjectBlock,
   projectBlockIssues,
 } from './project-instruction-blocks';
+import type { ProjectTeamInstructions } from './project-team-instructions';
 import type { ProjectInstructionSizesState } from './use-project-instruction-sizes';
 
 // TWIN: PROJECT_DESCRIPTION_MAX in apps/daemon/src/v1/projects/projects.types.ts.
@@ -59,6 +62,8 @@ interface Texts {
   description: string;
   blocks: ProjectInstructionBlock[];
 }
+
+const EVERY_RUN = '__every_run__';
 
 const blankToNull = (text: string): string | null => text.trim() || null;
 
@@ -114,7 +119,6 @@ function LiveBlockCard({
   store,
   id,
   index,
-  projectName,
   sizes,
   onEdit,
   onRemove,
@@ -122,7 +126,6 @@ function LiveBlockCard({
   store: LiveValue<Texts>;
   id: string;
   index: number;
-  projectName: string;
   sizes: LiveValue<ProjectInstructionSizesState>;
   onEdit: (
     blockId: string,
@@ -154,7 +157,7 @@ function LiveBlockCard({
       text={text}
       issues={issues}
       size={size}
-      carriedBy={`every run in ${projectName} carries it`}
+      summary={<Tag>Every run</Tag>}
       sizeTitle={
         size === undefined
           ? undefined
@@ -184,9 +187,12 @@ export function ProjectInstructionsForm({
   onStatus,
   onSaved,
   onError,
+  team = null,
 }: {
   /** The daemon's latest copy, adopted whenever no edit is waiting on it. */
   project: ProjectDto;
+  /** The default team's part of the list — its blocks for some members and the members' extra texts — once read; null for none. */
+  team?: ProjectTeamInstructions | null;
   api: DaemonApis['projects'] | null;
   /** The project's measured instruction sizes: each block's own figure, and the total. */
   sizes: LiveValue<ProjectInstructionSizesState>;
@@ -366,6 +372,39 @@ export function ProjectInstructionsForm({
   const ids = blockIds === '' ? [] : blockIds.split('\n');
   const tokens = useBlockTokens(store, sizes);
   const measured = useLiveValueFact(sizes, (state) => state.blocks !== null);
+  const total = ids.length + (team?.count ?? 0);
+  const [addOpen, setAddOpen] = useState(false);
+  const addRef = useRef<HTMLButtonElement | null>(null);
+  const addProjectBlock = (): void => {
+    const { blocks } = store.get();
+    if (blocks.length < MAX_PROJECT_INSTRUCTION_BLOCKS) {
+      editBlocks([...blocks, newProjectBlock()]);
+    }
+  };
+  const addGroups: MenuGroup[] = [
+    {
+      label: 'Who reads it',
+      items: [
+        {
+          value: EVERY_RUN,
+          label: 'Every run',
+          subLabel: `Every chat and team started in ${project.name}`,
+          disabled: ids.length >= MAX_PROJECT_INSTRUCTION_BLOCKS,
+        },
+      ],
+    },
+    ...(team === null || team.members.length === 0
+      ? []
+      : [
+          {
+            label: `Only one ${team.teamName} member`,
+            items: team.members.map((member) => ({
+              value: member.id,
+              label: member.name.trim() || member.id,
+            })),
+          },
+        ]),
+  ];
 
   return (
     <div className="flex flex-col gap-5">
@@ -394,11 +433,7 @@ export function ProjectInstructionsForm({
           ) : (
             <span className="type-group-title">Description</span>
           )}
-          {showDescription ? (
-            <span className="ml-auto text-[12px] text-hint">
-              what this project is
-            </span>
-          ) : (
+          {showDescription ? null : (
             <Button
               type="button"
               variant="ghost"
@@ -438,50 +473,68 @@ export function ProjectInstructionsForm({
       </div>
       <div className="flex flex-col gap-[8px]">
         <div className="flex min-h-[28px] items-center gap-[8px]">
-          <span className="type-group-title">Instructions</span>
+          <span
+            className="type-group-title"
+            title="Titles are for you and are not sent.">
+            {`Instructions in ${project.name}`}
+          </span>
           <span className="text-[12px]/[16px] text-hint tabular-nums">
-            {ids.length === 1 ? '1 block' : `${ids.length} blocks`}
-            {measured ? ` · ~${formatTokens(tokens)} tokens` : null}
+            {total}
+            {measured && tokens > 0
+              ? ` · ~${formatTokens(tokens)} tokens`
+              : null}
           </span>
           <div className="ml-auto flex shrink-0 items-center gap-[8px]">
             <Button
+              ref={addRef}
               type="button"
               variant="ghost"
               size="sm"
+              data-menu-trigger
+              aria-haspopup="menu"
+              aria-expanded={addOpen}
               className="gap-[6px] text-muted-foreground"
-              disabled={ids.length >= MAX_PROJECT_INSTRUCTION_BLOCKS}
-              onClick={() => {
-                const { blocks } = store.get();
-                if (blocks.length < MAX_PROJECT_INSTRUCTION_BLOCKS) {
-                  editBlocks([...blocks, newProjectBlock()]);
-                }
-              }}>
+              onClick={() => setAddOpen((open) => !open)}>
               <Plus aria-hidden="true" className="size-[14px]" />
-              Add block
+              Add instruction
             </Button>
+            <Menu
+              open={addOpen}
+              groups={addGroups}
+              anchor="viewport"
+              triggerRef={addRef}
+              align="end"
+              side="bottom"
+              onSelect={(value) => {
+                setAddOpen(false);
+                if (value === EVERY_RUN) {
+                  addProjectBlock();
+                } else {
+                  team?.addFor([value]);
+                }
+              }}
+              onClose={() => setAddOpen(false)}
+            />
           </div>
         </div>
         <InstructionBlockList
-          empty={ids.length === 0}
-          emptyLabel="No project instructions yet."
-          addLabel="Add block">
+          empty={total === 0}
+          emptyLabel={`No instructions in ${project.name} yet.`}>
           {ids.map((id, index) => (
             <LiveBlockCard
               key={id}
               store={store}
               id={id}
               index={index}
-              projectName={project.name}
               sizes={sizes}
               onEdit={editBlock}
               onRemove={removeBlock}
             />
           ))}
+          {team?.rows}
         </InstructionBlockList>
         <p className="m-0 text-[12.5px] leading-[1.45] text-muted-foreground">
-          Sent in this order, after your own custom instructions, to every chat
-          and team started in {project.name}. Titles are for you and are not
-          sent. A chat keeps what it started with.
+          Sent after your own instructions. A chat keeps what it started with.
         </p>
       </div>
     </div>

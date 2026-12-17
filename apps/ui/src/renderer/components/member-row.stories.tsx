@@ -28,10 +28,17 @@ function Rows(): React.JSX.Element {
         onOpen={() => {}}
         avatar={<MemberAvatar name="Kenji" colorKey="kenji" size={28} />}
         name="Kenji"
-        marks={<Tag>pool of 2</Tag>}
         role="Senior Engineer — makes the change"
-        meta="claude · sonnet"
-        size="~3.5k"
+        control={
+          <>
+            <button
+              type="button"
+              className="h-control truncate rounded-control px-[8px] text-[12px] is-hover:bg-accent focus-outline">
+              Claude · Sonnet · high
+            </button>
+            <Tag title="2 fallbacks">+2</Tag>
+          </>
+        }
       />
       <MemberRow
         label="Open Tess"
@@ -88,7 +95,7 @@ export const Playground: Story = {
   ],
 };
 
-/** Rows in one block: the lead, a pool, a problem on the open row, a long name and role cut. */
+/** Rows in one block: the lead, a model control with two fallbacks, a problem on the open row, a long name and role cut. */
 export const Sheet: Story = {
   render: () => (
     <ThemePair surface="page">

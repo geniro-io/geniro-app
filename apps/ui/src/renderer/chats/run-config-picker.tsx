@@ -326,11 +326,7 @@ export function RunConfigPicker({
   const body = (
     <SettingsGroup
       title="Run configurations"
-      note={
-        asDialog ? undefined : (
-          <span className="max-sm:hidden">saved new-chat setups</span>
-        )
-      }
+      hint={asDialog ? undefined : 'Saved new-chat setups.'}
       actions={
         !asDialog && editing ? null : (
           <Button type="button" variant="ghost" size="sm" onClick={startNew}>
@@ -352,7 +348,9 @@ export function RunConfigPicker({
           {configsLoaded ? (
             <EmptyState className="flex-col gap-1 py-10">
               <span className="text-foreground">No configurations yet</span>
-              <span className="max-w-sm text-xs">{emptyNote}</span>
+              {emptyNote === '' ? null : (
+                <span className="max-w-sm text-xs">{emptyNote}</span>
+              )}
             </EmptyState>
           ) : (
             <LoadingState className="h-auto py-10">

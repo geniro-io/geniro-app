@@ -533,11 +533,12 @@ describe('Reply on a finished thread card', () => {
       openReply();
 
       pick(new File(['png'], 'shot.png', { type: 'image/png' }));
-      await vi.waitFor(() =>
-        expect(
-          container.querySelector('[aria-label="Send to Otter"]'),
-        ).toHaveProperty('disabled', false),
-      );
+      await vi.waitFor(() => {
+        const send = container.querySelector('[aria-label="Send to Otter"]');
+        expect(send).toHaveProperty('disabled', false);
+        // Staging the image enables the button one render before the read ends.
+        expect(send?.getAttribute('aria-disabled')).toBe('false');
+      });
       await act(async () => {
         container
           .querySelector<HTMLButtonElement>('[aria-label="Send to Otter"]')!

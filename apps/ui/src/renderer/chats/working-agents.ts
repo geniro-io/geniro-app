@@ -303,6 +303,8 @@ export function agentsChipTile(
   face: AgentsChipFace;
   others: number;
   activity: 'working' | 'waiting' | 'idle';
+  /** The lead works and no call's agent is out: the face is the lead's. */
+  leadWorking: boolean;
 } | null {
   const live = rows.filter(isWorkingAgentLive);
   const busy = rows.some(isWorkingAgentBusy);
@@ -310,7 +312,7 @@ export function agentsChipTile(
     busy || runWorking ? 'working' : live.length > 0 ? 'waiting' : 'idle';
   const tile = leadWorkingAgent(rows, isUnseenFailure);
   if (runWorking && live.length === 0 && lead !== null) {
-    return { face: lead, others: 0, activity };
+    return { face: lead, others: 0, activity, leadWorking: true };
   }
   if (tile === null) {
     return null;
@@ -323,6 +325,7 @@ export function agentsChipTile(
     },
     others: live.length > 0 ? 0 : tile.others,
     activity,
+    leadWorking: false,
   };
 }
 

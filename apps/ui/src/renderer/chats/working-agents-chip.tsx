@@ -193,6 +193,7 @@ function RecentMessages({
 /** Who is running what right now, each run opening its conversation, over what has settled. */
 function AgentsPanel({
   rows,
+  leadWorking,
   runId,
   api,
   client,
@@ -200,6 +201,8 @@ function AgentsPanel({
   onOpen,
 }: {
   rows: readonly WorkingAgentRow[];
+  /** "<lead> working" while the lead works and no call's agent is out; null otherwise. */
+  leadWorking: string | null;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
@@ -207,7 +210,7 @@ function AgentsPanel({
   onOpen: (row: WorkingAgentRow) => void;
 }): React.JSX.Element {
   const current = rows.filter(isWorkingAgentLive);
-  const busy = rows.some(isWorkingAgentBusy);
+  const busy = rows.some(isWorkingAgentBusy) || leadWorking !== null;
   const settled = rows.filter((row) => !isWorkingAgentLive(row));
   const [settledOpen, setSettledOpen] = useThreadFlag(
     'working-agents:finished',
@@ -226,9 +229,9 @@ function AgentsPanel({
         <span
           data-slot="working-agents-panel-summary"
           className="min-w-0 truncate text-xs text-muted-foreground">
-          {current.length === 0
-            ? 'No current runs'
-            : workingAgentsSummary(current)}
+          {current.length > 0
+            ? workingAgentsSummary(current)
+            : (leadWorking ?? 'No current runs')}
         </span>
       </div>
       {current.length === 0 ? null : (
@@ -367,8 +370,13 @@ export function WorkingAgentsChip({
   if (tile === null) {
     return null;
   }
-  const summary =
-    rows.length === 0 ? 'No current runs' : workingAgentsSummary(rows);
+  const leadWorking = tile.leadWorking ? `${tile.face.name} working` : null;
+  const summary = [
+    leadWorking,
+    rows.length === 0 ? null : workingAgentsSummary(rows),
+  ]
+    .filter((part) => part !== null)
+    .join(' · ');
   const dimmed =
     !panelOpen && tile.activity === 'idle' && unseenFailures.length === 0;
   return (
@@ -421,6 +429,7 @@ export function WorkingAgentsChip({
       {(close) => (
         <AgentsPanel
           rows={rows}
+          leadWorking={leadWorking}
           runId={runId}
           api={api}
           client={client}

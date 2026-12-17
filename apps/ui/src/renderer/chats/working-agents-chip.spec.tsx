@@ -636,6 +636,33 @@ describe('the chip’s ring follows the team’s work, as the header reads it', 
     expect(tileOf(el).dataset.activity).toBe('working');
   });
 
+  it.each([
+    ['before any call', [] as WorkingAgentRow[], 'Agents · Nick Fury working'],
+    [
+      'with every call returned',
+      [named('call-11', 'Tony', 'completed')],
+      'Agents · Nick Fury working · 1 done',
+    ],
+  ])(
+    'says the lead works in its label and panel %s',
+    async (_when, rows, label) => {
+      const el = chipWith(rows, true);
+      const button = el.querySelector(
+        `[data-slot="working-agents-toggle"] button`,
+      )!;
+
+      expect(button.getAttribute('aria-label')).toBe(label);
+      expect(button.getAttribute('title')).toBe(label);
+
+      await press(button);
+
+      expect(
+        document.querySelector('[data-slot="working-agents-panel-summary"]')
+          ?.textContent,
+      ).toBe('Nick Fury working');
+    },
+  );
+
   it('rests once the team does not work', () => {
     const el = chipWith([named('call-11', 'Tony', 'completed')], false);
 

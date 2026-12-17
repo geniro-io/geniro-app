@@ -3,6 +3,7 @@ import {
   ChevronRight,
   ExternalLink,
   FolderTree,
+  GitPullRequest,
   MessageSquare,
   RefreshCw,
 } from 'lucide-react';
@@ -40,7 +41,11 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
-import { buildChangesTree, type ChangeTreeNode } from './changes-tree';
+import {
+  buildChangesTree,
+  type ChangeTreeNode,
+  inTreeOrder,
+} from './changes-tree';
 import { folderName } from './directory-select';
 import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestStateIcon, pullRequestStateWord } from './pull-request-row';
@@ -125,8 +130,10 @@ function groupsOf(
       return {
         key: root.key,
         root,
-        files: reading.changes.map((change) =>
-          reviewFile(root.key, reading.folder, change),
+        files: inTreeOrder(
+          reading.changes.map((change) =>
+            reviewFile(root.key, reading.folder, change),
+          ),
         ),
         host: null,
         answer: undefined,
@@ -139,8 +146,10 @@ function groupsOf(
     return {
       key: root.key,
       root,
-      files: (answer?.changes ?? []).map((change) =>
-        reviewFile(root.key, folder, change, host),
+      files: inTreeOrder(
+        (answer?.changes ?? []).map((change) =>
+          reviewFile(root.key, folder, change, host),
+        ),
       ),
       host,
       answer,
@@ -156,30 +165,78 @@ function hostRefsOf(plan: ChangesPlan): PullRequestRef[] {
   );
 }
 
-function pullRequestsLine(plan: ChangesPlan): string {
+function unreadGroup(group: ReviewGroup): boolean {
+  const { answer } = group;
+  return (
+    group.host !== null &&
+    (answer === undefined ||
+      answer.access !== undefined ||
+      answer.unavailableReason !== null ||
+      answer.truncated)
+  );
+}
+
+function failedGroup(group: ReviewGroup): boolean {
+  const { answer } = group;
+  return (
+    group.host !== null &&
+    answer !== undefined &&
+    (answer.access !== undefined || answer.unavailableReason !== null)
+  );
+}
+
+function hostsOf(groups: readonly ReviewGroup[]): string {
+  return [
+    ...new Set(
+      groups.flatMap((group) => (group.host === null ? [] : [group.host])),
+    ),
+  ].join(' and ');
+}
+
+function scopeLine(plan: ChangesPlan): string {
+  const pullRequests = plan.roots.filter(
+    (root) => root.kind === 'pull-request',
+  ).length;
+  const folders = plan.roots.flatMap((root) =>
+    root.kind === 'folder' ? [root.reading] : [],
+  );
+  const count = pullRequests + plan.omitted;
+  const requests = `in ${count} ${planNounOf(plan)}${count === 1 ? '' : 's'}`;
+  if (folders.length === 0) {
+    return requests;
+  }
+  const rest =
+    folders.length > 1
+      ? `${folders.length} folders`
+      : folders[0]!.primary
+        ? 'the thread’s folder'
+        : 'a worktree';
+  return `${requests} and ${rest}`;
+}
+
+function pullRequestsLine(
+  plan: ChangesPlan,
+  groups: readonly ReviewGroup[],
+): string {
   const noun = planNounOf(plan);
   const local = plan.roots.some(
     (root) => root.kind === 'pull-request' && root.local !== null,
   );
-  const hosts = [
-    ...new Set(
-      plan.roots.flatMap((root) =>
-        root.kind === 'pull-request' && root.local === null
-          ? [hostNameOf(root.result.ref)]
-          : [],
-      ),
-    ),
-  ].join(' and ');
+  const read = hostsOf(groups.filter((group) => !failedGroup(group)));
+  const failed = hostsOf(groups.filter(failedGroup));
   const parts = [`Grouped by the thread’s ${noun}s.`];
   if (local) {
     parts.push(
       `One checked out in a folder on this Mac is read from that folder, so what is not pushed yet is included.`,
     );
   }
-  if (hosts !== '') {
+  if (read !== '') {
     parts.push(
-      `${local ? 'The others are' : 'They are'} read from ${hosts}, read-only here.`,
+      `${local ? 'The others are' : 'They are'} read from ${read}, read-only here.`,
     );
+  }
+  if (failed !== '') {
+    parts.push(`${failed} could not be read; each says why below.`);
   }
   if (plan.omitted > 0) {
     parts.push(
@@ -375,8 +432,16 @@ export function ChangesReviewDialog({
     if (scrollTo === null) {
       return;
     }
-    [...(scroller.current?.querySelectorAll('[data-review-key]') ?? [])]
-      .find((element) => element.getAttribute('data-review-key') === scrollTo)
+    [
+      ...(scroller.current?.querySelectorAll(
+        '[data-review-key],[data-group]',
+      ) ?? []),
+    ]
+      .find(
+        (element) =>
+          element.getAttribute('data-review-key') === scrollTo ||
+          element.getAttribute('data-group') === scrollTo,
+      )
       ?.scrollIntoView({ block: 'start' });
     setScrollTo(null);
   }, [scrollTo]);
@@ -429,6 +494,13 @@ export function ChangesReviewDialog({
     }
   };
 
+  const jumpToGroup = (key: string): void => {
+    setSheetOpen(false);
+    if (!narrow) {
+      setScrollTo(key);
+    }
+  };
+
   const measured = files.every(
     (file) => file.change.added !== null && file.change.removed !== null,
   );
@@ -443,9 +515,8 @@ export function ChangesReviewDialog({
     onRefresh();
     fromHost.refresh();
   };
-  const pullRequestCount = plan.roots.filter(
-    (root) => root.kind === 'pull-request',
-  ).length;
+  const floor =
+    truncated || plan.omitted > 0 || groups.some((group) => unreadGroup(group));
   const nav = (
     <ChangedFilesNav
       filter={filter}
@@ -462,6 +533,7 @@ export function ChangesReviewDialog({
       onFold={setFold}
       onEveryFold={setEveryFold}
       jumpTo={jumpTo}
+      onGroup={jumpToGroup}
     />
   );
   const title = (
@@ -470,7 +542,7 @@ export function ChangesReviewDialog({
       <span className="shrink-0 text-[12.5px] tabular-nums text-muted-foreground max-sm:min-w-0 max-sm:shrink max-sm:truncate">
         {plan.hasPullRequests && files.length === 0 ? null : (
           <>
-            {files.length === 1 ? '1 file' : `${files.length} files`}
+            {`${files.length}${floor ? '+' : ''} ${files.length === 1 ? 'file' : 'files'}`}
             {measured ? (
               <>
                 {' · '}
@@ -482,9 +554,7 @@ export function ChangesReviewDialog({
         )}
       </span>
       <span className="shrink-0 text-[12.5px] text-muted-foreground">
-        {plan.hasPullRequests
-          ? `in ${pullRequestCount + plan.omitted} ${planNounOf(plan)}${pullRequestCount + plan.omitted === 1 ? '' : 's'}`
-          : 'since the thread started'}
+        {plan.hasPullRequests ? scopeLine(plan) : 'since the thread started'}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
         <Button
@@ -530,7 +600,7 @@ export function ChangesReviewDialog({
       <div className="flex h-full min-h-0 flex-col">
         <p className="shrink-0 border-b border-border px-5 py-2 text-[12px] text-muted-foreground">
           {plan.hasPullRequests
-            ? pullRequestsLine(plan)
+            ? pullRequestsLine(plan, groups)
             : baseLine({ startSha, movedOffStart, upstreamBase })}
         </p>
         {error ? (
@@ -632,18 +702,24 @@ export function ChangesReviewDialog({
                     if (selected === null || selected.group !== group.key) {
                       return null;
                     }
+                    const shown =
+                      (groups.length === 1 && !plan.hasPullRequests) ||
+                      groupOpen(group);
                     return (
                       <Fragment key={group.key}>
                         {groups.length > 1 || plan.hasPullRequests ? (
                           <GroupHeading
                             group={group}
-                            open={null}
+                            open={shown}
                             pullRequests={plan.hasPullRequests}
+                            onToggle={() => setFold(group.key, !shown)}
                           />
                         ) : null}
-                        <div data-review-key={selected.key}>
-                          {card(selected)}
-                        </div>
+                        {shown ? (
+                          <div data-review-key={selected.key}>
+                            {card(selected)}
+                          </div>
+                        ) : null}
                       </Fragment>
                     );
                   }
@@ -739,12 +815,28 @@ function GroupTitle({
   const info = root.result.pullRequest;
   return (
     <>
-      {info === null ? null : <PullRequestStateIcon pullRequest={info} />}
-      <span className="shrink-0 font-mono text-[12px]">
-        {compact
-          ? pullRequestLabel(root.result.ref)
-          : pullRequestHeading(root.result.ref)}
-      </span>
+      {info === null ? (
+        <GitPullRequest
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-hint"
+        />
+      ) : (
+        <PullRequestStateIcon pullRequest={info} />
+      )}
+      {compact ? (
+        <span className="shrink-0 font-mono text-[12px]">
+          {pullRequestLabel(root.result.ref)}
+        </span>
+      ) : (
+        <>
+          <span className="shrink-0 font-mono text-[12px] max-sm:hidden">
+            {pullRequestHeading(root.result.ref)}
+          </span>
+          <span className="shrink-0 font-mono text-[12px] sm:hidden">
+            {pullRequestLabel(root.result.ref)}
+          </span>
+        </>
+      )}
       <RowText
         className={cn(
           'flex-1',
@@ -797,7 +889,7 @@ function GroupHeading({
       )}
       <GroupTitle group={group} compact={false} />
       {info === null ? null : (
-        <span className="shrink-0 text-[12px] font-normal text-muted-foreground max-sm:hidden">
+        <span className="shrink-0 text-[12px] font-normal text-muted-foreground">
           {pullRequestStateWord(info)}
         </span>
       )}
@@ -816,7 +908,7 @@ function GroupHeading({
   return (
     <header
       data-slot="review-group-heading"
-      className="flex flex-col gap-[2px] border-b border-border pb-2">
+      className="flex flex-col gap-[2px] border-b border-border pb-2 max-sm:px-[12px] max-sm:pt-[8px]">
       <Row gap={2}>
         {open === null ? (
           <h3 className="type-group-title min-w-0 flex-1">{heading}</h3>
@@ -845,7 +937,7 @@ function GroupHeading({
           <span aria-hidden="true" className="size-[24px] shrink-0" />
         )}
       </Row>
-      <p className="type-meta pl-[22px] text-muted-foreground max-sm:pl-0">
+      <p className="type-meta pl-[22px] text-muted-foreground">
         {groupSource(group, pullRequests)}
       </p>
     </header>
@@ -978,6 +1070,7 @@ function ChangedFilesNav({
   onFold,
   onEveryFold,
   jumpTo,
+  onGroup,
 }: {
   filter: LiveValue<string>;
   groups: readonly ReviewGroup[];
@@ -993,6 +1086,7 @@ function ChangedFilesNav({
   onFold: (id: string, open: boolean) => void;
   onEveryFold: (open: boolean) => void;
   jumpTo: (file: ReviewFile) => void;
+  onGroup: (key: string) => void;
 }): React.JSX.Element {
   return (
     <nav aria-label="Changed files" className="flex min-w-0 flex-col gap-2">
@@ -1013,7 +1107,7 @@ function ChangedFilesNav({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-[24px] px-[6px] text-[12px] text-muted-foreground"
+          className="h-[24px] px-[6px] text-[12px] text-muted-foreground max-sm:h-touch"
           title="Fold every pull request and folder"
           onClick={() => onEveryFold(false)}>
           Collapse all
@@ -1022,7 +1116,7 @@ function ChangedFilesNav({
           type="button"
           variant="ghost"
           size="sm"
-          className="h-[24px] px-[6px] text-[12px] text-muted-foreground"
+          className="h-[24px] px-[6px] text-[12px] text-muted-foreground max-sm:h-touch"
           title="Unfold every pull request and folder"
           onClick={() => onEveryFold(true)}>
           Expand all
@@ -1038,6 +1132,7 @@ function ChangedFilesNav({
         dirOpen={dirOpen}
         onFold={onFold}
         jumpTo={jumpTo}
+        onGroup={onGroup}
       />
     </nav>
   );
@@ -1053,6 +1148,7 @@ function FilteredTree({
   dirOpen,
   onFold,
   jumpTo,
+  onGroup,
 }: {
   filter: LiveValue<string>;
   groups: readonly ReviewGroup[];
@@ -1063,6 +1159,7 @@ function FilteredTree({
   dirOpen: (group: string, path: string) => boolean;
   onFold: (id: string, open: boolean) => void;
   jumpTo: (file: ReviewFile) => void;
+  onGroup: (key: string) => void;
 }): React.JSX.Element {
   const needle = useLiveValueFact(filter, (value) =>
     value.trim().toLowerCase(),
@@ -1091,7 +1188,7 @@ function FilteredTree({
         id: group.key,
         depth: 0,
         parentId: null,
-        open: opened,
+        open: group.files.length === 0 ? null : opened,
         heading: true,
         title: groupSource(group, anyPullRequest),
         content: (
@@ -1204,6 +1301,8 @@ function FilteredTree({
         const file = byKey.get(id);
         if (file !== undefined) {
           jumpTo(file);
+        } else {
+          onGroup(id);
         }
       }}
     />

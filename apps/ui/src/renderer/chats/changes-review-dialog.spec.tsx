@@ -625,7 +625,9 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
     expect(dialog).toContain('img/pic.png');
     expect(dialog).toContain('GitHub sends no diff for this file');
     expect(dialog).toContain('More files changed than one read lists');
-    expect(dialog).toContain('They are read from GitHub and GitLab');
+    expect(dialog).toContain('They are read from GitHub, read-only here.');
+    expect(dialog).toContain('GitLab could not be read');
+    expect(dialog).toContain('2+ files');
     expect(dialog).toContain('3 older ones are not shown.');
     expect(dialog).not.toContain('git could not read');
     expect(
@@ -1666,6 +1668,172 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
       expect(document.body.textContent).toContain('From GitLab · read-only');
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('lists the cards on the right in the tree’s order, folders before files', async () => {
+    const readme = change({
+      path: 'README.md',
+      diff: '@@ -1 +1 @@\n-old\n+new',
+      added: 1,
+      removed: 1,
+    });
+    await mount(screen({ plan: treePlan([readme, FILE_B, FILE_A, DOC]) }));
+
+    const cards = [
+      ...document.querySelectorAll<HTMLElement>('[data-review-key]'),
+    ].map((card) => card.getAttribute('data-review-key')!.split('\0')[1]);
+    const tree = items()
+      .filter((row) => row.getAttribute('aria-expanded') === null)
+      .map((row) => row.getAttribute('title'));
+
+    expect(cards).toEqual([
+      'docs/guide.md',
+      'src/a.ts',
+      'src/b.ts',
+      'README.md',
+    ]);
+    expect(tree).toEqual(cards);
+  });
+
+  it('marks a merge request the host gave nothing about with a glyph, and draws no fold for a root with no files', async () => {
+    const mergeRequest: PullRequestRef = {
+      owner: 'group',
+      repo: 'api',
+      number: 9,
+      url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/api',
+    };
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [],
+          truncated: false,
+          unavailableReason: null,
+          access: {
+            reason: 'cli-missing' as const,
+            cli: 'glab' as const,
+            host: 'gitlab.example.com',
+            command: ['brew', 'install', 'glab'],
+          },
+        })),
+      ),
+    });
+    try {
+      await mount(
+        screen({
+          host: {
+            pullRequests: [{ ref: mergeRequest, title: null }],
+            omitted: 0,
+          },
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const root = item('!9')!;
+      expect(root.querySelector('svg.lucide-git-pull-request')).not.toBeNull();
+      expect(root.getAttribute('aria-expanded')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says the count is a floor and which host could not be read, and names the folder beside the pull requests', async () => {
+    const mergeRequest: PullRequestRef = {
+      owner: 'group',
+      repo: 'api',
+      number: 9,
+      url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/api',
+    };
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [],
+          truncated: false,
+          unavailableReason: 'GitLab did not list the files.',
+        })),
+      ),
+    });
+    const plan = treePlan();
+    try {
+      await mount(
+        screen({
+          plan: {
+            ...plan,
+            roots: [
+              {
+                kind: 'pull-request',
+                key: pullRequestRootKey(mergeRequest),
+                result: { ref: mergeRequest, pullRequest: null },
+                answered: true,
+                local: null,
+              },
+              ...plan.roots,
+              {
+                kind: 'folder',
+                key: 'folder:/work/other',
+                reading: {
+                  folder: '/work/other',
+                  primary: true,
+                  changes: [change({ path: 'stray.ts', added: 1, removed: 0 })],
+                  upstreamBase: null,
+                  pullRequest: null,
+                },
+              },
+            ],
+          },
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const body = document.body.textContent ?? '';
+      expect(body).toContain('4+ files');
+      expect(body).toContain('in 2 pull requests and the thread’s folder');
+      expect(body).toContain('GitLab could not be read');
+      expect(body).not.toContain('read from GitLab');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('folds a pull request from its heading on a phone, which names its state', async () => {
+    stubViewport(true);
+    await mount(screen({ plan: treePlan() }));
+
+    const heading = document.querySelector<HTMLButtonElement>(
+      '[data-slot="review-group-heading"] button[aria-expanded]',
+    )!;
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(heading.textContent).toContain('merged');
+    expect(document.querySelector('[data-review-key]')).not.toBeNull();
+
+    await act(async () => {
+      heading.click();
+    });
+
+    expect(heading.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[data-review-key]')).toBeNull();
+  });
+
+  it('gives Collapse all and Expand all a touch height on a phone', async () => {
+    await mount(screen({ plan: treePlan() }));
+
+    for (const label of ['Collapse all', 'Expand all']) {
+      const button = [...document.querySelectorAll('button')].find(
+        (one) => one.textContent === label,
+      );
+      expect(button?.className).toContain('max-sm:h-touch');
     }
   });
 

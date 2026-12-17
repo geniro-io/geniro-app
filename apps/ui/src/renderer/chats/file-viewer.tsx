@@ -265,6 +265,7 @@ function FileBody({
   onConfirm: (token: string) => void;
   onLoadHead: () => void;
 }): React.JSX.Element {
+  const size = useNarrowViewport() ? 'touch' : 'default';
   if (file.state === 'confirm') {
     const sensitive = file.confirmReason === 'sensitive';
     return (
@@ -280,6 +281,7 @@ function FileBody({
           <div className="flex flex-wrap justify-center gap-[8px]">
             <Button
               type="button"
+              size={size}
               onClick={() => {
                 if (file.confirmToken !== null) {
                   onConfirm(file.confirmToken);
@@ -301,7 +303,11 @@ function FileBody({
         data-slot="file-viewer-too-large"
         heading={`This file is large (${formatBytes(file.size)})`}
         actions={
-          <Button type="button" variant="secondary" onClick={onLoadHead}>
+          <Button
+            type="button"
+            variant="secondary"
+            size={size}
+            onClick={onLoadHead}>
             Load the beginning
           </Button>
         }>

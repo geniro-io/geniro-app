@@ -55,8 +55,8 @@ import {
   type ChangesPlan,
   type ChangesRoot,
   hostNameOf,
+  planNounOf,
   pullRequestHeading,
-  requestNounOf,
   rootFiguresOf,
 } from './use-changes-source';
 import { usePullRequestChanges } from './use-pull-request-changes';
@@ -157,6 +157,10 @@ function hostRefsOf(plan: ChangesPlan): PullRequestRef[] {
 }
 
 function pullRequestsLine(plan: ChangesPlan): string {
+  const noun = planNounOf(plan);
+  const local = plan.roots.some(
+    (root) => root.kind === 'pull-request' && root.local !== null,
+  );
   const hosts = [
     ...new Set(
       plan.roots.flatMap((root) =>
@@ -166,17 +170,23 @@ function pullRequestsLine(plan: ChangesPlan): string {
       ),
     ),
   ].join(' and ');
-  const left =
-    plan.omitted === 0
-      ? ''
-      : ` ${plan.omitted} older ${plan.omitted === 1 ? 'one is' : 'ones are'} not shown.`;
-  const read =
-    hosts === ''
-      ? 'Each is read from the folder on this Mac that has it checked out, so what is not pushed yet is included.'
-      : `One checked out in a folder on this Mac is read from that folder, so what is not pushed yet is included; the others are read from ${hosts}, read-only here.`;
-  return `Grouped by the thread’s ${requestNounOf(
-    plan.roots.find((root) => root.kind === 'pull-request')!.result.ref,
-  )}s. ${read}${left}`;
+  const parts = [`Grouped by the thread’s ${noun}s.`];
+  if (local) {
+    parts.push(
+      `One checked out in a folder on this Mac is read from that folder, so what is not pushed yet is included.`,
+    );
+  }
+  if (hosts !== '') {
+    parts.push(
+      `${local ? 'The others are' : 'They are'} read from ${hosts}, read-only here.`,
+    );
+  }
+  if (plan.omitted > 0) {
+    parts.push(
+      `${plan.omitted} older ${plan.omitted === 1 ? 'one is' : 'ones are'} not shown.`,
+    );
+  }
+  return parts.join(' ');
 }
 
 function baseLine({
@@ -473,10 +483,7 @@ export function ChangesReviewDialog({
       </span>
       <span className="shrink-0 text-[12.5px] text-muted-foreground">
         {plan.hasPullRequests
-          ? `in ${pullRequestCount + plan.omitted} ${requestNounOf(
-              plan.roots.find((root) => root.kind === 'pull-request')!.result
-                .ref,
-            )}${pullRequestCount + plan.omitted === 1 ? '' : 's'}`
+          ? `in ${pullRequestCount + plan.omitted} ${planNounOf(plan)}${pullRequestCount + plan.omitted === 1 ? '' : 's'}`
           : 'since the thread started'}
       </span>
       <span className="ml-auto flex shrink-0 items-center gap-2 max-sm:min-w-0 max-sm:shrink">
@@ -705,7 +712,7 @@ export function ChangesReviewDialog({
           open={sheetOpen}
           onClose={() => setSheetOpen(false)}
           title="Files">
-          {nav}
+          <div className="px-[4px] pb-[4px]">{nav}</div>
         </BottomSheet>
       ) : null}
     </Dialog>
@@ -834,7 +841,9 @@ function GroupHeading({
             className="flex size-[24px] shrink-0 items-center justify-center rounded-md text-muted-foreground focus-outline is-hover:bg-accent">
             <ExternalLink className="size-[14px]" aria-hidden />
           </a>
-        ) : null}
+        ) : (
+          <span aria-hidden="true" className="size-[24px] shrink-0" />
+        )}
       </Row>
       <p className="type-meta pl-[22px] text-muted-foreground max-sm:pl-0">
         {groupSource(group, pullRequests)}

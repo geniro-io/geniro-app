@@ -143,7 +143,7 @@ export function TreeList({
           onKeyDown={(event) => onKeyDown(event, row, index)}
           style={{ paddingLeft: `${BASE_PX + row.depth * INDENT_PX}px` }}
           className={cn(
-            'flex min-h-[28px] cursor-pointer items-center rounded-md pr-[6px] text-[12.5px] select-none focus-outline-inset is-hover:bg-accent',
+            'flex min-h-[28px] cursor-pointer items-center rounded-md pr-[6px] text-[12.5px] select-none focus-outline-inset is-hover:bg-accent max-sm:min-h-touch',
             row.selected === true && 'bg-accent',
             row.dimmed === true && 'text-muted-foreground',
             row.heading === true &&

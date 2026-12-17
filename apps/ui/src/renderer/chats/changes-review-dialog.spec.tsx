@@ -625,7 +625,7 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
     expect(dialog).toContain('img/pic.png');
     expect(dialog).toContain('GitHub sends no diff for this file');
     expect(dialog).toContain('More files changed than one read lists');
-    expect(dialog).toContain('the others are read from GitHub and GitLab');
+    expect(dialog).toContain('They are read from GitHub and GitLab');
     expect(dialog).toContain('3 older ones are not shown.');
     expect(dialog).not.toContain('git could not read');
     expect(

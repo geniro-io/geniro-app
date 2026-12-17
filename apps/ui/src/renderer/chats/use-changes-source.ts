@@ -64,8 +64,18 @@ export function pullRequestHeading(ref: PullRequestRef): string {
   return `${pullRequestRefOf(ref).path}${pullRequestLabel(ref)}`;
 }
 
-export function requestNounOf(ref: PullRequestRef): string {
+function requestNounOf(ref: PullRequestRef): string {
   return hostNameOf(ref) === 'GitLab' ? 'merge request' : 'pull request';
+}
+
+export function planNounOf(plan: ChangesPlan): string {
+  const refs = plan.roots.flatMap((root) =>
+    root.kind === 'pull-request' ? [root.result.ref] : [],
+  );
+  return refs.length > 0 &&
+    refs.every((ref) => requestNounOf(ref) === 'merge request')
+    ? 'merge request'
+    : 'pull request';
 }
 
 function repositoryOf(ref: PullRequestRef): string {
@@ -241,11 +251,7 @@ export function changesReadingOf({
   const localTruncated =
     truncated &&
     plan.roots.some((root) => root.kind === 'folder' || root.local !== null);
-  const noun =
-    pullRequestRoots.length > 0 &&
-    pullRequestRoots.every((root) => hostNameOf(root.result.ref) === 'GitLab')
-      ? 'merge request'
-      : 'pull request';
+  const noun = planNounOf(plan);
   return {
     summary:
       counted.length === 0

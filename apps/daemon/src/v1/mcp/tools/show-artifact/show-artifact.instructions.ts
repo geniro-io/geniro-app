@@ -95,7 +95,7 @@ export function showArtifactInstructions(
     `shows it) and ${MAX_ARTIFACT_PAGE_IMAGES} different pictures per page. A local picture must lie under /tmp, ` +
     'the system temp folder or this run’s project ' +
     'folder. A picture that breaks any of that REFUSES the whole page, with the reason, rather than showing ' +
-    'a broken one. Remote pictures do not load. Close every tag: a page that ends inside a tag is refused. ' +
+    'a broken one. Remote pictures do not load. Close every tag: a page that ends inside a tag, or nests tags more than 512 deep, is refused. ' +
     'An <img> a script writes into the page, or one inside a style or a comment, is text, not a picture: its ' +
     'path is never opened or copied, so put every picture in the markup as <img src>. ' +
     'AUDIO and VIDEO on this machine go in the same way, by absolute path in <audio controls src="…">, ' +

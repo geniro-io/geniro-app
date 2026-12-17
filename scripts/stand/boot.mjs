@@ -16,6 +16,7 @@ import { betterSqliteUnderElectron } from '../check-native.mjs';
 import {
   LIVE_SCENARIO,
   STAND_BACKGROUND_SUBAGENT_PROMPT,
+  STAND_RENDERER_SETTLE,
   STAND_SUBAGENTS_PROMPT,
   STAND_TERMINALS_PROMPT,
   STANDS_ROOT,
@@ -545,15 +546,6 @@ async function startTeamThread(daemonUrl, token, profile, deadline, parentPid, l
   return { runId: run.id, stopFile: join(dir, 'release') };
 }
 
-const ONBOARDED = `(async () => {
-  if (!window.geniro?.getSettings) return 'not-ready';
-  const settings = await window.geniro.getSettings();
-  if (settings.onboardingComplete) return 'done';
-  await window.geniro.updateSettings({ onboardingComplete: true });
-  location.reload();
-  return 'reloaded';
-})()`;
-
 /**
  * Stops what this boot spawned: the parent's tree, plus slot listeners left
  * orphaned when the parent died first (the slot was free before the spawn).
@@ -732,7 +724,7 @@ async function main() {
       'the renderer',
       deadline,
       async () => {
-        const state = await rendererEval(ports.cdp, ONBOARDED);
+        const state = await rendererEval(ports.cdp, STAND_RENDERER_SETTLE);
         return state === 'done' ? state : null;
       },
       parentPid,

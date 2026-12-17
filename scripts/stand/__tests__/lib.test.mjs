@@ -26,6 +26,7 @@ import {
   splitSeedList,
   sameProcess,
   scrubbedEnv,
+  STAND_RENDERER_SETTLE,
   standSettings,
   standUiEnv,
   slotPorts,
@@ -502,6 +503,59 @@ describe('standSettings', () => {
     ]);
     assert.equal(written.mcpMigrationOffered, true);
     assert.equal(written.featureGuideShown, true);
+  });
+});
+
+describe('STAND_RENDERER_SETTLE', () => {
+  const run = async (stored) => {
+    const patches = [];
+    let reloads = 0;
+    const window = {
+      geniro: stored && {
+        getSettings: async () => stored,
+        patchSettings: async (patch) => patches.push(patch),
+      },
+    };
+    const location = { reload: () => (reloads += 1) };
+    const answer = await new Function(
+      'window',
+      'location',
+      `return ${STAND_RENDERER_SETTLE}`,
+    )(window, location);
+    return { answer, patches, reloads };
+  };
+
+  it('marks the practice offer shown without restating the rest of the record', async () => {
+    const result = await run({
+      onboardingComplete: true,
+      practice: { offerShown: false },
+    });
+    assert.deepEqual(result, {
+      answer: 'reloaded',
+      patches: [{ onboardingComplete: true, practice: { offerShown: true } }],
+      reloads: 1,
+    });
+  });
+
+  it('turns onboarding off when the app still has it on', async () => {
+    const result = await run({
+      onboardingComplete: false,
+      practice: { offerShown: true },
+    });
+    assert.equal(result.answer, 'reloaded');
+    assert.equal(result.patches[0].onboardingComplete, true);
+  });
+
+  it('writes nothing once both are settled', async () => {
+    const result = await run({
+      onboardingComplete: true,
+      practice: { offerShown: true },
+    });
+    assert.deepEqual(result, { answer: 'done', patches: [], reloads: 0 });
+  });
+
+  it('waits for the preload bridge', async () => {
+    assert.equal((await run(undefined)).answer, 'not-ready');
   });
 });
 

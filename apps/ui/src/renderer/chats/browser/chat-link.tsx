@@ -1,4 +1,14 @@
-import { useEffect, useState } from 'react';
+import {
+  File,
+  FileArchive,
+  FileAudio,
+  FileCode,
+  FileImage,
+  FileText,
+  FileVideo,
+  Folder,
+} from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { writeClipboard } from '../../clipboard';
@@ -7,7 +17,17 @@ import { ContextMenu, useContextMenu } from '../../components/ui/context-menu';
 import type { MenuGroup } from '../../components/ui/menu';
 import { POPOVER_PANEL_SELECTOR } from '../../components/ui/popover';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { isRemoteRuntime } from '../../remote/remote-session';
 import { parseRoute } from '../../routing';
+import {
+  type FileKind,
+  fileKindOf,
+  type FileLink,
+  fileLinkOf,
+  opensInApp,
+} from '../file-link';
+import { FileViewerDialog } from '../file-viewer';
+import { LocalFileReaderContext } from '../local-file-reader';
 import { localPathOf } from '../markdown-paths';
 import { pathToOpen, useShowInFinder } from '../use-show-in-finder';
 import {
@@ -74,6 +94,8 @@ export interface ChatLinkHandlers {
   onAuxClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   title?: string;
+  /** Drawn inside the link before its text: a file link's kind. */
+  leading?: React.ReactNode;
   /** Render beside the link: its right-click menu, why its path was not shown, or nothing. */
   beside: React.ReactNode;
 }
@@ -90,18 +112,27 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   const pane = useBrowserPane();
   const contextMenu = useContextMenu();
   const finder = useShowInFinder();
+  const readFile = useContext(LocalFileReaderContext);
   const [menuHost, setMenuHost] = useState<Element | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [pathCopied, setPathCopied] = useState(false);
   const app = appAddressOf(href);
   const web = href !== undefined && WEB_ADDRESS.test(href) ? href : null;
-  const localPath = web === null ? localPathOfHref(href) : null;
+  const fileLink = web === null && app === null ? fileLinkOf(href) : null;
+  const file =
+    readFile === null || fileLink === null ? null : fileActionOf(fileLink);
+  const localPath = file === null ? (fileLink?.path ?? null) : null;
 
   useEffect(() => {
-    if (finder.failure === null) {
+    if (finder.failure === null && !pathCopied) {
       return;
     }
-    const timer = setTimeout(finder.clearFailure, PATH_LINK_NOTICE_MS);
+    const timer = setTimeout(() => {
+      finder.clearFailure();
+      setPathCopied(false);
+    }, PATH_LINK_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [finder.failure, finder.clearFailure]);
+  }, [finder.failure, finder.clearFailure, pathCopied]);
 
   // Inside a popover the menu must stay in its panel: the popover closes on a
   // press outside it, which would unmount the link before the item's click.
@@ -126,6 +157,22 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         }
         return;
       }
+      if (file !== null) {
+        event.preventDefault();
+        if (isModifiedClick(event)) {
+          return;
+        }
+        if (file.action === 'open') {
+          setViewerOpen(true);
+        } else if (file.action === 'copy') {
+          void writeClipboard(file.path).then(() => {
+            setPathCopied(true);
+          });
+        } else {
+          finder.show(file.path);
+        }
+        return;
+      }
       if (localPath !== null) {
         event.preventDefault();
         if (!isModifiedClick(event)) {
@@ -140,7 +187,7 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         event.preventDefault();
       }
     },
-    [pane, web, localPath, app, finder.show],
+    [pane, web, file, localPath, app, finder.show],
   );
 
   const choose = useLatestCallback(
@@ -161,6 +208,35 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
 
   if (app !== null) {
     return { onClick, onAuxClick: cancelDefault, beside: null };
+  }
+  if (file !== null) {
+    return {
+      onClick,
+      title: FILE_ACTION_TITLES[file.action],
+      leading: <FileKindIcon kind={file.kind} />,
+      beside: (
+        <>
+          {viewerOpen ? (
+            <FileViewerDialog
+              path={file.path}
+              open
+              onClose={() => {
+                setViewerOpen(false);
+              }}
+            />
+          ) : null}
+          {pathCopied ? (
+            <span role="status" className="ml-1 text-xs text-muted-foreground">
+              Path copied
+            </span>
+          ) : finder.failure === null ? null : (
+            <span role="status" className="ml-1 text-xs text-destructive">
+              Not shown in Finder: {finder.failure}
+            </span>
+          )}
+        </>
+      ),
+    };
   }
   if (localPath !== null) {
     return {
@@ -202,6 +278,54 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   };
 }
 
+/** What a click on a file link does: open the viewer, show it in Finder, or copy its path (a phone). */
+type FileAction = 'open' | 'reveal' | 'copy';
+
+const FILE_ACTION_TITLES: Record<FileAction, string> = {
+  open: 'Open in Geniro',
+  reveal: 'Show in Finder',
+  copy: 'Copy path',
+};
+
+function fileActionOf(link: FileLink): {
+  path: string;
+  kind: FileKind;
+  action: FileAction;
+} {
+  const action: FileAction = opensInApp(link)
+    ? 'open'
+    : isRemoteRuntime()
+      ? 'copy'
+      : 'reveal';
+  return { path: link.path, kind: fileKindOf(link.path), action };
+}
+
+const KIND_ICONS: Record<FileKind, typeof File> = {
+  markdown: FileText,
+  text: FileText,
+  code: FileCode,
+  image: FileImage,
+  video: FileVideo,
+  audio: FileAudio,
+  archive: FileArchive,
+  binary: File,
+  folder: Folder,
+  unknown: File,
+};
+
+/** A file link's kind, as a small glyph before its text. */
+function FileKindIcon({ kind }: { kind: FileKind }): React.JSX.Element {
+  const Icon = KIND_ICONS[kind];
+  return (
+    <Icon
+      aria-hidden="true"
+      data-slot="file-link-icon"
+      data-kind={kind}
+      className="mr-[3px] inline-block size-[13px] shrink-0 align-[-2px]"
+    />
+  );
+}
+
 function stopEvent(event: React.SyntheticEvent): void {
   event.stopPropagation();
 }
@@ -223,6 +347,7 @@ function moveToAddress(address: string): void {
 export function ChatLink({
   href,
   title,
+  children,
   ...anchor
 }: Omit<
   React.AnchorHTMLAttributes<HTMLAnchorElement>,
@@ -240,8 +365,10 @@ export function ChatLink({
         rel={opensWindow ? 'noreferrer' : undefined}
         onClick={link.onClick}
         onAuxClick={link.onAuxClick}
-        onContextMenu={link.onContextMenu}
-      />
+        onContextMenu={link.onContextMenu}>
+        {link.leading}
+        {children}
+      </a>
       {link.beside}
     </>
   );

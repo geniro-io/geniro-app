@@ -129,6 +129,7 @@ import { InterruptedSpendService } from './services/interrupted-spend.service';
 import { ItemCallIndexService } from './services/item-call-index.service';
 import { ItemSeqAllocator } from './services/item-seq.allocator';
 import { KnowledgeItemsService } from './services/knowledge-items.service';
+import { LocalFileService } from './services/local-file.service';
 import { LocalImageService } from './services/local-image.service';
 import { McpGatewayDirectory } from './services/mcp-gateway-directory';
 import { McpHarvestStore } from './services/mcp-harvest.store';
@@ -436,6 +437,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatExportService,
     ChatMetricsService,
     ChatTitleService,
+    LocalFileService,
     LocalImageService,
     // Factories because the trailing options bags are test seams, not DI tokens.
     { provide: SkillHarvestStore, useFactory: () => new SkillHarvestStore() },
@@ -957,6 +959,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // Exported for the tasks module: a card's description holds pictures too —
     // a pasted screenshot, a diagram dropped in — and how a local picture
     // reaches the screen has ONE reader in this app.
+    LocalFileService,
     LocalImageService,
     ItemDao,
     NodeStateDao,

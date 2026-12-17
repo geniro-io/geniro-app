@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { scriptReadRoots } from './read-roots';
+import { scriptReadRoots } from '../../../agents/utils/read-roots';
 import { readablePath } from './readable-path';
 
 const made: string[] = [];

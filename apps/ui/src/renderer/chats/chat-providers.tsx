@@ -45,6 +45,10 @@ import {
 } from './live-text';
 import { type LiveTextStore, LiveTextStoreContext } from './live-text-store';
 import {
+  type LocalFileReader,
+  LocalFileReaderContext,
+} from './local-file-reader';
+import {
   type MemoryLoader,
   MemoryLoaderContext,
   MemoryOpenContext,
@@ -201,6 +205,7 @@ export function ChatProviders({
   artifactUrl,
   artifactSharing = null,
   artifactAnswers = null,
+  readFile = null,
   threadId,
   runSettledAt,
   loadAttachment = null,
@@ -273,6 +278,8 @@ export function ChatProviders({
   artifactSharing?: ArtifactSharing | null;
   /** Where a page's answers are kept — see `ArtifactAnswersContext`. */
   artifactAnswers?: ArtifactAnswersStore | null;
+  /** How a file a link names is read — see `LocalFileReaderContext`. */
+  readFile?: LocalFileReader | null;
   /** Read images attached to this conversation. */
   loadAttachment?: AttachmentLoader | null;
   /**
@@ -424,9 +431,14 @@ export function ChatProviders({
                                                                         value={
                                                                           folderTrust
                                                                         }>
-                                                                        {
-                                                                          children
-                                                                        }
+                                                                        <LocalFileReaderContext.Provider
+                                                                          value={
+                                                                            readFile
+                                                                          }>
+                                                                          {
+                                                                            children
+                                                                          }
+                                                                        </LocalFileReaderContext.Provider>
                                                                       </FolderTrustContext.Provider>
                                                                     </RecommendationsMeasureContext.Provider>
                                                                   </RecommendationsKeepContext.Provider>

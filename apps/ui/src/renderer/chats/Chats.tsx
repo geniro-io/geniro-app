@@ -313,6 +313,7 @@ import {
 } from './knowledge-tool-row';
 import { LessonsBlock } from './lessons-block';
 import { CHAT_LIVE_KEY, liveTextKey, partialOwnerKey } from './live-text';
+import { fileReadQuery, type LocalFileReader } from './local-file-reader';
 import {
   imageSizeOf,
   type KnownImage,
@@ -4859,6 +4860,21 @@ export function Chats({
         knownImages.current.delete(knownImages.current.keys().next().value!);
       }
       return url;
+    },
+    [chatApi],
+  );
+  /**
+   * Read one local file a transcript link names, for the file viewer. Keyed on
+   * the ACTIVE run, as `loadMarkdownImage` is: the daemon judges the file
+   * against that run's folders.
+   */
+  const readLocalFile = useLatestCallback<LocalFileReader>(
+    (path, options) => {
+      const runId = activeRunIdRef.current;
+      if (!runId) {
+        return Promise.reject(new Error('no run to read this file against'));
+      }
+      return chatApi.readLocalFile({ runId, path, ...fileReadQuery(options) });
     },
     [chatApi],
   );
@@ -12471,6 +12487,7 @@ export function Chats({
           artifactUrl={artifactUrl}
           artifactAnswers={artifactAnswers}
           artifactSharing={artifactSharing}
+          readFile={readLocalFile}
           // What the reader folded and opened is remembered per THREAD — see
           // `thread-ui-memory.ts`.
           threadId={activeRunId}

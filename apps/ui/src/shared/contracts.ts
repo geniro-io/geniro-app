@@ -2256,6 +2256,10 @@ export interface OnboardingInput {
 export type FinderOutcome =
   { shown: 'opened' | 'revealed' } | { shown: null; reason: string };
 
+/** What opening a text file in the user's text editor did, or why it opened nothing. */
+export type TextEditorOutcome =
+  { opened: true } | { opened: false; reason: string };
+
 /**
  * The typed API surface the preload exposes on `window.geniro`. The renderer
  * never touches Node or Electron directly — every privileged action is one of
@@ -2731,6 +2735,11 @@ export interface GeniroApi {
    */
   showInFinder(path: string): Promise<FinderOutcome>;
   /**
+   * Open a text file an agent named in the user's default text editor
+   * (`open -t`), so nothing it holds is run. Desktop only.
+   */
+  openInTextEditor(path: string): Promise<TextEditorOutcome>;
+  /**
    * Toggle Chrome DevTools on this window — the same Elements / Console /
    * Network panels a browser gives you, because the renderer IS a browser.
    *
@@ -3049,6 +3058,7 @@ export const IPC = {
   getPullRequestChanges: 'geniro:getPullRequestChanges',
   revealPath: 'geniro:revealPath',
   showInFinder: 'geniro:showInFinder',
+  openInTextEditor: 'geniro:openInTextEditor',
   getAppStorage: 'geniro:getAppStorage',
   removeStorageWorktree: 'geniro:removeStorageWorktree',
   clearBrowserCache: 'geniro:clearBrowserCache',

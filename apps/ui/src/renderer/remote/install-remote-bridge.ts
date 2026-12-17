@@ -412,6 +412,10 @@ export function installRemoteBridge(): void {
       invoke(IPC.revealPath, [path]) as ReturnType<GeniroApi['revealPath']>,
     showInFinder: (path) =>
       invoke(IPC.showInFinder, [path]) as ReturnType<GeniroApi['showInFinder']>,
+    openInTextEditor: (path) =>
+      invoke(IPC.openInTextEditor, [path]) as ReturnType<
+        GeniroApi['openInTextEditor']
+      >,
     getAppStorage: (unclaimed) =>
       invoke(IPC.getAppStorage, [unclaimed]) as ReturnType<
         GeniroApi['getAppStorage']

@@ -29,6 +29,7 @@ import {
   FollowUpBackgroundWorkSchema,
   hasControlCharacters,
   ItemWireSchema,
+  LocalFileWireSchema,
   LocalImageWireSchema,
   MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_RUN_NOTES_LENGTH,
@@ -742,6 +743,30 @@ export class LocalImageQueryDto extends createZodDto(
  * daemon minted nothing here.
  */
 export class LocalImageDto extends createZodDto(LocalImageWireSchema) {}
+
+/** Which local file the viewer reads, and how. */
+export const LocalFileQuerySchema = z.object({
+  path: z
+    .string()
+    .min(1)
+    .max(4096)
+    .describe('an absolute path on this machine, as the link names it'),
+  confirm: z
+    .string()
+    .max(128)
+    .optional()
+    .describe(
+      'the confirmToken an earlier read answered for this file, sent once the user confirmed reading it',
+    ),
+  head: z
+    .stringbool()
+    .optional()
+    .describe('read only the head of a file too large to show whole'),
+});
+export class LocalFileQueryDto extends createZodDto(LocalFileQuerySchema) {}
+
+/** One local file as the viewer reads it. */
+export class LocalFileDto extends createZodDto(LocalFileWireSchema) {}
 
 /** Which command's terminal to open — the tool call that started it. */
 export class ShellOutputQueryDto extends createZodDto(

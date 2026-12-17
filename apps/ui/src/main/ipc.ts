@@ -121,6 +121,7 @@ import {
   NotificationService,
   type NotificationTarget,
 } from './notifications/notifications.service';
+import { openInTextEditor } from './open-in-text-editor';
 import { openInTerminal } from './open-terminal';
 import {
   createPracticeFolder,
@@ -1044,6 +1045,14 @@ export function registerIpc(
     IPC.showInFinder,
     denyRemotely('opens a Finder window on the computer running geniro'),
     (_event, path: unknown) => showInFinder(finderPathSchema.parse(path)),
+  );
+
+  // A text file an agent named, in the user's text editor (`open -t`), which
+  // shows a script as text rather than running it.
+  handle(
+    IPC.openInTextEditor,
+    denyRemotely('opens an editor on the computer running geniro'),
+    (_event, path: unknown) => openInTextEditor(finderPathSchema.parse(path)),
   );
 
   // Settings → Storage. Every name is one segment the schema bounds, joined

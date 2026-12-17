@@ -357,6 +357,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.showInFinder, path) as ReturnType<
       GeniroApi['showInFinder']
     >,
+  openInTextEditor: (path) =>
+    ipcRenderer.invoke(IPC.openInTextEditor, path) as ReturnType<
+      GeniroApi['openInTextEditor']
+    >,
   getAppStorage: (unclaimed) =>
     ipcRenderer.invoke(IPC.getAppStorage, unclaimed) as ReturnType<
       GeniroApi['getAppStorage']

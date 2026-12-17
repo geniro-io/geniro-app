@@ -521,6 +521,13 @@ export function createPreloadStub(
         reason: 'Storybook has no file manager to open.',
       });
     },
+    openInTextEditor: () => {
+      note('openInTextEditor');
+      return Promise.resolve({
+        opened: false,
+        reason: 'Storybook has no text editor to open.',
+      });
+    },
     toggleDevTools: () => {
       note('toggleDevTools');
       return Promise.resolve();

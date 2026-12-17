@@ -239,7 +239,10 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
       const run = await addRun('running', teamId === null ? 'claude' : null);
       run.teamId = teamId;
       await em.flush();
-      return { run, task: await addTask(title, 'in_progress', position, run.id) };
+      return {
+        run,
+        task: await addTask(title, 'in_progress', position, run.id),
+      };
     }
 
     async function fillThreeSlots(

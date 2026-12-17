@@ -831,7 +831,7 @@ describe('a callee that works on after its call returned', () => {
         block({
           status: 'completed',
           calleeWorking: true,
-        }) as unknown as TranscriptEntry,
+        }),
       ],
       ended,
     );

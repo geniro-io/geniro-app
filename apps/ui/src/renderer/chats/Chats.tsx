@@ -558,7 +558,6 @@ import {
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
-  workingCallBlocks,
   subagentNamed,
   subagentTitle,
   type TranscriptEntry,
@@ -566,6 +565,7 @@ import {
   withCardsOffWindow,
   withLiveText,
   workflowCardsOf,
+  workingCallBlocks,
 } from './transcript-groups';
 import {
   cardBackedRequestIds,

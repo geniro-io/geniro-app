@@ -16,11 +16,9 @@ function setUp(heldBy: (runId: string) => string | null = () => null): {
       reader = next;
     },
   } as unknown as ProjectQueueService;
-  new AutopilotSlotHolds(
-    queue,
-    approvals,
-    { heldBy } as unknown as RunLiveWork,
-  ).onModuleInit();
+  new AutopilotSlotHolds(queue, approvals, {
+    heldBy,
+  } as unknown as RunLiveWork).onModuleInit();
   return { approvals, installed: () => reader };
 }
 

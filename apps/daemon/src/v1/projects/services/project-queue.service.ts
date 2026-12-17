@@ -237,10 +237,7 @@ export class ProjectQueueService {
    * turn ended keeps the slot while it waits on the user or its work is still
    * out, until its card reaches a column that hands the slot back.
    */
-  private holdsSlot(
-    run: QueueRunFacts,
-    task: Task,
-  ): boolean {
+  private holdsSlot(run: QueueRunFacts, task: Task): boolean {
     if (run.archivedAt !== null) {
       return false;
     }

@@ -13,7 +13,10 @@ import {
 import type { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
 import { McpServerProcesses } from '../../../mcp-registry/services/mcp-server-processes.service';
 import { FakeMcpGateway } from '../../__tests__/fake-mcp-gateway';
-import { ScriptCapabilityError, type ScriptCallScope } from '../script-capability';
+import {
+  type ScriptCallScope,
+  ScriptCapabilityError,
+} from '../script-capability';
 import { McpCapability } from './mcp.capability';
 
 function capability(copiesOff: ReadonlyMap<string, string[]>): McpCapability {

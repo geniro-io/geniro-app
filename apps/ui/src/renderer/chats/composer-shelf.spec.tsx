@@ -992,7 +992,9 @@ describe('TaskListChip', () => {
     );
 
     expect(
-      el.querySelector('[data-slot="open-tasks"] button')!.getAttribute('title'),
+      el
+        .querySelector('[data-slot="open-tasks"] button')!
+        .getAttribute('title'),
     ).toBe('Tasks · 1 of 2 done');
   });
 

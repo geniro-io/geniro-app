@@ -27,7 +27,13 @@
  * know about here (a translocated or read-only install → `brew upgrade`).
  */
 
-import { isNewerVersion, parseVersion } from '../shared/version';
+import type { UpdateChannel } from '../shared/contracts';
+import {
+  compareVersions,
+  isNewerVersion,
+  isPrerelease,
+  normalizeVersion,
+} from '../shared/version';
 import { fetchText, parseChecksums } from './download';
 
 /**
@@ -43,15 +49,21 @@ import { fetchText, parseChecksums } from './download';
  * inside that window and told the user, in red, that it could not update.
  *
  * Reading the list is what lets the check see PAST a release it cannot use —
- * to the one before it, which it can. It costs the same single request against
+ * to the one before it, which it can. A hundred rather than ten: betas are
+ * pre-releases on the same feed, and an app reading only the newest ten would
+ * find no stable at all once ten betas stood above it. It costs the same single request against
  * the same 60/hour unauthenticated budget, which every anonymous caller behind
  * one public address shares; see {@link latestFromChecksums} for when it is spent.
  */
 const RELEASES_API =
-  'https://api.github.com/repos/geniro-io/geniro-app/releases?per_page=10';
+  'https://api.github.com/repos/geniro-io/geniro-app/releases?per_page=100';
 /** Release files, which GitHub serves outside the API's request limit. */
 const RELEASE_FILES = 'https://github.com/geniro-io/geniro-app/releases';
 const CHECKSUMS_NAME = 'SHA256SUMS.txt';
+/** What every stable release publishes about the betas it contains (`scripts/release/release-json.mjs`). */
+const RELEASE_JSON_NAME = 'release.json';
+/** How many stables newer than a running beta are asked whether they contain it. */
+const MAX_CONTAINMENT_READS = 5;
 const TAGGED_CHECKSUMS = new RegExp(
   `^${RELEASE_FILES.replace(/\./g, '\\.')}/download/v(\\d+\\.\\d+\\.\\d+)/${CHECKSUMS_NAME.replace('.', '\\.')}$`,
 );
@@ -94,7 +106,11 @@ export interface LatestRelease {
 export type ReleaseLookup =
   | {
       ok: true;
-      release: LatestRelease;
+      /**
+       * The newest release this app may install: null when every release newer
+       * than it is a stable that does not contain the beta it runs.
+       */
+      release: LatestRelease | null;
       /**
        * The newest version the feed PUBLISHES, installable or not.
        *
@@ -109,8 +125,19 @@ export type ReleaseLookup =
        * Null only for a feed with no usable tag at all.
        */
       published: string | null;
+      /**
+       * Set when this app runs a beta on the Stable channel and no stable
+       * release contains it — see {@link UpdateState.heldBeta}.
+       */
+      heldBeta?: { latestStable: string | null } | null;
     }
   | { ok: false; error: string; cause?: unknown };
+
+/** Which releases a check may offer, and to which running version. */
+export interface ReleaseQuery {
+  channel: UpdateChannel;
+  current: string;
+}
 
 /** One entry of the GitHub release feed's `assets` array, as far as we read it. */
 function readAsset(value: unknown): ReleaseAsset | null {
@@ -135,17 +162,20 @@ function readAsset(value: unknown): ReleaseAsset | null {
     : null;
 }
 
+/** One published release of the feed, as far as the channel rule reads it. */
+interface FeedRelease {
+  /** Normalized, pre-release kept: `1.449.0-beta.2`. */
+  version: string;
+  prerelease: boolean;
+  assets: ReleaseAsset[];
+}
+
 /**
- * The version of a release this app would CONSIDER — published (not a draft,
- * not a pre-release) with a readable tag — whether or not anything on it can be
- * installed.
- *
- * Split out of {@link readRelease} so the two questions stay separable: which
- * release can be installed, and which version exists. Folded together they were
- * indistinguishable, and a tag whose archive had not been uploaded yet was
- * silently read as no tag at all.
+ * A release this app would CONSIDER — published (not a draft) with a readable
+ * tag — whether or not anything on it can be installed. A pre-release is told
+ * by its flag or its version, so a beta never passes for a stable on either.
  */
-function readPublishedVersion(value: unknown): string | null {
+function readFeedRelease(value: unknown): FeedRelease | null {
   if (typeof value !== 'object' || value === null) {
     return null;
   }
@@ -153,51 +183,88 @@ function readPublishedVersion(value: unknown): string | null {
     tag_name: tag,
     draft,
     prerelease,
-  } = value as { tag_name?: unknown; draft?: unknown; prerelease?: unknown };
-  if (draft === true || prerelease === true) {
+    assets: rawAssets,
+  } = value as {
+    tag_name?: unknown;
+    draft?: unknown;
+    prerelease?: unknown;
+    assets?: unknown;
+  };
+  if (draft === true || typeof tag !== 'string') {
     return null;
   }
-  const version = typeof tag === 'string' ? parseVersion(tag) : null;
-  return version ? version.join('.') : null;
-}
-
-/**
- * One entry of the release list, reduced to what an update needs — or null if
- * this app could not act on it.
- *
- * Four ways to be unusable, and they are deliberately not distinguished HERE:
- * a draft, a pre-release, an unreadable tag, and a release carrying no macOS
- * archive all mean the same thing to a caller looking for something to install.
- * The first two are the filtering `/releases/latest` used to do for us. The
- * fourth is told apart one level up, by {@link readPublishedVersion}, because
- * it is the only one of the four that means "come back in a minute".
- */
-function readRelease(value: unknown): LatestRelease | null {
-  const version = readPublishedVersion(value);
-  if (!version) {
-    return null;
-  }
-  const { assets: rawAssets } = value as { assets?: unknown };
-  const assets = Array.isArray(rawAssets)
-    ? rawAssets.map(readAsset).filter((a): a is ReleaseAsset => a !== null)
-    : [];
-  const zip = assets.find((a) => a.name.endsWith('-mac.zip'));
-  if (!zip) {
+  const version = normalizeVersion(tag);
+  if (version === null) {
     return null;
   }
   return {
     version,
-    zip,
-    checksums: assets.find((a) => a.name === CHECKSUMS_NAME) ?? null,
+    prerelease: prerelease === true || isPrerelease(version),
+    assets: Array.isArray(rawAssets)
+      ? rawAssets.map(readAsset).filter((a): a is ReleaseAsset => a !== null)
+      : [],
   };
 }
 
 /**
- * The latest release read off its own checksum file, for when the API refuses:
- * the redirect of `latest/download` names the version and the file names the
- * archive. Null when that cannot be read.
+ * The release reduced to what an update needs, or null when it carries no
+ * macOS archive — the one way a published release is unusable that means
+ * "come back in a minute", since the archive is uploaded after the tag.
  */
-async function latestFromChecksums(): Promise<LatestRelease | null> {
+function installable(release: FeedRelease): LatestRelease | null {
+  const zip = release.assets.find((a) => a.name.endsWith('-mac.zip'));
+  if (!zip) {
+    return null;
+  }
+  return {
+    version: release.version,
+    zip,
+    checksums: release.assets.find((a) => a.name === CHECKSUMS_NAME) ?? null,
+  };
+}
+
+/** The highest beta a stable release contains, read off its `release.json`; null when it names none or cannot be read. */
+async function containedBeta(url: string): Promise<string | null> {
+  try {
+    const parsed: unknown = JSON.parse(
+      await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS)),
+    );
+    const contains =
+      typeof parsed === 'object' && parsed !== null
+        ? (parsed as { containsBeta?: unknown }).containsBeta
+        : null;
+    return typeof contains === 'string' ? normalizeVersion(contains) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether a stable release may replace the beta this app runs. A stable cut on
+ * main can carry a beta's number or a higher one without holding the beta's
+ * changes (a hotfix beside develop), so only a stable whose `release.json`
+ * names a contained beta at or above the running one is taken.
+ */
+async function containsRunningBeta(
+  releaseJsonUrl: string | null,
+  current: string,
+): Promise<boolean> {
+  if (releaseJsonUrl === null) {
+    return false;
+  }
+  const contains = await containedBeta(releaseJsonUrl);
+  return contains !== null && compareVersions(contains, current) >= 0;
+}
+
+/**
+ * The latest stable read off its own checksum file, for when the API refuses:
+ * the redirect of `latest/download` names the version and the file names the
+ * archive. `release` is null when this app runs a beta that stable is newer
+ * than but does not contain; the whole answer is null when it cannot be read.
+ */
+async function latestFromChecksums(
+  current: string,
+): Promise<{ version: string; release: LatestRelease | null } | null> {
   try {
     const redirect = await fetch(
       `${RELEASE_FILES}/latest/download/${CHECKSUMS_NAME}`,
@@ -212,6 +279,14 @@ async function latestFromChecksums(): Promise<LatestRelease | null> {
     if (version === undefined) {
       return null;
     }
+    const folder = url.slice(0, url.lastIndexOf('/') + 1);
+    if (
+      isPrerelease(current) &&
+      isNewerVersion(version, current) &&
+      !(await containsRunningBeta(`${folder}${RELEASE_JSON_NAME}`, current))
+    ) {
+      return { version, release: null };
+    }
     const names = parseChecksums(
       await fetchText(url, AbortSignal.timeout(CHECK_TIMEOUT_MS)),
     ).keys();
@@ -221,15 +296,35 @@ async function latestFromChecksums(): Promise<LatestRelease | null> {
     if (zip === undefined) {
       return null;
     }
-    const folder = url.slice(0, url.lastIndexOf('/') + 1);
     return {
       version,
-      zip: { name: zip, url: `${folder}${zip}`, size: null },
-      checksums: { name: CHECKSUMS_NAME, url, size: null },
+      release: {
+        version,
+        zip: { name: zip, url: `${folder}${zip}`, size: null },
+        checksums: { name: CHECKSUMS_NAME, url, size: null },
+      },
     };
   } catch {
     return null;
   }
+}
+
+/** The held state: a beta on the Stable channel with no stable to move to. */
+function heldOn(
+  channel: UpdateChannel,
+  current: string,
+  release: LatestRelease | null,
+  latestStable: string | null,
+): { latestStable: string | null } | null {
+  return isPrerelease(current) &&
+    channel === 'stable' &&
+    (release === null || !isNewerVersion(release.version, current))
+    ? { latestStable }
+    : null;
+}
+
+function newestFirst<T extends { version: string }>(items: readonly T[]): T[] {
+  return [...items].sort((a, b) => compareVersions(b.version, a.version));
 }
 
 /** What GitHub says of the limit it refused on, for the failure's line. */
@@ -244,13 +339,21 @@ function rateLimitOf(res: Response): string {
 }
 
 /**
- * The newest release this app can actually install, or why there is none.
+ * The newest release this app can actually install on its channel, or why
+ * there is none.
  *
- * "Newest" is decided by comparing VERSIONS rather than by trusting the feed's
- * order, which is by tag date — the same rule {@link isNewerVersion} applies,
- * so the release offered here and the decision to offer it cannot disagree.
+ * Stable reads published non-pre-releases; Beta reads betas and stables alike.
+ * "Newest" is decided by comparing VERSIONS (semver, a beta before its own
+ * release) rather than by trusting the feed's order, which is by tag date —
+ * the same rule {@link isNewerVersion} applies, so the release offered here and
+ * the decision to offer it cannot disagree. An app running a beta, on either
+ * channel, takes a stable only when that stable contains its beta; on Stable it
+ * otherwise stays where it is ({@link ReleaseLookup} `heldBeta`).
  */
-export async function fetchLatestRelease(): Promise<ReleaseLookup> {
+export async function fetchLatestRelease({
+  channel,
+  current,
+}: ReleaseQuery): Promise<ReleaseLookup> {
   let res: Response;
   try {
     // GitHub's REST API requires a User-Agent.
@@ -264,11 +367,17 @@ export async function fetchLatestRelease(): Promise<ReleaseLookup> {
   } catch (err) {
     return { ok: false, error: feedFailure(err), cause: err };
   }
+  const runningBeta = isPrerelease(current);
   if (!res.ok) {
     if (res.status === 403 || res.status === 429) {
-      const release = await latestFromChecksums();
-      if (release !== null) {
-        return { ok: true, release, published: release.version };
+      const latest = await latestFromChecksums(current);
+      if (latest !== null) {
+        return {
+          ok: true,
+          release: latest.release,
+          published: latest.version,
+          heldBeta: heldOn(channel, current, latest.release, latest.version),
+        };
       }
     }
     const error = `release feed returned HTTP ${res.status}${rateLimitOf(res)}`;
@@ -289,47 +398,68 @@ export async function fetchLatestRelease(): Promise<ReleaseLookup> {
     return { ok: false, error: 'could not read the release feed' };
   }
 
+  const feed = newestFirst(
+    body
+      .map(readFeedRelease)
+      .filter((r): r is FeedRelease => r !== null)
+      .filter((r) => channel === 'beta' || !r.prerelease),
+  );
+  const latestStable = feed.find((r) => !r.prerelease)?.version ?? null;
+
+  // Every stable newer than a running beta is held until its release.json says
+  // it contains the beta; one that does not is passed over on both questions
+  // below, so it is neither offered nor reported as pending.
+  const passedOver = new Set<string>();
+  let reads = 0;
+  for (const release of feed) {
+    if (
+      !runningBeta ||
+      release.prerelease ||
+      !isNewerVersion(release.version, current)
+    ) {
+      continue;
+    }
+    const url =
+      release.assets.find((a) => a.name === RELEASE_JSON_NAME)?.url ?? null;
+    const contained =
+      reads < MAX_CONTAINMENT_READS &&
+      (await containsRunningBeta(url, current));
+    if (url !== null) {
+      reads += 1;
+    }
+    if (!contained) {
+      passedOver.add(release.version);
+    }
+  }
+  const candidates = feed.filter((r) => !passedOver.has(r.version));
+
   // Both questions, off the same page: what is the newest tag, and what is the
   // newest tag this app can actually install. They differ for exactly as long
   // as a release's macOS archive takes to upload.
-  const published = body
-    .map(readPublishedVersion)
-    .filter((v): v is string => v !== null)
-    .reduce<string | null>(
-      (best, version) =>
-        best === null || isNewerVersion(version, best) ? version : best,
-      null,
-    );
-  const installable = body
-    .map(readRelease)
+  const published = candidates[0]?.version ?? null;
+  const installables = feed
+    .map(installable)
     .filter((r): r is LatestRelease => r !== null);
-  // The MAX, taken directly rather than by sorting: a comparator built on
-  // `isNewerVersion` has no way to say "equal", and one that answers "after"
-  // to both `(a,b)` and `(b,a)` is not an ordering a sort may be handed.
-  const newest = installable.reduce<LatestRelease | null>(
-    (best, release) =>
-      best === null || isNewerVersion(release.version, best.version)
-        ? release
-        : best,
-    null,
-  );
-  if (!newest) {
-    // Every release in the page is a draft, a pre-release, or carries no app
+  if (installables.length === 0) {
+    // Every release in the page is a draft, off this channel, or carries no app
     // archive. Named rather than reported as "no update", which would leave a
-    // user on an old version with nothing to act on — the distinction the
-    // per-release check no longer has to make on its own, now that ONE bad
-    // release is answered by offering the newest good one instead.
+    // user on an old version with nothing to act on. The tag is named when
+    // there is one: "no release carries an archive" and "v0.2.0's archive is
+    // still uploading" send the user to different places, and only the second
+    // is worth waiting out.
     return {
       ok: false,
-      // Naming the tag when there is one: "no release carries an archive" and
-      // "v0.2.0's archive is still uploading" send the user to different
-      // places, and only the second is worth waiting out.
       error:
         published === null
           ? 'no published release carries a macOS archive'
           : `Geniro ${published} is published, but carries no macOS archive`,
     };
   }
-
-  return { ok: true, release: newest, published };
+  const release = installables.find((r) => !passedOver.has(r.version)) ?? null;
+  return {
+    ok: true,
+    release,
+    published,
+    heldBeta: heldOn(channel, current, release, latestStable),
+  };
 }

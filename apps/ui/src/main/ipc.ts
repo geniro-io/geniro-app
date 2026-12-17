@@ -261,6 +261,7 @@ type SettingsWriteFields = Pick<
   | 'cliPaths'
   | 'daemonInspect'
   | 'checkForUpdates'
+  | 'updateChannel'
   | 'remoteAccessEnabled'
   | 'theme'
 > & { practice?: { sample?: { folder: string | null } } };
@@ -611,6 +612,9 @@ export function registerIpc(
       // not to work.
       if (parsed.checkForUpdates !== undefined) {
         updates.start(parsed.checkForUpdates);
+      }
+      if (parsed.updateChannel !== undefined) {
+        updates.channelChanged();
       }
       // Same shape, same reasoning: a listener bind/unbind, not a daemon
       // respawn, so the switch must take effect on this write rather than at

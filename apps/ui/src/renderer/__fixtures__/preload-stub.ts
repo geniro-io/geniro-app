@@ -63,6 +63,8 @@ function noSubscription(channel: string): () => void {
 }
 
 const IDLE_UPDATE: UpdateState = {
+  channel: 'stable',
+  heldBeta: null,
   phase: 'idle',
   version: null,
   progress: null,

@@ -99,6 +99,73 @@ beforeEach(() => {
 });
 
 describe('UpdateService.check', () => {
+  it('asks the feed for the picked channel and the running version, and holds a beta it cannot leave', async () => {
+    const asked: unknown[] = [];
+    const service = build({
+      currentVersion: () => '1.449.1-beta.2',
+      channel: () => 'stable',
+      fetchLatest: (query) => {
+        asked.push(query);
+        return Promise.resolve({
+          ok: true,
+          release: null,
+          published: '1.449.1',
+          heldBeta: { latestStable: '1.449.1' },
+        });
+      },
+    });
+
+    const state = await service.check();
+
+    expect(asked).toEqual([{ channel: 'stable', current: '1.449.1-beta.2' }]);
+    expect(state).toMatchObject({
+      phase: 'up-to-date',
+      channel: 'stable',
+      heldBeta: { latestStable: '1.449.1' },
+    });
+  });
+
+  it('keeps the held state the same object across quiet checks, so nothing is re-broadcast', async () => {
+    const service = build({
+      currentVersion: () => '1.449.1-beta.2',
+      fetchLatest: () =>
+        Promise.resolve({
+          ok: true,
+          release: null,
+          published: '1.449.1',
+          heldBeta: { latestStable: '1.449.1' },
+        }),
+    });
+
+    await service.check({ announce: false });
+    const after = broadcasts.length;
+    await service.check({ announce: false });
+
+    expect(broadcasts.length).toBe(after);
+  });
+
+  it('a channel change says so at once and re-reads the feed for the new channel', async () => {
+    let channel: 'stable' | 'beta' = 'stable';
+    const asked: string[] = [];
+    const service = build({
+      channel: () => channel,
+      fetchLatest: (query) => {
+        asked.push(query.channel);
+        return Promise.resolve({
+          ok: true,
+          release: RELEASE,
+          published: RELEASE.version,
+        });
+      },
+    });
+
+    channel = 'beta';
+    service.channelChanged();
+    await vi.waitFor(() => expect(asked).toEqual(['beta']));
+
+    expect(broadcasts[0]?.channel).toBe('beta');
+  });
+
   it('offers a newer release, and says which version', async () => {
     const service = build();
 

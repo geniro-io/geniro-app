@@ -34,6 +34,7 @@ import {
   TERMINAL_MAX_COLS,
   TERMINAL_MAX_ROWS,
   TOOL_CALL_LOG_RETENTION_MAX_DAYS,
+  UPDATE_CHANNELS,
 } from '../shared/contracts';
 import { parsePullRequestUrl } from '../shared/pull-request-ref';
 import { SEARCH_MODEL_FAILURE_REASONS } from '../shared/search-model';
@@ -570,6 +571,7 @@ export const settingsPatchSchema = z.strictObject({
   // exhaustive (would require every CliKind present); cliPaths is sparse.
   cliPaths: z.partialRecord(cliKind, absolutePath).optional(),
   checkForUpdates: z.boolean().optional(),
+  updateChannel: z.enum(UPDATE_CHANNELS).optional(),
   sidebarCollapsed: z.boolean().optional(),
   notificationsEnabled: z.boolean().optional(),
   remoteAccessEnabled: z.boolean().optional(),

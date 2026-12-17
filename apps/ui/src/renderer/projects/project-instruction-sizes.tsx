@@ -69,7 +69,9 @@ export function ProjectInstructionSizes({
   const openAgent =
     picked === undefined ? (agents?.[0]?.agent ?? null) : picked;
   return (
-    <SettingsGroup title="Instruction size" note="every turn">
+    <SettingsGroup
+      title="Instruction size"
+      help="What every turn here carries before its prompt. A team adds its own on top.">
       <SettingsPanel>
         {agents === null ? (
           <p className="flex items-center gap-1.5 px-[14px] py-[10px] text-[12.5px] text-muted-foreground">
@@ -138,10 +140,6 @@ export function ProjectInstructionSizes({
           </span>
         ))}
       </div>
-      <p className="m-0 text-[12px] text-hint">
-        What every turn here carries before its prompt. A team adds its own on
-        top.
-      </p>
     </SettingsGroup>
   );
 }

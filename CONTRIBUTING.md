@@ -21,7 +21,7 @@ agree on the approach before you spend time on it.
 You don't need to be invited to the repository — fork it and open a pull
 request from your fork.
 
-1. Fork `geniro-io/geniro-app` and create a branch from `main`.
+1. Fork `geniro-io/geniro-app` and create a branch from `develop`.
 2. Set up the project as described in the
    [development guide](docs/development.md). Geniro needs macOS, Node.js 24.15+
    and pnpm 11, and the native rebuild step is required:
@@ -41,7 +41,9 @@ request from your fork.
    was a headline. Every pull request also adds one changelog note,
    `changelog/unreleased/<short-name>.md`, saying what changed in a user's
    words, with a short description under each new feature — see
-   `.claude/rules/changelog.md` for the format.
+   `.claude/rules/changelog.md` for the format. Never write a release note
+   (`changelog/releases/`): the maintainer has one drafted before each stable
+   release.
 4. Run the full check before pushing — CI runs the same gates:
 
    ```bash
@@ -51,7 +53,9 @@ request from your fork.
    `full-check` runs `lint:fix`, while CI runs `lint` without fixing, so commit
    any fixes it made.
 
-5. Open the pull request against `main` and describe what changed and why.
+5. Open the pull request against `develop` and describe what changed and why.
+   Every merge into `develop` ships as a beta; `main` gets it with the next
+   stable release.
    For a UI change, a screenshot helps a lot.
 
 The first time you contribute, a maintainer has to approve the CI run before

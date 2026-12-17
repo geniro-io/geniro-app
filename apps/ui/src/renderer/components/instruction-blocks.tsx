@@ -60,9 +60,14 @@ export function InstructionBlockCard({
   onTitleChange,
   onTextChange,
   onRemove,
+  fixedTitle = false,
+  removeLabel = 'Delete block',
 }: {
   id: string;
   title: string;
+  /** The title names what the block is (a member's extra text) and is not edited here. */
+  fixedTitle?: boolean;
+  removeLabel?: string;
   text: string;
   issues?: readonly InstructionBlockIssue[];
   size?: InstructionBlockMeasure;
@@ -111,13 +116,13 @@ export function InstructionBlockCard({
         <button
           type="button"
           aria-expanded={false}
-          className="flex min-h-row w-full min-w-0 items-center gap-[12px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline"
+          className="flex min-h-row w-full min-w-0 items-center gap-[12px] px-[12px] py-[9px] text-left transition-colors duration-fast ease-standard is-hover:bg-accent/50 focus-outline max-sm:grid max-sm:grid-cols-[16px_minmax(0,1fr)_auto_auto] max-sm:gap-y-[6px]"
           onClick={() => setOpen(true)}>
           <FileText
             aria-hidden="true"
-            className="size-[16px] shrink-0 text-muted-foreground"
+            className="size-[16px] shrink-0 text-muted-foreground max-sm:row-start-1"
           />
-          <span className="flex min-w-0 flex-1 flex-col gap-[2px]">
+          <span className="flex min-w-0 flex-1 flex-col gap-[2px] max-sm:col-start-2 max-sm:row-start-1">
             <span className="truncate text-[13px] leading-[18px] font-medium">
               {name}
             </span>
@@ -135,17 +140,22 @@ export function InstructionBlockCard({
             ) : null}
           </span>
           {summary === undefined || summary === null ? null : (
-            <span className="flex shrink-0 items-center">{summary}</span>
+            <span className="flex shrink-0 items-center max-sm:col-start-2 max-sm:row-start-2 max-sm:min-w-0 max-sm:justify-self-start [&>*]:max-w-full">
+              {summary}
+            </span>
           )}
           {sizeText === null ? null : (
             <span
               data-slot="block-tokens"
               title={sizeTitle}
-              className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums">
+              className="shrink-0 text-[12px] whitespace-nowrap text-hint tabular-nums max-sm:col-start-3 max-sm:row-start-1">
               {sizeText}
             </span>
           )}
-          <FoldChevron open={false} className="size-[14px] text-hint" />
+          <FoldChevron
+            open={false}
+            className="size-[14px] text-hint max-sm:col-start-4 max-sm:row-start-1"
+          />
         </button>
       </li>
     );
@@ -166,15 +176,21 @@ export function InstructionBlockCard({
       data-open="true"
       className="flex flex-col gap-[10px] px-[12px] py-[10px]">
       <div className="flex items-center gap-[8px]">
-        <Input
-          id={`block-${id}-title`}
-          aria-label="Block title"
-          value={title}
-          placeholder="Untitled block"
-          aria-invalid={at('title').length > 0 || undefined}
-          className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
-          onChange={(event) => onTitleChange(event.target.value)}
-        />
+        {fixedTitle ? (
+          <span className="min-w-0 flex-1 truncate px-[10px] text-[13px] leading-[32px] font-medium">
+            {name}
+          </span>
+        ) : (
+          <Input
+            id={`block-${id}-title`}
+            aria-label="Block title"
+            value={title}
+            placeholder="Untitled block"
+            aria-invalid={at('title').length > 0 || undefined}
+            className={cn('flex-1 text-[13px] font-medium', FLAT_FIELD)}
+            onChange={(event) => onTitleChange(event.target.value)}
+          />
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -232,7 +248,7 @@ export function InstructionBlockCard({
           className="ml-auto shrink-0 text-destructive"
           onClick={onRemove}>
           <Trash2 aria-hidden="true" className="size-[14px]" />
-          Delete block
+          {removeLabel}
         </Button>
       </div>
     </li>

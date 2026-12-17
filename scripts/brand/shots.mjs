@@ -346,7 +346,7 @@ const SLIDE_SHOTS = [
   slide(
     'member',
     NARROW_DESK,
-    [{ go: '#/teams/dev-team' }, { waitText: 'tokens of instructions' }],
+    [{ go: '#/teams/dev-team' }, { waitFor: '[data-slot="member-row-control"]' }],
     [slot('settings-group', 0), slot('stage-card', 2)],
     [6, 8, 0, 8],
   ),
@@ -459,14 +459,14 @@ export const SHOTS = [
   {
     name: 'team-page',
     out: `${DOCS}/team-page.png`,
-    steps: [{ go: '#/teams/dev-team' }, { waitText: 'tokens of instructions' }],
+    steps: [{ go: '#/teams/dev-team' }, { waitFor: '[data-slot="member-row-control"]' }],
   },
   {
     name: 'team-member',
     out: `${DOCS}/team-member.png`,
     steps: [
       { go: '#/teams/dev-team' },
-      { waitText: 'tokens of instructions' },
+      { waitFor: '[data-slot="member-row-control"]' },
       { click: 'button[aria-label="Open Ada"]' },
     ],
   },
@@ -475,7 +475,7 @@ export const SHOTS = [
     out: `${DOCS}/team-stages.png`,
     steps: [
       { go: '#/teams/dev-team' },
-      { waitText: 'tokens of instructions' },
+      { waitFor: '[data-slot="member-row-control"]' },
       { scrollTo: 'Stages' },
     ],
   },

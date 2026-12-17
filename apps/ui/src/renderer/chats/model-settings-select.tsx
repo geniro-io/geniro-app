@@ -221,8 +221,8 @@ export interface ModelSettingsSelectProps {
   onConfigDirChange?: (configDir: string | null) => void;
   /** Open the native directory dialog. Absent hides the axis. */
   onBrowseConfigDir?: () => void;
-  /** Name the profile on the chip itself, not only in its menu. */
-  showProfile?: boolean;
+  /** Name the profile on the chip itself, not only in its menu; `stacked` puts it on a second line, as a phone does. */
+  showProfile?: boolean | 'stacked';
   /** Offers a "Custom…" model row; absent hides it. */
   onCustomModel?: () => void;
   /** Free-text entry is open, so the "Custom…" row is the checked one. */
@@ -983,6 +983,7 @@ export function ModelSettingsSelect(
         }
       : null;
   // A phone's chip has no room for both on one line: the profile takes a second.
+  const stacked = phone || showProfile === 'stacked';
   const triggerLabel =
     chipProfile === null ? (
       modelText
@@ -990,12 +991,14 @@ export function ModelSettingsSelect(
       <span
         className={cn(
           'flex min-w-0',
-          phone ? 'flex-col items-start leading-[15px]' : 'items-center gap-1',
+          stacked
+            ? 'flex-col items-start leading-[15px]'
+            : 'items-center gap-1',
         )}>
         <span
           className={cn(
             'truncate',
-            phone ? 'max-w-full' : 'max-w-[55%] shrink-0',
+            stacked ? 'max-w-full' : 'max-w-[55%] shrink-0',
           )}>
           {modelText}
         </span>
@@ -1003,9 +1006,9 @@ export function ModelSettingsSelect(
           data-slot="chip-profile"
           className={cn(
             'flex min-w-0 items-center gap-1 text-muted-foreground',
-            phone && 'max-w-full',
+            stacked && 'max-w-full',
           )}>
-          {phone ? null : <span aria-hidden="true">·</span>}
+          {stacked ? null : <span aria-hidden="true">·</span>}
           {chipProfile.color === undefined ? null : (
             <PaletteDot color={chipProfile.color} size="sm" />
           )}

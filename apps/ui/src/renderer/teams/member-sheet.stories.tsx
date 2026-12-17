@@ -19,11 +19,14 @@ const ADA: TeamMember = {
 
 const rows = (
   <div className="@container flex flex-col rounded-card bg-card ring-1 ring-border">
-    <SettingRow width="compact" label="Agent">
-      Claude
+    <SettingRow width="compact" label="1">
+      Claude · Opus · default profile
     </SettingRow>
-    <SettingRow width="compact" label="Model">
-      default model
+    <SettingRow width="compact" label="2">
+      Codex · GPT-5.5 · default profile
+    </SettingRow>
+    <SettingRow width="compact" label="Approval">
+      auto-approve
     </SettingRow>
   </div>
 );
@@ -51,9 +54,8 @@ function Stateful({
         problems={problems}
         fullScreen={fullScreen}
         active
-        modelGroup={rows}
-        toolsGroup={<p className="text-[13px]">MCP: 3 servers</p>}
-        poolGroup={<p className="text-[13px]">No pool members</p>}
+        runsOn={rows}
+        tools={<p className="text-[13px]">MCP: 3 servers</p>}
         sizeLine={
           <p className="text-[13px] text-muted-foreground">
             Always-on instructions: ~1.2k tokens
@@ -88,9 +90,8 @@ const meta = {
     problems: [],
     fullScreen: false,
     active: true,
-    modelGroup: rows,
-    toolsGroup: null,
-    poolGroup: null,
+    runsOn: rows,
+    tools: null,
     sizeLine: null,
     performance: null,
     removeWarning: null,

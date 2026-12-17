@@ -167,7 +167,7 @@ describe('AutopilotControl', () => {
     openPanel(el);
 
     const link = [...document.body.querySelectorAll('button')].find(
-      (node) => node.textContent === 'Change in project settings',
+      (node) => node.textContent === 'Change who runs it',
     ) as HTMLButtonElement;
     act(() => {
       link.click();
@@ -180,7 +180,7 @@ describe('AutopilotControl', () => {
   it('offers no settings link where nothing can open the project', () => {
     openPanel(control());
 
-    expect(panelText()).not.toContain('Change in project settings');
+    expect(panelText()).not.toContain('Change who runs it');
   });
 
   it('arms the project from the switch inside the panel', () => {

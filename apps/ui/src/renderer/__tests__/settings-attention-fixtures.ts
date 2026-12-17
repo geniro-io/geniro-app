@@ -45,6 +45,8 @@ export function waitingShare(
 
 export function updateState(overrides: Partial<UpdateState>): UpdateState {
   return {
+    channel: 'stable',
+    heldBeta: null,
     phase: 'idle',
     version: '2.0.0',
     progress: null,

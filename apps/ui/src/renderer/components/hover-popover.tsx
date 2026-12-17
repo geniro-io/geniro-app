@@ -142,6 +142,7 @@ export function HoverPopover({
   const [hovered, setHovered] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurClose = useRef<ReturnType<typeof setTimeout> | null>(null);
   const grace = usePointerGrace();
   const open = pinned || hovered;
   // Every path OUT of the open state cancels the pending hover, including the
@@ -154,6 +155,14 @@ export function HoverPopover({
     }
   }, []);
   useEffect(() => cancelHoverOpen, [cancelHoverOpen]);
+  useEffect(
+    () => () => {
+      if (blurClose.current !== null) {
+        clearTimeout(blurClose.current);
+      }
+    },
+    [],
+  );
   useEffect(() => {
     onOpenChange?.(open);
   }, [open, onOpenChange]);
@@ -225,7 +234,7 @@ export function HoverPopover({
           'flex cursor-pointer items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
           triggerClassName,
         )}
-        onBlur={() => {
+        onBlur={(event) => {
           // A click-opened panel is not the focus's to close: pressing a row
           // inside it moves focus off this button, and closing here unmounted
           // the row before its click arrived.
@@ -234,7 +243,16 @@ export function HoverPopover({
           }
           cancelHoverOpen();
           grace.stop();
-          setHovered(false);
+          if (event.relatedTarget === null) {
+            setHovered(false);
+            return;
+          }
+          // Focus moving to another control: closed once it has landed, so the
+          // panel's return of focus never takes back a Tab that is moving on.
+          blurClose.current = setTimeout(() => {
+            blurClose.current = null;
+            setHovered(false);
+          }, 0);
         }}
         // A press on an UNPINNED panel pins it; a press on a pinned one closes
         // it, clearing the hover term too.
@@ -269,6 +287,10 @@ export function HoverPopover({
         // deliberate, so it opens without the delay a pointer has to earn.
         // Only a focus that follows a KEY, though — see `lastInputWasKey`.
         onFocus={() => {
+          if (blurClose.current !== null) {
+            clearTimeout(blurClose.current);
+            blurClose.current = null;
+          }
           if (hoverOpens && lastInputWasKey) {
             setHovered(true);
           }
@@ -287,6 +309,7 @@ export function HoverPopover({
         // only place a sighted user gets the figures at all, and it rendered
         // with its first two thirds off-surface.
         anchor="viewport"
+        panelTabIndex={-1}
         label={panelLabel}
         className={cn('px-2.5 py-2', panelClassName)}>
         {typeof children === 'function' ? children(close) : children}

@@ -7,6 +7,7 @@ import type { ChangelogRelease } from '../../shared/changelog';
 import {
   CHANGELOG_PAGE,
   ChangelogPage,
+  changelogParts,
   filterReleases,
   seenBoundary,
 } from './changelog';
@@ -340,5 +341,139 @@ describe('ChangelogPage seen rule', () => {
     );
 
     expect(container.querySelector('[data-slot="changelog-seen"]')).toBeNull();
+  });
+});
+
+describe('ChangelogPage with release notes and betas', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.append(container);
+    root = createRoot(container);
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+  });
+
+  const NOTED: ChangelogRelease = {
+    version: '1.3.0',
+    date: '2026-04-01',
+    notes: 'Release **summary** with channels.',
+    noteImages: [],
+    sections: [
+      { kind: 'new', entries: [{ text: 'Channels', description: 'Beta.' }] },
+    ],
+  };
+  const BETAS: ChangelogRelease[] = [
+    {
+      version: '1.3.1-beta.2',
+      date: '2026-04-03',
+      prerelease: true,
+      sections: [{ kind: 'fixed', entries: [{ text: 'Beta two fix' }] }],
+    },
+    {
+      version: '1.3.1-beta.1',
+      date: '2026-04-02',
+      prerelease: true,
+      sections: [{ kind: 'improved', entries: [{ text: 'Beta one' }] }],
+    },
+  ];
+
+  const versions = (): (string | null)[] =>
+    [...container.querySelectorAll('[data-slot="changelog-release"]')].map(
+      (node) => node.getAttribute('aria-label'),
+    );
+
+  function type(text: string): void {
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search the changelog"]',
+    )!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      )!.set!.call(input, text);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('shows a noted release open with its note, and folds the older releases under Earlier releases', () => {
+    act(() =>
+      root.render(
+        <ChangelogPage releases={[NOTED, ...RELEASES]} current="1.3.0" />,
+      ),
+    );
+
+    expect(versions()).toEqual(['Version 1.3.0']);
+    expect(
+      container.querySelector('[data-slot="release-note"]')?.textContent,
+    ).toBe('Release summary with channels.');
+    const fold = container.querySelector<HTMLButtonElement>(
+      '[data-slot="changelog-earlier"] > button',
+    )!;
+    expect(fold.textContent).toBe('Earlier releases2');
+    expect(fold.getAttribute('aria-expanded')).toBe('false');
+
+    act(() => fold.click());
+    expect(versions()).toEqual([
+      'Version 1.3.0',
+      'Version 1.2.0',
+      'Version 1.1.0',
+    ]);
+  });
+
+  it('searches the note and the earlier releases alike, opening the fold while it narrows', () => {
+    act(() =>
+      root.render(
+        <ChangelogPage releases={[NOTED, ...RELEASES]} current="1.3.0" />,
+      ),
+    );
+
+    type('summary');
+    expect(versions()).toEqual(['Version 1.3.0']);
+
+    type('dialog');
+    expect(versions()).toEqual(['Version 1.2.0']);
+    expect(
+      container
+        .querySelector('[data-slot="changelog-earlier"] > button')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('true');
+    expect(container.textContent).toContain('1 matching change in 1 version');
+  });
+
+  it('draws a Beta block on top on a beta, with every change since the last stable by kind', () => {
+    act(() =>
+      root.render(
+        <ChangelogPage
+          releases={[...BETAS, NOTED, ...RELEASES]}
+          current="1.3.1-beta.2"
+        />,
+      ),
+    );
+
+    const beta = container.querySelector('[data-slot="changelog-beta"]')!;
+    expect(beta.querySelector('h3')?.textContent).toBe('Beta 1.3.1-beta.2');
+    expect(beta.textContent).toContain('Changes since 1.3.0');
+    expect(
+      [...beta.querySelectorAll('section[data-kind]')].map((s) =>
+        s.getAttribute('data-kind'),
+      ),
+    ).toEqual(['improved', 'fixed']);
+    expect(versions()).not.toContain('Version 1.3.1-beta.1');
+  });
+
+  it('draws no Beta block on a stable build', () => {
+    expect(changelogParts([...BETAS, NOTED], '1.3.0').beta).toBeNull();
+  });
+
+  it('keeps the page as it was while no release has a note', () => {
+    const parts = changelogParts(RELEASES, '1.2.0');
+    expect(parts.noted).toEqual([]);
+    expect(parts.earlier).toEqual(RELEASES);
   });
 });

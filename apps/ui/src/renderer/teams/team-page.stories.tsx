@@ -43,7 +43,7 @@ const MEMBERS = [
 ];
 
 function Page(): React.JSX.Element {
-  const [tab, setTab] = useState<TeamTab>('team');
+  const [tab, setTab] = useState<TeamTab>('setup');
   const search = useOwnLiveValue('');
   return (
     <div className="h-[760px] bg-background">
@@ -81,7 +81,7 @@ function Page(): React.JSX.Element {
         tab={tab}
         onTab={setTab}
         memoryCount={null}
-        teamTab={
+        setupTab={
           <div className="flex flex-col gap-10">
             <SettingsGroup title="Members" count={MEMBERS.length}>
               <SettingsList className="overflow-hidden">
@@ -161,10 +161,10 @@ const meta = {
     onBack: () => {},
     headerActions: null,
     summary: null,
-    tab: 'team',
+    tab: 'setup',
     onTab: () => {},
     memoryCount: null,
-    teamTab: null,
+    setupTab: null,
     memoryTab: null,
     statsTab: null,
   },

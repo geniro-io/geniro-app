@@ -94,8 +94,8 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
   pending?: PendingTexts | null;
   /** The caller's own folder dialog for the profile; absent opens one in the chosen profile. */
   onBrowseConfigDir?: () => void;
-  /** Name the profile on the chip itself, as a team member's chip does. */
-  showProfile?: boolean;
+  /** Name the profile on the chip itself, as a team member's chip does; `stacked` on a second line. */
+  showProfile?: boolean | 'stacked';
 }): React.JSX.Element {
   const { agent: agentKind, model, configDir } = value;
   const runModel = model ?? inherited?.model ?? null;
@@ -113,17 +113,23 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
     runModel,
     configDir,
   );
+  const listedAs =
+    model === null
+      ? null
+      : (models.models.find((entry) => entry.id === model) ??
+        models.models.find(
+          (entry) => entry.id !== 'default' && entry.resolvedModel === model,
+        ) ??
+        null);
   const [custom, setCustom] = useState<boolean | null>(null);
   const [customPicked, setCustomPicked] = useState(false);
   useEffect(() => {
     if (allowCustom && custom === null && models.models.length > 0) {
       setCustom(
-        model !== null &&
-          !model.startsWith('ollama/') &&
-          !models.models.some((entry) => entry.id === model),
+        model !== null && !model.startsWith('ollama/') && listedAs === null,
       );
     }
-  }, [allowCustom, custom, models.models, model]);
+  }, [allowCustom, custom, models.models, model, listedAs]);
   const customMode = allowCustom && (custom ?? false);
   const ownParameters = Object.keys(value.modelParameters).length > 0;
   const parameterBase = ownParameters
@@ -156,7 +162,7 @@ export function ChoiceModelSettings<T extends AgentModelChoice>({
       flexible
       agentKind={agentKind}
       models={models.models}
-      model={model}
+      model={customMode ? model : (listedAs?.id ?? model)}
       onModelChange={(next) => {
         setCustom(false);
         setCustomPicked(false);

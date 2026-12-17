@@ -501,8 +501,7 @@ function MemberResults({ row }: { row: TeamStatsMember }): React.JSX.Element {
         <p
           data-slot="member-performance-unassessed"
           className="m-0 text-sm text-muted-foreground">
-          No analysis has judged its work yet. Analyze &amp; improve marks how
-          useful each member was and how its work held up.
+          Not judged yet.
         </p>
       ) : (
         <SettingsGroup title="Analysis marks" count="newest first">

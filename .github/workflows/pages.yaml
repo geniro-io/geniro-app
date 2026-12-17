@@ -3,12 +3,13 @@ name: Pages
 # Publishes site/ to GitHub Pages: Geniro's OAuth client metadata document
 # (site/oauth/client-metadata.json), which an MCP server's authorization server
 # fetches when Geniro signs in with its URL as the client id. The app itself
-# never fetches it. Runs when a push to main changes site/ or this file, and
-# by hand from main. Needs Pages enabled with GitHub Actions as its source.
+# never fetches it. Runs when a push to develop (where changes land first, so a
+# beta never names a document nobody published) changes site/ or this file, and
+# by hand from develop. Needs Pages enabled with GitHub Actions as its source.
 on:
   push:
     branches:
-      - main
+      - develop
     paths:
       - site/**
       - .github/workflows/pages.yaml
@@ -25,7 +26,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     environment:

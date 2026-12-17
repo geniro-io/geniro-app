@@ -245,7 +245,7 @@ describe('memberHealthOf — MCP', () => {
     ]);
   });
 
-  it('names the pool agent a warning is for, and only a pool agent', () => {
+  it('names the fallback a warning is for, and only a fallback', () => {
     const health = memberHealthOf(
       'a',
       facts(
@@ -260,7 +260,7 @@ describe('memberHealthOf — MCP', () => {
 
     expect(health.problems.map((entry) => entry.message)).toEqual([
       'github is on twice: Claude Code and Geniro.',
-      'github is on twice for pool agent 2: Codex and Geniro.',
+      'github is on twice for fallback 2: Codex and Geniro.',
     ]);
   });
 

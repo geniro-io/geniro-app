@@ -198,4 +198,70 @@ describe('WhatsNewDialog', () => {
     act(() => button('Full changelog').click());
     expect(onOpenFullChangelog).toHaveBeenCalledTimes(1);
   });
+
+  it('shows a stable release note on top, its changes folded by kind with counts, Internal left out', () => {
+    const noted: ChangelogRelease = {
+      version: '1.4.0',
+      date: '2026-04-01',
+      notes:
+        'The **big** one.\n\n![Row](./assets/row.png)\n\n![Gone](./assets/gone.png)',
+      noteImages: ['./assets/row.png'],
+      sections: [
+        { kind: 'new', entries: [{ text: 'Channels', description: 'Beta.' }] },
+        { kind: 'fixed', entries: [{ text: 'One' }, { text: 'Two' }] },
+        { kind: 'internal', entries: [{ text: 'CI' }] },
+      ],
+    };
+    act(() =>
+      root.render(
+        <WhatsNewDialog
+          open
+          releases={[noted, ...RELEASES]}
+          since="1.1.0"
+          current="1.4.0"
+          onClose={vi.fn()}
+          onOpenFullChangelog={vi.fn()}
+        />,
+      ),
+    );
+
+    const note = document.querySelector('[data-slot="release-note"]')!;
+    expect(note.textContent).toContain('The big one.');
+    expect(
+      note
+        .querySelector('[data-slot="release-note-image"]')
+        ?.getAttribute('src'),
+    ).toBe('./assets/row.png');
+    expect(
+      note.querySelector('[data-slot="release-note-missing-image"]')
+        ?.textContent,
+    ).toBe('Gone');
+
+    const changes = document.querySelector('[data-slot="release-changes"]')!;
+    expect(changes.querySelector('h4')?.textContent).toBe(
+      'All changes in 1.4.0',
+    );
+    const folds = [...changes.querySelectorAll('button[aria-expanded]')];
+    expect(folds.map((b) => b.textContent)).toEqual(['New1', 'Fixed2']);
+    expect(
+      folds.every((b) => b.getAttribute('aria-expanded') === 'false'),
+    ).toBe(true);
+
+    act(() => (folds[1] as HTMLButtonElement).click());
+    expect(folds[1]!.getAttribute('aria-expanded')).toBe('true');
+    expect(
+      [...changes.querySelectorAll('[data-kind="fixed"] li')].map(
+        (li) => li.textContent,
+      ),
+    ).toEqual(['One', 'Two']);
+
+    // The older releases, which have no note, read as before, under the
+    // heading Settings → What's new folds them under.
+    expect(
+      [...document.querySelectorAll('[data-slot="whats-new-body"] h3')].map(
+        (h) => h.textContent,
+      ),
+    ).toContain('Earlier releases');
+    expect(entryLines()).toEqual(['ThirdWhy it helps.1.3.0', 'Second1.2.0']);
+  });
 });

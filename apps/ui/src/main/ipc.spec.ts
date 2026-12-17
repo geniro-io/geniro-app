@@ -79,6 +79,7 @@ const mocks = vi.hoisted(() => {
     lastModelParameters: {},
     cliPaths: {},
     checkForUpdates: true,
+    updateChannel: 'stable',
     sidebarCollapsed: false,
     notificationsEnabled: true,
     remoteAccessEnabled: true,
@@ -228,6 +229,7 @@ describe('registerIpc daemon configuration refresh', () => {
     restart,
   } as unknown as DaemonSupervisor;
   const updateStart = vi.fn();
+  const channelChanged = vi.fn();
   const searchModel = {
     setEnabled: vi.fn(async (enabled: boolean) => ({
       phase: enabled ? 'ready' : 'off',
@@ -240,6 +242,7 @@ describe('registerIpc daemon configuration refresh', () => {
   };
   const updates = {
     start: updateStart,
+    channelChanged,
     getState: vi.fn(),
     check: vi.fn(),
     install: vi.fn(),
@@ -478,6 +481,15 @@ describe('registerIpc daemon configuration refresh', () => {
     updateStart.mockClear();
     await handler(IPC.updateSettings)(event, { notificationsEnabled: false });
     expect(updateStart).not.toHaveBeenCalled();
+  });
+
+  it('re-reads the release feed when the update channel changes, and only then', async () => {
+    await handler(IPC.updateSettings)(event, { updateChannel: 'beta' });
+    expect(channelChanged).toHaveBeenCalledTimes(1);
+
+    channelChanged.mockClear();
+    await handler(IPC.updateSettings)(event, { notificationsEnabled: true });
+    expect(channelChanged).not.toHaveBeenCalled();
   });
 
   it('tells the caller about a restart from Settings, which the supervisor’s onStarted does not cover', async () => {
@@ -1091,6 +1103,19 @@ describe('registerIpc remote-access channels', () => {
     expect(
       entry.policy.refuseRemoteArgs?.([{ toolCallLogRetentionDays: 30 }]),
     ).toContain('toolCallLogRetentionDays');
+  });
+
+  it('refuses a remote settings write of the update channel, which decides what the Mac installs', () => {
+    const entry = registry.get(IPC.updateSettings);
+    if (!entry || entry.policy.remote !== 'allow') {
+      throw new Error('updateSettings is not remotely callable');
+    }
+    expect(
+      entry.policy.refuseRemoteArgs?.([{ updateChannel: 'beta' }]),
+    ).toContain('updateChannel');
+    expect(
+      entry.policy.refuseRemoteArgs?.([{ checkForUpdates: true }]),
+    ).toBeFalsy();
   });
 
   // A settings card is a remote write too: the phone may not set what

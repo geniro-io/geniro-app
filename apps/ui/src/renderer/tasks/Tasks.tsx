@@ -604,7 +604,7 @@ export function Tasks({
               ? {}
               : {
                   onOpenProjectSettings: () => {
-                    onOpenProjectPage(project.id, 'settings');
+                    onOpenProjectPage(project.id, 'team');
                   },
                 })}
             onRearm={() => {
@@ -681,7 +681,7 @@ export function Tasks({
                   ? {}
                   : {
                       onOpenProjectSettings: () => {
-                        onOpenProjectPage(openProject.id, 'settings');
+                        onOpenProjectPage(openProject.id, 'team');
                       },
                     })}
               />

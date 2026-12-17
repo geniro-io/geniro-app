@@ -1,11 +1,12 @@
 import { Bot, UsersRound as TeamIcon } from 'lucide-react';
-import { useRef } from 'react';
+import { useContext, useRef } from 'react';
 
 import type {
   CliDetection,
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
+import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
 import type {
   ChatApprovalMode,
   ProjectDto,
@@ -179,7 +180,11 @@ export function ProjectRunConfig({
         };
 
   const runSet = namesWhoRuns(project);
-  const label = targetLabel(target, teams);
+  const identities = useContext(AgentIdentityContext);
+  const label =
+    target !== null && teamSlug === null
+      ? agentDisplayName(identities, target)
+      : targetLabel(target, teams);
   const teamPortrait =
     teamSlug === null
       ? undefined
@@ -246,6 +251,7 @@ export function ProjectRunConfig({
               value={target ?? ''}
               teams={teams}
               cliDetections={cliDetections}
+              fullName
               aria-label="Agent or team for this project"
               {...(target === null ? { triggerLabel: 'Choose an agent…' } : {})}
               onChange={(next) => {

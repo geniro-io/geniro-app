@@ -52,6 +52,7 @@ export function TargetSelect({
   onChange,
   triggerLabel,
   kindWord = false,
+  fullName = false,
   'aria-label': ariaLabel = 'Agent or team for new runs',
 }: {
   value: string;
@@ -70,6 +71,8 @@ export function TargetSelect({
   triggerLabel?: React.ReactNode;
   /** The closed picker names the kind before the pick: "Agent · claude", "Team · Dev Team". */
   kindWord?: boolean;
+  /** The closed chip names an agent by its full name ("Claude"), where a row has room for it. */
+  fullName?: boolean;
   /**
    * Overridden by the run-configuration editor, whose picker is about a saved
    * setup rather than the next run. Not cosmetic: that editor opens as a dialog
@@ -82,7 +85,7 @@ export function TargetSelect({
   const identities = useContext(AgentIdentityContext);
   const label =
     triggerLabel ??
-    (kindWord ? kindLabel() : agentChipLabel(identities, value));
+    (kindWord ? kindLabel() : agentChipLabel(identities, value, fullName));
   function kindLabel(): string | undefined {
     const team = teams.find((t) => `team:${t.slug}` === value);
     if (team) {
@@ -147,7 +150,13 @@ export function TargetSelect({
 function agentChipLabel(
   identities: readonly AgentIdentityCapability[],
   value: string,
+  fullName = false,
 ): string | undefined {
   const agent = CLI_KINDS.find((kind) => kind === value);
-  return agent === undefined ? undefined : agentShortName(identities, agent);
+  if (agent === undefined) {
+    return undefined;
+  }
+  return fullName
+    ? agentDisplayName(identities, agent)
+    : agentShortName(identities, agent);
 }

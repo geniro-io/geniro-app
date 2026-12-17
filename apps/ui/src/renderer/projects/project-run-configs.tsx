@@ -45,7 +45,7 @@ export function ProjectRunConfigs({
       configs={own}
       totalCount={sources.runConfigs.length}
       showProject={false}
-      emptyNote="A configuration names the folder, branch, agent and its options a new chat of this project starts with."
+      emptyNote=""
       agentsApi={agentsApi}
       teams={sources.teams}
       projects={projects}

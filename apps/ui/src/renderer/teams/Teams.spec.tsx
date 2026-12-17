@@ -15,10 +15,12 @@ import {
   openModelChip,
   press as pressChipRow,
   settingRow,
+  valueRow,
 } from '../__tests__/model-chip';
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type {
+  AgentModel,
   ChangeChatSummary,
   Team,
   TeamAnalysisSummary,
@@ -145,10 +147,14 @@ const {
   readTeamFigures,
   readTeamHealth,
   listTeamOverlays,
+  getTeamOverlay,
+  listAgentModels,
   openProject,
   listMemories,
 } = vi.hoisted(() => ({
   listTeamOverlays: vi.fn(),
+  getTeamOverlay: vi.fn(),
+  listAgentModels: vi.fn(async (): Promise<AgentModel[]> => []),
   openProject: vi.fn(),
   readTeamStats: vi.fn(),
   readTeamFigures: vi.fn(),
@@ -230,6 +236,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       uploadTeamAvatar,
       readTeamHealth,
       listTeamOverlays,
+      getTeamOverlay,
     },
     memories: { listMemories },
     projects: { listProjects: vi.fn(async () => []) },
@@ -251,7 +258,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
       readTeamFigures,
     },
     agents: withVocabulary({
-      listAgentModels: vi.fn(async () => []),
+      listAgentModels,
       // Each of these three answers a LISTING, not a bare array — the hooks
       // read `.efforts` / `.windows` / `.parameters` off it.
       listAgentEfforts: vi.fn(async () => ({
@@ -979,7 +986,39 @@ describe('Teams — the projects that run it', () => {
 
     await press('Manifest');
 
-    expect(openProject).toHaveBeenCalledWith('p1');
+    expect(openProject).toHaveBeenCalledWith('p1', 'team');
+  });
+
+  it('says how many members a project that defaults to it changes, read from its overlay', async () => {
+    listTeamOverlays.mockImplementation(async () => ({
+      scopes: [
+        { ...scope('p1', 'Manifest', true), hasOverlay: true },
+        { ...scope('p3', 'Docs', true), hasOverlay: false },
+      ],
+    }));
+    getTeamOverlay.mockImplementation(async () => ({
+      slug: 'dev-team',
+      projectId: 'p1',
+      overlay: { members: { lead: { settings: { model: 'haiku' } } } },
+      hash: 'o-1',
+      orphans: [],
+    }));
+    await openBuilder();
+    await act(async () => {});
+
+    const counts = [
+      ...container.querySelectorAll('[data-slot="team-used-by-row"]'),
+    ].map(
+      (row) =>
+        row.querySelector('[data-slot="team-used-by-changes"]')?.textContent ??
+        null,
+    );
+    expect(counts).toEqual(['changes 1 member', null]);
+    expect(getTeamOverlay).toHaveBeenCalledTimes(1);
+    expect(getTeamOverlay).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      projectId: 'p1',
+    });
   });
 
   it('says nothing about projects when none defaults to it', async () => {
@@ -2150,7 +2189,7 @@ describe('Teams — instruction blocks', () => {
   it('adds a block for everyone, then narrows it to the members picked', async () => {
     await openBuilder();
 
-    await press('Add instruction block');
+    await press('Add block');
     await type(container.querySelector('#block-block-1-title'), 'Checklist');
     await type(container.querySelector('#block-block-1-text'), 'Run tests.');
     await wait(900);
@@ -2178,7 +2217,7 @@ describe('Teams — instruction blocks', () => {
 
   it('removes a block', async () => {
     await openBuilder();
-    await press('Add instruction block');
+    await press('Add block');
     await wait(900);
     expect(lastSaved().instructionBlocks).toHaveLength(1);
 
@@ -2191,7 +2230,7 @@ describe('Teams — instruction blocks', () => {
 
   it('redraws only the block while its text is typed, and writes it once the user pauses', async () => {
     await openBuilder();
-    await press('Add instruction block');
+    await press('Add block');
     await wait(900);
     const field = container.querySelector<HTMLTextAreaElement>(
       '#block-block-1-text',
@@ -2214,7 +2253,7 @@ describe('Teams — instruction blocks', () => {
 
   it('writes the block text typed just before Back, though the pause never came', async () => {
     await openBuilder();
-    await press('Add instruction block');
+    await press('Add block');
     await wait(900);
     await type(container.querySelector('#block-block-1-title'), 'Checklist');
 
@@ -2958,7 +2997,7 @@ describe('Teams — a member’s always-on instruction size', () => {
     ).toBe('Russian');
   });
 
-  it('shows each block’s tokens and every member’s total on the Team tab, with no member selected', async () => {
+  it('shows each block’s tokens on Setup and every member’s total on Statistics, with no member selected', async () => {
     await openBuilder();
     await wait(700);
 
@@ -2968,6 +3007,11 @@ describe('Teams — a member’s always-on instruction size', () => {
         '[data-block-id="settings"] [data-slot="block-tokens"]',
       )?.textContent,
     ).toBe('~1.5k');
+    expect(
+      container.querySelector('[data-slot="team-instruction-sizes"]'),
+    ).toBeNull();
+    await press('Statistics');
+    await wait(700);
     const totals = container.querySelector(
       '[data-slot="team-instruction-sizes"]',
     );
@@ -2995,16 +3039,16 @@ describe('Teams — a member’s always-on instruction size', () => {
     expect(block()?.textContent).toContain('carried by 1 member');
   });
 
-  it('asks nothing on another tab while no member is selected', async () => {
+  it('asks nothing on the Memory tab while no member is selected', async () => {
     await openBuilder();
-    await press('Statistics');
+    await press('Memory');
     await wait(700);
 
     expect(measureInstructionSizes).not.toHaveBeenCalled();
     expect(measureFreshSessionBases).not.toHaveBeenCalled();
   });
 
-  it('shows on the Team tab what each member’s fresh session starts with, per project', async () => {
+  it('shows on the Statistics tab what each member’s fresh session starts with, per project', async () => {
     measureFreshSessionBases.mockImplementation(async () => ({
       runsRead: 12,
       measuredAt: '2026-11-24T00:00:00.000Z',
@@ -3136,6 +3180,9 @@ describe('Teams — a member’s always-on instruction size', () => {
       ],
     }));
     await openBuilder();
+    await wait(700);
+    expect(measureFreshSessionBases).not.toHaveBeenCalled();
+    await press('Statistics');
     await wait(700);
 
     expect(measureFreshSessionBases).toHaveBeenCalledWith(
@@ -4345,12 +4392,12 @@ describe('Teams — the team page', () => {
     ).not.toBeNull();
   });
 
-  it('switches between the Team, Memory and Statistics tabs with the arrow keys', async () => {
+  it('switches between the Setup, Memory and Statistics tabs with the arrow keys', async () => {
     await openBuilder();
     const selectedTab = (): string | null | undefined =>
       container.querySelector('[role="tab"][aria-selected="true"]')
         ?.textContent;
-    expect(selectedTab()).toBe('Team');
+    expect(selectedTab()).toBe('Setup');
 
     const tab = container.querySelector<HTMLButtonElement>(
       '[role="tab"][aria-selected="true"]',
@@ -4362,7 +4409,7 @@ describe('Teams — the team page', () => {
     });
     expect(selectedTab()).toBe('Memory');
     await wait(0);
-    expect(document.body.textContent).toContain('No team memories yet.');
+    expect(document.body.textContent).toContain('No notes yet.');
 
     await act(async () => {
       document.activeElement!.dispatchEvent(
@@ -4526,14 +4573,21 @@ describe('Teams — the team page', () => {
     expect(readTeamStats).not.toHaveBeenCalled();
   });
 
-  it('reads the full statistics once a member’s Results tab is shown, not on opening the member', async () => {
-    await openBuilder();
-    await press('Open Lead');
-    expect(readTeamStats).not.toHaveBeenCalled();
+  it('reads the full statistics once a member’s Results group is jumped to, not on opening the member', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    try {
+      await openBuilder();
+      await press('Open Lead');
+      expect(readTeamStats).not.toHaveBeenCalled();
 
-    await press('Results');
+      await press('Results');
 
-    expect(readTeamStats).toHaveBeenCalledWith({ slug: 'dev-team' });
+      expect(readTeamStats).toHaveBeenCalledWith({ slug: 'dev-team' });
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
   });
 });
 
@@ -4645,5 +4699,78 @@ describe('Teams — the phone’s Teams tab pressed again', () => {
     await wait(50);
 
     expect(inBuilder()).toBe(true);
+  });
+});
+
+describe('Teams — a member’s model from its row, and its sheet in one scroll', () => {
+  beforeEach(() => {
+    listAgentModels.mockImplementation(async () => [
+      { id: 'opus', label: 'Opus', source: 'cli' },
+      { id: 'sonnet', label: 'Sonnet', source: 'cli' },
+    ]);
+  });
+
+  afterEach(() => {
+    listAgentModels.mockImplementation(async () => []);
+  });
+
+  const rowChip = (): HTMLElement | null =>
+    container.querySelector<HTMLElement>(
+      '[data-slot="member-row"] [data-slot="member-row-control"] [aria-label="Model and its settings"]',
+    );
+
+  it('changes a member’s model from its row through the shared menu, saves the team and shows it in the sheet’s Runs on row 1', async () => {
+    await openBuilder();
+    await vi.waitFor(() => expect(rowChip()).not.toBeNull());
+
+    act(() => rowChip()!.click());
+    pressChipRow(settingRow('Model'));
+    pressChipRow(valueRow('Sonnet'));
+    await wait(900);
+
+    expect(
+      lastSaved().members.find((member) => member.id === 'lead')?.model,
+    ).toBe('sonnet');
+    expect(rowChip()?.textContent).toContain('Sonnet');
+    await press('Open Lead');
+    expect(
+      document.querySelector('[data-slot="runs-on-own"]')?.textContent,
+    ).toContain('Sonnet');
+    const sheetText =
+      document.querySelector('[data-slot="member-sheet"]')?.textContent ?? '';
+    expect(sheetText).toContain('· Sonnet');
+    expect(sheetText).not.toContain('· sonnet');
+  });
+
+  it('draws the member sheet with no tab strip: one scroll of Runs on, Instructions, Tools and Results, and a jump row to each', async () => {
+    await openBuilder();
+    await press('Open Lead');
+
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="member-sheet"] [data-slot="side-sheet"]',
+    )!;
+    expect(sheet.querySelector('[role="tablist"]')).toBeNull();
+    expect(
+      [
+        ...sheet.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="member-sheet-jumps"] button',
+        ),
+      ].map((button) => button.textContent),
+    ).toEqual(['Runs on', 'Instructions', 'Tools', 'Results']);
+    expect(
+      [...sheet.querySelectorAll('[data-section]')].map((section) =>
+        section.getAttribute('data-section'),
+      ),
+    ).toEqual(['runs-on', 'instructions', 'tools', 'results']);
+    expect(sheet.querySelector('#member-name')).not.toBeNull();
+    expect(sheet.querySelector('#member-role')).not.toBeNull();
+    expect(
+      sheet.querySelector('[data-section="runs-on"] [data-slot="runs-on-own"]'),
+    ).not.toBeNull();
+    expect(
+      sheet.querySelector(
+        '[data-section="runs-on"] [data-slot="runs-on-add-fallback"]',
+      ),
+    ).not.toBeNull();
   });
 });

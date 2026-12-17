@@ -265,7 +265,7 @@ export function AutopilotControl({
                   onOpenProjectSettings();
                 }}>
                 <Settings2 className="size-[14px]" aria-hidden />
-                Change in project settings
+                Change who runs it
               </Button>
             )}
           </div>

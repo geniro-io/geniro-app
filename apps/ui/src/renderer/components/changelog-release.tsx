@@ -8,6 +8,7 @@ import {
   type ChangelogKind,
   type ChangelogRelease,
 } from '../../shared/changelog';
+import { ReleaseNote } from './release-note';
 import { Tag, type TagHue } from './ui/tag';
 import { cn } from './ui/utils';
 
@@ -85,18 +86,29 @@ export function formatReleaseDate(date: string): string {
   });
 }
 
-/** A kind's label over its entries: its icon in the kind's hue on its soft fill, the word in ink. */
-export function ChangelogKindHeading({
+/** A kind's label: its icon in the kind's hue on its soft fill, the word in ink. */
+export function ChangelogKindTag({
   kind,
 }: {
   kind: ChangelogKind;
 }): React.JSX.Element {
   const Icon = KIND_ICON[kind];
   return (
+    <Tag variant="kind" hue={KIND_HUE[kind]} icon={<Icon />}>
+      {CHANGELOG_KIND_HEADING[kind]}
+    </Tag>
+  );
+}
+
+/** A kind's label over its entries. */
+export function ChangelogKindHeading({
+  kind,
+}: {
+  kind: ChangelogKind;
+}): React.JSX.Element {
+  return (
     <h4 className="flex items-center">
-      <Tag variant="kind" hue={KIND_HUE[kind]} icon={<Icon />}>
-        {CHANGELOG_KIND_HEADING[kind]}
-      </Tag>
+      <ChangelogKindTag kind={kind} />
     </h4>
   );
 }
@@ -164,9 +176,15 @@ export function ChangelogVersion({
   release,
   current = false,
   ruled = false,
+  heading,
+  subheading,
   className,
 }: {
   release: ChangelogRelease;
+  /** Stands for the version number in the header (a beta block's "Beta <version>"). */
+  heading?: string;
+  /** One line under the header. */
+  subheading?: string;
   /** The release this app is running, marked so the reader can find it. */
   current?: boolean;
   /** Draws the hairline above the version. */
@@ -189,7 +207,7 @@ export function ChangelogVersion({
       )}>
       <header className="flex flex-wrap items-baseline gap-x-[10px] gap-y-[2px]">
         <h3 className="text-[15px] leading-[1.4] font-semibold tabular-nums">
-          {release.version ?? 'Not released yet'}
+          {heading ?? release.version ?? 'Not released yet'}
         </h3>
         {current ? (
           <span className="text-[12px] text-hint">this app</span>
@@ -202,6 +220,16 @@ export function ChangelogVersion({
           </time>
         )}
       </header>
+      {subheading === undefined ? null : (
+        <p className="m-0 text-[12px] text-hint">{subheading}</p>
+      )}
+      {release.notes === undefined ? null : (
+        <ReleaseNote
+          markdown={release.notes}
+          images={release.noteImages ?? []}
+          className="pt-[6px] pb-[4px]"
+        />
+      )}
       {release.sections.map((section) => (
         <section
           key={section.kind}

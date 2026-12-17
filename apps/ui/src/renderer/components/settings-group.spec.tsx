@@ -51,6 +51,35 @@ describe('SettingsGroup', () => {
     ).toBeNull();
   });
 
+  it('draws help as a "?" after the title that a press opens', () => {
+    act(() => {
+      root.render(
+        <SettingsGroup
+          title="Runs on"
+          help="Tried in order when one can’t run.">
+          <p>rows</p>
+        </SettingsGroup>,
+      );
+    });
+
+    const help = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="About Runs on"]',
+    )!;
+    expect(help.closest('header')?.querySelector('h2')?.textContent).toBe(
+      'Runs on',
+    );
+    expect(container.querySelector('h2')?.getAttribute('title')).toBeNull();
+    act(() => help.click());
+    expect(document.body.textContent).toContain(
+      'Tried in order when one can’t run.',
+    );
+    expect(
+      document.body
+        .querySelector('[data-slot="popover-panel"]')
+        ?.getAttribute('tabindex'),
+    ).toBe('-1');
+  });
+
   it('draws the group actions at the right of its title row, above the rows', () => {
     act(() => {
       root.render(

@@ -1,4 +1,11 @@
-import { type DefaultTreeAdapterMap, html as parse5Html, parse } from 'parse5';
+import { BadRequestException } from '@packages/common';
+import {
+  defaultTreeAdapter,
+  type DefaultTreeAdapterMap,
+  html as parse5Html,
+  parse,
+  type TreeAdapter,
+} from 'parse5';
 
 /**
  * The folder, under an artifact, that holds its pictures. A stored page points at
@@ -99,8 +106,8 @@ export const ARTIFACT_MEDIA_FILE = new RegExp(
   `^[0-9a-f]{64}\\.(${ARTIFACT_MEDIA_EXTENSIONS.join('|')})$`,
 );
 
-/** An `<img>` tag, from its `<img` to the first `>` after it: how a stored page's pictures are found. */
-const IMG_TAG = /<img(?=[\s/>])[^>]*>/gi;
+/** An `<img>` or `<image>` tag, to the first `>` after it: how a stored page's pictures are found. */
+const IMG_TAG = /<(?:img|image)(?=[\s/>])[^>]*>/gi;
 
 /** An `<audio>`, `<video>` or `<source>` tag, read as {@link IMG_TAG} reads an image. */
 const MEDIA_TAG = /<(?:audio|video|source)(?=[\s/>])[^>]*>/gi;
@@ -119,6 +126,34 @@ const MEDIA_ELEMENTS: ReadonlySet<string> = new Set([
 type Node = DefaultTreeAdapterMap['node'];
 
 const HTML_NAMESPACE = parse5Html.NS.HTML;
+
+/** Browsers stop nesting a page's tree at this depth; the parser's time grows with the square of it. */
+const MAX_NESTING = 512;
+
+function boundedAdapter(): TreeAdapter<DefaultTreeAdapterMap> {
+  const depths = new WeakMap<object, number>();
+  const note = (parent: Node, child: Node): void => {
+    const depth = (depths.get(parent) ?? 0) + 1;
+    if (depth > MAX_NESTING) {
+      throw new BadRequestException(
+        'ARTIFACT_NESTING_TOO_DEEP',
+        `this page nests tags more than ${MAX_NESTING} levels deep, which no browser draws — flatten the markup`,
+      );
+    }
+    depths.set(child, depth);
+  };
+  return {
+    ...defaultTreeAdapter,
+    appendChild: (parent, child) => {
+      note(parent, child);
+      defaultTreeAdapter.appendChild(parent, child);
+    },
+    insertBefore: (parent, child, reference) => {
+      note(parent, child);
+      defaultTreeAdapter.insertBefore(parent, child, reference);
+    },
+  };
+}
 
 interface PageSources {
   /** The `src` attributes of the elements, in the order the page has them. */
@@ -139,6 +174,7 @@ function readSources(
 ): PageSources {
   let cutInTag = false;
   const document = parse(html, {
+    treeAdapter: boundedAdapter(),
     sourceCodeLocationInfo: true,
     onParseError: (error) => {
       cutInTag ||= error.code === 'eof-in-tag';

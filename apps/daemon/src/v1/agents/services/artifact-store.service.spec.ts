@@ -385,6 +385,44 @@ describe('ArtifactStoreService', () => {
       expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
     });
 
+    it('refuses a page nested far deeper than a browser nests it, at once', async () => {
+      const started = performance.now();
+
+      const result = await publish({
+        id: 'plan',
+        html: '<div>'.repeat(100_000),
+      });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+      expect(result.reason).toContain('nests tags more than 512 levels deep');
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
+    });
+
+    it('copies a picture written as <image> and keeps the tag the agent wrote', async () => {
+      const bytes = pngNamed('image-tag');
+      const shot = imageFile('image-tag.png', bytes);
+
+      const result = await publish({
+        id: 'plan',
+        html: `<image src="${shot}">`,
+      });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) {
+        return;
+      }
+      expect(store.read(RUN, 'plan', 1, result.stored.key)).toBe(
+        `<image src="images/${sha256(bytes)}.png">`,
+      );
+      expect(readdirSync(join(root, RUN, 'plan', 'images'))).toEqual([
+        `${sha256(bytes)}.png`,
+      ]);
+    });
+
     it('publishes a page whose script writes an <img tag as text, and still copies the pictures beside it', async () => {
       const bytes = pngNamed('beside');
       const shot = imageFile('beside.png', bytes);

@@ -352,6 +352,23 @@ describe('an <img inside a script, a style or a comment', () => {
     expect(seen).toEqual(['/tmp/a.png']);
   });
 
+  it('reads an <image> in a stored page as the <img> it is', () => {
+    const seen: string[] = [];
+
+    const out = mapStoredImageSources(
+      '<image src="images/a.png"><IMAGE alt=x src=images/b.png>',
+      (src) => {
+        seen.push(src);
+        return `data:${src}`;
+      },
+    );
+
+    expect(seen).toEqual(['images/a.png', 'images/b.png']);
+    expect(out).toBe(
+      '<image src="data:images/a.png"><IMAGE alt=x src=data:images/b.png>',
+    );
+  });
+
   it('is read again by the stored-page variants, as serving a stored page does', () => {
     const html =
       '<script>x = \'<img src="images/a.png"><video src="media/b.mp4">\'</script>';
@@ -491,8 +508,8 @@ describe('an <img the browser draws', () => {
     );
   });
 
-  it('is found in a page nested a hundred thousand elements deep', () => {
-    const html = `${'<b>'.repeat(100_000)}<img src="/tmp/deep.png">`;
+  it('is found in a page nested as deep as a browser nests it', () => {
+    const html = `${'<div>'.repeat(400)}<img src="/tmp/deep.png">`;
     const seen: string[] = [];
 
     mapImageSources(html, (src) => {
@@ -501,6 +518,30 @@ describe('an <img the browser draws', () => {
     });
 
     expect(seen).toEqual(['/tmp/deep.png']);
+  });
+
+  it('is refused, with a reason, in a page nested a hundred thousand unclosed divs deep, in time that does not grow with the square of the depth', () => {
+    const html = '<div>'.repeat(100_000);
+    const started = performance.now();
+
+    for (const read of [
+      () => mapImageSources(html, (src) => src),
+      () => imageTagsAreWhole(html),
+      () => mapMediaSources(html, (src) => src),
+      () => mediaTagsAreWhole(html),
+    ]) {
+      expect(read).toThrow(/nests tags more than 512 levels deep/);
+    }
+
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it('is refused in a page nested a hundred thousand elements deep of any kind', () => {
+    for (const tag of ['b', 'span', 'ul', 'section', 'em']) {
+      const html = `${`<${tag}>`.repeat(100_000)}<img src="/tmp/deep.png">`;
+
+      expect(() => mapImageSources(html, (src) => src)).toThrow(/nests tags/);
+    }
   });
 
   it('is not a media element: <video> and <audio> in an svg are left to the svg', () => {

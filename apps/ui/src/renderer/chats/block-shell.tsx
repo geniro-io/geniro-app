@@ -794,6 +794,7 @@ export function BlockShell({
   headerAction,
   figures,
   figuresInline = false,
+  figuresAtStart = false,
   summary,
   attached,
   memoryKey,
@@ -828,6 +829,8 @@ export function BlockShell({
    * short, never a count or a figure.
    */
   figuresInline?: boolean;
+  /** Keeps a phone's figures line at the left when no state stands beside it. */
+  figuresAtStart?: boolean;
   /** One line of where this block has got to, shown only while it is SHUT. */
   summary?: React.ReactNode;
   /** Drawn under the body, or under the summary while the block is shut: what a header control shows on its own press. */
@@ -902,7 +905,7 @@ export function BlockShell({
             className={cn(
               'flex min-w-0 items-center',
               figuresInline ? 'shrink-0' : 'max-sm:order-4',
-              stateMark === null && 'max-sm:ml-auto',
+              stateMark === null && !figuresAtStart && 'max-sm:ml-auto',
             )}>
             {figures}
           </span>

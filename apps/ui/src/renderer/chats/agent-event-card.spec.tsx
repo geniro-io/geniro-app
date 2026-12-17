@@ -18,6 +18,7 @@ import {
 } from './agent-event-card';
 import { RevealCallContext } from './call-block';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
+import { RunningMonitorsContext } from './running-monitors-context';
 import { ThreadEventCard } from './thread-event-card';
 import { ThreadDestinationsContext, ThreadOpenContext } from './thread-title';
 
@@ -887,6 +888,30 @@ describe('MonitorEventCard on a phone', () => {
         '[data-slot="block-figures"] [data-slot="monitor-event-size"]',
       )?.textContent,
     ).toBe('2 lines');
+  });
+});
+
+describe('MonitorEventCard without a state on a phone', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the id and line count at the left of their line', () => {
+    stubPhoneViewport();
+    const el = render(
+      <RunningMonitorsContext.Provider
+        value={{ ids: new Set(), throughSeq: 5 }}>
+        <MonitorEventCard
+          entry={monitor()}
+          woke
+          agent={null}
+          memoryKey="monitor-phone-ended"
+          seq={1}
+        />
+      </RunningMonitorsContext.Provider>,
+    );
+    expect(el.querySelector('[data-slot="monitor-event-status"]')).toBeNull();
+    expect(
+      el.querySelector('[data-slot="block-figures"]')?.className,
+    ).not.toContain('max-sm:ml-auto');
   });
 });
 

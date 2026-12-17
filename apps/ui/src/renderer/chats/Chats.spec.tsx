@@ -4211,6 +4211,26 @@ describe('Chats — the system notifications a thread earns', () => {
     ]);
   });
 
+  it('says running again once a later read of the run state answers', async () => {
+    api.listRunItems.mockResolvedValue([monitorRow(1, 'm1', 'batch')]);
+    api.readRunState.mockRejectedValue(new Error('daemon GET failed (500)'));
+    const { client, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(monitorStates(container)).toEqual([['m1', null]]);
+
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      monitors: [openMonitor('m1')],
+      throughSeq: 1,
+    });
+    await act(async () => {
+      fireReconnect();
+    });
+
+    expect(monitorStates(container)).toEqual([['m1', 'running']]);
+  });
+
   it('badges a background thread waiting on its monitor, and still announces the turn ending', async () => {
     twoChats();
     const { client, emitRunStatus } = makeClient();

@@ -791,6 +791,7 @@ export function MonitorEventCard({
         meta={narrow ? undefined : facts}
         // A phone's line has no room for both: the facts take a second one.
         figures={narrow ? facts : undefined}
+        figuresAtStart
         status={
           status === null ? undefined : MONITOR_BLOCK_STATUS[status.attention]
         }

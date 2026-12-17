@@ -90,9 +90,11 @@ type EditorProps = {
   nodeAutoCompactPercent: number | undefined;
   configProfiles: ComponentProps<typeof PoolRunsOnRows>['configProfiles'];
   onChange: (next: TeamAgentPoolMember[] | undefined) => void;
-} & Pick<
-  ComponentProps<typeof PoolToolsRows>,
-  'registryState' | 'onSetCopy' | 'mcpRegistryApi'
+} & Partial<
+  Pick<
+    ComponentProps<typeof PoolToolsRows>,
+    'registryState' | 'onSetCopy' | 'mcpRegistryApi'
+  >
 >;
 
 /** A member's fallbacks as the sheet draws them: rows 2…N of Runs on, their approvals, and their tools. */
@@ -133,7 +135,7 @@ function Editor({
       <PoolToolsRows
         members={members}
         agentsApi={agentsApi}
-        mcpRegistryApi={mcpRegistryApi}
+        mcpRegistryApi={mcpRegistryApi ?? null}
         capabilities={capabilities}
         registryState={registryState}
         {...(onSetCopy === undefined ? {} : { onSetCopy })}

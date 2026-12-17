@@ -58,13 +58,17 @@ function OverlayAudience({
 }): React.JSX.Element {
   const audience = audienceOf(block);
   if (audience === 'everyone') {
-    return <Tag>{`Every ${teamName} member`}</Tag>;
+    return (
+      <Tag className="max-w-[260px] max-sm:max-w-[132px]">
+        <span className="min-w-0 truncate">{`Every ${teamName} member`}</span>
+      </Tag>
+    );
   }
   const picked = members.filter((member) => audience.includes(member.id));
   return (
     <Tag
       data-slot="instruction-audience"
-      className="max-w-[260px]"
+      className="max-w-[260px] max-sm:max-w-[132px]"
       title={picked.map(nameOf).join(', ')}>
       {picked.length === 0 ? null : (
         <AvatarStack

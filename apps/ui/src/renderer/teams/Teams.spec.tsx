@@ -20,6 +20,7 @@ import {
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type {
+  AgentModel,
   ChangeChatSummary,
   Team,
   TeamAnalysisSummary,
@@ -153,7 +154,7 @@ const {
 } = vi.hoisted(() => ({
   listTeamOverlays: vi.fn(),
   getTeamOverlay: vi.fn(),
-  listAgentModels: vi.fn(async (): Promise<unknown[]> => []),
+  listAgentModels: vi.fn(async (): Promise<AgentModel[]> => []),
   openProject: vi.fn(),
   readTeamStats: vi.fn(),
   readTeamFigures: vi.fn(),

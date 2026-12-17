@@ -200,7 +200,7 @@ export function ProjectTeamChanges({
                   data-slot="project-team-change"
                   data-change={change.key}
                   className="flex min-h-row min-w-0 flex-wrap items-center gap-x-[12px] gap-y-[2px] px-[12px] py-[8px]">
-                  <span className="flex min-w-0 items-center gap-[10px] sm:w-[240px] max-sm:basis-[calc(100%-48px)] max-sm:flex-1">
+                  <span className="flex min-w-0 items-center gap-[10px] sm:w-[240px] max-sm:basis-[calc(100%-64px)] max-sm:flex-1">
                     {member === undefined ? (
                       <Tag
                         className="shrink-0"

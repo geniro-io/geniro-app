@@ -23,6 +23,7 @@ import {
   type PanelSection,
 } from './composer-panel';
 import { targetAgentKind } from './composer-values';
+import { LOADING_MODELS_TEXT } from './model-options';
 import {
   modelSettingsPick,
   modelSettingsRows,
@@ -197,7 +198,7 @@ export function WhoChip({
       <LoadingChip
         noun="models"
         title={`Loading models for ${settings.agentKind}…`}
-        visibleText="Loading models…"
+        visibleText={LOADING_MODELS_TEXT}
         className={className}
       />
     );

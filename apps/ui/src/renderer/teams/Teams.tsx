@@ -31,7 +31,7 @@ import { AnalyzeThreadDialog } from '../chats/analyze-thread-dialog';
 import { useBeforeSendGuard } from '../chats/before-send-guards';
 import { startChangeChat } from '../chats/improvement-chat-setup';
 import { mcpConfigActions } from '../chats/mcp-config-actions';
-import { modelDisplayName } from '../chats/model-options';
+import { modelNameWhileListing } from '../chats/model-options';
 import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useAgentModels } from '../chats/use-agent-models';
 import { useChangeChat } from '../chats/use-change-chat';
@@ -1415,7 +1415,7 @@ export function Teams({
     selected === null ? null : (apis?.agents ?? null),
     selected?.agent ?? null,
     selectedConfigDir,
-  ).models;
+  );
   // What this member loads wherever the run lands: the user's global servers
   // plus whatever its own config directory brings.
   const memberMcp = useNodeMcp(
@@ -2284,7 +2284,7 @@ export function Teams({
                   agentLabelOf(selected.agent),
                   selected.model === undefined
                     ? undefined
-                    : modelDisplayName(selectedModels, selected.model),
+                    : modelNameWhileListing(selectedModels, selected.model),
                   committed.role,
                 ]
                   .filter(

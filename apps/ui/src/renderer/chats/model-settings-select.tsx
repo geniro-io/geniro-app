@@ -43,6 +43,7 @@ import {
 } from './composer-panel';
 import { folderName, shortenPath } from './directory-select';
 import {
+  LOADING_MODELS_TEXT,
   modelDescription,
   modelHint,
   modelLabel,
@@ -959,7 +960,7 @@ export function ModelSettingsSelect(
       <LoadingChip
         noun="models"
         title={`Loading models for ${agentKind}…`}
-        visibleText="Loading models…"
+        visibleText={LOADING_MODELS_TEXT}
         className={className}
       />
     );
@@ -972,7 +973,7 @@ export function ModelSettingsSelect(
       : inherited?.model
         ? optionLabel(models, inherited.model)
         : 'default model';
-  const chipProfile =
+  const namedProfile =
     showProfile && offersProfile(props)
       ? {
           name:
@@ -982,6 +983,9 @@ export function ModelSettingsSelect(
           color: configProfiles.find((entry) => entry.dir === configDir)?.color,
         }
       : null;
+  const everythingDefault =
+    model === null && !inherited?.model && configDir === null;
+  const chipProfile = everythingDefault ? null : namedProfile;
   // A phone's chip has no room for both on one line: the profile takes a second.
   const stacked = phone || showProfile === 'stacked';
   const triggerLabel =
@@ -1020,7 +1024,7 @@ export function ModelSettingsSelect(
     nextTurnOnly
       ? 'Model and its settings — apply to your next message'
       : 'Model and its settings'
-  }${chipProfile === null ? '' : ` · Profile: ${chipProfile.name}`}`;
+  }${namedProfile === null ? '' : ` · Profile: ${namedProfile.name}`}`;
 
   if (phone) {
     return (

@@ -1356,6 +1356,44 @@ describe('ModelSettingsSelect — a chip that names its profile', () => {
     expect(chip.className).not.toMatch(/(^| )h-control( |$)/);
   });
 
+  describe.each([
+    ['a phone', true],
+    ['a desktop', false],
+  ])('on %s with the CLI’s default profile', (_viewport, phone) => {
+    function defaultProfileChip(model: string | null): HTMLButtonElement {
+      if (phone) {
+        stubPhoneViewport();
+      }
+      const { el } = render({
+        showProfile: true,
+        model,
+        configDir: null,
+        configProfiles: [PROFILE],
+        configDirUnavailableReason: null,
+        onConfigDirChange: () => undefined,
+        onBrowseConfigDir: () => undefined,
+      });
+      return trigger(el);
+    }
+
+    it('names no profile while the model is the default too, and keeps it in the tooltip', () => {
+      const chip = defaultProfileChip(null);
+
+      expect(chip.querySelector('[data-slot="chip-profile"]')).toBeNull();
+      expect(chip.textContent).toBe('default model');
+      expect(chip.className).not.toContain('h-auto');
+      expect(chip.getAttribute('title')).toContain('Profile: default profile');
+    });
+
+    it('names the default profile once a model is chosen', () => {
+      const chip = defaultProfileChip('claude-opus-5');
+
+      expect(
+        chip.querySelector('[data-slot="chip-profile"]')?.textContent,
+      ).toContain('default profile');
+    });
+  });
+
   it('keeps the profile beside the model on one line on a desktop', () => {
     const { chip, profile } = profileChip();
 

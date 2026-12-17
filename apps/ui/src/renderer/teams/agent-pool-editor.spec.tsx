@@ -601,8 +601,8 @@ describe('a member’s fallbacks', () => {
       color: undefined,
     },
     {
-      name: 'no profile as the CLI’s default',
-      member: { agent: 'claude' },
+      name: 'no profile as the CLI’s default, beside a chosen model',
+      member: { agent: 'claude', model: 'claude-opus-5' },
       reads: 'default profile',
       color: undefined,
     },

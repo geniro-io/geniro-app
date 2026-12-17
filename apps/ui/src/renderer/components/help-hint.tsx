@@ -1,14 +1,15 @@
 import { HelpCircle } from 'lucide-react';
 
 import { HINT_PANEL_CLASS, HoverPopover } from './hover-popover';
-import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
  * A "?" beside a setting or a button, with the longer explanation behind it:
  * shown on hover or keyboard focus, pinned by a press. Below `sm` an invisible
- * 40px box stretches its press target, so the glyph and the line around it
- * keep their size.
+ * box 40px tall stretches its press target, so the glyph and the line around it
+ * keep their size; it is as wide as the glyph and the 6px gap either side
+ * because the label before a "?" and the button after it are press targets too.
  */
 export function HelpHint({
   subject,
@@ -30,7 +31,7 @@ export function HelpHint({
       side="bottom"
       align={align}
       triggerClassName={cn(
-        PHONE_TOUCH_REACH_CLASS,
+        PHONE_TOUCH_REACH_TIGHT_CLASS,
         'text-hint transition-colors duration-fast ease-standard is-hover:text-foreground',
       )}
       panelClassName={HINT_PANEL_CLASS}

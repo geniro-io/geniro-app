@@ -7,7 +7,7 @@ import { Field } from './field';
 import { HelpHint } from './help-hint';
 import { SettingsGroup } from './settings-group';
 import { SettingsPanel, SettingsPanelRow } from './settings-panel';
-import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -27,7 +27,7 @@ afterEach(() => {
   container.remove();
 });
 
-const reach = PHONE_TOUCH_REACH_CLASS.split(' ');
+const reach = PHONE_TOUCH_REACH_TIGHT_CLASS.split(' ');
 
 function trigger(label: string): HTMLButtonElement {
   const button = container.querySelector<HTMLButtonElement>(
@@ -40,7 +40,7 @@ function trigger(label: string): HTMLButtonElement {
 }
 
 describe('HelpHint on a phone', () => {
-  it('stretches the press target by the shared 40px box and leaves the glyph and the line around it alone', () => {
+  it('stretches the press target by the shared tight 40px box and leaves the glyph and the line around it alone', () => {
     act(() =>
       root.render(
         <div className="flex items-center gap-2">

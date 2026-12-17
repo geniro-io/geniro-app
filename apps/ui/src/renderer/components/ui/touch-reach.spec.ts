@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PHONE_TEXT_REACH_CLASS,
   PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TIGHT_CLASS,
   TOUCH_REACH_CLASS,
 } from './touch-reach';
 
@@ -20,6 +21,23 @@ describe('the phone press-target helpers', () => {
         'max-sm:after:min-w-touch',
       ]),
     );
+    for (const name of classes.filter((c) => c !== 'relative')) {
+      expect(name.startsWith('max-sm:after:'), name).toBe(true);
+    }
+  });
+
+  it('lays the tight box 40px tall and only 6px wider than the icon either side, below sm', () => {
+    const classes = PHONE_TOUCH_REACH_TIGHT_CLASS.split(' ');
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'relative',
+        'max-sm:after:absolute',
+        'max-sm:after:h-touch',
+        'max-sm:after:w-[calc(100%+12px)]',
+        'max-sm:after:-translate-1/2',
+      ]),
+    );
+    expect(classes).not.toContain('max-sm:after:min-w-touch');
     for (const name of classes.filter((c) => c !== 'relative')) {
       expect(name.startsWith('max-sm:after:'), name).toBe(true);
     }

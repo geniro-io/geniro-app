@@ -43,7 +43,9 @@ export function UnboundRunConfigs({
               key={config.id}
               label={config.name}
               description={
-                <RunConfigSummary config={config} projectName={null} />
+                <span className="grid grid-cols-[minmax(0,1fr)]">
+                  <RunConfigSummary config={config} projectName={null} />
+                </span>
               }>
               <span className="flex shrink-0 items-center gap-[4px]">
                 <ProjectSelect

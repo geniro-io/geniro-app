@@ -59,7 +59,7 @@ function OverlayAudience({
   const audience = audienceOf(block);
   if (audience === 'everyone') {
     return (
-      <Tag className="max-w-[260px] max-sm:max-w-[132px]">
+      <Tag className="max-w-[260px]">
         <span className="min-w-0 truncate">{`Every ${teamName} member`}</span>
       </Tag>
     );
@@ -68,7 +68,7 @@ function OverlayAudience({
   return (
     <Tag
       data-slot="instruction-audience"
-      className="max-w-[260px] max-sm:max-w-[132px]"
+      className="max-w-[260px]"
       title={picked.map(nameOf).join(', ')}>
       {picked.length === 0 ? null : (
         <AvatarStack

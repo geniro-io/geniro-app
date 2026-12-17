@@ -5,6 +5,7 @@ import {
   ARTIFACT_COMPONENTS_PALETTE_SCRIPT,
   ARTIFACT_PALETTE_SCRIPT,
 } from './artifact-palette';
+import { themeVar } from './artifact-runtime';
 
 const run = (): void => {
   const script = new Function(ARTIFACT_PALETTE_SCRIPT) as () => void;
@@ -264,22 +265,19 @@ describe('ARTIFACT_PALETTE_SCRIPT on custom properties and translucent fills', (
   );
 
   it.each(['#ffffff', '#f3f4f6'])(
-    'leaves the text on a kept dark veil as written over a %s page, on the veil itself and on what stands in it',
+    'maps a dark translucent tooltip over a %s page like any fill, since its text has nothing to read on in both themes if the veil stays',
     (ground) => {
       const sheet = page(
-        `body { background: ${ground}; color: #111111; } .tip { background: rgba(0,0,0,.75); color: #ffffff; } .tip b { color: #fde68a; }`,
-        '<div class="tip">a <b>b</b></div>',
+        `body { background: ${ground}; color: #111111; } .tip { background: rgba(0,0,0,.75); color: #ffffff; }`,
+        '<div class="tip">a</div>',
       );
       run();
 
-      expect(ruleOf(sheet, '.tip').getPropertyValue('background-color')).toBe(
-        'rgba(0, 0, 0, 0.75)',
-      );
-      expect(ruleOf(sheet, '.tip').getPropertyValue('color')).toBe(
-        'rgb(255, 255, 255)',
-      );
-      expect(ruleOf(sheet, '.tip b').getPropertyValue('color')).toBe(
-        'rgb(253, 230, 138)',
+      expect(
+        ruleOf(sheet, '.tip').getPropertyValue('background-color'),
+      ).toMatch(/^var\(--geniro-fg, /);
+      expect(ruleOf(sheet, '.tip').getPropertyValue('color')).toMatch(
+        /^var\(--geniro-primary-fg, /,
       );
     },
   );
@@ -527,4 +525,217 @@ describe('ARTIFACT_COMPONENTS_PALETTE_SCRIPT', () => {
     run();
     expect(ownRule().getPropertyValue('color')).toContain('--geniro-');
   });
+});
+
+describe('ARTIFACT_PALETTE_SCRIPT, every page against both Geniro themes', () => {
+  type Rgba = { r: number; g: number; b: number; a: number };
+  const DARK_THEME: Record<string, string> = {
+    fg: '#ededed',
+    muted: '#a1a1a1',
+    bg: '#181818',
+    surface: '#212121',
+    subtle: '#262626',
+    border: '#2a2a2a',
+    primary: '#f2f2f2',
+    'primary-fg': '#141414',
+  };
+
+  const colourOf = (value: string, theme: 'light' | 'dark'): Rgba => {
+    const text = value.trim().toLowerCase();
+    const token = /^var\(--geniro-([a-z-]+),\s*(.+)\)$/.exec(text);
+    if (token) {
+      const dark = theme === 'dark' ? DARK_THEME[token[1]!] : undefined;
+      return colourOf(dark ?? token[2]!, theme);
+    }
+    if (text === 'transparent') {
+      return { r: 0, g: 0, b: 0, a: 0 };
+    }
+    const mix = /^color-mix\(in srgb,\s*(.+)\)$/.exec(text);
+    if (mix) {
+      const parts: string[] = [];
+      let depth = 0;
+      let from = 0;
+      for (let i = 0; i < mix[1]!.length; i += 1) {
+        const ch = mix[1]![i];
+        depth += ch === '(' ? 1 : ch === ')' ? -1 : 0;
+        if (ch === ',' && depth === 0) {
+          parts.push(mix[1]!.slice(from, i));
+          from = i + 1;
+        }
+      }
+      parts.push(mix[1]!.slice(from));
+      const first = /^(.*)\s+([\d.]+)%$/.exec(parts[0]!.trim())!;
+      const share = +first[2]! / 100;
+      const a = colourOf(first[1]!, theme);
+      const b = colourOf(parts[1]!, theme);
+      const alpha = share * a.a + (1 - share) * b.a;
+      const weigh = (x: number, y: number): number =>
+        (share * a.a * x + (1 - share) * b.a * y) / alpha;
+      return {
+        r: weigh(a.r, b.r),
+        g: weigh(a.g, b.g),
+        b: weigh(a.b, b.b),
+        a: alpha,
+      };
+    }
+    const hex = /^#([0-9a-f]{6})$/.exec(text);
+    if (hex) {
+      const n = parseInt(hex[1]!, 16);
+      return { r: n >> 16, g: (n >> 8) & 255, b: n & 255, a: 1 };
+    }
+    const rgb =
+      /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)(?:[,/\s]+([\d.]+))?\s*\)$/.exec(
+        text,
+      );
+    if (rgb) {
+      return {
+        r: +rgb[1]!,
+        g: +rgb[2]!,
+        b: +rgb[3]!,
+        a: rgb[4] === undefined ? 1 : +rgb[4],
+      };
+    }
+    throw new Error(`cannot read the colour "${value}"`);
+  };
+  const over = (top: Rgba, under: Rgba): Rgba => ({
+    r: top.r * top.a + under.r * (1 - top.a),
+    g: top.g * top.a + under.g * (1 - top.a),
+    b: top.b * top.a + under.b * (1 - top.a),
+    a: 1,
+  });
+  const luminance = (c: Rgba): number => {
+    const lin = (v: number): number => {
+      const s = v / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+  };
+  const ratio = (a: Rgba, b: Rgba): number => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+    return (hi! + 0.05) / (lo! + 0.05);
+  };
+  const declared = (el: HTMLElement, property: string): string => {
+    const sheet = (document.getElementById('page') as HTMLStyleElement).sheet!;
+    for (const name of Array.from(el.classList)) {
+      const rule = Array.from(sheet.cssRules).find(
+        (r) => (r as CSSStyleRule).selectorText === `.${name}`,
+      ) as CSSStyleRule | undefined;
+      const value = rule?.style.getPropertyValue(property);
+      if (value) {
+        return value;
+      }
+    }
+    return '';
+  };
+  const readable = (
+    el: HTMLElement,
+    theme: 'light' | 'dark',
+  ): { ratio: number; text: string; behind: string } => {
+    const chain: HTMLElement[] = [];
+    for (
+      let n: HTMLElement | null = el;
+      n && n !== document.body;
+      n = n.parentElement
+    ) {
+      chain.unshift(n);
+    }
+    let behind = colourOf(themeVar('bg'), theme);
+    for (const n of chain) {
+      const fill = colourOf(
+        declared(n, 'background-color') || 'transparent',
+        theme,
+      );
+      if (fill.a > 0) {
+        behind = over(fill, behind);
+      }
+    }
+    const text = over(colourOf(declared(el, 'color'), theme), behind);
+    const show = (c: Rgba): string =>
+      `rgb(${Math.round(c.r)},${Math.round(c.g)},${Math.round(c.b)})`;
+    return {
+      ratio: ratio(text, behind),
+      text: show(text),
+      behind: show(behind),
+    };
+  };
+
+  const GROUNDS = ['#ffffff', '#f3f4f6', '#faf6ec', '#0f172a', '#111111'];
+  const ALPHAS = ['30', '40', '45', '75'];
+
+  const matrixPage = (ground: string) => {
+    const lightGround = ['#ffffff', '#f3f4f6', '#faf6ec'].includes(ground);
+    const pageInk = lightGround ? '#111111' : '#e2e8f0';
+    const dialog = lightGround
+      ? { bg: '#ffffff', ink: '#111111' }
+      : { bg: '#1e293b', ink: '#ffffff' };
+    const css = [
+      `body { background: ${ground}; color: ${pageInk}; }`,
+      ...ALPHAS.map(
+        (a) =>
+          `.v${a} { background: rgba(0,0,0,.${a}); } .o${a} { background: rgba(0,0,0,.${a}); } .m${a} { background: ${dialog.bg}; color: ${dialog.ink}; }`,
+      ),
+      `.panel { background: rgba(0,0,0,.3); color: ${pageInk}; }`,
+      '.tipL { background: rgba(0,0,0,.75); color: #ffffff; }',
+      ...(lightGround
+        ? ['.tipD { background: rgba(0,0,0,.3); color: #111111; }']
+        : []),
+      '.card { background: rgba(30,41,59,.7); color: #e2e8f0; }',
+      `.plain { color: ${pageInk}; }`,
+    ].join('\n');
+    const markup = [
+      ...ALPHAS.map(
+        (a) =>
+          `<div class="v${a}"></div><div class="o${a}"><div class="m${a}">dialog</div></div>`,
+      ),
+      '<div class="panel">panel</div>',
+      '<div class="tipL">tip</div>',
+      ...(lightGround ? ['<div class="tipD">tip</div>'] : []),
+      '<div class="card">card</div>',
+      '<p class="plain">text</p>',
+    ].join('');
+    return {
+      css,
+      markup,
+      veils: ALPHAS.flatMap((a) => [`.v${a}`, `.o${a}`]),
+      texts: [
+        ...ALPHAS.map((a) => `.m${a}`),
+        '.panel',
+        '.tipL',
+        ...(lightGround ? ['.tipD'] : []),
+        '.card',
+        '.plain',
+      ],
+    };
+  };
+
+  it.each(GROUNDS)(
+    'over a %s page a veil with nothing on it stays translucent, and every text reads at 4.5:1 or more in both themes',
+    (ground) => {
+      const { css, markup, veils, texts } = matrixPage(ground);
+      page(css, markup);
+      run();
+
+      for (const selector of veils) {
+        expect(
+          declared(
+            document.querySelector(selector) as HTMLElement,
+            'background-color',
+          ),
+          `${ground} ${selector}`,
+        ).toMatch(/^rgba\(0, 0, 0, 0?\.\d+\)$/);
+      }
+      for (const theme of ['light', 'dark'] as const) {
+        for (const selector of texts) {
+          const seen = readable(
+            document.querySelector(selector) as HTMLElement,
+            theme,
+          );
+          expect(
+            seen.ratio,
+            `${ground} ${theme} ${selector}: ${seen.text} on ${seen.behind}`,
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+      }
+    },
+  );
 });

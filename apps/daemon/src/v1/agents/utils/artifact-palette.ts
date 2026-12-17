@@ -37,9 +37,10 @@ const TOKENS = Object.fromEntries(
  * every custom property (the page's own, and the host's tokens on the root:
  * a rewritten `--geniro-radius` would read itself and every corner under it
  * would square off), a dark translucent veil that darkens the page's own
- * ground (a scrim or a tooltip stays translucent and black in both themes, its
- * text as written; on a dark page only a veil with no text on it, since the
- * page's ground turns light in a light theme), style sheets loaded from a CDN
+ * ground and has no text on it (a scrim stays translucent and black in both
+ * themes; one that holds text is a panel and is mapped like any fill, since
+ * a text colour written for the page's ground cannot read on it in both
+ * themes), style sheets loaded from a CDN
  * (the browser does not let a page read them), SVG and canvas drawing,
  * translucent shadows, and the layout.
  */
@@ -306,30 +307,29 @@ function paletteScript(skip: string): string {
     }
     return false;
   }
-  function shade(c, ctx) {
+  function veil(c) {
     if (c.a < SHADE_MIN || c.a >= SHADE_MAX) return false;
     var t = describe(c);
-    if (t.chroma >= WARM || t.l >= 0.5 || onGround(c).l >= ground.l * SHADE_RATIO) return false;
-    return ground.l > 0.5 || !holdsText(ctx);
+    return t.chroma < WARM && t.l < 0.5 && onGround(c).l < ground.l * SHADE_RATIO;
   }
-  function onShade(ctx) {
+  function underVeil(ctx) {
     var els = elementsOf(ctx);
     for (var i = 0; i < els.length; i++) {
-      var fill = fillOf(els[i]);
-      if (!fill) continue;
-      var c = parse(getComputedStyle(fill).backgroundColor);
-      return !!c && shade(c, scope(null, fill));
+      for (var node = els[i].parentElement; node && node !== document.documentElement; node = node.parentElement) {
+        var c = parse(getComputedStyle(node).backgroundColor);
+        if (c && veil(c)) return true;
+      }
     }
     return false;
   }
   function background(c, state, ctx) {
-    if (c.a < 0.04 || shade(c, ctx)) return null;
+    if (c.a < 0.04 || (veil(c) && !holdsText(ctx))) return null;
     var t = onGround(c), d = Math.abs(t.l - ground.l);
     if (quiet(t)) {
       if (d >= 0.35) return spansArea(ctx) ? T.subtle : T.fg;
       var pill = !state && t.chroma >= NEUTRAL ? statusText(ctx) : null;
       if (pill) return tint(pill);
-      if (d < 0.035) return state ? T.subtle : 'transparent';
+      if (d < 0.035) return state ? T.subtle : underVeil(ctx) ? T.surface : 'transparent';
       return t.l > ground.l ? T.surface : T.subtle;
     }
     var name = statusOf(t.hue);
@@ -340,7 +340,7 @@ function paletteScript(skip: string): string {
     return state ? 'color-mix(in srgb, ' + T[name] + ' 85%, ' + T.bg + ')' : T[name];
   }
   function text(c, state, ctx) {
-    if (c.a < 0.04 || onShade(ctx)) return null;
+    if (c.a < 0.04) return null;
     var t = onGround(c), k = contrast(t, ground);
     if (k < 2.2) return onFill(ctx);
     if (t.chroma < WARM) return k >= 7.5 ? T.fg : T.muted;

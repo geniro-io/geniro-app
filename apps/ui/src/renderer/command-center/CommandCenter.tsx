@@ -133,6 +133,7 @@ import { InboxToggle } from './inbox-toggle';
 import { CORNER_Z } from './layers';
 import { ManagerDock } from './manager-dock';
 import { ManagerStart } from './manager-start';
+import { managerStatusOf } from './manager-state-chip';
 import { useNodePositions } from './node-positions';
 import { type CardBand, useOpenCards } from './open-cards';
 import { projectColorsOf } from './project-colors';
@@ -1070,7 +1071,7 @@ export function CommandCenter({
       : {
           agentLabel: managerIdentityOf(board.manager, identities).agentLabel,
           model: board.manager.model ?? null,
-          working: board.manager.status === 'running',
+          status: managerStatusOf(board.manager),
           lastActivityAt: board.manager.lastActivityAt ?? null,
         };
 
@@ -1471,7 +1472,7 @@ export function CommandCenter({
                               />
                             </span>
                           ) : null}
-                          {manager?.working === true ? (
+                          {manager?.status.state === 'working' ? (
                             <span
                               aria-hidden="true"
                               data-slot="command-center-chat-working"

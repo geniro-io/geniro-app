@@ -78,7 +78,11 @@ import {
   orderedBlocks,
   threadsByAttention,
 } from './graph-order';
-import { ManagerStateChip } from './manager-state-chip';
+import {
+  MANAGER_NOT_STARTED,
+  ManagerStateChip,
+  type ManagerStatus,
+} from './manager-state-chip';
 import type { NodeOffset, NodeOffsets } from './node-positions';
 import type { CardBand, CardSize } from './open-cards';
 import { NO_PROJECT_NAME, ProjectBlock } from './project-block';
@@ -122,7 +126,7 @@ export interface GraphFocus {
 export interface GraphManager {
   agentLabel: string | null;
   model: string | null;
-  working: boolean;
+  status: ManagerStatus;
   lastActivityAt: string | null;
 }
 
@@ -372,7 +376,7 @@ const ManagerNode = memo(function ManagerNode({
   const line = started
     ? [
         manager.agentLabel,
-        manager.working
+        manager.status.state === 'working'
           ? 'working'
           : manager.lastActivityAt === null
             ? null
@@ -385,14 +389,14 @@ const ManagerNode = memo(function ManagerNode({
         .filter((part) => part !== null && part !== '')
         .join(' · ')
     : 'Not started — write to it to run your threads in plain words';
-  const state = !started ? 'Not started' : manager.working ? 'Working' : 'Idle';
+  const status = started ? manager.status : MANAGER_NOT_STARTED;
   return (
     <>
       <WireEnds />
       <section
         data-slot="graph-manager"
         data-started={started}
-        aria-label={`Manager, ${state}: ${threads} threads, ${working} working, ${awaiting} awaiting a reply, ${pendingStarts} waiting to start`}
+        aria-label={`Manager, ${status.text}: ${threads} threads, ${working} working, ${awaiting} awaiting a reply, ${pendingStarts} waiting to start`}
         className="flex size-full min-w-0 items-center gap-[12px] rounded-[12px] bg-card px-[14px] py-[10px] text-left shadow-[0_0_0_1px_var(--border),var(--shadow-panel-sm)]">
         <span className="flex size-[34px] shrink-0 items-center justify-center rounded-[10px] bg-attention-soft text-attention">
           <RadioTower aria-hidden="true" className="size-[16px]" />
@@ -402,12 +406,7 @@ const ManagerNode = memo(function ManagerNode({
             <span className="shrink-0 text-[14px] font-semibold text-foreground">
               {MANAGER_TITLE}
             </span>
-            <ManagerStateChip
-              slot="graph-manager-state"
-              state={
-                !started ? 'not-started' : manager.working ? 'working' : 'idle'
-              }
-            />
+            <ManagerStateChip slot="graph-manager-state" status={status} />
           </Row>
           <span
             data-slot="graph-manager-line"

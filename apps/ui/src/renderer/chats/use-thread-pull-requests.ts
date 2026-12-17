@@ -145,16 +145,18 @@ export function useThreadPullRequests(
       }
       const answers = await Promise.all(
         parts.map((part) =>
-          window.geniro.getPullRequestsByRef(part).then(
-            (results) => ({ results, failed: false }),
-            () => ({
-              results: part.map((ref): PullRequestRefResult => ({
-                ref,
-                pullRequest: null,
-              })),
-              failed: true,
-            }),
-          ),
+          Promise.resolve()
+            .then(() => window.geniro.getPullRequestsByRef(part))
+            .then(
+              (results) => ({ results, failed: false }),
+              () => ({
+                results: part.map((ref): PullRequestRefResult => ({
+                  ref,
+                  pullRequest: null,
+                })),
+                failed: true,
+              }),
+            ),
         ),
       );
       if (issued.current !== generation) {

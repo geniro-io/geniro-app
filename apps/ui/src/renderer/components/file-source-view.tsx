@@ -68,7 +68,7 @@ export function FileSourceView({
                   style={{ width }}>
                   {start + offset + 1}
                 </span>
-                <span className="min-w-0 flex-1 whitespace-pre-wrap break-all">
+                <span className="min-w-0 flex-1 whitespace-pre-wrap [overflow-wrap:anywhere]">
                   {lines[start + offset] === '' ? '\u200b' : line}
                 </span>
               </div>

@@ -17,6 +17,7 @@ import { languageForPath } from '../components/ui/code-language';
 import { Dialog } from '../components/ui/dialog';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { daemonErrorStatus } from '../daemon-api';
@@ -185,7 +186,10 @@ function TextFileDialog({
           <span
             data-slot="file-viewer-path"
             title={path}
-            className="min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground">
+            className={cn(
+              'min-w-0 flex-1 truncate font-mono text-[12px] text-muted-foreground',
+              narrow && 'basis-full',
+            )}>
             {path}
           </span>
           {file?.size === null || file === null ? null : (

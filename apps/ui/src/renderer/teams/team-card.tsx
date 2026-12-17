@@ -103,6 +103,7 @@ export const TeamCard = memo(function TeamCard({
       title={summary.name}
       description={summary.description}
       footer={`${plural(summary.memberCount, 'member', 'members')} · ${stages}`}
+      footerGivesWay="aside"
       footerAside={
         <>
           {defaults.length > 0 ? <DefaultChip defaults={defaults} /> : null}

@@ -1,3 +1,4 @@
+import { cva } from 'class-variance-authority';
 import type React from 'react';
 
 import { CARD_HOVER_CLASS } from './card-hover';
@@ -17,9 +18,23 @@ export const LIBRARY_GRID_CLASS =
  * a `sub` line, the description over two lines (its height kept when it is
  * shorter; "No description" when there is none), an optional `meter` row (a
  * project's board at a glance) and the footer: `footer` at the left,
- * `footerAside` at the right, 12px in the hint colour. The whole
+ * `footerAside` at the right, 12px in the hint colour; `footerGivesWay` names
+ * the side cut with an ellipsis when both do not fit (the footer by default,
+ * `aside` where the aside holds a name of any length). The whole
  * card opens the item (`NavListItem`); hover is a tint only.
  */
+const FOOTER_TEXT = cva('flex items-center gap-[8px] truncate', {
+  variants: {
+    givesWay: { footer: 'min-w-0 flex-1', aside: 'shrink-0' },
+  },
+});
+
+const FOOTER_ASIDE = cva('flex items-center gap-[8px] whitespace-nowrap', {
+  variants: {
+    givesWay: { footer: 'shrink-0', aside: 'min-w-0 flex-1 justify-end' },
+  },
+});
+
 export function LibraryCard({
   label,
   onOpen,
@@ -32,6 +47,7 @@ export function LibraryCard({
   meter,
   footer,
   footerAside,
+  footerGivesWay = 'footer',
   data,
 }: {
   /** The accessible name of the card's press, `Open Dev Team`. */
@@ -46,6 +62,7 @@ export function LibraryCard({
   meter?: React.ReactNode;
   footer?: React.ReactNode;
   footerAside?: React.ReactNode;
+  footerGivesWay?: 'footer' | 'aside';
   data?: Readonly<Record<`data-${string}`, string>>;
 }): React.JSX.Element {
   const hasMenu = menu !== undefined && menu !== null;
@@ -109,13 +126,13 @@ export function LibraryCard({
         </div>
       )}
       <div className="mt-[2px] flex min-h-[20px] min-w-0 items-center gap-[8px] text-[12px] text-hint tabular-nums">
-        <div className="flex min-w-0 flex-1 basis-auto items-center gap-[8px] truncate">
+        <div className={FOOTER_TEXT({ givesWay: footerGivesWay })}>
           {footer}
         </div>
         {footerAside === undefined || footerAside === null ? null : (
           <div
             data-slot="library-card-footer-aside"
-            className="flex min-w-0 items-center gap-[8px] whitespace-nowrap">
+            className={FOOTER_ASIDE({ givesWay: footerGivesWay })}>
             {footerAside}
           </div>
         )}

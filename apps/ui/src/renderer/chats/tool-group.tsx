@@ -173,8 +173,18 @@ function sameCall(a: ToolPair, b: ToolPair): boolean {
     typeof left?.name === 'string' &&
     left.name === right?.name &&
     left.input !== undefined &&
-    JSON.stringify(left.input) === JSON.stringify(right.input)
+    JSON.stringify(actionOf(left.input)) ===
+      JSON.stringify(actionOf(right.input))
   );
+}
+
+/** A call's input without the agent's note on why it makes it, which the row does not show. */
+function actionOf(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return input;
+  }
+  const { description: _note, ...action } = input as Record<string, unknown>;
+  return action;
 }
 
 function ToolRow({

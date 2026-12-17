@@ -1358,6 +1358,41 @@ describe('a call made again and again in a row', () => {
     expect(rows[1]!.querySelector('[data-slot="tool-row-repeats"]')).toBeNull();
   });
 
+  it('folds calls whose only difference is the note on why each was made', () => {
+    render(
+      makeGroup(
+        [1, 2, 3].flatMap((index) => [
+          toolItem('tool_call', {
+            id: `n${index}`,
+            name: 'Bash',
+            input: {
+              command: 'echo poll',
+              description: `Print poll marker (${index} of 3)`,
+            },
+          }),
+          toolItem('tool_result', {
+            id: `n${index}`,
+            result: 'poll',
+            isError: false,
+          }),
+        ]),
+      ),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+
+    expect(container.querySelectorAll('[data-slot="tool-row"]')).toHaveLength(
+      1,
+    );
+    expect(
+      container.querySelector('[data-slot="tool-row-repeats"]')?.textContent,
+    ).toBe('×3');
+  });
+
   it('keeps calls with different inputs apart', () => {
     render(
       makeGroup([

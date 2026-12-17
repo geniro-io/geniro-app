@@ -991,7 +991,7 @@ describe('ChangesReviewDialog — Send review', () => {
     );
     await press(must('Send review'));
 
-    expect(ctl.send).toHaveBeenCalledWith('Please check the sums');
+    expect(ctl.send).toHaveBeenCalledWith('Please check the sums', []);
   });
 
   it('sends with null when no note is given', async () => {
@@ -1001,7 +1001,7 @@ describe('ChangesReviewDialog — Send review', () => {
     await press(sendHeader());
     await press(must('Send review'));
 
-    expect(ctl.send).toHaveBeenCalledWith(null);
+    expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 
   it('disables Send review when there are no drafts', async () => {
@@ -1065,7 +1065,7 @@ describe('ChangesReviewDialog — Send review', () => {
 
     await keyDown(note, { key: 'Enter', metaKey: true });
 
-    expect(ctl.send).toHaveBeenCalledWith('All of them');
+    expect(ctl.send).toHaveBeenCalledWith('All of them', []);
     expect(document.querySelector('[data-slot="finish-review"]')).toBeNull();
   });
 
@@ -1245,7 +1245,7 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
 
     await press(sendHeader());
     await press(must('Send review'));
-    expect(ctl.send).toHaveBeenCalledWith(null);
+    expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 });
 
@@ -2405,5 +2405,232 @@ describe('ChangesReviewDialog — one frame per pull request', () => {
       frame.querySelector('[data-slot="review-group-heading"]')!.classList,
     ).not.toContain('border-b');
     expect(frame.querySelector('[data-slot="review-group-body"]')).toBeNull();
+  });
+});
+
+describe('ChangesReviewDialog — QA round five', () => {
+  const MR: PullRequestRef = {
+    owner: 'group',
+    repo: 'api',
+    number: 9,
+    url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+    kind: 'gitlab',
+    host: 'gitlab.example.com',
+    path: 'group/api',
+  };
+  const GH: PullRequestRef = {
+    owner: 'acme',
+    repo: 'web',
+    number: 2,
+    url: 'https://github.com/acme/web/pull/2',
+  };
+  const HOST_FILE = change({
+    path: 'src/host.ts',
+    diff: '@@ -20,1 +20,1 @@\n-const a = 1;\n+const a = 2;',
+    added: 1,
+    removed: 1,
+  });
+  const hostPlan: ChangesPlan = {
+    roots: [GH, MR].map((ref) => ({
+      kind: 'pull-request' as const,
+      key: pullRequestRootKey(ref),
+      result: { ref, pullRequest: infoTitled(ref, 'Host') },
+      answered: true,
+      local: null,
+    })),
+    omitted: 0,
+    hasPullRequests: true,
+  };
+  const scrolled = vi.fn();
+
+  beforeEach(() => {
+    scrolled.mockClear();
+    Element.prototype.scrollIntoView = scrolled;
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) =>
+          ref.kind === 'gitlab'
+            ? {
+                ref,
+                changes: [],
+                truncated: false,
+                unavailableReason: null,
+                access: {
+                  reason: 'cli-missing' as const,
+                  cli: 'glab' as const,
+                  host: 'gitlab.example.com',
+                  command: ['brew', 'install', 'glab'],
+                },
+              }
+            : {
+                ref,
+                changes: [HOST_FILE],
+                truncated: false,
+                unavailableReason: null,
+              },
+        ),
+      ),
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+  const settle = async (): Promise<void> => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+  const frameOf = (tail: string): HTMLElement | undefined =>
+    [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),
+    ].find((section) => section.getAttribute('data-group')?.endsWith(tail));
+
+  it('shows on a phone why a pull request with no files was not read, and goes to it from the Files sheet', async () => {
+    stubViewport(true);
+    await mount(screen({ plan: hostPlan }));
+    await settle();
+
+    const unread = frameOf('group/api!9');
+    expect(unread).not.toBeUndefined();
+    expect(unread!.textContent).toMatch(/glab/);
+    expect(
+      frameOf('acme/web#2')?.querySelector('[data-review-key]'),
+    ).not.toBeNull();
+
+    await press(
+      document.querySelector<HTMLElement>('[data-slot="review-files-button"]')!,
+    );
+    const root = [
+      ...document.querySelectorAll<HTMLElement>('[role="treeitem"]'),
+    ].find((one) => one.textContent?.includes('!9'))!;
+    await act(async () => {
+      root.click();
+    });
+
+    expect(
+      document
+        .querySelector('[data-slot="review-files-button"]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(scrolled.mock.contexts).toContain(frameOf('group/api!9'));
+  });
+
+  it('puts a plus button on each commentable line that shows on hover or focus and opens the comment there', async () => {
+    const ctl = review();
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    const plus = document.querySelector<HTMLButtonElement>(
+      '[data-slot="review-line-add"][aria-label="Add a comment on new line 21"]',
+    )!;
+    expect(plus).not.toBeNull();
+    expect(plus.classList).toContain('opacity-0');
+    expect(plus.classList).toContain('group-hover/line:opacity-100');
+    expect(plus.classList).toContain('group-focus-within/line:opacity-100');
+    expect(plus.title).toContain('Shift');
+    expect(
+      document.querySelector('[aria-label="Comment on new line 21"]'),
+    ).not.toBeNull();
+
+    await press(plus);
+    await typeInto(editor(), 'From the plus');
+    await press(must('Add to review'));
+    expect(ctl.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        side: 'new',
+        startLine: 21,
+        body: 'From the plus',
+      }),
+    );
+  });
+
+  it('shows the plus of a line touched on a touch screen', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+    const plus = (): HTMLElement =>
+      document.querySelector<HTMLElement>(
+        '[aria-label="Add a comment on new line 21"]',
+      )!;
+    const row = plus().closest<HTMLElement>('.group\\/line')!;
+
+    await act(async () => {
+      row.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerType: 'touch',
+        }),
+      );
+    });
+
+    expect(plus().classList).toContain('opacity-100');
+  });
+
+  it('stands every tree mark in one column at the row’s right end', async () => {
+    await mount(
+      screen({
+        changes: [FILE_A, FILE_B],
+        review: review({ comments: [comment()] }),
+      }),
+    );
+
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>('[role="treeitem"]'),
+    ];
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      const marks = row.querySelector<HTMLElement>('[data-slot="tree-marks"]')!;
+      expect(marks.classList).toContain('w-[44px]');
+      expect(marks.parentElement!.lastElementChild).toBe(marks);
+    }
+  });
+
+  it('opens no comment editor in an archived thread and says why', async () => {
+    await mount(screen({ changes: [FILE_A], archived: true }));
+
+    expect(document.querySelector('[aria-label^="Comment on"]')).toBeNull();
+    expect(document.querySelector('[data-slot="review-line-add"]')).toBeNull();
+    expect(text()).toContain('This chat is archived — unarchive it to comment');
+  });
+
+  it('names the pull request of each draft when finishing the review', async () => {
+    const ctl = review({
+      comments: [
+        comment({
+          folder: 'pull-request:acme/web#2',
+          path: 'src/host.ts',
+          startLine: 20,
+          endLine: 20,
+          quote: 'const a = 2;',
+        }),
+      ],
+    });
+    await mount(screen({ plan: hostPlan, review: ctl }));
+    await settle();
+
+    await press(sendHeader());
+
+    expect(
+      document.querySelector('[data-slot="finish-review"]')?.textContent,
+    ).toContain('#1 · acme/web#2 · src/host.ts · Line 20');
+  });
+
+  it('tells the send which drafts are outdated', async () => {
+    const ctl = review({
+      comments: [
+        comment({ id: 'kept' }),
+        comment({
+          id: 'old',
+          number: 2,
+          startLine: 40,
+          endLine: 40,
+          quote: 'gone();',
+        }),
+      ],
+    });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    await press(sendHeader());
+    await press(must('Send review'));
+
+    expect(ctl.send).toHaveBeenCalledWith(null, ['old']);
   });
 });

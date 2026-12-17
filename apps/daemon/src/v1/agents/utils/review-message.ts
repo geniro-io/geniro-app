@@ -78,6 +78,7 @@ export function composeReviewText(
   note: string | null,
   comments: readonly ReviewSnapshot[],
   primaryFolder: string,
+  outdated: ReadonlySet<number> = new Set(),
 ): string {
   const byFile = new Map<string, ReviewSnapshot[]>();
   for (const comment of comments) {
@@ -111,7 +112,9 @@ export function composeReviewText(
         : `${placeOf(first.folder)}: ${first.path}`,
     );
     for (const comment of [...file].sort((a, b) => a.number - b.number)) {
-      lines.push(`  #${comment.number} · ${lineLabel(comment)}:`);
+      lines.push(
+        `  #${comment.number} · ${lineLabel(comment)}${outdated.has(comment.number) ? ' · outdated, no longer in the diff' : ''}:`,
+      );
       if (comment.side !== 'file' && comment.quote !== '') {
         lines.push(...indented(comment.quote, 6));
       }

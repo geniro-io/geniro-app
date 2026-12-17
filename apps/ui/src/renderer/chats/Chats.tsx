@@ -14787,6 +14787,10 @@ export function Chats({
                                   window.geniro.readFileLines(request)
                           }
                           focusComment={reviewFocus}
+                          archived={
+                            activeRun.archivedAt !== null &&
+                            activeRun.archivedAt !== undefined
+                          }
                           plan={changesPlan}
                           truncated={chatChanges.truncated}
                           unavailableReason={chatChanges.unavailableReason}

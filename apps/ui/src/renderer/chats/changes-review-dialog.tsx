@@ -57,6 +57,7 @@ import {
   reviewFieldKeys,
   reviewLineLabel,
 } from './review-comment-thread';
+import { anchorComment, parseFileDiff } from './review-diff-model';
 import { ReviewFileCard, STATUS_META } from './review-file-card';
 import { useThreadFlags } from './thread-ui-memory';
 import {
@@ -143,7 +144,7 @@ function groupsOf(
       };
     }
     const key = pullRequestKey(root.result.ref);
-    const folder = `pull-request:${key}`;
+    const folder = `${PULL_REQUEST_PLACE}${key}`;
     const answer = answers.get(key);
     const host = hostNameOf(root.result.ref);
     return {
@@ -192,7 +193,9 @@ function commentsPhrase({ drafts, sent }: FileMarks): string {
 function TreeMarks({ marks }: { marks: FileMarks }): React.JSX.Element {
   const total = marks.drafts + marks.sent;
   return (
-    <>
+    <span
+      data-slot="tree-marks"
+      className="flex w-[44px] shrink-0 items-center justify-end gap-[4px]">
       {total > 0 ? (
         <span
           data-slot="tree-comments"
@@ -219,9 +222,11 @@ function TreeMarks({ marks }: { marks: FileMarks }): React.JSX.Element {
           </span>
         ) : null}
       </span>
-    </>
+    </span>
   );
 }
+
+const PULL_REQUEST_PLACE = 'pull-request:';
 
 const FILES_PANE_DEFAULT = 248;
 const FILES_PANE_MIN = 200;
@@ -383,6 +388,7 @@ export function ChangesReviewDialog({
   review,
   readFileLines,
   focusComment = null,
+  archived = false,
   onRefresh,
   onClose,
 }: {
@@ -404,6 +410,8 @@ export function ChangesReviewDialog({
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   /** A comment to bring into view as the screen opens. */
   focusComment?: number | null;
+  /** An archived thread's review is read only: no comment can be written. */
+  archived?: boolean;
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -530,7 +538,7 @@ export function ChangesReviewDialog({
   const unread = new Set(
     groups.flatMap((group) =>
       group.host !== null && group.answer === undefined
-        ? [`pull-request:${hostKeyOf(group)}`]
+        ? [`${PULL_REQUEST_PLACE}${hostKeyOf(group)}`]
         : [],
     ),
   );
@@ -542,6 +550,25 @@ export function ChangesReviewDialog({
   const drafts = review.comments.filter(
     (comment) => comment.status === 'draft',
   );
+  const outdatedDrafts = (): string[] =>
+    drafts
+      .filter((draft) => {
+        if (draft.side === 'file') {
+          return false;
+        }
+        const shown = files.find(
+          (file) =>
+            file.folder === draft.folder && file.change.path === draft.path,
+        );
+        if (shown === undefined) {
+          return !unread.has(draft.folder);
+        }
+        return (
+          anchorComment(draft, parseFileDiff(shown.change.diff).hunks).kind ===
+          'outdated'
+        );
+      })
+      .map((draft) => draft.id);
   const openComments = review.comments.filter(
     (comment) => comment.status === 'sent',
   ).length;
@@ -641,6 +668,7 @@ export function ChangesReviewDialog({
           commentsByFile.get(`${file.folder}\0${file.change.path}`) ?? []
         }
         review={review}
+        commentable={!archived}
         readFileLines={file.host === null ? readFileLines : undefined}
         host={file.host}
         open={
@@ -672,9 +700,7 @@ export function ChangesReviewDialog({
 
   const jumpToGroup = (key: string): void => {
     setSheetOpen(false);
-    if (!narrow) {
-      setScrollTo(key);
-    }
+    setScrollTo(key);
   };
 
   const measured = files.every(
@@ -779,6 +805,9 @@ export function ChangesReviewDialog({
           {plan.hasPullRequests
             ? pullRequestsLine(plan, groups)
             : baseLine({ startSha, movedOffStart, upstreamBase })}
+          {archived
+            ? ' This chat is archived — unarchive it to comment on its changes.'
+            : null}
         </p>
         {error ? (
           <ErrorText className="shrink-0 px-5 py-2">{error}</ErrorText>
@@ -789,13 +818,20 @@ export function ChangesReviewDialog({
         {finishing && drafts.length > 0 && review.sending === 'idle' ? (
           <FinishReview
             drafts={drafts}
+            placeOf={(draft) =>
+              draft.folder.startsWith(PULL_REQUEST_PLACE)
+                ? draft.folder.slice(PULL_REQUEST_PLACE.length)
+                : draft.folder === folder
+                  ? null
+                  : folderName(draft.folder)
+            }
             note={note}
             onClose={() => setFinishing(false)}
             onSend={() => {
               const text = note.get().trim();
               setFinishing(false);
               note.set('');
-              void review.send(text === '' ? null : text);
+              void review.send(text === '' ? null : text, outdatedDrafts());
             }}
           />
         ) : null}
@@ -892,6 +928,23 @@ export function ChangesReviewDialog({
                   <EmptyState>{reason}</EmptyState>
                 ) : null}
                 {groups.map((group) => {
+                  if (narrow && framed && group.files.length === 0) {
+                    return (
+                      <GroupFrame
+                        key={group.key}
+                        group={group}
+                        open
+                        pullRequests={plan.hasPullRequests}
+                        onToggle={() => undefined}>
+                        <GroupNote
+                          group={group}
+                          reading={hostReading(group)}
+                          failure={hostFailure(group)}
+                          onRetry={fromHost.refresh}
+                        />
+                      </GroupFrame>
+                    );
+                  }
                   if (narrow) {
                     if (selected === null || selected.group !== group.key) {
                       return null;
@@ -1233,11 +1286,13 @@ function GroupNote({
 /** GitHub's "Finish your review", in the screen under its header rather than over it. */
 function FinishReview({
   drafts,
+  placeOf,
   note,
   onClose,
   onSend,
 }: {
   drafts: readonly ReviewComment[];
+  placeOf: (draft: ReviewComment) => string | null;
   note: LiveValue<string>;
   onClose: () => void;
   onSend: () => void;
@@ -1265,7 +1320,14 @@ function FinishReview({
             key={draft.id}
             className="rounded-md border border-border px-3 py-2 text-sm">
             <p className="font-mono text-xs break-all text-muted-foreground">
-              {`#${draft.number} · ${draft.path} · ${reviewLineLabel(draft.side, draft.startLine, draft.endLine)}`}
+              {[
+                `#${draft.number}`,
+                placeOf(draft),
+                draft.path,
+                reviewLineLabel(draft.side, draft.startLine, draft.endLine),
+              ]
+                .filter((part) => part !== null)
+                .join(' · ')}
             </p>
             <p className="break-words whitespace-pre-wrap">{draft.body}</p>
           </li>
@@ -1438,12 +1500,12 @@ function FilteredTree({
         content: (
           <>
             <GroupTitle group={group} compact />
-            <TreeMarks marks={sumMarks(group.files, marksOf)} />
             {figures === null ? null : (
               <span className="shrink-0 text-[11px] font-normal text-hint tabular-nums">
                 {figures.files}
               </span>
             )}
+            <TreeMarks marks={sumMarks(group.files, marksOf)} />
           </>
         ),
       });
@@ -1472,14 +1534,6 @@ function FilteredTree({
                 <RowText className="flex-1 font-mono text-[12px] text-muted-foreground">
                   {node.name}
                 </RowText>
-                <TreeMarks
-                  marks={sumMarks(
-                    group.files.filter((file) =>
-                      file.change.path.startsWith(`${node.path}/`),
-                    ),
-                    marksOf,
-                  )}
-                />
                 {dirOpened ? null : (
                   <span className="flex shrink-0 items-center gap-[6px] text-[11px] text-hint tabular-nums">
                     {node.files}
@@ -1490,6 +1544,14 @@ function FilteredTree({
                     />
                   </span>
                 )}
+                <TreeMarks
+                  marks={sumMarks(
+                    group.files.filter((file) =>
+                      file.change.path.startsWith(`${node.path}/`),
+                    ),
+                    marksOf,
+                  )}
+                />
               </>
             ),
           });
@@ -1523,12 +1585,12 @@ function FilteredTree({
               <RowText className="flex-1 font-mono text-[12px]">
                 {node.name}
               </RowText>
-              <TreeMarks marks={marksOf(file)} />
               <DiffFigures
                 added={file.change.added}
                 removed={file.change.removed}
                 className="text-[11px]"
               />
+              <TreeMarks marks={marksOf(file)} />
             </>
           ),
         });

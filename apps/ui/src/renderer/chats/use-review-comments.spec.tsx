@@ -251,3 +251,30 @@ describe('useReviewComments', () => {
     expect(seen!.sending).toBe('idle');
   });
 });
+
+describe('useReviewComments — sending the outdated drafts', () => {
+  it('names the outdated drafts in the send, and leaves the field out when there are none', async () => {
+    const api = chatApi();
+    await render({
+      api,
+      teamApi: null,
+      client: EVENTS,
+      runId: 'run-1',
+      agentWorking: false,
+    });
+
+    await act(async () => {
+      await seen!.send(null, ['c2']);
+    });
+    await act(async () => {
+      await seen!.send('note');
+    });
+
+    const calls = api.sendChatReview.mock.calls as unknown as [
+      { sendReviewDto: Record<string, unknown> },
+    ][];
+    const dtos = calls.map(([request]) => request.sendReviewDto);
+    expect(dtos[0]).toMatchObject({ note: null, outdated: ['c2'] });
+    expect(dtos[1]).not.toHaveProperty('outdated');
+  });
+});

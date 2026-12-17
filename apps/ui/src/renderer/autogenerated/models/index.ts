@@ -21961,6 +21961,12 @@ export interface SendReviewDto {
      * @memberof SendReviewDto
      */
     note?: string | null;
+    /**
+     * The drafts the review screen reads as outdated: their lines are no longer in the diff
+     * @type {Array<string>}
+     * @memberof SendReviewDto
+     */
+    outdated?: Array<string>;
 }
 /**
  * 

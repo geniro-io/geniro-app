@@ -6975,6 +6975,13 @@ export const ReviewSendSchema = z.object({
     )
     .nullable()
     .optional(),
+  outdated: z
+    .array(z.string().min(1).max(200))
+    .max(REVIEW_MAX_COMMENTS)
+    .optional()
+    .describe(
+      'The drafts the review screen reads as outdated: their lines are no longer in the diff',
+    ),
 });
 export type ReviewSend = z.infer<typeof ReviewSendSchema>;
 

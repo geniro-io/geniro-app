@@ -750,7 +750,7 @@ describe('GrokAdapter config', () => {
     expect(config.kind).toBe('grok');
     expect(config.identity).toMatchObject({
       displayName: 'Grok Build',
-      shortName: 'grok',
+      shortName: 'Grok',
     });
     expect(config.approval.modes).toEqual(['auto', 'ask', 'autoReview']);
   });

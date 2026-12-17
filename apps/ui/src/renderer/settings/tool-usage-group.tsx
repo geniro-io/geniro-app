@@ -296,7 +296,7 @@ export function ToolUsageGroup({
     <SettingsGroup
       title="Tools and capabilities"
       description="How often agents use each tool and Geniro feature, counted by Geniro itself."
-      hint="Geniro counts every tool call, and the capabilities, skills and slash commands agents used. Use it to see what is worth keeping and what nobody calls.">
+      help="Geniro counts every tool call, and the capabilities, skills and slash commands agents used. Use it to see what is worth keeping and what nobody calls.">
       {error !== null && data !== null ? <ErrorText>{error}</ErrorText> : null}
       {error !== null && data === null ? (
         <div data-slot="tool-usage-error">

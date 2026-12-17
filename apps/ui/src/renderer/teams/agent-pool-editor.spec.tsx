@@ -46,8 +46,8 @@ let container: HTMLDivElement | null = null;
 const openRoot = mountRoots();
 
 const AGENTS = [
-  { agent: 'claude', displayName: 'Claude Code', shortName: 'claude' },
-  { agent: 'codex', displayName: 'Codex', shortName: 'codex' },
+  { agent: 'claude', displayName: 'Claude Code', shortName: 'Claude' },
+  { agent: 'codex', displayName: 'Codex', shortName: 'Codex' },
 ] as unknown as AgentIdentityCapability[];
 
 // codex lacks `acceptEdits`, so the team member's own mode below is one a codex

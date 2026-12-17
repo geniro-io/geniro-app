@@ -72,7 +72,7 @@ const NODES: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
 const CURSOR_IDENTITY: AgentIdentityCapability = {
   agent: 'cursor-agent',
   displayName: 'Cursor',
-  shortName: 'cursor',
+  shortName: 'Cursor',
   summary: '',
   details: [],
   icon: 'terminal',
@@ -2765,7 +2765,7 @@ describe('CallBlock', () => {
   it('says which CLI the callee runs on, and nothing when the graph has not', () => {
     // A graph mixes the two CLIs and a node's NAME is the user's word for a
     // persona, so which one answered is a fact nothing else on the card
-    // carries. `cursor-agent` is stated as `cursor` — the header has room for
+    // carries. `cursor-agent` is stated as `Cursor` — the header has room for
     // one word beside a name that truncates.
     const withAgent: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
       ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
@@ -2778,7 +2778,7 @@ describe('CallBlock', () => {
         </AgentIdentityContext.Provider>,
       ),
     );
-    expect(container.textContent).toContain('cursor');
+    expect(container.textContent).toContain('Cursor');
     expect(container.textContent).not.toContain('cursor-agent');
 
     // The graph did not say — so nothing is drawn rather than a guess.
@@ -2811,7 +2811,7 @@ describe('CallBlock', () => {
     );
     expect(
       container.querySelector('[data-slot="work-chip"]')?.textContent,
-    ).toBe('cursor · 2/2');
+    ).toBe('Cursor · 2/2');
     expect(
       container.querySelector('[data-slot="work-chip"]')?.getAttribute('title'),
     ).toBe('Pool member 2 of 2');
@@ -4523,7 +4523,7 @@ describe('the model a call’s callee runs on', () => {
       stated('claude-sonnet-5-5', 1),
     );
 
-    expect(chip()?.textContent).toContain('cursor · 2/2');
+    expect(chip()?.textContent).toContain('Cursor · 2/2');
     expect(modelShown()).toContain('Composer 2.5');
   });
 

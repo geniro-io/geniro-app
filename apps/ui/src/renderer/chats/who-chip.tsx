@@ -197,7 +197,7 @@ export function WhoChip({
     return (
       <LoadingChip
         noun="models"
-        title={`Loading models for ${settings.agentKind}…`}
+        title={`Loading models for ${agentShortName(identities, settings.agentKind)}…`}
         visibleText={LOADING_MODELS_TEXT}
         className={className}
       />

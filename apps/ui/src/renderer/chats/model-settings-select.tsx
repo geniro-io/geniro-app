@@ -9,9 +9,10 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind, ConfigProfile } from '../../shared/contracts';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentContextWindow,
@@ -941,6 +942,7 @@ export function ModelSettingsSelect(
   // Every row here opens a second level, and a phone's select sheet lists only
   // rows that commit a value, so a phone drills through the composer's panel.
   const phone = useNarrowViewport();
+  const identities = useContext(AgentIdentityContext);
   const [sheetOpen, setSheetOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [listed, setListed] = useState(models.length > 0);
@@ -959,7 +961,7 @@ export function ModelSettingsSelect(
     return (
       <LoadingChip
         noun="models"
-        title={`Loading models for ${agentKind}…`}
+        title={`Loading models for ${agentShortName(identities, agentKind)}…`}
         visibleText={LOADING_MODELS_TEXT}
         className={className}
       />

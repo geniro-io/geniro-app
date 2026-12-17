@@ -291,7 +291,7 @@ export function SystemAnalysisPage({
       )}
       <SettingsGroup
         title="Run an analysis"
-        hint="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
+        help="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
         <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(SYSTEM_ANALYSIS_SETTINGS.period)}
@@ -394,7 +394,7 @@ export function SystemAnalysisPage({
       <SettingsGroup
         title="Past analyses"
         count={pastCount}
-        hint="A row opens its report.">
+        help="A row opens its report.">
         <PastAnalyses
           rows={state.analyses}
           hasMore={state.hasMore}

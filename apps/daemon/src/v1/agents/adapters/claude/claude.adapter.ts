@@ -399,7 +399,7 @@ export class ClaudeAdapter extends AgentAdapter {
       },
       identity: {
         displayName: 'Claude',
-        shortName: 'claude',
+        shortName: 'Claude',
         summary: 'Anthropic Claude, driven headlessly via the claude CLI.',
         details: [
           'Runs one turn per member, headlessly through the claude CLI.',

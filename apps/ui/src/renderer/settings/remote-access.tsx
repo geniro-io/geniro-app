@@ -209,7 +209,7 @@ function TunnelPanel({
 
   if (open && tunnel.url) {
     return (
-      <SettingsGroup title="Public address" hint={PUBLIC_GROUP_HINT}>
+      <SettingsGroup title="Public address" help={PUBLIC_GROUP_HINT}>
         <SettingsPanel>
           <div className="flex items-stretch">
             <div className="min-w-0 flex-1 divide-y divide-border">
@@ -235,7 +235,7 @@ function TunnelPanel({
   }
 
   return (
-    <SettingsGroup title="Public address" hint={PUBLIC_GROUP_HINT}>
+    <SettingsGroup title="Public address" help={PUBLIC_GROUP_HINT}>
       <SettingsPanel>
         <SettingsPanelRow
           {...settingRow(address)}
@@ -646,7 +646,7 @@ export function RemoteAccess({
               <SettingsGroup
                 title="Open on a device"
                 description="The addresses to type or scan on the phone."
-                hint={OPEN_HINT}>
+                help={OPEN_HINT}>
                 <SettingsPanel>
                   <div className="flex items-stretch">
                     <div className="min-w-0 flex-1 divide-y divide-border">
@@ -675,7 +675,7 @@ export function RemoteAccess({
 
               <SettingsGroup
                 title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
-                hint={REMOTE_ACCESS_SETTINGS.pairingCode.hint}>
+                help={REMOTE_ACCESS_SETTINGS.pairingCode.hint}>
                 <SettingsPanel>
                   <SettingsPanelRow
                     layout="block"
@@ -743,7 +743,7 @@ export function RemoteAccess({
                 description={
                   state.devices.length === 0 ? undefined : DEVICES_DESCRIPTION
                 }
-                hint={DEVICES_HINT}>
+                help={DEVICES_HINT}>
                 {state.devices.length === 0 ? (
                   <SettingsPanel>
                     <SettingsPanelRow layout="block">

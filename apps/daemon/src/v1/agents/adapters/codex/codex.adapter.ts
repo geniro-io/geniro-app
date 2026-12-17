@@ -218,7 +218,7 @@ export class CodexAdapter extends AgentAdapter {
       },
       identity: {
         displayName: 'Codex',
-        shortName: 'codex',
+        shortName: 'Codex',
         summary:
           'OpenAI Codex CLI, driven headlessly through codex app-server.',
         details: [

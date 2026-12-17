@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { identity } from '../__fixtures__/agent-identities';
+import { expectGroupHelp } from '../__tests__/group-help';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -129,6 +130,16 @@ describe('ScriptTurnsGroup', () => {
     stateOf(turns([group('claude', 'none')]));
     await render();
     expect(container.textContent).toContain(SCRIPT_TURNS_COPY.title);
+  });
+
+  it('explains the group behind a "?", not a title tooltip', async () => {
+    stateOf(turns([group('claude', 'none')]));
+    await render();
+
+    expectGroupHelp(
+      SCRIPT_TURNS_COPY.title,
+      /Turns are compared only within one agent and model/,
+    );
   });
 
   it('says how turns are split and that they are compared within one agent and model', async () => {

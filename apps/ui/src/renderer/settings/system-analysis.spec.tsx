@@ -10,6 +10,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { expectGroupHelp } from '../__tests__/group-help';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type AgentFlagRunKind,
@@ -342,6 +343,16 @@ describe('SystemAnalysisPage', () => {
       'Loading past analyses…',
     );
     expect(past?.textContent).not.toContain('No analysis yet.');
+  });
+
+  it('explains the run and the past analyses behind a "?", not a title tooltip', async () => {
+    await renderPage();
+
+    expectGroupHelp(
+      'Run an analysis',
+      /The analysis reads the threads where agents raised a flag/,
+    );
+    expectGroupHelp('Past analyses', /A row opens its report/);
   });
 
   it('names a failed period read with Retry and drops the reading line', async () => {

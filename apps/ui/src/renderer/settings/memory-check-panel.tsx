@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   MemoryEntry,
   MemoryFinding,
@@ -236,6 +237,7 @@ function FindingCard({
   projectName: (projectId: string | null) => string | null;
   teamName: (slug: string | null) => string | null;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const side = (label: 'A' | 'B', entry: MemoryEntry, quote: string) => (
     <div className="flex min-w-0 flex-col gap-1 rounded-md border border-border">
       <span className="px-2 pt-2 text-xs font-medium text-muted-foreground">
@@ -263,7 +265,7 @@ function FindingCard({
       </div>
       {finding.reason === '' ? null : (
         <p className="m-0 text-xs text-muted-foreground">
-          {finding.agentKind}
+          {agentShortName(identities, finding.agentKind)}
           {finding.model === null ? '' : ` · ${finding.model}`}:{' '}
           {finding.reason}
         </p>

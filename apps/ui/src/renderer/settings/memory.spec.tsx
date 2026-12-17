@@ -8,6 +8,7 @@ import {
   type MemorySettings,
   type Settings,
 } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   MEMORY_PROJECTS,
   memoryEntry,
@@ -16,11 +17,13 @@ import {
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
+import { expectGroupHelp } from '../__tests__/group-help';
 import {
   memoryRowActions,
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
 import { provenanceItems } from '../__tests__/provenance-items';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   MemoriesApiListMemoryReviewRequest,
   MemoryEntry,
@@ -409,20 +412,23 @@ async function settle(ms = 0): Promise<void> {
 
 async function render(
   props: Partial<React.ComponentProps<typeof Memory>> = {},
+  identities: React.ContextType<typeof AgentIdentityContext> = [],
 ): Promise<ReturnType<typeof fakeApi>> {
   const api = (props.api as ReturnType<typeof fakeApi>) ?? fakeApi();
   await act(async () => {
     root.render(
-      <NoticeHostProvider>
-        <NoticeHost />
-        <Memory
-          api={api}
-          client={null}
-          projects={MEMORY_PROJECTS}
-          remote={false}
-          {...props}
-        />
-      </NoticeHostProvider>,
+      <AgentIdentityContext.Provider value={identities}>
+        <NoticeHostProvider>
+          <NoticeHost />
+          <Memory
+            api={api}
+            client={null}
+            projects={MEMORY_PROJECTS}
+            remote={false}
+            {...props}
+          />
+        </NoticeHostProvider>
+      </AgentIdentityContext.Provider>,
     );
   });
   await settle();
@@ -2439,8 +2445,9 @@ describe('Memory duplicates and contradictions', () => {
   async function openChecks(
     api: ReturnType<typeof fakeApi>,
     props: Partial<React.ComponentProps<typeof Memory>> = {},
+    identities: React.ContextType<typeof AgentIdentityContext> = [],
   ): Promise<void> {
-    await render({ api, ...props });
+    await render({ api, ...props }, identities);
     await press(button(document.body, 'Review…'));
     const tab = [...inDialog().querySelectorAll('button')].find((candidate) =>
       candidate.textContent?.startsWith('Conflicts'),
@@ -2464,6 +2471,8 @@ describe('Memory duplicates and contradictions', () => {
   it('shows both entries side by side with the quote of each', async () => {
     await openChecks(
       fakeApi(undefined, undefined, undefined, { findings: [FINDING] }),
+      {},
+      PUBLISHED_IDENTITIES,
     );
 
     const quotes = [
@@ -2475,7 +2484,7 @@ describe('Memory duplicates and contradictions', () => {
     expect(quotes).toEqual(['“run colima restart”', '“Do not restart colima”']);
     expect(finding().textContent).toContain('Contradiction');
     expect(finding().textContent).toContain(
-      'claude · haiku: One says to restart colima, the other forbids it.',
+      'Claude · haiku: One says to restart colima, the other forbids it.',
     );
   });
 
@@ -3113,19 +3122,22 @@ describe('Memory page order', () => {
 });
 
 describe('Memory explanations', () => {
-  it('explains each settings group on its title and each labelled row with a help hint', async () => {
+  it('explains each settings group behind a "?" and each labelled row with a help hint', async () => {
     await render();
 
-    for (const group of [
+    expectGroupHelp(
+      'Waiting for review',
+      /Notes an agent wanted to add to memory/,
+    );
+    expectGroupHelp(
       'Memory settings',
-      'Clean up',
+      /Memory is a notebook every agent can write to and search/,
+    );
+    expectGroupHelp('Clean up', /Over time memory collects notes nobody needs/);
+    expectGroupHelp(
       'Import, export and reset',
-    ]) {
-      const heading = [...document.querySelectorAll('h2')].find(
-        (h) => h.textContent === group,
-      );
-      expect(heading?.getAttribute('title'), group).toBeTruthy();
-    }
+      /Import brings in notes your CLIs kept/,
+    );
     for (const subject of [
       'Shared memory',
       'Agent notes',
@@ -3163,16 +3175,13 @@ describe('Memory explanations', () => {
     );
   });
 
-  it('explains the lessons group on its title', async () => {
+  it('explains the lessons group behind a "?"', async () => {
     await render();
 
-    const heading = [...document.querySelectorAll('h2')].find(
-      (h) => h.textContent === 'Lessons',
+    expectGroupHelp(
+      'Lessons',
+      /When you archive a chat, Geniro can have a model read it/,
     );
-    expect(heading?.getAttribute('title')).toBeTruthy();
-    expect(
-      document.querySelector('button[aria-label="About Lessons"]'),
-    ).toBeNull();
   });
 });
 

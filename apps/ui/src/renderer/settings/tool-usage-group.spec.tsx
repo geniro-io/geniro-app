@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { expectGroupHelp } from '../__tests__/group-help';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -199,6 +200,12 @@ describe('ToolUsageGroup', () => {
       container.querySelector('[data-slot="tool-usage-since"]')?.textContent,
     ).toBe('Oct 15, 2026 · 10 tools and capabilities');
     expect(button('Show all 10', container)).toBeDefined();
+  });
+
+  it('explains the group behind a "?", not a title tooltip', async () => {
+    await renderGroup(statsApi(async () => listOf()));
+
+    expectGroupHelp('Tools and capabilities', /Geniro counts every tool call/);
   });
 
   it('shows errors as a share of calls, a high share marked, with the split on hover', async () => {

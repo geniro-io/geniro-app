@@ -697,7 +697,7 @@ export function Sharing({
 
       <SettingsGroup
         title="Places to share to"
-        hint={`${PLACES_HINT} ${
+        help={`${PLACES_HINT} ${
           received === null
             ? "Geniro's background service has not received these settings yet — sharing is off until it does."
             : "Geniro's background service is using these settings."
@@ -812,7 +812,7 @@ export function Sharing({
       <SettingsGroup
         title="Shared pages"
         count={shares.length === 0 ? null : shares.length}
-        hint={SHARED_HINT}
+        help={SHARED_HINT}
         actions={
           shares.length === 0 ? null : (
             <ConfirmActionButton

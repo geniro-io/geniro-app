@@ -7,6 +7,8 @@ Every image under `shots/` is a reference to build to. Each was checked against 
 
 Drawings that were rejected or replaced as a whole, and sheets that compared alternatives, are not in the repository; each step lists them under "Left out" so nobody rebuilds one from memory.
 
+The CLI's name is the one thing in a picture that is out of date: an image shot before the owner's decision of 2026-12-17 draws it in lowercase (`claude · default model`), and it is built as the capitalised short name (Claude, Codex, Grok, Cursor), as the mock pages now draw it (`spec.md` → Decided by the owner).
+
 Two things never come from an image: **colour**, which comes from the theme tokens by meaning (`.claude/rules/renderer-design-system.md` → Roles; the sheet is `shots/step-13/spec-colours.png`), and **the typeface**, which is the system font (the mocks are drawn in Inter at the same sizes).
 
 Mock frames: desktop 1280×800, tablet 834×1112, phone 390×844. Compare at those viewport widths.

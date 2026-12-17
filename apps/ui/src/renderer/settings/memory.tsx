@@ -1086,7 +1086,7 @@ export function Memory({
         className="rounded-card transition-colors duration-base ease-standard data-[highlight=true]:bg-info-soft">
         <SettingsGroup
           title="Waiting for review"
-          hint={WAITING_HINT}
+          help={WAITING_HINT}
           count={<CountBadge count={waitingCount} />}
           actions={
             pending.length > 0 ? (
@@ -1156,7 +1156,7 @@ export function Memory({
     <>
       <SettingsGroup
         title="Memory settings"
-        hint="Memory is a notebook every agent can write to and search, whichever CLI it runs on, so something one agent learns is there for the next chat. These three switches decide whether it is used at all and who gets to add to it.">
+        help="Memory is a notebook every agent can write to and search, whichever CLI it runs on, so something one agent learns is there for the next chat. These three switches decide whether it is used at all and who gets to add to it.">
         <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.sharedMemory)}
@@ -1206,7 +1206,7 @@ export function Memory({
 
       <SettingsGroup
         title="Clean up"
-        hint="Over time memory collects notes nobody needs. Cleaning up never deletes straight away: forgotten entries move to Forgotten, where you can restore them, and every cleanup can be undone.">
+        help="Over time memory collects notes nobody needs. Cleaning up never deletes straight away: forgotten entries move to Forgotten, where you can restore them, and every cleanup can be undone.">
         <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(MEMORY_SETTINGS.cleanUp)}
@@ -1287,7 +1287,7 @@ export function Memory({
 
       <SettingsGroup
         title="Import, export and reset"
-        hint="Import brings in notes your CLIs kept in their own memory. Export saves your entries as a file you can keep. Forget all hides every entry from the agents.">
+        help="Import brings in notes your CLIs kept in their own memory. Export saves your entries as a file you can keep. Forget all hides every entry from the agents.">
         <SettingsPanel>
           {remote ? null : (
             <SettingsPanelRow

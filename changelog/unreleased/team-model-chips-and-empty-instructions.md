@@ -1,3 +1,8 @@
+### Improved
+
+- Agents are named Claude, Codex, Grok and Cursor everywhere a name stands among words — the chat list, the composer, calls, teams, tasks, the command center and Settings — instead of a lowercase id such as `cursor-agent`
+- Every Settings group that explained itself in a tooltip on its title now has a "?" after the title, which opens on a press, a tap or keyboard focus, so the explanation is reachable on a phone
+
 ### Fixed
 
 - A fallback agent that uses the default model and profile no longer shows a cut-off "default mo…" on a narrow screen

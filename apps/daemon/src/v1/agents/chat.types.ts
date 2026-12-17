@@ -3911,8 +3911,16 @@ export const FILE_VIEW_STATES = [
   'folder',
 ] as const;
 
-/** Why a file is shown only once the user confirms. */
-export const FILE_VIEW_CONFIRM_REASONS = ['outside', 'sensitive'] as const;
+/**
+ * Why a file is shown only once the user confirms: it lies outside the thread's
+ * folders, its name says it holds a secret, or it is a hard link, whose
+ * contents may also live outside them.
+ */
+export const FILE_VIEW_CONFIRM_REASONS = [
+  'outside',
+  'sensitive',
+  'linked',
+] as const;
 
 /** One local file as the viewer reads it. */
 export const LocalFileWireSchema = z.object({

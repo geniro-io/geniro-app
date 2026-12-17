@@ -25,8 +25,10 @@ The link wears a small icon for its kind of file, and its tooltip says what the 
 
 ## What waits for you
 
-- **Outside the thread's folders.** Geniro shows files from the thread's own folder, the worktrees it worked in, its project's folder and the temporary folders agents write to straight away. A file anywhere else first says so, and its contents appear only after you press **Show anyway** — once, for that file.
-- **Files that may hold a secret.** An `.env` file, a private key (`id_rsa`, `.pem`, `.key`), anything under `.ssh`, `.npmrc`, `.netrc` or a `credentials` file asks the same question, wherever it lives.
+- **Outside the thread's folders.** Geniro shows files from the thread's own folder, the worktrees it worked in, its project's folder and the temporary folders agents write to straight away. A file anywhere else first says so, and its contents appear only after you press **Show anyway** — once, for that file. A hard link asks too, since its contents may also live somewhere else.
+- **Files that may hold a secret.** An `.env` file, a private key (`id_rsa`, `.pem`, `.key`), anything under `.ssh`, `.npmrc`, `.netrc`, `.git-credentials`, `.pgpass`, a `credentials` or `.credentials` file, and the logins of Docker (`.docker/config.json`), Kubernetes (`.kube/config`) and AWS (`.aws/credentials`) ask the same question, wherever they live.
+- **Geniro's own files are never shown.** Its settings, its database, its logs and the key it starts with stay out of the viewer, asked or not. The pictures, pages and files it keeps for your chats and cards, and a card's worktree, are shown as usual.
+- **Pictures don't ask.** A picture opens straight in the image viewer, wherever it lives, as pictures drawn in a message always have. When Geniro cannot show one (it is too large, say), the viewer says why and offers Finder.
 - **Large files.** Up to 2 MB a file is shown whole. A larger one offers **Load the beginning** (its first 256 KB), clearly marked as only the beginning.
 - **Binary files and folders** are not shown as text; Finder is the way in.
 - **A file that is gone** says it was deleted or moved.

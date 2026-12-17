@@ -11578,7 +11578,8 @@ export type LocalFileDtoStateEnum = typeof LocalFileDtoStateEnum[keyof typeof Lo
  */
 export const LocalFileDtoConfirmReasonEnum = {
     Outside: 'outside',
-    Sensitive: 'sensitive'
+    Sensitive: 'sensitive',
+    Linked: 'linked'
 } as const;
 export type LocalFileDtoConfirmReasonEnum = typeof LocalFileDtoConfirmReasonEnum[keyof typeof LocalFileDtoConfirmReasonEnum];
 

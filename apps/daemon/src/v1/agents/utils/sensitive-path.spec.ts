@@ -19,6 +19,11 @@ describe('isSensitivePath', () => {
     '/Users/me/.netrc',
     '/Users/me/.aws/credentials',
     '/repo/credentials.json',
+    '/Users/me/.claude/.credentials.json',
+    '/Users/me/.git-credentials',
+    '/Users/me/.pgpass',
+    '/Users/me/.docker/config.json',
+    '/Users/me/.kube/config',
   ])('treats %s as sensitive', (path) => {
     expect(isSensitivePath(path)).toBe(true);
   });
@@ -30,6 +35,8 @@ describe('isSensitivePath', () => {
     '/repo/src/keys.ts',
     '/repo/.env-notes/plan.md',
     '/tmp/report.log',
+    '/repo/config.json',
+    '/repo/deploy/kube/config',
   ])('reads %s as an ordinary file', (path) => {
     expect(isSensitivePath(path)).toBe(false);
   });

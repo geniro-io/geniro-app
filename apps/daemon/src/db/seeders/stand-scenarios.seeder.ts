@@ -1,4 +1,10 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -2836,9 +2842,13 @@ function writeFileLinks(
     `- [Preview page](${file('preview/index.html')})`,
     `- [Logo](${file('assets/logo.svg')})`,
     `- [Sign-in screenshot](${file('assets/sign-in.png')})`,
+    `- [Old screenshot](${file('assets/old-screenshot.png')})`,
     `- [Demo video](${file('assets/demo.mp4')})`,
     `- [Assets folder](${file('assets')}/)`,
     `- [Full trace, in the app](open:${file('logs/trace.log')})`,
+    `- [Server log, 1.9 MB](${file('logs/server.log')})`,
+    `- [Release notes, 250 KB](${file('docs/release-notes.md')})`,
+    `- [Long release notes, 1.9 MB](${file('docs/release-notes-long.md')})`,
     `- [Report, in Finder](reveal:${join(folder, 'release report.md')})`,
     `- [Environment](${file('.env')})`,
     `- [Old notes](${file('notes/removed.md')})`,
@@ -2873,6 +2883,25 @@ function writeFileLinks(
 }
 
 /** Writes the linked files into `folder`; answers each one's path, the angle-bracket form for one with a space. */
+/** `sections` Markdown sections of release notes, about 220 bytes each, for the viewer's long-file checks. */
+function releaseNotes(sections: number): string {
+  return Array.from({ length: sections }, (_, index) =>
+    [
+      `## Change ${index + 1}`,
+      '',
+      'The gateway client **retries** on 429 and 503 with backoff, and logs each wait.',
+      '',
+      '- one retry policy for every endpoint',
+      '- waits of 1, 4 and 16 seconds',
+      '',
+      '```ts',
+      'await client.send(request, { retries: 3 });',
+      '```',
+      '',
+    ].join('\n'),
+  ).join('\n');
+}
+
 function writeFileLinkFiles(folder: string): (name: string) => string {
   const files: Record<string, string | Buffer> = {
     'release report.md': [
@@ -2917,6 +2946,13 @@ function writeFileLinkFiles(folder: string): (name: string) => string {
         `2026-12-17T10:${String(index).padStart(2, '0')}:00Z info suite ${index + 1} passed`,
     ).join('\n'),
     'logs/trace.log': `${'trace line with nothing secret in it\n'.repeat(80_000)}`,
+    'logs/server.log': Array.from(
+      { length: 34_000 },
+      (_, index) =>
+        `2026-12-17T10:00:00Z info request ${index + 1} /v1/send 200 42ms`,
+    ).join('\n'),
+    'docs/release-notes.md': releaseNotes(1_150),
+    'docs/release-notes-long.md': releaseNotes(9_000),
     'changes.diff': [
       '--- a/src/gateway-client.ts',
       '+++ b/src/gateway-client.ts',
@@ -2942,6 +2978,9 @@ function writeFileLinkFiles(folder: string): (name: string) => string {
     writeFileSync(path, contents);
   }
   rmSync(join(folder, 'notes'), { recursive: true, force: true });
+  const notAPicture = join(folder, 'assets', 'old-screenshot.png');
+  rmSync(notAPicture, { force: true });
+  symlinkSync(join(folder, 'logs', 'test-run.log'), notAPicture);
   return (name) => {
     const path = join(folder, name);
     return /\s/.test(path) ? `<${path}>` : path;

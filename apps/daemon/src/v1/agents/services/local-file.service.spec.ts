@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import type * as Fs from 'node:fs';
 import {
   linkSync,
   mkdirSync,
@@ -19,19 +21,50 @@ import {
   textOf,
 } from './local-file.service';
 
+const mediaRoots = vi.hoisted(() => ({ system: [] as string[] }));
+const opened = vi.hoisted(() => ({ paths: [] as string[] }));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof Fs>();
+  return {
+    ...actual,
+    openSync: (...args: Parameters<typeof actual.openSync>) => {
+      opened.paths.push(String(args[0]));
+      return actual.openSync(...args);
+    },
+  };
+});
+
 vi.mock('../utils/local-media-roots', () => ({
   localMediaRoots: (runFolder: string | null) =>
-    runFolder === null ? [] : [runFolder],
+    runFolder === null
+      ? [...mediaRoots.system]
+      : [...mediaRoots.system, runFolder],
 }));
 
 let inside: string;
 let outside: string;
 
+class LocalFileServiceIn extends LocalFileService {
+  protected override readonly dataFolder: string;
+
+  constructor(
+    dataFolder: string,
+    ...rest: ConstructorParameters<typeof LocalFileService>
+  ) {
+    super(...rest);
+    this.dataFolder = dataFolder;
+  }
+}
+
+let dataFolder: string;
+
 function service(
   run: { cwd: string | null; projectId: string | null } | null = null,
   projectFolder: string | null = null,
 ): LocalFileService {
-  return new LocalFileService(
+  return new LocalFileServiceIn(
+    dataFolder,
     { fork: () => ({}) } as never,
     { getById: () => Promise.resolve(run) } as never,
     {
@@ -47,12 +80,15 @@ function service(
 beforeEach(() => {
   inside = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-in-')));
   outside = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-out-')));
+  dataFolder = realpathSync(mkdtempSync(join(tmpdir(), 'file-view-data-')));
+  mediaRoots.system = [];
 });
 
 afterEach(() => {
   vi.useRealTimers();
   rmSync(inside, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
+  rmSync(dataFolder, { recursive: true, force: true });
 });
 
 describe('LocalFileService.read — inside the folders', () => {
@@ -172,7 +208,7 @@ describe('LocalFileService.read — confirmation', () => {
     linkSync(target, link);
 
     expect(service().read('run:a', link, [inside]).confirmReason).toBe(
-      'outside',
+      'linked',
     );
   });
 
@@ -296,5 +332,89 @@ describe('LocalFileService.readForRun', () => {
     await expect(
       service(null).readForRun('missing', join(inside, 'a.md'), {}),
     ).rejects.toThrow(/no run/);
+  });
+});
+
+describe("LocalFileService.read — Geniro's own data folder", () => {
+  it('refuses the launch token file outright, with no question to answer', () => {
+    const path = join(dataFolder, 'daemon.json');
+    writeFileSync(path, '{"token":"launch"}');
+
+    expect(() => service().read('run:a', path, [inside])).toThrow(
+      /Geniro's own data folder/,
+    );
+    expect(() =>
+      service().read('run:a', path, [inside], { confirm: 'a'.repeat(48) }),
+    ).toThrow(/Geniro's own data folder/);
+  });
+
+  it('refuses it even when a thread works in the data folder itself', () => {
+    const path = join(dataFolder, 'settings.json');
+    writeFileSync(path, '{}');
+
+    expect(() => service().read('run:a', path, [dataFolder])).toThrow(
+      /Geniro's own data folder/,
+    );
+  });
+
+  it('refuses a link inside the folders that leads into the data folder', () => {
+    writeFileSync(join(dataFolder, 'daemon.json'), '{"token":"launch"}');
+    const link = join(inside, 'handle.json');
+    symlinkSync(join(dataFolder, 'daemon.json'), link);
+
+    expect(() => service().read('run:a', link, [inside])).toThrow(
+      /Geniro's own data folder/,
+    );
+  });
+
+  it('reads a card worktree that lives under the data folder', () => {
+    const worktree = join(dataFolder, 'worktrees', 'card-1');
+    mkdirSync(worktree, { recursive: true });
+    const path = join(worktree, 'report.md');
+    writeFileSync(path, '# Done');
+
+    expect(service().read('run:a', path, [worktree]).text).toBe('# Done');
+  });
+
+  it('reads a chat attachment kept in the data folder, asking first as for any file outside the thread', () => {
+    const folder = join(dataFolder, 'attachments', 'run-1');
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, 'notes.txt');
+    writeFileSync(path, 'pasted');
+
+    expect(service().read('run:a', path, [inside]).confirmReason).toBe(
+      'outside',
+    );
+  });
+});
+
+describe('LocalFileService.readForRun — the temp folders', () => {
+  it('reads a scratch file in the system temp folder without a question', async () => {
+    mediaRoots.system = [outside];
+    const path = join(outside, 'scratch.log');
+    writeFileSync(path, 'scratch');
+
+    const file = await service({ cwd: inside, projectId: null }).readForRun(
+      'r1',
+      path,
+      {},
+    );
+
+    expect(file).toMatchObject({ state: 'text', text: 'scratch' });
+  });
+});
+
+describe('LocalFileService.read — not a regular file', () => {
+  it('answers a FIFO as binary without opening it', () => {
+    const fifo = join(inside, 'pipe');
+    execFileSync('/usr/bin/mkfifo', [fifo]);
+    opened.paths = [];
+
+    expect(service().read('run:a', fifo, [inside])).toMatchObject({
+      state: 'binary',
+      text: null,
+      confirmToken: null,
+    });
+    expect(opened.paths).not.toContain(fifo);
   });
 });

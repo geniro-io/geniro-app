@@ -6,14 +6,20 @@ import {
   openSync,
   readSync,
   realpathSync,
+  type Stats,
   statSync,
 } from 'node:fs';
 import { isAbsolute } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
-import { BadRequestException, NotFoundException } from '@packages/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@packages/common';
 
+import { environment } from '../../../environments';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import {
   FILE_VIEW_HEAD_BYTES,
@@ -23,6 +29,7 @@ import {
 import { RunDao } from '../dao/run.dao';
 import { isWithinFolders } from '../utils/artifact-image-policy';
 import { fsErrorCode } from '../utils/fs-error-code';
+import { isGeniroOwnData } from '../utils/geniro-own-data';
 import { localMediaRoots } from '../utils/local-media-roots';
 import { scriptReadRoots } from '../utils/read-roots';
 import { isSensitivePath } from '../utils/sensitive-path';
@@ -59,8 +66,8 @@ export interface LocalFileReadOptions {
  *
  * A file inside the folders the thread works in is read at once. A file outside
  * them (judged as written and on its real path, so a link leading out counts as
- * outside, and a hard link too, whose contents may live anywhere) or one whose
- * name says it holds a secret is answered with `confirm` and a token, never its
+ * outside), a hard link (whose contents may live anywhere) or one whose name
+ * says it holds a secret is answered with `confirm` and a token, never its
  * text: only a second read carrying that token reads it. The token is minted
  * here, good once, for {@link FILE_VIEW_CONFIRM_TTL_MS}, for the same scope and
  * the same file (device and inode of the real path), so a confirmation cannot
@@ -68,6 +75,9 @@ export interface LocalFileReadOptions {
  * client that holds the launch token, or a paired device, can still take both
  * steps itself: the confirmation keeps the user from being shown a secret
  * unasked, it is not an access control against the device the user paired.
+ * Geniro's own data folder (its launch token, settings, database and logs) is
+ * refused outright, asked or not, except the files it keeps for chats and cards
+ * ({@link isGeniroOwnData}).
  *
  * The file is opened without following a link at its last step and without
  * blocking (a FIFO), its text read only up to {@link MAX_FILE_VIEW_BYTES} or,
@@ -77,6 +87,9 @@ export interface LocalFileReadOptions {
 @Injectable()
 export class LocalFileService {
   private readonly confirmations = new Map<string, Confirmation>();
+
+  /** Geniro's own data folder, whose files are never shown. */
+  protected readonly dataFolder: string = environment.userDataDir;
 
   constructor(
     private readonly em: EntityManager,
@@ -118,8 +131,21 @@ export class LocalFileService {
       );
     }
     const real = this.realPathOf(asked);
-    if (this.isFolder(asked, real)) {
+    if (
+      isGeniroOwnData(asked, this.dataFolder, roots) ||
+      isGeniroOwnData(real, this.dataFolder, roots)
+    ) {
+      throw new ForbiddenException(
+        'FILE_GENIRO_OWN_DATA',
+        `${asked} is in Geniro's own data folder, which holds its keys and settings, and is never shown`,
+      );
+    }
+    const kind = this.statOf(asked, real);
+    if (kind.isDirectory()) {
       return answer(asked, { state: 'folder' });
+    }
+    if (!kind.isFile()) {
+      return answer(asked, { state: 'binary', size: kind.size });
     }
     const fd = this.open(asked, real);
     try {
@@ -130,11 +156,11 @@ export class LocalFileService {
       const confirmReason =
         isSensitivePath(asked) || isSensitivePath(real)
           ? 'sensitive'
-          : stat.nlink > 1 ||
-              !isWithinFolders(asked, roots) ||
-              !isWithinFolders(real, roots)
+          : !isWithinFolders(asked, roots) || !isWithinFolders(real, roots)
             ? 'outside'
-            : null;
+            : stat.nlink > 1
+              ? 'linked'
+              : null;
       const file = { scope, real, dev: stat.dev, ino: stat.ino };
       const confirmed =
         confirmReason === null ||
@@ -216,9 +242,9 @@ export class LocalFileService {
     }
   }
 
-  private isFolder(asked: string, real: string): boolean {
+  private statOf(asked: string, real: string): Stats {
     try {
-      return statSync(real).isDirectory();
+      return statSync(real);
     } catch (error) {
       throw refusalOf(asked, error);
     }

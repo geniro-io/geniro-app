@@ -238,6 +238,16 @@ describe('GENIRO_UI_PREAMBLE', () => {
     expect(imageBullet).toContain('[demo](reveal:/full/path/demo.mp4)');
   });
 
+  it('says a paired phone copies the path and a page with no file viewer shows Finder', () => {
+    const imageBullet = lineStartingWith('- Images');
+    expect(imageBullet).toContain(
+      'on a paired phone, which has no Finder, that click copies the path instead',
+    );
+    expect(imageBullet).toContain(
+      'on a page with no file viewer (a knowledge document) every file link shows the file in Finder',
+    );
+  });
+
   it('asks for the FULL path, and says what a relative one is measured against', () => {
     // REPORTED against a real transcript: an agent embedded
     // `out/ci723-assignee-rail.png` and the row drew `could not read` it. The

@@ -534,6 +534,7 @@ export function ProjectDetail({
             client={client}
             saveState={saveStateNode}
             onOpenTeam={onOpenTeam}
+            onOpenInstructions={() => setTab('instructions')}
           />
         )}
         {apis === null ? null : (

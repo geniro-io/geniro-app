@@ -141,6 +141,7 @@ export function ProjectTeamOverrides({
   apis,
   saveState,
   onOpenTeam,
+  onOpenInstructions,
   client = null,
 }: {
   scope: ProjectTeamScopeState;
@@ -154,6 +155,8 @@ export function ProjectTeamOverrides({
   /** The page's save state, drawn in a phone's member sheet under the title. */
   saveState?: React.ReactNode;
   onOpenTeam: (slug: string) => void;
+  /** Opens the project's Instructions tab. */
+  onOpenInstructions?: () => void;
   /** The daemon's events: the members' Geniro servers are read again when the list changes. */
   client?: DaemonClient | null;
 }): React.JSX.Element {
@@ -568,9 +571,15 @@ export function ProjectTeamOverrides({
             overlay={overlay}
             agentsApi={apis.agents}
             onEdit={overlayState.edit}
+            {...(onOpenInstructions === undefined
+              ? {}
+              : { onOpenInstructions })}
           />
 
-          <SettingsGroup title="Members" count={members.length}>
+          <SettingsGroup
+            title="Members"
+            count={members.length}
+            help={`A dot in ${projectName}’s colour marks a member that runs differently in ${projectName}: a setting, its extra instructions or an instruction only for it. In a member’s panel, a Team tag marks a value that is still the team’s; change it to set it for ${projectName} only.`}>
             <SettingsList className="overflow-hidden">
               {members.map((member) => {
                 const effective = effectiveMemberOf(member, overlay);

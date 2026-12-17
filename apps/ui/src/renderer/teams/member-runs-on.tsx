@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 
 import type {
   AgentKind,
+  AgentModel,
   ApprovalMode as TeamApproval,
   CapabilitiesDto,
   TeamAgentPoolMember,
@@ -15,7 +16,9 @@ import {
   changedChoice,
   ChoiceModelSettings,
 } from '../chats/choice-model-settings';
+import { modelDisplayName } from '../chats/model-options';
 import { TargetSelect } from '../chats/target-select';
+import { useAgentModels } from '../chats/use-agent-models';
 import type { PendingTexts } from '../components/committed-text';
 import { SettingsPanel } from '../components/settings-panel';
 import type { DaemonApis } from '../daemon-api';
@@ -41,10 +44,16 @@ export const RUNS_ON_FIELDS: readonly OverlaySettingsField[] = [
 ];
 
 /** The team's own CLI and model settings, as the reset of a project's override names them. */
-function teamRunsOnSummary(agentLabel: string, member: TeamMember): string {
+function teamRunsOnSummary(
+  agentLabel: string,
+  member: TeamMember,
+  models: AgentModel[],
+): string {
   return [
     agentLabel,
-    member.model ?? 'CLI default',
+    member.model === undefined
+      ? 'CLI default'
+      : modelDisplayName(models, member.model),
     member.effort,
     member.contextWindow,
     member.configDir,
@@ -110,12 +119,21 @@ export function MemberRunsOn({
   const agentLabelOf = (agent: AgentKind): string =>
     capabilities?.agents.find((entry) => entry.agent === agent)?.displayName ??
     agent;
+  const teamModels = useAgentModels(
+    scopeOf === null ? null : agentsApi,
+    teamMember.agent,
+    teamMember.configDir ?? null,
+  ).models;
   const ownScope =
     scopeOf === null
       ? null
       : scopeOf(
           RUNS_ON_FIELDS,
-          teamRunsOnSummary(agentLabelOf(teamMember.agent), teamMember),
+          teamRunsOnSummary(
+            agentLabelOf(teamMember.agent),
+            teamMember,
+            teamModels,
+          ),
         );
   const fallbacks = member.pool ?? [];
 

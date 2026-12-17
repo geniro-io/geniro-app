@@ -73,6 +73,11 @@ describe('SettingsGroup', () => {
     expect(document.body.textContent).toContain(
       'Tried in order when one can’t run.',
     );
+    expect(
+      document.body
+        .querySelector('[data-slot="popover-panel"]')
+        ?.getAttribute('tabindex'),
+    ).toBe('-1');
   });
 
   it('draws the group actions at the right of its title row, above the rows', () => {

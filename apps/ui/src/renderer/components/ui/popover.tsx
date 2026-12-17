@@ -114,6 +114,7 @@ export function Popover({
   anchor = 'ancestor',
   label,
   className,
+  panelTabIndex,
   children,
 }: {
   open: boolean;
@@ -149,6 +150,8 @@ export function Popover({
    * stacking context above the trigger can paint over it.
    */
   anchor?: 'ancestor' | 'viewport';
+  /** `-1` keeps a panel that scrolls from being a Tab stop of its own; its controls stay reachable. */
+  panelTabIndex?: number;
   /** Accessible name for the panel. */
   label: string;
   className?: string;
@@ -308,6 +311,7 @@ export function Popover({
       data-slot="popover-panel"
       data-covers-browser=""
       role="dialog"
+      tabIndex={panelTabIndex}
       aria-label={label}
       style={box ?? undefined}
       className={cn(

@@ -40,7 +40,7 @@ import { useFollowedChat } from '../chats/use-followed-chat';
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
-import { LeadTag } from '../components/lead-mark';
+import { LEAD_TITLE, LeadTag } from '../components/lead-mark';
 import {
   type LiveValue,
   useLiveValue,
@@ -1920,6 +1920,7 @@ export function Teams({
           className="[&>header_h2]:type-group-title"
           title="Members"
           count={members.length}
+          help={`The lead ${LEAD_TITLE.charAt(0).toLowerCase()}${LEAD_TITLE.slice(1)}. A row’s model button changes that member’s model for the whole team.`}
           actions={
             <Button type="button" variant="ghost" onClick={addMember}>
               <Plus aria-hidden="true" />

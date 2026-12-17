@@ -1,4 +1,4 @@
-import { RotateCcw } from 'lucide-react';
+import { ChevronRight, RotateCcw } from 'lucide-react';
 import { useContext } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
@@ -19,6 +19,7 @@ import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import type { DaemonApis } from '../daemon-api';
+import { audienceReaches } from '../teams/member-schema';
 import { mcpAllowedWords, mcpSwitchesWords } from '../teams/node-mcp-switches';
 import { ProjectDot } from '../teams/project-mark';
 import {
@@ -136,6 +137,7 @@ export function ProjectTeamChanges({
   overlay,
   agentsApi,
   onEdit,
+  onOpenInstructions,
 }: {
   projectName: string;
   projectColor: ProfileColor | null;
@@ -143,9 +145,43 @@ export function ProjectTeamChanges({
   overlay: TeamOverlay;
   agentsApi: DaemonApis['agents'] | null;
   onEdit: (next: (current: TeamOverlay) => TeamOverlay) => void;
+  /** Opens the project's Instructions tab, where its blocks for some members are listed. */
+  onOpenInstructions?: () => void;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const changes = overlayChanges(team, overlay);
+  const blocks = overlay.instructionBlocks ?? [];
+  const readers = team.members.filter((member) =>
+    blocks.some((block) => audienceReaches(block, member.id)),
+  );
+  const blocksLine =
+    blocks.length === 0 ? null : (
+      <p
+        data-slot="project-team-block-changes"
+        className="m-0 flex flex-wrap items-center gap-x-[6px] type-description text-muted-foreground">
+        <span>
+          {changes.length === 0 ? 'No setting changes · ' : 'Also '}
+          {plural(blocks.length, 'instruction', 'instructions')} only for{' '}
+          {readers.length === team.members.length
+            ? 'every member'
+            : readers.length === 0
+              ? 'nobody yet'
+              : readers.map((member) => member.name || member.id).join(', ')}
+        </span>
+        {onOpenInstructions === undefined ? null : (
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            data-slot="project-team-open-instructions"
+            className="h-auto gap-[2px] p-0"
+            onClick={onOpenInstructions}>
+            Instructions
+            <ChevronRight aria-hidden="true" className="size-[14px]" />
+          </Button>
+        )}
+      </p>
+    );
   const memberOf = (memberId: string | null) =>
     memberId === null
       ? undefined
@@ -155,6 +191,7 @@ export function ProjectTeamChanges({
       <SettingsGroup
         title={`Changes in ${projectName}`}
         count={changes.length === 0 ? null : changes.length}
+        help={`Each row is one setting ${projectName} changes in ${team.name}, the team’s value struck through; ↺ puts the team’s back. An All row is a default ${projectName}’s chat set for every member of one CLI.`}
         actions={
           changes.length === 0 ? null : (
             <ConfirmActionButton
@@ -172,7 +209,9 @@ export function ProjectTeamChanges({
             </ConfirmActionButton>
           )
         }>
-        {changes.length === 0 ? (
+        {changes.length === 0 && blocksLine !== null ? (
+          blocksLine
+        ) : changes.length === 0 ? (
           <p
             data-slot="project-team-no-changes"
             className="m-0 type-description text-muted-foreground">
@@ -267,6 +306,7 @@ export function ProjectTeamChanges({
             })}
           </SettingsList>
         )}
+        {changes.length === 0 ? null : blocksLine}
       </SettingsGroup>
     </div>
   );

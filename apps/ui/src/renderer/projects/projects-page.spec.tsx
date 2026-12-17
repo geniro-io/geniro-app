@@ -1938,6 +1938,10 @@ describe('Projects page', () => {
       )!;
       expect(every.textContent).toContain('Every claude member · Effort');
       expect(every.textContent).toContain('high');
+      expect(
+        el.querySelector('[data-slot="project-team-block-changes"]')
+          ?.textContent,
+      ).toContain('Also 1 instruction only for');
     });
 
     it('undoes one change with its ↺, leaving the rest', async () => {
@@ -1981,9 +1985,23 @@ describe('Projects page', () => {
         members: {},
         instructionBlocks: CHANGED.instructionBlocks,
       });
+      expect(el.querySelector('[data-slot="project-team-no-changes"]')).toBeNull();
+      const blocksLine = el.querySelector<HTMLElement>(
+        '[data-slot="project-team-block-changes"]',
+      )!;
+      expect(blocksLine.textContent).toContain(
+        'No setting changes · 1 instruction only for',
+      );
+      await act(async () => {
+        blocksLine
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="project-team-open-instructions"]',
+          )!
+          .click();
+      });
       expect(
-        el.querySelector('[data-slot="project-team-no-changes"]')?.textContent,
-      ).toBe('No changes · One runs Crew as it is.');
+        el.querySelector('[role="tab"][aria-selected="true"]')?.textContent,
+      ).toBe('Instructions');
     });
 
     it('says there are no changes, with no Undo all, for a project that runs the team as it is', async () => {

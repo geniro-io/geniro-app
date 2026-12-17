@@ -45,13 +45,17 @@ export function RunsOnRow({
     <div
       data-slot={slot}
       data-number={number}
-      className="flex min-h-row min-w-0 items-center gap-[8px] px-[12px] py-[6px]">
+      className="flex min-h-row min-w-0 items-center gap-[8px] px-[12px] py-[6px] max-sm:flex-wrap">
       <RunsOnNumber>{number}</RunsOnNumber>
       <span className="flex shrink-0 items-center">{agent}</span>
       <div className="flex min-w-0 flex-1 flex-col items-start gap-[6px] [&>*]:max-w-full">
         {model}
       </div>
-      {mark}
+      {mark === undefined || mark === null ? null : (
+        <span className="flex shrink-0 items-center max-sm:order-last max-sm:basis-full max-sm:pl-[28px]">
+          {mark}
+        </span>
+      )}
       {actions === undefined ? null : (
         <span className="flex shrink-0 items-center">{actions}</span>
       )}

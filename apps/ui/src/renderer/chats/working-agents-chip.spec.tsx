@@ -587,3 +587,59 @@ describe('WorkingAgentsChip', () => {
     expect(dotOf(other.el)).not.toBeNull();
   });
 });
+
+describe('the chip’s ring follows the team’s work, as the header reads it', () => {
+  const chipWith = (
+    rows: readonly WorkingAgentRow[],
+    runWorking: boolean,
+  ): HTMLElement => {
+    const { client, api } = doubles();
+    return mount(
+      <ThreadUiMemoryContext.Provider value="thread-ring">
+        <WorkingAgentsChip
+          rows={rows}
+          runId="run-1"
+          api={api}
+          client={client}
+          leadId="manager"
+          lead={{ name: 'Nick Fury', key: 'manager' }}
+          runWorking={runWorking}
+          onOpenConversation={() => undefined}
+        />
+      </ThreadUiMemoryContext.Provider>,
+    );
+  };
+  const tileOf = (el: Element): HTMLElement => slot(el, 'working-agents-tile')!;
+
+  it('spins on the lead’s face while the lead works and every call has returned', () => {
+    const el = chipWith([named('call-11', 'Tony', 'completed')], true);
+
+    expect(tileOf(el).dataset.activity).toBe('working');
+    expect(tileOf(el).querySelector('[data-slot="spinner"]')).not.toBeNull();
+    expect(tileOf(el).textContent).toContain('NF');
+  });
+
+  it('spins while an agent waits on the command it left running', () => {
+    const waiting: WorkingAgentRow = {
+      ...named('call-11', 'Tony', 'completed'),
+      standing: agentStanding({ status: 'held' }),
+    };
+    const el = chipWith([waiting], true);
+
+    expect(tileOf(el).dataset.activity).toBe('working');
+    expect(slot(el, 'working-agents-count')?.textContent).toBe('1');
+  });
+
+  it('shows the chip with the lead’s face before any call was made', () => {
+    const el = chipWith([], true);
+
+    expect(tileOf(el).dataset.activity).toBe('working');
+  });
+
+  it('rests once the team does not work', () => {
+    const el = chipWith([named('call-11', 'Tony', 'completed')], false);
+
+    expect(tileOf(el).dataset.activity).toBe('idle');
+    expect(tileOf(el).querySelector('[data-slot="spinner"]')).toBeNull();
+  });
+});

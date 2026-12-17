@@ -279,6 +279,53 @@ export function leadWorkingAgent(
   };
 }
 
+/** An agent's face as the Agents chip draws it. */
+export interface AgentsChipFace {
+  name: string;
+  key: string;
+  avatar?: AvatarLook;
+}
+
+/**
+ * What the Agents chip's face and ring say. The ring spins while anyone in the
+ * team works — a call's agent, or the run itself by the status the header and
+ * the chat list read (`runWorking`: the lead's turn, an agent carrying on after
+ * its call returned, a command or monitor left running) — so the chip never
+ * reads idle while the thread reads working. With no call agent at work, the
+ * face is the lead's.
+ */
+export function agentsChipTile(
+  rows: readonly WorkingAgentRow[],
+  runWorking: boolean,
+  lead: AgentsChipFace | null,
+  isUnseenFailure: (row: WorkingAgentRow) => boolean,
+): {
+  face: AgentsChipFace;
+  others: number;
+  activity: 'working' | 'waiting' | 'idle';
+} | null {
+  const live = rows.filter(isWorkingAgentLive);
+  const busy = rows.some(isWorkingAgentBusy);
+  const activity =
+    busy || runWorking ? 'working' : live.length > 0 ? 'waiting' : 'idle';
+  const tile = leadWorkingAgent(rows, isUnseenFailure);
+  if (runWorking && live.length === 0 && lead !== null) {
+    return { face: lead, others: 0, activity };
+  }
+  if (tile === null) {
+    return null;
+  }
+  return {
+    face: {
+      name: tile.lead.callee,
+      key: tile.lead.calleeKey,
+      avatar: tile.lead.calleeAvatar,
+    },
+    others: live.length > 0 ? 0 : tile.others,
+    activity,
+  };
+}
+
 /** What decides which agents the transcript draws a working row for. */
 export interface WorkingRowFacts {
   /** The run is a team run. */

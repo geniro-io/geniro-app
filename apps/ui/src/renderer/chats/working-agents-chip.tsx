@@ -32,17 +32,14 @@ import {
   WorkingAgentTitle,
 } from './working-agent-row';
 import {
+  type AgentsChipFace,
+  agentsChipTile,
   isWorkingAgentBusy,
   isWorkingAgentLive,
-  leadWorkingAgent,
   type WorkingAgentRow,
   workingAgentsSummary,
 } from './working-agents';
-import {
-  AgentsTile,
-  CONTROL_HOVER,
-  type TileActivity,
-} from './working-card-parts';
+import { AgentsTile, CONTROL_HOVER } from './working-card-parts';
 
 function failureSeenKey(row: WorkingAgentRow): string {
   return `working-agents:failure-seen:${row.callId}`;
@@ -332,11 +329,17 @@ export function WorkingAgentsChip({
   client,
   work,
   leadId = null,
+  lead = null,
+  runWorking = false,
   onOpenConversation,
 }: {
   rows: readonly WorkingAgentRow[];
   /** The team run's lead, by member id: its face carries the lead mark. */
   leadId?: string | null;
+  /** The lead's face, drawn while the run works and no call's agent is out. */
+  lead?: AgentsChipFace | null;
+  /** The run works by the status its header and its chat-list row read. */
+  runWorking?: boolean;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
@@ -358,18 +361,16 @@ export function WorkingAgentsChip({
       }
     }
   });
-  if (rows.length === 0) {
+  const tile = agentsChipTile(rows, runWorking, lead, (row) =>
+    unseenFailures.includes(row),
+  );
+  if (tile === null) {
     return null;
   }
-  const summary = workingAgentsSummary(rows);
-  const tile = leadWorkingAgent(rows, (row) => unseenFailures.includes(row));
-  const anyoneWorking = rows.some(isWorkingAgentBusy);
-  const activity: TileActivity = anyoneWorking
-    ? 'working'
-    : live.length > 0
-      ? 'waiting'
-      : 'idle';
-  const dimmed = !panelOpen && live.length === 0 && unseenFailures.length === 0;
+  const summary =
+    rows.length === 0 ? 'No current runs' : workingAgentsSummary(rows);
+  const dimmed =
+    !panelOpen && tile.activity === 'idle' && unseenFailures.length === 0;
   return (
     <HoverPopover
       slot={SHELF_KEPT_SLOT}
@@ -391,19 +392,17 @@ export function WorkingAgentsChip({
       panelClassName="w-[300px] max-h-[390px] overflow-y-auto p-0"
       trigger={
         <>
-          {tile === null ? null : (
-            <AgentsTile
-              face={{
-                name: tile.lead.callee,
-                colorKey: tile.lead.calleeKey,
-                avatar: tile.lead.calleeAvatar,
-                lead: tile.lead.calleeKey === leadId,
-              }}
-              others={live.length > 0 ? 0 : tile.others}
-              activity={activity}
-              size="chip"
-            />
-          )}
+          <AgentsTile
+            face={{
+              name: tile.face.name,
+              colorKey: tile.face.key,
+              avatar: tile.face.avatar,
+              lead: tile.face.key === leadId,
+            }}
+            others={tile.others}
+            activity={tile.activity}
+            size="chip"
+          />
           {live.length > 0 ? (
             <span
               data-slot="working-agents-count"

@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { shareCoveredConnection } from './alert-strip';
 import { SideSheet } from './side-sheet';
 import { Dialog } from './ui/dialog';
 import { pushEscapeLayer } from './ui/escape-layers';
@@ -495,6 +496,53 @@ describe('SideSheet', () => {
       expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('SideSheet — a lost daemon', () => {
+  it('shows the connection line on a phone page, which covers the strip, and not beside a desktop page', () => {
+    const sheet = (
+      <SideSheet
+        open
+        onClose={() => {}}
+        title="ATL-7"
+        phoneBar={{ title: 'ATL-7' }}>
+        <p>body</p>
+      </SideSheet>
+    );
+    shareCoveredConnection({
+      connection: {
+        reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+        retrying: false,
+        onRetry: vi.fn(),
+      },
+      wrap: false,
+    });
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query.includes('max-width'),
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      const phone = render(sheet);
+      expect(
+        phone.querySelector(
+          '[data-slot="side-sheet"] [data-slot="alert-strip"]',
+        )?.textContent,
+      ).toContain('Not connected to the local engine.');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    try {
+      const desktop = render(sheet);
+      expect(desktop.querySelector('[data-slot="alert-strip"]')).toBeNull();
+    } finally {
+      shareCoveredConnection(null);
     }
   });
 });

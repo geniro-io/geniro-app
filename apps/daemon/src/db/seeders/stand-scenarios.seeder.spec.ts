@@ -1656,6 +1656,29 @@ describe('StandScenariosSeeder', () => {
       expect(existsSync(join(folder, 'notes/removed.md'))).toBe(false);
       expect(reply).toContain('](open:/etc/shells)');
     });
+
+    it('adds a chat of long labels, files with no extension and blanked addresses, and one whose preview holds links', async () => {
+      await seed(['file-links']);
+      const folder = join(userDataRoot, 'stand-folders', 'file-links');
+      const lastReply = async (id: string): Promise<string | undefined> =>
+        (await itemsOf(fixtureId(id)))
+          .filter((row) => row.kind === 'message')
+          .map((row) => (JSON.parse(row.payload) as { text: string }).text)
+          .at(-1);
+
+      const labels = await lastReply('stand-board-link-text');
+      expect(existsSync(join(folder, 'bin/deploy'))).toBe(true);
+      expect(statSync(join(folder, 'build')).isDirectory()).toBe(true);
+      expect(labels).toContain(`](${join(folder, 'bin/deploy')})`);
+      expect(labels).toContain(`](${join(folder, 'build')})`);
+      expect(labels).toContain('](/etc/shells)');
+      expect(labels).toContain('](javascript:alert(1))');
+      expect(labels).toContain('](open://example.host/x)');
+
+      const preview = await lastReply('stand-board-link-preview');
+      expect(preview).toContain('[Release report](');
+      expect(preview).toContain('```bash');
+    });
   });
 
   describe('inbox-cards', () => {

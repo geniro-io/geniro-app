@@ -427,6 +427,41 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
       Reflect.deleteProperty(window, 'matchMedia');
     }
   });
+
+  it('on a phone, keeps focus in the sheet when the pressed row leaves for its level and back', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      mount(vi.fn());
+      const sheet = document.querySelector('[data-slot="bottom-sheet"]')!;
+
+      const effort = rowOf(document.body, 'effort');
+      act(() => {
+        effort.focus();
+      });
+      click(effort);
+      expect(effort.isConnected).toBe(false);
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+
+      const high = rowOf(document.body, 'high');
+      act(() => {
+        high.focus();
+      });
+      click(high);
+      expect(high.isConnected).toBe(false);
+      expect(sheet.contains(document.activeElement)).toBe(true);
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
 });
 
 describe('ComposerPanel — a phone row that hands on to another control', () => {

@@ -843,7 +843,12 @@ export function ChangesReviewDialog({
   );
 
   return (
-    <Dialog open={open} onClose={onClose} fullScreen title={title}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      fullScreen
+      title={title}
+      label="Review changes">
       <div className="flex h-full min-h-0 flex-col">
         <p className="shrink-0 border-b border-border px-5 py-2 text-[12px] text-muted-foreground">
           {plan.hasPullRequests

@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { shareCoveredConnection } from './alert-strip';
 import {
   clampWindow,
   cornerWindow,
@@ -672,5 +673,44 @@ describe('FloatingWindow', () => {
     });
     expect(windowOf(el).style.left).toBe('500px');
     expect(windowOf(el).style.top).toBe('200px');
+  });
+});
+
+describe('FloatingWindow — a lost daemon', () => {
+  it('shows the connection line in the phone layer, which covers the strip, and not in a window on a desktop', () => {
+    const onRetry = vi.fn();
+    const covered = {
+      connection: {
+        reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+        retrying: false,
+        onRetry,
+      },
+      wrap: false,
+    };
+    const window = (phone: boolean): React.ReactElement => (
+      <>
+        <FloatingWindow
+          label="Manager"
+          title="Manager"
+          open
+          phone={phone}
+          initialRect={() => ({ x: 500, y: 200, width: 400, height: 400 })}
+          onClose={() => undefined}>
+          <span>chat</span>
+        </FloatingWindow>
+      </>
+    );
+    shareCoveredConnection(covered);
+    try {
+      const onPhone = render(window(true));
+      expect(
+        onPhone.querySelector('section [data-slot="alert-strip"]')?.textContent,
+      ).toContain('Not connected to the local engine.');
+
+      const onDesktop = render(window(false));
+      expect(onDesktop.querySelector('[data-slot="alert-strip"]')).toBeNull();
+    } finally {
+      shareCoveredConnection(null);
+    }
   });
 });

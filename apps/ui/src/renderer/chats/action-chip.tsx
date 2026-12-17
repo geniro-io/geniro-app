@@ -15,6 +15,7 @@ import { HoverPopover } from '../components/hover-popover';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { Spinner } from '../components/ui/spinner';
+import { TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { quotedArgv } from './command-confirm-dialog';
 import { shortenPath } from './directory-select';
@@ -22,7 +23,6 @@ import {
   SHELF_ACTION_CLASS,
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_YIELD_CLASS,
-  TOUCH_REACH_CLASS,
 } from './shelf-chip';
 import { type ActionPressPhase, isActionBusy } from './use-chat-actions';
 

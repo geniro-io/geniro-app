@@ -2975,12 +2975,20 @@ function writeArtifactLooks(
 /** A system file outside every seeded folder, plain text and harmless, for the viewer's question. */
 const FILE_LINKS_OUTSIDE = '/etc/shells';
 
+const LINK_LONG_PATH =
+  '/Users/someone/Desktop/Projects/Geniro/geniro-app/apps/daemon/src/v1/agents/services/long-directory-name-for-the-wrap-check/gateway-client.ts';
+const LINK_LONG_URL =
+  'https://ticktick.com/webapp/#p/69981be521481104e25a00d1/tasks/6a744fe9556d915e8f3c2a6d/details/long-address-with-no-space-in-it';
+
 /**
  * One finished thread whose last reply links a file of every kind the viewer
  * draws or hands to Finder, in its own folder, and a Done card on a board
  * whose report links the same report: Markdown, code, JSON, YAML, CSV, a log,
  * a diff, HTML, SVG, a picture, a video, a folder, an `.env`, a file past
- * the viewer's size limit, a missing file and one outside the folders.
+ * the viewer's size limit, a missing file and one outside the folders. Two
+ * more chats stand beside it: long labels, a long path and URL, files and a
+ * folder with no extension and blanked addresses; and a reply whose preview
+ * holds links.
  */
 function writeFileLinks(
   em: EntityManager,
@@ -3036,6 +3044,58 @@ function writeFileLinks(
     items: [
       say('Write the release report and link every file you made.'),
       reply(links),
+      turnComplete(),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-board-link-text',
+    title: 'Link labels and no-extension files',
+    minutesAgo: 4,
+    cwd: folder,
+    items: [
+      say(
+        'Link the logs, the deploy script, the build folder and the pull request.',
+      ),
+      reply(
+        [
+          `- [Test run log of the nightly release candidate build with every suite included and the retries](${file('logs/test-run.log')})`,
+          `- [${LINK_LONG_PATH}](${file('src/gateway-client.ts')})`,
+          `- ${LINK_LONG_URL}`,
+          '- [PR 752: fix(ui): open text files agents link inside the app](https://github.com/geniro-io/geniro-app/pull/752)',
+          `- [Deploy script, no extension](${file('bin/deploy')})`,
+          `- [Build folder, no extension](${file('build')})`,
+          `- [Shells list, no prefix](${FILE_LINKS_OUTSIDE})`,
+          '- [Sanitised script](javascript:alert(1))',
+          '- [Sanitised host](open://example.host/x)',
+        ].join('\n'),
+      ),
+      turnComplete(),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-board-link-preview',
+    title: 'Preview of a message with links',
+    minutesAgo: 5,
+    cwd: folder,
+    items: [
+      say('Write the report and link it.'),
+      reply(
+        [
+          '## Release 4.2 report',
+          '',
+          'The retry policy is in and the suites are green, so the release can go out once the checks below are read.',
+          '',
+          `- [Release report](${file('release report.md')}) with the numbers`,
+          `- [\`gateway-client.ts\`](${file('src/gateway-client.ts')}), the change itself`,
+          '- [PR 752](https://github.com/geniro-io/geniro-app/pull/752) and the CI run',
+          '',
+          '```bash',
+          'pnpm test',
+          '```',
+          '',
+          `Last, the [demo video](${file('assets/demo.mp4')}) and the [test run log](${file('logs/test-run.log')}).`,
+        ].join('\n'),
+      ),
       turnComplete(),
     ],
   });
@@ -3144,6 +3204,8 @@ function writeFileLinkFiles(folder: string): (name: string) => string {
       '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>\n',
     'assets/sign-in.png': syntheticScreenshot(480, 300),
     'assets/demo.mp4': Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]),
+    'bin/deploy': '#!/bin/sh\necho deploying the gateway\n',
+    'build/app.js': 'console.log("built");\n',
     '.env': 'API_KEY=demo-not-a-real-key\n',
   };
   for (const [name, contents] of Object.entries(files)) {

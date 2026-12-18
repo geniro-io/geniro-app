@@ -231,11 +231,13 @@ export const ARTIFACT_PICTURE_SOURCE =
   '^data:image/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$';
 
 /**
- * How long after an Escape the wrapper watches the page for a reaction before
- * it hands the key to the host. Long enough for a page's own handler, run in
- * the same task, to close what it opened.
+ * How long after an Escape's own task the wrapper watches the page for a
+ * reaction before it hands the key to the host: none. The page's own handler
+ * runs in that task, and what a framework redraws for it in a microtask after,
+ * so either is seen; a change a timer or a transition makes later (a slide
+ * still settling after the arrow pressed before) is no answer to the key.
  */
-export const ARTIFACT_ESCAPE_SETTLE_MS = 50;
+export const ARTIFACT_ESCAPE_SETTLE_MS = 0;
 
 /** The shortest gap between two `wheel-up` gestures the frame relays. */
 export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
@@ -318,8 +320,8 @@ export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
  * focus is inside the frame never reaches the host's document, so without this
  * Escape could not close the full-screen view once the page was clicked. A page
  * that acts on Escape itself (closing its own lightbox) either cancels the event
- * or changes its DOM within {@link ARTIFACT_ESCAPE_SETTLE_MS}; either keeps the
- * key in the page.
+ * or changes its DOM in the key's own task ({@link ARTIFACT_ESCAPE_SETTLE_MS});
+ * either keeps the key in the page.
  *
  * It accepts a message only from its own parent (`event.source === parent`).
  * Nothing secret travels either way — colours and the page's own answers out, a

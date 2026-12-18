@@ -246,11 +246,41 @@ describe('the frame wrapper — an Escape pressed inside the frame', () => {
     expect(ofType('escape')).toEqual([]);
   });
 
-  it('waits for the page before handing it over', async () => {
+  it('waits for the page before handing it over', () => {
     runWrapper('<p>nothing listens</p>');
     pressEscape();
-    await vi.advanceTimersByTimeAsync(ARTIFACT_ESCAPE_SETTLE_MS - 1);
     expect(ofType('escape')).toEqual([]);
+  });
+
+  it('keeps an Escape the page answered in a microtask, as a framework redraws', async () => {
+    runWrapper('<div id="zoom" class="zoom on"></div>');
+    const close = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        queueMicrotask(() =>
+          document.getElementById('zoom')!.classList.remove('on'),
+        );
+      }
+    };
+    document.addEventListener('keydown', close);
+    cleanups.push(() => document.removeEventListener('keydown', close));
+
+    pressEscape();
+    await vi.advanceTimersByTimeAsync(ARTIFACT_ESCAPE_SETTLE_MS);
+    expect(ofType('escape')).toEqual([]);
+  });
+
+  it('hands over an Escape pressed while a slide still settles from the arrow before it', async () => {
+    runWrapper('<section id="slide" class="slide entering"></section>');
+    setTimeout(
+      () => document.getElementById('slide')!.classList.remove('entering'),
+      20,
+    );
+
+    pressEscape();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(ofType('escape')).toEqual([
+      { source: ARTIFACT_FRAME_SOURCE, type: 'escape' },
+    ]);
   });
 
   it('hands over no other key', async () => {

@@ -1862,6 +1862,48 @@ describe('App — the connection banner’s Retry', () => {
     expect(container.textContent).not.toContain('transport close');
   });
 
+  it('keeps the last reason, never the fallback, while a daemon that came back without this window’s Retry opens its socket', async () => {
+    runtimeOverride.remote = false;
+    let restarted: ((handle: DaemonHandle) => void) | null = null;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      onDaemonRestarted: (listener) => {
+        restarted = listener;
+        return () => undefined;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const first = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+    await act(async () => {
+      first.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    await flush();
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+
+    await act(async () => {
+      restarted?.({ ...HANDLE, token: 'came-back' });
+    });
+    await flush();
+
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).not.toContain(
+      'Nothing on this machine is answering yet.',
+    );
+  });
+
   it('draws the connection line above the columns, with Retry, and no title bar in a browser', async () => {
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),

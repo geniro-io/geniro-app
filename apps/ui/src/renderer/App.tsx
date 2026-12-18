@@ -788,7 +788,6 @@ export function App(): React.JSX.Element {
       }
       handleRef.current = daemonHandle;
       setStartError(null);
-      setConnectionError(null);
       setMigrating(null);
       // Published for the DevTools extension's Geniro panel, which runs in an
       // extension origin with no preload and no module graph of ours — its only

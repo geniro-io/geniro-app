@@ -982,12 +982,18 @@ export function TaskListChip({
   if (total === 0) {
     return null;
   }
+  const lists = groups === undefined || groups.length < 2 ? 0 : groups.length;
+  const across = lists === 0 ? '' : ` across ${lists} task lists`;
   return (
     <HoverPopover
       slot="open-tasks"
       openOn="click"
-      label={`${done} of ${total} ${total === 1 ? 'task' : 'tasks'} done`}
-      title={`Tasks · ${done} of ${total} done`}
+      label={`${done} of ${total} ${total === 1 ? 'task' : 'tasks'} done${across}`}
+      title={
+        lists === 0
+          ? `Tasks · ${done} of ${total} done`
+          : `Tasks of every agent · ${done} of ${total} done${across}`
+      }
       panelLabel="Task list"
       side="top"
       align="end"
@@ -1006,7 +1012,10 @@ export function TaskListChip({
           <TaskCount done={done} total={total} />
         </StatusFigure>
       }>
-      <ShelfPanelHeader title="Tasks" summary={`${done} of ${total} done`} />
+      <ShelfPanelHeader
+        title={lists === 0 ? 'Tasks' : 'Tasks of every agent'}
+        summary={`${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`}
+      />
       {groups === undefined ? (
         <TaskScrollRows tasks={tasks} live={live} />
       ) : (

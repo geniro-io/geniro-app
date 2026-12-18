@@ -164,6 +164,7 @@ import {
   agentStanding,
   askingStanding,
   callStanding,
+  callStandingsOf,
   commandsLeftByCall,
   commandsWait,
   leadingStanding,
@@ -554,7 +555,6 @@ import {
   groupCallActivity,
   indexCallBlocks,
   lessonsWaitingCount,
-  openCallBlocks,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -565,6 +565,7 @@ import {
   withCardsOffWindow,
   withLiveText,
   workflowCardsOf,
+  workingCallBlocks,
 } from './transcript-groups';
 import {
   cardBackedRequestIds,
@@ -688,6 +689,7 @@ import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import {
+  type AgentsChipFace,
   agentWaitKeys,
   anyCallOut,
   type WorkingAgentRow,
@@ -8705,6 +8707,10 @@ export function Chats({
     () => indexCallBlocks(durableEntries),
     [durableEntries],
   );
+  const callStandings = useMemo(
+    () => callStandingsOf(callBlockIndex),
+    [callBlockIndex],
+  );
   // In a LAYOUT effect: it runs ahead of every passive effect of the commit,
   // the jump machine's included, and never for a render React discards.
   useLayoutEffect(() => {
@@ -12030,11 +12036,9 @@ export function Chats({
     }
     // A card open on a page that holds its start and not its end is over by
     // the daemon's word once every call it holds is (`callEndedPerDaemon`).
-    const open = openCallBlocks(durableEntries).filter(
-      (block) =>
-        !block.callIds.every(
-          (callId) => callEndedPerDaemon(stateCalls, runState, callId) !== null,
-        ),
+    const open = workingCallBlocks(
+      durableEntries,
+      (callId) => callEndedPerDaemon(stateCalls, runState, callId) !== null,
     );
     return workingAgentRows({
       calls: runState.calls,
@@ -12057,6 +12061,17 @@ export function Chats({
     runState,
     callClocks,
   ]);
+  const startedAgentsLead = useMemo((): AgentsChipFace | null => {
+    if (runLead === null) {
+      return null;
+    }
+    const meta = nodeMeta.get(runLead);
+    return {
+      name: meta?.name ?? runLead,
+      key: runLead,
+      avatar: meta?.avatar,
+    };
+  }, [runLead, nodeMeta]);
   /** The open popup's conversation as it stands now, its state included. */
   const callPopupRow = useMemo(
     () =>
@@ -12258,6 +12273,8 @@ export function Chats({
             <WorkingAgentsChip
               rows={startedAgents}
               leadId={runLead}
+              lead={startedAgentsLead}
+              runWorking={isWorkingFilterStatus(activeRunStatus)}
               runId={activeRun.id}
               api={chatApi}
               client={client}
@@ -13742,6 +13759,7 @@ export function Chats({
                             turnDurations={turnDurations}
                             revealCallBlock={revealCallBlock}
                             revealCall={revealCall}
+                            callStandings={callStandings}
                             openSubagentDetail={openSubagentDetail}>
                             <SettingsNoticesScope
                               enabled={managerChat}

@@ -21,6 +21,7 @@ import { CommandCenterEventsService } from './services/command-center-events.ser
 import { CommandCenterNoticesService } from './services/command-center-notices.service';
 import { CommandCenterNotifyService } from './services/command-center-notify.service';
 import { CommandCenterOpsService } from './services/command-center-ops.service';
+import { CommandCenterSlotHolds } from './services/command-center-slot-holds.service';
 import { CommandCenterStartsService } from './services/command-center-starts.service';
 import { CommandCenterTimelineService } from './services/command-center-timeline.service';
 import { CommandCenterWaitingService } from './services/command-center-waiting.service';
@@ -66,6 +67,7 @@ import { ManagerAnnouncementsService } from './services/manager-announcements.se
     CommandCenterWaitingService,
     CommandCenterNoticesService,
     ManagerAnnouncementsService,
+    CommandCenterSlotHolds,
   ],
   exports: [CommandCenterEventBus],
 })

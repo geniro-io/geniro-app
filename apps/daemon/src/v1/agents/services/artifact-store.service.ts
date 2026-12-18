@@ -47,6 +47,7 @@ import {
   ARTIFACT_MEDIA_DIR,
   ARTIFACT_MEDIA_FILE,
   ARTIFACT_MEDIA_TYPE,
+  ARTIFACT_NESTING_TOO_DEEP,
   type ArtifactImageMediaType,
   imageTagsAreWhole,
   isArtifactImageExtension,
@@ -429,17 +430,10 @@ export class ArtifactStoreService {
       return null;
     }
     const report = checkArtifactMarkup(source);
-    const previous =
-      earlier !== null &&
-      formatOfVersion(earlier, earlier.version) === 'components'
-        ? this.readVersionSource(dir, earlier.version)
-        : null;
-    if (earlier === null || previous === null) {
+    const open = this.openWarningsOf(dir, earlier);
+    if (earlier === null || open === null) {
       return { ...report, previousVersion: null, carried: [] };
     }
-    const open = new Set(
-      checkArtifactMarkup(previous).warnings.map(warningKey),
-    );
     return {
       ...report,
       previousVersion: earlier.version,
@@ -447,6 +441,39 @@ export class ArtifactStoreService {
         open.has(warningKey(warning)) ? [index + 1] : [],
       ),
     };
+  }
+
+  /**
+   * The warnings the previous version of a component-format page left open, or
+   * null when there is nothing to compare with: no such version, one that cannot
+   * be read, or one nested past where a browser stops nesting, which an earlier
+   * build stored and which is not parsed again.
+   */
+  private openWarningsOf(
+    dir: string,
+    earlier: ArtifactMeta | null,
+  ): Set<string> | null {
+    if (
+      earlier === null ||
+      formatOfVersion(earlier, earlier.version) !== 'components'
+    ) {
+      return null;
+    }
+    const previous = this.readVersionSource(dir, earlier.version);
+    if (previous === null) {
+      return null;
+    }
+    try {
+      return new Set(checkArtifactMarkup(previous).warnings.map(warningKey));
+    } catch (error) {
+      if (
+        error instanceof BadRequestException &&
+        error.errorCode === ARTIFACT_NESTING_TOO_DEEP
+      ) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   /** The title the page's newest row carries, or undefined when the run has none. */

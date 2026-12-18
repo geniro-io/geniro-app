@@ -24,6 +24,7 @@ import {
 } from '../chat.types';
 import { FLAG_ISSUE_MOMENTS } from './host-flag-issue';
 import {
+  HOST_MCP_SERVER_NAME,
   MAX_HOST_OPTION_DESCRIPTION_LENGTH,
   MAX_HOST_QUESTION_TEXT_LENGTH,
 } from './host-question';
@@ -200,6 +201,13 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
 - \`save_project\`, \`delete_project\`, \`save_label_instructions\`, \`delete_label_instructions\`, \`save_group\`, \`delete_group\`, \`delete_team\`, \`import_team\`, \`export_team\`, \`delete_plugin\`, and \`read_settings\` then \`save_settings\`: the user asks you to create, change or delete something of this app itself — a project, a board label's instructions, a sidebar group, a team or plugin to delete, a team's YAML to import or export, an app setting. Each change is a card the user presses. Never write this app's database or files yourself; when no tool covers it, tell the user where in the app to do it.`;
 
 /**
+ * How the code-mode text names `execute` in a tool list. claude lists an MCP
+ * tool as `mcp__<server>__<tool>`, and a model that called the bare word got
+ * "No such tool available: execute".
+ */
+const CODE_MODE_TOOL_NAMES = `In your tool list \`execute\` and every other tool of this app carry the name of its server, \`${HOST_MCP_SERVER_NAME}\` (as \`mcp__${HOST_MCP_SERVER_NAME}__execute\` where your CLI names a server's tools that way): call each by the name your list shows, never by its bare name.`;
+
+/**
  * The preamble for a turn whose agent reaches geniro's tools through code
  * mode's `execute`: the same text, the tools section opening on the one tool
  * and the `geniro.<name>` mapping instead of a listing. Every "when to use"
@@ -207,10 +215,12 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
  */
 export const GENIRO_UI_PREAMBLE_CODE_MODE = GENIRO_UI_PREAMBLE.replace(
   '2. Make this your last tool call: `record_outcome({answer: "final"})`, in one call',
-  '2. Make this your last tool call: `execute` with the description "Mark the answer" and the code `return await geniro.record_outcome({answer: "final"})`, in one call',
+  '2. Make this your last tool call: this app\'s `execute` tool, by the name your tool list shows (see "Geniro\'s own tools" below), with the description "Mark the answer" and the code `return await geniro.record_outcome({answer: "final"})`, in one call',
 ).replace(
   "Beside your CLI's tools, this app offers tools of its own, named below (in your tool list a name may carry a prefix naming this app's server). When a situation below comes up, use its tool rather than a workaround; the tool's own description says how. Where your CLI lists tools by name only, load the tool first. A tool missing from your list is not offered on this turn.",
-  "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. A tool your list shows beside `execute` is called directly for a single call. Put several calls, and the logic between them, into one script rather than one call per step, and never run several `execute` at once, and give every script its `description`: one line saying what it does and why, which the user sees as its title. When a situation below comes up, use its tool or function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
+  "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. " +
+    CODE_MODE_TOOL_NAMES +
+    " A tool your list shows beside `execute` is called directly for a single call. Put several calls, and the logic between them, into one script rather than one call per step, and never run several `execute` at once, and give every script its `description`: one line saying what it does and why, which the user sees as its title. When a situation below comes up, use its tool or function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
 );
 
 /** Where the code-mode tools paragraph ends — the `fs` and `sh` lines go after it. */

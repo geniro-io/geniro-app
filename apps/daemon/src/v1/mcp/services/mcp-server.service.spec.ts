@@ -5061,6 +5061,18 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
 
     expect(refusedAlone).toMatchObject({ isError: true });
+
+    mark = { status: 'in-call' };
+    const inCall = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'final' },
+      ctx,
+    );
+
+    expect(inCall.isError).not.toBe(true);
+    expect(JSON.stringify(inCall)).toContain(
+      "you are answering another agent's call",
+    );
   });
 
   it('keeps record_outcome from standing in for a reply or a team note, and from taking the question count', async () => {
@@ -9529,6 +9541,31 @@ describe("execute's function index", () => {
         expect(index, combo).toContain(`\n${line}`);
       }
     }
+  });
+
+  it('tells a conversation answering a call nothing about marking the answer', async () => {
+    const modes = {
+      mode: 'code',
+      bridges: { files: false, shell: false, edits: false },
+    } as unknown as GeniroToolsModeService;
+    const hostTools = await everyHostTool();
+    const execute = new ExecuteTool(
+      { offeredCapabilities: () => [] } as unknown as CodeModeService,
+      modes,
+      () => [listedAs(hostTools)],
+    );
+    const own = { runId: 'run-1', memberId: 'agent', conversationId: null };
+    const inCall = { ...own, conversationId: 'call-3' };
+
+    expect(execute.list(own)[0]?.description).toContain(
+      'Last call before answering the user',
+    );
+    expect(execute.list(inCall)[0]?.description).not.toContain(
+      'Last call before answering the user',
+    );
+    expect(execute.list(inCall)[0]?.description).toContain(
+      `geniro.${HOST_RECORD_OUTCOME_TOOL}(`,
+    );
   });
 
   it('lists every run the same tools, word for word, execute and the call tools included', async () => {

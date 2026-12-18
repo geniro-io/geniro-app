@@ -23,6 +23,7 @@ import {
   errorReportText,
 } from './error-payload';
 import { ErrorReason } from './error-reason';
+import type { ExpiryCause } from './expired-note';
 import { FolderTrustContext, readUntrustedFolder } from './folder-trust';
 import {
   CallFolderTrustAction,
@@ -743,7 +744,11 @@ export const TranscriptItem = memo(function TranscriptItem({
       const toolName = payloadString(item.payload, 'toolName') ?? 'tool';
       return (
         <MessageBubble variant="note">
-          {tag(`⊘ ${toolName} — the turn ended before this was answered`)}
+          {tag(
+            expiryCauseOf(item.payload) === 'withdrawn'
+              ? `⊘ ${toolName} — the agent stopped waiting before this was answered`
+              : `⊘ ${toolName} — the turn ended before this was answered`,
+          )}
         </MessageBubble>
       );
     }
@@ -1038,18 +1043,24 @@ function StageChangeItem({
  */
 export function unanswerableRequestIds(
   items: readonly ChatItem[],
-): Set<string> {
-  const dead = new Set<string>();
+): ReadonlyMap<string, ExpiryCause> {
+  const dead = new Map<string, ExpiryCause>();
   for (const item of items) {
     if (item.kind !== 'unanswerable') {
       continue;
     }
     const requestId = payloadString(item.payload, 'id');
     if (requestId) {
-      dead.add(requestId);
+      dead.set(requestId, expiryCauseOf(item.payload));
     }
   }
   return dead;
+}
+
+function expiryCauseOf(payload: unknown): ExpiryCause {
+  return payloadString(payload, 'cause') === 'withdrawn'
+    ? 'withdrawn'
+    : 'turn-ended';
 }
 
 /**

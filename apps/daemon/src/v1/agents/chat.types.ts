@@ -7235,7 +7235,9 @@ export const AnswerMarkPayloadSchema = z.object({
 export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
 
 export type AnswerMarkOutcome =
-  { status: 'recorded'; seq: number } | { status: 'refused'; reason: string };
+  | { status: 'recorded'; seq: number }
+  | { status: 'in-call' }
+  | { status: 'refused'; reason: string };
 
 /** What a thread's agent told the user last that still matters. */
 export interface ThreadAnswer {
@@ -9241,6 +9243,10 @@ export type AgentCacheResetWire = z.infer<typeof AgentCacheResetWireSchema>;
  * `id` is the SAME request id the `approval_request` payload carries, which is
  * what lets the renderer close exactly that card.
  *
+ * `cause` `withdrawn`: the agent stopped waiting while its turn went on (its
+ * MCP request was given up, its CLI took the request back, or the script that
+ * raised it stopped); absent, the turn ended first.
+ *
  * TWIN PARSER: `apps/ui/src/renderer/chats/transcript-item.tsx` reads this
  * shape out of the item's `payload`. Item payloads are `z.unknown()` on the
  * wire BY DESIGN (each kind carries a different shape), so no generated type
@@ -9249,6 +9255,7 @@ export type AgentCacheResetWire = z.infer<typeof AgentCacheResetWireSchema>;
 export interface UnanswerableWire {
   id: string;
   toolName: string;
+  cause?: 'withdrawn';
 }
 
 /** One persisted item, ready to fan out to its run's WS room (persist-then-emit). */

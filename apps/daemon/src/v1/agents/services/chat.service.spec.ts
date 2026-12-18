@@ -3297,6 +3297,31 @@ describe('ChatService', () => {
       parked.abort();
     });
 
+    it('closes a card whose call the agent gave up mid-turn as withdrawn, not as ended with the turn', async () => {
+      const { service, plans, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+      const parked = new AbortController();
+      void plans.propose(
+        run.id,
+        SINGLE_AGENT_NODE,
+        { title: 'Ship it', steps: [{ title: 'Build', detail: null }] },
+        parked.signal,
+      );
+      await drain();
+
+      parked.abort();
+      await drain();
+
+      const closed = itemDao.items.find(
+        (item) => item.runId === run.id && item.kind === 'unanswerable',
+      );
+      expect(JSON.parse(closed!.payload)).toMatchObject({
+        toolName: HOST_PLAN_TOOL,
+        cause: 'withdrawn',
+      });
+    });
+
     it('publishes a page after its turn ended, for what the CLI does by itself', async () => {
       const { service, claude, artifacts, itemDao } = setup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });

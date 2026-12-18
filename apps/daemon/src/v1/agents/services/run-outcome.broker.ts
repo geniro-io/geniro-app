@@ -159,11 +159,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
         this.writes.run(runId, async () => {
           const recorder = sink.recorder(caller);
           if (recorder.callId !== null || recorder.conversationId !== null) {
-            return {
-              status: 'refused',
-              reason:
-                'answer marks what the user reads in this thread, and you are answering a call: your reply goes to your caller, so leave answer out',
-            };
+            return { status: 'in-call' };
           }
           const payload: AnswerMarkPayload = {
             message,

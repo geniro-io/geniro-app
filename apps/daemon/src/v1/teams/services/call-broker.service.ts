@@ -3889,7 +3889,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (
       !state.capability.tellLiveNode(
         owner,
-        wakePrompt([asked], [], true, this.unreadLine(state, owner)),
+        wakePrompt(
+          [asked],
+          [],
+          true,
+          this.unreadLine(state, owner),
+          this.stillOpenOf(state, owner, [callId]),
+        ),
       )
     ) {
       return;
@@ -4192,7 +4198,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (
       !state.capability.tellLiveNode(
         owner,
-        wakePrompt([], [finished], true, this.unreadLine(state, owner)),
+        wakePrompt(
+          [],
+          [finished],
+          true,
+          this.unreadLine(state, owner),
+          this.stillOpenOf(state, owner, [callId]),
+        ),
       )
     ) {
       return;

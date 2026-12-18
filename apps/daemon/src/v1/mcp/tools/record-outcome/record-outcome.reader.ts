@@ -149,6 +149,9 @@ export function answerMarkResultText(
   if (outcome.status === 'unavailable') {
     return `Answer not marked: ${outcome.reason}.`;
   }
+  if (outcome.status === 'in-call') {
+    return "Nothing to mark: you are answering another agent's call, so your reply goes to your caller as its result. End your turn with your full answer.";
+  }
   return message === 'final'
     ? 'The message you end this turn with is marked as the answer: write the whole answer in it, and nothing after it.'
     : "Your last message before this call is marked as the answer: the user reads it on the thread's card, so do not repeat it or point back to it.";

@@ -1904,6 +1904,7 @@ export function App(): React.JSX.Element {
                     answering={heldRuns.answering}
                     error={heldRuns.error}
                     onAnswer={heldRuns.answer}
+                    onDismiss={heldRuns.dismiss}
                   />
                 </NoticeHostProvider>
               </BeforeSendGuardsContext.Provider>

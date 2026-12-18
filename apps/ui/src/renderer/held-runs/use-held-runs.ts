@@ -13,6 +13,7 @@ export interface HeldRunsController {
   answering: boolean;
   error: string | null;
   answer: (continueRunIds: string[], declineRunIds: string[]) => void;
+  dismiss: () => void;
 }
 
 interface HeldRunsSession {
@@ -20,11 +21,13 @@ interface HeldRunsSession {
   runs: readonly HeldRun[];
   answering: boolean;
   error: string | null;
+  dismissed: boolean;
 }
 
 /**
  * The list belongs to the daemon that gave it: after a respawn the old answer
- * cannot close the new daemon's list. A status change of a listed run — one
+ * cannot close the new daemon's list. Put away unanswered, it stays away for
+ * that daemon: the runs stay held, and writing into one continues it. A status change of a listed run — one
  * continued by a message written into it, or stopped — reads the list again,
  * so a run no longer held leaves it.
  */
@@ -42,7 +45,13 @@ export function useHeldRuns(
     void apis.teams.listHeldRuns().then(
       ({ runs }) => {
         if (!stale) {
-          setSession({ apis, runs, answering: false, error: null });
+          setSession({
+            apis,
+            runs,
+            answering: false,
+            error: null,
+            dismissed: false,
+          });
         }
       },
       () => undefined,
@@ -106,12 +115,21 @@ export function useHeldRuns(
       );
   };
 
+  const dismiss = (): void => {
+    setSession((latest) =>
+      latest?.apis === apis && !latest.answering
+        ? { ...latest, dismissed: true }
+        : latest,
+    );
+  };
+
   return {
     runs: current?.runs ?? [],
     runIds,
-    open: (current?.runs.length ?? 0) > 0,
+    open: (current?.runs.length ?? 0) > 0 && current?.dismissed !== true,
     answering: current?.answering ?? false,
     error: current?.error ?? null,
     answer,
+    dismiss,
   };
 }

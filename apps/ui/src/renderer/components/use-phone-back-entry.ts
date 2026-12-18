@@ -197,7 +197,11 @@ export function usePhoneBackEntry(
   const overshotRef = useRef(0);
   const stepBack = (): void => {
     const steps = stepsRef.current;
-    if (steps === null || steps.left <= 0) {
+    if (steps === null) {
+      return;
+    }
+    if (steps.left <= 0) {
+      stepsRef.current = null;
       return;
     }
     steps.left -= 1;
@@ -351,6 +355,11 @@ export function usePhoneBackEntry(
   }, []);
 
   return useLatestCallback((): void => {
+    // A close stepping over a frame's entries makes the frame tell of each
+    // step; it is the same close, still under way.
+    if (stepsRef.current !== null) {
+      return;
+    }
     if (pushedRef.current) {
       // Entries a stacked page left above this one's go too.
       const stack = stackOf(entryState());
@@ -374,10 +383,6 @@ export function usePhoneBackEntry(
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry
       // took it, so the page closes without one.
-      if (stepsRef.current?.timer) {
-        clearTimeout(stepsRef.current.timer);
-      }
-      stepsRef.current = null;
       settled(tokenRef.current);
       poppingRef.current = false;
       onBackRef.current();

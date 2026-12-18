@@ -706,6 +706,7 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     });
     await fromFrame({ type: 'depth', depth: 2 });
     close();
+    await fromFrame({ type: 'traversed' });
     await until(() => onClose.mock.calls.length > 0, FRAME_STEP_MS * 6);
     expect(back).toHaveBeenCalledTimes(3);
     expect(onClose).toHaveBeenCalledTimes(1);

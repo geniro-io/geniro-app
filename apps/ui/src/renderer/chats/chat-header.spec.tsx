@@ -149,7 +149,7 @@ describe('ChatHeader', () => {
     ).not.toBe(0);
   });
 
-  it("says nothing but why on a system chat whose agent reports no cost, and never draws a zero", () => {
+  it('says nothing but why on a system chat whose agent reports no cost, and never draws a zero', () => {
     const el = render(
       <ChatHeader
         {...baseProps}
@@ -198,6 +198,67 @@ describe('ChatHeader', () => {
       expect(metrics(el)).toContain('11m 30s');
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("moves a system chat's readout into the menu while its header has no room beside the status, where a thread's stays", () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(700);
+    try {
+      const figures = {
+        workedMs: 252_000,
+        turnCount: 6,
+        costUsd: 1.25,
+        costedTurns: 6,
+      };
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          status="completed"
+          systemKind="Team analysis"
+          onSearch={vi.fn()}
+          {...figures}
+        />,
+      );
+      expect(metrics(el)).toBe('');
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      const panel = document.querySelector('[data-slot="menu-panel"]');
+      expect(panel?.textContent).toContain('4m 12s');
+      expect(panel?.textContent).toContain('$1.25');
+
+      const thread = render(
+        <ChatHeader {...baseProps} status="completed" {...figures} />,
+      );
+      expect(metrics(thread)).toContain('$1.25');
+    } finally {
+      widthSpy.mockRestore();
+    }
+  });
+
+  it("draws a system chat's readout in its header once the header is wide enough", () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(800);
+    try {
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          status="completed"
+          systemKind="Team analysis"
+          workedMs={252_000}
+          turnCount={6}
+          costUsd={1.25}
+          costedTurns={6}
+        />,
+      );
+      expect(metrics(el)).toContain('$1.25');
+    } finally {
+      widthSpy.mockRestore();
     }
   });
 

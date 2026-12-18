@@ -94,6 +94,8 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
+/** The same line for a system chat, whose right side also holds Open the thread and its action beside the status. */
+const NARROW_SYSTEM_HEADER_PX = 760;
 /** The header's own width at or under which the avatars, the status time and the Browser and Terminal buttons leave it for the Agents tab, the status tooltip and the menu. */
 const COMPACT_HEADER_PX = 480;
 
@@ -1042,7 +1044,10 @@ export function ChatHeader({
   const phone = useNarrowViewport();
   const identities = React.useContext(AgentIdentityContext);
   const [measureHeader, headerSize] = useElementSize<HTMLElement>();
-  const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
+  const narrow =
+    headerSize.width > 0 &&
+    headerSize.width <
+      (systemKind === null ? NARROW_HEADER_PX : NARROW_SYSTEM_HEADER_PX);
   const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
   const metrics: MetricsInputs = {
     settledMs: workedMs,

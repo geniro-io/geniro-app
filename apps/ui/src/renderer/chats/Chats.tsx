@@ -336,6 +336,10 @@ import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
 import { NewChatButton } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
+import {
+  NEW_MESSAGES_DIVIDER_SLOT,
+  NewMessagesDivider,
+} from './new-messages-divider';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
@@ -369,6 +373,15 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { QueuedStrip, QueueSummary } from './queued-strip';
+import {
+  firstNewEntry,
+  forgetReadMark,
+  lastSeqOnScreen,
+  newFromOf,
+  type ReadMark,
+  readReadMark,
+  writeReadMark,
+} from './read-marks';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
 import { holdReadingPlace } from './reading-anchor';
@@ -730,6 +743,12 @@ import { WorkingThreadsCorner } from './working-threads-card';
  * typed past.
  */
 const SESSION_SEARCH_DEBOUNCE_MS = 350;
+
+const SEEN_SETTLE_MS = 200;
+
+const NEW_MESSAGES_MARGIN_PX = 8;
+
+const LAND_ON_NEW_WINDOW_MS = 3_000;
 
 /**
  * How many merged rows the picker shows.
@@ -5385,6 +5404,7 @@ export function Chats({
       // the daemon's own per-run maps follow, announced there on the bus.
       forgetContextReading(deleting.id);
       forgetThread(deleting.id);
+      forgetReadMark(deleting.id);
       setDeleting(null);
       // The open transcript belongs to a run that no longer exists: leave its
       // room and fall back to the composer, rather than leaving a dead
@@ -5426,6 +5446,7 @@ export function Chats({
       client.onRunDeleted((runId) => {
         forgetContextReading(runId);
         forgetThread(runId);
+        forgetReadMark(runId);
         dropRun(runId, closeOpenThread);
         // A deleted thread's analysis went with it (the daemon's cascade), so
         // its setup dialog has no subject left.
@@ -8453,6 +8474,218 @@ export function Chats({
         : items.filter((item) => item.seq > awayFromSeq).length,
     [items, awayFromSeq],
   );
+  const readOpeningRef = useRef<{
+    runId: string | null;
+    opening: number;
+    stored: ReadMark | null;
+    seenAt: string | null;
+  }>({ runId: null, opening: 0, stored: null, seenAt: null });
+  if (readOpeningRef.current.runId !== activeRunId) {
+    readOpeningRef.current = {
+      runId: activeRunId,
+      opening: readOpeningRef.current.opening + 1,
+      stored: activeRunId === null ? null : readReadMark(activeRunId),
+      seenAt: activeRun?.seenAt ?? null,
+    };
+  }
+  const opening = readOpeningRef.current.opening;
+  const [readFrom, setReadFrom] = useState<{
+    opening: number;
+    seq: number | null;
+  } | null>(null);
+  const openingNewFrom = useMemo(
+    () =>
+      threadOpening
+        ? null
+        : newFromOf(
+            readOpeningRef.current.stored,
+            items,
+            readOpeningRef.current.seenAt,
+          ),
+    [threadOpening, items, opening],
+  );
+  const newFrom =
+    readFrom !== null && readFrom.opening === opening
+      ? readFrom.seq
+      : openingNewFrom;
+  useEffect(() => {
+    if (
+      activeRunId !== null &&
+      !threadOpening &&
+      readFrom?.opening !== opening
+    ) {
+      setReadFrom({ opening, seq: openingNewFrom });
+    }
+  }, [activeRunId, threadOpening, readFrom, opening, openingNewFrom]);
+  const newMessages = useMemo(() => {
+    const oldest = items.reduce(
+      (min, item) => Math.min(min, item.seq),
+      Number.POSITIVE_INFINITY,
+    );
+    const entry = firstNewEntry(
+      transcriptEntries,
+      newFrom,
+      hasOlder && newFrom !== null && oldest > newFrom,
+    );
+    if (entry === null || newFrom === null) {
+      return { key: null, inside: false };
+    }
+    return {
+      key: transcriptEntryKey(entry),
+      inside:
+        entry.type === 'turn-block' &&
+        (entryStartSeq(entry) ?? Number.POSITIVE_INFINITY) <= newFrom,
+    };
+  }, [transcriptEntries, newFrom, hasOlder, items]);
+  const newMessagesKey = newMessages.key;
+  const newMessagesInside = useMemo(
+    () =>
+      newMessages.inside && newMessagesKey !== null && newFrom !== null
+        ? { blockKey: newMessagesKey, newFrom }
+        : null,
+    [newMessages.inside, newMessagesKey, newFrom],
+  );
+  const seenThroughRef = useRef<{ runId: string | null; seq: number }>({
+    runId: null,
+    seq: 0,
+  });
+  const noteSeen = useLatestCallback((): void => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (
+      activeRunId === null ||
+      !active ||
+      threadOpening ||
+      !scroller ||
+      document.visibilityState !== 'visible'
+    ) {
+      return;
+    }
+    const seq = isScrolledToBottom(scroller)
+      ? newestSeqRef.current
+      : lastSeqOnScreen(scroller);
+    if (seenThroughRef.current.runId !== activeRunId) {
+      seenThroughRef.current = { runId: activeRunId, seq: 0 };
+    }
+    seenThroughRef.current.seq = Math.max(seenThroughRef.current.seq, seq);
+  }, []);
+  const keepSeen = useLatestCallback((): void => {
+    const { runId, seq } = seenThroughRef.current;
+    if (runId !== null && seq > 0) {
+      writeReadMark(runId, seq, Date.now());
+    }
+  }, []);
+  const landOnNewAtRef = useRef<number | null>(null);
+  const [landOnNewTick, setLandOnNewTick] = useState(0);
+  const armLandOnNew = useLatestCallback((): void => {
+    landOnNewAtRef.current = Date.now();
+    setLandOnNewTick((tick) => tick + 1);
+  }, []);
+  const returnToThread = useLatestCallback((): boolean => {
+    if (activeRunId === null || threadOpening || !followingRef.current) {
+      return false;
+    }
+    const stored = readReadMark(activeRunId);
+    if (stored === null || newestSeqRef.current <= stored.seq) {
+      return false;
+    }
+    setReadFrom({ opening: readOpeningRef.current.opening, seq: stored.seq });
+    armLandOnNew();
+    return true;
+  }, []);
+  useEffect(() => {
+    if (activeRunId !== null) {
+      armLandOnNew();
+    }
+  }, [activeRunId, armLandOnNew]);
+  useEffect(() => {
+    if (followingRef.current) {
+      noteSeen();
+    }
+  }, [newestSeq, threadOpening, active, noteSeen]);
+  useEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (!scroller || activeRunId === null) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      timer = setTimeout(() => {
+        timer = null;
+        noteSeen();
+      }, SEEN_SETTLE_MS);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  }, [activeRunId, threadOpening, noteSeen]);
+  useEffect(() => {
+    if (activeRunId === null) {
+      return;
+    }
+    return () => keepSeen();
+  }, [activeRunId, keepSeen]);
+  useEffect(() => {
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        keepSeen();
+      } else if (active) {
+        returnToThread();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', keepSeen);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', keepSeen);
+    };
+  }, [active, keepSeen, returnToThread]);
+  const landOnNewMessages = useLatestCallback(
+    (scroller: HTMLElement): boolean => {
+      const divider = scroller.querySelector<HTMLElement>(
+        `[data-slot="${NEW_MESSAGES_DIVIDER_SLOT}"]`,
+      );
+      if (divider === null) {
+        return false;
+      }
+      followingRef.current = false;
+      scroller.scrollTop +=
+        (divider.getBoundingClientRect().top -
+          scroller.getBoundingClientRect().top) /
+          cssZoomOf(scroller) -
+        NEW_MESSAGES_MARGIN_PX;
+      if (isScrolledToBottom(scroller)) {
+        followingRef.current = true;
+      }
+      setAboveTail(!isScrolledToBottom(scroller));
+      return true;
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    const armedAt = landOnNewAtRef.current;
+    if (
+      armedAt === null ||
+      Date.now() - armedAt > LAND_ON_NEW_WINDOW_MS ||
+      pendingScrollRef.current ||
+      !active ||
+      !scroller ||
+      !followingRef.current ||
+      newMessagesKey === null
+    ) {
+      return;
+    }
+    if (landOnNewMessages(scroller)) {
+      landOnNewAtRef.current = null;
+    }
+  }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
@@ -8630,16 +8863,24 @@ export function Chats({
       return;
     }
     pendingScrollRef.current = false;
+    if (landOnNewMessages(scroller)) {
+      landOnNewAtRef.current = null;
+      return;
+    }
     followingRef.current = true;
     followTail(scroller);
-  }, [transcriptEntries, active]);
+  }, [transcriptEntries, active, landOnNewMessages]);
   useLayoutEffect(() => {
+    if (!active) {
+      keepSeen();
+      return;
+    }
     const scroller = transcriptEndRef.current?.parentElement;
-    if (!active || !scroller || !followingRef.current) {
+    if (!scroller || !followingRef.current || returnToThread()) {
       return;
     }
     followTail(scroller);
-  }, [active]);
+  }, [active, keepSeen, returnToThread]);
   /**
    * Keep paging while what is loaded does not FILL the pane.
    *
@@ -13799,6 +14040,7 @@ export function Chats({
                             rowsShownOnCards={shownOnCards}
                             startFailures={startFailures}
                             stoppedMonitors={stoppedMonitors}
+                            newMessages={newMessagesInside}
                             threadArchived={threadArchived}
                             threadReports={hosted?.threadReports ?? null}
                             waitingItems={waitingItems}
@@ -13889,6 +14131,13 @@ export function Chats({
                                             callSeq,
                                             `entry:${callSeq}`,
                                           )}>
+                                          {unit.blocks.some(
+                                            (block) =>
+                                              transcriptEntryKey(block) ===
+                                              newMessagesKey,
+                                          ) ? (
+                                            <NewMessagesDivider />
+                                          ) : null}
                                           <CallActivityUnit
                                             blocks={unit.blocks}
                                             nodes={nodeMeta}
@@ -13975,6 +14224,10 @@ export function Chats({
                                           startSeq,
                                           `entry:${startSeq}`,
                                         )}>
+                                        {key === newMessagesKey &&
+                                        !newMessages.inside ? (
+                                          <NewMessagesDivider />
+                                        ) : null}
                                         {children}
                                       </TranscriptRow>
                                     );

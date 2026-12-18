@@ -13,6 +13,8 @@ import { jumpAnchorProps } from './jump-target';
 import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
 import { useFreshLiveItem } from './live-text-store';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
+import { NewMessagesContext, NewMessagesDivider } from './new-messages-divider';
+import { holdsNewRow } from './read-marks';
 import {
   reasoningRunFoldKey,
   type ReasoningRunPiece,
@@ -34,6 +36,7 @@ import {
   entryStartSeq,
   isCardEntry,
   type TranscriptEntry,
+  transcriptEntryKey,
   type TurnBlockEntry,
 } from './transcript-groups';
 import {
@@ -113,6 +116,11 @@ export const TurnBlock = memo(function TurnBlock({
       </span>
     );
   const mark = useContext(JumpMarkContext);
+  const newMessages = useContext(NewMessagesContext);
+  const newFrom =
+    newMessages !== null && newMessages.blockKey === transcriptEntryKey(block)
+      ? newMessages.newFrom
+      : null;
   /**
    * Each row of the block as a place a jump can land (`data-row-seq`), marked
    * the way the transcript marks its own rows — a turn runs to hundreds of
@@ -155,6 +163,18 @@ export const TurnBlock = memo(function TurnBlock({
     entries: readonly TranscriptEntry[],
   ): React.ReactNode[] => {
     const out: React.ReactNode[] = [];
+    let lineDrawn = newFrom === null;
+    const lineBefore = (piece: ReasoningRunPiece): void => {
+      const rows = piece.type === 'reasoning-run' ? piece.entries : [piece];
+      if (
+        !lineDrawn &&
+        newFrom !== null &&
+        rows.some((row) => holdsNewRow(row, newFrom))
+      ) {
+        lineDrawn = true;
+        out.push(<NewMessagesDivider key="new-messages-divider" />);
+      }
+    };
     let calls: CallBlockEntry[] = [];
     const flush = (): void => {
       const first = calls[0];
@@ -178,10 +198,14 @@ export const TurnBlock = memo(function TurnBlock({
     };
     for (const piece of withReasoningRuns(entries)) {
       if (piece.type === 'call-block') {
+        if (calls.length === 0) {
+          lineBefore(piece);
+        }
         calls.push(piece);
         continue;
       }
       flush();
+      lineBefore(piece);
       out.push(renderRow(piece));
     }
     flush();

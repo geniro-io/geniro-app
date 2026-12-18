@@ -90,7 +90,7 @@ describe('readMcpServersKey', () => {
     expect(readMcpServersKey({ mcpServers: [1] }, 'mcpServers', '/f')).toEqual({
       ok: false,
       reason:
-        '/f has an mcpServers that is not an object, so geniro will not rewrite it',
+        '/f has an mcpServers that is not an object, so Geniro will not rewrite it',
     });
     expect(
       readMcpServersKey({ mcpServers: { a: 'x' } }, 'mcpServers', '/f'),

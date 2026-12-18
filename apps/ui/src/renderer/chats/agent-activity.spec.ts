@@ -654,13 +654,18 @@ describe('membersWorkingOnlyInCalls', () => {
 describe('call threads', () => {
   // Call items are persisted under the CALLER's node; the thread belongs to
   // the callee named in the payload.
-  const callStarted = (callId: string, message: string): ChatItem =>
+  const callStarted = (
+    callId: string,
+    message: string,
+    title?: string,
+  ): ChatItem =>
     item('call_started', 'orch', {
       callId,
       callerNodeId: 'orch',
       calleeNodeId: 'worker',
       mode: 'async',
       message,
+      ...(title !== undefined ? { title } : {}),
     });
   const callResult = (
     callId: string,
@@ -676,9 +681,9 @@ describe('call threads', () => {
       sessionId,
     });
 
-  it('attributes call threads to the CALLEE with settle status and session id', () => {
+  it('attributes call threads to the CALLEE with settle status, session id and the served title', () => {
     const activity = computeAgentActivity([
-      callStarted('call-1', 'haiku about rivers'),
+      callStarted('call-1', 'haiku about rivers', 'Write a haiku'),
       callStarted('call-2', 'haiku about mountains'),
       callResult('call-1', 'ok', 'sess-1'),
     ]);
@@ -689,6 +694,7 @@ describe('call threads', () => {
         callIds: ['call-1'],
         openCallIds: [],
         message: 'haiku about rivers',
+        title: 'Write a haiku',
         status: 'completed',
         sessionId: 'sess-1',
       },
@@ -697,6 +703,7 @@ describe('call threads', () => {
         callIds: ['call-2'],
         openCallIds: ['call-2'],
         message: 'haiku about mountains',
+        title: null,
         status: 'running',
         sessionId: null,
       },
@@ -770,6 +777,7 @@ describe('call threads', () => {
         callIds: ['call-30'],
         openCallIds: ['call-30'],
         message: 'something unrelated',
+        title: null,
         status: 'running',
         sessionId: null,
       },
@@ -779,6 +787,7 @@ describe('call threads', () => {
         callIds: ['call-22', 'call-23', 'call-24'],
         openCallIds: ['call-24'],
         message: 'polish docs',
+        title: null,
         status: 'running',
         sessionId: null,
       },

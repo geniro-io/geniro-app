@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, useEffect } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { identity as sharedIdentity } from './__fixtures__/agent-identities';
 import { mountRoots } from './__tests__/mount-into-document';
@@ -421,6 +421,10 @@ describe('useSharedCapabilities', () => {
 });
 
 describe('useAgentIdentities', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   function identity(displayName: string): AgentIdentityCapability {
     return { ...sharedIdentity('claude', 'claude', 'bot'), displayName };
   }
@@ -470,6 +474,37 @@ describe('useAgentIdentities', () => {
     const renamed = await render(answer('pass', 'Claude Code'));
     expect(renamed).not.toBe(first);
     expect(renamed.map((agent) => agent.displayName)).toEqual(['Claude Code']);
+  });
+
+  it('names the agents from what this device was last told while the read is out, and keeps doing so when it fails', async () => {
+    const first = await mountIdentities();
+    await first(answer('pass', 'Claude Code'));
+    act(() => root!.unmount());
+
+    const second = await mountIdentities();
+    const before = await second(null);
+
+    expect(before.map((agent) => agent.displayName)).toEqual(['Claude Code']);
+    const live = await second(answer('pass', 'Claude'));
+    expect(live.map((agent) => agent.displayName)).toEqual(['Claude']);
+  });
+
+  it.each([
+    ['not JSON', '{'],
+    ['not a list', '{"agent":"claude"}'],
+    ['a list of something else', '[{"agent":"claude"}]'],
+  ])('starts from none when what it kept is %s', async (_name, stored) => {
+    localStorage.setItem('geniro.agentIdentities', stored);
+    const render = await mountIdentities();
+
+    expect(await render(null)).toEqual([]);
+  });
+
+  it('keeps nothing until a read has answered', async () => {
+    const render = await mountIdentities();
+    await render(null);
+
+    expect(localStorage.getItem('geniro.agentIdentities')).toBeNull();
   });
 
   it('keeps one empty array for as long as nothing has answered', async () => {

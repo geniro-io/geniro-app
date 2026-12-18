@@ -59,7 +59,7 @@ function recompute(): boolean {
 /**
  * Seed the document before React renders.
  *
- * Called from `main.tsx` ahead of `createRoot`: the attribute has to be on
+ * Called from `start-renderer.tsx` ahead of `createRoot`: the attribute has to be on
  * `<html>` for the very first paint, or a dark-theme window shows one frame of
  * cream. The window's own `backgroundColor` covers the moment before this runs
  * (main paints it from the same preference), so the two together leave no gap.

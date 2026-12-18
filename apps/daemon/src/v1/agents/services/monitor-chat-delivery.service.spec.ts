@@ -564,12 +564,12 @@ describe('MonitorChatDelivery', () => {
   it("sends nothing more when the thread's Stop came while a send that then failed was out", async () => {
     const chat = fakeChat();
     let fail: (err: Error) => void = () => undefined;
-    chat.sendMessage.mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          fail = reject;
-        }),
-    );
+    chat.sendMessage.mockImplementationOnce(() => {
+      chat.setHold('wait');
+      return new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    });
     delivery(chat);
     registry.start({
       owner,
@@ -577,12 +577,16 @@ describe('MonitorChatDelivery', () => {
       description: 'once',
       timeoutMs: 5000,
     });
-    await until(() => chat.sendMessage.mock.calls.length === 1);
+    // The line and the exit reach the chat as one event or two, so the send
+    // is awaited by its count of at least one and the monitor by its end.
+    await until(() => chat.sendMessage.mock.calls.length >= 1);
+    await registry.settled(owner.runId, 5000);
     chat.stop();
     fail(new Error('the folder is gone'));
     await new Promise((resolve) => {
       setTimeout(resolve, 50);
     });
+    chat.setHold(null);
     chat.settle();
     await new Promise((resolve) => {
       setTimeout(resolve, 50);

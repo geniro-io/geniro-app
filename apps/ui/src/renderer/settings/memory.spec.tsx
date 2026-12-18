@@ -2562,9 +2562,9 @@ describe('Memory duplicates and contradictions', () => {
     );
 
     await press(button(inDialog(), 'Stop'));
-    expect(button(inDialog(), 'Stopping after this batch…').disabled).toBe(
-      true,
-    );
+    const stopping = inDialog().querySelector('button[aria-busy="true"]');
+    expect(stopping?.textContent).toBe('Stop');
+    expect(stopping?.getAttribute('aria-disabled')).toBe('true');
     api.listMemoryFindings.mockResolvedValue({ findings: [FINDING] });
     await act(async () => {
       answer({ checked: 20, skipped: 0, findings: [FINDING] });

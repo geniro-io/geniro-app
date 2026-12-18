@@ -11,6 +11,7 @@ import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
 import { WhatsNewDialog } from './changelog/whats-new-dialog';
+import { AgentsApiContext } from './chats/agents-api-context';
 import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
@@ -1382,7 +1383,7 @@ export function App(): React.JSX.Element {
     );
   }
 
-  return (
+  const shell = (
     <CapabilitiesContext.Provider value={capabilities}>
       <PracticeSampleContext.Provider value={practice.sampleItems}>
         <PracticeProjectPresetContext.Provider value={practice.projectPreset}>
@@ -2007,5 +2008,10 @@ export function App(): React.JSX.Element {
         </PracticeProjectPresetContext.Provider>
       </PracticeSampleContext.Provider>
     </CapabilitiesContext.Provider>
+  );
+  return (
+    <AgentsApiContext.Provider value={apis?.agents ?? null}>
+      {shell}
+    </AgentsApiContext.Provider>
   );
 }

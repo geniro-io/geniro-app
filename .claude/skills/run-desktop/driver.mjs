@@ -20,6 +20,8 @@ import path from 'node:path';
 import readline from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
+import { BROWSER_KEYCHAIN_FLAGS } from '../../../scripts/stand/lib.mjs';
+
 // Repo root = three levels up from .claude/skills/run-desktop/.
 const APP_DIR = path.resolve(import.meta.dirname, '../../..');
 const OUT = path.join(APP_DIR, 'apps/ui/out/renderer');
@@ -361,7 +363,7 @@ const COMMANDS = {
     browser = await chromium.launch({
       executablePath: findChromium(),
       headless: !headed,
-      args: ['--no-sandbox', '--disable-web-security', '--force-color-profile=srgb', ...(headed ? [] : ['--disable-gpu'])],
+      args: ['--no-sandbox', ...BROWSER_KEYCHAIN_FLAGS, '--disable-web-security', '--force-color-profile=srgb', ...(headed ? [] : ['--disable-gpu'])],
     });
     // `GENIRO_RUN_PHONE=1` is an iPhone-sized touch viewport: the layout a
     // paired phone gets below `sm`, which a desktop-sized window never draws.

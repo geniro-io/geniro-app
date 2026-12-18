@@ -46,7 +46,6 @@ function render(
         error={props.error ?? null}
         title="New team"
         submitLabel="Create"
-        busyLabel="Creating…"
         {...(props.initial ? { initial: props.initial } : {})}
         maxActiveTurnsCeiling={
           props.maxActiveTurnsCeiling === undefined
@@ -101,7 +100,7 @@ function press(label: string): void {
 
 function submitButton(): HTMLButtonElement {
   return Array.from(document.querySelectorAll('button')).find((b) =>
-    /Create|Creating…/.test(b.textContent ?? ''),
+    /Create/.test(b.textContent ?? ''),
   )!;
 }
 
@@ -163,11 +162,15 @@ describe('TeamMetaDialog', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('blocks re-submitting while busy and shows the progress label', () => {
+  it('blocks re-submitting while busy, with a spinner over its own label', () => {
     render({ busy: true });
     type(nameInput(), 'Review team');
-    expect(submitButton().textContent).toBe('Creating…');
-    expect(submitButton().disabled).toBe(true);
+    expect(
+      submitButton().querySelector('[data-slot="spinner"]'),
+    ).not.toBeNull();
+    expect(submitButton().textContent).toBe('Create');
+    expect(submitButton().getAttribute('aria-busy')).toBe('true');
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
     submit();
     expect(onSubmit).not.toHaveBeenCalled();
   });

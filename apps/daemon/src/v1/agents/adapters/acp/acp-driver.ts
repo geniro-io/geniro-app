@@ -832,6 +832,18 @@ export interface AcpModelParameter {
   category?: string;
 }
 
+/**
+ * An MCP tool's own answer saying it failed. ACP closes such a call
+ * `completed` whatever the tool answered, so the answer's own flag is the only
+ * evidence; a body without the MCP result's `content` list is never read as one.
+ */
+function isMcpErrorResult(body: unknown): boolean {
+  const record = asRecord(body);
+  return (
+    record !== null && record.isError === true && Array.isArray(record.content)
+  );
+}
+
 function textOf(content: unknown): string | null {
   const block = asRecord(content);
   if (!block || asString(block.type) !== 'text') {
@@ -2754,7 +2766,10 @@ export class AcpTurnDriver {
     if (this.session.refusedToolCalls.delete(call.toolCallId)) {
       return { result: body ?? REFUSED_TOOL_RESULT, isError: true };
     }
-    return { result: body, isError: call.status === 'failed' };
+    return {
+      result: body,
+      isError: call.status === 'failed' || isMcpErrorResult(body),
+    };
   }
 
   /** A parent request stopping is not a report about its delegate's outcome. */

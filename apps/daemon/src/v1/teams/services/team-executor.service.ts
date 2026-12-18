@@ -3437,7 +3437,7 @@ export class TeamExecutorService
     );
   }
 
-  /** The user's press on a stalled call: go on with it, or stop it. */
+  /** The user's press on a call: stop it, or go on with a stalled one. */
   async settleStalledCall(
     runId: string,
     memberId: string,
@@ -3451,7 +3451,7 @@ export class TeamExecutorService
       case 'not_stalled':
         throw new ConflictException(
           'CALL_NOT_STALLED',
-          'this agent is working again, so there is nothing to stop or resume',
+          'this agent is working again, so there is nothing to resume',
         );
       case 'done':
     }

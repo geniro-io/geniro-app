@@ -576,6 +576,7 @@ function CallMessageFooter({
       calleeAgent={calleeAgent}
       caller={caller}
       running={block.status === 'running'}
+      stoppable={block.status === 'running' && block.stalled === null}
       figures={figures}
     />
   );

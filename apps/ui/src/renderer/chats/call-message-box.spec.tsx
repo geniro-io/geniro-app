@@ -118,10 +118,12 @@ function Harness({
   send,
   followUp = JOINS,
   footer = false,
+  settleStall = () => Promise.resolve(),
 }: {
   block: CallBlockEntry;
   send: CallMessageSend;
   followUp?: CallFollowUp | null;
+  settleStall?: CallMessageChannel['settleStall'];
   /** The whole-conversation footer, rather than the card. */
   footer?: boolean;
 }): React.JSX.Element {
@@ -130,10 +132,10 @@ function Harness({
     (): CallMessageChannel => ({
       runId: 'run-1',
       queues,
-      settleStall: () => Promise.resolve(),
+      settleStall,
       followUpOf: () => followUp,
     }),
-    [queues, followUp],
+    [queues, followUp, settleStall],
   );
   return (
     <CallMessageChannelContext.Provider value={channel}>
@@ -856,5 +858,70 @@ describe('messaging a call’s callee directly', () => {
     expect(
       line?.querySelector('[data-slot="call-footer-cost"]')?.textContent,
     ).toBe('$0.50');
+  });
+});
+
+describe('Stop call on a working call', () => {
+  it('stops the working call from its panel after the question, and says how a message reaches the callee', async () => {
+    const settleStall = vi.fn(() => Promise.resolve());
+    render(
+      <Harness
+        block={blockOf()}
+        send={() => Promise.resolve()}
+        settleStall={settleStall}
+      />,
+    );
+    openBox();
+    expect(
+      container.querySelector('[data-slot="call-message-hint"]')?.textContent,
+    ).toBe(
+      'Reaches Poet when its current step ends — its answer still goes to Orchestrator',
+    );
+    const stop = container.querySelector<HTMLButtonElement>(
+      '[data-slot="call-stop"]',
+    );
+    expect(stop?.textContent).toBe('Stop call');
+    act(() => stop!.click());
+    const confirm = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Stop call' && button !== stop);
+    await act(async () => {
+      confirm!.click();
+      await Promise.resolve();
+    });
+    expect(settleStall).toHaveBeenCalledWith(TARGET, 'stop');
+  });
+
+  it('offers no Stop call once the call has ended', () => {
+    const [ended] = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'poet', message: 'Write a haiku.' },
+        'orch',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'poet', callId: 'call-1' },
+        'poet',
+      ),
+      item(
+        'call_result',
+        {
+          callId: 'call-1',
+          callerNodeId: 'orch',
+          calleeNodeId: 'poet',
+          status: 'ok',
+          result: 'A haiku.',
+        },
+        'orch',
+      ),
+    ]);
+    if (ended?.type !== 'call-block') {
+      throw new Error('expected a call block');
+    }
+    expect(ended.status).not.toBe('running');
+    render(<Harness block={ended} send={() => Promise.resolve()} />);
+    openBox();
+    expect(container.querySelector('[data-slot="call-stop"]')).toBeNull();
   });
 });

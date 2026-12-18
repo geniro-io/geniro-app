@@ -6359,10 +6359,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The user's press on a stalled call. `stop` cancels it, its caller told as
-   * of any call that ends; `resume` stops the silent turn and goes on with the
-   * same call in the same conversation. Refused once the callee has spoken
-   * again: both would end work that is going on.
+   * The user's press on a call. `stop` cancels it, stalled or working, its
+   * caller told as of any call that ends; `resume` stops a silent turn and
+   * goes on with the same call in the same conversation, refused once the
+   * callee has spoken again.
    */
   settleStall(
     runId: string,
@@ -6380,21 +6380,25 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       return 'not_running';
     }
-    if (call.stalledSince === null) {
-      return 'not_stalled';
-    }
     const callee = this.calleeName(state, call.owner, call.calleeId);
-    const silentFor = elapsedText(Date.now() - call.stalledSince);
     if (choice === 'stop') {
+      const why =
+        call.stalledSince === null
+          ? 'while it was working'
+          : `— it had produced nothing for ${elapsedText(Date.now() - call.stalledSince)}`;
       call.stalledSince = null;
       this.stopCall(
         state,
         callId,
         call,
-        `CALLEE_CANCELLED: ${callee} was stopped by the user — it had produced nothing for ${silentFor}`,
+        `CALLEE_CANCELLED: ${callee} was stopped by the user ${why}`,
       );
       return 'done';
     }
+    if (call.stalledSince === null) {
+      return 'not_stalled';
+    }
+    const silentFor = elapsedText(Date.now() - call.stalledSince);
     if (
       state.capability.resumeCallee?.(callId, {
         prompt: callResumedPrompt(silentFor),

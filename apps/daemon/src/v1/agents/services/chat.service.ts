@@ -392,6 +392,7 @@ import { RunHoldRegistry } from './run-hold.registry';
 import { RunOutcomeBroker } from './run-outcome.broker';
 import { RunTeardownService } from './run-teardown.service';
 import { RunWriteQueue } from './run-write.queue';
+import { ScriptWaits } from './script-waits.registry';
 import { SkillHarvestStore } from './skill-harvest.store';
 import { SurfaceBroker, type SurfaceDrawer } from './surface.broker';
 import { SurfaceService } from './surface.service';
@@ -1101,6 +1102,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
     /** Stopped monitors its agent was not told about. Optional for the positional specs. */
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    /** Its handed-back script calls still running. Optional for the positional specs. */
+    @Optional() private readonly scriptWaits?: ScriptWaits,
   ) {}
 
   /**
@@ -10814,6 +10817,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.backgroundWork.newestShellOpenedAt(run.id),
       null,
       this.monitorStops?.count(run.id) ?? 0,
+      this.scriptWaits?.toolsOf(run.id) ?? [],
     );
   }
 

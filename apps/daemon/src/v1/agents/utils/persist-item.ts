@@ -238,6 +238,8 @@ export function runToWire(
   callsWaiting: RunCallsWait | null = null,
   /** Monitors the user stopped that their agents were not told about (`MonitorStopNotes.count`). */
   monitorsStopped = 0,
+  /** The tools of the run's handed-back script calls still running (`ScriptWaits.toolsOf`). */
+  scriptWaits: readonly string[] = [],
 ): RunWire {
   return {
     id: run.id,
@@ -252,6 +254,7 @@ export function runToWire(
     subagentsOut,
     monitorsOpen,
     monitorsStopped,
+    scriptWaits: [...scriptWaits],
     callsWaiting,
     newestShellOpenedAt:
       newestShellOpenedAt === null

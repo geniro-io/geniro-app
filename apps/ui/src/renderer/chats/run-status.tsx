@@ -185,6 +185,7 @@ export function displayRunStatus({
   monitorsRunning = false,
   monitorStopped = false,
   callsWaiting = null,
+  scriptWaiting = false,
 }: {
   /** The status on the run row, as the daemon last reported it. */
   status: RunStatusKind;
@@ -289,6 +290,12 @@ export function displayRunStatus({
    * readings like {@link monitorsRunning}.
    */
   callsWaiting?: RunCallsWait | null;
+  /**
+   * A script of this run handed back a call that still runs
+   * (`RunDto.scriptWaits`): its result reaches the agent later, so a
+   * `completed` row is `held`, outranking the weaker readings under it.
+   */
+  scriptWaiting?: boolean;
 }): RunStatusKind {
   if (awaitingAnswer) {
     return 'needs-input';
@@ -339,6 +346,9 @@ export function displayRunStatus({
   // `completed` ALONE, spelled out rather than asked of `isSettledRunStatus`:
   // failed and cancelled already returned above, and `skipped` is a team
   // node nothing ever ran, which has no commands of its own to be waiting on.
+  if (scriptWaiting && status === 'completed') {
+    return 'held';
+  }
   if (shellsRunning && status === 'completed') {
     return 'held';
   }
@@ -373,7 +383,7 @@ export type RunRowReading = Pick<
   | 'monitorsOpen'
   | 'callsWaiting'
 > &
-  Partial<Pick<RunDto, 'monitorsStopped' | 'outcome'>>;
+  Partial<Pick<RunDto, 'monitorsStopped' | 'outcome' | 'scriptWaits'>>;
 
 /**
  * {@link displayRunStatus} read off the run row alone, for a surface that holds
@@ -391,7 +401,15 @@ export function runRowStatus(run: RunRowReading): RunStatusKind {
     monitorsRunning: (run.monitorsOpen ?? 0) > 0,
     monitorStopped: endedOnStoppedMonitor(run),
     callsWaiting: run.callsWaiting ?? null,
+    scriptWaiting: waitsOnScript(run),
   });
+}
+
+/** Whether a script of this run handed back a call that still runs. */
+export function waitsOnScript(
+  run: Partial<Pick<RunDto, 'scriptWaits'>>,
+): boolean {
+  return (run.scriptWaits ?? []).length > 0;
 }
 
 /**
@@ -545,6 +563,8 @@ export interface ThreadWaits {
   /** What a `held` one waits for, where no count says it. */
   waitsFor?: RunCallsWait | 'usage-limit' | null;
   unit?: RunDto['holdingUnit'];
+  /** The geniro tools whose results a handed-back script still waits for. */
+  scripts?: readonly string[] | null;
 }
 
 /** {@link ThreadWaits} off the run row, for every surface that says a thread's status. */
@@ -558,6 +578,7 @@ export function threadWaitsOf(
         | 'subagentsOut'
         | 'callsWaiting'
         | 'holdingUnit'
+        | 'scriptWaits'
       >
     >,
 ): ThreadWaits {
@@ -570,7 +591,18 @@ export function threadWaitsOf(
         : 0,
     waitsFor: run.callsWaiting,
     unit: run.holdingUnit,
+    scripts: run.scriptWaits,
   };
+}
+
+/** What a thread waits for while a script it handed back still runs. */
+export function scriptWaitPhrase(tools: readonly string[]): string {
+  const names = [...new Set(tools)];
+  return names.length === 1 && tools.length === 1
+    ? `Waiting for the result of geniro.${names[0]}`
+    : names.length === 1
+      ? `Waiting for ${tools.length} results of geniro.${names[0]}`
+      : `Waiting for ${tools.length} script results`;
 }
 
 /** What a status phrase is read from: the display status and what it waits on. */
@@ -597,6 +629,7 @@ export function threadStatusPhrase({
   waitsFor = null,
   unit = null,
   activity = null,
+  scripts = null,
 }: ThreadStatusReading): string {
   switch (status) {
     case 'needs-input':
@@ -609,6 +642,9 @@ export function threadStatusPhrase({
       }
       if (waitsFor === 'usage-limit') {
         return 'Waiting for its usage limit';
+      }
+      if ((scripts ?? []).length > 0) {
+        return scriptWaitPhrase(scripts ?? []);
       }
       return waitsFor === 'commands' || (commands ?? 0) > 0
         ? commandsPhrase(commands ?? 1)

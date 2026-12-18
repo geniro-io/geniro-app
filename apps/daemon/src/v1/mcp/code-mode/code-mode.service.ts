@@ -22,6 +22,7 @@ import {
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
+import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
@@ -456,6 +457,7 @@ export class CodeModeService {
     shell: ShellCapability,
     private readonly processes: ProcessRegistry,
     @Optional() private readonly grants?: ChatGrants,
+    @Optional() private readonly scriptWaits?: ScriptWaits,
   ) {
     this.capabilities = [files, mcp, shell];
   }
@@ -700,21 +702,26 @@ export class CodeModeService {
         call === first
           ? 'The script stopped at this call: nothing it had after it ran. Do not make this call again.'
           : 'Do not make this call again.';
-      void call.settled.then((text) =>
-        text === null
-          ? undefined
-          : script.sink
-              .deliverLater(
-                script.context.caller,
-                `${text}\n${tail}${alreadyRanText(script)}`,
-                lateResultNotice(call.tool, text),
-              )
-              .catch((err: unknown) =>
-                this.logger.error(
-                  `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+      const waited =
+        this.scriptWaits?.begin(script.context.runId, call.tool) ??
+        (() => undefined);
+      void call.settled
+        .then((text) =>
+          text === null
+            ? undefined
+            : script.sink
+                .deliverLater(
+                  script.context.caller,
+                  `${text}\n${tail}${alreadyRanText(script)}`,
+                  lateResultNotice(call.tool, text),
+                )
+                .catch((err: unknown) =>
+                  this.logger.error(
+                    `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+                  ),
                 ),
-              ),
-      );
+        )
+        .finally(waited);
     }
     return {
       logs,

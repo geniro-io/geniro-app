@@ -9522,6 +9522,8 @@ export interface RunStatusEvent {
   monitorsOpen?: number;
   /** {@link RunWire.monitorsStopped}, sent beside {@link monitorsOpen}. */
   monitorsStopped?: number;
+  /** {@link RunWire.scriptWaits}, or `undefined` when this event says nothing about it. */
+  scriptWaits?: string[];
   /**
    * What this team run waits on now (`RunWire.callsWaiting`), or `undefined`
    * when this event says nothing about it.
@@ -10563,6 +10565,11 @@ export const RunWireSchema = z.object({
     .min(0)
     .describe(
       'Monitors the user stopped that their agents have not been told about yet; 0 when there are none',
+    ),
+  scriptWaits: z
+    .array(z.string())
+    .describe(
+      'The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run',
     ),
   callsWaiting: RunCallsWaitSchema.nullable().describe(
     'What this team run waits on while no member of it works: sub-agents, a monitor, a background command, or agents that stalled or wait on something else; null while a member works, and for a chat',

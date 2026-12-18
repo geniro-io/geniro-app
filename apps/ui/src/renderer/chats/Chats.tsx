@@ -430,6 +430,7 @@ import {
   type RunStatusKind,
   threadStatusPhrase,
   threadWaitsOf,
+  waitsOnScript,
 } from './run-status';
 import { standsAfterHandBack } from './script-payload';
 import {
@@ -1012,7 +1013,8 @@ type StatusRun = Pick<
   | 'monitorsStopped'
   | 'outcome'
   | 'callsWaiting'
->;
+> &
+  Partial<Pick<ChatRun, 'scriptWaits'>>;
 
 /** The identity of the top entry on screen, or null when there is none. */
 function topEntryKey(entries: readonly TranscriptEntry[]): string | null {
@@ -8353,6 +8355,7 @@ export function Chats({
             monitorsRunning: activeRun.monitorsOpen > 0,
             monitorStopped: endedOnStoppedMonitor(activeRun),
             callsWaiting: activeRun.callsWaiting,
+            scriptWaiting: waitsOnScript(activeRun),
           })
         : 'pending',
     [
@@ -11447,6 +11450,7 @@ export function Chats({
         monitorsRunning: run.monitorsOpen > 0,
         monitorStopped: endedOnStoppedMonitor(run),
         callsWaiting: run.callsWaiting,
+        scriptWaiting: waitsOnScript(run),
         // Row-carried for every run, not just the focused one: seeded from the
         // run list's own `holdingFor` and then kept current by the live
         // announce, which is what makes it right for a thread the user is not

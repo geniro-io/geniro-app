@@ -528,6 +528,27 @@ describe('WorkingThreadsCard', () => {
     expect(slot(plain!, 'working-thread-background')).toBeNull();
   });
 
+  it('names the call a thread’s script still waits for', async () => {
+    const el = render([
+      thread({
+        runId: 'a',
+        background: {
+          held: false,
+          subagents: 0,
+          commands: 0,
+          monitors: 0,
+          scripts: ['read_analyzed_thread'],
+        },
+      }),
+    ]);
+
+    await openPanel(el);
+
+    expect(slot(rowsOf(el)[0]!, 'working-thread-scripts')!.textContent).toBe(
+      'Waiting for the result of geniro.read_analyzed_thread',
+    );
+  });
+
   it('draws the latest message on a rail, and no rail without one', async () => {
     const el = render([
       thread({

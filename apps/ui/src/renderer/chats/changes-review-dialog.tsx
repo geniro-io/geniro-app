@@ -48,7 +48,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
-import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -1427,7 +1427,10 @@ function ChangedFilesNav({
         placeholder="Filter files"
         aria-label="Filter files"
       />
-      <Row gap={1} data-slot="review-nav-summary" className="pl-1">
+      <Row
+        gap={1}
+        data-slot="review-nav-summary"
+        className="pl-1 max-sm:gap-[16px] max-sm:pr-[8px]">
         <RowText className="flex-1 text-[12px] tabular-nums text-muted-foreground">
           {`${viewedCount} of ${fileCount} viewed`}
           {openComments + resolved > 0
@@ -1440,7 +1443,7 @@ function ChangedFilesNav({
           size="icon"
           aria-label="Collapse all"
           title="Collapse all — fold every pull request and folder"
-          className={cn('size-[24px] shrink-0', PHONE_TOUCH_REACH_TIGHT_CLASS)}
+          className={cn('size-[24px] shrink-0', PHONE_TOUCH_REACH_CLASS)}
           onClick={() => onEveryFold(false)}>
           <ChevronsDownUp className="size-[14px]" aria-hidden />
         </Button>
@@ -1450,7 +1453,7 @@ function ChangedFilesNav({
           size="icon"
           aria-label="Expand all"
           title="Expand all — unfold every pull request and folder"
-          className={cn('size-[24px] shrink-0', PHONE_TOUCH_REACH_TIGHT_CLASS)}
+          className={cn('size-[24px] shrink-0', PHONE_TOUCH_REACH_CLASS)}
           onClick={() => onEveryFold(true)}>
           <ChevronsUpDown className="size-[14px]" aria-hidden />
         </Button>

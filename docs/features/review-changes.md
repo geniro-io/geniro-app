@@ -1,6 +1,6 @@
 # 🔍 Review changes
 
-Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. Tick files Viewed, comment on a line, a range or a whole file right in the diff (hover a line, or tap it on a touch screen, for its blue + button; Shift-click another line to cover a range), and send the comments to the agent as one review; it answers under each one. Until you send them, the changes chip says how many comments are not sent. Comments stay in Geniro, never in git.
+Press a thread's changes chip to read everything it changed as a GitHub-style diff with line numbers and highlighting. Tick files Viewed, comment on a line, a range or a whole file right in the diff (hover a line, or tap it on a touch screen, for its blue + button at the edge of the line numbers; Shift-click another line to cover a range), and send the comments to the agent as one review; it answers under each one. Until you send them, the changes chip says how many comments are not sent. Comments stay in Geniro, never in git.
 
 ## Grouped by pull request
 
@@ -13,5 +13,9 @@ The files are grouped the way GitHub's Files changed groups them: each of the th
 Each pull request is one frame on the right: its heading, then its files. As you scroll, the tree marks the file at the top of the screen, or the folded folder that holds it; a file pressed in the tree stays marked until you scroll again. The tree ticks each file you marked Viewed and shows how many comments a file has, in the attention colour while some are not sent; a folder and a pull request add up what is inside them, folded or not. Drag the tree's right edge to widen or narrow it, or focus it and use the arrow keys; a double click puts it back, and the width is remembered.
 
 The changes chip adds up everything the screen shows, and its tooltip splits the figures by pull request. Every thread with a pull request has the chip, an archived one opened from the board, search or the command center included.
+
+As on GitHub, an added file has one column of line numbers and a deleted one only its old numbers; the columns are as wide as the file's longest number, so a line of a file of tens of thousands of lines keeps one height. A file's header shows how many comments it has with the same speech glyph as the tree, folded and Viewed too.
+
+In the tree a file's tick and comment count stand before its name, and only on a row that has one, so every other name starts at once. When the tree is narrow a name keeps its start and its extension and gives up its middle, and a file's line figures leave the row first; the whole path is in the row's tooltip. The dot before a file's name is its kind (modified, added, deleted, renamed), named in its tooltip. Collapse all and Expand all are the two icons beside the viewed count.
 
 On a phone the screen shows one file at a time; Files opens the same tree in a sheet from the bottom.

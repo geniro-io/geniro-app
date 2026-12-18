@@ -2232,6 +2232,7 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
       expect(button.querySelector('svg')).not.toBeNull();
       expect(button.title.startsWith(label)).toBe(true);
       expect(button.className).toContain('max-sm:after:h-touch');
+      expect(button.className).toContain('max-sm:after:min-w-touch');
     }
   });
 

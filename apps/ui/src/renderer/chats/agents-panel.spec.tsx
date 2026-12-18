@@ -112,6 +112,7 @@ afterEach(() => {
   localStorage.clear();
   expect(document.body.childElementCount).toBe(0);
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const openRoot = mountRoots();
@@ -3848,6 +3849,38 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(
       block(el, 'call-8')!.querySelector('[data-slot="agent-instance-body"]'),
     ).toBeNull();
+  });
+
+  it('holds a long brief to three lines with Show more, which opens the rest of it', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(182);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(50);
+    const brief =
+      'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd). Репо /Users/x/geniro-app.\n\nПроверь интент, код и стенд.';
+    const el = panel({
+      ...engineer,
+      threads: [
+        call('call-8', 'x', 'running', {
+          title: 'Независимая проверка PR #1055 …',
+          brief,
+        }),
+      ],
+    });
+    openAllInstances(el);
+    const body = block(el, 'call-8')!.querySelector(
+      '[data-slot="agent-instance-brief"]',
+    )!;
+    const text = body.querySelector('[data-slot="agent-instance-brief-text"]')!;
+    expect(text.className).toContain('line-clamp-3');
+    const more = [...body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Show more',
+    );
+    expect(more).toBeDefined();
+    click(more!);
+    const opened = block(el, 'call-8')!.querySelector(
+      '[data-slot="agent-instance-brief-text"]',
+    )!;
+    expect(opened.className).not.toContain('line-clamp');
+    expect(opened.textContent).toContain('Проверь интент, код и стенд.');
   });
 
   it('folds a finished instance to its heading — terminal kept — and opens it on a press', () => {

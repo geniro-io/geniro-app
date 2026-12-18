@@ -1033,6 +1033,17 @@ describe('ChangesReviewDialog — Send review', () => {
     expect(sendHeader().disabled).toBe(true);
   });
 
+  it('says the review goes to this thread’s agent in Finish your review when it opened in the thread', async () => {
+    const ctl = review({ comments: [comment()] });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    await press(sendHeader());
+
+    expect(
+      document.querySelector('[data-slot="finish-review"]')?.textContent,
+    ).toContain('One comment goes to this thread’s agent as one message.');
+  });
+
   it('names the thread the review goes to in Finish your review', async () => {
     const ctl = review({ comments: [comment()] });
     await mount(

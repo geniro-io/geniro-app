@@ -771,8 +771,8 @@ function newMessagesLineOffset(scroller: HTMLElement): number | null {
         cssZoomOf(scroller);
 }
 
-/** How many times a landing on the line is redone as rows above it settle their height. */
-const LAND_ON_NEW_RETRIES = 3;
+/** How many times a landing on the line is redone as the window's rows land and settle their height. */
+const LAND_ON_NEW_RETRIES = 12;
 
 /**
  * How many merged rows the picker shows.
@@ -1758,6 +1758,18 @@ export function Chats({
    * should, and none of its readers need to re-render when it flips.
    */
   const followingRef = useRef(true);
+  /**
+   * A landing on the New messages line that still owns the scroll position:
+   * from the landing until `LAND_ON_NEW_WINDOW_MS` later, the reader's own
+   * touch, wheel, press or key, or a jump. While it holds, the transcript does
+   * not follow its tail — a landing that hit the bottom of a window whose
+   * newer rows are still arriving is not a reader at the tail — and each
+   * change of the rows' height lands on the line again.
+   */
+  const landingHeldRef = useRef<{
+    left: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
   /**
    * Whether a finger owns the scroll position — while it does, the tail is not
    * followed (see `createTouchScrollGuard`). Created once: its state is two
@@ -3976,6 +3988,25 @@ export function Chats({
    * arriving while the user is reading further up never yanks them down; see
    * `nextFollowState` for why the naive at-bottom read was not enough.
    */
+  /** Ends a landing's hold; at its natural end a reader left at the tail follows it again. */
+  const letGoOfLanding = useLatestCallback((atEnd: boolean): void => {
+    const held = landingHeldRef.current;
+    if (held === null) {
+      return;
+    }
+    clearTimeout(held.timer);
+    landingHeldRef.current = null;
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (atEnd && scroller && isScrolledToBottom(scroller)) {
+      followingRef.current = true;
+    }
+  }, []);
+  useEffect(() => {
+    if (activeRunId === null) {
+      return;
+    }
+    return () => letGoOfLanding(false);
+  }, [activeRunId, letGoOfLanding]);
   useEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (!scroller) {
@@ -4015,12 +4046,14 @@ export function Chats({
       const readerScrollingUp =
         upwardIntentRef.current.active(now) ||
         touchGuardRef.current.active(now);
-      followingRef.current = nextFollowState(
-        followingRef.current,
-        scroller,
-        previousScrollTop,
-        readerScrollingUp,
-      );
+      followingRef.current =
+        landingHeldRef.current === null &&
+        nextFollowState(
+          followingRef.current,
+          scroller,
+          previousScrollTop,
+          readerScrollingUp,
+        );
       if (
         followingRef.current &&
         !readerScrollingUp &&
@@ -4064,13 +4097,13 @@ export function Chats({
     // `scroll` did on a phone.
     const guard = touchGuardRef.current;
     const onTouchStart = (): void => {
-      landingHeldRef.current = null;
+      letGoOfLanding(false);
       guard.touchStart(Date.now());
     };
     const onTouchEnd = (): void => guard.touchEnd(Date.now());
     const intent = upwardIntentRef.current;
     const onWheel = (event: WheelEvent): void => {
-      landingHeldRef.current = null;
+      letGoOfLanding(false);
       intent.wheel(event.deltaY, Date.now());
     };
     const onFrameGesture = (event: Event): void => {
@@ -4080,7 +4113,7 @@ export function Chats({
       }
     };
     const onPointerDown = (): void => {
-      landingHeldRef.current = null;
+      letGoOfLanding(false);
       intent.press();
     };
     const onPointerUp = (): void => intent.release(Date.now());
@@ -4089,7 +4122,7 @@ export function Chats({
         event.target === document.body ||
         (event.target instanceof Node && scroller.contains(event.target))
       ) {
-        landingHeldRef.current = null;
+        letGoOfLanding(false);
         intent.key(event.key, event.shiftKey, Date.now());
       }
     };
@@ -4136,12 +4169,6 @@ export function Chats({
     // was pure churn, and per streaming TOKEN it was churn at token rate.
   }, [activeRunId]);
 
-  /**
-   * A landing on the New messages line not yet settled: rows above it (a call
-   * card's figures, a picture) may change height right after it, which moves
-   * the line with no scroll. Let go once the reader touches the transcript.
-   */
-  const landingHeldRef = useRef<{ at: number; left: number } | null>(null);
   useEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (!scroller) {
@@ -4149,24 +4176,17 @@ export function Chats({
     }
     const relandOnNewMessages = (): boolean => {
       const held = landingHeldRef.current;
-      if (
-        held === null ||
-        held.left <= 0 ||
-        followingRef.current ||
-        Date.now() - held.at > LAND_ON_NEW_WINDOW_MS
-      ) {
-        landingHeldRef.current = null;
+      if (held === null) {
         return false;
       }
       const offset = newMessagesLineOffset(scroller);
-      if (offset === null || Math.abs(offset - NEW_MESSAGES_MARGIN_PX) <= 1) {
-        return false;
-      }
-      held.left -= 1;
-      const before = scroller.scrollTop;
-      scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
-      if (scroller.scrollTop === before) {
-        landingHeldRef.current = null;
+      if (
+        held.left > 0 &&
+        offset !== null &&
+        Math.abs(offset - NEW_MESSAGES_MARGIN_PX) > 1
+      ) {
+        held.left -= 1;
+        scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
       }
       setAboveTail(!isScrolledToBottom(scroller));
       return true;
@@ -4453,7 +4473,12 @@ export function Chats({
     (seq: number) => foldsHolding(callJumpRef.current.entries, seq),
     [],
   );
-  const { mark, jumpToSeq, jumpToLatest, backToTail } = useTranscriptJump({
+  const {
+    mark,
+    jumpToSeq: jumpToSeqOf,
+    jumpToLatest: jumpToLatestOf,
+    backToTail: backToTailOf,
+  } = useTranscriptJump({
     threadId: activeRunId,
     items,
     endRef: transcriptEndRef,
@@ -4464,6 +4489,33 @@ export function Chats({
     calls: callJumps,
     foldsHolding: foldsOfRow,
   });
+  const jumpToSeq = useLatestCallback(
+    (
+      ...args: Parameters<typeof jumpToSeqOf>
+    ): ReturnType<typeof jumpToSeqOf> => {
+      letGoOfLanding(false);
+      return jumpToSeqOf(...args);
+    },
+    [jumpToSeqOf, letGoOfLanding],
+  );
+  const jumpToLatest = useLatestCallback(
+    (
+      ...args: Parameters<typeof jumpToLatestOf>
+    ): ReturnType<typeof jumpToLatestOf> => {
+      letGoOfLanding(false);
+      return jumpToLatestOf(...args);
+    },
+    [jumpToLatestOf, letGoOfLanding],
+  );
+  const backToTail = useLatestCallback(
+    (
+      ...args: Parameters<typeof backToTailOf>
+    ): ReturnType<typeof backToTailOf> => {
+      letGoOfLanding(false);
+      return backToTailOf(...args);
+    },
+    [backToTailOf, letGoOfLanding],
+  );
 
   useEffect(() => {
     // While another view is shown this screen is mounted but hidden, and a
@@ -8559,15 +8611,24 @@ export function Chats({
     opening: number;
     stored: ReadMark | null;
     seenAt: string | null;
-  }>({ runId: null, opening: 0, stored: null, seenAt: null });
+    runKnown: boolean;
+  }>({ runId: null, opening: 0, stored: null, seenAt: null, runKnown: false });
   if (readOpeningRef.current.runId !== activeRunId) {
     readOpeningRef.current = {
       runId: activeRunId,
       opening: readOpeningRef.current.opening + 1,
       stored: activeRunId === null ? null : readReadMark(activeRunId),
       seenAt: activeRun?.seenAt ?? null,
+      runKnown: activeRun !== null,
     };
+  } else if (!readOpeningRef.current.runKnown && activeRun !== null) {
+    // An opening before the listing named the run (a reload on its address)
+    // takes the row's seenAt as the listing first gives it, before this device
+    // marks the thread seen.
+    readOpeningRef.current.seenAt = activeRun.seenAt ?? null;
+    readOpeningRef.current.runKnown = true;
   }
+  const openingSeenAt = readOpeningRef.current.seenAt;
   const opening = readOpeningRef.current.opening;
   const [readFrom, setReadFrom] = useState<{
     opening: number;
@@ -8577,12 +8638,8 @@ export function Chats({
     () =>
       threadOpening
         ? null
-        : newFromOf(
-            readOpeningRef.current.stored,
-            items,
-            readOpeningRef.current.seenAt,
-          ),
-    [threadOpening, items, opening],
+        : newFromOf(readOpeningRef.current.stored, items, openingSeenAt),
+    [threadOpening, items, opening, openingSeenAt],
   );
   const newFrom = laterReadFrom(
     readFrom !== null && readFrom.opening === opening ? readFrom.seq : null,
@@ -8625,6 +8682,8 @@ export function Chats({
         : null,
     [newMessages.inside, newMessagesKey, newFrom],
   );
+  /** Whether this screen shows the open thread to the reader right now: shown and the page visible. */
+  const shownRef = useRef(false);
   const seenThroughRef = useRef<{ runId: string | null; seq: number }>({
     runId: null,
     seq: 0,
@@ -8648,9 +8707,15 @@ export function Chats({
     }
     seenThroughRef.current.seq = Math.max(seenThroughRef.current.seq, seq);
   }, []);
+  /**
+   * Writes what the reader saw and when they stopped seeing it — only while
+   * this screen shows the thread: a page hidden or closed while another view
+   * is on screen left the thread when that view opened, and stamping that
+   * leave later would hide what another device read meanwhile.
+   */
   const keepSeen = useLatestCallback((): void => {
     const { runId, seq } = seenThroughRef.current;
-    if (runId !== null && seq > 0) {
+    if (runId !== null && seq > 0 && shownRef.current) {
       writeReadMark(runId, seq, Date.now());
     }
   }, []);
@@ -8725,7 +8790,9 @@ export function Chats({
     const onVisibility = (): void => {
       if (document.visibilityState === 'hidden') {
         keepSeen();
+        shownRef.current = false;
       } else if (active) {
+        shownRef.current = true;
         returnToThread();
       }
     };
@@ -8742,12 +8809,13 @@ export function Chats({
       if (offset === null) {
         return false;
       }
+      letGoOfLanding(false);
       followingRef.current = false;
       scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
-      landingHeldRef.current = { at: Date.now(), left: LAND_ON_NEW_RETRIES };
-      if (isScrolledToBottom(scroller)) {
-        followingRef.current = true;
-      }
+      landingHeldRef.current = {
+        left: LAND_ON_NEW_RETRIES,
+        timer: setTimeout(() => letGoOfLanding(true), LAND_ON_NEW_WINDOW_MS),
+      };
       setAboveTail(!isScrolledToBottom(scroller));
       return true;
     },
@@ -8958,8 +9026,10 @@ export function Chats({
   useLayoutEffect(() => {
     if (!active) {
       keepSeen();
+      shownRef.current = false;
       return;
     }
+    shownRef.current = document.visibilityState === 'visible';
     const scroller = transcriptEndRef.current?.parentElement;
     if (!scroller || !followingRef.current || returnToThread()) {
       return;

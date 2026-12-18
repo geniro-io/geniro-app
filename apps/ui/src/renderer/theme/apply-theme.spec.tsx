@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { initTheme, setThemePreference } from './apply-theme';
+import {
+  initTheme,
+  setThemePreference,
+  useThemePreference,
+} from './apply-theme';
 
 /**
  * jsdom ships no `matchMedia`, and this module is the one place the app reads
@@ -38,6 +44,29 @@ function stubMatchMedia(): {
     listenerCount: () => listeners.size,
   };
 }
+
+describe('useThemePreference', () => {
+  it('redraws when only the preference moves, the painted theme unchanged', () => {
+    stubMatchMedia();
+    setThemePreference('light');
+    (
+      globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+    ).IS_REACT_ACT_ENVIRONMENT = true;
+    const seen: string[] = [];
+    function Probe(): null {
+      seen.push(useThemePreference());
+      return null;
+    }
+    const container = document.createElement('div');
+    const root = createRoot(container);
+    act(() => root.render(<Probe />));
+
+    act(() => setThemePreference('system'));
+
+    expect(seen.at(-1)).toBe('system');
+    act(() => root.unmount());
+  });
+});
 
 describe('apply-theme', () => {
   let media: ReturnType<typeof stubMatchMedia>;

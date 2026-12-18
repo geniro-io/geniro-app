@@ -1101,6 +1101,24 @@ describe('withDurableChatTurn', () => {
     ).toBe(42_000);
   });
 
+  it('parks a window turn on a card the daemon holds open above the window when it dates no turn', () => {
+    const [turn] = withDurableChatTurn(
+      scanTurns([userAt('2026-10-01T10:00:20.000Z')]).open,
+      null,
+      CHAT_AGENT_KEY,
+      durableChatParking(0, [
+        item('approval_request', '2026-10-01T10:00:10.000Z', {
+          payload: { id: 'q' },
+        }),
+      ]),
+    );
+    const open = turn === undefined ? [] : [turn];
+
+    expect(openTurnWorkedMs(open, Date.parse('2026-10-01T10:01:00.000Z'))).toBe(
+      openTurnWorkedMs(open, Date.parse('2026-10-01T10:09:00.000Z')),
+    );
+  });
+
   it('reads the same open turn before and after the page holding its card is loaded', () => {
     const user = userAt('2026-10-01T10:00:00.000Z');
     const request = item('approval_request', '2026-10-01T10:00:10.000Z', {

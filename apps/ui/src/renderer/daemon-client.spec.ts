@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => {
   const emit = vi.fn();
   const close = vi.fn();
   const connect = vi.fn();
+  const disconnect = vi.fn();
   const engineClose = vi.fn();
   const socket = {
     connected: false,
@@ -48,6 +49,7 @@ const mocks = vi.hoisted(() => {
     emit,
     close,
     connect,
+    disconnect,
   };
   return {
     handlers,
@@ -55,6 +57,7 @@ const mocks = vi.hoisted(() => {
     emit,
     close,
     connect,
+    disconnect,
     engineClose,
     socket,
     io: vi.fn(() => socket),
@@ -98,6 +101,7 @@ beforeEach(() => {
   mocks.emit.mockClear();
   mocks.close.mockClear();
   mocks.connect.mockClear();
+  mocks.disconnect.mockClear();
   mocks.engineClose.mockClear();
   mocks.io.mockClear();
   mocks.socket.connected = false;
@@ -518,6 +522,32 @@ describe('DaemonClient', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('tries a socket that is not connected again at once, skipping its back-off', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    mocks.connect.mockClear();
+
+    client.reconnectNow();
+
+    expect(mocks.disconnect).toHaveBeenCalledOnce();
+    expect(mocks.connect).toHaveBeenCalledOnce();
+    expect(mocks.disconnect.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.connect.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('leaves a connected socket alone when asked to reconnect', () => {
+    const client = new DaemonClient(handle, {});
+    client.connect();
+    fireConnect();
+    mocks.connect.mockClear();
+
+    client.reconnectNow();
+
+    expect(mocks.disconnect).not.toHaveBeenCalled();
+    expect(mocks.connect).not.toHaveBeenCalled();
   });
 
   it('reports active only while its socket is, and never after close', () => {

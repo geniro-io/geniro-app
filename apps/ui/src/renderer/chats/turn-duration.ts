@@ -329,7 +329,9 @@ export function durableChatParking(
  * too: the cards it raised above the window are not there to subtract. The
  * daemon's reading also wins over a turn the window opened at a message with no
  * ending before it in the window, when the daemon's start is no later: that
- * message may have joined a turn begun above the window.
+ * message may have joined a turn begun above the window. With no start from the
+ * daemon (a run a restart settled with its card still open), such a turn is
+ * still parked on the cards the daemon says stand open.
  */
 export function withDurableChatTurn(
   open: readonly OpenTurn[],
@@ -339,10 +341,18 @@ export function withDurableChatTurn(
 ): readonly OpenTurn[] {
   const startedAt =
     turnStartedAt === null ? Number.NaN : Date.parse(turnStartedAt);
-  if (!Number.isFinite(startedAt)) {
-    return open;
-  }
   const windowTurn = open.find((turn) => turn.agentKey === agentKey);
+  if (!Number.isFinite(startedAt)) {
+    return windowTurn === undefined ||
+      windowTurn.startInWindow === true ||
+      parked.openSince.length === 0
+      ? open
+      : open.map((turn) =>
+          turn === windowTurn
+            ? { ...turn, openSince: [...parked.openSince, ...turn.openSince] }
+            : turn,
+        );
+  }
   if (windowTurn === undefined) {
     return [
       ...open,

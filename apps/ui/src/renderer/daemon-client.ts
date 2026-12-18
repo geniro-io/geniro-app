@@ -2640,6 +2640,20 @@ export class DaemonClient {
     return this.socket?.active === true;
   }
 
+  /**
+   * Try the socket again now rather than after its back-off: the daemon behind
+   * it was just started again, and a paired device's address never changes, so
+   * it keeps this socket instead of opening a new one.
+   */
+  reconnectNow(): void {
+    const socket = this.socket;
+    if (socket === null || socket.connected) {
+      return;
+    }
+    socket.disconnect();
+    socket.connect();
+  }
+
   close(): void {
     this.stopWatchingPage?.();
     this.stopWatchingPage = null;

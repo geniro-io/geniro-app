@@ -736,65 +736,70 @@ export function App(): React.JSX.Element {
   // nothing to post answers at once rather than waiting out main's bound.
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
 
-  const attachDaemon = useLatestCallback((daemonHandle: DaemonHandle): void => {
-    // The launch's start answers twice — the `onDaemonRestarted` push and the
-    // mount's own `ensureDaemon`, which joins that same start — and a second
-    // attach of one handle would only drop a socket that is already opening.
-    // A closed or daemon-ended client is replaced even for the same handle.
-    const held = handleRef.current;
-    if (
-      held !== null &&
-      clientRef.current?.isActive() === true &&
-      held.host === daemonHandle.host &&
-      held.port === daemonHandle.port &&
-      held.token === daemonHandle.token
-    ) {
-      return;
-    }
-    handleRef.current = daemonHandle;
-    setStartError(null);
-    setMigrating(null);
-    // Published for the DevTools extension's Geniro panel, which runs in an
-    // extension origin with no preload and no module graph of ours — its only
-    // channel to this page is `inspectedWindow.eval`, so the host, port and
-    // per-launch token have to be reachable from a plain global. Re-published
-    // on every attach because a daemon restart rotates the token, and a panel
-    // holding the old one would be silently unauthorised.
-    //
-    // Not a leak: this is a loopback session token the renderer already holds
-    // and sends on every request, in a window only this app loads.
-    (window as unknown as { __geniroDaemon: DaemonHandle }).__geniroDaemon =
-      daemonHandle;
-    clientRef.current?.close();
-    setConnected(false);
-    const client = new DaemonClient(daemonHandle, {
-      onOpen: () => {
-        setConnected(true);
-        // Cleared only on a connection that actually OPENED — the one event
-        // that proves the previous reason no longer holds.
-        setConnectionError(null);
-      },
-      onClose: (reason) => {
-        setConnected(false);
-        setConnectionError(`The connection dropped (${reason}).`);
-      },
-      onError: (message) => {
-        setConnected(false);
-        setConnectionError(message);
-      },
-    });
-    client.onTeamsChanged(announceTeamsChanged);
-    client.onReconnect(announceTeamsChanged);
-    if (isRemoteRuntime()) {
-      client.onAppSettingsChanged(announceRemoteSettingsChanged);
-      client.onReconnect(announceRemoteSettingsChanged);
-    }
-    clientRef.current = client;
-    client.connect();
-    setHandle(daemonHandle);
-  }, []);
+  const attachDaemon = useLatestCallback(
+    (daemonHandle: DaemonHandle): boolean => {
+      // The launch's start answers twice — the `onDaemonRestarted` push and the
+      // mount's own `ensureDaemon`, which joins that same start — and a second
+      // attach of one handle would only drop a socket that is already opening.
+      // A closed or daemon-ended client is replaced even for the same handle.
+      const held = handleRef.current;
+      if (
+        held !== null &&
+        clientRef.current?.isActive() === true &&
+        held.host === daemonHandle.host &&
+        held.port === daemonHandle.port &&
+        held.token === daemonHandle.token
+      ) {
+        return true;
+      }
+      handleRef.current = daemonHandle;
+      setStartError(null);
+      setConnectionError(null);
+      setMigrating(null);
+      // Published for the DevTools extension's Geniro panel, which runs in an
+      // extension origin with no preload and no module graph of ours — its only
+      // channel to this page is `inspectedWindow.eval`, so the host, port and
+      // per-launch token have to be reachable from a plain global. Re-published
+      // on every attach because a daemon restart rotates the token, and a panel
+      // holding the old one would be silently unauthorised.
+      //
+      // Not a leak: this is a loopback session token the renderer already holds
+      // and sends on every request, in a window only this app loads.
+      (window as unknown as { __geniroDaemon: DaemonHandle }).__geniroDaemon =
+        daemonHandle;
+      clientRef.current?.close();
+      setConnected(false);
+      const client = new DaemonClient(daemonHandle, {
+        onOpen: () => {
+          setConnected(true);
+          // Cleared only on a connection that actually OPENED — the one event
+          // that proves the previous reason no longer holds.
+          setConnectionError(null);
+        },
+        onClose: (reason) => {
+          setConnected(false);
+          setConnectionError(`The connection dropped (${reason}).`);
+        },
+        onError: (message) => {
+          setConnected(false);
+          setConnectionError(message);
+        },
+      });
+      client.onTeamsChanged(announceTeamsChanged);
+      client.onReconnect(announceTeamsChanged);
+      if (isRemoteRuntime()) {
+        client.onAppSettingsChanged(announceRemoteSettingsChanged);
+        client.onReconnect(announceRemoteSettingsChanged);
+      }
+      clientRef.current = client;
+      client.connect();
+      setHandle(daemonHandle);
+      return false;
+    },
+    [],
+  );
 
-  const connectDaemon = useLatestCallback(async (): Promise<void> => {
+  const connectDaemon = useLatestCallback(async (): Promise<boolean> => {
     setReconnecting(true);
     try {
       // Always ENSURES, on mount as on a Retry. On mount the launch's own start
@@ -803,7 +808,7 @@ export function App(): React.JSX.Element {
       // the handle once the daemon listens, or the supervisor's reason when it
       // gave up. Reading the handle instead answered "none" mid-boot, which
       // the window used to show as a red "not connected" on every launch.
-      attachDaemon(await window.geniro.ensureDaemon());
+      return attachDaemon(await window.geniro.ensureDaemon());
     } catch (err) {
       setConnected(false);
       const reason = connectFailureReason(err, isRemoteRuntime());
@@ -812,6 +817,7 @@ export function App(): React.JSX.Element {
       } else {
         setConnectionError(reason);
       }
+      return false;
     } finally {
       setReconnecting(false);
     }
@@ -828,7 +834,12 @@ export function App(): React.JSX.Element {
     return {
       reason: connectionError ?? startError,
       retrying: reconnecting,
-      onRetry: () => void connectDaemon(),
+      onRetry: () =>
+        void connectDaemon().then((kept) => {
+          if (kept) {
+            clientRef.current?.reconnectNow();
+          }
+        }),
     };
   }, [
     handle,

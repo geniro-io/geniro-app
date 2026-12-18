@@ -98,14 +98,24 @@ vi.mock('./chats/Chats', async () => {
     },
   };
 });
-const daemonClients = vi.hoisted(() => ({ live: new Set<object>() }));
+const daemonClients = vi.hoisted(() => ({
+  live: new Set<object>(),
+  reconnectsNow: 0,
+}));
 vi.mock('./daemon-client', () => ({
   DaemonClient: class {
+    constructor(
+      _handle: unknown,
+      readonly events: { onError?: (message: string) => void },
+    ) {}
     connect(): void {
       daemonClients.live.add(this);
     }
     close(): void {
       daemonClients.live.delete(this);
+    }
+    reconnectNow(): void {
+      daemonClients.reconnectsNow += 1;
     }
     readonly teamsChangedListeners: (() => void)[] = [];
     readonly reconnectListeners: (() => void)[] = [];
@@ -1704,6 +1714,94 @@ describe('App — the connection banner’s Retry', () => {
     expect(ensureDaemon).toHaveBeenCalledTimes(2);
     // The supervisor's own reason reaches the banner.
     expect(container.textContent).toContain('not answering its health check');
+  });
+
+  it('tries the held socket again at once when a Retry brings the same daemon back', async () => {
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const before = daemonClients.reconnectsNow;
+
+    await act(async () => {
+      buttonNamed('Retry')!.click();
+    });
+    await flush();
+
+    expect(daemonClients.reconnectsNow).toBe(before + 1);
+  });
+
+  it('leaves a new daemon’s fresh socket alone after a Retry', async () => {
+    const ensureDaemon = vi
+      .fn((): Promise<DaemonHandle> =>
+        Promise.resolve({ ...HANDLE, token: 'after-retry' }),
+      )
+      .mockImplementationOnce(() => Promise.resolve(HANDLE));
+    window.geniro = createPreloadStub({ ensureDaemon });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const before = daemonClients.reconnectsNow;
+
+    await act(async () => {
+      buttonNamed('Retry')!.click();
+    });
+    await flush();
+
+    expect(ensureDaemon).toHaveBeenCalledTimes(2);
+    expect(daemonClients.reconnectsNow).toBe(before);
+  });
+
+  it('drops the dead daemon’s reason once a Retry brings a new one up', async () => {
+    const ensureDaemon = vi
+      .fn((): Promise<DaemonHandle> =>
+        Promise.resolve({ ...HANDLE, token: 'after-retry' }),
+      )
+      .mockImplementationOnce(() => Promise.resolve(HANDLE));
+    window.geniro = createPreloadStub({ ensureDaemon });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const first = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+    await act(async () => {
+      first.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    expect(container.textContent).toContain('websocket error');
+
+    await act(async () => {
+      buttonNamed('Retry')!.click();
+    });
+    await flush();
+
+    expect(container.textContent).not.toContain('websocket error');
   });
 
   it('draws the connection line above the columns, with Retry, and no title bar in a browser', async () => {

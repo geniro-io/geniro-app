@@ -6,4 +6,4 @@
 ### Fixed
 
 - The working time in a chat's header no longer jumps when older messages load; it leaves out the time a question waited for your answer from the start
-- A paired phone switches to the theme you pick on your Mac at once, without reloading the page
+- A paired phone switches to the theme you pick on your Mac at once, without reloading the page, and the theme picker on either one shows the current choice

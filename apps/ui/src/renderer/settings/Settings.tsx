@@ -31,10 +31,7 @@ import {
   type UpdateChannel,
 } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
-import {
-  DEFAULT_THEME_PREFERENCE,
-  type ThemePreference,
-} from '../../shared/themes';
+import type { ThemePreference } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
   KeptSessionConfigStateDto,
@@ -88,6 +85,7 @@ import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
+import { useThemePreference } from '../theme/apply-theme';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import {
   UPDATE_CHANNEL_OPTIONS,
@@ -520,7 +518,7 @@ export function Settings({
   const [preventSleepWhileWorking, setPreventSleepWhileWorking] = useState(
     DEFAULT_SETTINGS.preventSleepWhileWorking,
   );
-  const [theme, setTheme] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
+  const theme = useThemePreference();
   const [forgetting, setForgetting] = useState(false);
   /** What the last purge reached, in words — `null` until one has run. */
   const [forgetResult, setForgetResult] = useState<string | null>(null);
@@ -548,7 +546,6 @@ export function Settings({
   const [error, setError] = useState<string | null>(null);
   const checkForUpdatesDirtyRef = useRef(false);
   const updateChannelDirtyRef = useRef(false);
-  const themeDirtyRef = useRef(false);
   const notificationsDirtyRef = useRef(false);
   const resourceAlertsDirtyRef = useRef(false);
   const archiveRetentionDirtyRef = useRef(false);
@@ -693,9 +690,6 @@ export function Settings({
       }
       if (!commandCenter.dirtyRef.current) {
         commandCenterInstructions.set(s.commandCenterInstructions ?? '');
-      }
-      if (!themeDirtyRef.current) {
-        setTheme(s.theme);
       }
       setFastActions(s.fastActions ?? []);
       setConfigProfiles(s.configProfiles ?? []);
@@ -1361,8 +1355,6 @@ export function Settings({
   const onThemeChange = useLatestCallback(
     (next: ThemePreference): void => {
       const previous = theme;
-      themeDirtyRef.current = true;
-      setTheme(next);
       setError(null);
       void saveState.save
         .track(
@@ -1370,7 +1362,6 @@ export function Settings({
           () => onThemeChange(next),
         )
         .catch((err: unknown) => {
-          setTheme(previous);
           setError(describeDaemonError(err));
         });
     },

@@ -80,6 +80,6 @@ Custom instructions:
 
 Appearance:
 
-- The picker does `persist({ theme })` plus `setThemePreference`.
+- The picker does `persist({ theme })` plus `setThemePreference`, and shows the preference `apply-theme.ts` holds (`useThemePreference`), never a copy of its own, so a pick made on another device shows on it at once.
 - Every window and paired device reads the stored theme again on `onSettingsChanged` (`main.tsx`), so a theme picked on the Mac, on a phone or by an agent's card lands everywhere without a reload.
 - `theme` gets no `??` default: `readSettings` always merges defaults.

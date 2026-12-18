@@ -87,7 +87,7 @@ const BAND_GUTTER =
   'col-span-(--review-numbers) flex items-center justify-center bg-info/20';
 
 const BAND_BUTTON =
-  'flex size-[20px] cursor-pointer items-center justify-center rounded-md text-info focus-outline is-hover:bg-info/20';
+  'flex size-[20px] cursor-pointer items-center justify-center rounded-md text-[12px] text-info focus-outline is-hover:bg-info/20';
 
 /** The number columns a file's rows need, each as wide as its longest number, and where the code starts: an added file has no old side, a deleted one no new side. */
 export function gutterOf(

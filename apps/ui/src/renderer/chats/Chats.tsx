@@ -3973,6 +3973,28 @@ export function Chats({
     [pageOlder],
   );
 
+  /** Ends a landing's hold; at its natural end a reader left at the tail follows it again. */
+  const letGoOfLanding = useLatestCallback((atEnd: boolean): void => {
+    const held = landingHeldRef.current;
+    if (held === null) {
+      return;
+    }
+    clearTimeout(held.timer);
+    landingHeldRef.current = null;
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (atEnd && scroller && isScrolledToBottom(scroller)) {
+      followingRef.current = true;
+    }
+  }, []);
+  // A layout cleanup runs before the next thread's landing in the same commit;
+  // a passive one would end that landing's hold.
+  useLayoutEffect(() => {
+    if (activeRunId === null) {
+      return;
+    }
+    return () => letGoOfLanding(false);
+  }, [activeRunId, letGoOfLanding]);
+
   /**
    * Keep the tail glued to the bottom when a block grows AFTER it rendered.
    *
@@ -3991,26 +4013,6 @@ export function Chats({
    * arriving while the user is reading further up never yanks them down; see
    * `nextFollowState` for why the naive at-bottom read was not enough.
    */
-  /** Ends a landing's hold; at its natural end a reader left at the tail follows it again. */
-  const letGoOfLanding = useLatestCallback((atEnd: boolean): void => {
-    const held = landingHeldRef.current;
-    if (held === null) {
-      return;
-    }
-    clearTimeout(held.timer);
-    landingHeldRef.current = null;
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (atEnd && scroller && isScrolledToBottom(scroller)) {
-      followingRef.current = true;
-    }
-  }, []);
-  // A layout cleanup runs before the next thread's landing in the same commit; a passive one would end that landing's hold.
-  useLayoutEffect(() => {
-    if (activeRunId === null) {
-      return;
-    }
-    return () => letGoOfLanding(false);
-  }, [activeRunId, letGoOfLanding]);
   useEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (!scroller) {
@@ -8827,6 +8829,7 @@ export function Chats({
         timer: setTimeout(() => letGoOfLanding(true), LAND_ON_NEW_WINDOW_MS),
       };
       setAboveTail(!isScrolledToBottom(scroller));
+      noteSeen();
       return true;
     },
     [],

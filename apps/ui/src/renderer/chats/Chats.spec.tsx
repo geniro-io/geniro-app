@@ -3369,6 +3369,64 @@ describe('Chats transcript auto-scroll', () => {
     }
   });
 
+  it('counts another device’s reading on a thread opened from its address before the chat list names it, and leaves the mark as it was', async () => {
+    const at = (offsetMs: number): string =>
+      new Date(Date.now() + offsetMs).toISOString();
+    const mark = JSON.stringify({ seq: 1, at: Date.now() - 120_000 });
+    localStorage.setItem('geniro.readMark.r1', mark);
+    api.listRunItems.mockResolvedValue([
+      { ...msg(1, 'assistant', 'read here'), createdAt: at(-100_000) },
+      { ...msg(2, 'assistant', 'read on the phone'), createdAt: at(-60_000) },
+      {
+        ...msg(3, 'assistant', 'came after the phone'),
+        createdAt: at(-10_000),
+      },
+    ]);
+    let nameRuns: (runs: (typeof run1)[]) => void = () => {};
+    api.listChats.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          nameRuns = resolve;
+        }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { openRunId: 'r1' });
+    await flushChats();
+    expect(rowAfterLine(container)).toContain('read on the phone');
+
+    await act(async () => {
+      nameRuns([{ ...run1, seenAt: at(-30_000) }]);
+    });
+    await flushChats();
+
+    expect(rowAfterLine(container)).toContain('came after the phone');
+    expect(localStorage.getItem('geniro.readMark.r1')).toBe(mark);
+  });
+
+  it('notes the rows a landing on the line shows, though the landing moved nothing, so leaving moves the mark past them', async () => {
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read before'),
+      msg(2, 'assistant', 'came while away'),
+    ]);
+    await clickRun(container, 'My chat');
+    expect(rowAfterLine(container)).toContain('came while away');
+
+    await clickRun(container, 'Second chat');
+
+    expect(
+      JSON.parse(localStorage.getItem('geniro.readMark.r1') ?? 'null'),
+    ).toMatchObject({ seq: 2 });
+  });
+
   it('draws the line on a thread closed and opened again, not as its first opening found it', async () => {
     api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
     const { client } = makeClient();

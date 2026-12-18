@@ -3305,7 +3305,7 @@ describe('ChatService', () => {
       void plans.propose(
         run.id,
         SINGLE_AGENT_NODE,
-        { title: 'Ship it', steps: [{ title: 'Build', detail: null }] },
+        { title: 'Ship it', steps: [{ title: 'Build' }] },
         parked.signal,
       );
       await drain();

@@ -16,6 +16,7 @@ import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
 import { DataState, LoadingState } from '../components/load-state';
 import { Button } from '../components/ui/button';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -307,7 +308,7 @@ export function Tasks({
         const focused = document.activeElement;
         if (
           moveId !== keyboardMoveId.current ||
-          (focused !== document.body &&
+          (!focusOnNothing(focused) &&
             focused?.getAttribute('data-task-id') !== taskId)
         ) {
           return;

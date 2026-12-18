@@ -205,7 +205,7 @@ describe('Dialog focus management', () => {
   function renderInApp(open: boolean): void {
     act(() => {
       root.render(
-        <main data-focus-home="" tabIndex={-1}>
+        <main data-focus-home="">
           <button type="button">In the page</button>
           <Dialog open={open} onClose={vi.fn()} title="Interrupted runs">
             <button type="button">Continue</button>
@@ -222,6 +222,33 @@ describe('Dialog focus management', () => {
     renderInApp(true);
     renderInApp(false);
     expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+
+  it('lets the app’s content take focus only until a pointer is pressed, so a press on an empty part leaves focus on nothing', () => {
+    renderInApp(false);
+    const main = container.querySelector('main')!;
+    expect(main.hasAttribute('tabindex')).toBe(false);
+
+    renderInApp(true);
+    renderInApp(false);
+    expect(main.getAttribute('tabindex')).toBe('-1');
+
+    act(() => {
+      main.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(main.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('lets the app’s content stop taking focus once focus leaves it', () => {
+    renderInApp(false);
+    const main = container.querySelector('main')!;
+    renderInApp(true);
+    renderInApp(false);
+    const control = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'In the page',
+    )!;
+    act(() => control.focus());
+    expect(main.hasAttribute('tabindex')).toBe(false);
   });
 
   it('still gives focus back to an opener in the app’s content', () => {

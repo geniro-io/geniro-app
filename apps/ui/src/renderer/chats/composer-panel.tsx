@@ -9,6 +9,7 @@ import {
   type MenuGroup,
 } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Row, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -408,7 +409,7 @@ export function ComposerPanel({
   const hover = useRowHoverGrace();
 
   React.useEffect(() => {
-    if (open && document.activeElement === document.body) {
+    if (open && focusOnNothing(document.activeElement)) {
       sheetBody.current
         ?.querySelector<HTMLElement>('button:not(:disabled)')
         ?.focus({ preventScroll: true });

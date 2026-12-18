@@ -800,6 +800,19 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     expect(managerShown()).toBe(false);
   });
 
+  it('closes the window on Escape with the keyboard on the app’s content a dialog handed it to', async () => {
+    await openManager();
+    const home = document.createElement('main');
+    home.setAttribute('data-focus-home', '');
+    document.body.append(home);
+    try {
+      escapeAt(home);
+    } finally {
+      home.remove();
+    }
+    expect(managerShown()).toBe(false);
+  });
+
   it('leaves an Escape with the keyboard nowhere to an open overlay', async () => {
     await openManager();
     twOpenInManager();

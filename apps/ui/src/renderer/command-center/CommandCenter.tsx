@@ -91,6 +91,7 @@ import { bareThreadIdentity } from '../components/thread-head';
 import { Button } from '../components/ui/button';
 import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { PaletteDot } from '../components/ui/palette-dot';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import {
@@ -655,7 +656,7 @@ export function CommandCenter({
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         event.key === 'Escape' &&
-        event.target === document.body &&
+        focusOnNothing(event.target) &&
         !event.defaultPrevented &&
         !hasEscapeLayer()
       ) {

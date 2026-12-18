@@ -1496,7 +1496,6 @@ export function App(): React.JSX.Element {
           auto-scroll would then drag the document sideways, clipping the rail. */}
                       <main
                         data-focus-home=""
-                        tabIndex={-1}
                         className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background outline-none sm:rounded-tl-card">
                         <TaskOpenContext.Provider value={openTaskFromTitleBar}>
                           {/* Above every view, because every view is made of daemon calls: a

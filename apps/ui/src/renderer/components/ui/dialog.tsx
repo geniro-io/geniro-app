@@ -13,7 +13,11 @@ import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
 import { MenuAnchorContext } from './menu-anchor';
-import { focusHomeIfLost, returnTargetOf } from './return-focus';
+import {
+  focusHomeIfLost,
+  focusOnNothing,
+  returnTargetOf,
+} from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -204,7 +208,7 @@ export function Dialog({
     }
     const opener =
       document.activeElement instanceof HTMLElement &&
-      document.activeElement !== document.body
+      !focusOnNothing(document.activeElement)
         ? document.activeElement
         : null;
     const openerGone = returnTargetOf(opener);

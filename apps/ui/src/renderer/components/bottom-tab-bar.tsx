@@ -4,6 +4,7 @@ import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
 import { closeOverlays, overlaysHoldInput } from './overlay-closers';
+import { focusOnNothing } from './ui/return-focus';
 import { cn } from './ui/utils';
 import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
@@ -77,7 +78,7 @@ export function BottomTabBar({
     const before = focusBeforeTab.current;
     const target =
       before instanceof HTMLElement &&
-      before !== document.body &&
+      !focusOnNothing(before) &&
       before.isConnected &&
       before.closest('[data-slot="bottom-tab-bar"]') === null
         ? before

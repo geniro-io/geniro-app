@@ -12,6 +12,7 @@ import {
 import { CardLayoutProvider } from '../components/transcript-card';
 import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { threadQuestionRelayOfRow } from './thread-question-card';
@@ -110,8 +111,7 @@ export function waitingOnYouLabel(cards: readonly DockCard[]): string {
 
 /** Whether the page has lost focus: it sits on the body or nowhere. */
 function focusLost(): boolean {
-  const active = document.activeElement;
-  return active === null || active === document.body;
+  return focusOnNothing(document.activeElement);
 }
 
 /**

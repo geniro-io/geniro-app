@@ -86,6 +86,7 @@ export function ConfirmDialog({
               <Button
                 type="button"
                 variant="ghost"
+                className="max-sm:h-touch"
                 disabled={busy}
                 onClick={onCancel}>
                 {cancelLabel}
@@ -93,6 +94,7 @@ export function ConfirmDialog({
               <Button
                 type="button"
                 variant={confirmVariant}
+                className="max-sm:h-touch"
                 busy={busy}
                 aria-label={busy ? busyLabel : undefined}
                 disabled={confirmDisabled}

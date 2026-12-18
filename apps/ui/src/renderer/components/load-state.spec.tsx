@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { DataState, LoadFailed } from './load-state';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -39,6 +40,26 @@ function render(
   });
   return container;
 }
+
+describe('LoadFailed Retry on a phone', () => {
+  it.each(['block', 'inline'] as const)(
+    'stretches its press target to 40px by the shared box in the %s layout and keeps the button’s own size',
+    (layout) => {
+      ({ root, container } = openRoot());
+      act(() => {
+        root!.render(
+          <LoadFailed what="your tasks" layout={layout} onRetry={vi.fn()} />,
+        );
+      });
+      const retry = container.querySelector('button')!;
+
+      expect(retry.className.split(' ')).toEqual(
+        expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
+      );
+      expect(retry.className).not.toContain('max-sm:h-touch');
+    },
+  );
+});
 
 describe('DataState', () => {
   it('names what loads before the first answer, never the empty state', () => {

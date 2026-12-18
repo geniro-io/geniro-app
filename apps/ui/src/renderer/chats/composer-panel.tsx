@@ -147,7 +147,7 @@ export const PANEL_HEADING_CLASS =
 const NOTE_CLASS = 'px-[9px] pb-[6px] text-[12px]/[16px] text-hint';
 
 const ROW_CLASS = cn(
-  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none',
+  'min-h-menu-item w-full min-w-0 rounded-lg px-[9px] text-left text-[13px] text-foreground outline-none max-sm:min-h-touch',
   'transition-colors duration-fast ease-standard focus-outline is-hover:bg-accent',
   'disabled:cursor-not-allowed disabled:text-hint [&>svg]:shrink-0',
 );

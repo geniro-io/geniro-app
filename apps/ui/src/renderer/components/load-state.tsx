@@ -5,6 +5,7 @@ import { EmptyState } from './empty-state';
 import { CopyableDetails, DetailsToggle } from './error-details';
 import { Button } from './ui/button';
 import { Spinner } from './ui/spinner';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
@@ -80,7 +81,10 @@ export function LoadFailed({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-[24px] px-[8px] text-[12px]"
+            className={cn(
+              'h-[24px] px-[8px] text-[12px]',
+              PHONE_TOUCH_REACH_CLASS,
+            )}
             onClick={onRetry}>
             Retry
           </Button>
@@ -127,7 +131,12 @@ export function LoadFailed({
         </div>
       ) : null}
       {onRetry === undefined ? null : (
-        <Button type="button" variant="ghost" size="sm" onClick={onRetry}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className={PHONE_TOUCH_REACH_CLASS}
+          onClick={onRetry}>
           Retry
         </Button>
       )}

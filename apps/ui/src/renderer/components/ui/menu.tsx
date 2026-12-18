@@ -998,7 +998,7 @@ export function Menu({
           <button
             type="button"
             data-slot="menu-back"
-            className="flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-accent-foreground"
+            className="flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-accent-foreground max-sm:min-h-touch"
             onClick={onCloseSubmenu}>
             <ChevronLeft
               aria-hidden="true"
@@ -1112,7 +1112,7 @@ export function Menu({
                         : { 'aria-selected': selected })}
                       disabled={item.disabled}
                       className={cn(
-                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard',
+                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard max-sm:min-h-touch',
                         // The colour rides a border on the row's own box, so
                         // it needs no element and no layout of its own. The
                         // left padding is reduced by exactly the border's width

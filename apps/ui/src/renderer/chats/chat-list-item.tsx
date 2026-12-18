@@ -29,6 +29,7 @@ import { PaletteDot } from '../components/ui/palette-dot';
 import { paletteMenuItems } from '../components/ui/palette-menu';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { PRACTICE_SAMPLE_TAG } from '../practice/practice-content';
@@ -870,7 +871,7 @@ export const ChatListItem = memo(function ChatListItem({
                 variant="ghost"
                 size="icon"
                 data-slot="chat-row-more"
-                className={ROW_ACTION_CLASS}
+                className={cn(ROW_ACTION_CLASS, PHONE_TOUCH_REACH_CLASS)}
                 aria-label={`More actions for ${label}`}
                 aria-haspopup="menu"
                 title="More actions"

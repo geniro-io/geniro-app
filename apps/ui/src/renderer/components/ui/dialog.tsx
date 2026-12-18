@@ -306,7 +306,9 @@ export function Dialog({
               size="icon"
               className={cn(
                 'shrink-0 text-muted-foreground',
-                isViewer ? VIEWER_HEADER_BUTTON_CLASS : 'size-[28px]',
+                isViewer
+                  ? VIEWER_HEADER_BUTTON_CLASS
+                  : 'size-[28px] max-sm:size-touch',
               )}
               aria-label="Close"
               onClick={close}>

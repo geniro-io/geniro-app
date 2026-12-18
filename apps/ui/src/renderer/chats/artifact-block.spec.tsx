@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { ArtifactCard } from './artifact-block';
@@ -606,6 +607,23 @@ describe('ArtifactCard — preview', () => {
     expect(
       container.querySelector('[data-slot="transcript-card-body"] button'),
     ).toBeNull();
+  });
+
+  it('stretches Open and the menu button to a 40px press box on a phone, in height alone because they stand 4px apart', async () => {
+    await render();
+    const reach = PHONE_TOUCH_REACH_CLASS.split(' ').filter(
+      (name) => name !== 'max-sm:after:min-w-touch',
+    );
+
+    for (const label of [
+      /^Open Migration plan full screen$/,
+      /^More for Migration plan$/,
+    ]) {
+      const names = button(label).className.split(/\s+/);
+      expect(names, String(label)).toEqual(expect.arrayContaining(reach));
+      expect(names, String(label)).toContain('max-sm:after:min-w-0');
+      expect(names, String(label)).not.toContain('max-sm:after:min-w-touch');
+    }
   });
 
   it('on a paired phone offers save in the menu, which the browser downloads, beside the rest', async () => {

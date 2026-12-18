@@ -128,6 +128,18 @@ describe('Menu', () => {
     }
   });
 
+  it('keeps the phone menu room for as many rows as the 320px desktop cap holds', () => {
+    const list = open().querySelector('[role="listbox"]')!;
+    const names = list.className.split(/\s+/);
+    const phoneCap = names.find((name) => name.startsWith('max-sm:max-h-'));
+    const phoneRows = Number(
+      /\(var\(--touch-height\)\*(\d+)\)/.exec(phoneCap ?? '')?.[1],
+    );
+
+    expect(names).toContain('max-h-[320px]');
+    expect(phoneRows).toBeGreaterThanOrEqual(Math.ceil(320 / 30));
+  });
+
   it('filters rows by the search query', () => {
     const el = open(BRANCHES, { searchPlaceholder: 'Search branches…' });
 

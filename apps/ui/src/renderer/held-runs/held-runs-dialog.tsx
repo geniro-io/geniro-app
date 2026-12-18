@@ -123,11 +123,13 @@ function HeldRunsChoice({
           <>
             <Button
               variant="outline"
+              className="max-sm:h-touch"
               disabled={answering}
               onClick={() => setChoosing(false)}>
               Back
             </Button>
             <Button
+              className="max-sm:h-touch"
               disabled={answering || continueIds.length === 0}
               onClick={() => onAnswer(continueIds, declineIds)}>
               Continue selected ({continueIds.length})
@@ -137,18 +139,21 @@ function HeldRunsChoice({
           <>
             <Button
               variant="outline"
+              className="max-sm:h-touch"
               disabled={answering}
               onClick={() => onAnswer([], allIds)}>
               Don't continue
             </Button>
             <Button
               variant="outline"
+              className="max-sm:h-touch"
               disabled={answering}
               onClick={() => setChoosing(true)}>
               Choose…
             </Button>
             <Button
               ref={continueAllRef}
+              className="max-sm:h-touch"
               disabled={answering}
               onClick={() => onAnswer(allIds, [])}>
               Continue all

@@ -1033,11 +1033,12 @@ export function Menu({
           `min-h-0` is what lets a flex CHILD shrink below its content height —
           without it the list keeps its full size and the capped panel clips
           instead of scrolling. `max-h-[320px]` stays as the cap for a panel that
-          fits: a menu is a picker, not a page. */}
+          fits: a menu is a picker, not a page. A phone's 40px rows keep the
+          room the desktop's ten 30px rows have: eleven of them. */}
       <div
         role="listbox"
         aria-labelledby={labelledBy}
-        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px]">
+        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px] max-sm:max-h-[calc(var(--touch-height)*11)]">
         {selectable.length === 0 ? (
           <p className="px-[9px] py-[8px] text-[13px] text-muted-foreground">
             {emptyLabel}

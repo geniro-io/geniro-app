@@ -19,6 +19,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Skeleton } from '../components/ui/skeleton';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useTouchDevice } from '../components/use-touch-device';
@@ -173,6 +174,12 @@ export function ArtifactFullScreenDialog({
     />
   );
 }
+
+/** The card's two buttons stand 4px apart, so their phone press boxes grow in height alone. */
+const CARD_ACTION_REACH_CLASS = cn(
+  PHONE_TOUCH_REACH_CLASS,
+  'max-sm:after:min-w-0',
+);
 
 /** A page as a compact card: a press opens it full screen, where Save and Share live. */
 function CompactArtifactCard({
@@ -363,6 +370,7 @@ function PreviewArtifactCard({
               type="button"
               variant="secondary"
               size="sm"
+              className={CARD_ACTION_REACH_CLASS}
               aria-label={`Open ${artifact.title} full screen`}
               onClick={() => setFull(true)}>
               Open
@@ -372,6 +380,7 @@ function PreviewArtifactCard({
               type="button"
               variant="ghost"
               size="icon"
+              className={CARD_ACTION_REACH_CLASS}
               aria-label={`More for ${artifact.title}`}
               aria-haspopup="menu"
               aria-expanded={menuOpen}

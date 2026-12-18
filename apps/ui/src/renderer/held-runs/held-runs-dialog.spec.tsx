@@ -99,6 +99,21 @@ describe('HeldRunsDialog', () => {
     ).toEqual(['Ship the login flow', 'Untitled run', 'Triage the inbox']);
   });
 
+  it('stands every footer button 40px tall on a phone and 28px from sm up, in both views', () => {
+    renderDialog();
+    const heights = (labels: string[]): void => {
+      for (const label of labels) {
+        const names = button(label)!.className.split(/\s+/);
+        expect(names, label).toContain('h-control');
+        expect(names, label).toContain('max-sm:h-touch');
+      }
+    };
+
+    heights(["Don't continue", 'Choose…', 'Continue all']);
+    act(() => button('Choose…')!.click());
+    heights(['Back', 'Continue selected (3)']);
+  });
+
   it('opens with Continue all focused, so Enter never declines', () => {
     renderDialog();
 

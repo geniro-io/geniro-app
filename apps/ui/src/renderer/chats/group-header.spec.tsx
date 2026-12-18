@@ -94,7 +94,7 @@ describe('GroupHeader options menu', () => {
     expect(classes).toContain('max-sm:opacity-100');
   });
 
-  it('stretches the colour dot and the options button to 40px tall on a phone, each by its own shared box, and keeps the options rows at 40px', () => {
+  it('puts the colour dot and the options button in their shared press boxes on a phone and keeps the options rows at 40px', () => {
     const el = render(
       <GroupHeader
         group={GROUP}

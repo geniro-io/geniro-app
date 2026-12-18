@@ -47,7 +47,7 @@ Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a 
 
 ## What an adapter says about its CLI
 
-- A sentence an adapter publishes — an unavailable reason, a notice, an error, a summary — names its CLI by the capitalised short name (`identity.shortName`: Claude, Codex, Grok, Cursor), never by the lowercase binary (`grok`, `cursor-agent`). A command or a file the user could type or open stays in code font or as its own word (`\`codex mcp login\``, `.codex/config.toml`). `adapters/adapter-user-text.spec.ts` walks every adapter's config and fails on the lowercase name. A vendor's own product name stays only where the user must find it in the vendor's screen.
+- A sentence an adapter publishes — an unavailable reason, a notice, an error, a summary — names its CLI by the capitalised short name (`identity.shortName`: Claude, Codex, Grok, Cursor), never by the lowercase binary (`grok`, `cursor-agent`). A command or a file the user could type or open stays in code font or as its own word (`\`codex mcp login\``, `.codex/config.toml`). `adapters/adapter-user-text.spec.ts` walks every adapter's config and fails on the lowercase name, and scans the adapters' sources for an error's `message` / `reason` / `detail`, a `new Error(…)` or a `fail(…)` that opens with it, so the sentences built while a turn or a request runs follow the same rule; a log line (`logger`, `session.log`) stays lowercase. A vendor's own product name stays only where the user must find it in the vendor's screen.
 
 ## Layout
 

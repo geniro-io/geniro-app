@@ -1177,7 +1177,7 @@ export class CodexAdapter extends AgentAdapter {
     );
     if (config === null || !config.ok) {
       throw new Error(
-        `codex did not say where "${server}" is defined, so it was left as it is${
+        `Codex did not say where "${server}" is defined, so it was left as it is${
           config?.ok === false ? `: ${config.message}` : ''
         }`,
       );
@@ -1459,7 +1459,7 @@ export class CodexAdapter extends AgentAdapter {
     if (reply === null) {
       // No answer at all is the write failing, not the request being wrong —
       // thrown, so the caller reports it as the failure it is.
-      throw new Error('codex did not answer the request to write its config');
+      throw new Error('Codex did not answer the request to write its config');
     }
     return reply.ok
       ? { ok: true, changed: true }

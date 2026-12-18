@@ -18,6 +18,8 @@ const HEADINGS = [
   'stats/Stats.tsx',
 ];
 
+const FULL_NAME_READ = /\bagentDisplayName\(|\bidentity\??\.displayName\b/;
+
 function sourcesUnder(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -36,9 +38,7 @@ function sourcesUnder(dir: string): string[] {
 describe('how an agent is named in the renderer', () => {
   it('reads the full display name only where it is a heading, and the short name everywhere else', () => {
     const readers = sourcesUnder(RENDERER)
-      .filter((path) =>
-        /agentDisplayName\(|\.displayName\b/.test(readFileSync(path, 'utf8')),
-      )
+      .filter((path) => FULL_NAME_READ.test(readFileSync(path, 'utf8')))
       .map((path) => relative(RENDERER, path))
       .sort();
     expect(readers).toEqual([...HEADINGS].sort());

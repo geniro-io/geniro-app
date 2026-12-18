@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
 import { describe, expect, it } from 'vitest';
 
 import { freshVocabularyStore } from './__tests__/fresh-vocabulary-store';
@@ -10,6 +13,21 @@ const LOWERCASE_CLI_NAME =
   /(?<![\w./~-])(grok|codex|claude|cursor-agent|cursor)(?![\w/-]|\.\w)(?! (?:app-server|exec|resume|mcp|login|auth|agent|usage|update|acp|models|status))/;
 
 const NOT_PROSE_KEYS = new Set(['expiredMarkers']);
+
+const MESSAGE_OPENING =
+  /(?:\b(?:message|reason|detail)\??:|new\s+\w*Error\(|\bfail\()\s*[`'"]((?:grok|codex|claude|cursor-agent|cursor)\b[^`'"]{0,40})/g;
+
+function adapterSources(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return entry.name === '__tests__' ? [] : adapterSources(path);
+    }
+    return entry.name.endsWith('.ts') && !entry.name.endsWith('.spec.ts')
+      ? [path]
+      : [];
+  });
+}
 
 function sentencesOf(value: unknown, key = ''): string[] {
   if (typeof value === 'string') {
@@ -69,4 +87,13 @@ describe('the words every adapter publishes about its CLI', () => {
       ).toEqual([]);
     },
   );
+
+  it('opens a message built while a turn or a request runs with a capital CLI name', () => {
+    const lowercase = adapterSources(__dirname).flatMap((path) =>
+      [...readFileSync(path, 'utf8').matchAll(MESSAGE_OPENING)]
+        .filter(([, opening]) => LOWERCASE_CLI_NAME.test(opening ?? ''))
+        .map(([opening]) => `${relative(__dirname, path)}: ${opening.trim()}`),
+    );
+    expect(lowercase).toEqual([]);
+  });
 });

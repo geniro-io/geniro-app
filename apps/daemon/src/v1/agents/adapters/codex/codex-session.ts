@@ -269,7 +269,7 @@ export class CodexSession implements TurnDriver {
     } catch (err) {
       events.push({
         type: 'error',
-        message: `codex: could not open this turn: ${
+        message: `Codex: could not open this turn: ${
           err instanceof Error ? err.message : String(err)
         }`,
       });

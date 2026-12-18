@@ -585,7 +585,7 @@ export class CodexMcpListing {
     switch (message.id) {
       case INITIALIZE_ID:
         if (failed !== null) {
-          this.fail(`codex refused the handshake: ${failed}`);
+          this.fail(`Codex refused the handshake: ${failed}`);
         }
         return;
       case CONFIG_READ_ID:
@@ -596,12 +596,12 @@ export class CodexMcpListing {
         return;
       case THREAD_START_ID: {
         if (failed !== null) {
-          this.fail(`codex could not open a thread to list from: ${failed}`);
+          this.fail(`Codex could not open a thread to list from: ${failed}`);
           return;
         }
         const threadId = asString(asRecord(asRecord(result)?.thread)?.id);
         if (threadId === null) {
-          this.fail('codex opened a thread without naming it');
+          this.fail('Codex opened a thread without naming it');
           return;
         }
         this.threadId = threadId;
@@ -619,7 +619,7 @@ export class CodexMcpListing {
     }
     this.awaitingPage = null;
     if (failed !== null) {
-      this.fail(`codex could not list its MCP servers: ${failed}`);
+      this.fail(`Codex could not list its MCP servers: ${failed}`);
       return;
     }
     const record = asRecord(result);

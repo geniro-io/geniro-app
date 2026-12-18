@@ -277,7 +277,7 @@ describe('opening a conversation', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'codex: the handshake failed: unsupported client',
+        message: 'Codex: the handshake failed: unsupported client',
       },
     ]);
     expect(
@@ -1583,7 +1583,7 @@ describe('later turns on the kept process', () => {
     expect(emitted).toEqual([
       {
         type: 'error',
-        message: 'codex: could not open this turn: no policy for this turn',
+        message: 'Codex: could not open this turn: no policy for this turn',
       },
     ]);
   });
@@ -2705,7 +2705,7 @@ describe('later turns on the kept process', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'codex: starting the turn failed: model not available',
+        message: 'Codex: starting the turn failed: model not available',
       },
     ]);
     expect(

@@ -128,7 +128,7 @@ export const GROK_ENTITLEMENT_HINT =
   'An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor.';
 
 /** The whole failure a refused prompt ends with — matched exactly as a service refusal. */
-export const GROK_ENTITLEMENT_FAILURE = `Grok Build isn't available for this account yet. ${GROK_ENTITLEMENT_HINT}`;
+export const GROK_ENTITLEMENT_FAILURE = `Grok isn't available for this account yet. ${GROK_ENTITLEMENT_HINT}`;
 
 /**
  * Why a script call under grok is not held to a rule list of grok's own: one

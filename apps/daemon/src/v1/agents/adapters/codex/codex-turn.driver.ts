@@ -779,7 +779,7 @@ export class CodexTurnDriver {
         return [
           {
             type: 'error',
-            message: `codex: ${this.describe(kind)} failed: ${message}`,
+            message: `Codex: ${this.describe(kind)} failed: ${message}`,
           },
         ];
     }

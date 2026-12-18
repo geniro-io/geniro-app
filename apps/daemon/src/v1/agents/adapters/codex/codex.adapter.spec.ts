@@ -1005,7 +1005,7 @@ describe('listings', () => {
     ).resolves.toEqual({
       ok: false,
       reason:
-        'codex could not open a thread to list from: workspace not trusted',
+        'Codex could not open a thread to list from: workspace not trusted',
     });
   });
 
@@ -1091,6 +1091,22 @@ describe('switching an MCP server', () => {
         true,
       ),
     ).rejects.toThrow('config is read-only');
+  });
+
+  it('names Codex when it does not say where a server is defined, and toggles nothing', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn(
+      '{"id":1,"result":{}}\n{"id":2,"error":{"code":-32600,"message":"config unreadable"}}\n',
+    );
+    await expect(
+      adapterWith({ groupSpawnFn }).setMcpServerEnabled(
+        '/repo',
+        'linear',
+        true,
+      ),
+    ).rejects.toThrow(
+      'Codex did not say where "linear" is defined, so it was left as it is: config unreadable',
+    );
+    expect(sentMethods(calls[0]!.stdin)).not.toContain('config/value/write');
   });
 
   it('refuses a name its config key could not address, before spawning', async () => {
@@ -1364,6 +1380,20 @@ describe('editing the MCP servers', () => {
       }),
     ).resolves.toEqual({ ok: true, changed: false });
     expect(calls).toHaveLength(1);
+  });
+
+  it('names Codex when it never answers the request to write its config', async () => {
+    const { groupSpawnFn } = oneshotSpawn([
+      answered(userLayer({})),
+      '{"id":1,"result":{}}\n',
+    ]);
+    await expect(
+      adapterWith({ groupSpawnFn }).writeMcpConfigDocument({
+        configDir: null,
+        servers: { bad: { command: 'x' } },
+        expectedVersion: 'sha256:v1',
+      }),
+    ).rejects.toThrow('Codex did not answer the request to write its config');
   });
 
   it('surfaces codex’s own validation refusal of a write', async () => {

@@ -468,7 +468,15 @@ describe('ToolUsageGroup', () => {
     expect(
       card.querySelector('[data-slot="tool-card-kind"]')?.textContent,
     ).toBe('CLI tool · Claude');
-    expect(text).toContain('Claude');
+    const byCli = [...card.querySelectorAll('section')].find(
+      (section) => section.querySelector('h3')?.textContent === 'By CLI',
+    );
+    expect(
+      [...(byCli?.querySelectorAll('li span') ?? [])].map(
+        (span) => span.textContent,
+      ),
+    ).toEqual(['Claude', '20 calls · 4 errors']);
+    expect(text).not.toContain('Claude Code');
     expect(text).toContain('Alpha');
     expect(text).toContain('No project');
     expect(text).toContain('Sub-agent');

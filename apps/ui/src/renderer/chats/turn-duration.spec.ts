@@ -7,6 +7,7 @@ import {
   cliTurnDurationMs,
   clockMs,
   continuesAfterInterrupt,
+  durableChatParking,
   formatDuration,
   heldSinceOf,
   openTurnWorkedMs,
@@ -583,6 +584,7 @@ describe('scanTurns + openTurnWorkedMs', () => {
           parkedMs: 0,
           openSince: [],
           offTurn: true,
+          startInWindow: true,
         },
       ]);
       expect(openTurnWorkedMs(open, at('2026-08-14T10:02:05.000Z'))).toBe(
@@ -1063,8 +1065,79 @@ describe('withDurableChatTurn', () => {
     expect(turn?.startedAt).toBe(Date.parse('2026-10-01T12:00:00.000Z'));
   });
 
-  it('keeps a turn the user opened at their message, whatever an older reading says', () => {
-    const { open } = scanTurns([userAt('2026-10-01T10:05:00.000Z')]);
+  it('parks a turn read from the daemon for its cards above the window', () => {
+    const start = Date.parse('2026-10-01T10:00:00.000Z');
+    const [turn] = withDurableChatTurn(
+      [],
+      '2026-10-01T10:00:00.000Z',
+      CHAT_AGENT_KEY,
+      { parkedMs: 247_000, openSince: [start - 5_000, start + 300_000] },
+    );
+
+    expect(
+      openTurnWorkedMs(turn === undefined ? [] : [turn], start + 289_000),
+    ).toBe(42_000);
+    expect(turn?.openSince).toEqual([start + 300_000]);
+  });
+
+  it('takes the daemon’s turn over one the window opened at a message delivered into it', () => {
+    const followUp = userAt('2026-10-01T10:04:20.000Z');
+    const reply = item('message', '2026-10-01T10:04:30.000Z', {
+      role: 'assistant',
+      payload: { text: 'working' },
+    });
+    const [turn] = withDurableChatTurn(
+      scanTurns([followUp, reply]).open,
+      '2026-10-01T10:00:00.000Z',
+      CHAT_AGENT_KEY,
+      durableChatParking(247_000, []),
+    );
+
+    expect(
+      openTurnWorkedMs(
+        turn === undefined ? [] : [turn],
+        Date.parse('2026-10-01T10:04:49.000Z'),
+      ),
+    ).toBe(42_000);
+  });
+
+  it('reads the same open turn before and after the page holding its card is loaded', () => {
+    const user = userAt('2026-10-01T10:00:00.000Z');
+    const request = item('approval_request', '2026-10-01T10:00:10.000Z', {
+      payload: { id: 'q' },
+    });
+    const verdict = item('approval_verdict', '2026-10-01T10:04:17.000Z', {
+      payload: { id: 'q' },
+    });
+    const reply = item('message', '2026-10-01T10:04:30.000Z', {
+      role: 'assistant',
+      payload: { text: 'working' },
+    });
+    const now = Date.parse('2026-10-01T10:04:49.000Z');
+    const daemonParking = durableChatParking(247_000, []);
+
+    const tailOnly = withDurableChatTurn(
+      scanTurns([verdict, reply]).open,
+      '2026-10-01T10:00:00.000Z',
+      CHAT_AGENT_KEY,
+      daemonParking,
+    );
+    const whole = withDurableChatTurn(
+      scanTurns([user, request, verdict, reply]).open,
+      '2026-10-01T10:00:00.000Z',
+      CHAT_AGENT_KEY,
+      daemonParking,
+    );
+
+    expect(openTurnWorkedMs(tailOnly, now)).toBe(42_000);
+    expect(openTurnWorkedMs(whole, now)).toBe(42_000);
+  });
+
+  it('keeps a turn the user opened at their message after an ending, whatever an older reading says', () => {
+    const { open } = scanTurns([
+      cliDone('2026-10-01T10:04:00.000Z', 9_000),
+      userAt('2026-10-01T10:05:00.000Z'),
+    ]);
 
     const [turn] = withDurableChatTurn(
       open,

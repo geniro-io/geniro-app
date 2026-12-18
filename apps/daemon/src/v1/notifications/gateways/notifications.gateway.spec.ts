@@ -24,6 +24,7 @@ import {
 import { PartialStreamService } from '../../agents/services/partial-stream.service';
 import { ResourceAlertEventBus } from '../../agents/services/resource-alert-events.bus';
 import type { SubagentRecoveryService } from '../../agents/services/subagent-recovery.service';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { DebugLogService } from '../../diagnostics/services/debug-log.service';
@@ -147,6 +148,52 @@ function trackedCard(approvals: ApprovalRegistry, requestId: string): void {
 }
 
 describe('NotificationsGateway', () => {
+  it('broadcasts a move of the settings copy to every client, bare, and stops on destroy', () => {
+    const snapshots = new AppSettingsSnapshotService();
+    const gw = new NotificationsGateway(
+      runtime,
+      new AgentEventBus(),
+      new ApprovalRegistry(),
+      new WsPresenceService(),
+      debugLog(),
+      new UsageEventBus(),
+      new TaskEventBus(),
+      partials(),
+      subagents(),
+      new ShareEventBus(),
+      new MemoryEventBus(),
+      new ProjectEventBus(),
+      new KnowledgeEventBus(),
+      new ResourceAlertEventBus(),
+      new BrowserBridgeService(),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      snapshots,
+    );
+    const emit = vi.fn();
+    const to = vi.fn();
+    gw.afterInit({ emit, to } as unknown as Server);
+
+    snapshots.replace({ revision: 'r1', settings: {} as never });
+    expect(emit).toHaveBeenCalledWith('app_settings_changed', {});
+    expect(to).not.toHaveBeenCalled();
+
+    gw.onModuleDestroy();
+    emit.mockClear();
+    snapshots.replace({ revision: 'r2', settings: {} as never });
+    expect(emit).not.toHaveBeenCalled();
+  });
+
   it('broadcasts a resource alert change to every client, bare', () => {
     const resourceAlerts = new ResourceAlertEventBus();
     const gw = new NotificationsGateway(

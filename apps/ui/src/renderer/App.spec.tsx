@@ -119,6 +119,9 @@ vi.mock('./daemon-client', () => ({
     onProjectsChanged(): () => void {
       return () => {};
     }
+    onAppSettingsChanged(): () => void {
+      return () => {};
+    }
     onTeamsChanged(listener: () => void): () => void {
       this.teamsChangedListeners.push(listener);
       return () => {};

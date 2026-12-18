@@ -18,6 +18,7 @@ export function emptyRunState(): RunStateDto {
     throughSeq: -1,
     turnStartedAt: null,
     turnHeldMs: 0,
+    turnCardHeldMs: 0,
     turnHeldSince: null,
   };
 }

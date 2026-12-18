@@ -7,6 +7,7 @@ import { REMOTE_ROUTE_BRIDGE } from '../../shared/remote';
 import { SEND_UNREACHABLE, sendFailureOf } from '../chats/send-failure';
 import { daemonBaseUrl } from '../daemon-api';
 import {
+  announceRemoteSettingsChanged,
   gatewayHandle,
   installRemoteBridge,
   RemoteChannelDeniedError,
@@ -226,6 +227,18 @@ describe('installRemoteBridge', () => {
 
     const unsubscribe = window.geniro.onDaemonRestarted(() => undefined);
     expect(() => unsubscribe()).not.toThrow();
+  });
+
+  it('tells the page’s settings listeners when the daemon announces the Mac’s settings moved', () => {
+    installRemoteBridge();
+    const heard = vi.fn();
+    const unsubscribe = window.geniro.onSettingsChanged(heard);
+
+    announceRemoteSettingsChanged();
+    unsubscribe();
+    announceRemoteSettingsChanged();
+
+    expect(heard).toHaveBeenCalledOnce();
   });
 
   it('answers filePath with null — a browser never exposes a File’s real filesystem path', () => {

@@ -456,6 +456,7 @@ const autopilot = new AutopilotConductor({
     });
   },
 });
+keepAlive.onTaskChanged(() => autopilot.nudge());
 
 /**
  * The drain that starts the threads the command center's manager filed and the

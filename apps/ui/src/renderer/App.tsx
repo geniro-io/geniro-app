@@ -27,6 +27,7 @@ import { NoticeHost, NoticeHostProvider } from './components/action-notice';
 import {
   AlertStrip,
   type AlertStripConnection,
+  connectFailureReason,
   shareCoveredConnection,
 } from './components/alert-strip';
 import { AppUsageButton } from './components/app-usage-button';
@@ -68,6 +69,7 @@ import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
 import type { ProjectsRequest } from './projects/Projects';
+import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';
 import { isRemoteRuntime } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
 import { formatRoute, parseRoute, type Route } from './routing';
@@ -783,6 +785,10 @@ export function App(): React.JSX.Element {
     });
     client.onTeamsChanged(announceTeamsChanged);
     client.onReconnect(announceTeamsChanged);
+    if (isRemoteRuntime()) {
+      client.onAppSettingsChanged(announceRemoteSettingsChanged);
+      client.onReconnect(announceRemoteSettingsChanged);
+    }
     clientRef.current = client;
     client.connect();
     setHandle(daemonHandle);
@@ -800,10 +806,7 @@ export function App(): React.JSX.Element {
       attachDaemon(await window.geniro.ensureDaemon());
     } catch (err) {
       setConnected(false);
-      const reason =
-        err instanceof Error
-          ? err.message
-          : 'Could not reach the local engine.';
+      const reason = connectFailureReason(err, isRemoteRuntime());
       if (handleRef.current === null) {
         setStartError(reason);
       } else {

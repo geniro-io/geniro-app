@@ -1750,6 +1750,7 @@ export class DaemonClient {
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
@@ -1989,6 +1990,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
         for (const listener of this.signInsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'app_settings_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `app_settings_changed`
+        // emit: no payload — the listener re-reads the settings it draws.
+        for (const listener of this.appSettingsChangedListeners) {
           listener();
         }
       }
@@ -2269,6 +2277,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every move of the Mac's settings, whichever window or device wrote them. */
+  onAppSettingsChanged(listener: () => void): () => void {
+    this.appSettingsChangedListeners.add(listener);
+    return () => {
+      this.appSettingsChangedListeners.delete(listener);
     };
   }
 

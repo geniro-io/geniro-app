@@ -4,15 +4,7 @@ import { join } from 'node:path';
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  type MockInstance,
-  vi,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -39,6 +31,11 @@ import {
 } from './published-artifact';
 import { FRAME_GESTURE_EVENT } from './scroll-follow';
 import { OPEN_PATH_GAP_MS } from './use-show-in-finder';
+
+const { reloadFrame } = vi.hoisted(() => ({
+  reloadFrame: vi.fn<(frame: HTMLIFrameElement, url: string) => void>(),
+}));
+vi.mock('./reload-frame', () => ({ reloadFrame }));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -644,15 +641,12 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
 });
 
 describe('ArtifactFrame — a load the page never announced itself for', () => {
-  let setSrc: MockInstance<(value: string) => void>;
-
   beforeEach(() => {
     vi.useFakeTimers();
-    setSrc = vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set');
+    reloadFrame.mockClear();
   });
 
   afterEach(() => {
-    setSrc.mockRestore();
     vi.useRealTimers();
   });
 
@@ -662,62 +656,99 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     });
   }
 
-  it('loads the page again from here once, as its own reload was refused', async () => {
+  async function settle(): Promise<void> {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+  }
+
+  it('loads the page again from here once, in place, as its own reload was refused', async () => {
     await render();
-    setSrc.mockClear();
     await post({ type: 'ready' });
     await load();
     await load();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
-    });
-    expect(setSrc.mock.calls).toEqual([[URL]]);
+    await settle();
+    expect(reloadFrame.mock.calls).toEqual([[frame(), URL]]);
 
     await load();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
-    });
-    expect(setSrc).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(reloadFrame).toHaveBeenCalledTimes(1);
   });
 
   it('loads the page again for a refused reload after a ready that landed late', async () => {
     await render();
-    setSrc.mockClear();
     await load();
     await post({ type: 'ready' });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
-    });
-    expect(setSrc).not.toHaveBeenCalled();
+    await settle();
+    expect(reloadFrame).not.toHaveBeenCalled();
 
     await load();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
-    });
-    expect(setSrc.mock.calls).toEqual([[URL]]);
+    await settle();
+    expect(reloadFrame.mock.calls).toEqual([[frame(), URL]]);
   });
 
   it('leaves a load the page announced itself for alone', async () => {
     await render();
-    setSrc.mockClear();
     await post({ type: 'ready' });
     await load();
     await post({ type: 'ready' });
     await load();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
-    });
-    expect(setSrc).not.toHaveBeenCalled();
+    await settle();
+    expect(reloadFrame).not.toHaveBeenCalled();
   });
 
   it('leaves a frame whose page never announced itself alone', async () => {
     await render();
-    setSrc.mockClear();
     await load();
+    await settle();
+    expect(reloadFrame).not.toHaveBeenCalled();
+  });
+
+  it('keeps the depth the page was reloaded at under the depths its new load reports', async () => {
+    history.replaceState(null, '');
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <Dialog open fullScreen onClose={() => {}} title="Migration plan">
+            <ArtifactFrame artifact={ARTIFACT} fill />
+          </Dialog>
+        </ArtifactUrlContext.Provider>,
+      );
     });
-    expect(setSrc).not.toHaveBeenCalled();
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const inDialog = (): HTMLIFrameElement =>
+      document.body.querySelector<HTMLIFrameElement>('[role="dialog"] iframe')!;
+    const fromFrame = async (data: Record<string, unknown>): Promise<void> => {
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { source: 'geniro-artifact', ...data },
+            source: inDialog().contentWindow,
+          }),
+        );
+      });
+    };
+    const loadInDialog = async (): Promise<void> => {
+      await act(async () => {
+        inDialog().dispatchEvent(new Event('load'));
+      });
+    };
+    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    await fromFrame({ type: 'ready' });
+    await loadInDialog();
+    await fromFrame({ type: 'depth', depth: 2 });
+    await loadInDialog();
+    await settle();
+    expect(reloadFrame).toHaveBeenCalledTimes(1);
+
+    await fromFrame({ type: 'ready' });
+    await loadInDialog();
+    await fromFrame({ type: 'depth', depth: 1 });
+    await fromFrame({ type: 'traversed' });
+    expect(go).toHaveBeenCalledWith(-4);
+    go.mockRestore();
   });
 });
 

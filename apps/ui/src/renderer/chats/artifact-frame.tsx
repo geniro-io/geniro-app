@@ -20,6 +20,7 @@ import {
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
+import { reloadFrame } from './reload-frame';
 import {
   FRAME_GESTURE_EVENT,
   type FrameGesture,
@@ -194,7 +195,9 @@ export const MAX_INLINE_HEIGHT = 520;
  * A load the page never announced itself for (its own `location.reload()`,
  * which a paired device's gateway refuses: the request comes from the frame's
  * opaque origin, which sends no `SameSite` cookie) is loaded again from here,
- * once, after {@link FRAME_READY_GRACE_MS}, as the first load was.
+ * once, after {@link FRAME_READY_GRACE_MS}, in place of the refused one, so it
+ * adds no history entry; the depth the page stood at carries over to the new
+ * load's.
  *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
  * embedder's CSP — see {@link ARTIFACT_PAGE_CSP} in the daemon's
@@ -240,6 +243,9 @@ export function ArtifactFrame({
     reloaded: false,
   });
   const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The depth the page was reloaded at by the host, under every depth its new load reports. */
+  const depthBase = useRef(0);
+  const depthShown = useRef(0);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
@@ -415,7 +421,8 @@ export function ArtifactFrame({
       }
       if (message.type === 'depth') {
         if (fill) {
-          reportFrameDepth?.(frameDepthOf(message.depth));
+          depthShown.current = depthBase.current + frameDepthOf(message.depth);
+          reportFrameDepth?.(depthShown.current);
         }
         return;
       }
@@ -499,7 +506,11 @@ export function ArtifactFrame({
     if (!fill) {
       return;
     }
-    return () => reportFrameDepth?.(0);
+    return () => {
+      depthBase.current = 0;
+      depthShown.current = 0;
+      reportFrameDepth?.(0);
+    };
   }, [fill, reportFrameDepth, artifact.artifactId, artifact.version]);
 
   useEffect(
@@ -532,7 +543,8 @@ export function ArtifactFrame({
       }
       state.reloaded = true;
       state.loads = state.readies;
-      frame.current.src = url;
+      depthBase.current = depthShown.current;
+      reloadFrame(frame.current, url);
     }, FRAME_READY_GRACE_MS);
   }, [postTheme, urlFor, artifact]);
 

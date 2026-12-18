@@ -195,6 +195,16 @@ describe('AlertStrip', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the word Retry beside the spinner while it works, as the reference draws it', () => {
+    render({ connection: connection({ retrying: true }) });
+
+    const working = button('Retry')!.querySelector(
+      '[data-slot="button-busy-label"]',
+    );
+    expect(working?.textContent).toBe('Retry');
+    expect(working?.querySelector('[data-slot="spinner"]')).not.toBeNull();
+  });
+
   it('gives focus back to what held it when the connection came back', () => {
     const field = document.createElement('textarea');
     document.body.appendChild(field);

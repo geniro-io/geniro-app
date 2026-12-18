@@ -105,7 +105,7 @@ Each area's invariants are a rule in `.claude/rules/` (table below), loaded when
 
 ### Shares
 
-`v1/shares` — encrypted share links (`ShareService`, `/v1/shares/*`, all behind `DesktopOnlyGuard`): `.claude/rules/shares.md`.
+`v1/shares` — encrypted share links (`ShareService`, `/v1/shares/*`; a paired device reaches only list, share, link and revoke, the rest is behind `DesktopOnlyGuard`): `.claude/rules/shares.md`.
 
 ### Storage
 

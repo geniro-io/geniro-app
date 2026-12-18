@@ -6,7 +6,7 @@ paths:
 
 # Shares
 
-`v1/shares` — encrypted share links for artifacts (`ShareService`, `/v1/shares/*`, all behind `DesktopOnlyGuard`).
+`v1/shares` — encrypted share links for artifacts (`ShareService`, `/v1/shares/*`). A paired device may list, share, read a link and revoke one page; the config, a place's check, sign-in and revoke-all are behind `DesktopOnlyGuard` (`.claude/rules/network-constraints.md`, item 6). `shares.controller.spec.ts` pins exactly which routes a paired device reaches.
 
 - The config is pushed by Electron main (`PUT /v1/shares/config`) on every daemon start, after a Settings restart and after each settings write that changed it; it is held in memory only. Until the first push nothing is shared (`configReceivedAt` null).
 - A share reads the newest stored version (`ArtifactStoreService.latest`, in-process only), builds the saved-file document (`ArtifactPageService.document`, which carries no audio or video — those are served only to the framed page) with the pressed theme baked in (`portable-artifact.ts`; an agent's share reuses the last press's theme), encrypts it (`share-envelope.ts`: AES-256-GCM, fresh IV per upload, AAD `geniro-share-v1`) and uploads only the envelope from a 0600 temp file.

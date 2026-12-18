@@ -9133,12 +9133,9 @@ export function Chats({
           ),
     [transcriptRows, arrivals, activeRunId, arrived],
   );
-  /**
-   * The open run's shared pages and the Share control's actions. Desktop only:
-   * a paired phone gets no control, and the daemon refuses it anyway.
-   */
+  /** The open run's shared pages and the Share control's actions. */
   const artifactSharing = useArtifactSharing(
-    isRemoteRuntime() ? null : apis.shares,
+    apis.shares,
     joinedRunId,
     latestShowArtifactResult,
     client,

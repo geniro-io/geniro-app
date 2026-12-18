@@ -488,6 +488,14 @@ describe('withInlineImages', () => {
     expect(out).toBe(`<img src="${uriOf(PICTURE)}">`);
   });
 
+  it('writes a picture written as <image>, which a browser draws as <img>, into the page too', () => {
+    const out = withInlineImages(`<image src="images/${FILE}">`, () => ({
+      mediaType: 'image/png',
+      bytes: PICTURE,
+    }));
+    expect(out).toBe(`<image src="${uriOf(PICTURE)}">`);
+  });
+
   it('leaves a reference the store does not hold exactly as written', () => {
     // A null answer must keep the relative reference, not write the word "null"
     // into the page where the picture should be.
@@ -520,6 +528,16 @@ describe('withInlineImages', () => {
       }),
     ).toBe(html);
     expect(asks).toBe(1);
+  });
+
+  it('still writes a stored picture into a script string of a version stored before scripts were skipped', () => {
+    const out = withInlineImages(
+      `<script>box.innerHTML = '<img src="images/${FILE}">';</script>`,
+      () => ({ mediaType: 'image/png', bytes: PICTURE }),
+    );
+    expect(out).toBe(
+      `<script>box.innerHTML = '<img src="${uriOf(PICTURE)}">';</script>`,
+    );
   });
 
   it('asks only about a name this store writes, and leaves every other source as written', () => {

@@ -613,8 +613,23 @@ describe('MonitorChatDelivery', () => {
       description: 'next',
       timeoutMs: 5000,
     });
-    await until(() => chat.sendMessage.mock.calls.length === 2);
-    expect(chat.sendMessage.mock.calls[1]![1]).toContain('again');
+    // Its line and its exit can reach the chat as one send or, on a loaded
+    // machine, as two: what is pinned is what the sends after the failed one
+    // carry together, each line once.
+    const monitorsSent = () =>
+      chat.sendMessage.mock.calls
+        .slice(1)
+        .flatMap(([, , , options]) => options?.hostRow?.monitors ?? []);
+    await until(() => monitorsSent().some((entry) => entry.event === 'end'));
+
+    expect(monitorsSent().flatMap((entry) => entry.lines)).toEqual(['again']);
+    expect(monitorsSent().every((entry) => entry.id === 'm2')).toBe(true);
+    expect(
+      chat.sendMessage.mock.calls
+        .slice(1)
+        .map(([, sent]) => sent)
+        .join('\n'),
+    ).not.toContain('monitor="m1"');
   }, 20_000);
 
   it('records the end of output whose sends never wrote their opening row', async () => {

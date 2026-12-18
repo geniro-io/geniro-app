@@ -680,6 +680,23 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     expect(setSrc).toHaveBeenCalledTimes(1);
   });
 
+  it('loads the page again for a refused reload after a ready that landed late', async () => {
+    await render();
+    setSrc.mockClear();
+    await load();
+    await post({ type: 'ready' });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+    expect(setSrc).not.toHaveBeenCalled();
+
+    await load();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+    expect(setSrc.mock.calls).toEqual([[URL]]);
+  });
+
   it('leaves a load the page announced itself for alone', async () => {
     await render();
     setSrc.mockClear();

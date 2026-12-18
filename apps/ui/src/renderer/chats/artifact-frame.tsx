@@ -57,12 +57,14 @@ interface FramePicture {
 }
 
 /**
- * Whether the page announced itself for the frame's newest load, whether it
- * ever did, and whether the host already loaded it again for a load that did
- * not.
+ * The frame's loads and the page's `ready`s counted since the host last
+ * loaded it again (a `ready` may land before or after its own load), whether
+ * the page ever announced itself, and whether the host already loaded it again
+ * for a load the page did not announce.
  */
 interface FrameLoads {
-  ready: boolean;
+  loads: number;
+  readies: number;
   everReady: boolean;
   reloaded: boolean;
 }
@@ -232,7 +234,8 @@ export function ArtifactFrame({
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
   const loads = useRef<FrameLoads>({
-    ready: false,
+    loads: 0,
+    readies: 0,
     everReady: false,
     reloaded: false,
   });
@@ -403,7 +406,9 @@ export function ArtifactFrame({
         return;
       }
       if (message.type === 'ready') {
-        loads.current = { ready: true, everReady: true, reloaded: false };
+        loads.current.readies += 1;
+        loads.current.everReady = true;
+        loads.current.reloaded = false;
         postTheme();
         restoreAnswers();
         return;
@@ -508,10 +513,7 @@ export function ArtifactFrame({
 
   const frameLoaded = useLatestCallback((): void => {
     postTheme();
-    if (loads.current.ready) {
-      loads.current.ready = false;
-      return;
-    }
+    loads.current.loads += 1;
     if (loadCheck.current !== null) {
       clearTimeout(loadCheck.current);
     }
@@ -520,7 +522,7 @@ export function ArtifactFrame({
       const state = loads.current;
       const url = urlFor?.(artifact);
       if (
-        state.ready ||
+        state.readies >= state.loads ||
         !state.everReady ||
         state.reloaded ||
         frame.current === null ||
@@ -529,6 +531,7 @@ export function ArtifactFrame({
         return;
       }
       state.reloaded = true;
+      state.loads = state.readies;
       frame.current.src = url;
     }, FRAME_READY_GRACE_MS);
   }, [postTheme, urlFor, artifact]);

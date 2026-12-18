@@ -30,6 +30,30 @@ function isStacked(stacked: string, token: string): boolean {
 /** The page tokens whose entries an open page holds right now. */
 const held = new Set<string>();
 
+/**
+ * Goes `depth` entries back in this document's own history. A frame on the page
+ * adds entries to the same history (an agent's page turning its slides), so
+ * `history.go` would step back inside the frame; the Navigation API lists this
+ * document's entries alone, where the browser has it.
+ */
+function goBack(depth: number): void {
+  const navigation = (window as { navigation?: Navigation }).navigation;
+  const index = navigation?.currentEntry?.index ?? -1;
+  const target =
+    index >= depth ? navigation?.entries()[index - depth] : undefined;
+  if (navigation === undefined || target === undefined) {
+    if (depth === 1) {
+      history.back();
+    } else {
+      history.go(-depth);
+    }
+    return;
+  }
+  const result = navigation.traverseTo(target.key);
+  result.committed?.catch(() => undefined);
+  result.finished?.catch(() => undefined);
+}
+
 function entryState(): EntryState {
   const state: unknown = history.state;
   return typeof state === 'object' && state !== null
@@ -194,7 +218,7 @@ export function usePhoneBackEntry(
         if (above !== null && !held.has(above)) {
           pushedRef.current = false;
           poppingRef.current = true;
-          history.back();
+          goBack(1);
         }
         return;
       }
@@ -215,13 +239,11 @@ export function usePhoneBackEntry(
         tokenRef.current === null ? -1 : stack.lastIndexOf(tokenRef.current);
       pushedRef.current = false;
       poppingRef.current = true;
-      const depth = index < 0 ? 1 : stack.length - index;
-      if (depth === 1) {
-        history.back();
-      } else {
-        history.go(-depth);
-      }
-    } else if (!poppingRef.current) {
+      goBack(index < 0 ? 1 : stack.length - index);
+    } else {
+      // Also a press while an earlier pop has not landed: a frame's own entry
+      // took it, so the page closes without one.
+      poppingRef.current = false;
       onBackRef.current();
     }
   }, []);

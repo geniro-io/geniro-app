@@ -169,7 +169,7 @@ export function ArtifactFullScreenDialog({
       artifact={artifact}
       open={open}
       onClose={onClose}
-      action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
+      saver={saver}
     />
   );
 }
@@ -473,8 +473,8 @@ function PreviewArtifactCard({
                 {facts}
               </p>
             )}
-            {saver.error === null ? null : (
-              <ErrorText className="text-xs">{saver.error}</ErrorText>
+            {saver.failure === null ? null : (
+              <ErrorText className="text-xs">{saver.failure.message}</ErrorText>
             )}
             <ArtifactShareStrip artifact={artifact} />
           </div>
@@ -484,7 +484,7 @@ function PreviewArtifactCard({
         artifact={artifact}
         open={full}
         onClose={() => setFull(false)}
-        action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
+        saver={saver}
       />
     </TranscriptCard>
   );
@@ -615,8 +615,10 @@ function FramedArtifactCard({
           {artifact.summary}
         </p>
       )}
-      {saver.error !== null && (
-        <ErrorText className="mb-1.5 text-xs">{saver.error}</ErrorText>
+      {saver.failure !== null && (
+        <ErrorText className="mb-1.5 text-xs">
+          {saver.failure.message}
+        </ErrorText>
       )}
       <ArtifactShareStrip artifact={artifact} />
       {open && (
@@ -659,7 +661,7 @@ function FramedArtifactCard({
         artifact={artifact}
         open={full}
         onClose={() => setFull(false)}
-        action={<ArtifactSaveButton artifact={artifact} saver={saver} />}
+        saver={saver}
       />
     </div>
   );

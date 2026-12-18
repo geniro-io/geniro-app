@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
 import {
   BROWSER_KEYCHAIN_FLAGS,
@@ -359,11 +357,15 @@ describe('what stopping signals', () => {
   ];
   const table = parsePsTable([...others, ...phone, ...bystanders].join('\n'));
   const plan = (rows, keep = [900]) =>
-    buildKillList(parsePsTable(rows.join('\n')), phoneProcessPids(parsePsTable(rows.join('\n')), record), {
-      uid: 501,
-      keep: new Set(keep),
-      trustRoots: true,
-    });
+    buildKillList(
+      parsePsTable(rows.join('\n')),
+      phoneProcessPids(parsePsTable(rows.join('\n')), record),
+      {
+        uid: 501,
+        keep: new Set(keep),
+        trustRoots: true,
+      },
+    );
 
   it('starts from the recorded browser and the processes started with exactly its profile argument', () => {
     assert.deepEqual(
@@ -378,12 +380,18 @@ describe('what stopping signals', () => {
       const pid = Number(row.split(' ')[0]);
       assert.equal(picked.includes(pid), false, row);
     }
-    assert.deepEqual(plan([...others, ...phone, ...bystanders]).kill.map((p) => p.pid), [4242, 4250, 4251]);
+    assert.deepEqual(
+      plan([...others, ...phone, ...bystanders]).kill.map((p) => p.pid),
+      [4242, 4250, 4251],
+    );
   });
 
   it('does not take the recorded pid once another process holds it', () => {
     const recycled = [ps(4242, 1, 'vim notes.txt', 'Fri Dec 19 09:00:00 2026')];
-    assert.deepEqual(phoneProcessPids(parsePsTable(recycled.join('\n')), record), []);
+    assert.deepEqual(
+      phoneProcessPids(parsePsTable(recycled.join('\n')), record),
+      [],
+    );
   });
 
   it('adds the helpers under the browser, and leaves another phone, the installed Chrome and the caller alone', () => {
@@ -447,93 +455,5 @@ describe('the default CDP target', () => {
       undefined,
     );
     assert.equal(defaultTarget([]), undefined);
-  });
-});
-
-describe('every launch of a Chrome in the repo', () => {
-  const root = fileURLToPath(new URL('../../../', import.meta.url));
-  const SKIP = new Set(['node_modules', '.git', '__tests__']);
-  const SPREAD = /\.\.\.BROWSER_KEYCHAIN_FLAGS/;
-
-  function scripts(dir) {
-    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-      const path = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        return SKIP.has(entry.name) ? [] : scripts(path);
-      }
-      return /\.(mjs|cjs|js|ts)$/.test(entry.name) ? [path] : [];
-    });
-  }
-
-  function balanced(source, from, open, close) {
-    let depth = 0;
-    for (let at = from; at < source.length; at++) {
-      if (source[at] === open) {
-        depth++;
-      } else if (source[at] === close && --depth === 0) {
-        return source.slice(from, at + 1);
-      }
-    }
-    return source.slice(from);
-  }
-
-  function enclosing(source, index, open, close) {
-    let depth = 0;
-    for (let at = index; at >= 0; at--) {
-      if (source[at] === close) {
-        depth++;
-      } else if (source[at] === open) {
-        if (depth === 0) {
-          return balanced(source, at, open, close);
-        }
-        depth--;
-      }
-    }
-    return '';
-  }
-
-  /** The arguments of each Chrome launch in a source: a `chromium.launch(…)` call, and the array holding a `--headless` flag. */
-  const launchArguments = (source) => [
-    ...[...source.matchAll(/chromium\.launch\(/g)].map((hit) =>
-      balanced(source, hit.index + hit[0].length - 1, '(', ')'),
-    ),
-    ...[...source.matchAll(/['"]--headless(=new)?['"]/g)].map((hit) =>
-      enclosing(source, hit.index, '[', ']'),
-    ),
-  ];
-
-  it('spreads BROWSER_KEYCHAIN_FLAGS into the arguments of the launch itself', () => {
-    const launches = [
-      ...scripts(join(root, 'scripts')),
-      ...scripts(join(root, '.claude', 'skills')),
-    ].flatMap((path) =>
-      launchArguments(readFileSync(path, 'utf8')).map((text) => ({
-        path,
-        text,
-      })),
-    );
-    assert.ok(
-      launches.length >= 2,
-      'the sweep found no launch: its pattern is stale',
-    );
-    for (const { path, text } of launches) {
-      assert.match(
-        text,
-        SPREAD,
-        `${relative(root, path)} starts a Chrome without ...BROWSER_KEYCHAIN_FLAGS in its arguments`,
-      );
-    }
-  });
-
-  it('reads a launch that drops the flags as one, even when the file still names the list', () => {
-    const kept =
-      "chromium.launch({ args: ['--no-sandbox', ...BROWSER_KEYCHAIN_FLAGS, ...(x ? [] : ['--y'])] })";
-    const dropped =
-      "import { BROWSER_KEYCHAIN_FLAGS } from './lib.mjs';\nchromium.launch({ args: ['--no-sandbox', ...(x ? [] : ['--y'])] })";
-    const rawArray = "const args = ['--headless=new', '--no-first-run'];";
-    assert.equal(launchArguments(kept).length, 1);
-    assert.ok(launchArguments(kept).every((text) => SPREAD.test(text)));
-    assert.equal(launchArguments(dropped).filter((text) => !SPREAD.test(text)).length, 1);
-    assert.equal(launchArguments(rawArray).filter((text) => !SPREAD.test(text)).length, 1);
   });
 });

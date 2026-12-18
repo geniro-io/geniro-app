@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 export const SLOT_COUNT = 10;
@@ -635,7 +635,10 @@ export async function pointerClick(call, box) {
 
 export async function tap(call, box) {
   const point = [{ x: box.x, y: box.y }];
-  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
+  await call('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: point,
+  });
   await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
@@ -730,7 +733,8 @@ export async function cdpSession(target) {
   ws.onmessage = (event) => {
     const message = JSON.parse(String(event.data));
     if (message.method) {
-      for (const listener of listeners.get(message.method) ?? []) listener(message.params);
+      for (const listener of listeners.get(message.method) ?? [])
+        listener(message.params);
       return;
     }
     pending.get(message.id)?.(message);
@@ -738,7 +742,11 @@ export async function cdpSession(target) {
   };
   const on = (method, listener) => {
     listeners.set(method, [...(listeners.get(method) ?? []), listener]);
-    return () => listeners.set(method, (listeners.get(method) ?? []).filter((l) => l !== listener));
+    return () =>
+      listeners.set(
+        method,
+        (listeners.get(method) ?? []).filter((l) => l !== listener),
+      );
   };
   await new Promise((done, fail) => {
     ws.onopen = done;
@@ -847,4 +855,240 @@ export async function signalList(
 
 export function formatProc(proc) {
   return `${String(proc.pid).padStart(7)} ${String(proc.ppid).padStart(7)}  ${proc.command.slice(0, 160)}`;
+}
+
+// Without these two flags Chromium reads its "Safe Storage" key from the
+// login Keychain and macOS asks the user for their password.
+export const BROWSER_KEYCHAIN_FLAGS = [
+  '--use-mock-keychain',
+  '--password-store=basic',
+];
+
+export const PHONES_ROOT = join(STANDS_ROOT, 'phones');
+export const PHONE_WIDTH = { min: 320, max: 480, default: 390 };
+export const PHONE_HEIGHT = 844;
+export const PHONE_SCALE = 3;
+
+/** The `cdp.mjs` chain that makes a page a phone: a headless window is never narrower than 500px, so the width is set over CDP on every connection. */
+export const phoneDrive = (port, width) =>
+  `node scripts/stand/cdp.mjs ${port} phone ${width}x${PHONE_HEIGHT} then`;
+export const PHONE_USER_AGENT =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+/** The phone's CDP port: its slot's stand CDP port + 6, which no stand port uses. */
+export function phonePort(slot) {
+  return slotPorts(slot).cdp + 6;
+}
+
+export function pickPhoneSlot(hasListener) {
+  for (let slot = 0; slot < SLOT_COUNT; slot++) {
+    if (!hasListener(phonePort(slot))) {
+      return slot;
+    }
+  }
+  return null;
+}
+
+export function parsePhoneWidth(value) {
+  const width = Number(value);
+  if (
+    !Number.isInteger(width) ||
+    width < PHONE_WIDTH.min ||
+    width > PHONE_WIDTH.max
+  ) {
+    throw new Error(
+      `--width must be a whole number of pixels ${PHONE_WIDTH.min}-${PHONE_WIDTH.max}, got "${value}"`,
+    );
+  }
+  return width;
+}
+
+export function parsePhoneUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`--url must be an http(s) address, got "${value}"`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`--url must be an http(s) address, got "${value}"`);
+  }
+  return url.href;
+}
+
+export function phoneProfileDir(port, id) {
+  return join(PHONES_ROOT, `phone-${port}-${id}`);
+}
+
+export const phoneStatePath = (port) => join(PHONES_ROOT, `phone-${port}.json`);
+
+export const phoneLogPath = (profile) => `${profile}.log`;
+
+/** A one-off profile this helper made: a direct child of PHONES_ROOT named phone-<port>-<id>. */
+export function isPhoneProfile(profile) {
+  const target = resolve(profile);
+  return (
+    !isRealProfile(target) &&
+    dirname(target) === PHONES_ROOT &&
+    /^phone-\d+-[0-9a-f]+$/.test(basename(target))
+  );
+}
+
+export function phoneChromeArgs({ profile, port }) {
+  return [
+    '--headless=new',
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profile}`,
+    ...BROWSER_KEYCHAIN_FLAGS,
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--force-device-scale-factor=${PHONE_SCALE}`,
+    `--user-agent=${PHONE_USER_AGENT}`,
+    'about:blank',
+  ];
+}
+
+export function missingKeychainFlags(args) {
+  return BROWSER_KEYCHAIN_FLAGS.filter((flag) => !args.includes(flag));
+}
+
+const CHROME_FOR_TESTING_APP =
+  'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+
+function newestFirst(names) {
+  const parts = (name) => (name.match(/\d+/g) ?? []).map(Number);
+  return [...names].sort((a, b) => {
+    const left = parts(a);
+    const right = parts(b);
+    for (let at = 0; at < Math.max(left.length, right.length); at++) {
+      const gap = (right[at] ?? 0) - (left[at] ?? 0);
+      if (gap !== 0) {
+        return gap;
+      }
+    }
+    return 0;
+  });
+}
+
+function listDir(dir) {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+/** Where a Chrome for Testing may sit, best first: agent-browser's own, then Playwright's cache. */
+export function chromeForTestingPaths({ home, env, list }) {
+  const browsers = join(home, '.agent-browser', 'browsers');
+  const paths = newestFirst(
+    list(browsers).filter((name) => name.startsWith('chrome-')),
+  ).map((name) => join(browsers, name, CHROME_FOR_TESTING_APP));
+  const caches = [
+    env.PLAYWRIGHT_BROWSERS_PATH,
+    join(home, 'Library', 'Caches', 'ms-playwright'),
+  ].filter(Boolean);
+  for (const cache of caches) {
+    for (const name of newestFirst(
+      list(cache).filter((entry) => /^chromium-\d+$/.test(entry)),
+    )) {
+      for (const arch of ['chrome-mac-arm64', 'chrome-mac-x64', 'chrome-mac']) {
+        paths.push(join(cache, name, arch, CHROME_FOR_TESTING_APP));
+      }
+    }
+  }
+  return paths;
+}
+
+export function findChromeForTesting({
+  home = homedir(),
+  env = process.env,
+  exists = existsSync,
+  list = listDir,
+} = {}) {
+  const chosen = env.GENIRO_PHONE_CHROME;
+  if (chosen) {
+    if (PROTECTED_PATH.test(chosen)) {
+      throw new Error(
+        `GENIRO_PHONE_CHROME "${chosen}" is an installed application, never the phone's browser`,
+      );
+    }
+    if (!exists(chosen)) {
+      throw new Error(`GENIRO_PHONE_CHROME "${chosen}" does not exist`);
+    }
+    return chosen;
+  }
+  const found = chromeForTestingPaths({ home, env, list }).find((path) =>
+    exists(path),
+  );
+  if (!found) {
+    throw new Error(
+      'no Chrome for Testing found under ~/.agent-browser/browsers or the Playwright cache: run "agent-browser install" or "npx playwright install chromium", or set GENIRO_PHONE_CHROME',
+    );
+  }
+  return found;
+}
+
+export function readPhoneRecords() {
+  return listDir(PHONES_ROOT)
+    .filter((name) => /^phone-\d+\.json$/.test(name))
+    .map((name) => {
+      try {
+        return JSON.parse(readFileSync(join(PHONES_ROOT, name), 'utf8'));
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Why `phone.mjs stop <pid>` must refuse, or null. A phone is stopped only
+ * when its record exists and the live process is still the one recorded: same
+ * start time, same profile, same port, same user. A recycled pid fails here.
+ */
+export function checkPhoneStop({ pid, record, proc, uid }) {
+  if (!Number.isInteger(pid) || pid <= 1) {
+    return `"${pid}" is not a process id`;
+  }
+  if (!record || record.pid !== pid) {
+    return `pid ${pid} is not a phone this helper started: no record of it`;
+  }
+  if (!isPhoneProfile(record.profile)) {
+    return `the record of pid ${pid} names a profile that is not a phone's scratch profile: ${record.profile}`;
+  }
+  if (proc === undefined) {
+    return null;
+  }
+  if (proc.uid !== uid) {
+    return `pid ${pid} is owned by another user`;
+  }
+  if (proc.started !== record.started) {
+    return `pid ${pid} now belongs to another process (started ${proc.started}, the phone started ${record.started})`;
+  }
+  if (
+    !proc.command.includes(`--user-data-dir=${record.profile}`) ||
+    !proc.command.includes(`--remote-debugging-port=${record.port}`)
+  ) {
+    return `pid ${pid} does not run with the phone's profile and port`;
+  }
+  return null;
+}
+
+/** The phone's own processes: the browser, its helpers and its crash handler all carry its one-off profile path. */
+export function phoneProcessPids(table, record) {
+  return [...table.values()]
+    .filter(
+      (proc) =>
+        proc.pid === record.pid || proc.command.includes(record.profile),
+    )
+    .map((proc) => proc.pid);
+}
+
+/** The target `cdp.mjs` drives: the app's own renderer, else the only page there is (a phone's). */
+export function defaultTarget(targets) {
+  return (
+    targets.find(isRendererTarget) ??
+    (targets.length === 1 ? targets[0] : undefined)
+  );
 }

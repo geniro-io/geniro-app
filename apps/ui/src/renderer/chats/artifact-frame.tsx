@@ -56,6 +56,23 @@ interface FramePicture {
   alt: string;
 }
 
+/**
+ * Whether the page announced itself for the frame's newest load, whether it
+ * ever did, and whether the host already loaded it again for a load that did
+ * not.
+ */
+interface FrameLoads {
+  ready: boolean;
+  everReady: boolean;
+  reloaded: boolean;
+}
+
+/**
+ * How long after a load the page's `ready` may still arrive before the host
+ * reads the load as one that is not the page.
+ */
+export const FRAME_READY_GRACE_MS = 500;
+
 /** A frame's reported depth, as a count of entries; 0 when unreadable. */
 function frameDepthOf(depth: unknown): number {
   return typeof depth === 'number' && Number.isInteger(depth) && depth > 0
@@ -172,6 +189,11 @@ export const MAX_INLINE_HEIGHT = 520;
  * stands above its first (`depth`), which the view's close steps over at once
  * where the browser has no Navigation API.
  *
+ * A load the page never announced itself for (its own `location.reload()`,
+ * which a paired device's gateway refuses: the request comes from the frame's
+ * opaque origin, which sends no `SameSite` cookie) is loaded again from here,
+ * once, after {@link FRAME_READY_GRACE_MS}, as the first load was.
+ *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
  * embedder's CSP — see {@link ARTIFACT_PAGE_CSP} in the daemon's
  * `utils/artifact-page.ts` for what that would cost.
@@ -209,6 +231,12 @@ export function ArtifactFrame({
   const reportFrameDepth = useContext(ViewerFrameDepthContext);
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
+  const loads = useRef<FrameLoads>({
+    ready: false,
+    everReady: false,
+    reloaded: false,
+  });
+  const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
@@ -375,6 +403,7 @@ export function ArtifactFrame({
         return;
       }
       if (message.type === 'ready') {
+        loads.current = { ready: true, everReady: true, reloaded: false };
         postTheme();
         restoreAnswers();
         return;
@@ -468,6 +497,42 @@ export function ArtifactFrame({
     return () => reportFrameDepth?.(0);
   }, [fill, reportFrameDepth, artifact.artifactId, artifact.version]);
 
+  useEffect(
+    () => () => {
+      if (loadCheck.current !== null) {
+        clearTimeout(loadCheck.current);
+      }
+    },
+    [],
+  );
+
+  const frameLoaded = useLatestCallback((): void => {
+    postTheme();
+    if (loads.current.ready) {
+      loads.current.ready = false;
+      return;
+    }
+    if (loadCheck.current !== null) {
+      clearTimeout(loadCheck.current);
+    }
+    loadCheck.current = setTimeout(() => {
+      loadCheck.current = null;
+      const state = loads.current;
+      const url = urlFor?.(artifact);
+      if (
+        state.ready ||
+        !state.everReady ||
+        state.reloaded ||
+        frame.current === null ||
+        url === undefined
+      ) {
+        return;
+      }
+      state.reloaded = true;
+      frame.current.src = url;
+    }, FRAME_READY_GRACE_MS);
+  }, [postTheme, urlFor, artifact]);
+
   // Answers still settling when the frame goes are kept, not dropped.
   useEffect(() => saveAnswers, [saveAnswers]);
 
@@ -520,7 +585,7 @@ export function ArtifactFrame({
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       scrolling={inlineClip ? 'no' : undefined}
-      onLoad={postTheme}
+      onLoad={frameLoaded}
       className={cn(
         'w-full rounded-lg border border-border bg-transparent',
         cutOff && 'mask-b-from-70%',

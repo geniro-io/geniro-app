@@ -4,7 +4,15 @@ import { join } from 'node:path';
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -14,6 +22,7 @@ import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,
   ArtifactFrame,
+  FRAME_READY_GRACE_MS,
   MAX_ANSWER_NAME,
   MAX_INLINE_HEIGHT,
 } from './artifact-frame';
@@ -631,6 +640,67 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     });
     expect(go).toHaveBeenCalledWith(-4);
     go.mockRestore();
+  });
+});
+
+describe('ArtifactFrame — a load the page never announced itself for', () => {
+  let setSrc: MockInstance<(value: string) => void>;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setSrc = vi.spyOn(HTMLIFrameElement.prototype, 'src', 'set');
+  });
+
+  afterEach(() => {
+    setSrc.mockRestore();
+    vi.useRealTimers();
+  });
+
+  async function load(): Promise<void> {
+    await act(async () => {
+      frame()!.dispatchEvent(new Event('load'));
+    });
+  }
+
+  it('loads the page again from here once, as its own reload was refused', async () => {
+    await render();
+    setSrc.mockClear();
+    await post({ type: 'ready' });
+    await load();
+    await load();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+    expect(setSrc.mock.calls).toEqual([[URL]]);
+
+    await load();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+    expect(setSrc).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a load the page announced itself for alone', async () => {
+    await render();
+    setSrc.mockClear();
+    await post({ type: 'ready' });
+    await load();
+    await post({ type: 'ready' });
+    await load();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+    expect(setSrc).not.toHaveBeenCalled();
+  });
+
+  it('leaves a frame whose page never announced itself alone', async () => {
+    await render();
+    setSrc.mockClear();
+    await load();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+    expect(setSrc).not.toHaveBeenCalled();
   });
 });
 

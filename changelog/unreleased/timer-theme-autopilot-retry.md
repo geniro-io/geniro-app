@@ -1,7 +1,8 @@
 ### Improved
 
 - **Autopilot:** the next card starts within a couple of seconds of a slot freeing up, instead of waiting up to 20 seconds
-- While Geniro's background service starts again after **Retry**, the connection line says so and how long it takes; on a phone it says plainly when your Mac isn't answering
+- The connection line speaks plainly instead of showing a socket error: it says when the background service isn't answering, when your Mac isn't answering a phone, and, after **Retry**, that the service is starting and how long it takes
+- **Retry** pressed while the background service is still shutting down starts it again on the first press
 
 ### Fixed
 

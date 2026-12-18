@@ -45,22 +45,47 @@ interface StripActions {
 
 const NO_REASON = 'Nothing on this machine is answering yet.';
 
-/** What the line says while a Retry brings the daemon up. */
 export const CONNECTION_STARTING =
   'Starting the background service on your Mac… this can take about 15 seconds.';
 
-/** Why a paired device's Retry failed when its request reached no Mac at all. */
 export const MAC_NOT_ANSWERING =
   "Your Mac isn't answering. Check that it's awake, Geniro is open on it and this device is on the same network, then try again.";
 
-/** The line's reason for a Retry that failed. */
+export const SERVICE_NOT_ANSWERING =
+  "Geniro's background service isn't answering. Retry starts it again.";
+
+export const SERVICE_NOT_ANSWERING_ON_MAC =
+  "Geniro's background service on your Mac isn't answering. Retry starts it again.";
+
+export const SERVICE_STUCK =
+  "Geniro's background service isn't answering and could not be started again. Try again in a few seconds; if it keeps happening, quit and reopen Geniro.";
+
+const IPC_PREFIX = /^Error invoking remote method '[^']*': (?:Error: )?/;
+
+// macAnswers is null on the Mac itself, where the daemon is local.
+export function socketFailureReason(macAnswers: boolean | null): string {
+  if (macAnswers === null) {
+    return SERVICE_NOT_ANSWERING;
+  }
+  return macAnswers ? SERVICE_NOT_ANSWERING_ON_MAC : MAC_NOT_ANSWERING;
+}
+
 export function connectFailureReason(err: unknown, remote: boolean): string {
   if (remote && err instanceof FetchError) {
     return MAC_NOT_ANSWERING;
   }
-  return err instanceof Error
-    ? err.message
-    : 'Could not reach the local engine.';
+  const said = (err instanceof Error ? err.message : '').replace(
+    IPC_PREFIX,
+    '',
+  );
+  if (said === '') {
+    return remote ? SERVICE_NOT_ANSWERING_ON_MAC : SERVICE_NOT_ANSWERING;
+  }
+  return /not answering its health check|failed identity\/health verification/.test(
+    said,
+  )
+    ? SERVICE_STUCK
+    : said;
 }
 
 const NO_ALERTS: readonly ResourceAlert[] = [];

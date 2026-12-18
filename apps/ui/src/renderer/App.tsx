@@ -29,6 +29,7 @@ import {
   type AlertStripConnection,
   connectFailureReason,
   shareCoveredConnection,
+  socketFailureReason,
 } from './components/alert-strip';
 import { AppUsageButton } from './components/app-usage-button';
 import { AvatarPicturesProvider } from './components/avatar-images';
@@ -70,7 +71,7 @@ import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
 import type { ProjectsRequest } from './projects/Projects';
 import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';
-import { isRemoteRuntime } from './remote/remote-session';
+import { isRemoteRuntime, macAnswers } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
 import { formatRoute, parseRoute, type Route } from './routing';
 import { attentionCount } from './scheduled/schedule-model';
@@ -212,6 +213,9 @@ function currentRoute(
       return { view: 'more' };
   }
 }
+
+// A socket failure this soon after a Retry brought the daemon back is the socket catching up.
+const RETRY_SETTLE_MS = 6_000;
 
 export function App(): React.JSX.Element {
   // Read once, before the first render decides anything: a pasted link must
@@ -740,6 +744,32 @@ export function App(): React.JSX.Element {
   // nothing to post answers at once rather than waiting out main's bound.
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
 
+  const [startingAfterRetry, setStartingAfterRetry] = useState(false);
+  const startingSinceRef = useRef<number | null>(null);
+  const lossProbeRef = useRef(0);
+  const holdStarting = useLatestCallback((since: number | null): void => {
+    startingSinceRef.current = since;
+    setStartingAfterRetry(since !== null);
+  }, []);
+  const reportSocketLoss = useLatestCallback((): void => {
+    const since = startingSinceRef.current;
+    if (since !== null && Date.now() - since < RETRY_SETTLE_MS) {
+      return;
+    }
+    holdStarting(null);
+    if (!isRemoteRuntime()) {
+      setConnectionError(socketFailureReason(null));
+      return;
+    }
+    lossProbeRef.current += 1;
+    const asked = lossProbeRef.current;
+    void macAnswers().then((answers) => {
+      if (asked === lossProbeRef.current) {
+        setConnectionError(socketFailureReason(answers));
+      }
+    });
+  }, [holdStarting]);
+
   const attachDaemon = useLatestCallback(
     (daemonHandle: DaemonHandle): boolean => {
       // The launch's start answers twice — the `onDaemonRestarted` push and the
@@ -779,14 +809,16 @@ export function App(): React.JSX.Element {
           // Cleared only on a connection that actually OPENED — the one event
           // that proves the previous reason no longer holds.
           setConnectionError(null);
+          holdStarting(null);
+          lossProbeRef.current += 1;
         },
-        onClose: (reason) => {
+        onClose: () => {
           setConnected(false);
-          setConnectionError(`The connection dropped (${reason}).`);
+          reportSocketLoss();
         },
-        onError: (message) => {
+        onError: () => {
           setConnected(false);
-          setConnectionError(message);
+          reportSocketLoss();
         },
       });
       client.onTeamsChanged(announceTeamsChanged);
@@ -803,29 +835,41 @@ export function App(): React.JSX.Element {
     [],
   );
 
-  const connectDaemon = useLatestCallback(async (): Promise<boolean> => {
-    setReconnecting(true);
-    try {
-      // Always ENSURES, on mount as on a Retry. On mount the launch's own start
-      // is usually still in flight, and `ensureDaemon` joins it rather than
-      // starting a second — so its answer is the one signal for both endings:
-      // the handle once the daemon listens, or the supervisor's reason when it
-      // gave up. Reading the handle instead answered "none" mid-boot, which
-      // the window used to show as a red "not connected" on every launch.
-      return attachDaemon(await window.geniro.ensureDaemon());
-    } catch (err) {
-      setConnected(false);
-      const reason = connectFailureReason(err, isRemoteRuntime());
-      if (handleRef.current === null) {
-        setStartError(reason);
-      } else {
-        setConnectionError(reason);
+  const connectDaemon = useLatestCallback(
+    async ({ retry }: { retry: boolean } = { retry: false }): Promise<void> => {
+      setReconnecting(true);
+      try {
+        // Always ENSURES, on mount as on a Retry. On mount the launch's own start
+        // is usually still in flight, and `ensureDaemon` joins it rather than
+        // starting a second — so its answer is the one signal for both endings:
+        // the handle once the daemon listens, or the supervisor's reason when it
+        // gave up. Reading the handle instead answered "none" mid-boot, which
+        // the window used to show as a red "not connected" on every launch.
+        const kept = attachDaemon(await window.geniro.ensureDaemon());
+        if (retry) {
+          holdStarting(Date.now());
+          if (kept) {
+            clientRef.current?.reconnectNow();
+          }
+        }
+      } catch (err) {
+        setConnected(false);
+        holdStarting(null);
+        if (handleRef.current === null) {
+          setStartError(
+            err instanceof Error
+              ? err.message
+              : 'Could not reach the local engine.',
+          );
+        } else {
+          setConnectionError(connectFailureReason(err, isRemoteRuntime()));
+        }
+      } finally {
+        setReconnecting(false);
       }
-      return false;
-    } finally {
-      setReconnecting(false);
-    }
-  }, [attachDaemon]);
+    },
+    [attachDaemon],
+  );
 
   const daemonConnection = useMemo((): AlertStripConnection | null => {
     if (
@@ -837,13 +881,8 @@ export function App(): React.JSX.Element {
     }
     return {
       reason: connectionError ?? startError,
-      retrying: reconnecting,
-      onRetry: () =>
-        void connectDaemon().then((kept) => {
-          if (kept) {
-            clientRef.current?.reconnectNow();
-          }
-        }),
+      retrying: reconnecting || startingAfterRetry,
+      onRetry: () => void connectDaemon({ retry: true }),
     };
   }, [
     handle,
@@ -852,6 +891,7 @@ export function App(): React.JSX.Element {
     startError,
     connectionError,
     reconnecting,
+    startingAfterRetry,
     connectDaemon,
   ]);
 

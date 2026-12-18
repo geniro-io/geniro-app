@@ -10,6 +10,10 @@ import {
   connectFailureReason,
   CONNECTION_STARTING,
   MAC_NOT_ANSWERING,
+  SERVICE_NOT_ANSWERING,
+  SERVICE_NOT_ANSWERING_ON_MAC,
+  SERVICE_STUCK,
+  socketFailureReason,
 } from './alert-strip';
 
 (
@@ -48,7 +52,31 @@ function connection(
 
 type Props = React.ComponentProps<typeof AlertStrip>;
 
+describe('socketFailureReason', () => {
+  it('says which side is not answering, never the socket’s own words', () => {
+    expect(socketFailureReason(null)).toBe(SERVICE_NOT_ANSWERING);
+    expect(socketFailureReason(true)).toBe(SERVICE_NOT_ANSWERING_ON_MAC);
+    expect(socketFailureReason(false)).toBe(MAC_NOT_ANSWERING);
+  });
+});
+
 describe('connectFailureReason', () => {
+  it('words a daemon that stays silent, without the IPC wrapper or its log line', () => {
+    const err = new Error(
+      "Error invoking remote method 'geniro:ensureDaemon': Error: daemon pid 50568 is running but not answering its health check",
+    );
+
+    expect(connectFailureReason(err, false)).toBe(SERVICE_STUCK);
+  });
+
+  it('drops the IPC wrapper from any other reason main gave', () => {
+    const err = new Error(
+      "Error invoking remote method 'geniro:ensureDaemon': Error: the data migration failed",
+    );
+
+    expect(connectFailureReason(err, false)).toBe('the data migration failed');
+  });
+
   it('tells a paired device in plain words that its Mac is not answering', () => {
     const unanswered = new FetchError(
       new TypeError('Load failed'),

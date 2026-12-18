@@ -71,6 +71,20 @@ export async function readSession(): Promise<RemoteSessionState> {
   }
 }
 
+const MAC_ANSWER_TIMEOUT_MS = 4_000;
+
+export async function macAnswers(): Promise<boolean> {
+  try {
+    await fetch(REMOTE_ROUTE_SESSION, {
+      credentials: 'same-origin',
+      signal: AbortSignal.timeout(MAC_ANSWER_TIMEOUT_MS),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const PAIRING_TRANSPORT_FAILURE_MESSAGE =
   'Could not reach this Mac. Check that both devices are on the same Wi-Fi and try again.';
 

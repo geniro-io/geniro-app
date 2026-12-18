@@ -94,7 +94,7 @@ Smaller rules:
   - Same path with a changed mtime or size means a rebuild: replace it.
   - A different path (`pnpm daemon:dev`): leave it.
 - Replace a stale daemon only when it is not busy and its identity is re-confirmed. The busy check fails toward busy, because replacing a daemon kills its agent children.
-- A pid that is alive but fails health or identity is refused, never signalled, and no second daemon starts. A recycled pid's pidfile is swept.
+- A pid that is alive but fails health or identity is refused, never signalled, and no second daemon starts. A recycled pid's pidfile is swept. An owned child that is only shutting down (a stop it was sent) is waited for up to the shutdown grace first (`exitsWithin`), so a Retry pressed while it exits starts the new one on the first press.
 - The root `dev` script must stay `turbo run dev --filter=@geniro/ui`. Turbo's `^build` edge, plus the otherwise-unused `@geniro/daemon` dependency in `apps/ui/package.json`, is what rebuilds `dist/` before launch.
 - Every spawned daemon gets `GENIRO_IDLE_EXIT_MS`, so a daemon the app no longer owns can stop itself, and `GENIRO_SYSTEM_LOCALE` (`app.getSystemLocale()`), which the daemon turns into the `LANG` of a child that has no locale.
 - `ensureDaemon()` is the one path that both launch and `activate` take.

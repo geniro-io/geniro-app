@@ -106,7 +106,10 @@ vi.mock('./daemon-client', () => ({
   DaemonClient: class {
     constructor(
       _handle: unknown,
-      readonly events: { onError?: (message: string) => void },
+      readonly events: {
+        onError?: (message: string) => void;
+        onClose?: (reason: string) => void;
+      },
     ) {}
     connect(): void {
       daemonClients.live.add(this);
@@ -277,7 +280,13 @@ import { App } from './App';
 import type * as changelogDataModule from './changelog/changelog-data';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';
 import type { WaitReading } from './chats/waiting';
-import { CoveredConnectionStrip } from './components/alert-strip';
+import {
+  CONNECTION_STARTING,
+  CoveredConnectionStrip,
+  MAC_NOT_ANSWERING,
+  SERVICE_NOT_ANSWERING,
+  SERVICE_STUCK,
+} from './components/alert-strip';
 import { DaemonClient } from './daemon-client';
 import type * as remoteSessionModule from './remote/remote-session';
 import type * as tasksModule from './tasks/Tasks';
@@ -1712,8 +1721,9 @@ describe('App — the connection banner’s Retry', () => {
     await flush();
 
     expect(ensureDaemon).toHaveBeenCalledTimes(2);
-    // The supervisor's own reason reaches the banner.
-    expect(container.textContent).toContain('not answering its health check');
+    // The supervisor's reason reaches the banner in words, not as its log line.
+    expect(container.textContent).toContain(SERVICE_STUCK);
+    expect(container.textContent).not.toContain('health check');
   });
 
   it('tries the held socket again at once when a Retry brings the same daemon back', async () => {
@@ -1770,7 +1780,7 @@ describe('App — the connection banner’s Retry', () => {
     expect(daemonClients.reconnectsNow).toBe(before);
   });
 
-  it('drops the dead daemon’s reason once a Retry brings a new one up', async () => {
+  it('says a paired device’s Mac isn’t answering on a socket error, then Starting… once a Retry brings a new daemon up', async () => {
     const ensureDaemon = vi
       .fn((): Promise<DaemonHandle> =>
         Promise.resolve({ ...HANDLE, token: 'after-retry' }),
@@ -1794,14 +1804,62 @@ describe('App — the connection banner’s Retry', () => {
     await act(async () => {
       first.events.onError?.('websocket error (127.0.0.1:47615)');
     });
-    expect(container.textContent).toContain('websocket error');
+    await flush();
+    expect(container.textContent).toContain(MAC_NOT_ANSWERING);
 
     await act(async () => {
       buttonNamed('Retry')!.click();
     });
     await flush();
+    const second = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+    await act(async () => {
+      second.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    await flush();
 
+    expect(container.textContent).toContain(CONNECTION_STARTING);
     expect(container.textContent).not.toContain('websocket error');
+  });
+
+  it('words a socket failure on the Mac itself, never as the socket’s own error', async () => {
+    runtimeOverride.remote = false;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      events: {
+        onError?: (message: string) => void;
+        onClose?: (reason: string) => void;
+      };
+    };
+
+    await act(async () => {
+      client.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    await flush();
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    await act(async () => {
+      client.events.onClose?.('transport close');
+    });
+    await flush();
+
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).not.toContain('websocket error');
+    expect(container.textContent).not.toContain('transport close');
   });
 
   it('draws the connection line above the columns, with Retry, and no title bar in a browser', async () => {

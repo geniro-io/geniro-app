@@ -72,12 +72,12 @@ export function TreeLine({
         className="flex max-w-full min-w-0 overflow-hidden whitespace-nowrap">
         <span
           className={cn(
-            'truncate',
+            'shrink-[10000] truncate',
             head.length >= 4 && tail !== '' ? 'min-w-[2ch]' : 'min-w-0',
           )}>
           {head}
         </span>
-        {tail === '' ? null : <span className="shrink-0">{tail}</span>}
+        {tail === '' ? null : <span className="min-w-0 truncate">{tail}</span>}
       </span>
       {trailing === null ? null : (
         <span

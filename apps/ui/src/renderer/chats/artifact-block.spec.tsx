@@ -229,24 +229,41 @@ describe('ArtifactCard — saving the page as a file', () => {
     );
   });
 
-  it('draws NO save control in a paired browser, whose save dialog would open on the Mac', async () => {
+  it('in a paired browser, downloads the file from the full-screen header and never asks the Mac', async () => {
     remote.value = true;
+    const { saveArtifact, fetched } = stubSaving();
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:page';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const clicked: { href: string; download: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ href: this.href, download: this.download });
+    });
     await render();
-
-    expect(
-      [...container.querySelectorAll('button')].some((b) =>
-        /Save/.test(b.getAttribute('aria-label') ?? ''),
-      ),
-    ).toBe(false);
-
     await act(async () => {
       button(/^Open Migration plan full screen$/).click();
     });
-    expect(
-      [...document.body.querySelectorAll('[role="dialog"] button')].some((b) =>
-        /Save/.test(b.getAttribute('aria-label') ?? ''),
+
+    const save = [
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button',
       ),
-    ).toBe(false);
+    ].find((b) => /^Save .* as an HTML file$/.test(b.ariaLabel ?? ''));
+    await act(async () => {
+      save!.click();
+    });
+
+    expect(fetched[0]).toContain('raw=1');
+    expect(clicked).toEqual([
+      { href: 'blob:page', download: 'Migration-plan.html' },
+    ]);
+    expect(await blobs[0]!.text()).toContain('<body>p</body>');
+    expect(saveArtifact).not.toHaveBeenCalled();
   });
 
   it('draws NO save control when the page cannot be addressed', async () => {
@@ -532,7 +549,7 @@ describe('ArtifactCard — preview', () => {
     ).toBeNull();
   });
 
-  it('on a paired phone offers no save in the menu, where the Mac’s save dialog cannot open, and keeps the rest', async () => {
+  it('on a paired phone offers save in the menu, which the browser downloads, beside the rest', async () => {
     remote.value = true;
     vi.stubGlobal(
       'matchMedia',
@@ -556,8 +573,11 @@ describe('ArtifactCard — preview', () => {
     const items = [...document.body.querySelectorAll('[role="option"]')].map(
       (item) => item.textContent,
     );
-    expect(items).toEqual(['Open full screen', 'Hide preview']);
-    expect(document.body.textContent).not.toContain('Save as an HTML file');
+    expect(items).toEqual([
+      'Open full screen',
+      'Save as an HTML file',
+      'Hide preview',
+    ]);
   });
 
   it('on a phone keeps Open and the menu in the header, and offers save and share in the menu', async () => {

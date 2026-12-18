@@ -54,6 +54,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Reflect.deleteProperty(window, 'navigation');
   act(() => root.unmount());
   container.remove();
   vi.restoreAllMocks();
@@ -303,6 +304,53 @@ describe('usePhoneBackEntry', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('closes on a second press when the first pop went to an entry a frame added', async () => {
+    vi.spyOn(history, 'back').mockImplementation(() => undefined);
+    const onBack = vi.fn();
+    await draw(true, onBack);
+
+    act(() => back());
+    expect(onBack).not.toHaveBeenCalled();
+    act(() => back());
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('traverses to the entry under the page through the Navigation API, past entries a frame added', async () => {
+    const traverseTo = vi.fn(() => ({
+      committed: Promise.resolve(),
+      finished: Promise.resolve(),
+    }));
+    const historyBack = vi.spyOn(history, 'back');
+    const onBack = vi.fn();
+    await draw(true, onBack);
+    stubNavigation(['under', 'page'], traverseTo);
+    act(() => back());
+
+    expect(traverseTo).toHaveBeenCalledWith('under');
+    expect(historyBack).not.toHaveBeenCalled();
+  });
+
+  it('still closes on the next press when the browser refuses the traversal', async () => {
+    const refused = (): Promise<never> =>
+      Promise.reject(new DOMException('refused', 'AbortError'));
+    const traverseTo = vi.fn(() => ({
+      committed: refused(),
+      finished: refused(),
+    }));
+    const onBack = vi.fn();
+    await draw(true, onBack);
+    stubNavigation(['under', 'page'], traverseTo);
+    act(() => back());
+    await act(async () => {
+      await Promise.resolve();
+    });
+    act(() => back());
+
+    expect(traverseTo).toHaveBeenCalledTimes(1);
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
   it('runs onBack directly when no entry is held', async () => {
     const historyBack = vi.spyOn(history, 'back');
     const onBack = vi.fn();
@@ -354,6 +402,21 @@ describe('usePhoneBackEntry', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });
+
+/** A Navigation API whose current entry is the last of `keys`. */
+function stubNavigation(
+  keys: string[],
+  traverseTo: (key: string) => unknown,
+): void {
+  Object.defineProperty(window, 'navigation', {
+    configurable: true,
+    value: {
+      currentEntry: { index: keys.length - 1, key: keys.at(-1) },
+      entries: () => keys.map((key, index) => ({ key, index })),
+      traverseTo,
+    },
+  });
+}
 
 /** A later sibling whose effect stands in for the shell's hash write. */
 function HashWrite({ onWrite }: { onWrite: () => void }): null {

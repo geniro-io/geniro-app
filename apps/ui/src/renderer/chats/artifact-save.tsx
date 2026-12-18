@@ -1,6 +1,7 @@
 import { Download } from 'lucide-react';
 import { useContext, useState } from 'react';
 
+import { downloadInBrowser } from '../browser-download';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -12,7 +13,7 @@ import {
 } from './published-artifact';
 
 export interface ArtifactSaver {
-  /** False in a paired browser, whose save panel would open on the Mac, and where no page URL can be built. */
+  /** False where no page URL can be built. */
   canSave: boolean;
   save: (artifact: PublishedArtifact) => void;
   /** True while the document is being fetched or the panel is open. */
@@ -37,7 +38,7 @@ export interface ArtifactSaver {
  */
 export function useArtifactSaver(): ArtifactSaver {
   const urlFor = useContext(ArtifactUrlContext);
-  const canSave = urlFor !== null && !isRemoteRuntime();
+  const canSave = urlFor !== null;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,12 +52,20 @@ export function useArtifactSaver(): ArtifactSaver {
       // The RAW reading: what the agent wrote, without this app's frame
       // wrapper — see `artifact-export.ts`.
       void buildArtifactFile(urlFor(artifact, { raw: true }))
-        .then((html) =>
-          window.geniro.saveArtifact({
+        .then(async (html) => {
+          if (isRemoteRuntime()) {
+            downloadInBrowser(
+              `${artifactFileName(artifact)}.html`,
+              html,
+              'text/html',
+            );
+            return;
+          }
+          await window.geniro.saveArtifact({
             suggestedName: artifactFileName(artifact),
             html,
-          }),
-        )
+          });
+        })
         .catch((err: unknown) => {
           setError(String(err));
         })
@@ -74,7 +83,7 @@ export function useArtifactSaver(): ArtifactSaver {
  * The control itself — an icon button, drawn wherever a page can be reached.
  *
  * It renders NOTHING where {@link ArtifactSaver.canSave} is false: a press there
- * would do nothing, or end in an error about the Mac.
+ * would have no page to fetch. A paired browser downloads the file itself.
  */
 export function ArtifactSaveButton({
   artifact,
@@ -94,7 +103,10 @@ export function ArtifactSaveButton({
       variant="ghost"
       size="icon"
       disabled={saver.saving}
-      className={cn('shrink-0 text-muted-foreground', className)}
+      className={cn(
+        'shrink-0 text-muted-foreground max-sm:size-touch',
+        className,
+      )}
       aria-label={`Save ${artifact.title} as an HTML file`}
       onClick={() => saver.save(artifact)}>
       <Download className="size-3" />

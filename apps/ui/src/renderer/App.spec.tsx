@@ -129,7 +129,14 @@ vi.mock('./daemon-client', () => ({
     onUsageRecorded(): () => void {
       return () => {};
     }
-    onProjectsChanged(): () => void {
+    readonly projectsChangedListeners: ((event: {
+      projectId: string;
+      textsOnly: boolean;
+    }) => void)[] = [];
+    onProjectsChanged(
+      listener: (event: { projectId: string; textsOnly: boolean }) => void,
+    ): () => void {
+      this.projectsChangedListeners.push(listener);
       return () => {};
     }
     onAppSettingsChanged(): () => void {
@@ -1902,6 +1909,48 @@ describe('App — the connection banner’s Retry', () => {
       follow?.('started');
     });
     expect(container.textContent).toContain(CONNECTION_STARTING);
+  });
+
+  it('asks main to sweep the autopilot on a project change the Mac window hears, never on a text edit', async () => {
+    runtimeOverride.remote = false;
+    const nudgeAutopilot = vi.fn(() => Promise.resolve());
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      nudgeAutopilot,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      projectsChangedListeners: ((event: {
+        projectId: string;
+        textsOnly: boolean;
+      }) => void)[];
+    };
+    const announce = (textsOnly: boolean): void => {
+      for (const listener of client.projectsChangedListeners) {
+        listener({ projectId: 'p1', textsOnly });
+      }
+    };
+
+    await act(async () => {
+      announce(true);
+    });
+    expect(nudgeAutopilot).not.toHaveBeenCalled();
+
+    await act(async () => {
+      announce(false);
+    });
+    expect(nudgeAutopilot).toHaveBeenCalledOnce();
   });
 
   it('words a socket failure on the Mac itself, never as the socket’s own error', async () => {

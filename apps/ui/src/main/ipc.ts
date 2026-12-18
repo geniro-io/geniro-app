@@ -282,6 +282,8 @@ export function registerIpc(
   cardRuns?: RunStartDeps,
   /** Looks for due scheduled fires now; the schedules page asks after a save or a run-now. */
   nudgeSchedules?: () => void,
+  /** Sweeps the armed projects now; the window asks on every project change it hears. */
+  nudgeAutopilot?: () => void,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -1010,6 +1012,13 @@ export function registerIpc(
   handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
     nudgeSchedules?.();
   });
+  handle(
+    IPC.nudgeAutopilot,
+    denyRemotely('the Mac window hears every project change and asks itself'),
+    () => {
+      nudgeAutopilot?.();
+    },
+  );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
     pruneWorktreeForTask(taskIdSchema.parse(taskId)),
   );

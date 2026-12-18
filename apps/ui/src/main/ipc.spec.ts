@@ -1627,7 +1627,7 @@ describe('registerIpc browser channels', () => {
   });
 });
 
-describe('registerIpc daemon start', () => {
+describe('registerIpc daemon start and the autopilot', () => {
   const daemonHandle = {
     host: '127.0.0.1',
     port: 47615,
@@ -1636,14 +1636,23 @@ describe('registerIpc daemon start', () => {
     startedAt: '2026-12-18T12:00:00.000Z',
   };
 
-  const register = (start: () => Promise<typeof daemonHandle>): void => {
+  const register = (
+    start: () => Promise<typeof daemonHandle>,
+    nudgeAutopilot?: () => void,
+  ): ReturnType<typeof registerIpc> => {
     vi.clearAllMocks();
     mocks.handlers.clear();
-    registerIpc(
+    return registerIpc(
       { start, getHandle: () => null } as unknown as DaemonSupervisor,
       {} as UpdateService,
       {} as SearchModelService,
       noTerminals,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      nudgeAutopilot,
     );
   };
 
@@ -1680,4 +1689,16 @@ describe('registerIpc daemon start', () => {
     ]);
   });
 
+  it('sweeps the autopilot when the window asks, a channel a paired device may not call', async () => {
+    const nudgeAutopilot = vi.fn();
+    const registry = register(
+      () => Promise.resolve(daemonHandle),
+      nudgeAutopilot,
+    );
+
+    await handler(IPC.nudgeAutopilot)({});
+
+    expect(nudgeAutopilot).toHaveBeenCalledOnce();
+    expect(registry.get(IPC.nudgeAutopilot)?.policy.remote).toBe('deny');
+  });
 });

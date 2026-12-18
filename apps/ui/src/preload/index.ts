@@ -344,6 +344,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.nudgeSchedules) as ReturnType<
       GeniroApi['nudgeSchedules']
     >,
+  nudgeAutopilot: () =>
+    ipcRenderer.invoke(IPC.nudgeAutopilot) as ReturnType<
+      GeniroApi['nudgeAutopilot']
+    >,
   switchBranch: (dir, branch) =>
     ipcRenderer.invoke(IPC.switchBranch, dir, branch) as ReturnType<
       GeniroApi['switchBranch']

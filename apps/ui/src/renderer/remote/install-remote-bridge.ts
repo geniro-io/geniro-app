@@ -237,6 +237,8 @@ export function installRemoteBridge(): void {
       invoke(IPC.getSettings) as ReturnType<GeniroApi['getSettings']>,
     nudgeSchedules: () =>
       invoke(IPC.nudgeSchedules) as ReturnType<GeniroApi['nudgeSchedules']>,
+    nudgeAutopilot: () =>
+      invoke(IPC.nudgeAutopilot) as ReturnType<GeniroApi['nudgeAutopilot']>,
     applySettingsChange: (change) =>
       invoke(IPC.applySettingsChange, [change]) as ReturnType<
         GeniroApi['applySettingsChange']

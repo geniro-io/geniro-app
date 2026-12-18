@@ -394,6 +394,10 @@ export function createPreloadStub(
       note('nudgeSchedules');
       return Promise.resolve();
     },
+    nudgeAutopilot: (): Promise<void> => {
+      note('nudgeAutopilot');
+      return Promise.resolve();
+    },
     switchBranch: (
       _dir: string,
       branch: string,

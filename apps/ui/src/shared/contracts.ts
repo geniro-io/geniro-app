@@ -2721,6 +2721,8 @@ export interface GeniroApi {
    * for a schedule just saved or run by hand.
    */
   nudgeSchedules(): Promise<void>;
+  /** Sweeps the autopilot's armed projects now rather than at its next tick. */
+  nudgeAutopilot(): Promise<void>;
   /**
    * Settings → Storage: size the data folder's entries the daemon did not
    * claim (its `unclaimed` answer) — the task worktrees one by one, the
@@ -3088,6 +3090,7 @@ export const IPC = {
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
   nudgeSchedules: 'geniro:nudgeSchedules',
+  nudgeAutopilot: 'geniro:nudgeAutopilot',
   openInTerminal: 'geniro:openInTerminal',
   terminalCreate: 'geniro:terminalCreate',
   terminalWrite: 'geniro:terminalWrite',

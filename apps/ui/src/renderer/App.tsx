@@ -60,7 +60,7 @@ import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
-import { DaemonClient } from './daemon-client';
+import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
 import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
 import { recordUiFreezes } from './debug/ui-freeze-recorder';
@@ -220,6 +220,13 @@ function currentRoute(
 
 // A socket failure this soon after a Retry brought the daemon back is the socket catching up.
 const RETRY_SETTLE_MS = 6_000;
+
+// Main's autopilot holds no socket until it finds a project armed, so a switch just turned on is told to it here.
+function nudgeAutopilotOn(event: ProjectsChangedEvent): void {
+  if (!event.textsOnly) {
+    void window.geniro.nudgeAutopilot().catch(() => undefined);
+  }
+}
 
 export function App(): React.JSX.Element {
   // Read once, before the first render decides anything: a pasted link must
@@ -841,6 +848,9 @@ export function App(): React.JSX.Element {
       });
       client.onTeamsChanged(announceTeamsChanged);
       client.onReconnect(announceTeamsChanged);
+      if (!isRemoteRuntime()) {
+        client.onProjectsChanged(nudgeAutopilotOn);
+      }
       if (isRemoteRuntime()) {
         client.onAppSettingsChanged(announceRemoteSettingsChanged);
         client.onReconnect(announceRemoteSettingsChanged);

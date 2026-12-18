@@ -883,6 +883,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     HostWakeBus,
     // For the team executor, which wakes a member whose command ended after its turn.
     CommandEndWakeService,
+    // For the team executor, whose lead's wake leaves out the task-list line
+    // once that lead's list holds open tasks.
+    TaskListCaptureService,
     WriteFailureNotices,
     // For the team module, which reports its runs' blocked conversations.
     AgentActivityService,

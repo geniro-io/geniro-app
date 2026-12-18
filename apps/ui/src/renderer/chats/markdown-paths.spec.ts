@@ -7,6 +7,7 @@ import {
   localPathOf,
   namesPicture,
   PICTURE_EXTENSIONS,
+  pictureBarePaths,
   wrapSpacedPaths,
 } from './markdown-paths';
 
@@ -250,5 +251,42 @@ describe('namesPicture', () => {
   it('takes a dot in a folder name or a leading dot for no extension', () => {
     expect(namesPicture('/tmp/shots.png/notes')).toBe(false);
     expect(namesPicture('/tmp/.png')).toBe(false);
+  });
+});
+
+describe('pictureBarePaths', () => {
+  it('draws a bare absolute path to a picture as that picture', () => {
+    expect(
+      pictureBarePaths(
+        'Screenshot: /tmp/pr-shots/step1/s1-case-page.png\nIs this right?',
+      ),
+    ).toBe(
+      'Screenshot: ![](/tmp/pr-shots/step1/s1-case-page.png)\nIs this right?',
+    );
+  });
+
+  it('keeps the sentence end after the picture and takes every picture extension', () => {
+    expect(pictureBarePaths('See /tmp/a.JPG. And /tmp/b.webp, then.')).toBe(
+      'See ![](/tmp/a.JPG). And ![](/tmp/b.webp), then.',
+    );
+  });
+
+  it('leaves a path already in an image, a link, code or angle brackets as written', () => {
+    const written = [
+      '![shot](/tmp/a.png)',
+      '[shot](/tmp/a.png)',
+      '`/tmp/a.png`',
+      '```\n/tmp/a.png\n```',
+      '</tmp/a.png>',
+      '[/tmp/a.png]',
+    ].join('\n');
+
+    expect(pictureBarePaths(written)).toBe(written);
+  });
+
+  it('leaves a path to a file that is not a picture, and a relative one', () => {
+    const written = 'Log: /tmp/run.log, shot: shots/a.png';
+
+    expect(pictureBarePaths(written)).toBe(written);
   });
 });

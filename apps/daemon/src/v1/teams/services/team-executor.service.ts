@@ -164,6 +164,7 @@ import { RunTeardownService } from '../../agents/services/run-teardown.service';
 import { SkillHarvestStore } from '../../agents/services/skill-harvest.store';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
 import { SurfaceService } from '../../agents/services/surface.service';
+import { TaskListCaptureService } from '../../agents/services/task-list-capture.service';
 import { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
@@ -1247,6 +1248,8 @@ export class TeamExecutorService
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
     /** Stopped monitors no agent was told about. Optional for the positional specs. */
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    /** What each conversation's own task list holds. Optional for the positional specs. */
+    @Optional() private readonly taskLists?: TaskListCaptureService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -12478,6 +12481,19 @@ export class TeamExecutorService
               memberId: callerNodeOf(caller),
               conversationId: callerConversationOf(caller),
             }) ?? 0,
+          taskListReminder: (caller) => {
+            const node = agentNodeOfConversation(caller);
+            if (
+              node === null ||
+              (callerConversationOf(caller) === null &&
+                this.taskLists?.hasOpenTasks(runId, node.id, null) === true)
+            ) {
+              return null;
+            }
+            return {
+              tools: this.adapterFor(node.agent).getConfig().taskListTools,
+            };
+          },
           toolCallDeadlineMs: (caller) => {
             const node = agentNodeOfConversation(caller);
             return node !== null

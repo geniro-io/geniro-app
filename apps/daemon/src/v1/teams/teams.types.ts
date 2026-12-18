@@ -3177,6 +3177,13 @@ export interface RunCallCapability {
    * capability with no team-note tools.
    */
   unreadTeamNotes?(caller: string): number;
+  /**
+   * Whether a wake should ask a conversation to put the calls it still has out
+   * on its task list, and the words naming its CLI's list tools (null where
+   * they are not named). Null once the conversation's own list holds open
+   * tasks; absent for a capability that knows no CLI.
+   */
+  taskListReminder?(caller: string): { tools: string | null } | null;
   currentStage?(): string | null;
   /**
    * Start another turn of a member's OWN conversation whose turns have all

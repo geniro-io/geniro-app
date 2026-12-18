@@ -11,7 +11,7 @@ import { cn } from '../components/ui/utils';
 import { isPrefixedFileLink } from './file-link';
 import { MarkdownImage } from './markdown-image';
 import { type HastNode, markdownImageBlocks } from './markdown-image-blocks';
-import { wrapSpacedPaths } from './markdown-paths';
+import { pictureBarePaths, wrapSpacedPaths } from './markdown-paths';
 import { TranscriptLink } from './transcript-link';
 
 /**
@@ -352,6 +352,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   className,
   image,
   trusted,
+  barePictures = false,
 }: {
   content: string;
   className?: string;
@@ -363,6 +364,8 @@ export const MarkdownContent = memo(function MarkdownContent({
    * exact addresses pass; pass a stable set.
    */
   trusted?: ReadonlySet<string>;
+  /** Draws a bare absolute path to a picture as the picture, as a question card does. */
+  barePictures?: boolean;
 }): React.JSX.Element {
   const transform = useMemo(
     () =>
@@ -411,7 +414,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         rehypePlugins={[markdownImageBlocks]}
         components={components}
         urlTransform={transform}>
-        {wrapSpacedPaths(content)}
+        {wrapSpacedPaths(barePictures ? pictureBarePaths(content) : content)}
       </ReactMarkdown>
     </div>
   );

@@ -804,6 +804,9 @@ export type RecommendationEvidence = z.infer<
   typeof RecommendationEvidenceSchema
 >;
 
+const CONFIDENCE_SCALE =
+  'a whole number from 1 (a guess) to 5 (certain), never a fraction such as 0.8';
+
 const RecommendationImpactSchema = z.object({
   minutesSaved: z
     .number()
@@ -825,7 +828,12 @@ const RecommendationImpactSchema = z.object({
     .min(1)
     .max(400)
     .describe('Which figures or spans the estimates are drawn from'),
-  confidence: z.number().int().min(1).max(5),
+  confidence: z
+    .number()
+    .int({ error: CONFIDENCE_SCALE })
+    .min(1, { error: CONFIDENCE_SCALE })
+    .max(5, { error: CONFIDENCE_SCALE })
+    .describe(`How sure the estimate is: ${CONFIDENCE_SCALE}`),
   outcome: z
     .string()
     .min(1)

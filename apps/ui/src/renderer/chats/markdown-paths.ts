@@ -66,6 +66,32 @@ export function namesPicture(path: string): boolean {
   return dot > 0 && PICTURE_EXTENSIONS.includes(name.slice(dot).toLowerCase());
 }
 
+/**
+ * A question's text with every bare absolute path to a picture drawn as that
+ * picture: an agent that writes `Screenshot: /tmp/shots/s1.png` instead of
+ * `![](/tmp/shots/s1.png)` still shows the user what it asks about. A path
+ * inside code, a link, an image or angle brackets is left as written.
+ */
+export function pictureBarePaths(markdown: string): string {
+  if (!markdown.includes('/')) {
+    return markdown;
+  }
+  return markdown
+    .split(CODE)
+    .map((part, index) =>
+      index % 2 === 1
+        ? part
+        : part.replace(
+            BARE_PICTURE_PATH,
+            (_match, lead: string, path: string) => `${lead}![](${path})`,
+          ),
+    )
+    .join('');
+}
+
+const BARE_PICTURE_PATH =
+  /(^|[\s"'«“])(\/[^\s<>()[\]"'`]*?\.(?:png|jpe?g|gif|webp))(?=$|[\s.,;:!?"'»”])/gim;
+
 /** Fenced blocks and inline code spans — ONE capturing group, see above. */
 const CODE = /(```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]*`)/;
 

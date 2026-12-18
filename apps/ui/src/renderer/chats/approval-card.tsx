@@ -1135,7 +1135,7 @@ function QuestionCard({
                   data-slot="question-card-panel"
                   className="flex flex-col gap-1.5">
                   <div data-slot="question-card-question">
-                    <MarkdownContent content={active.question} />
+                    <MarkdownContent content={active.question} barePictures />
                   </div>
                   {/* Under the question and ABOVE the options, where a settled card
               already draws them: a preview is the explanation the choice rests
@@ -1255,7 +1255,7 @@ function QuestionCard({
                   <div
                     key={`${qi}-${q.question}`}
                     className="flex flex-col gap-1.5">
-                    <MarkdownContent content={q.question} />
+                    <MarkdownContent content={q.question} barePictures />
                     <OptionPreviews previews={q.previews} />
                     {settled && q.options.length > 0 ? (
                       <OptionList

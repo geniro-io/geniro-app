@@ -184,6 +184,7 @@ export class GrokAdapter extends AgentAdapter {
       artifactToolNames: [],
       // grok has no code mode of its own: every tool call is an ACP tool call of the model.
       codeModeCallIdPrefix: null,
+      taskListTools: null,
       approval: {
         modes: ['auto', 'ask', 'autoReview'],
         probedModes: [],

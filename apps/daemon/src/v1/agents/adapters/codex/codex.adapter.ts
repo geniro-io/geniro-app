@@ -281,6 +281,7 @@ export class CodexAdapter extends AgentAdapter {
       artifactToolNames: [],
       // Per call: codex's model catalog turns its code mode on per model.
       codeModeCallIdPrefix: 'exec-',
+      taskListTools: null,
       approval: {
         modes: ['auto', 'ask', 'acceptEdits', 'plan'],
         probedModes: [],

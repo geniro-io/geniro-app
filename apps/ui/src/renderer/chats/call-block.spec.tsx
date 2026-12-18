@@ -751,35 +751,27 @@ describe('CallBlock', () => {
     ).toBe('Get concrete UAT links from the DB — Orchestrator → Poet call');
   });
 
-  it('draws a call stored with its message’s first line as the title as a readable phrase, never the setup lines', () => {
-    const message =
-      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up, sign in with the synthetic account.';
+  it('draws the title the daemon serves as it is, a pull request number and all', () => {
     act(() =>
       root.render(
         <TranscriptEntryView
-          entry={makeBlock(
-            'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
-            { message },
-          )}
+          entry={makeBlock('Независимая проверка PR #1055…', {
+            message:
+              'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd).',
+          })}
           nodes={NODES}
         />,
       ),
     );
 
-    expect(container.textContent).toContain(
-      'Screenshots for the presentation (no code change)',
-    );
-    expect(container.textContent).not.toContain('Language');
     expect(
       container
         .querySelector('[data-slot="work-row-toggle"]')
         ?.getAttribute('aria-label'),
-    ).toBe(
-      'Screenshots for the presentation (no code change) — Orchestrator → Poet call',
-    );
+    ).toBe('Независимая проверка PR #1055… — Orchestrator → Poet call');
   });
 
-  it('names a call by its agents when its brief holds only setup lines', () => {
+  it('draws a caller’s title as written even when it is the brief’s first line', () => {
     act(() =>
       root.render(
         <TranscriptEntryView
@@ -791,14 +783,39 @@ describe('CallBlock', () => {
       ),
     );
 
-    expect(container.textContent).not.toContain('Language');
-    expect(container.textContent).toContain('Orchestrator → Poet');
     expect(
       container
         .querySelector('[data-slot="work-row-toggle"]')
         ?.getAttribute('aria-label'),
-    ).toBe('Orchestrator → Poet call');
+    ).toBe('Language: Russian — Orchestrator → Poet call');
   });
+
+  it.each([
+    ['null', null],
+    ['empty', ''],
+  ])(
+    'names a call by its agents when the served title is %s',
+    (_name, title) => {
+      act(() =>
+        root.render(
+          <TranscriptEntryView
+            entry={makeBlock(undefined, {
+              title,
+              message: 'Language: Russian\nBranch: main',
+            })}
+            nodes={NODES}
+          />,
+        ),
+      );
+
+      expect(container.textContent).not.toContain('Language');
+      expect(
+        container
+          .querySelector('[data-slot="work-row-toggle"]')
+          ?.getAttribute('aria-label'),
+      ).toBe('Orchestrator → Poet call');
+    },
+  );
 
   it('keeps a title its caller wrote even when it names a language', () => {
     act(() =>

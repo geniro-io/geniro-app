@@ -162,23 +162,28 @@ describe('chatExportSummary — agent calls', () => {
     ]);
   });
 
-  it('titles a call stored with its message’s first line by what the call does', () => {
-    const message =
-      'Language: Russian. Work: screenshots for the presentation (no code change). Stand slot 3 is up.';
+  it('titles a call with the title the daemon serves, and none when it serves none', () => {
     const summary = chatExportSummary([
       row('call_started', {
         callId: 'call-1',
         callerNodeId: 'manager',
         calleeNodeId: 'engineer',
-        title:
-          'Language: Russian. Work: screenshots for the presentation (no code change). Sta…',
-        message,
+        title: 'Независимая проверка PR #1055…',
+        message: 'Независимая проверка PR #1055 (draft).',
+      }),
+      row('call_started', {
+        callId: 'call-2',
+        callerNodeId: 'manager',
+        calleeNodeId: 'engineer',
+        title: '',
+        message: 'Language: Russian',
       }),
     ]);
 
-    expect(summary.calls[0]?.title).toBe(
-      'Screenshots for the presentation (no code change)',
-    );
+    expect(summary.calls.map((call) => call.title)).toEqual([
+      'Независимая проверка PR #1055…',
+      null,
+    ]);
   });
 
   it('carries a failure’s WHOLE one-liner, prefix included', () => {

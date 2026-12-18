@@ -490,64 +490,104 @@ describe('the frame wrapper — a step through the page’s own history', () => 
   const popState = (): void => {
     window.dispatchEvent(new PopStateEvent('popstate'));
   };
-  const hashStep = (
-    write: 'pushState' | 'replaceState',
-    hash: string,
-  ): void => {
-    History.prototype[write].call(history, null, '', hash);
+  const keyNow = (): unknown =>
+    (history.state as Record<string, unknown> | null)?.[ARTIFACT_HISTORY_MARK];
+  const land = (state: unknown, hash?: string): void => {
+    History.prototype.replaceState.call(history, state, '', hash);
     popState();
   };
+  const hashStep = (hash: string): void => {
+    History.prototype.pushState.call(history, null, '', hash);
+    popState();
+  };
+  const traversed = (): number => ofType('traversed').length;
 
-  it('marks the entry it starts on, so a step back onto it is told', () => {
+  it('gives the entry it starts on a key of this load', () => {
     runWrapper('<p>slides</p>');
-    expect(history.state).toEqual({ [ARTIFACT_HISTORY_MARK]: 1 });
+    const first = keyNow();
+    History.prototype.replaceState.call(history, null, '');
+    runWrapper('<p>slides</p>');
+
+    expect(typeof first).toBe('string');
+    expect(keyNow()).not.toBe(first);
   });
 
-  it('tells the host about a step onto an entry the page reached before, the platform’s Back', () => {
+  it('tells a step back onto an entry the page left, the platform’s Back', () => {
     runWrapper('<p>slides</p>');
-    hashStep('pushState', '#slide-2');
-    expect(ofType('traversed')).toEqual([]);
+    const start = history.state as unknown;
+    hashStep('#slide-2');
+    expect(traversed()).toBe(0);
 
-    History.prototype.replaceState.call(
-      history,
-      { [ARTIFACT_HISTORY_MARK]: 1 },
-      '',
-    );
-    popState();
+    land(start, '#');
     expect(ofType('traversed')).toEqual([
       { source: ARTIFACT_FRAME_SOURCE, type: 'traversed' },
     ]);
   });
 
-  it('keeps a slide the page turned by replacing its hash on a timer, with no press', async () => {
+  it('keeps a hash step to the hash already shown, which keeps the entry and its key', () => {
     runWrapper('<p>slides</p>');
-    await vi.advanceTimersByTimeAsync(5000);
-    hashStep('replaceState', '#slide-2');
-    hashStep('replaceState', '#slide-3');
-    expect(ofType('traversed')).toEqual([]);
-    expect(history.state).not.toBeNull();
+    hashStep('#toc');
+    popState();
+    popState();
+    expect(traversed()).toBe(0);
+
+    const start = history.state as unknown;
+    hashStep('#slide-3');
+    land(start, '#toc');
+    expect(traversed()).toBe(1);
   });
 
-  it('keeps a slide the page turned by pushing its hash', () => {
+  it('keeps slides the page turns by replacing its hash on a timer, with no press', async () => {
     runWrapper('<p>slides</p>');
-    hashStep('pushState', '#slide-2');
-    expect(ofType('traversed')).toEqual([]);
+    for (const hash of ['#slide-2', '#slide-3']) {
+      await vi.advanceTimersByTimeAsync(700);
+      History.prototype.replaceState.call(history, null, '', hash);
+      popState();
+    }
+    await vi.advanceTimersByTimeAsync(700);
+    popState();
+    expect(traversed()).toBe(0);
+  });
+
+  it('tells a step back from an entry the page pushed itself, with or without a state', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    history.pushState({ slide: 2 }, '', '#slide-2');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+
+    history.pushState(null, '', '#slide-3');
+    land(start, '#');
+    expect(traversed()).toBe(2);
+  });
+
+  it('keeps a hash step to the hash already shown on an entry the page gave a state', () => {
+    runWrapper('<p>slides</p>');
+    history.pushState({ slide: 2 }, '', '#slide-2');
+    land({ slide: 2 }, '#slide-2');
+    expect(traversed()).toBe(0);
   });
 
   it('keeps the page’s own history.back to the page', () => {
     runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    hashStep('#slide-2');
     history.back();
-    popState();
-    expect(ofType('traversed')).toEqual([]);
-    popState();
-    expect(ofType('traversed')).toHaveLength(1);
+    land(start, '#');
+    expect(traversed()).toBe(0);
+
+    hashStep('#slide-3');
+    land(start, '#');
+    expect(traversed()).toBe(1);
   });
 
   it('forgets a page step that never landed, so a later Back is still told', async () => {
     runWrapper('<p>slides</p>');
-    history.go(-1);
+    const start = history.state as unknown;
+    hashStep('#slide-2');
+    history.forward();
     await vi.advanceTimersByTimeAsync(ARTIFACT_OWN_TRAVERSAL_MS);
-    popState();
-    expect(ofType('traversed')).toHaveLength(1);
+    land(start, '#');
+    expect(traversed()).toBe(1);
   });
 });

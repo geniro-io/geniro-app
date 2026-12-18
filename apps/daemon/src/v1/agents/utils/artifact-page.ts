@@ -248,9 +248,10 @@ export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
 export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
 
 /**
- * The `history.state` key the wrapper marks each entry the page reached by a
- * hash step with. Such a step lands on an entry with no state, so only a step
- * back or forward lands on a marked one.
+ * The `history.state` field holding the key the wrapper gives each entry the
+ * page stands on, unique to one load of the page. A step onto an entry with
+ * another key is a step back or forward; a hash step makes an entry with no
+ * state, and one to the hash already shown keeps the entry and its key.
  */
 export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
 
@@ -526,21 +527,42 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     post({ type: 'gesture', gesture: name });
   }
   // A hash or pushState step of the page joins the app's own history, so the
-  // platform's Back steps the page before it reaches the app. A hash step fires
-  // popstate too, and always onto an entry with no state; every entry the page
-  // reaches that way is marked here, so a popstate onto a marked entry is a
-  // step back or forward the page did not take, which the host is told of.
+  // platform's Back steps the page before it reaches the app. Every entry the
+  // page stands on gets a key of its own in its state (unique to this load),
+  // and the key of the entry it stands on is kept: a popstate onto another
+  // key is a step back or forward the page did not take, which the host is
+  // told of. A hash step lands on an entry with no state (a new key), and one
+  // to the hash already shown keeps the entry and its key.
+  var historyKeys = 0;
+  var loadKey = Math.random().toString(36).slice(2) + Date.now().toString(36);
   var ownTraversal = 0;
-  var stepMark = 0;
   var markEntry = history.replaceState.bind(history);
-  function markThisEntry() {
-    if (history.state !== null) return;
+  function keyOf(state) {
+    if (state === null || state === undefined) return null;
+    if (typeof state === 'object' && typeof state[${JSON.stringify(ARTIFACT_HISTORY_MARK)}] === 'string') {
+      return state[${JSON.stringify(ARTIFACT_HISTORY_MARK)}];
+    }
     try {
-      markEntry({ ${JSON.stringify(ARTIFACT_HISTORY_MARK)}: ++stepMark }, '');
+      return 'page:' + JSON.stringify(state);
     } catch (err) {
-      /* an entry that cannot be marked is left as the page's */
+      return 'page:' + String(state);
     }
   }
+  function newKey() {
+    return loadKey + ':' + ++historyKeys;
+  }
+  function keyThisEntry() {
+    var key = keyOf(history.state);
+    if (key !== null) return key;
+    key = newKey();
+    try {
+      markEntry({ ${JSON.stringify(ARTIFACT_HISTORY_MARK)}: key }, '');
+    } catch (err) {
+      /* an entry that cannot be marked is told apart by this key alone */
+    }
+    return key;
+  }
+  var entryKey = keyThisEntry();
   ['back', 'forward', 'go'].forEach(function (name) {
     var step = history[name];
     if (typeof step !== 'function') return;
@@ -552,17 +574,33 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
       return step.apply(history, arguments);
     };
   });
-  markThisEntry();
-  window.addEventListener('load', markThisEntry);
-  window.addEventListener('hashchange', markThisEntry);
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var write = history[name];
+    if (typeof write !== 'function') return;
+    history[name] = function () {
+      var result = write.apply(history, arguments);
+      entryKey = keyOf(history.state) || newKey();
+      return result;
+    };
+  });
+  window.addEventListener('load', function () {
+    entryKey = keyThisEntry();
+  });
+  window.addEventListener('hashchange', function () {
+    entryKey = keyThisEntry();
+  });
   window.addEventListener('popstate', function () {
-    var stepped = history.state !== null;
-    markThisEntry();
+    var landed = keyOf(history.state);
+    var before = entryKey;
+    entryKey = keyThisEntry();
     if (ownTraversal) {
       ownTraversal = 0;
       return;
     }
-    if (stepped && document.readyState === 'complete') post({ type: 'traversed' });
+    if (landed === null || landed === before || document.readyState !== 'complete') {
+      return;
+    }
+    post({ type: 'traversed' });
   });
   var gestureOptions = { passive: true, capture: true };
   window.addEventListener('touchstart', function () { gesture('touch-start'); }, gestureOptions);

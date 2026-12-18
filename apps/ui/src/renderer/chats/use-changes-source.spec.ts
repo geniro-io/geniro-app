@@ -14,6 +14,8 @@ import {
   changesPlanOf,
   changesReadingOf,
   type FolderReading,
+  pullRequestPlanOf,
+  rootFiguresOf,
 } from './use-changes-source';
 import { refOf } from './use-thread-pull-requests';
 
@@ -340,5 +342,22 @@ describe('changesReadingOf', () => {
 
     expect(result?.noun).toBe('merge request');
     expect(result?.note).toBe('GitLab gave no file counts for group/web!4.');
+  });
+});
+
+describe('pullRequestPlanOf', () => {
+  it('is that one pull request read from its host, with the host’s own figures', () => {
+    const result = { ref: refOf(row(9)), pullRequest: info(9) };
+    const plan = pullRequestPlanOf(result);
+
+    expect(plan.hasPullRequests).toBe(true);
+    expect(plan.roots).toHaveLength(1);
+    const [root] = plan.roots;
+    expect(root).toMatchObject({ kind: 'pull-request', local: null, result });
+    expect(rootFiguresOf(root!).summary).toEqual({
+      files: 12,
+      added: 259,
+      removed: 103,
+    });
   });
 });

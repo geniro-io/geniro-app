@@ -1027,8 +1027,14 @@ export function CommandCenter({
         monitors: rosterMonitors,
         refreshMonitors: refreshRosterMonitors,
         pullRequests: rosterPullRequests,
+        refreshPullRequests: pullRequests.refreshIfStale,
       }),
-      [rosterMonitors, refreshRosterMonitors, rosterPullRequests],
+      [
+        rosterMonitors,
+        refreshRosterMonitors,
+        rosterPullRequests,
+        pullRequests.refreshIfStale,
+      ],
     ),
     sameJson,
   );

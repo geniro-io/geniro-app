@@ -286,6 +286,9 @@ function pullRequestsQuery(numbers: readonly number[]): string {
 /** What `gh` prints when no account is signed in; a signed-in `gh` never says any of it. */
 const SIGNED_OUT = /gh auth login|not logged in|authentication/iu;
 
+/** What GitHub answers once the account's request budget is spent. */
+const RATE_LIMITED = /rate limit/iu;
+
 /**
  * GitHub counts a pull request's figures on first ask, which measured past the
  * CLI timeout for 24 old ones at once, and a timed-out query costs every pull
@@ -426,6 +429,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     }
 
     const found = new Map<string, PullRequestInfo>();
+    const unread = new Map<string, 'rate-limit' | 'failed'>();
     let signedOut = false;
     // SEQUENTIAL: each iteration is a process talking to GitHub, and a thread spanning six
     // repositories would otherwise open six at once on the first paint.
@@ -436,11 +440,12 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
         at < numbers.length && !signedOut;
         at += PULL_REQUESTS_PER_QUERY
       ) {
+        const batch = numbers.slice(at, at + PULL_REQUESTS_PER_QUERY);
         const result = await run([
           'api',
           'graphql',
           '-f',
-          `query=${pullRequestsQuery(numbers.slice(at, at + PULL_REQUESTS_PER_QUERY))}`,
+          `query=${pullRequestsQuery(batch)}`,
           '-f',
           `owner=${group.owner}`,
           '-f',
@@ -450,18 +455,32 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
           signedOut = true;
           break;
         }
-        for (const row of parsePullRequests(result.stdout) ?? []) {
+        const rows = parsePullRequests(result.stdout);
+        if (rows === null) {
+          const why = RATE_LIMITED.test(`${result.stdout}\n${result.stderr}`)
+            ? 'rate-limit'
+            : 'failed';
+          for (const number of batch) {
+            unread.set(`${repo}#${number}`, why);
+          }
+        }
+        for (const row of rows ?? []) {
           found.set(`${repo}#${row.number}`, row);
         }
       }
     }
 
     return refs.map((ref): ProviderAnswer => {
-      const pullRequest =
-        found.get(`${ref.owner}/${ref.repo}#${ref.number}`) ?? null;
-      return pullRequest === null && signedOut
-        ? { pullRequest, access: signedOutAccess }
-        : { pullRequest };
+      const key = `${ref.owner}/${ref.repo}#${ref.number}`;
+      const pullRequest = found.get(key) ?? null;
+      if (pullRequest !== null) {
+        return { pullRequest };
+      }
+      if (signedOut) {
+        return { pullRequest, access: signedOutAccess };
+      }
+      const why = unread.get(key);
+      return why === undefined ? { pullRequest } : { pullRequest, unread: why };
     });
   },
   async readChanges(refs, { run }) {

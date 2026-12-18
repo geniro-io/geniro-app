@@ -15,8 +15,9 @@ function nameOf(card: CommandCenterCard, identities: Identities): string {
 
 /**
  * The pull requests each board thread opened that are open, or whose state has
- * not been read yet, newest first, one group per thread that has any, in board
- * order. One the host could not be asked about is left out: it would stand on
+ * not been read yet or could not be read this time (a spent request limit, a
+ * failed query), newest first, one group per thread that has any, in board
+ * order. One the login cannot see (`access`) is left out: it would stand on
  * the list for good, whatever became of it.
  */
 export function rosterPullRequestGroupsOf(
@@ -31,7 +32,8 @@ export function rosterPullRequestGroupsOf(
     ).filter(
       (row) =>
         !resolved.has(pullRequestKey(row.ref)) ||
-        row.pullRequest?.state === 'open',
+        row.pullRequest?.state === 'open' ||
+        (row.pullRequest === null && row.unread !== undefined),
     );
     return results.length === 0
       ? []
@@ -46,6 +48,7 @@ export function rosterPullRequestGroupsOf(
               activity: card.run.activity,
             },
             results,
+            teamRun: card.run.teamId !== null,
           },
         ];
   });

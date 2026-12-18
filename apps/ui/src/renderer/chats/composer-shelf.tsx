@@ -10,7 +10,10 @@ import {
 import { useContext, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
-import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
+import {
+  pullRequestLabel,
+  pullRequestRepositoryKey,
+} from '../../shared/pull-request-ref';
 import type {
   OpenMonitor,
   PullRequestOutcome,
@@ -499,6 +502,8 @@ export interface PullRequestGroup {
   /** The thread's own status beside its name, in the words its chat header and command center card use — so its pull requests' CI is not read as the thread's state. */
   status?: ThreadStatusReading | null;
   results: readonly PullRequestRefResult[];
+  /** A team run's group, whose review goes through the team's route. */
+  teamRun?: boolean;
 }
 
 const isOpenPullRequest = (row: PullRequestRefResult): boolean =>
@@ -515,11 +520,19 @@ function openFirst(
 
 function PullRequestListChip({
   results,
+  onOpen,
   children,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens. */
+  onOpen?: () => void;
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
 }): React.JSX.Element {
+  const reportOpen = useLatestCallback((opened: boolean): void => {
+    if (opened) {
+      onOpen?.();
+    }
+  }, []);
   const open = results.filter(isOpenPullRequest).length;
   const count = `${results.length} ${results.length === 1 ? 'pull request' : 'pull requests'}`;
   const summary = open === 0 ? count : `${count} · ${open} open`;
@@ -529,6 +542,7 @@ function PullRequestListChip({
     <HoverPopover
       slot="thread-pull-requests"
       openOn="click"
+      onOpenChange={reportOpen}
       label={`${summary} — show the list`}
       title={`Pull requests · ${open} open of ${results.length}`}
       panelLabel="Pull requests"
@@ -578,8 +592,12 @@ export function ThreadPullRequestChips({
   results,
   outcomes = new Map(),
   groups,
+  onReview,
+  onOpen,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens, to read the states again. */
+  onOpen?: () => void;
   /** The thread's newest recorded outcome per pull request, as the daemon states it. */
   outcomes?: ReadonlyMap<string, PullRequestOutcome>;
   /**
@@ -588,13 +606,17 @@ export function ThreadPullRequestChips({
    * its threads opened. Empty groups are left out.
    */
   groups?: readonly PullRequestGroup[];
+  /** Opens the review screen on one pull request of a group. */
+  onReview?: (group: PullRequestGroup, result: PullRequestRefResult) => void;
 }): React.JSX.Element | null {
   const runId = useContext(ThreadUiMemoryContext);
   if (groups !== undefined) {
     const shown = groups.filter((group) => group.results.length > 0);
     return shown.length === 0 ? null : (
-      <PullRequestListChip results={shown.flatMap((group) => group.results)}>
-        {(_close, showRepo) => (
+      <PullRequestListChip
+        results={shown.flatMap((group) => group.results)}
+        onOpen={onOpen}>
+        {(close, showRepo) => (
           <div className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5">
             {shown.map((group) => {
               const open = group.results.filter(isOpenPullRequest).length;
@@ -627,13 +649,43 @@ export function ThreadPullRequestChips({
                     </span>
                   </SectionLabel>
                   <div className="flex flex-col gap-0.5">
-                    {openFirst(group.results).map((result) => (
-                      <PullRequestListRow
-                        key={result.ref.url}
-                        result={result}
-                        showRepo={showRepo}
-                      />
-                    ))}
+                    {openFirst(group.results).map((result) =>
+                      onReview === undefined ? (
+                        <PullRequestListRow
+                          key={result.ref.url}
+                          result={result}
+                          showRepo={showRepo}
+                        />
+                      ) : (
+                        <div
+                          key={result.ref.url}
+                          className="flex min-w-0 items-center gap-0.5">
+                          <div className="min-w-0 flex-1">
+                            <PullRequestListRow
+                              result={result}
+                              showRepo={showRepo}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            data-slot="pull-request-review"
+                            aria-label={`Review the changes of ${pullRequestLabel(result.ref, true)}`}
+                            title="Review changes"
+                            className="max-sm:size-[40px]"
+                            onClick={() => {
+                              close();
+                              onReview(group, result);
+                            }}>
+                            <GitCompare
+                              aria-hidden="true"
+                              className="size-3.5"
+                            />
+                          </Button>
+                        </div>
+                      ),
+                    )}
                   </div>
                 </section>
               );
@@ -659,7 +711,7 @@ export function ThreadPullRequestChips({
     );
   }
   return (
-    <PullRequestListChip results={results}>
+    <PullRequestListChip results={results} onOpen={onOpen}>
       {(close, showRepo) => (
         <>
           <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain">

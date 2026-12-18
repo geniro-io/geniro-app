@@ -702,7 +702,23 @@ describe('readPullRequestsByRef', () => {
     const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
 
     expect(results).toEqual([
-      { ref: ref('acme', 'platform', 7), pullRequest: null },
+      { ref: ref('acme', 'platform', 7), pullRequest: null, unread: 'failed' },
+    ]);
+  });
+
+  it('says the state went unread because GitHub’s request limit is spent, never that it is a draft', async () => {
+    installGhShim(
+      `echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
+
+    expect(results).toEqual([
+      {
+        ref: ref('acme', 'platform', 7),
+        pullRequest: null,
+        unread: 'rate-limit',
+      },
     ]);
   });
 

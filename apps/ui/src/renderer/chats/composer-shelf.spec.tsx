@@ -654,6 +654,54 @@ describe('ThreadPullRequestChips with groups', () => {
     );
   });
 
+  it('opens the review screen on the pull request whose row was pressed, and closes the list', async () => {
+    const onReview = vi.fn();
+    const group = {
+      id: 'run-a',
+      name: 'Fix the login redirect',
+      results: [result(7, 'open'), result(9, 'open')],
+    };
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[group]}
+        onReview={onReview}
+      />,
+    );
+    await press(el, 'thread-pull-requests');
+
+    const reviews = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="pull-request-review"]',
+      ),
+    ];
+    expect(reviews.map((button) => button.getAttribute('aria-label'))).toEqual([
+      'Review the changes of web#7',
+      'Review the changes of web#9',
+    ]);
+    await act(async () => {
+      reviews[1]!.click();
+    });
+
+    expect(onReview).toHaveBeenCalledWith(group, group.results[1]);
+    expect(
+      document.querySelector('[data-slot="pull-request-group"]'),
+    ).toBeNull();
+  });
+
+  it('offers no review where nothing opens one', async () => {
+    const el = mount(
+      <ThreadPullRequestChips
+        results={[]}
+        groups={[{ id: 'run-a', name: 'Fix it', results: [result(9, 'open')] }]}
+      />,
+    );
+    await press(el, 'thread-pull-requests');
+    expect(
+      document.querySelector('[data-slot="pull-request-review"]'),
+    ).toBeNull();
+  });
+
   it('names a single pull request in the singular and still says whose it is', async () => {
     const el = mount(
       <ThreadPullRequestChips

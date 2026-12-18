@@ -2,6 +2,7 @@ import { KeyRound, MessageCircleQuestion } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
+import { focusRaisesKeyboard } from '../components/hardware-keyboard';
 import {
   tabId,
   tabPanelId,
@@ -115,8 +116,9 @@ function focusLost(): boolean {
 
 /**
  * Where focus goes once the docked card that held it has gone: the dock's
- * card now shown, else the chat's composer. On a touch screen the composer is
- * left alone, since focusing it raises the keyboard nobody asked for.
+ * card now shown, else the chat's composer. On a touch screen with no
+ * hardware keyboard the composer is left alone, since focusing it raises the
+ * keyboard nobody asked for.
  */
 function focusAfterCardLeft(
   dock: HTMLElement | null,
@@ -130,15 +132,14 @@ function focusAfterCardLeft(
     next.focus({ preventScroll: true });
     return;
   }
-  if (window.matchMedia?.('(pointer: coarse)').matches === true) {
-    return;
-  }
   for (let node = around; node !== null; node = node.parentElement) {
     const field = node.querySelector<HTMLElement>(
       '[data-slot="composer-field"]',
     );
     if (field !== null) {
-      field.focus({ preventScroll: true });
+      if (!focusRaisesKeyboard(field)) {
+        field.focus({ preventScroll: true });
+      }
       return;
     }
   }

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { watchHardwareKeyboard } from '../components/hardware-keyboard';
 import { type DockCard, PinnedRequests } from './pinned-requests';
 
 (
@@ -102,6 +103,37 @@ describe('PinnedRequests keeps the keyboard’s place', () => {
         container.querySelector('[data-slot="composer-field"]'),
       );
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('moves focus to the composer on a touch screen whose hardware keyboard answered', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    const stop = watchHardwareKeyboard();
+    try {
+      draw([card('a')]);
+      submitOf('a').focus();
+      submitOf('a').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+
+      draw([]);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(document.activeElement).toBe(
+        container.querySelector('[data-slot="composer-field"]'),
+      );
+    } finally {
+      stop();
       vi.unstubAllGlobals();
     }
   });

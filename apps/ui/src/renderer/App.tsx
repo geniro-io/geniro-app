@@ -39,6 +39,7 @@ import {
   BottomTabBar,
   useBottomTabBarShown,
 } from './components/bottom-tab-bar';
+import { watchHardwareKeyboard } from './components/hardware-keyboard';
 import { LoadingState } from './components/load-state';
 import {
   countServersToMove,
@@ -973,6 +974,8 @@ export function App(): React.JSX.Element {
   // The times this window stopped answering go to the Mac's own freeze log,
   // the phone's included, with no switch to turn on.
   useEffect(() => (apis ? recordUiFreezes(apis) : undefined), [apis]);
+
+  useEffect(() => watchHardwareKeyboard(), []);
 
   // A run's banner brings the chat view with it — main has already raised the
   // window. Which thread it opens is `Chats`' own listener on the same channel;

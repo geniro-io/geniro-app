@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredConnection } from '../alert-strip';
+import { watchHardwareKeyboard } from '../hardware-keyboard';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
 import { Dialog } from './dialog';
 import { Popover } from './popover';
@@ -978,6 +979,28 @@ describe('Dialog — first focus on a touch screen', () => {
       );
       expect(document.activeElement).toBe(card);
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('focuses the first field on a touch screen whose hardware keyboard was used', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    const stop = watchHardwareKeyboard();
+    try {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'n', bubbles: true }),
+      );
+      renderForm();
+      expect(focusedLabel()).toBe('Name');
+    } finally {
+      stop();
       vi.unstubAllGlobals();
     }
   });

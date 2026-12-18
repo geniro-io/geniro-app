@@ -5,10 +5,10 @@ import { createPortal } from 'react-dom';
 import { CoveredConnectionStrip } from '../alert-strip';
 import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
+import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
 import { useLatestCallback } from '../use-latest-callback';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
-import { takesTyping } from '../use-soft-keyboard-open';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
@@ -219,10 +219,7 @@ export function Dialog({
       focusables[0];
     // On a touch screen a field focused by script raises the keyboard and puts
     // the tab bar aside, so the card takes focus until the user picks a field.
-    const touch =
-      window.matchMedia?.('(pointer: coarse)').matches === true &&
-      takesTyping(initial ?? null);
-    (touch ? card : (initial ?? card))?.focus();
+    (focusRaisesKeyboard(initial ?? null) ? card : (initial ?? card))?.focus();
     return () => {
       // Restore the opener on close — otherwise focus falls to <body> and a
       // keyboard user restarts from the top of the window. An opener that went

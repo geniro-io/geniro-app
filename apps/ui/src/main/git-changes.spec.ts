@@ -61,6 +61,7 @@ describe('readChangesSince', () => {
       movedOffStart: false,
       upstreamBase: null,
       baseSha: sha,
+      pullRequest: null,
     });
   });
 

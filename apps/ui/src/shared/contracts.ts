@@ -1848,6 +1848,17 @@ export interface GitChanges {
    * upstream base, the fork point or HEAD. Null when the list could not be read.
    */
   baseSha: string | null;
+  /**
+   * The thread's open pull request this folder is checked out on, when the
+   * list is measured from where that pull request starts — so the list is that
+   * pull request's changes as this Mac holds them. Null otherwise.
+   */
+  pullRequest: GitChangesPullRequest | null;
+}
+
+export interface GitChangesPullRequest {
+  repository: string;
+  headRefName: string;
 }
 
 /** The most lines one {@link GeniroApi.readFileLines} call returns. */
@@ -2147,6 +2158,12 @@ export interface PullRequestRefResult {
 }
 
 export const MAX_PULL_REQUEST_CHANGES = 20;
+
+/**
+ * How many pull requests one resolve may be asked about. The renderer asks
+ * about a longer list in parts of this size.
+ */
+export const MAX_PULL_REQUEST_REFS = 500;
 
 export interface PullRequestChanges {
   ref: PullRequestRef;

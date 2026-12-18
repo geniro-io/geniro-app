@@ -1,4 +1,4 @@
-import { MessageSquarePlus } from 'lucide-react';
+import { MessageSquarePlus, Plus } from 'lucide-react';
 import {
   Fragment,
   type ReactNode,
@@ -168,6 +168,7 @@ export function ReviewFileCard({
   review,
   readFileLines,
   host = null,
+  commentable = true,
   open,
   onToggleOpen,
   viewed,
@@ -182,6 +183,8 @@ export function ReviewFileCard({
   review: ReviewController;
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   host?: 'GitHub' | 'GitLab' | null;
+  /** False where comments cannot be written, as in an archived thread. */
+  commentable?: boolean;
   open: boolean;
   onToggleOpen: (open: boolean) => void;
   viewed: boolean;
@@ -205,7 +208,11 @@ export function ReviewFileCard({
       data-slot="review-file-card"
       data-path={change.path}
       className="rounded-lg border border-border bg-card">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-lg border-b border-border bg-card px-3 py-2">
+      <header
+        className={cn(
+          'sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
+          open && 'rounded-b-none border-b border-border',
+        )}>
         <button
           type="button"
           aria-expanded={open}
@@ -239,7 +246,7 @@ export function ReviewFileCard({
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          {host !== null ? null : (
+          {commentable ? (
             <Button
               type="button"
               variant="ghost"
@@ -253,7 +260,7 @@ export function ReviewFileCard({
               }}>
               <MessageSquarePlus className="size-4" aria-hidden />
             </Button>
-          )}
+          ) : null}
           <Checkbox
             checked={viewed}
             onCheckedChange={onViewedChange}
@@ -270,6 +277,7 @@ export function ReviewFileCard({
           review={review}
           readFileLines={readFileLines}
           host={host}
+          commentable={commentable}
           target={target}
           setTarget={setTarget}
           anchor={anchor}
@@ -288,6 +296,7 @@ function FileBody({
   review,
   readFileLines,
   host,
+  commentable,
   target,
   setTarget,
   anchor,
@@ -300,6 +309,7 @@ function FileBody({
   review: ReviewController;
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   host: 'GitHub' | 'GitLab' | null;
+  commentable: boolean;
   target: Target | null;
   setTarget: (target: Target | null) => void;
   anchor: { side: Side; line: number } | null;
@@ -654,15 +664,45 @@ function FileBody({
     );
   };
 
+  const [touched, setTouched] = useState<string | null>(null);
+
+  const addButton = (row: PlacedRow, shown: boolean): ReactNode => {
+    const side: Side | null =
+      row.kind === 'removed'
+        ? 'old'
+        : row.kind !== 'note' && row.newLine !== null
+          ? 'new'
+          : null;
+    const line = side === 'old' ? row.oldLine : row.newLine;
+    if (!commentable || side === null || line === null) {
+      return null;
+    }
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        data-slot="review-line-add"
+        aria-label={`Add a comment on ${side} line ${line}`}
+        title="Add a comment — Shift-click another line to cover a range"
+        className={cn(
+          'absolute top-[1px] left-0 flex size-[18px] cursor-pointer items-center justify-center rounded-sm bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          shown && 'opacity-100',
+        )}
+        onClick={(event) => pick(side, line, event.shiftKey)}>
+        <Plus className="size-[12px]" aria-hidden />
+      </button>
+    );
+  };
+
   const numberCell = (
     side: Side,
     line: number | null,
-    commentable: boolean,
+    allowed: boolean,
   ): ReactNode => {
     if (line === null) {
       return <span />;
     }
-    if (!commentable || host !== null) {
+    if (!allowed || !commentable) {
       return (
         <span className="pr-2 text-right text-muted-foreground select-none">
           {line}
@@ -680,7 +720,7 @@ function FileBody({
         aria-label={`Comment on ${side} line ${line}`}
         title="Comment on this line — Shift-click another to cover a range"
         className={cn(
-          'cursor-pointer pr-2 text-right text-muted-foreground select-none hover:text-primary focus-visible:text-primary focus-visible:outline-none',
+          'cursor-pointer rounded-sm pr-2 text-right text-muted-foreground select-none focus-outline-inset hover:text-primary focus-visible:text-primary',
           picked && 'bg-primary/15 text-primary',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -819,16 +859,27 @@ function FileBody({
             const extras = after.filter((node) => node !== null);
             return (
               <Fragment key={row.key}>
-                <div className={cn(ROW_GRID, ROW_TINT[row.kind])}>
+                <div
+                  className={cn(
+                    ROW_GRID,
+                    ROW_TINT[row.kind],
+                    'group/line relative',
+                  )}
+                  onPointerDown={(event) => {
+                    if (event.pointerType === 'touch') {
+                      setTouched(row.key);
+                    }
+                  }}>
                   {numberCell('old', row.oldLine, row.kind === 'removed')}
                   {numberCell('new', row.newLine, newSide)}
                   <span
                     className={cn(
-                      'select-none',
+                      'relative select-none',
                       row.kind === 'added' && 'text-success',
                       row.kind === 'removed' && 'text-destructive',
                     )}>
                     {SIGN[row.kind]}
+                    {addButton(row, touched === row.key)}
                   </span>
                   <span className="min-w-0 pr-4 break-words whitespace-pre-wrap">
                     {row.code}

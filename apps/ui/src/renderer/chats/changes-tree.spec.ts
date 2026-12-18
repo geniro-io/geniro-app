@@ -4,6 +4,7 @@ import type { GitChange } from '../../shared/contracts';
 import {
   buildChangesTree,
   type ChangeTreeNode,
+  inTreeOrder,
   summarizeChanges,
 } from './changes-tree';
 
@@ -191,5 +192,29 @@ describe('summarizeChanges', () => {
       added: null,
       removed: null,
     });
+  });
+});
+
+describe('inTreeOrder', () => {
+  it('orders changes as the tree lists them, folders before files', () => {
+    const entries = ['README.md', 'src/z.ts', 'docs/a.md', 'src/lib/b.ts'].map(
+      (path) => ({
+        change: {
+          path,
+          status: 'modified' as const,
+          oldPath: null,
+          diff: null,
+          added: 1,
+          removed: 0,
+        },
+      }),
+    );
+
+    expect(inTreeOrder(entries).map((entry) => entry.change.path)).toEqual([
+      'docs/a.md',
+      'src/lib/b.ts',
+      'src/z.ts',
+      'README.md',
+    ]);
   });
 });

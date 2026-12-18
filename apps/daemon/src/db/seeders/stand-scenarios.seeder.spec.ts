@@ -147,6 +147,7 @@ describe('standScenariosFrom', () => {
       'relay-thread',
       'crowded-threads',
       'pinned-cards',
+      'question-above-page',
       'artifact-looks',
       'file-links',
       'long-lists',
@@ -654,6 +655,27 @@ describe('StandScenariosSeeder', () => {
         id: `${PREFIX}pinned-cards`,
       });
       expect(run?.analysisSourceRunId).toBe(`${PREFIX}pinned-cards-source`);
+    });
+  });
+
+  describe('question-above-page', () => {
+    it('writes a two-question card a boot can take back, above a tail longer than a phone page', async () => {
+      await seed(['question-above-page']);
+      const runId = `${PREFIX}question-above-page`;
+      const rows = await itemsOf(runId);
+      const at = rows.findIndex((row) => row.kind === 'approval_request');
+      const payload = JSON.parse(rows[at]?.payload ?? 'null') as {
+        id: string;
+        questions: unknown[];
+      };
+
+      expect(payload.questions).toHaveLength(2);
+      expect(rows.length - at - 1).toBeGreaterThan(250);
+      const run = await db.em.fork().findOneOrFail(Run, { id: runId });
+      expect(readPendingQuestion(run.pendingQuestion)).toMatchObject({
+        kind: 'question',
+        requestId: payload.id,
+      });
     });
   });
 

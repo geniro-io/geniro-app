@@ -455,7 +455,7 @@ describe('withCardsOffWindow', () => {
       memberId,
     );
 
-  it('puts a card answered from the dock at the end when the window does not hold its row', () => {
+  it('puts a card answered from the dock after the rows before it when the window does not hold its row', () => {
     const said = item('message', { text: 'Done.' }, 'lead', 'assistant');
     const answered = card('req-1');
     const entries = withCardsOffWindow(groupTranscript([said]), [answered], []);
@@ -463,7 +463,60 @@ describe('withCardsOffWindow', () => {
     expect((entries.at(-1) as ItemEntry).item.id).toBe(answered.id);
   });
 
-  it('drops the answer’s own message for a card it puts at the end, so the answer shows once', () => {
+  it('keeps an answered card above the page ahead of every row that came after it, a newer answered card included', () => {
+    const question = (id: string): ChatItem =>
+      item(
+        'approval_request',
+        {
+          id,
+          toolName: 'ask_user_question',
+          questions: [
+            { header: 'PR', question: 'Merge it?', options: [] },
+            { header: 'Site', question: 'Update the site?', options: [] },
+          ],
+        },
+        'manager',
+      );
+    const asked = question('req-older');
+    const said = item(
+      'message',
+      { text: 'Now the acceptance card for the next one.' },
+      'manager',
+      'assistant',
+    );
+    const newer = question('req-newer');
+    const answeredNewer = item(
+      'approval_verdict',
+      { id: 'req-newer', allow: true, answer: 'Looks right' },
+      'manager',
+    );
+    const later = item(
+      'message',
+      { text: 'Merging it now.' },
+      'manager',
+      'assistant',
+    );
+    const window = [said, newer, answeredNewer, later];
+    const cardsInOrder = (list: readonly TranscriptEntry[]): string[] =>
+      list.flatMap((entry) =>
+        entry.type === 'turn-block'
+          ? cardsInOrder(entry.entries)
+          : entry.type === 'item' && entry.item.kind === 'approval_request'
+            ? [entry.item.id]
+            : [],
+      );
+
+    const entries = withCardsOffWindow(
+      buildTurnBlocks(groupTranscript(window)),
+      [asked],
+      window,
+    );
+
+    expect(cardsInOrder(entries)).toEqual([asked.id, newer.id]);
+    expect((entries[0] as ItemEntry).item.id).toBe(asked.id);
+  });
+
+  it('drops the answer’s own message for a card it lays in, so the answer shows once', () => {
     const answer = item(
       'message',
       { text: 'Which fix?: Clear the stale session', answersCard: 'req-1' },

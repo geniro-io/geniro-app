@@ -86,7 +86,6 @@ export function BackgroundJobsHistoryDialog({
             variant="outline"
             size="sm"
             busy={loading}
-            busyLabel="Loading…"
             onClick={onLoadMore}>
             Load more
           </Button>

@@ -463,7 +463,6 @@ export function TaskDetail({
     <Button
       size="sm"
       busy={starting}
-      busyLabel="Starting…"
       disabled={onRun === undefined || running}
       onClick={onRun}>
       <Play className="size-[14px]" aria-hidden />
@@ -828,12 +827,7 @@ export function TaskDetail({
 
   const footer =
     phone && tab === 'task' && !hasThread && onRun !== undefined ? (
-      <Button
-        size="touch"
-        className="w-full"
-        busy={starting}
-        busyLabel="Starting…"
-        onClick={onRun}>
+      <Button size="touch" className="w-full" busy={starting} onClick={onRun}>
         <Play className="size-[16px]" aria-hidden />
         Run task
       </Button>

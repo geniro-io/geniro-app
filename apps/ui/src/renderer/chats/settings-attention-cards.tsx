@@ -117,7 +117,6 @@ export function AgentUpdatesCard({
                   variant="update"
                   size="sm"
                   busy={running}
-                  busyLabel="Updating…"
                   title={`Install the newer version of ${nameOf(detection.kind)}, as Settings does`}
                   onClick={() => void updates.update(detection.kind)}>
                   Update
@@ -189,7 +188,6 @@ export function AgentSignInCard({
                   key={`${row.kind}:${row.configDir ?? ''}`}
                   type="button"
                   busy={starting}
-                  busyLabel="Signing in…"
                   disabled={busy && !starting}
                   className={GALLERY_ACTION_CLASS}
                   title={`Sign ${accountName(row.kind, row.configDir)} in again, here, as Settings does`}
@@ -229,7 +227,6 @@ export function AgentSignInCard({
                     variant="outline"
                     size="sm"
                     busy={starting}
-                    busyLabel="Signing in…"
                     disabled={busy && !starting}
                     title={`Sign ${text} in again, here, as Settings does`}
                     onClick={() => void login.start(row.kind, row.configDir)}>

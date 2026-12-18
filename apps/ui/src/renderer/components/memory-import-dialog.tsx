@@ -670,7 +670,6 @@ export function MemoryImportDialog({
             type="button"
             size="sm"
             busy={importing}
-            busyLabel="Importing…"
             disabled={chosen.length === 0}
             onClick={() =>
               onImport(

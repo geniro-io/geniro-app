@@ -693,7 +693,6 @@ function PastAnalyses({
           className="self-start"
           title={`Read the next ${SYSTEM_ANALYSIS_PAGE_SIZE} older analyses.`}
           busy={loadingMore}
-          busyLabel="Loading…"
           onClick={onMore}>
           Show all
         </Button>

@@ -376,7 +376,6 @@ export function MemoryCheckPanel({
           variant="outline"
           title="Stop asking for more batches. The batch already asked still finishes and is billed."
           busy={check.stopping}
-          busyLabel="Stopping after this batch…"
           onClick={check.stop}>
           Stop
         </Button>
@@ -512,7 +511,6 @@ function MergeSaveButton({
       size="sm"
       title="Save this text as one entry in place of the two; Undo is offered after."
       busy={busy}
-      busyLabel="Saving…"
       disabled={titleEmpty || bodyEmpty}
       onClick={onClick}>
       Save merged entry

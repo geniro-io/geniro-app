@@ -185,7 +185,6 @@ export function SignInsCard({
             size="sm"
             data-slot="sign-ins-log-in"
             busy={starting}
-            busyLabel="Logging in…"
             disabled={row.kind !== 'registry' && busy && !starting}
             title={`Log in to ${text}`}
             onClick={press}>

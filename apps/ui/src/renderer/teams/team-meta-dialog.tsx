@@ -31,7 +31,6 @@ export function TeamMetaDialog({
   error,
   title,
   submitLabel,
-  busyLabel,
   initial,
   maxActiveTurnsCeiling,
   onClose,
@@ -42,7 +41,6 @@ export function TeamMetaDialog({
   error?: string | null;
   title: string;
   submitLabel: string;
-  busyLabel: string;
   /** Prefill for editing an existing team's meta; omit for a blank form. */
   initial?: TeamMeta;
   /**
@@ -156,12 +154,7 @@ export function TeamMetaDialog({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <SubmitButton
-            name={name}
-            busy={busy}
-            busyLabel={busyLabel}
-            submitLabel={submitLabel}
-          />
+          <SubmitButton name={name} busy={busy} submitLabel={submitLabel} />
         </div>
       </form>
     </Dialog>
@@ -171,17 +164,15 @@ export function TeamMetaDialog({
 function SubmitButton({
   name,
   busy,
-  busyLabel,
   submitLabel,
 }: {
   name: LiveValue<string>;
   busy: boolean;
-  busyLabel: string;
   submitLabel: string;
 }): React.JSX.Element {
   const empty = useLiveValueFact(name, (text) => text.trim().length === 0);
   return (
-    <Button type="submit" busy={busy} busyLabel={busyLabel} disabled={empty}>
+    <Button type="submit" busy={busy} disabled={empty}>
       {submitLabel}
     </Button>
   );

@@ -324,7 +324,6 @@ function Suggestions({
             type="button"
             size="sm"
             busy={forgetting}
-            busyLabel="Forgetting…"
             disabled={picked.length === 0}
             onClick={() => onForget(picked)}>
             {`Forget ${picked.length.toLocaleString('en-US')}`}
@@ -741,7 +740,6 @@ export function MemoryCleanupDialog({
                 type="button"
                 size="sm"
                 busy={forgetting}
-                busyLabel="Forgetting…"
                 onClick={() => onForgetNow([...selected])}>
                 {`Forget ${picked.toLocaleString('en-US')}`}
               </Button>

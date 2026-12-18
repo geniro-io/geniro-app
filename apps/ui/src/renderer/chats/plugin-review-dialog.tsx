@@ -107,7 +107,6 @@ export function PluginReviewDialog({
           <Button
             type="button"
             busy={busy}
-            busyLabel="Approving…"
             disabled={detail === null || detail.state === 'invalid'}
             onClick={() => void approve()}>
             Approve

@@ -574,11 +574,7 @@ function FoldersDialog({
             onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            type="button"
-            busy={saving}
-            busyLabel="Saving…"
-            onClick={save}>
+          <Button type="button" busy={saving} onClick={save}>
             Save
           </Button>
         </div>

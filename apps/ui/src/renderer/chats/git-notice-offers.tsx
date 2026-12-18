@@ -61,7 +61,6 @@ export function GitNoticeOffers({
           size="sm"
           className={offerLink({ tone })}
           busy={carrying}
-          busyLabel="Switching…"
           disabled={pulling}
           title={`Stash your changes, switch to ${carryTo}, then put the changes back there`}
           onClick={onCarry}>
@@ -75,7 +74,6 @@ export function GitNoticeOffers({
           size="sm"
           className={offerLink({ tone })}
           busy={pulling}
-          busyLabel="Pulling…"
           disabled={carrying}
           title="Stash your changes, fast-forward this branch, then put the changes back"
           onClick={onPull}>

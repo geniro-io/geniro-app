@@ -910,7 +910,6 @@ export function DecidedRow({
           size="sm"
           title="Approve it, so agents can find this entry."
           busy={request === 'approve'}
-          busyLabel="Approving…"
           disabled={(busy && request !== 'approve') || onApprove === undefined}
           onClick={approve}>
           Approve
@@ -1035,7 +1034,6 @@ export function DecidedRow({
               size="sm"
               title="Save the edited title and rule."
               busy={request === 'edit'}
-              busyLabel="Saving…"
               disabled={
                 (busy && request !== 'edit') ||
                 !draftValid ||

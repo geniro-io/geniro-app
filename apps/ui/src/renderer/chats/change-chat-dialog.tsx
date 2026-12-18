@@ -216,7 +216,6 @@ export function ChangeChatDialog({
           <Button
             data-slot="change-chat-start"
             busy={starting}
-            busyLabel="Starting…"
             disabled={!open || config === null}
             onClick={() => void begin()}>
             Start chat

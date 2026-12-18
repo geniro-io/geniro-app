@@ -275,7 +275,6 @@ export function LessonsHistory({
                   variant="outline"
                   title="Read the next older lessons."
                   busy={history.loading}
-                  busyLabel="Loading…"
                   onClick={history.loadMore}>
                   Show more
                 </Button>

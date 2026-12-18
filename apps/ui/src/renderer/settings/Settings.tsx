@@ -1942,7 +1942,6 @@ export function Settings({
                             size="sm"
                             className="shrink-0"
                             busy={forgetting}
-                            busyLabel="Removing…"
                             disabled={apis === null}
                             title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
                             onClick={() => void forgetExistingInstructions()}>
@@ -2138,7 +2137,6 @@ export function Settings({
                           variant="secondary"
                           size="sm"
                           busy={notificationTest === 'testing'}
-                          busyLabel="Sending…"
                           title="Post one notification now to check that macOS shows Geniro's banners."
                           onClick={onTestNotification}>
                           Send a test

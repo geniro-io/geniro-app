@@ -108,7 +108,6 @@ export function SignInAction({
           className,
         )}
         busy={signIn.starting}
-        busyLabel="Starting sign-in…"
         disabled={api === null}
         onClick={() => signIn.start(destinationId)}>
         <span data-slot="sign-in-action-label" className="truncate">

@@ -156,7 +156,6 @@ export function RunTaskDialog({
           </Button>
           <Button
             busy={starting}
-            busyLabel="Starting…"
             disabled={task === null}
             onClick={() => {
               onRun(prompt.get().trim());

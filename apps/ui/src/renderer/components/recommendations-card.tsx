@@ -1549,7 +1549,6 @@ export function RecommendationsCard({
                 size="sm"
                 className="max-[420px]:flex-1"
                 busy={sending}
-                busyLabel="Applying…"
                 disabled={selected.length === 0}
                 onClick={() => onApply?.([...selected], tickedChoices)}>
                 {selected.length === 0

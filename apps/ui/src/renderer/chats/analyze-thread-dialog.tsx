@@ -585,7 +585,6 @@ export function AnalyzeThreadDialog({
           <Button
             className="max-sm:h-touch"
             busy={starting}
-            busyLabel="Starting…"
             disabled={
               !open ||
               attachments.reading ||

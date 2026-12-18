@@ -16,6 +16,8 @@ export interface TreeListRow {
   dimmed?: boolean;
   /** A row whose content is a heading: its press only folds, and it stands out. */
   heading?: boolean;
+  /** What a leaf shows in the chevron's place, such as its kind. */
+  lead?: React.ReactNode;
 }
 
 const INDENT_PX = 12;
@@ -159,7 +161,11 @@ export function TreeList({
           )}>
           <Row gap={1.5} className="w-full">
             {row.open === null ? (
-              <span aria-hidden="true" className="size-[14px] shrink-0" />
+              <span
+                aria-hidden={row.lead === undefined ? true : undefined}
+                className="flex size-[14px] shrink-0 items-center justify-center">
+                {row.lead}
+              </span>
             ) : (
               <FoldChevron open={row.open} className="size-[14px] text-hint" />
             )}

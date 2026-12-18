@@ -14,6 +14,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
+import { splitName } from './review-tree-row';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import {
   type ChangesPlan,
@@ -1078,9 +1079,10 @@ describe('ChangesReviewDialog — Send review', () => {
     expect(field.closest('[data-slot="review-diff"]')).not.toBeNull();
     expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(
-      [...document.querySelectorAll('button')].some((button) =>
-        (button.getAttribute('aria-label') ?? '').startsWith('Expand'),
-      ),
+      [...document.querySelectorAll('button')].some((button) => {
+        const label = button.getAttribute('aria-label') ?? '';
+        return label.startsWith('Expand') && label !== 'Expand all';
+      }),
     ).toBe(false);
     expect(
       must('Comment on new line 21').compareDocumentPosition(field) &
@@ -2215,14 +2217,21 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
     expect(document.querySelector('[data-review-key]')).toBeNull();
   });
 
-  it('gives Collapse all and Expand all a touch height on a phone', async () => {
+  it('draws Collapse all and Expand all as icons beside the viewed count, each reaching a touch height on a phone', async () => {
     await mount(screen({ plan: treePlan() }));
 
+    const summary = document.querySelector<HTMLElement>(
+      '[data-slot="review-nav-summary"]',
+    )!;
+    expect(summary.textContent).toContain('viewed');
     for (const label of ['Collapse all', 'Expand all']) {
-      const button = [...document.querySelectorAll('button')].find(
-        (one) => one.textContent === label,
-      );
-      expect(button?.className).toContain('max-sm:h-touch');
+      const button = summary.querySelector<HTMLButtonElement>(
+        `button[aria-label="${label}"]`,
+      )!;
+      expect(button.textContent).toBe('');
+      expect(button.querySelector('svg')).not.toBeNull();
+      expect(button.title.startsWith(label)).toBe(true);
+      expect(button.className).toContain('max-sm:after:h-touch');
     }
   });
 
@@ -2564,7 +2573,7 @@ describe('ChangesReviewDialog — QA round five', () => {
     expect(plus().classList).toContain('opacity-100');
   });
 
-  it('stands every tree mark in one column at the row’s right end', async () => {
+  it('stands a row’s marks before its name, in one column for the rows beside it', async () => {
     await mount(
       screen({
         changes: [FILE_A, FILE_B],
@@ -2574,12 +2583,14 @@ describe('ChangesReviewDialog — QA round five', () => {
 
     const rows = [
       ...document.querySelectorAll<HTMLElement>('[role="treeitem"]'),
-    ];
-    expect(rows.length).toBeGreaterThan(1);
+    ].filter((row) => row.getAttribute('aria-level') === '2');
+    expect(rows.length).toBe(2);
     for (const row of rows) {
       const marks = row.querySelector<HTMLElement>('[data-slot="tree-marks"]')!;
-      expect(marks.classList).toContain('w-[44px]');
-      expect(marks.parentElement!.lastElementChild).toBe(marks);
+      const line = row.querySelector<HTMLElement>('[data-slot="tree-line"]')!;
+      expect(
+        marks.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
     }
   });
 
@@ -2700,5 +2711,214 @@ describe('ChangesReviewDialog — QA round six', () => {
       )!,
     );
     expect(ctl.remove).toHaveBeenCalledWith('gone');
+  });
+});
+
+describe('ChangesReviewDialog — the diff gutter, the file header and the tree, as GitHub draws them', () => {
+  const BIG = change({
+    path: 'src/big.ts',
+    diff: [
+      'diff --git a/src/big.ts b/src/big.ts',
+      '--- a/src/big.ts',
+      '+++ b/src/big.ts',
+      '@@ -11003,3 +11003,4 @@',
+      ' const one = 1;',
+      '+const two = 2;',
+      ' const three = 3;',
+      ' const four = 4;',
+    ].join('\n'),
+    added: 1,
+    removed: 0,
+  });
+  const ADDED = change({
+    path: 'src/new.ts',
+    status: 'added',
+    diff: [
+      'diff --git a/src/new.ts b/src/new.ts',
+      'new file mode 100644',
+      '--- /dev/null',
+      '+++ b/src/new.ts',
+      '@@ -0,0 +1,2 @@',
+      '+export const a = 1;',
+      '+export const b = 2;',
+    ].join('\n'),
+    added: 2,
+    removed: 0,
+  });
+
+  const rowsOf = (path: string): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>(
+      `[data-path="${path}"] [data-slot="review-diff-rows"] > .group\\/line`,
+    ),
+  ];
+
+  it('sizes the number columns to the file’s longest number and never wraps one', async () => {
+    await mount(screen({ changes: [BIG] }));
+
+    const rows = rowsOf('src/big.ts');
+    expect(rows).toHaveLength(4);
+    const gutter = document
+      .querySelector<HTMLElement>(
+        '[data-path="src/big.ts"] [data-slot="review-diff-rows"]',
+      )!
+      .style.getPropertyValue('--review-gutter');
+    expect(gutter).toBe(
+      'calc(5ch + 16px) calc(5ch + 16px) 1.25rem minmax(0,1fr)',
+    );
+    for (const row of rows) {
+      expect(row.className).toContain('grid-cols-(--review-gutter)');
+      const numbers = [...row.children]
+        .slice(0, 2)
+        .filter((cell) => cell.textContent !== '');
+      for (const cell of numbers) {
+        expect(cell.className).toContain('whitespace-nowrap');
+        expect(cell.className).toContain('tabular-nums');
+      }
+    }
+    expect(rows[1]!.children[1]!.textContent).toBe('11004');
+  });
+
+  it('draws the old and the new number at the row’s own size, a line’s button included', async () => {
+    await mount(screen({ changes: [BIG] }));
+
+    const button = must('Comment on new line 11003');
+    expect(button.className).toContain('text-[length:inherit]');
+    expect(button.className).toContain('leading-[inherit]');
+    expect(button.className).toContain('font-normal');
+  });
+
+  it('gives an added file one number column, as GitHub does', async () => {
+    await mount(screen({ changes: [ADDED, FILE_B] }));
+
+    const gutter = document
+      .querySelector<HTMLElement>(
+        '[data-path="src/new.ts"] [data-slot="review-diff-rows"]',
+      )!
+      .style.getPropertyValue('--review-gutter');
+    expect(gutter).toBe('calc(2ch + 16px) 1.25rem minmax(0,1fr)');
+    for (const row of rowsOf('src/new.ts')) {
+      expect(row.children).toHaveLength(3);
+    }
+    for (const row of rowsOf('src/b.ts')) {
+      expect(row.children).toHaveLength(4);
+    }
+  });
+
+  it('stands a line’s + at the number column’s edge, over the sign, on a row of any kind', async () => {
+    await mount(screen({ changes: [BIG] }));
+
+    const adds = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="review-line-add"]',
+      ),
+    ];
+    expect(adds).toHaveLength(4);
+    for (const add of adds) {
+      const cell = add.parentElement!;
+      const row = cell.parentElement!;
+      expect([...row.children].indexOf(cell)).toBe(2);
+      expect(add.className).toContain('absolute');
+      expect(add.className).toContain('-left-[6px]');
+      expect(add.className).toContain('bg-info');
+    }
+  });
+
+  it('marks a file’s comments in its header with a glyph and a count apart from the comment button, and keeps it on a folded card', async () => {
+    const ctl = review({
+      comments: [
+        comment(),
+        sent({ id: 'c2', number: 2, startLine: 20, endLine: 20 }),
+      ],
+    });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    const card = document.querySelector<HTMLElement>(
+      '[data-slot="review-file-card"][data-path="src/a.ts"]',
+    )!;
+    const header = () => card.querySelector('header')!;
+    const mark = () =>
+      header().querySelector<HTMLElement>('[data-slot="review-comments-mark"]');
+    expect(mark()?.getAttribute('aria-label')).toBe('2 comments, 1 not sent');
+    expect(mark()?.textContent).toBe('2');
+    expect(mark()?.className).toContain('text-attention');
+    expect(header().textContent).not.toContain('2 comments');
+
+    await press(must('Fold src/a.ts'));
+
+    expect(mark()?.getAttribute('aria-label')).toBe('2 comments, 1 not sent');
+  });
+
+  it('draws a sent-only file’s comment mark in the quiet tone, the same mark the tree draws', async () => {
+    const ctl = review({ comments: [sent()] });
+    await mount(screen({ changes: [FILE_A, FILE_B], review: ctl }));
+
+    const header = document.querySelector<HTMLElement>(
+      '[data-slot="review-file-card"][data-path="src/a.ts"] [data-slot="review-comments-mark"]',
+    )!;
+    const tree = document.querySelector<HTMLElement>(
+      '[role="treeitem"][title="src/a.ts"] [data-slot="tree-comments"]',
+    )!;
+    expect(header.className).toContain('text-muted-foreground');
+    expect(tree.getAttribute('aria-label')).toBe(
+      header.getAttribute('aria-label'),
+    );
+  });
+
+  it('reserves no mark column in a folder where no row has a mark', async () => {
+    await mount(screen({ changes: [FILE_A, FILE_B] }));
+
+    expect(document.querySelector('[data-slot="tree-marks"]')).toBeNull();
+    for (const row of document.querySelectorAll<HTMLElement>(
+      '[role="treeitem"]',
+    )) {
+      const line = row.querySelector('[data-slot="tree-line"]')!;
+      expect(line.parentElement!.lastElementChild).toBe(line);
+    }
+  });
+
+  it('lets a file’s figures leave its line before its name gives way, and names its kind', async () => {
+    await mount(screen({ changes: [FILE_A, ADDED] }));
+
+    const row = document.querySelector<HTMLElement>(
+      '[role="treeitem"][title="src/new.ts"]',
+    )!;
+    const line = row.querySelector<HTMLElement>('[data-slot="tree-line"]')!;
+    expect(line.className).toContain('flex-wrap');
+    expect(line.className).toContain('overflow-hidden');
+    expect(line.className).toContain('h-[18px]');
+    expect(line.firstElementChild!.getAttribute('data-slot')).toBe('tree-name');
+    expect(line.lastElementChild!.getAttribute('data-slot')).toBe(
+      'tree-figures',
+    );
+    expect(
+      row
+        .querySelector('[data-slot="tree-file-kind"]')!
+        .getAttribute('aria-label'),
+    ).toBe('added');
+  });
+});
+
+describe('splitName', () => {
+  it('keeps a short name whole', () => {
+    expect(splitName('a.ts')).toEqual(['a.ts', '']);
+  });
+
+  it('keeps the end from the separator nearest the middle, so names sharing a start still differ', () => {
+    expect(splitName('agents-panel.spec.tsx')).toEqual([
+      'agents-panel',
+      '.spec.tsx',
+    ]);
+    expect(splitName('pull-request-row.spec.tsx')).toEqual([
+      'pull-request',
+      '-row.spec.tsx',
+    ]);
+    expect(splitName('pull-request-row.tsx')).toEqual([
+      'pull-request',
+      '-row.tsx',
+    ]);
+  });
+
+  it('cuts a name with no separator in its middle', () => {
+    expect(splitName('abcdefghijklmnop')).toEqual(['abcdefgh', 'ijklmnop']);
   });
 });

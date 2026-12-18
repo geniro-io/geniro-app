@@ -738,6 +738,10 @@ function teamReporter(
     {} as ThreadTimelineService,
     { enabled: true } as MemoryService,
     {
+      analysedRows: (analysed: typeof runs) =>
+        Promise.resolve(
+          analysed.map((entry) => ({ analysed: entry, run: null })),
+        ),
       foldRuns: (analysed: typeof runs) =>
         Promise.resolve(
           analysed.map((entry): RunFold => ({
@@ -2257,6 +2261,7 @@ describe('AnalysisReportsService — the instruction review', () => {
       { enabled: true } as MemoryService,
       {
         analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
+        analysedRows: () => Promise.resolve([]),
         foldRuns: () => Promise.resolve([]),
         cardPullRequests: () => Promise.resolve(new Map()),
       } as unknown as ThreadReaderService,

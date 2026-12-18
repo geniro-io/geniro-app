@@ -2377,6 +2377,42 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
           );
         });
 
+        it('asks GitHub while the runs are still folding, so a slow fold leaves GitHub its whole window', async () => {
+          let folded = false;
+          let askedWhileFolding: boolean | null = null;
+          const watching = {
+            ...fakeLives,
+            forRuns: (
+              ...args: Parameters<PullRequestAfterDoneService['forRuns']>
+            ) => {
+              askedWhileFolding ??= !folded;
+              return fakeLives.forRuns(...args);
+            },
+          } as unknown as PullRequestAfterDoneService;
+          const fold = ThreadReaderService.prototype.foldRuns;
+          vi.spyOn(
+            ThreadReaderService.prototype,
+            'foldRuns',
+          ).mockImplementation(async function (
+            this: ThreadReaderService,
+            ...args: Parameters<ThreadReaderService['foldRuns']>
+          ) {
+            const out = await fold.apply(this, args);
+            await new Promise((resolve) => {
+              setTimeout(resolve, 0);
+            });
+            folded = true;
+            return out;
+          });
+
+          await newReader(watching).read(scope, { view: 'runs' }, () =>
+            Promise.reject(new Error('no version index')),
+          );
+
+          expect(askedWhileFolding).toBe(true);
+          expect(folded).toBe(true);
+        });
+
         it('widens with the shortest window, never with another adapter’s', async () => {
           await readAt(1_000_000, { view: 'runs' }, 0, [300_000, 86_400_000]);
 

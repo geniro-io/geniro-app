@@ -371,6 +371,25 @@ describe('PullRequestLifecycleService', () => {
         }),
       ]);
     });
+
+    it('answers a read that joins one already running read-budget-spent by its own deadline, while the first still gets the reading', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(START);
+      const { service, calls } = slowService(20_000);
+      let joinedAt = 0;
+
+      const first = service.read(ref, Infinity);
+      const joined = service.read(ref, START + 5_000).then((read) => {
+        joinedAt = Date.now();
+        return read;
+      });
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(await joined).toEqual({ unavailable: 'read-budget-spent' });
+      expect(joinedAt).toBe(START + 5_000);
+      expect(await first).toHaveProperty('lifecycle');
+      expect(calls.filter((call) => call.graphql)).toHaveLength(1);
+    });
   });
 
   it('reads up to eight pull requests at once and never more', async () => {

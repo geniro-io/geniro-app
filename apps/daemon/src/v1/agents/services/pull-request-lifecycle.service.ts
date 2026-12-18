@@ -187,7 +187,7 @@ export class PullRequestLifecycleService {
     return reads;
   }
 
-  /** `deadline`, when given, bounds every `gh` call of a read it starts and ends it as `read-budget-spent` when it passes; a read already running is joined as it is. */
+  /** `deadline`, when given, bounds every `gh` call of a read it starts and ends it as `read-budget-spent` when it passes; a read already running is joined up to that same deadline. */
   read(
     ref: PullRequestAddress,
     deadline = Infinity,
@@ -199,7 +199,7 @@ export class PullRequestLifecycleService {
     }
     const running = this.inFlight.get(key);
     if (running !== undefined) {
-      return running;
+      return this.joined(running, deadline);
     }
     const reading = this.fetch(ref, deadline)
       .catch((error: unknown) => {
@@ -218,6 +218,30 @@ export class PullRequestLifecycleService {
       .finally(() => this.inFlight.delete(key));
     this.inFlight.set(key, reading);
     return reading;
+  }
+
+  /** A read already running, as a caller with `deadline` sees it: `read-budget-spent` once that passes first. */
+  private joined(
+    running: Promise<PullRequestLifecycleRead>,
+    deadline: number,
+  ): Promise<PullRequestLifecycleRead> {
+    if (deadline === Infinity) {
+      return running;
+    }
+    const left = deadline - this.now();
+    if (left <= 0) {
+      return Promise.resolve(unavailable('read-budget-spent'));
+    }
+    return new Promise((resolve) => {
+      const timer = setTimeout(
+        () => resolve(unavailable('read-budget-spent')),
+        left,
+      );
+      void running.then((read) => {
+        clearTimeout(timer);
+        resolve(read);
+      });
+    });
   }
 
   private fresh(key: string): PullRequestLifecycleRead | null {

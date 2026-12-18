@@ -793,11 +793,33 @@ export class ThreadReaderService {
     });
   }
 
-  async foldRuns(analysedRuns: readonly AnalysedRun[]): Promise<RunFold[]> {
+  /** Each analysed run's row, null for one that is gone. */
+  async analysedRows(
+    analysedRuns: readonly AnalysedRun[],
+  ): Promise<Pick<RunFold, 'analysed' | 'run'>[]> {
+    const em = this.em.fork();
+    const rows: Pick<RunFold, 'analysed' | 'run'>[] = [];
+    for (const analysed of analysedRuns) {
+      rows.push({
+        analysed,
+        run: await this.runDao.getById(analysed.runId, em),
+      });
+    }
+    return rows;
+  }
+
+  /** Each analysed run folded at its snapshot; `rows`, when given, are the runs already read. */
+  async foldRuns(
+    analysedRuns: readonly AnalysedRun[],
+    rows?: readonly Pick<RunFold, 'analysed' | 'run'>[],
+  ): Promise<RunFold[]> {
     const em = this.em.fork();
     const folds: RunFold[] = [];
-    for (const analysed of analysedRuns) {
-      const run = await this.runDao.getById(analysed.runId, em);
+    for (const [at, analysed] of analysedRuns.entries()) {
+      const run =
+        rows?.[at]?.analysed.runId === analysed.runId
+          ? rows[at].run
+          : await this.runDao.getById(analysed.runId, em);
       if (run === null) {
         folds.push({ analysed, run: null, folded: null });
         continue;
@@ -960,9 +982,9 @@ export class ThreadReaderService {
     });
   }
 
-  /** Each folded run's recorded outcomes, and its pull requests with their done marks and GitHub life. */
+  /** Each run's recorded outcomes, and its pull requests with their done marks and GitHub life. */
   private async outcomesAndLives(
-    folds: readonly RunFold[],
+    folds: readonly Pick<RunFold, 'analysed' | 'run'>[],
     em: EntityManager,
     deadline: number,
   ): Promise<{
@@ -991,11 +1013,11 @@ export class ThreadReaderService {
   }
 
   /**
-   * The folded runs' pull requests with their GitHub life, for the card's
+   * The analysed runs' pull requests with their GitHub life, for the card's
    * figures, read in the time a read that began at `startedAt` has.
    */
   async cardPullRequests(
-    folds: readonly RunFold[],
+    folds: readonly Pick<RunFold, 'analysed' | 'run'>[],
     startedAt: number,
   ): Promise<Map<string, RunPullRequestLife[]>> {
     return (
@@ -1011,8 +1033,8 @@ export class ThreadReaderService {
    * The instant by which an analysis read that began at `startedAt` must have
    * asked GitHub about every pull request it will: the shortest tool-call
    * window any CLI geniro drives holds a call open for, less the margin the
-   * rest of the answer needs. The fold and every other read of the answer
-   * spend from the same window, so a slow one leaves GitHub less.
+   * rest of the answer needs. GitHub is read beside the fold, never after
+   * it, so a slow fold leaves GitHub its whole window.
    */
   private lifecycleDeadline(startedAt: number): number {
     return (
@@ -1051,12 +1073,11 @@ export class ThreadReaderService {
     const em = this.em.fork();
     const folded: FoldedRun[] = [];
     const runs: Answer[] = [];
-    const sampled = await this.foldRuns(analysedRuns);
-    const { recorded, lives } = await this.outcomesAndLives(
-      sampled,
-      em,
-      deadline,
-    );
+    const rows = await this.analysedRows(analysedRuns);
+    const [sampled, { recorded, lives }] = await Promise.all([
+      this.foldRuns(analysedRuns, rows),
+      this.outcomesAndLives(rows, em, deadline),
+    ]);
     const notRead = notReadPullRequests(lives);
     const flagCounts =
       (await this.flagDao?.countsByRun(

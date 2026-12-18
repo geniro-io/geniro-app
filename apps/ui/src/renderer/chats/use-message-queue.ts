@@ -435,8 +435,12 @@ export function useMessageQueue({
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
+    const sleeps = drainSleepsRef.current;
     return () => {
       mountedRef.current = false;
+      for (const sleep of sleeps.values()) {
+        sleep.wake();
+      }
     };
   }, []);
 

@@ -747,7 +747,7 @@ export function codexMcpToggleTarget(
     }
     return {
       ok: false,
-      reason: `"${server}" is not defined in Codex's config.toml, so the switch geniro writes there cannot reach it`,
+      reason: `"${server}" is not defined in Codex's config.toml, so the switch Geniro writes there cannot reach it`,
     };
   }
   switch (entry.layer) {
@@ -850,7 +850,7 @@ export function readCodexUserMcpLayer(result: unknown): CodexUserMcpLayer {
     if (table === null || Array.isArray(raw)) {
       return {
         ok: false,
-        reason: `Codex's ${CODEX_MCP_SERVERS_KEY} is not a table, so geniro will not rewrite it`,
+        reason: `Codex's ${CODEX_MCP_SERVERS_KEY} is not a table, so Geniro will not rewrite it`,
       };
     }
     for (const [name, entry] of Object.entries(table)) {
@@ -858,7 +858,7 @@ export function readCodexUserMcpLayer(result: unknown): CodexUserMcpLayer {
       if (record === null || Array.isArray(entry)) {
         return {
           ok: false,
-          reason: `Codex's ${CODEX_MCP_SERVERS_KEY}.${name} is not a table, so geniro will not rewrite it`,
+          reason: `Codex's ${CODEX_MCP_SERVERS_KEY}.${name} is not a table, so Geniro will not rewrite it`,
         };
       }
       servers[name] = record;

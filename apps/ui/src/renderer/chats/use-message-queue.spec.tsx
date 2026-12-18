@@ -405,6 +405,31 @@ describe('useMessageQueue drain', () => {
     ]);
   });
 
+  it('leaves no recheck timer behind when the surface unmounts between two rechecks, and sends nothing more', async () => {
+    vi.useFakeTimers();
+    const queue = mount();
+    const send = vi.fn(() => Promise.reject(busy('busy')));
+    queue.current.handlersRef.current = handlersSending(send);
+    act(() => {
+      queue.current.enqueue('run-1', { text: 'one', images: [] });
+    });
+
+    const drained = queue.current.drain('run-1');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => root!.unmount());
+    expect(vi.getTimerCount()).toBe(0);
+    await act(() => drained);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('lets Send now on the head a busy drain is rechecking go out at once, exactly once', async () => {
     vi.useFakeTimers();
     const queue = mount();

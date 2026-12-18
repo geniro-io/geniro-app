@@ -462,10 +462,11 @@ export function TaskDetail({
   ) : (
     <Button
       size="sm"
-      disabled={onRun === undefined || running || starting}
+      busy={starting}
+      disabled={onRun === undefined || running}
       onClick={onRun}>
       <Play className="size-[14px]" aria-hidden />
-      {starting ? 'Starting…' : running ? 'Running' : 'Run task'}
+      {running ? 'Running' : 'Run task'}
     </Button>
   );
 
@@ -826,13 +827,9 @@ export function TaskDetail({
 
   const footer =
     phone && tab === 'task' && !hasThread && onRun !== undefined ? (
-      <Button
-        size="touch"
-        className="w-full"
-        disabled={starting}
-        onClick={onRun}>
+      <Button size="touch" className="w-full" busy={starting} onClick={onRun}>
         <Play className="size-[16px]" aria-hidden />
-        {starting ? 'Starting…' : 'Run task'}
+        Run task
       </Button>
     ) : null;
   const resultState: MarkState | null = running

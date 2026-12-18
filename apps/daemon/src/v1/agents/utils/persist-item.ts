@@ -20,7 +20,7 @@ import type { AgentEventBus } from '../services/agent-events.bus';
 import type { ItemCallIndexService } from '../services/item-call-index.service';
 import type { ItemSeqAllocator } from '../services/item-seq.allocator';
 import { chatTeamSizeOf, readTeamDepartures } from './chat-team';
-import { inCallWire } from './item-wire';
+import { inCallWire, withReadableCallTitle } from './item-wire';
 import { threadPreviewOf } from './message-preview';
 import { readModelParameters } from './model-parameters';
 import { readDisplayedPullRequests } from './pull-request-capture';
@@ -100,7 +100,7 @@ export async function persistItemAndEmit(
     seq: row.seq,
     kind: row.kind,
     role: row.role,
-    payload: row.payload,
+    payload: withReadableCallTitle(row.kind, row.payload),
     createdAt: item.createdAt.toISOString(),
     inCall: inCallWire(inCall),
   };

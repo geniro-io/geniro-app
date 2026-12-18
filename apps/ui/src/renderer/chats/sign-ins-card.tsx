@@ -184,10 +184,11 @@ export function SignInsCard({
             variant="outline"
             size="sm"
             data-slot="sign-ins-log-in"
-            disabled={row.kind !== 'registry' && busy}
+            busy={starting}
+            disabled={row.kind !== 'registry' && busy && !starting}
             title={`Log in to ${text}`}
             onClick={press}>
-            {starting ? 'Logging in…' : 'Log in'}
+            Log in
           </Button>
         );
         const Glyph = server ? Plug : KeyRound;

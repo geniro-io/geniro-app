@@ -1941,12 +1941,11 @@ export function Settings({
                             variant="ghost"
                             size="sm"
                             className="shrink-0"
-                            disabled={forgetting || apis === null}
+                            busy={forgetting}
+                            disabled={apis === null}
                             title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
                             onClick={() => void forgetExistingInstructions()}>
-                            {forgetting
-                              ? 'Removing…'
-                              : 'Remove from existing chats'}
+                            Remove from existing chats
                           </Button>
                         </div>
                         {forgetResult ? (
@@ -2137,12 +2136,10 @@ export function Settings({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          disabled={notificationTest === 'testing'}
+                          busy={notificationTest === 'testing'}
                           title="Post one notification now to check that macOS shows Geniro's banners."
                           onClick={onTestNotification}>
-                          {notificationTest === 'testing'
-                            ? 'Sending…'
-                            : 'Send a test'}
+                          Send a test
                         </Button>
                       </SettingsPanelRow>
                     </SettingsPanel>
@@ -2270,7 +2267,7 @@ export function Settings({
                             type="button"
                             variant="secondary"
                             size="sm"
-                            disabled={updatePhase === 'checking'}
+                            busy={updatePhase === 'checking'}
                             title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
                             onClick={() => void update.check()}>
                             Check now

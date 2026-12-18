@@ -155,12 +155,13 @@ export function RunTaskDialog({
             Cancel
           </Button>
           <Button
-            disabled={task === null || starting}
+            busy={starting}
+            disabled={task === null}
             onClick={() => {
               onRun(prompt.get().trim());
             }}>
             <Play className="size-[14px]" aria-hidden />
-            {starting ? 'Starting…' : 'Run task'}
+            Run task
           </Button>
         </div>
       </div>

@@ -96,34 +96,54 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 const NARROW_HEADER_PX = 640;
 /** The title room a system header must keep for its readout to stay beside the buttons. */
 const MIN_SYSTEM_TITLE_PX = 96;
+/** A readout moved into the menu comes back only with this much room, so a fraction of a pixel never flips it twice. */
+const SHOW_SYSTEM_TITLE_PX = MIN_SYSTEM_TITLE_PX + 2;
 
 /** The header's own width at or under which the avatars, the status time and the Browser and Terminal buttons leave it for the Agents tab, the status tooltip and the menu. */
 const COMPACT_HEADER_PX = 480;
 
+const figureShape = (text: string | null): string =>
+  text?.replace(/\d/g, '0') ?? '';
+
+/**
+ * The room the title has with the readout drawn beside the buttons, from the
+ * parts' own widths alone: the readout counts in the buttons' row whether it
+ * stands there or waits out of the flow, so the answer never depends on where
+ * it is drawn.
+ */
 function titleRoomWithReadout(header: HTMLElement): number {
   const lead = header.querySelector<HTMLElement>(
     '[data-slot="chat-header-lead"]',
   );
-  const readout = header.querySelector<HTMLElement>(
-    '[data-slot="thread-metrics"], [data-slot="thread-metrics-probe"]',
+  const aside = header.querySelector<HTMLElement>(
+    '[data-slot="chat-header-aside"]',
   );
-  if (lead === null || readout === null) {
+  if (lead === null || aside === null) {
     return Number.POSITIVE_INFINITY;
   }
-  const gapOf = (el: Element): number =>
-    Number.parseFloat(getComputedStyle(el).columnGap) || 0;
-  const others = [...lead.children].filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement && child.tagName !== 'H2',
+  const px = (value: string): number => Number.parseFloat(value) || 0;
+  const widthOf = (el: Element): number => el.getBoundingClientRect().width;
+  const gapOf = (el: Element): number => px(getComputedStyle(el).columnGap);
+  const sum = (parts: readonly Element[]): number =>
+    parts.reduce((total, part) => total + widthOf(part), 0);
+  const padding = getComputedStyle(header);
+  const row = [...header.children];
+  const beside = row.filter((child) => child !== lead && child !== aside);
+  const asideParts = [...aside.children];
+  const leadOthers = [...lead.children].filter(
+    (child) => child.tagName !== 'H2',
   );
-  const fixed =
-    others.reduce((sum, child) => sum + child.offsetWidth, 0) +
-    gapOf(lead) * others.length;
-  const outOfFlow = readout.dataset.slot === 'thread-metrics-probe';
-  const readoutShare = outOfFlow
-    ? readout.offsetWidth + gapOf(readout.parentElement ?? readout)
-    : 0;
-  return lead.clientWidth - fixed - readoutShare;
+  return (
+    widthOf(header) -
+    px(padding.paddingLeft) -
+    px(padding.paddingRight) -
+    sum(beside) -
+    gapOf(header) * (row.length - 1) -
+    sum(asideParts) -
+    gapOf(aside) * Math.max(asideParts.length - 1, 0) -
+    sum(leadOthers) -
+    gapOf(lead) * leadOthers.length
+  );
 }
 
 /**
@@ -478,11 +498,17 @@ function ThreadStatusPill({
 function MetricsReadout({
   inputs,
   measureOnly = false,
+  onShape,
 }: {
   inputs: MetricsInputs;
   measureOnly?: boolean;
+  onShape?: (shape: string) => void;
 }): React.JSX.Element | null {
   const reading = useMetricsReading(inputs);
+  const shape = `${figureShape(reading.worked)}|${figureShape(reading.spend)}`;
+  React.useLayoutEffect(() => {
+    onShape?.(shape);
+  }, [onShape, shape]);
   if (reading.worked === null && reading.spend === null) {
     return null;
   }
@@ -1080,14 +1106,7 @@ export function ChatHeader({
     useElementSize<HTMLElement>();
   const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
   const [roomForReadout, setRoomForReadout] = React.useState(true);
-  React.useLayoutEffect(() => {
-    if (systemKind !== null && headerElement !== null && headerSize.width > 0) {
-      setRoomForReadout(
-        titleRoomWithReadout(headerElement) >= MIN_SYSTEM_TITLE_PX,
-      );
-    }
-  });
-  const readoutInMenu = narrow || (systemKind !== null && !roomForReadout);
+  const [readoutShape, setReadoutShape] = React.useState('');
   const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
   const metrics: MetricsInputs = {
     settledMs: workedMs,
@@ -1110,6 +1129,36 @@ export function ChatHeader({
   });
   const doneFigures = pill.label === 'Done' ? wholeThreadTitle(reading) : null;
   const flagBeside = flagBesideOf(status, deciding, archived);
+  const titleRoomKey = [
+    compact,
+    systemKind,
+    systemSource?.label,
+    systemActions.map((action) => action.label).join('/'),
+    actions === null,
+    archived,
+    pill.label,
+    figureShape(pill.settled ? formatRelativeTime(lastActivityAt) : null),
+    flagBeside,
+    readoutShape,
+  ].join('|');
+  React.useLayoutEffect(() => {
+    if (
+      systemKind === null ||
+      headerElement === null ||
+      headerSize.width === 0
+    ) {
+      return;
+    }
+    const room = titleRoomWithReadout(headerElement);
+    setRoomForReadout((held) =>
+      room >= SHOW_SYSTEM_TITLE_PX
+        ? true
+        : room < MIN_SYSTEM_TITLE_PX
+          ? false
+          : held,
+    );
+  }, [headerElement, headerSize.width, systemKind, titleRoomKey]);
+  const readoutInMenu = narrow || (systemKind !== null && !roomForReadout);
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [sheetOpen, setSheetOpen] = React.useState(false);
@@ -1490,7 +1539,11 @@ export function ChatHeader({
             </>
           ) : null}
           {metricsShown || systemKind !== null ? (
-            <MetricsReadout inputs={metrics} measureOnly={!metricsShown} />
+            <MetricsReadout
+              inputs={metrics}
+              measureOnly={!metricsShown}
+              onShape={systemKind === null ? undefined : setReadoutShape}
+            />
           ) : null}
           {surface && !compact ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />

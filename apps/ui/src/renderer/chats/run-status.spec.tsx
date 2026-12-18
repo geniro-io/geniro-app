@@ -512,6 +512,9 @@ describe('a handed-back script call still running', () => {
     expect(scriptWaitPhrase(['call_agent', 'show_chart', 'call_agent'])).toBe(
       'Waiting for 3 script results',
     );
+    expect(scriptWaitPhrase(['sh.run'])).toBe(
+      'Waiting for the result of sh.run',
+    );
   });
 });
 

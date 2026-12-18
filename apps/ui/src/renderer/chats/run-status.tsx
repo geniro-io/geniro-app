@@ -595,13 +595,18 @@ export function threadWaitsOf(
   };
 }
 
+/** A script call by the name the script wrote it: `geniro.<tool>`, or a namespace call (`sh.run`) as it is. */
+export function scriptCallName(tool: string): string {
+  return tool.includes('.') ? tool : `geniro.${tool}`;
+}
+
 /** What a thread waits for while a script it handed back still runs. */
 export function scriptWaitPhrase(tools: readonly string[]): string {
   const names = [...new Set(tools)];
   return names.length === 1 && tools.length === 1
-    ? `Waiting for the result of geniro.${names[0]}`
+    ? `Waiting for the result of ${scriptCallName(names[0]!)}`
     : names.length === 1
-      ? `Waiting for ${tools.length} results of geniro.${names[0]}`
+      ? `Waiting for ${tools.length} results of ${scriptCallName(names[0]!)}`
       : `Waiting for ${tools.length} script results`;
 }
 

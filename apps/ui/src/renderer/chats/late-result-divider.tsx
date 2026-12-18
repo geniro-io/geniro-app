@@ -1,14 +1,11 @@
 import { RowText } from '../components/ui/row';
+import { scriptCallName } from './run-status';
 import { clip } from './script-describe';
 import { TranscriptDivider } from './transcript-divider';
 
 const TOOL_NAME_CHARS = 40;
 
 const NO_TOOL_SENTENCE = 'The agent continued with a script result';
-
-function nameOf(tool: string): string {
-  return tool.includes('.') ? tool : `geniro.${tool}`;
-}
 
 function listOf(names: readonly string[]): string {
   const last = names.at(-1) ?? '';
@@ -32,7 +29,7 @@ export function lateResultSentence(tools: readonly string[]): {
   text: string;
   title: string;
 } {
-  const names = tools.map(nameOf);
+  const names = tools.map(scriptCallName);
   return {
     text: sentenceOf(names.map((name) => clip(name, TOOL_NAME_CHARS))),
     title: sentenceOf(names),

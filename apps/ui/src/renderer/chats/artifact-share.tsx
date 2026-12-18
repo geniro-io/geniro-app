@@ -12,7 +12,7 @@ import { Input } from '../components/ui/input';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { daemonErrorStatus, describeDaemonError } from '../daemon-api';
+import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import type { PublishedArtifact } from './published-artifact';
 import {
   type ArtifactSharing,
@@ -163,11 +163,11 @@ function SharePanel({
     refresh();
   }, [refresh]);
 
-  // A link or revoke answered 404 names a share the Mac revoked meanwhile: the
-  // list read again says what stands now.
+  // A link or revoke answered SHARE_NOT_FOUND names a share the Mac revoked
+  // meanwhile: the list read again says what stands now.
   const gone = useLatestCallback(
     (err: unknown): boolean => {
-      if (daemonErrorStatus(err) !== 404) {
+      if (daemonErrorCode(err) !== 'SHARE_NOT_FOUND') {
         return false;
       }
       setUrl(null);

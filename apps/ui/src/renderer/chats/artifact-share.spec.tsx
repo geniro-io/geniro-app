@@ -498,6 +498,30 @@ describe('a share the Mac changed meanwhile', () => {
     expect(panel?.textContent).not.toContain('no such shared page');
   });
 
+  it('keeps a link whose key left the Keychain, saying so, and its Revoke', async () => {
+    const fake = fakeApi([share()]);
+    await render(fake.api);
+    fake.calls.readShareLink.mockImplementation(() =>
+      Promise.reject(
+        new Error(
+          'daemon GET /v1/shares/share-1/link failed (404): {"code":"SHARE_KEY_MISSING","message":"the key for this link is no longer in the Keychain — revoke it and share the page again"}',
+        ),
+      ),
+    );
+
+    await press(trigger()!);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const panel = document.querySelector('[data-slot="artifact-share"]');
+    expect(panel?.textContent).toContain(
+      'the key for this link is no longer in the Keychain',
+    );
+    expect(button('Revoke')).toBeTruthy();
+    expect(fake.calls.listShares).toHaveBeenCalledTimes(2);
+  });
+
   it('takes a revoke answered 404 as already revoked', async () => {
     const fake = fakeApi([share()]);
     await render(fake.api);

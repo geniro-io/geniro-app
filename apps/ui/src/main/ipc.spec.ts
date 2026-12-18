@@ -1659,7 +1659,7 @@ describe('registerIpc daemon start and the autopilot', () => {
   const startPhases = (): unknown[] =>
     mocks.sendToWindow.mock.calls
       .filter(([channel]) => channel === IPC.onDaemonStarting)
-      .map(([, phase]) => phase);
+      .map((call: unknown[]) => call[1]);
 
   it('tells every window a start began and that it started, whoever asked for it', async () => {
     register(() => Promise.resolve(daemonHandle));
@@ -1681,12 +1681,7 @@ describe('registerIpc daemon start and the autopilot', () => {
       'the daemon exited (code 1)',
     );
 
-    expect(startPhases()).toEqual([
-      'starting',
-      'starting',
-      'failed',
-      'failed',
-    ]);
+    expect(startPhases()).toEqual(['starting', 'starting', 'failed', 'failed']);
   });
 
   it('sweeps the autopilot when the window asks, a channel a paired device may not call', async () => {

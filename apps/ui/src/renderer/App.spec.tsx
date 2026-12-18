@@ -1838,7 +1838,7 @@ describe('App — the connection banner’s Retry', () => {
     });
     vi.stubGlobal(
       'fetch',
-      vi.fn(() => new Promise<Response>(() => undefined)),
+      vi.fn(() => Promise.withResolvers<Response>().promise),
     );
     onTestFinished(() => {
       vi.unstubAllGlobals();

@@ -90,12 +90,9 @@ type WorkerMessage =
   | { t: 'done'; value: unknown }
   | { t: 'fail'; error: ScriptError };
 
-/**
- * Why a script that waits on nothing ends: its realm has no timers or events,
- * so once no call is out and no job is queued, an unsettled promise never settles.
- */
+/** The realm has no timers or events, so with no call out an unsettled promise never settles. */
 export const STUCK_SCRIPT_MESSAGE =
-  'the script waits on a promise nothing can settle: no call of it is still out and the sandbox has no timers or events, so an await like `await new Promise((resolve) => resolve)`, whose resolve is never called, never ends. Call its resolve, or leave that await out';
+  'the script waits on a promise nothing can settle: none of its calls is still running and the sandbox has no timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out';
 
 /**
  * The worker's own source, run with `eval` like `vacuum-database.ts`'s: it
@@ -200,7 +197,7 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     finish({ t: 'fail', error: line === undefined ? { kind, message: full } : { kind, message: full, line } });
   };
   const failIfStuck = () => {
-    if (finished || pending.size > 0 || runtime.hasPendingJob()) {
+    if (finished || pending.size > 0) {
       return;
     }
     finish({ t: 'fail', error: { kind: 'runtime', message: ${JSON.stringify(STUCK_SCRIPT_MESSAGE)} } });

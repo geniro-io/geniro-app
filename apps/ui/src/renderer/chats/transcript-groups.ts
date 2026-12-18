@@ -74,7 +74,7 @@ import {
   subagentIdOf,
   subagentRef,
 } from './subagent-payload';
-import { isLateResultNotice, isMcpNotesRow } from './system-payload';
+import { isMcpNotesRow, isUndrawnLateResult } from './system-payload';
 import { isPlainNoteRow } from './system-row-view';
 import type { AgentTaskRow, TaskAnnouncement } from './task-payload';
 import {
@@ -3816,7 +3816,7 @@ export function groupTranscript(
       isHeldCountUpdate(item) ||
       isStallUpdate(item) ||
       isUndrawnMonitorNotice(item) ||
-      (item.kind === 'system' && isLateResultNotice(item.payload)) ||
+      (item.kind === 'system' && isUndrawnLateResult(item.payload)) ||
       cardsInRows.has(answeredCardOf(item) ?? '')
     ) {
       // Bookkeeping, not narrative: the first two are the open and the close of
@@ -3833,7 +3833,8 @@ export function groupTranscript(
       // such a burst. A `heldCall` row with no message only moves a held
       // call's count (read by the `heldCalls` fold) and is the same kind, as is
       // a `stalledCall` row with none, read by the `stalledCalls` fold, and as
-      // is a late script result's row, which only opens the agent's turn.
+      // is a late script result's row that only joined a running turn (one that
+      // opened a turn is drawn as a divider).
       //
       // Left in the fold, a row is also a TURN-BLOCK boundary: `ownerOf` gives
       // an item nobody owns NO_OWNER, and `TranscriptItem` draws these as

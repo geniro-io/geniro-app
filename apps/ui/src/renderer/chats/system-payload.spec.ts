@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   isCliAuthored,
   isInfoNotice,
+  isUndrawnLateResult,
   isWarningNotice,
   noticeCaption,
+  readLateResultWake,
 } from './system-payload';
 
 describe('isCliAuthored', () => {
@@ -144,5 +146,48 @@ describe('noticeCaption', () => {
     expect(noticeCaption({ message: 'x', caption: '' })).toBeNull();
     expect(noticeCaption({ message: 'x', caption: 7 })).toBeNull();
     expect(noticeCaption(null)).toBeNull();
+  });
+});
+
+describe('late script result rows', () => {
+  const late = { severity: 'info', message: 'late', lateResult: true };
+
+  it('leaves a row that only joined a running turn undrawn', () => {
+    expect(isUndrawnLateResult({ ...late, woke: false })).toBe(true);
+    expect(isUndrawnLateResult({ ...late })).toBe(true);
+    expect(readLateResultWake({ ...late, woke: false })).toBeNull();
+  });
+
+  it('draws a row that opened a turn, and nothing else', () => {
+    expect(isUndrawnLateResult({ ...late, woke: true })).toBe(false);
+    expect(readLateResultWake({ ...late, woke: true })).toEqual({ tools: [] });
+    expect(isUndrawnLateResult({ message: 'x', woke: true })).toBe(false);
+    expect(readLateResultWake({ message: 'x', woke: true })).toBeNull();
+    expect(readLateResultWake(null)).toBeNull();
+    expect(readLateResultWake('late')).toBeNull();
+  });
+
+  it('reads the tools the daemon named, once each, skipping what is no name', () => {
+    expect(
+      readLateResultWake({
+        ...late,
+        woke: true,
+        lateResultTools: [
+          'call_agent',
+          ' show_chart ',
+          'call_agent',
+          '',
+          7,
+          null,
+        ],
+      }),
+    ).toEqual({ tools: ['call_agent', 'show_chart'] });
+    expect(
+      readLateResultWake({
+        ...late,
+        woke: true,
+        lateResultTools: 'call_agent',
+      }),
+    ).toEqual({ tools: [] });
   });
 });

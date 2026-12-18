@@ -62,7 +62,14 @@ function goBack(depth: number): void {
  * onto this document's own entry, and nothing is taken past it; a close whose
  * last step raised none ends there all the same.
  */
-export const FRAME_STEP_MS = 250;
+export const FRAME_STEP_MS = 200;
+
+/**
+ * The most steps one close takes over a frame's entries. A history at the
+ * browser's cap has dropped its oldest entries, the page's own among them, so
+ * no step may land; past this many the page closes and leaves the rest.
+ */
+export const MAX_FRAME_STEPS = 20;
 
 /**
  * The page whose close is stepping back over a frame's entries one at a time:
@@ -367,7 +374,11 @@ export function usePhoneBackEntry(
         tokenRef.current !== null
       ) {
         const steps =
-          depth + Math.max(0, history.length - heldLengthRef.current);
+          depth +
+          Math.min(
+            MAX_FRAME_STEPS,
+            Math.max(0, history.length - heldLengthRef.current),
+          );
         settleFor(tokenRef.current, FRAME_STEP_MS * (steps + 2));
         stepsRef.current = { left: steps, timer: null };
         if (steps > depth) {

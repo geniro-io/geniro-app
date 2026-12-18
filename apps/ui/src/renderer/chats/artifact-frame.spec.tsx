@@ -10,7 +10,10 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
-import { FRAME_STEP_MS } from '../components/use-phone-back-entry';
+import {
+  FRAME_STEP_MS,
+  MAX_FRAME_STEPS,
+} from '../components/use-phone-back-entry';
 import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,
@@ -757,6 +760,22 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     expect(backs()).toBe(1);
     expect(landedUnderTheView()).toBe(true);
   });
+
+  it('takes no more than its most steps over a history that grew past them, then closes', async () => {
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
+    for (let step = 0; step < MAX_FRAME_STEPS + 5; step += 1) {
+      history.pushState(history.state, '');
+    }
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    close();
+    await until(
+      () => onClose.mock.calls.length > 0,
+      FRAME_STEP_MS * (MAX_FRAME_STEPS + 4),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(MAX_FRAME_STEPS + 1);
+  }, 15_000);
 
   it('closes when no step lands, as in a history at the browser’s cap', async () => {
     const onClose = vi.fn<() => void>();

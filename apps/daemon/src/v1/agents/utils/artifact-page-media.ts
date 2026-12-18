@@ -67,7 +67,7 @@ export function openPageMedia(
   if (!mediaTagsAreWhole(html)) {
     throw new BadRequestException(
       'ARTIFACT_MEDIA_TAG_UNCLOSED',
-      'an <audio>, <video> or <source> tag in this page does not close — close every tag, and write a > inside an attribute value as &gt;',
+      'an <audio>, <video> or <source> tag in this page does not close, so the file in it cannot be read — close every tag',
     );
   }
   const sources = new Map<string, PageMediaSource>();

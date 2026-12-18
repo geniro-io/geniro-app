@@ -6369,6 +6369,22 @@ export function openCallBlocks(
 }
 
 /**
+ * The call cards whose callee works: one carrying on by itself after its call
+ * returned, and an open one the daemon has not ended every call of.
+ */
+export function workingCallBlocks(
+  entries: readonly TranscriptEntry[],
+  endedPerDaemon: (callId: string) => boolean,
+): CallBlockEntry[] {
+  return collectCallBlocks(entries).filter(
+    (block) =>
+      block.calleeWorking ||
+      (OPEN_CALL_STATUSES.has(block.status) &&
+        !block.callIds.every(endedPerDaemon)),
+  );
+}
+
+/**
  * The callee nodes whose call block is still open, at any depth.
  *
  * It recurses because a call block is folded into its CALLER's turn block

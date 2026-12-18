@@ -33,10 +33,7 @@ import {
 } from './artifact-share';
 import { SectionLabel } from './block-shell';
 import { pageKindLook } from './page-kind';
-import {
-  ArtifactUrlContext,
-  type PublishedArtifact,
-} from './published-artifact';
+import type { PublishedArtifact } from './published-artifact';
 import { formatClockTime } from './relative-time';
 import { useThreadOverride } from './thread-ui-memory';
 
@@ -312,12 +309,12 @@ function PreviewArtifactCard({
   const [shareOpen, setShareOpen] = useState(false);
   // A phone keeps Save and Share in the ⋯ menu, so the title keeps its room.
   const phone = useNarrowViewport();
-  // A menu entry is offered only where the control it stands for would draw.
-  const canSave = useContext(ArtifactUrlContext) !== null;
-  const canShare = useContext(ArtifactShareContext) !== null;
   // ONE saver for both controls — the footer's and the dialog's are the same
   // act on the same document, so they share a busy flag and a failure line.
   const saver = useArtifactSaver();
+  // A menu entry is offered only where the control it stands for would draw.
+  const canSave = saver.canSave;
+  const canShare = useContext(ArtifactShareContext) !== null;
   // The reader's own press outranks the derived default.
   const open = override ?? latest;
   const facts = [

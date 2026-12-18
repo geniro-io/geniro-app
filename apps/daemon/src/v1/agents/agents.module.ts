@@ -83,6 +83,7 @@ import { ArtifactBroker } from './services/artifact.broker';
 import { ArtifactPageService } from './services/artifact-page.service';
 import { ArtifactStoreService } from './services/artifact-store.service';
 import { AttachmentStoreService } from './services/attachment-store.service';
+import { AutopilotSlotHolds } from './services/autopilot-slot-holds.service';
 import { BrowserBroker } from './services/browser.broker';
 import { CacheResetService } from './services/cache-reset.service';
 import { CardReportsService } from './services/card-reports.service';
@@ -422,6 +423,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunNoticeWriter,
     WriteFailureNotices,
     RunLiveWork,
+    AutopilotSlotHolds,
     ArtifactPageService,
     PlanBroker,
     NotifyBroker,

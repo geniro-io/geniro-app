@@ -7,7 +7,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ApprovalCardModule from './approval-card';
 import type * as ThreadUiMemoryModule from './thread-ui-memory';
 
-vi.setConfig({ testTimeout: 30_000 });
+// The card's module graph takes seconds to load the first time, more on a loaded
+// machine: loaded here, before any test starts, it stays out of the first one's time.
+await Promise.all([
+  import('react'),
+  import('react-dom/client'),
+  import('./approval-card'),
+  import('./thread-ui-memory'),
+]);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

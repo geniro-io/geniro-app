@@ -1,12 +1,22 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { RuntimeInfo } from '../../../../auth/runtime';
+import type { AgentSessionRegistry } from '../../../agents/services/agent-session.registry';
 import {
   type LoopbackMcpServer,
   startLoopbackMcpServer,
 } from '../../../mcp-registry/__tests__/loopback-mcp-server';
+import {
+  McpClientPool,
+  type McpServerLaunch,
+} from '../../../mcp-registry/services/mcp-client-pool.service';
 import type { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
+import { McpServerProcesses } from '../../../mcp-registry/services/mcp-server-processes.service';
 import { FakeMcpGateway } from '../../__tests__/fake-mcp-gateway';
-import type { ScriptCallScope } from '../script-capability';
+import {
+  type ScriptCallScope,
+  ScriptCapabilityError,
+} from '../script-capability';
 import { McpCapability } from './mcp.capability';
 
 function capability(copiesOff: ReadonlyMap<string, string[]>): McpCapability {
@@ -71,5 +81,55 @@ describe('mcp.call', () => {
       'tasks/get task-1',
       'tasks/get task-1',
     ]);
+  });
+
+  it('fails a call the tool answered with an error, and keeps the server it reached working', async () => {
+    const server = await startLoopbackMcpServer({ errorTools: ['chart'] });
+    servers.push(server);
+    const pool = new McpClientPool(
+      new McpServerProcesses(),
+      { idleMinutes: 60 } as AgentSessionRegistry,
+      { version: 'test' } as RuntimeInfo,
+    );
+    const launch: McpServerLaunch = {
+      id: 'global/amplitude',
+      revision: 'rev-1',
+      definition: 'file-1',
+      key: 'rev-1',
+      remote: { url: server.url, transport: 'streamable-http', headers: {} },
+    };
+    const view = new McpCapability({
+      offeredNames: () => ['amplitude'],
+      copiesOff: () => new Map(),
+      use: async (
+        _runId: string,
+        _memberId: string,
+        _name: string,
+        work: Parameters<McpClientPool['use']>[1],
+      ) => ({ value: await pool.use(launch, work) }),
+    } as unknown as McpGatewayService).forScript(CALLER);
+    const scope = {
+      runId: CALLER.runId,
+      signal: new AbortController().signal,
+      charge: () => undefined,
+    } as unknown as ScriptCallScope;
+
+    try {
+      const called = view?.functions
+        .get('call')
+        ?.prepare(['amplitude', 'chart', {}], '/tmp')
+        .run(scope);
+
+      await expect(called).rejects.toEqual(
+        new ScriptCapabilityError('chart', 'failed'),
+      );
+      await expect(called).rejects.toMatchObject({ outcome: 'failed' });
+      expect(pool.lastOutcome('global/amplitude')).toMatchObject({
+        ok: true,
+        error: null,
+      });
+    } finally {
+      pool.onApplicationShutdown();
+    }
   });
 });

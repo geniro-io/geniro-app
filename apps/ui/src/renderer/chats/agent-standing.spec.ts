@@ -13,6 +13,7 @@ import {
   type AgentWait,
   askingStanding,
   callStanding,
+  callStandingsOf,
   commandsLeftByCall,
   leadingStanding,
   ownStanding,
@@ -371,5 +372,26 @@ describe('a member over several conversations', () => {
         askingStanding('question'),
       ]),
     ).toBe('1 working · 1 needs your answer · 1 stalled · 1 waiting · 1 done');
+  });
+});
+
+describe('callStandingsOf', () => {
+  it('files a conversation’s standing under its newest call only', () => {
+    const working = block({
+      callId: 'call-32',
+      callIds: ['call-5', 'call-32'],
+      status: 'completed',
+      calleeWorking: true,
+    });
+
+    const standings = callStandingsOf(
+      new Map([
+        ['call-5', working],
+        ['call-32', working],
+      ]),
+    );
+
+    expect([...standings.keys()]).toEqual(['call-32']);
+    expect(standings.get('call-32')?.status).toBe('running');
   });
 });

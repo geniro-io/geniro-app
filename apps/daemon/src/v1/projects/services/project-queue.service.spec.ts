@@ -223,6 +223,214 @@ describe('ProjectQueueService (in-memory sqlite)', () => {
     expect(queue.handOutWork).toBe(true);
   });
 
+  describe('a run whose turn ended', () => {
+    let held: Set<string>;
+
+    beforeEach(() => {
+      held = new Set();
+      service.useSlotHoldsBetweenTurns((runId) => held.has(runId));
+    });
+
+    async function working(
+      teamId: string | null,
+      title: string,
+      position: number,
+    ): Promise<{ run: Run; task: Task }> {
+      const run = await addRun('running', teamId === null ? 'claude' : null);
+      run.teamId = teamId;
+      await em.flush();
+      return {
+        run,
+        task: await addTask(title, 'in_progress', position, run.id),
+      };
+    }
+
+    async function fillThreeSlots(
+      teamId: string | null,
+    ): Promise<{ runs: [Run, Run, Run]; tasks: [Task, Task, Task] }> {
+      await arm({ autopilotMaxConcurrent: 3 });
+      const one = await working(teamId, 'one', 0);
+      const two = await working(teamId, 'two', 1);
+      const three = await working(teamId, 'three', 2);
+      await addTask('fourth', 'todo', 0);
+      return {
+        runs: [one.run, two.run, three.run],
+        tasks: [one.task, two.task, three.task],
+      };
+    }
+
+    it.each([
+      ['a chat', null],
+      ['a team run', 'dev-team'],
+    ])(
+      'keeps the slot of %s waiting on the user, and gives it back once answered and finished',
+      async (_kind, teamId) => {
+        const {
+          runs: [asking],
+        } = await fillThreeSlots(teamId);
+        asking.status = 'completed';
+        await em.flush();
+        held.add(asking.id);
+
+        const waiting = await service.readRaw(projectId);
+
+        expect(waiting.running).toBe(3);
+        expect(waiting.active.map((active) => active.runId)).toContain(
+          asking.id,
+        );
+        expect(waiting.freeSlots).toBe(0);
+        expect(waiting.handOutWork).toBe(false);
+
+        held.delete(asking.id);
+
+        const answered = await service.readRaw(projectId);
+
+        expect(answered.running).toBe(2);
+        expect(answered.freeSlots).toBe(1);
+        expect(answered.handOutWork).toBe(true);
+      },
+    );
+
+    it('gives the slot back once its card reaches a column that releases it, work still out', async () => {
+      const {
+        runs: [left],
+        tasks: [task],
+      } = await fillThreeSlots(null);
+      left.status = 'completed';
+      await em.flush();
+      held.add(left.id);
+      for (const status of ['in_review', 'done', 'failed'] as const) {
+        task.status = status;
+        await em.flush();
+
+        const queue = await service.readRaw(projectId);
+
+        expect(queue.running).toBe(2);
+      }
+    });
+
+    describe('waiting on the user’s decision', () => {
+      let deciding: Set<string>;
+      let asked: string[][];
+
+      beforeEach(() => {
+        deciding = new Set();
+        asked = [];
+        service.useDecisionHolds((runIds) => {
+          asked.push([...runIds]);
+          return Promise.resolve(
+            new Set(runIds.filter((runId) => deciding.has(runId))),
+          );
+        });
+      });
+
+      async function settled(title: string, position: number): Promise<Run> {
+        const run = await addRun('completed');
+        await addTask(title, 'in_progress', position, run.id);
+        return run;
+      }
+
+      it('keeps A’s slot at a cap of one, so B is not handed out', async () => {
+        await arm({ autopilotMaxConcurrent: 1 });
+        const a = await settled('A', 0);
+        await addTask('B', 'todo', 0);
+        await addTask('C', 'todo', 1);
+        deciding.add(a.id);
+
+        const queue = await service.readRaw(projectId);
+
+        expect(queue.running).toBe(1);
+        expect(queue.active.map((active) => active.runId)).toEqual([a.id]);
+        expect(queue.handOutWork).toBe(false);
+      });
+
+      it('counts A and B both deciding, so C waits too', async () => {
+        await arm({ autopilotMaxConcurrent: 1 });
+        const a = await settled('A', 0);
+        const b = await settled('B', 1);
+        await addTask('C', 'todo', 0);
+        deciding.add(a.id).add(b.id);
+
+        const queue = await service.readRaw(projectId);
+
+        expect(queue.running).toBe(2);
+        expect(queue.handOutWork).toBe(false);
+      });
+
+      it('hands the slot back once the decision is gone, or its card leaves for In review', async () => {
+        await arm({ autopilotMaxConcurrent: 1 });
+        const a = await settled('A', 0);
+        await addTask('B', 'todo', 0);
+        deciding.add(a.id);
+        const [taskA] = await taskDao.listByRunIds([a.id], em);
+        const card = await taskDao.getById(taskA!.id, em);
+        card!.status = 'in_review';
+        await em.flush();
+
+        expect((await service.readRaw(projectId)).handOutWork).toBe(true);
+
+        card!.status = 'in_progress';
+        await em.flush();
+        deciding.delete(a.id);
+
+        expect((await service.readRaw(projectId)).handOutWork).toBe(true);
+      });
+
+      it('asks only about settled runs nothing else holds', async () => {
+        await arm({ autopilotMaxConcurrent: 3 });
+        const live = await addRun('running');
+        await addTask('live', 'in_progress', 0, live.id);
+        const carded = await settled('carded', 1);
+        held.add(carded.id);
+        const plain = await settled('plain', 2);
+
+        await service.readRaw(projectId);
+
+        expect(asked).toEqual([[plain.id]]);
+      });
+    });
+
+    it('gives the slot back when its card leaves for a releasing column while its turn is still open', async () => {
+      await arm({ autopilotMaxConcurrent: 1 });
+      const run = await addRun('running');
+      const task = await addTask(
+        'asking in its turn',
+        'in_progress',
+        0,
+        run.id,
+      );
+      await addTask('next', 'todo', 0);
+
+      expect((await service.readRaw(projectId)).handOutWork).toBe(false);
+
+      for (const status of ['in_review', 'done', 'failed'] as const) {
+        task.status = status;
+        await em.flush();
+
+        const queue = await service.readRaw(projectId);
+
+        expect(queue.running).toBe(0);
+        expect(queue.handOutWork).toBe(true);
+      }
+    });
+
+    it('holds no slot when it failed, was stopped or was archived, whatever is held', async () => {
+      const {
+        runs: [failed, stopped, archived],
+      } = await fillThreeSlots(null);
+      failed.status = 'failed';
+      stopped.status = 'cancelled';
+      archived.status = 'completed';
+      archived.archivedAt = new Date();
+      await em.flush();
+      held.add(failed.id).add(stopped.id).add(archived.id);
+
+      const queue = await service.readRaw(projectId);
+
+      expect(queue.running).toBe(0);
+    });
+  });
+
   describe('the cards that are actually working', () => {
     it('names each one, its run, the CLI running it and the thread it is', async () => {
       await arm({ taskKey: 'WEB' });

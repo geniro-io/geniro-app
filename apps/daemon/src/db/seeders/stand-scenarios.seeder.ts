@@ -6425,6 +6425,14 @@ function richBuilderCall(): SeedItem[] {
       { text: 'Reading the charge path before I touch it.' },
       'assistant',
     ),
+    builder(
+      'task_list',
+      taskList([
+        { id: '1', title: 'Read the charge path', status: 'completed' },
+        { id: '2', title: 'Reuse the order key', status: 'completed' },
+        { id: '3', title: 'Test the parked order', status: 'completed' },
+      ]).payload as Record<string, unknown>,
+    ),
     builder('tool_call', {
       id: 'rich-builder-read',
       name: 'Read',

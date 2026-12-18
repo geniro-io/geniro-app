@@ -6,8 +6,8 @@ import {
   ARTIFACT_MEDIA_DIR,
   ARTIFACT_MEDIA_FILE,
   type ArtifactImageMediaType,
-  mapImageSources,
-  mapMediaSources,
+  mapStoredImageSources,
+  mapStoredMediaSources,
 } from './artifact-html-images';
 import {
   ARTIFACT_COMPONENTS_PALETTE_SCRIPT,
@@ -155,7 +155,7 @@ export function withInlineImages(
   // Each file is asked for once per page, however many references name it. Every
   // reference still carries its own copy of the data URI in the served page.
   const inlined = new Map<string, string | null>();
-  return mapImageSources(html, (src) => {
+  return mapStoredImageSources(html, (src) => {
     if (!src.startsWith(STORED_IMAGE_PREFIX)) {
       return src;
     }
@@ -194,7 +194,7 @@ export function withMediaRoute(
   artifactId: string,
   key: string,
 ): string {
-  return mapMediaSources(html, (src) => {
+  return mapStoredMediaSources(html, (src) => {
     if (!src.startsWith(STORED_MEDIA_PREFIX)) {
       return src;
     }

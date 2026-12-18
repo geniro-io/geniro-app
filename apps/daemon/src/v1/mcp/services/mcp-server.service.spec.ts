@@ -4953,9 +4953,9 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(recorded).toHaveLength(1);
   });
 
-  it('marks the answer with record_outcome, beside the thread outcome or alone, and records nothing for a mark it refuses', async () => {
+  it('marks the answer with record_outcome, beside the thread outcome or alone, and answers a call conversation without an error', async () => {
     const calls: unknown[][] = [];
-    let mark: { status: string; seq?: number; reason?: string } = {
+    let mark: { status: string; seq?: number } = {
       status: 'recorded',
       seq: 9,
     };
@@ -5042,37 +5042,28 @@ describe('McpServerService — what the descriptions tell a model', () => {
     expect(incomplete).toMatchObject({ isError: true });
     expect(calls).toEqual([]);
 
-    mark = { status: 'refused', reason: 'you are answering a call' };
-    const refused = await tool.call(
+    mark = { status: 'in-call' };
+    calls.length = 0;
+    const inCall = await tool.call(
       HOST_RECORD_OUTCOME_TOOL,
       { answer: 'final', ...thread },
       ctx,
     );
 
-    expect(JSON.stringify(refused)).toContain('outcome 10');
-    expect(JSON.stringify(refused)).toContain('you are answering a call');
-    expect(calls.map(([which]) => which)).toEqual(['thread', 'mark']);
-
-    calls.length = 0;
-    const refusedAlone = await tool.call(
-      HOST_RECORD_OUTCOME_TOOL,
-      { answer: 'final' },
-      ctx,
-    );
-
-    expect(refusedAlone).toMatchObject({ isError: true });
-
-    mark = { status: 'in-call' };
-    const inCall = await tool.call(
-      HOST_RECORD_OUTCOME_TOOL,
-      { answer: 'final' },
-      ctx,
-    );
-
     expect(inCall.isError).not.toBe(true);
+    expect(JSON.stringify(inCall)).toContain('outcome 10');
     expect(JSON.stringify(inCall)).toContain(
       "you are answering another agent's call",
     );
+    expect(calls.map(([which]) => which)).toEqual(['thread', 'mark']);
+
+    const inCallAlone = await tool.call(
+      HOST_RECORD_OUTCOME_TOOL,
+      { answer: 'final' },
+      ctx,
+    );
+
+    expect(inCallAlone.isError).not.toBe(true);
   });
 
   it('keeps record_outcome from standing in for a reply or a team note, and from taking the question count', async () => {

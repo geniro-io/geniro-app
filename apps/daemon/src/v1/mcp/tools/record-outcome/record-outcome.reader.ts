@@ -143,8 +143,7 @@ export function takeAnswer(
 /** The receipt for a marked answer that was not refused. */
 export function answerMarkResultText(
   message: AnswerMessage,
-  outcome:
-    Exclude<AnswerMarkOutcome, { status: 'refused' }> | HostSinkUnavailable,
+  outcome: AnswerMarkOutcome | HostSinkUnavailable,
 ): string {
   if (outcome.status === 'unavailable') {
     return `Answer not marked: ${outcome.reason}.`;

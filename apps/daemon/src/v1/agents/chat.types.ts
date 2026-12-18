@@ -7236,8 +7236,7 @@ export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
 
 export type AnswerMarkOutcome =
   | { status: 'recorded'; seq: number }
-  | { status: 'in-call' }
-  | { status: 'refused'; reason: string };
+  | { status: 'in-call' };
 
 /** What a thread's agent told the user last that still matters. */
 export interface ThreadAnswer {

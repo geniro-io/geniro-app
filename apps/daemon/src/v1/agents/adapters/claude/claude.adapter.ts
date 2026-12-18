@@ -517,7 +517,7 @@ export class ClaudeAdapter extends AgentAdapter {
         // each runs on a kept process (`canHostSession`). A backgrounded
         // command holds nothing.
         agentNote:
-          "## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they report, and you are started again automatically with their results. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never start a background timer to check on them, never read their output files, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. Background COMMANDS are different: they are not waited for — run a command whose result you need in the foreground, or, when it outlasts the foreground limit, wait for its end with geniro's `monitor` where you have it, never with a loop of checks.",
+          "## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they report, and you are started again automatically with their results. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never start a background timer to check on them, never read their output files, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. Background COMMANDS are different: they are not waited for — run a command whose result you need in the foreground, or, when it outlasts the foreground limit, wait for its end with Geniro's `monitor` where you have it, never with a loop of checks.",
       },
       // The Artifact tool, whose reply carries the published page's URL.
       artifactToolNames: ['Artifact'],
@@ -751,9 +751,9 @@ export class ClaudeAdapter extends AgentAdapter {
          * promise the agent tools it will not have.
          */
         interactiveOnlyNote:
-          'Claude also loads claude-in-chrome and computer-use in its own interactive session. They are not loaded in the headless turns geniro runs, so they are not listed here.',
+          'Claude also loads claude-in-chrome and computer-use in its own interactive session. They are not loaded in the headless turns Geniro runs, so they are not listed here.',
         userDisabledReason:
-          'switched off in your own Claude settings, which geniro cannot re-enable',
+          'switched off in your own Claude settings, which Geniro cannot re-enable',
         /** `claude mcp login <name>` — probe-verified on 2.1.223. */
         loginArgs: CLAUDE_MCP_LOGIN_ARGS,
         loginUnavailableReason: null,

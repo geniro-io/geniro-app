@@ -886,7 +886,7 @@ export class CodexTurnDriver {
           {
             type: 'notice',
             message:
-              'An MCP server asked for input geniro cannot show yet, so the request was declined.',
+              'An MCP server asked for input Geniro cannot show yet, so the request was declined.',
           },
         ];
       }
@@ -894,7 +894,7 @@ export class CodexTurnDriver {
         encodeError(
           id,
           JSONRPC_METHOD_NOT_FOUND,
-          `geniro does not handle ${method}`,
+          `Geniro does not handle ${method}`,
         ),
       );
       return [];
@@ -1871,7 +1871,7 @@ export class CodexTurnDriver {
     }
     const commands = [...this.stoppedCommands.values()];
     this.stoppedCommands.clear();
-    return this.stillRunningNotices(commands, 'geniro could not ask Codex');
+    return this.stillRunningNotices(commands, 'Geniro could not ask Codex');
   }
 
   private onTerminalsListed(result: unknown): AgentEvent[] {
@@ -1900,7 +1900,7 @@ export class CodexTurnDriver {
       );
       if (!sent) {
         events.push(
-          ...this.stillRunningNotices([command], 'geniro could not ask Codex'),
+          ...this.stillRunningNotices([command], 'Geniro could not ask Codex'),
         );
       }
     }

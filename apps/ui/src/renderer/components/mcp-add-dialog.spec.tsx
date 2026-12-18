@@ -231,7 +231,7 @@ describe('McpAddDialog — Edit JSON', () => {
               path: '/x',
               version: null,
               unavailableReason:
-                '/x is not valid JSON, so geniro will not rewrite it',
+                '/x is not valid JSON, so Geniro will not rewrite it',
             }),
         })}
         onChanged={() => undefined}
@@ -241,7 +241,7 @@ describe('McpAddDialog — Edit JSON', () => {
     await settle();
     expect(
       document.querySelector('[data-slot="mcp-json-unavailable"]')?.textContent,
-    ).toBe('/x is not valid JSON, so geniro will not rewrite it');
+    ).toBe('/x is not valid JSON, so Geniro will not rewrite it');
     expect(button('Save')).toBeUndefined();
   });
 

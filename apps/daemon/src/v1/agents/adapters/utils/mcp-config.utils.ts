@@ -200,7 +200,7 @@ export function readMcpServersKey(
   if (map === null || Array.isArray(raw)) {
     return {
       ok: false,
-      reason: `${file} has an ${key} that is not an object, so geniro will not rewrite it`,
+      reason: `${file} has an ${key} that is not an object, so Geniro will not rewrite it`,
     };
   }
   const servers: AgentMcpServerDefinitions = {};
@@ -211,7 +211,7 @@ export function readMcpServersKey(
     if (record === null || Array.isArray(entry)) {
       return {
         ok: false,
-        reason: `${file} has an ${key}.${name} that is not an object, so geniro will not rewrite it`,
+        reason: `${file} has an ${key}.${name} that is not an object, so Geniro will not rewrite it`,
       };
     }
     servers[name] = record;

@@ -484,15 +484,15 @@ export const CODEX_CONTEXT_READ_TIMEOUT_MS = 10_000;
  * with a switch of its own is `codex_apps` (see {@link CODEX_APPS_SERVER_NAME}).
  */
 export const CODEX_BUILTIN_TOGGLE_REASON =
-  'built into Codex rather than defined in its config.toml — the switch geniro writes (`mcp_servers.<name>.enabled`) cannot reach it';
+  'built into Codex rather than defined in its config.toml — the switch Geniro writes (`mcp_servers.<name>.enabled`) cannot reach it';
 
 /** Why `codex_apps` has no switch when a project's `.codex/config.toml` sets `features.apps`. */
 export const CODEX_APPS_PROJECT_TOGGLE_REASON =
-  "switched by `features.apps` in this project's .codex/config.toml, which outranks the Codex config.toml geniro writes";
+  "switched by `features.apps` in this project's .codex/config.toml, which outranks the Codex config.toml Geniro writes";
 
 /** Why `codex_apps` has no switch when a layer geniro cannot write sets `features.apps`. */
 export const CODEX_APPS_LOCKED_TOGGLE_REASON =
-  'switched by `features.apps` in a Codex config layer above its own config.toml (a profile, a managed or a system setting), which geniro cannot write';
+  'switched by `features.apps` in a Codex config layer above its own config.toml (a profile, a managed or a system setting), which Geniro cannot write';
 
 /** Why a plugin's server has no switch here; `%s` is the plugin. */
 export const CODEX_PLUGIN_TOGGLE_REASON =
@@ -500,7 +500,7 @@ export const CODEX_PLUGIN_TOGGLE_REASON =
 
 /** Why a server defined in a project's own `.codex/config.toml` has no switch here. */
 export const CODEX_PROJECT_TOGGLE_REASON =
-  "defined in this project's .codex/config.toml — geniro switches servers only in Codex's own config.toml";
+  "defined in this project's .codex/config.toml — Geniro switches servers only in Codex's own config.toml";
 
 // ── A team member's switched-off servers (one turn) ──────────────────────
 

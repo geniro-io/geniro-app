@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { cn } from '../components/ui/utils';
 import { type CommentCounts, ReviewCommentsMark } from './review-comments-mark';
 
 export interface TreeMarks extends CommentCounts {
@@ -72,8 +73,16 @@ export function TreeLine({
       <span
         data-slot="tree-name"
         className="flex max-w-full min-w-0 whitespace-nowrap">
-        <span className="min-w-[3ch] truncate">{head}</span>
-        {tail === '' ? null : <span className="shrink-0">{tail}</span>}
+        <span
+          className={cn(
+            'truncate',
+            head.length >= 4 && tail !== '' ? 'min-w-[2ch]' : 'min-w-0',
+          )}>
+          {head}
+        </span>
+        {tail === '' ? null : (
+          <span className="min-w-0 shrink-[0.05] truncate">{tail}</span>
+        )}
       </span>
       {trailing === null ? null : (
         <span

@@ -323,11 +323,10 @@ function Suggestions({
           <Button
             type="button"
             size="sm"
-            disabled={picked.length === 0 || forgetting}
+            busy={forgetting}
+            disabled={picked.length === 0}
             onClick={() => onForget(picked)}>
-            {forgetting
-              ? 'Forgetting…'
-              : `Forget ${picked.length.toLocaleString('en-US')}`}
+            {`Forget ${picked.length.toLocaleString('en-US')}`}
           </Button>
         )}
       </div>
@@ -740,11 +739,9 @@ export function MemoryCleanupDialog({
               <Button
                 type="button"
                 size="sm"
-                disabled={forgetting}
+                busy={forgetting}
                 onClick={() => onForgetNow([...selected])}>
-                {forgetting
-                  ? 'Forgetting…'
-                  : `Forget ${picked.toLocaleString('en-US')}`}
+                {`Forget ${picked.toLocaleString('en-US')}`}
               </Button>
             </div>
           ) : null}

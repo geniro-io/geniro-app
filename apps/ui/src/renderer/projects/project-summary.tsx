@@ -10,7 +10,11 @@ import { isBreakerOpen } from '../tasks/autopilot-control';
 import { TASK_STATUS_META } from '../tasks/task-status';
 import { targetOf } from '../tasks/task-target';
 import { FolderPath } from './folder-path';
-import { type ProjectTeam, runsAsLabel } from './project-card';
+import {
+  type ProjectTeam,
+  runsAsLabel,
+  useProjectModelName,
+} from './project-card';
 import { TeamPortraitStack } from './team-portrait-stack';
 import { type ProjectQueueReading, queueParts } from './use-project-queues';
 
@@ -56,19 +60,20 @@ function WhoRuns({
   project: ProjectDto;
   teams: readonly ProjectTeam[];
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
+  const modelName = useProjectModelName(project);
   const target = targetOf(project);
   if (target === null) {
     return <span className="text-attention">Choose who runs</span>;
   }
   const slug = teamSlugOf(target);
   const team = slug === null ? undefined : teams.find((c) => c.slug === slug);
-  const identities = useContext(AgentIdentityContext);
   const label =
     slug === null
-      ? [agentShortName(identities, target), project.model]
-          .filter((part) => part !== null && part !== undefined)
+      ? [agentShortName(identities, target), modelName]
+          .filter((part) => part !== null)
           .join(' · ')
-      : runsAsLabel(project, teams, identities);
+      : runsAsLabel(project, teams, identities, modelName);
   return (
     <span className="flex min-w-0 shrink items-center gap-[8px]">
       {team?.portrait === undefined ? (

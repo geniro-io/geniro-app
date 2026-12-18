@@ -23,7 +23,7 @@ const UNPAIRED_SESSION: RemoteSessionState = { paired: false, deviceId: null };
  * evaluated and never asked again.
  *
  * Reading `window.geniro` live would be wrong, because the shim's whole job is
- * to define it: `installRemoteBridge()` runs as `main.tsx`'s first statement,
+ * to define it: `installRemoteBridge()` runs as `startRenderer()`'s first statement,
  * so by the time anything renders the property exists in a browser too and a
  * live check answers "not remote" everywhere. The pairing screen would then
  * never show — the phone would load the app and every bridge call would 401

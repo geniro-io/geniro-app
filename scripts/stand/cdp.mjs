@@ -5,7 +5,7 @@ import {
   cdpSession,
   clickTargetProbe,
   cssFinder,
-  isRendererTarget,
+  defaultTarget,
   pageTargets,
   pointerClick,
   tap,
@@ -30,7 +30,7 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width|pho
   wait <ms>              pause, keeping the session
   preload '<js>'         reload with <js> run before the page's own scripts (for this load only)
   tab                    list the page targets with their index
-  tab <n> <command>      run <command> on the n-th page target (default: the renderer)`;
+  tab <n> <command>      run <command> on the n-th page target (default: the renderer, or the only page: a phone's)`;
 
 const ALIGN_PROBE = `(() => {
   const shown = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
@@ -190,7 +190,7 @@ async function run(session, command, args) {
 async function main() {
   const steps = [...argv];
   const targets = await pageTargets(portArg);
-  let target = targets.find(isRendererTarget);
+  let target = defaultTarget(targets);
   if (steps[0] === 'tab') {
     steps.shift();
     if (steps.length === 0) {

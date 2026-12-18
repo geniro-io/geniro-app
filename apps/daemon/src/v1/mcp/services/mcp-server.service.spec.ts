@@ -4020,10 +4020,7 @@ describe('McpServerService', () => {
     expect(published).toEqual([]);
   });
 
-  it('answers a REFUSED page as an outcome rather than a failed call', async () => {
-    // An oversize page is something the agent acts on by writing a smaller
-    // one, so `isError` stays false — an error would read to the model as its
-    // own call being malformed.
+  it('answers a REFUSED page as an error the agent fixes by editing the page', async () => {
     const artifacts = new ArtifactBroker();
     artifacts.register('run-1', 'agent', async () => ({
       status: 'rejected',
@@ -4042,7 +4039,7 @@ describe('McpServerService', () => {
       content: { text: string }[];
       isError: boolean;
     };
-    expect(result.isError).toBe(false);
+    expect(result.isError).toBe(true);
     expect(result.content[0]!.text).toContain('512KB limit');
   });
 
@@ -9277,6 +9274,72 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
       [HOST_ARTIFACT_TOOL, 'internal'],
       [HOST_UI_TOOL, 'internal'],
     ]);
+  });
+
+  it('answers a page the store refuses as an error and a page no channel can show as an outcome, neither marked as a failure inside geniro', async () => {
+    const { seen, flags } = recorder();
+    let answer: unknown;
+    const artifacts = {
+      canPublish: () => true,
+      inTeamRun: () => false,
+      publish: () => Promise.resolve(answer),
+    } as unknown as ArtifactBroker;
+    const shares = {
+      agentsMayShare: () => false,
+    } as unknown as ShareService;
+    const target = new McpServerService(
+      [new ShowArtifactTool(artifacts, shares)],
+      RUNTIME_INFO,
+      new HostToolResultLedger(),
+      flags,
+      NO_USAGE_BUS,
+      NO_USAGE_REGISTRY,
+    );
+    const publish = async () =>
+      (
+        await post(
+          target,
+          'run-1',
+          'qa',
+          rpc('tools/call', {
+            name: HOST_ARTIFACT_TOOL,
+            arguments: { title: 'Plan', html: '<p>plan</p>' },
+          }),
+        )
+      ).json().result;
+
+    answer = {
+      status: 'rejected',
+      reason: 'the page is 600KB, over the 512KB limit — publish a smaller one',
+    };
+    const refused = await publish();
+    answer = {
+      status: 'unavailable',
+      reason: 'this conversation has no turn to show it in',
+    };
+    const unavailable = await publish();
+
+    expect(refused).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The artifact was not published (the page is 600KB, over the 512KB limit — publish a smaller one).',
+        },
+      ],
+      isError: true,
+    });
+    expect(unavailable).toEqual({
+      content: [
+        {
+          type: 'text',
+          text: 'The artifact could not be shown (this conversation has no turn to show it in). Describe it in your reply instead.',
+        },
+      ],
+      isError: false,
+    });
+    expect(seen.map(({ detail }) => (detail as McpToolResult).failure)).toEqual(
+      [undefined, undefined],
+    );
   });
 
   it('reports a tool that threw and still answers the call as an error', async () => {

@@ -72,7 +72,7 @@ export function UpdateFailureRow({
             type="button"
             variant="default"
             size="sm"
-            disabled={busy}
+            busy={busy}
             title="Run the failed step again"
             onClick={onRetry}>
             Retry

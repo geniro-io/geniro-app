@@ -6183,7 +6183,12 @@ describe('ClaudeAdapter — a prompt-cache warm-up turn', () => {
 });
 
 describe('ClaudeAdapter.savedLoginItem', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('names the Keychain item claude keeps each profile’s login in', () => {
+    vi.stubEnv(CLAUDE_CONFIG_DIR_ENV, undefined);
     const adapter = new ClaudeAdapter();
     const account = userInfo().username;
 
@@ -6195,6 +6200,14 @@ describe('ClaudeAdapter.savedLoginItem', () => {
       service: 'Claude Code-credentials-7e4f61cd',
       account,
     });
+  });
+
+  it('falls back to the profile the daemon itself runs under when no folder is named', () => {
+    vi.stubEnv(CLAUDE_CONFIG_DIR_ENV, '/cfg/work');
+
+    expect(new ClaudeAdapter().savedLoginItem(null).service).toBe(
+      'Claude Code-credentials-7e4f61cd',
+    );
   });
 });
 

@@ -74,6 +74,22 @@ describe('Button', () => {
     expect(presses).toBe(0);
   });
 
+  it('gives the spinner no room of its own while busy, so the width stays the resting label’s', () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Button busy>Start chat</Button>);
+    });
+    const button = container.querySelector('button')!;
+    const spinner = button.querySelector('[data-slot="spinner"]')!;
+    expect(button.className.split(/\s+/)).toContain('relative');
+    expect(spinner.className.split(/\s+/)).toContain('absolute');
+    expect(
+      button
+        .querySelector('[data-slot="button-label"]')!
+        .className.split(/\s+/),
+    ).toContain('contents');
+  });
+
   it('stays focusable while busy, so focus does not fall to the page', () => {
     ({ root, container } = openRoot());
     const draw = (busy: boolean): void => {

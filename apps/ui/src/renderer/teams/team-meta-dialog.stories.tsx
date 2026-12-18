@@ -10,7 +10,6 @@ const meta = {
     busy: false,
     title: 'Change team',
     submitLabel: 'Save',
-    busyLabel: 'Saving…',
     maxActiveTurnsCeiling: 8,
     onClose: () => undefined,
     onSubmit: () => undefined,
@@ -35,6 +34,5 @@ export const New: Story = {
   args: {
     title: 'New team',
     submitLabel: 'Create',
-    busyLabel: 'Creating…',
   },
 };

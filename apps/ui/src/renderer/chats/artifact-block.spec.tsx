@@ -266,6 +266,64 @@ describe('ArtifactCard — saving the page as a file', () => {
     expect(saveArtifact).not.toHaveBeenCalled();
   });
 
+  it('says in the full-screen view, in words, that a download found no connection, and tries again', async () => {
+    remote.value = true;
+    let online = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        online
+          ? Promise.resolve({
+              ok: true,
+              status: 200,
+              text: () =>
+                Promise.resolve('<html><head></head><body>p</body></html>'),
+            })
+          : Promise.reject(new TypeError('Failed to fetch')),
+      ),
+    );
+    vi.stubGlobal('geniro', { saveArtifact: vi.fn() });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:page');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const clicked = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    await render();
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+    const dialogSave = (): HTMLButtonElement =>
+      [
+        ...document.body.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ].find((b) => /^Save .* as an HTML file$/.test(b.ariaLabel ?? ''))!;
+
+    await act(async () => {
+      dialogSave().click();
+    });
+
+    const banner = document.body.querySelector(
+      '[role="dialog"] [data-slot="artifact-save-failure"]',
+    );
+    expect(banner?.textContent).toContain("Couldn't download the page");
+    expect(banner?.textContent).toContain("isn't answering");
+    expect(document.body.textContent).not.toContain('TypeError');
+
+    online = true;
+    const retry = [...(banner?.querySelectorAll('button') ?? [])].find(
+      (b) => b.textContent === 'Try again',
+    )!;
+    await act(async () => {
+      retry.click();
+    });
+
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(
+      document.body.querySelector('[data-slot="artifact-save-failure"]'),
+    ).toBeNull();
+  });
+
   it('draws NO save control when the page cannot be addressed', async () => {
     // Same rule the frame follows: without a URL builder there is nothing to
     // fetch, so a button here would be a press that does nothing.

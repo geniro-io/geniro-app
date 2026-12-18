@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { ArtifactDialog } from './artifact-dialog';
+import type { ArtifactSaver } from './artifact-save';
+import { ArtifactShareContext } from './artifact-share';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
   ArtifactAnswersContext,
@@ -12,6 +14,7 @@ import {
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
+import type { ArtifactSharing } from './use-artifact-sharing';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -199,5 +202,51 @@ describe('ArtifactDialog — the footer', () => {
       (node) => node.textContent,
     );
     expect(short).toEqual(['No answers saved', 'Update time not recorded']);
+  });
+});
+
+describe('ArtifactDialog — the header', () => {
+  it('draws Share and Save in the corner ✕’s box and glyph size', async () => {
+    const saver: ArtifactSaver = {
+      canSave: true,
+      save: vi.fn(),
+      saving: false,
+      failure: null,
+      dismiss: vi.fn(),
+    };
+    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactShareContext.Provider value={sharing}>
+            <ArtifactDialog
+              artifact={ARTIFACT}
+              open
+              onClose={vi.fn()}
+              saver={saver}
+            />
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    const classesOf = (label: RegExp): string[] =>
+      (
+        [...document.body.querySelectorAll('[role="dialog"] button')].find(
+          (b) => label.test(b.getAttribute('aria-label') ?? ''),
+        )?.className ?? ''
+      ).split(' ');
+
+    for (const label of [/^Share /, /^Save /, /^Close$/]) {
+      expect(classesOf(label)).toEqual(
+        expect.arrayContaining(['size-[44px]', '[&>svg]:size-[20px]']),
+      );
+    }
+    // Nothing narrower takes the box back on a phone, and the ✕'s glyph is sized on itself.
+    expect(classesOf(/^Save /)).not.toContain('max-sm:size-touch');
+    expect(
+      document.body
+        .querySelector('[role="dialog"] button[aria-label="Close"] svg')
+        ?.getAttribute('class'),
+    ).toContain('size-[20px]');
   });
 });

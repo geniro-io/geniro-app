@@ -15,6 +15,11 @@ import { returnTargetOf } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
+/** A viewer header's icon button: the corner ✕'s box and glyph, for every icon control beside it. */
+export const VIEWER_HEADER_BUTTON_CLASS = 'size-[44px] [&>svg]:size-[20px]';
+/** The glyph inside it, set on the glyph itself: a classless one takes the button's own icon size. */
+export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
+
 /** The history-entry owner of a full-screen dialog (see `usePhoneBackEntry`). */
 const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 
@@ -301,11 +306,13 @@ export function Dialog({
               size="icon"
               className={cn(
                 'shrink-0 text-muted-foreground',
-                isViewer ? 'size-[44px]' : 'size-[28px]',
+                isViewer ? VIEWER_HEADER_BUTTON_CLASS : 'size-[28px]',
               )}
               aria-label="Close"
               onClick={close}>
-              <X className={isViewer ? 'size-[20px]' : 'size-[16px]'} />
+              <X
+                className={isViewer ? VIEWER_HEADER_GLYPH_CLASS : 'size-[16px]'}
+              />
             </Button>
           ) : null}
         </div>

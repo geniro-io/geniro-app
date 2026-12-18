@@ -67,12 +67,7 @@ import {
 } from './review-comment-thread';
 import { anchorComment, parseFileDiff } from './review-diff-model';
 import { ReviewFileCard, STATUS_META } from './review-file-card';
-import {
-  type MarkColumns,
-  markColumnsOf,
-  TreeLine,
-  TreeMarkSlot,
-} from './review-tree-row';
+import { TreeLine, TreeMarkSlot } from './review-tree-row';
 import { useThreadFlags } from './thread-ui-memory';
 import {
   type ChangesPlan,
@@ -1661,25 +1656,9 @@ function FilteredTree({
       named ? group.key : null,
     );
   }
-  const columns = new Map<string | null, MarkColumns>();
-  for (const parentId of new Set(entries.map((entry) => entry.row.parentId))) {
-    columns.set(
-      parentId,
-      markColumnsOf(
-        entries
-          .filter((entry) => entry.row.parentId === parentId)
-          .map((entry) => entry.marks),
-      ),
-    );
-  }
   const rows: TreeListRow[] = entries.map((entry) => ({
     ...entry.row,
-    content: entry.draw(
-      <TreeMarkSlot
-        marks={entry.marks}
-        columns={columns.get(entry.row.parentId)!}
-      />,
-    ),
+    content: entry.draw(<TreeMarkSlot marks={entry.marks} />),
   }));
   return (
     <TreeList

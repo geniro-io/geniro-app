@@ -7,60 +7,30 @@ export interface TreeMarks extends CommentCounts {
   viewed: boolean;
 }
 
-/** What the rows under one parent reserve before their names: a tick column when any of them is Viewed, and a comment column as wide as their longest count. */
-export interface MarkColumns {
-  tick: boolean;
-  digits: number;
-}
-
-export function markColumnsOf(marks: readonly TreeMarks[]): MarkColumns {
-  return {
-    tick: marks.some((one) => one.viewed),
-    digits: Math.max(
-      0,
-      ...marks.map((one) =>
-        one.drafts + one.sent === 0 ? 0 : String(one.drafts + one.sent).length,
-      ),
-    ),
-  };
-}
-
-/** A row's Viewed tick and comment count, before its name; nothing at all when no row beside it has either. */
+/** A row's Viewed tick and comment count, before its name; nothing at all on a row with neither, so its name starts at once. */
 export function TreeMarkSlot({
   marks,
-  columns,
 }: {
   marks: TreeMarks;
-  columns: MarkColumns;
 }): React.JSX.Element | null {
-  if (!columns.tick && columns.digits === 0) {
+  if (!marks.viewed && marks.drafts + marks.sent === 0) {
     return null;
   }
   return (
     <span
       data-slot="tree-marks"
       className="flex shrink-0 items-center gap-[4px]">
-      {columns.tick ? (
-        <span className="flex size-[14px] shrink-0 items-center justify-center">
-          {marks.viewed ? (
-            <span
-              data-slot="tree-viewed"
-              role="img"
-              aria-label="Viewed"
-              title="Viewed"
-              className="flex text-success">
-              <Check className="size-[14px]" aria-hidden />
-            </span>
-          ) : null}
-        </span>
-      ) : null}
-      {columns.digits > 0 ? (
+      {marks.viewed ? (
         <span
-          className="flex shrink-0 text-[11px]"
-          style={{ width: `calc(14px + ${columns.digits}ch)` }}>
-          <ReviewCommentsMark counts={marks} slot="tree-comments" />
+          data-slot="tree-viewed"
+          role="img"
+          aria-label="Viewed"
+          title="Viewed"
+          className="flex text-success">
+          <Check className="size-[14px]" aria-hidden />
         </span>
       ) : null}
+      <ReviewCommentsMark counts={marks} slot="tree-comments" />
     </span>
   );
 }
@@ -102,7 +72,7 @@ export function TreeLine({
       <span
         data-slot="tree-name"
         className="flex max-w-full min-w-0 whitespace-nowrap">
-        <span className="min-w-0 truncate">{head}</span>
+        <span className="min-w-[3ch] truncate">{head}</span>
         {tail === '' ? null : <span className="shrink-0">{tail}</span>}
       </span>
       {trailing === null ? null : (

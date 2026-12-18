@@ -2573,7 +2573,7 @@ describe('ChangesReviewDialog — QA round five', () => {
     expect(plus().classList).toContain('opacity-100');
   });
 
-  it('stands a row’s marks before its name, in one column for the rows beside it', async () => {
+  it('stands a row’s marks before its name, and only on a row that has one', async () => {
     await mount(
       screen({
         changes: [FILE_A, FILE_B],
@@ -2584,14 +2584,17 @@ describe('ChangesReviewDialog — QA round five', () => {
     const rows = [
       ...document.querySelectorAll<HTMLElement>('[role="treeitem"]'),
     ].filter((row) => row.getAttribute('aria-level') === '2');
-    expect(rows.length).toBe(2);
-    for (const row of rows) {
-      const marks = row.querySelector<HTMLElement>('[data-slot="tree-marks"]')!;
-      const line = row.querySelector<HTMLElement>('[data-slot="tree-line"]')!;
-      expect(
-        marks.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
-      ).toBeTruthy();
-    }
+    expect(rows.map((row) => row.title)).toEqual(['src/a.ts', 'src/b.ts']);
+    const marks = rows[0]!.querySelector<HTMLElement>(
+      '[data-slot="tree-marks"]',
+    )!;
+    const line = rows[0]!.querySelector<HTMLElement>(
+      '[data-slot="tree-line"]',
+    )!;
+    expect(
+      marks.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(rows[1]!.querySelector('[data-slot="tree-marks"]')).toBeNull();
   });
 
   it('opens no comment editor in an archived thread and says why', async () => {

@@ -98,6 +98,7 @@ Smaller rules:
 - The root `dev` script must stay `turbo run dev --filter=@geniro/ui`. Turbo's `^build` edge, plus the otherwise-unused `@geniro/daemon` dependency in `apps/ui/package.json`, is what rebuilds `dist/` before launch.
 - Every spawned daemon gets `GENIRO_IDLE_EXIT_MS`, so a daemon the app no longer owns can stop itself, and `GENIRO_SYSTEM_LOCALE` (`app.getSystemLocale()`), which the daemon turns into the `LANG` of a child that has no locale.
 - `ensureDaemon()` is the one path that both launch and `activate` take.
+- The `ensureDaemon` channel (a window's Retry, or a paired device's open or Retry) tells every window `starting`, then `started` or `failed` (`onDaemonStarting`), so the Mac's connection line says the service is starting whoever asked.
 - On darwin, closing the window (⇧⌘W, or ⌘W with no thread open) hides it rather than destroying it, because notification decisions live in the renderer. `activate` re-shows that window.
 - An owned daemon that exits unexpectedly is respawned with a capped backoff (1s → 30s, then Retry). Exits the app asked for are left alone: stop, restart, quit, and idle.
 - A crash leaves its pid in `<userData>/daemon-crashed` (`consumeCrashMark`).

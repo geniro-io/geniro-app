@@ -147,6 +147,7 @@ export function createPreloadStub(
     },
     onDaemonRestarted: () => noSubscription('onDaemonRestarted'),
     onDaemonMigrating: () => noSubscription('onDaemonMigrating'),
+    onDaemonStarting: () => noSubscription('onDaemonStarting'),
     onClearAgentCaches: () => noSubscription('onClearAgentCaches'),
     onOpenGuide: () => noSubscription('onOpenGuide'),
     onOpenPractice: () => noSubscription('onOpenPractice'),

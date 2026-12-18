@@ -36,6 +36,13 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onDaemonRestarted, handler);
     return () => ipcRenderer.removeListener(IPC.onDaemonRestarted, handler);
   },
+  onDaemonStarting: (listener) => {
+    const handler = (_event: IpcRendererEvent, phase: unknown): void => {
+      listener(phase as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IPC.onDaemonStarting, handler);
+    return () => ipcRenderer.removeListener(IPC.onDaemonStarting, handler);
+  },
   onDaemonMigrating: (listener) => {
     const handler = (_event: IpcRendererEvent, migration: unknown): void => {
       listener(migration as Parameters<typeof listener>[0]);

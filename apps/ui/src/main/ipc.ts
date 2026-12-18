@@ -34,6 +34,7 @@ import { runCliInstall } from './cli-install';
 import { detectionExpectsNewer, runCliUpdate } from './cli-update';
 import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
+import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
@@ -409,8 +410,22 @@ export function registerIpc(
   // changing a setting that needs one (`updateSettings`). This is strictly
   // less — it starts a daemon only where none answers, and never replaces or
   // reconfigures one that does.
-  handle(IPC.ensureDaemon, allowRemotelyRedacted(redactHandleCredential), () =>
-    supervisor.start(),
+  // Every window hears how the start stands, so one a paired device asked for
+  // reads as starting on the Mac as well.
+  handle(
+    IPC.ensureDaemon,
+    allowRemotelyRedacted(redactHandleCredential),
+    async () => {
+      notifyDaemonStarting(BrowserWindow.getAllWindows(), 'starting');
+      try {
+        const started = await supervisor.start();
+        notifyDaemonStarting(BrowserWindow.getAllWindows(), 'started');
+        return started;
+      } catch (err) {
+        notifyDaemonStarting(BrowserWindow.getAllWindows(), 'failed');
+        throw err;
+      }
+    },
   );
 
   handle(

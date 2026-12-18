@@ -218,6 +218,7 @@ export function installRemoteBridge(): void {
       gatewayHandle((await invoke(IPC.ensureDaemon)) as DaemonHandle),
     onDaemonRestarted: () => noSubscription(),
     onDaemonMigrating: () => noSubscription(),
+    onDaemonStarting: () => noSubscription(),
     onClearAgentCaches: () => noSubscription(),
     onOpenGuide: () => noSubscription(),
     onOpenPractice: () => noSubscription(),

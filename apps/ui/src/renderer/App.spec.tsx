@@ -267,6 +267,7 @@ import type { ChangelogRelease } from '../shared/changelog';
 import {
   CLI_KINDS,
   type DaemonHandle,
+  type DaemonStartPhase,
   DEFAULT_SETTINGS,
   type PracticeProgress,
   type Settings,
@@ -1852,6 +1853,55 @@ describe('App — the connection banner’s Retry', () => {
     expect(container.textContent).not.toContain(
       'Nothing on this machine is answering yet.',
     );
+  });
+
+  it('says the service is starting while a start another device asked for runs, and the failure once it failed', async () => {
+    runtimeOverride.remote = false;
+    let follow: ((phase: DaemonStartPhase) => void) | null = null;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      onDaemonStarting: (listener) => {
+        follow = listener;
+        return () => undefined;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+    await act(async () => {
+      client.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    await flush();
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+
+    await act(async () => {
+      follow?.('starting');
+    });
+    expect(container.textContent).toContain(CONNECTION_STARTING);
+
+    await act(async () => {
+      follow?.('failed');
+    });
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).not.toContain(CONNECTION_STARTING);
+
+    await act(async () => {
+      follow?.('starting');
+      follow?.('started');
+    });
+    expect(container.textContent).toContain(CONNECTION_STARTING);
   });
 
   it('words a socket failure on the Mac itself, never as the socket’s own error', async () => {

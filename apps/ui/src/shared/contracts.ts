@@ -54,6 +54,9 @@ export interface DaemonHandle {
 }
 
 /** One step of the data migration a starting daemon runs before it serves. */
+/** Where one `ensureDaemon` call stands, pushed to every window (`onDaemonStarting`). */
+export type DaemonStartPhase = 'starting' | 'started' | 'failed';
+
 export interface DaemonMigration {
   id: string;
   /** 1-based, among this start's pending migrations. */
@@ -2355,6 +2358,11 @@ export interface GeniroApi {
   /** Subscribe to daemon restarts that rotate the loopback handle/token. */
   onDaemonRestarted(listener: (handle: DaemonHandle) => void): () => void;
   /**
+   * Subscribe to every `ensureDaemon` call, whichever window or paired device
+   * asked: `starting` when it begins, then `started` or `failed`.
+   */
+  onDaemonStarting(listener: (phase: DaemonStartPhase) => void): () => void;
+  /**
    * Subscribe to the data migration a starting daemon reports, step by step,
    * and null once that start has settled.
    */
@@ -3027,6 +3035,7 @@ export const IPC = {
   ensureDaemon: 'geniro:ensureDaemon',
   onDaemonRestarted: 'geniro:onDaemonRestarted',
   onDaemonMigrating: 'geniro:onDaemonMigrating',
+  onDaemonStarting: 'geniro:onDaemonStarting',
   onClearAgentCaches: 'geniro:onClearAgentCaches',
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',

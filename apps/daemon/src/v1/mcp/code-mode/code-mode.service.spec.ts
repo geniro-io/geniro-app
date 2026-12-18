@@ -62,13 +62,13 @@ function setup(
   approvals: ApprovalRegistry;
   rows: { kind: ItemKind; payload: Record<string, unknown> }[];
   delivered: string[];
-  notices: string[];
+  tools: string[];
 } {
   const sinks = new CodeModeBroker();
   const approvals = new ApprovalRegistry();
   const rows: { kind: ItemKind; payload: Record<string, unknown> }[] = [];
   const delivered: string[] = [];
-  const notices: string[] = [];
+  const tools: string[] = [];
   sinks.register(RUN, MEMBER, {
     toolCallDeadlineMs: () => null,
     toolOutputLimitChars: () => 100_000,
@@ -79,9 +79,9 @@ function setup(
     },
     announceAwaiting: () => {},
     openExecuteCall: () => 'tu-exec',
-    deliverLater: (_caller, text, notice) => {
+    deliverLater: (_caller, text, tool) => {
       delivered.push(text);
-      notices.push(notice);
+      tools.push(tool);
       return Promise.resolve();
     },
     lateResultJoinsTurn: () => false,
@@ -111,7 +111,7 @@ function setup(
     undefined,
     scriptWaits,
   );
-  return { service, approvals, rows, delivered, notices };
+  return { service, approvals, rows, delivered, tools };
 }
 
 function context(): McpCallContext {
@@ -158,7 +158,7 @@ describe('CodeModeService', () => {
   });
 
   it('hands back at the next call once the hand-back time passed while the script computed', async () => {
-    const { service, delivered, notices } = setup({
+    const { service, delivered, tools } = setup({
       toolCallDeadlineMs: () => 500,
     });
     const chart = new FakeTool('show_chart', ok('drawn'));
@@ -175,9 +175,7 @@ describe('CodeModeService', () => {
     await expect.poll(() => delivered).toHaveLength(1);
     expect(delivered[0]).toContain('geniro.show_chart');
     expect(delivered[0]).toContain('drawn');
-    expect(notices).toEqual([
-      'geniro.show_chart finished after the script stopped waiting — its result (1 KB) went to the agent.',
-    ]);
+    expect(tools).toEqual(['show_chart']);
   });
 
   it('holds the thread waiting on a handed-back call until its result has gone to the agent', async () => {

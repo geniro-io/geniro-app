@@ -6474,7 +6474,12 @@ function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
         },
       ],
     }),
-    builder('system', { ...late, woke: true, lateResult: true }),
+    builder('system', {
+      ...late,
+      woke: true,
+      lateResult: true,
+      lateResultTools: ['call_agent'],
+    }),
   ];
   return rows.map((row, index) => ({
     ...row,

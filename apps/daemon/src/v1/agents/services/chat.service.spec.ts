@@ -118,6 +118,7 @@ import {
   hostCardQuestions,
 } from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
+import { lateResultNotice } from '../utils/late-script-result';
 import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
   readPendingQuestion,
@@ -15710,11 +15711,7 @@ describe('ChatService — approval modes (parity M1)', () => {
 
       await codeModeSinks
         .sinkFor(run.id, SINGLE_AGENT_NODE)!
-        .deliverLater(
-          'agent',
-          'build finished: 0 errors',
-          'A script call finished',
-        );
+        .deliverLater('agent', 'build finished: 0 errors', 'show_chart');
 
       expect(
         vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]![0],
@@ -15723,8 +15720,10 @@ describe('ChatService — approval modes (parity M1)', () => {
       expect(userRows(rows)).toHaveLength(1);
       const row = rows.find((candidate) => candidate.kind === 'system');
       expect(JSON.parse(row!.payload)).toMatchObject({
-        message: 'A script call finished',
+        message: lateResultNotice('show_chart', 'build finished: 0 errors'),
         woke: false,
+        lateResult: true,
+        lateResultTools: ['show_chart'],
       });
       expect(published).toEqual([]);
       claude.finish();
@@ -15743,14 +15742,19 @@ describe('ChatService — approval modes (parity M1)', () => {
       await sink.deliverLater(
         'agent',
         'build finished: 0 errors',
-        'A script call finished',
+        'show_chart',
       );
 
       expect(published).toHaveLength(1);
       expect(published[0]).toMatchObject({
         owner: { runId: run.id, memberId: SINGLE_AGENT_NODE, target: 'chat' },
         prompt: 'build finished: 0 errors',
-        row: { message: 'A script call finished', woke: true },
+        row: {
+          message: lateResultNotice('show_chart', 'build finished: 0 errors'),
+          woke: true,
+          lateResult: true,
+          lateResultTools: ['show_chart'],
+        },
       });
       expect(userRows(await itemDao.getByRun(run.id))).toHaveLength(1);
     });
@@ -15762,11 +15766,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       await drain();
       await codeModeSinks
         .sinkFor(run.id, SINGLE_AGENT_NODE)!
-        .deliverLater(
-          'agent',
-          'build finished: 0 errors',
-          'A script call finished',
-        );
+        .deliverLater('agent', 'build finished: 0 errors', 'show_chart');
       const { deliveryId } = vi.mocked(claude.handles[0]!.sendUserMessage).mock
         .calls[0]![0];
 
@@ -15775,6 +15775,10 @@ describe('ChatService — approval modes (parity M1)', () => {
 
       expect(published).toHaveLength(1);
       expect(published[0]!.prompt).toBe('build finished: 0 errors');
+      expect(published[0]!.row).toMatchObject({
+        woke: true,
+        lateResultTools: ['show_chart'],
+      });
       claude.finish();
       await drain();
     });

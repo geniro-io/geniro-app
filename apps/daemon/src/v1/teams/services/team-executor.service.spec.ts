@@ -168,6 +168,7 @@ import {
   OUTSIDE_ANY_CALL,
 } from '../../agents/utils/call-membership';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
+import { lateResultNotice } from '../../agents/utils/late-script-result';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {
   type AttentionMemory,
@@ -18031,11 +18032,7 @@ describe('TeamExecutorService — code-mode sinks', () => {
       await drain();
       const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
       const deliver = (): Promise<void> =>
-        sink.deliverLater(
-          'a',
-          'build finished: 0 errors',
-          'A script call finished',
-        );
+        sink.deliverLater('a', 'build finished: 0 errors', 'show_chart');
       return { ...ctx, run, published, deliver };
     }
 
@@ -18053,11 +18050,16 @@ describe('TeamExecutorService — code-mode sinks', () => {
         (item) =>
           item.runId === run.id &&
           item.kind === 'system' &&
-          item.payload.includes('A script call finished'),
+          item.payload.includes('finished after the script stopped waiting'),
       );
       expect(rows).toHaveLength(1);
       expect(rows[0]!.memberId).toBe('a');
-      expect(JSON.parse(rows[0]!.payload)).toMatchObject({ woke: false });
+      expect(JSON.parse(rows[0]!.payload)).toMatchObject({
+        message: lateResultNotice('show_chart', 'build finished: 0 errors'),
+        woke: false,
+        lateResult: true,
+        lateResultTools: ['show_chart'],
+      });
       expect(userTexts(itemDao, run.id)).toEqual(['go']);
       expect(published).toEqual([]);
       completeTurn(claude.starts[0]!, 'done');
@@ -18081,7 +18083,12 @@ describe('TeamExecutorService — code-mode sinks', () => {
           target: 'team',
         },
         prompt: 'build finished: 0 errors',
-        row: { message: 'A script call finished', woke: true },
+        row: {
+          message: lateResultNotice('show_chart', 'build finished: 0 errors'),
+          woke: true,
+          lateResult: true,
+          lateResultTools: ['show_chart'],
+        },
       });
       expect(userTexts(itemDao, run.id)).toEqual(['go']);
     });
@@ -18103,6 +18110,10 @@ describe('TeamExecutorService — code-mode sinks', () => {
 
       expect(published).toHaveLength(1);
       expect(published[0]!.prompt).toBe('build finished: 0 errors');
+      expect(published[0]!.row).toMatchObject({
+        woke: true,
+        lateResultTools: ['show_chart'],
+      });
     });
   });
 });

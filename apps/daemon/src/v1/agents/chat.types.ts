@@ -7443,12 +7443,22 @@ export interface HostRowWire {
   woke: boolean;
   /**
    * A call's result that reached the agent after its `execute` script stopped
-   * waiting: written so the turn has its opening row, never drawn.
+   * waiting: written so the turn has its opening row. Drawn as a divider only
+   * when it opened the turn (`woke`); one that joined a running turn is never
+   * drawn.
    *
-   * TWIN PARSER: read by `isLateResultNotice` in
+   * TWIN PARSER: read by `isUndrawnLateResult` and `readLateResultWake` in
    * `apps/ui/src/renderer/chats/system-payload.ts`.
    */
   lateResult?: true;
+  /**
+   * The calls whose results this `lateResult` row carries, as the script named
+   * them (`call_agent`, `sh.run`). Absent on a row stored before the key.
+   *
+   * TWIN PARSER: read by `readLateResultWake` in
+   * `apps/ui/src/renderer/chats/system-payload.ts`.
+   */
+  lateResultTools?: string[];
   /** The turn only tells the agent that a background command of its own ended. */
   commandEnd?: true;
   callId?: string;

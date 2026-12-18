@@ -33,7 +33,6 @@ import { hostToolCallNames } from '../../agents/utils/host-tool';
 import {
   handBackText,
   lateRefusalText,
-  lateResultNotice,
   lateResultText,
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
@@ -713,7 +712,7 @@ export class CodeModeService {
                 .deliverLater(
                   script.context.caller,
                   `${text}\n${tail}${alreadyRanText(script)}`,
-                  lateResultNotice(call.tool, text),
+                  call.tool,
                 )
                 .catch((err: unknown) =>
                   this.logger.error(

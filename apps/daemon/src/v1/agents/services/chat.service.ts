@@ -10254,7 +10254,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       announceAwaiting: () => this.announceAwaiting(runId),
       openExecuteCall: (_caller, code) =>
         this.openExecuteCalls.claim(runId, code),
-      deliverLater: async (caller, text, notice) => {
+      deliverLater: async (caller, text, tool) => {
         const hostWakes = this.hostWakes;
         if (hostWakes === undefined) {
           await this.sendMessage(runId, text);
@@ -10271,7 +10271,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 target: 'chat',
               },
               text,
-              notice,
+              tool,
             ),
           );
         };
@@ -10287,7 +10287,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         try {
           await this.sendMessage(runId, text, [], {
             joinOnly: true,
-            hostRow: lateResultRow(notice, false),
+            hostRow: lateResultRow(tool, text, false),
             deliveryId,
           });
         } catch (err) {

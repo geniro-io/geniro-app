@@ -4835,7 +4835,7 @@ export class TeamExecutorService
           announceAwaiting: () => this.announceAwaiting(runId),
           openExecuteCall: (_caller, code) =>
             this.openExecuteCalls.claim(`${runId}::${node.id}`, code),
-          deliverLater: async (caller, text, notice) => {
+          deliverLater: async (caller, text, tool) => {
             const hostWakes = this.hostWakes;
             if (hostWakes !== undefined) {
               const wake = (): void => {
@@ -4849,14 +4849,14 @@ export class TeamExecutorService
                       target: 'team',
                     },
                     text,
-                    notice,
+                    tool,
                   ),
                 );
               };
               const joined =
                 this.liveRuns.get(runId)?.joinConversation(caller, {
                   prompt: text,
-                  row: lateResultRow(notice, false),
+                  row: lateResultRow(tool, text, false),
                   onDropped: wake,
                 }) ?? false;
               if (!joined) {

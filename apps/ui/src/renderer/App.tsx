@@ -761,6 +761,7 @@ export function App(): React.JSX.Element {
       setConnectionError(socketFailureReason(null));
       return;
     }
+    setConnectionError((held) => held ?? socketFailureReason(true));
     lossProbeRef.current += 1;
     const asked = lossProbeRef.current;
     void macAnswers().then((answers) => {

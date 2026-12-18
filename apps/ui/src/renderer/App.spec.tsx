@@ -285,6 +285,7 @@ import {
   CoveredConnectionStrip,
   MAC_NOT_ANSWERING,
   SERVICE_NOT_ANSWERING,
+  SERVICE_NOT_ANSWERING_ON_MAC,
   SERVICE_STUCK,
 } from './components/alert-strip';
 import { DaemonClient } from './daemon-client';
@@ -1821,6 +1822,36 @@ describe('App — the connection banner’s Retry', () => {
 
     expect(container.textContent).toContain(CONNECTION_STARTING);
     expect(container.textContent).not.toContain('websocket error');
+  });
+
+  it('says the service on the Mac is not answering while the gateway is still being asked, never the no-reason line', async () => {
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => undefined)),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+
+    await act(async () => {
+      client.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    await flush();
+
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING_ON_MAC);
+    expect(container.textContent).not.toContain(
+      'Nothing on this machine is answering yet.',
+    );
   });
 
   it('words a socket failure on the Mac itself, never as the socket’s own error', async () => {

@@ -197,6 +197,19 @@ export function activityStanding(
  * that has returned its report stands on the commands it left running, as a
  * finished chat does.
  */
+/** Each conversation's standing now, under the call it was last continued in. */
+export function callStandingsOf(
+  index: ReadonlyMap<string, CallBlockEntry>,
+): Map<string, AgentStanding> {
+  const standings = new Map<string, AgentStanding>();
+  for (const [callId, block] of index) {
+    if (block.callIds.at(-1) === callId) {
+      standings.set(callId, callStanding(block));
+    }
+  }
+  return standings;
+}
+
 export function callStanding(block: CallBlockEntry): AgentStanding {
   if (block.calleeWorking === true) {
     return agentStanding({ status: 'running' });

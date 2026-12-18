@@ -83,6 +83,7 @@ import { ArtifactBroker } from './services/artifact.broker';
 import { ArtifactPageService } from './services/artifact-page.service';
 import { ArtifactStoreService } from './services/artifact-store.service';
 import { AttachmentStoreService } from './services/attachment-store.service';
+import { AutopilotSlotHolds } from './services/autopilot-slot-holds.service';
 import { BrowserBroker } from './services/browser.broker';
 import { CacheResetService } from './services/cache-reset.service';
 import { CardReportsService } from './services/card-reports.service';
@@ -422,6 +423,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunNoticeWriter,
     WriteFailureNotices,
     RunLiveWork,
+    AutopilotSlotHolds,
     ArtifactPageService,
     PlanBroker,
     NotifyBroker,
@@ -883,6 +885,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     HostWakeBus,
     // For the team executor, which wakes a member whose command ended after its turn.
     CommandEndWakeService,
+    // For the team executor, whose lead's wake leaves out the task-list line
+    // once that lead's list holds open tasks.
+    TaskListCaptureService,
     WriteFailureNotices,
     // For the team module, which reports its runs' blocked conversations.
     AgentActivityService,

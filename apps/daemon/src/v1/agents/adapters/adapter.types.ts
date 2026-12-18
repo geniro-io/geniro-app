@@ -4725,7 +4725,7 @@ export interface AdapterConfig {
   readonly identity: {
     /** The name on a card or a palette tile (`Cursor`). */
     readonly displayName: string;
-    /** The one word a row of chrome has room for (`cursor`). */
+    /** The one capitalised word a row of chrome has room for (`Cursor`). */
     readonly shortName: string;
     /** One sentence on what this agent is, for the team palette. */
     readonly summary: string;
@@ -4980,6 +4980,13 @@ export interface AdapterConfig {
    * code mode of its own.
    */
   readonly codeModeCallIdPrefix: string | null;
+  /**
+   * The words that name this CLI's own task-list tools and how to reach them,
+   * said when a team lead is reminded to keep its list matching the calls it
+   * has out. Null where the tools are not named (a CLI whose list tools were
+   * not measured): the reminder then speaks of "your task list" alone.
+   */
+  readonly taskListTools: string | null;
 
   // ── Approval policy ─────────────────────────────────────────────────────
   readonly approval: {

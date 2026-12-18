@@ -3,7 +3,9 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type { McpSource, McpSourceDocument } from './new-config-profile';
 import {
   NewConfigProfileDialog,
@@ -28,14 +30,16 @@ async function render(
   root = openRoot().root;
   await act(async () => {
     root.render(
-      <NewConfigProfileDialog
-        agent="claude"
-        open
-        sources={SOURCES}
-        readSource={read}
-        onCreate={onCreate}
-        onClose={() => undefined}
-      />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <NewConfigProfileDialog
+          agent="claude"
+          open
+          sources={SOURCES}
+          readSource={read}
+          onCreate={onCreate}
+          onClose={() => undefined}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
 }
@@ -67,6 +71,24 @@ const click = async (el: HTMLElement): Promise<void> => {
 };
 
 describe('NewConfigProfileDialog', () => {
+  it('names the CLI by its published short name in its title and the Create button', async () => {
+    await render(
+      () =>
+        Promise.resolve({
+          path: '/home/.claude.json',
+          servers: {},
+          raw: '{}',
+        } as unknown as McpSourceDocument),
+      () => Promise.resolve(),
+    );
+
+    expect(document.body.textContent).toContain('New Claude configuration');
+    expect(document.body.textContent).not.toContain('New claude');
+    expect(button('Create and sign in').getAttribute('title')).toContain(
+      'opens the Claude sign-in there',
+    );
+  });
+
   it('creates with the typed name and only the servers ticked', async () => {
     const onCreate = vi.fn(() => Promise.resolve());
     await render((source) => {

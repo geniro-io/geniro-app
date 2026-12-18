@@ -218,7 +218,7 @@ export class CodexAdapter extends AgentAdapter {
       },
       identity: {
         displayName: 'Codex',
-        shortName: 'codex',
+        shortName: 'Codex',
         summary:
           'OpenAI Codex CLI, driven headlessly through codex app-server.',
         details: [
@@ -281,6 +281,7 @@ export class CodexAdapter extends AgentAdapter {
       artifactToolNames: [],
       // Per call: codex's model catalog turns its code mode on per model.
       codeModeCallIdPrefix: 'exec-',
+      taskListTools: null,
       approval: {
         modes: ['auto', 'ask', 'acceptEdits', 'plan'],
         probedModes: [],

@@ -728,14 +728,14 @@ describe('GrokAdapter listings', () => {
 });
 
 describe('GrokAdapter MCP sources', () => {
-  it("reads no server and says why, since Geniro does not read grok's MCP configuration", async () => {
+  it("reads no server and says why, since Geniro does not read Grok's MCP configuration", async () => {
     const read = await newAdapter({
       vocabularyStore: freshVocabularyStore(),
     }).readMcpServerSources({ configDir: null, folders: ['/repo'] });
 
     expect(read).toEqual({
       sources: [],
-      unavailableReason: "Geniro does not read grok's MCP configuration",
+      unavailableReason: "Geniro does not read Grok's MCP configuration",
       unreadable: [],
     });
   });
@@ -750,7 +750,7 @@ describe('GrokAdapter config', () => {
     expect(config.kind).toBe('grok');
     expect(config.identity).toMatchObject({
       displayName: 'Grok Build',
-      shortName: 'grok',
+      shortName: 'Grok',
     });
     expect(config.approval.modes).toEqual(['auto', 'ask', 'autoReview']);
   });

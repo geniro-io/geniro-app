@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { expectGroupHelp } from '../__tests__/group-help';
 import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
@@ -422,6 +423,17 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
+  it('explains the open public address behind a "?" too', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(OPEN);
+    await mount();
+
+    expectGroupHelp(
+      'Public address',
+      /A public address lets a phone on mobile data connect too/,
+      container,
+    );
+  });
+
   it('encodes the PUBLIC url in a QR of its own, beside the LAN one', async () => {
     geniro.getRemoteAccess.mockResolvedValue(OPEN);
     await mount();
@@ -784,16 +796,26 @@ describe('RemoteAccess — explanations', () => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
     await mount();
 
-    for (const group of [
+    expectGroupHelp(
       'Open on a device',
+      /addresses of this Mac on your network/,
+      container,
+    );
+    expectGroupHelp(
       'Pairing code',
+      /Type this 6-digit code on the new device/,
+      container,
+    );
+    expectGroupHelp(
       'Paired devices',
-    ]) {
-      const heading = [...container.querySelectorAll('h2')].find(
-        (h) => h.textContent === group,
-      );
-      expect(heading?.getAttribute('title'), group).toBeTruthy();
-    }
+      /Every phone or tablet that has typed the pairing code/,
+      container,
+    );
+    expectGroupHelp(
+      'Public address',
+      /A public address lets a phone on mobile data connect too/,
+      container,
+    );
     for (const label of ['Internet address']) {
       expect(aboutTrigger(label), label).not.toBeNull();
     }

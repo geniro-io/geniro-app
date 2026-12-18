@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
+import type * as remoteSessionModule from '../remote/remote-session';
 import { ArtifactCard } from './artifact-block';
 import { ArtifactShareContext } from './artifact-share';
 import {
@@ -12,6 +13,13 @@ import {
   type PublishedArtifact,
 } from './published-artifact';
 import type { ArtifactSharing } from './use-artifact-sharing';
+
+const remote = vi.hoisted(() => ({ value: false }));
+
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isRemoteRuntime: () => remote.value,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -109,6 +117,7 @@ function stubSaving(html = '<html><head></head><body>p</body></html>'): {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  remote.value = false;
 });
 
 describe('ArtifactCard — the share panel', () => {
@@ -218,6 +227,26 @@ describe('ArtifactCard — saving the page as a file', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toMatch(
       /404/,
     );
+  });
+
+  it('draws NO save control in a paired browser, whose save dialog would open on the Mac', async () => {
+    remote.value = true;
+    await render();
+
+    expect(
+      [...container.querySelectorAll('button')].some((b) =>
+        /Save/.test(b.getAttribute('aria-label') ?? ''),
+      ),
+    ).toBe(false);
+
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+    expect(
+      [...document.body.querySelectorAll('[role="dialog"] button')].some((b) =>
+        /Save/.test(b.getAttribute('aria-label') ?? ''),
+      ),
+    ).toBe(false);
   });
 
   it('draws NO save control when the page cannot be addressed', async () => {
@@ -501,6 +530,34 @@ describe('ArtifactCard — preview', () => {
     expect(
       container.querySelector('[data-slot="transcript-card-body"] button'),
     ).toBeNull();
+  });
+
+  it('on a paired phone offers no save in the menu, where the Mac’s save dialog cannot open, and keeps the rest', async () => {
+    remote.value = true;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(max-width: 639px)',
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
+          <ArtifactCard artifact={ARTIFACT} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      button(/^More for Migration plan$/).click();
+    });
+
+    const items = [...document.body.querySelectorAll('[role="option"]')].map(
+      (item) => item.textContent,
+    );
+    expect(items).toEqual(['Open full screen', 'Hide preview']);
+    expect(document.body.textContent).not.toContain('Save as an HTML file');
   });
 
   it('on a phone keeps Open and the menu in the header, and offers save and share in the menu', async () => {

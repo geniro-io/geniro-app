@@ -40,6 +40,7 @@ import {
 } from '../../shared/shortcuts';
 // Value imports: the generated enum OBJECTS are what validate a stored mode
 // string before it reaches a run, and what name the mirror kinds.
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentSkillDto as AgentSkill,
@@ -164,6 +165,7 @@ import {
   agentStanding,
   askingStanding,
   callStanding,
+  callStandingsOf,
   commandsLeftByCall,
   commandsWait,
   leadingStanding,
@@ -554,7 +556,6 @@ import {
   groupCallActivity,
   indexCallBlocks,
   lessonsWaitingCount,
-  openCallBlocks,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -565,6 +566,7 @@ import {
   withCardsOffWindow,
   withLiveText,
   workflowCardsOf,
+  workingCallBlocks,
 } from './transcript-groups';
 import {
   cardBackedRequestIds,
@@ -688,6 +690,7 @@ import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import {
+  type AgentsChipFace,
   agentWaitKeys,
   anyCallOut,
   type WorkingAgentRow,
@@ -2485,6 +2488,7 @@ export function Chats({
     () => new Map(teams.map((wf) => [wf.slug, wf.name])),
     [teams],
   );
+  const identities = useContext(AgentIdentityContext);
 
   useMinuteClock(active, composerText);
 
@@ -3118,7 +3122,9 @@ export function Chats({
         try {
           const doc = await chatApi.exportChat({ runId });
           await window.geniro.saveChatExport({
-            suggestedName: chatExportBaseName(runLabel(run, teamNames)),
+            suggestedName: chatExportBaseName(
+              runLabel(run, teamNames, identities),
+            ),
             // Indented rather than compact: this file exists to be read and
             // pasted into a bug report, and two spaces is the difference
             // between a diffable document and one very long line.
@@ -3226,7 +3232,9 @@ export function Chats({
           const source = runsRef.current.find((r) => r.id === sourceId);
           return {
             prefix: 'Analyzing',
-            label: source ? runLabel(source, teamNames) : 'the analysed thread',
+            label: source
+              ? runLabel(source, teamNames, identities)
+              : 'the analysed thread',
             onOpen: () => void activateRun(sourceId),
           };
         }
@@ -3298,7 +3306,7 @@ export function Chats({
             setAnalysisSetup({
               subject: { kind: 'thread', run },
               replaces: false,
-              label: runLabel(run, teamNames),
+              label: runLabel(run, teamNames, identities),
             });
             return;
           }
@@ -3341,7 +3349,7 @@ export function Chats({
         setAnalysisSetup({
           subject: { kind: 'thread', run: source },
           replaces: true,
-          label: runLabel(source, teamNames),
+          label: runLabel(source, teamNames, identities),
         });
       })().catch((err: unknown) =>
         setError(stripFailureOf(err, { action: 'set up a new analysis' })),
@@ -5243,7 +5251,7 @@ export function Chats({
       }
       askArchive({
         id: run.id,
-        label: runLabel(run, teamNames),
+        label: runLabel(run, teamNames, identities),
         work: archiveWorkOf(run),
         isTeam: run.teamId !== null && run.teamId !== undefined,
         taskId: run.taskId,
@@ -6492,12 +6500,21 @@ export function Chats({
    * transcript row could not show.
    */
   /** Who a card asks for: the team member that raised it, else the chat's agent. */
+  const chatAgentName =
+    activeRun?.agentKind === null || activeRun === null
+      ? null
+      : agentShortName(identities, activeRun.agentKind);
   const requesterOf = (item: ChatItem): string | null => {
     const member =
       typeof item.memberId === 'string'
         ? nodeMeta.get(item.memberId)?.name
         : undefined;
-    return member ?? activeRun?.agentKind ?? null;
+    if (member !== undefined) {
+      return member;
+    }
+    return activeRun?.agentKind === null || activeRun === null
+      ? null
+      : agentShortName(identities, activeRun.agentKind);
   };
   const approvalCardFor = useLatestCallback(
     (item: ChatItem): React.JSX.Element => {
@@ -7212,7 +7229,9 @@ export function Chats({
   // than a render-time call because it writes to a parent's state, and it runs
   // on the LABEL rather than on the run object so a rename re-reports without
   // waiting for anything else about the run to change.
-  const activeLabel = activeRun ? runLabel(activeRun, teamNames) : null;
+  const activeLabel = activeRun
+    ? runLabel(activeRun, teamNames, identities)
+    : null;
   useEffect(() => {
     onTitleChange?.(activeLabel);
   }, [activeLabel, onTitleChange]);
@@ -7984,8 +8003,11 @@ export function Chats({
   // what they are doing — see `steerReadiness`.
   const { reason: steerUnavailableReason, interrupts: steerInterrupts } =
     useMemo(
-      () => steerReadiness(capabilities?.followUps ?? [], steerAgents),
-      [capabilities, steerAgents],
+      () =>
+        steerReadiness(capabilities?.followUps ?? [], steerAgents, (agent) =>
+          agentShortName(identities, agent),
+        ),
+      [capabilities, steerAgents, identities],
     );
   // Node display metadata for the transcript (names + kinds), and the
   // transcript folded into render entries — consecutive tool calls collapse
@@ -8725,6 +8747,10 @@ export function Chats({
     () => indexCallBlocks(durableEntries),
     [durableEntries],
   );
+  const callStandings = useMemo(
+    () => callStandingsOf(callBlockIndex),
+    [callBlockIndex],
+  );
   // In a LAYOUT effect: it runs ahead of every passive effect of the commit,
   // the jump machine's included, and never for a render React discards.
   useLayoutEffect(() => {
@@ -9424,7 +9450,10 @@ export function Chats({
       return [
         {
           id: CHAT_AGENT_KEY,
-          name: activeRun.agentKind ?? 'agent',
+          name:
+            activeRun.agentKind === null
+              ? 'agent'
+              : agentShortName(identities, activeRun.agentKind),
           agent: activeRun.agentKind,
           // What its turns have RUN on, else what the chat asked for. The two
           // differ whenever the run row names nothing (the CLI's own current
@@ -10082,6 +10111,7 @@ export function Chats({
     threadTotals.inputTokens,
     threadTotals.outputTokens,
     threadTotals.cacheTokens,
+    identities,
   ]);
   /** A node's agent by name, for the shelf's team-note and monitor chips — the panel has its own. */
   const goalRunId = activeRun?.id ?? null;
@@ -11503,7 +11533,7 @@ export function Chats({
   );
 
   const notificationLabel = useLatestCallback(
-    (run: ChatRun): string => runLabel(run, teamNames),
+    (run: ChatRun): string => runLabel(run, teamNames, identities),
     [teamNames],
   );
 
@@ -12050,11 +12080,9 @@ export function Chats({
     }
     // A card open on a page that holds its start and not its end is over by
     // the daemon's word once every call it holds is (`callEndedPerDaemon`).
-    const open = openCallBlocks(durableEntries).filter(
-      (block) =>
-        !block.callIds.every(
-          (callId) => callEndedPerDaemon(stateCalls, runState, callId) !== null,
-        ),
+    const open = workingCallBlocks(
+      durableEntries,
+      (callId) => callEndedPerDaemon(stateCalls, runState, callId) !== null,
     );
     return workingAgentRows({
       calls: runState.calls,
@@ -12077,6 +12105,17 @@ export function Chats({
     runState,
     callClocks,
   ]);
+  const startedAgentsLead = useMemo((): AgentsChipFace | null => {
+    if (runLead === null) {
+      return null;
+    }
+    const meta = nodeMeta.get(runLead);
+    return {
+      name: meta?.name ?? runLead,
+      key: runLead,
+      avatar: meta?.avatar,
+    };
+  }, [runLead, nodeMeta]);
   /** The open popup's conversation as it stands now, its state included. */
   const callPopupRow = useMemo(
     () =>
@@ -12278,6 +12317,8 @@ export function Chats({
             <WorkingAgentsChip
               rows={startedAgents}
               leadId={runLead}
+              lead={startedAgentsLead}
+              runWorking={isWorkingFilterStatus(activeRunStatus)}
               runId={activeRun.id}
               api={chatApi}
               client={client}
@@ -12767,7 +12808,11 @@ export function Chats({
                                             ? listRenameRequest
                                             : 0
                                         }
-                                        label={runLabel(run, teamNames)}
+                                        label={runLabel(
+                                          run,
+                                          teamNames,
+                                          identities,
+                                        )}
                                         isTeam={
                                           run.teamId !== null &&
                                           run.teamId !== undefined
@@ -13429,7 +13474,7 @@ export function Chats({
                           {activeRun && hosted?.hideHeader !== true ? (
                             <BrowserAwareHeader
                               browserEnabled={browserEnabled}
-                              label={runLabel(activeRun, teamNames)}
+                              label={runLabel(activeRun, teamNames, identities)}
                               hideTitle={hosted?.hideHeaderTitle === true}
                               systemKind={
                                 isHosted ? null : systemKindLabelOf(activeRun)
@@ -13756,6 +13801,7 @@ export function Chats({
                             turnDurations={turnDurations}
                             revealCallBlock={revealCallBlock}
                             revealCall={revealCall}
+                            callStandings={callStandings}
                             openSubagentDetail={openSubagentDetail}>
                             <SettingsNoticesScope
                               enabled={managerChat}
@@ -13836,9 +13882,7 @@ export function Chats({
                                           <CallActivityUnit
                                             blocks={unit.blocks}
                                             nodes={nodeMeta}
-                                            chatAgentName={
-                                              activeRun?.agentKind ?? null
-                                            }
+                                            chatAgentName={chatAgentName}
                                           />
                                         </TranscriptRow>
                                       );
@@ -13932,9 +13976,7 @@ export function Chats({
                                         <TranscriptEntryView
                                           entry={entry}
                                           nodes={nodeMeta}
-                                          chatAgentName={
-                                            activeRun?.agentKind ?? null
-                                          }
+                                          chatAgentName={chatAgentName}
                                           soloAgent={soloAgent}
                                           soloNodeId={wfNodes.rootId}
                                         />,
@@ -13949,7 +13991,7 @@ export function Chats({
                                       (item.memberId
                                         ? (nodeMeta.get(item.memberId)?.name ??
                                           item.memberId)
-                                        : activeRun?.agentKind) ?? 'agent';
+                                        : chatAgentName) ?? 'agent';
                                     // A solo agent's card needs no identity frame either.
                                     return wrap(
                                       soloAgent ? (
@@ -14421,7 +14463,9 @@ export function Chats({
                           key={`browser:${activeRunId}`}
                           narrow={narrowViewport}
                           chatTitle={
-                            activeRun ? runLabel(activeRun, teamNames) : 'Chat'
+                            activeRun
+                              ? runLabel(activeRun, teamNames, identities)
+                              : 'Chat'
                           }
                         />
                       ) : null}
@@ -14432,7 +14476,7 @@ export function Chats({
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}
-                          title={runLabel(activeRun, teamNames)}
+                          title={runLabel(activeRun, teamNames, identities)}
                           onClose={() => toggleInspector(false)}
                           plugins={{
                             blocks: pluginBlocks,
@@ -14576,7 +14620,11 @@ export function Chats({
                           popup={runPopupShown}
                           onClose={closeRunPopup}
                           waterfall={runWaterfall}
-                          waterfallSubtitle={runLabel(activeRun, teamNames)}
+                          waterfallSubtitle={runLabel(
+                            activeRun,
+                            teamNames,
+                            identities,
+                          )}
                           processes={runProcesses}
                           onJump={jumpToSeq}
                         />
@@ -14607,7 +14655,7 @@ export function Chats({
                           <SubagentDetail
                             block={detailSubagent}
                             nodes={nodeMeta}
-                            chatAgentName={activeRun?.agentKind ?? null}
+                            chatAgentName={chatAgentName}
                           />
                         ) : null}
                       </Dialog>
@@ -14620,7 +14668,7 @@ export function Chats({
                         api={chatApi}
                         client={client}
                         nodes={nodeMeta}
-                        chatAgentName={activeRun?.agentKind ?? null}
+                        chatAgentName={chatAgentName}
                         delegateState={runState}
                         collapseToolSteps={collapseToolSteps}
                         onShowInChat={showCallPopupInChat}
@@ -14663,7 +14711,9 @@ export function Chats({
                         <>
                           Delete{' '}
                           <strong>
-                            {deleting ? runLabel(deleting, teamNames) : ''}
+                            {deleting
+                              ? runLabel(deleting, teamNames, identities)
+                              : ''}
                           </strong>
                           ? Its transcript, attachments and any live terminal go
                           with it, and so does the agent’s own saved copy of the

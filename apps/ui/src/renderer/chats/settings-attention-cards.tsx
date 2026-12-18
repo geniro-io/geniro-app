@@ -171,7 +171,7 @@ export function AgentSignInCard({
       label={rows.length === 0 && signingHere ? 'Signing in' : 'Sign-in needed'}
       heading={
         gallery && rows.length === 1
-          ? `${nameOf(rows[0]!.kind).toLowerCase()} is signed out`
+          ? `${nameOf(rows[0]!.kind)} is signed out`
           : heading
       }
       galleryIcon={Settings}
@@ -191,9 +191,7 @@ export function AgentSignInCard({
                   className={GALLERY_ACTION_CLASS}
                   title={`Sign ${accountName(row.kind, row.configDir)} in again, here, as Settings does`}
                   onClick={() => void login.start(row.kind, row.configDir)}>
-                  {starting
-                    ? 'Signing in…'
-                    : `Sign in to ${nameOf(row.kind).toLowerCase()}`}
+                  {starting ? 'Signing in…' : `Sign in to ${nameOf(row.kind)}`}
                 </Button>
               );
             })
@@ -206,9 +204,7 @@ export function AgentSignInCard({
       {rows.length === 0 ? null : gallery ? (
         <p className="m-0 text-[13px] text-muted-foreground">
           Threads that use{' '}
-          {[...new Set(rows.map((row) => nameOf(row.kind).toLowerCase()))].join(
-            ' and ',
-          )}{' '}
+          {[...new Set(rows.map((row) => nameOf(row.kind)))].join(' and ')}{' '}
           cannot start a turn until you sign in.
         </p>
       ) : (

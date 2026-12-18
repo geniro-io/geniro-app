@@ -221,6 +221,7 @@ interface FollowUpChannel {
 export function steerReadiness(
   channels: readonly FollowUpChannel[],
   agents: readonly string[],
+  nameOf: (agent: string) => string,
 ): { reason: string | null; interrupts: boolean } {
   const interrupts = agents.some(
     (agent) => channels.find((f) => f.agent === agent)?.interrupts ?? false,
@@ -235,7 +236,7 @@ export function steerReadiness(
     const row = channels.find((f) => f.agent === agent);
     if (!row) {
       return {
-        reason: `Checking whether ${agent} can take a message mid-turn…`,
+        reason: `Checking whether ${nameOf(agent)} can take a message mid-turn…`,
         interrupts,
       };
     }

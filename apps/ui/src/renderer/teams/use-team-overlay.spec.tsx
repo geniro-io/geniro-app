@@ -96,6 +96,80 @@ describe('useTeamOverlay save signal', () => {
   });
 });
 
+describe('useTeamOverlay — a block still waiting for its text', () => {
+  const BLANK = { id: 'block-1', title: '', text: '', audience: ['lead'] };
+  const saved = (overlay: object, hash: string): unknown => ({
+    slug: 'crew',
+    projectId: 'p1',
+    overlay,
+    hash,
+    orphans: [],
+  });
+  const written = (): unknown =>
+    (
+      saveTeamOverlay.mock.lastCall![0] as {
+        saveTeamOverlayDto: { overlay: unknown };
+      }
+    ).saveTeamOverlayDto.overlay;
+
+  it('stays on the page and writes nothing, since the file would hold a block nobody reads', async () => {
+    act(() =>
+      state.edit((current) => ({ ...current, instructionBlocks: [BLANK] })),
+    );
+    await act(async () => {
+      await state.flush();
+    });
+
+    expect(saveTeamOverlay).not.toHaveBeenCalled();
+    expect(state.overlay?.instructionBlocks).toEqual([BLANK]);
+    expect(state.status.get()).toBe('saved');
+  });
+
+  it('is written once it has text, and a blank one beside it is left out', async () => {
+    saveTeamOverlay.mockResolvedValue(saved({}, 'h2'));
+    const typed = { ...BLANK, text: 'Run tests.' };
+    const waiting = { ...BLANK, id: 'block-2' };
+
+    act(() =>
+      state.edit((current) => ({
+        ...current,
+        instructionBlocks: [typed, waiting],
+      })),
+    );
+    await act(async () => {
+      await state.flush();
+    });
+
+    expect(saveTeamOverlay).toHaveBeenCalledTimes(1);
+    expect(written()).toEqual({ instructionBlocks: [typed] });
+    expect(state.overlay?.instructionBlocks).toEqual([typed, waiting]);
+  });
+
+  it('writes the removal of the last block that had text', async () => {
+    const filled = { ...BLANK, text: 'Run tests.' };
+    getTeamOverlay.mockResolvedValue(
+      saved({ instructionBlocks: [filled] }, 'h1'),
+    );
+    saveTeamOverlay.mockResolvedValue(saved({}, 'h2'));
+    await act(async () => {
+      await state.reload();
+    });
+
+    act(() =>
+      state.edit((current) => ({
+        ...current,
+        instructionBlocks: [{ ...filled, text: '' }],
+      })),
+    );
+    await act(async () => {
+      await state.flush();
+    });
+
+    expect(saveTeamOverlay).toHaveBeenCalledTimes(1);
+    expect(written()).toEqual({});
+  });
+});
+
 describe('useTeamOverlay — a refused write', () => {
   it('drops its error once the edit it carried is undone', async () => {
     saveTeamOverlay.mockRejectedValue(new Error('Internal server error'));

@@ -330,7 +330,7 @@ export function ConfigProfileList({
               size="sm"
               className="w-fit max-sm:h-touch"
               disabled={busy}
-              title={`Makes a new folder for ${agent} in Geniro's data folder and opens the ${agent} sign-in there, in your browser.`}
+              title={`Makes a new folder for ${agentName} in Geniro's data folder and opens the ${agentName} sign-in there, in your browser.`}
               onClick={onCreateNew}>
               <Plus className="size-[14px] shrink-0" />
               Sign in to a new configuration
@@ -341,7 +341,7 @@ export function ConfigProfileList({
             variant="ghost"
             size="sm"
             className="w-fit max-sm:h-touch"
-            title={`Choose a folder ${agent} already uses as a configuration and add it to this list.`}
+            title={`Choose a folder ${agentName} already uses as a configuration and add it to this list.`}
             onClick={() => void add()}>
             <FolderPlus className="size-[14px] shrink-0" />
             {onCreateNew ? 'Add existing folder' : 'Add configuration'}

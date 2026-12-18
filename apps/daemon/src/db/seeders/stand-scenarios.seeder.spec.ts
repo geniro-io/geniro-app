@@ -41,6 +41,8 @@ import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendatio
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
@@ -58,6 +60,7 @@ import { TeamRecommendationDao } from '../../v1/stats/dao/team-recommendation.da
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { HeldWorkSweepService } from '../../v1/stats/services/held-work-sweep.service';
 import { StatsService } from '../../v1/stats/services/stats.service';
@@ -148,6 +151,7 @@ describe('standScenariosFrom', () => {
       'file-links',
       'long-lists',
       'changes-by-pr',
+      'agent-authored',
     ]);
   });
 
@@ -3800,6 +3804,88 @@ describe('StandScenariosSeeder', () => {
       expect(
         await new TeamStoreService({ teamsDir: libraryDir }).list(),
       ).toHaveLength(1);
+    });
+  });
+
+  describe('agent-authored', () => {
+    it('files a document, a proposed one and a pending change under the agents that wrote them', async () => {
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      const documents = await em.find(
+        KnowledgeDocument,
+        { id: { $like: `${PREFIX}%` } },
+        { orderBy: { handle: 'asc' } },
+      );
+      expect(
+        documents.map((row) => [row.handle, row.status, row.sourceAgentKind]),
+      ).toEqual([
+        ['commit-style', 'active', 'cursor-agent'],
+        ['release-checklist', 'active', 'claude'],
+        ['review-etiquette', 'proposed', 'claude'],
+      ]);
+      const pending = await em.find(
+        KnowledgeRevision,
+        { id: { $like: `${PREFIX}%` }, status: 'pending' },
+        { orderBy: { handle: 'asc' } },
+      );
+      expect(
+        pending.map((row) => [row.handle, row.baseRev, row.sourceAgentKind]),
+      ).toEqual([
+        ['release-checklist', 1, 'cursor-agent'],
+        ['review-etiquette', 0, 'claude'],
+      ]);
+    });
+
+    it('lists two past system analyses, each on the CLI that ran it', async () => {
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      const analyses = await new RunDao(em).listSystemAnalyses(
+        { limit: 5 },
+        em,
+      );
+      expect(analyses.map((run) => [run.status, run.agentKind])).toEqual([
+        ['completed', 'claude'],
+        ['completed', 'cursor-agent'],
+      ]);
+    });
+
+    it('marks a member of the library team under a judge on another CLI', async () => {
+      await seed(['agent-authored']);
+
+      const marks = await db.em
+        .fork()
+        .find(MemberAssessmentRecord, { id: { $like: `${PREFIX}%` } });
+      expect(
+        marks.map((row) => [
+          row.slug,
+          row.memberId,
+          row.judgeAgent,
+          row.judgeModel,
+        ]),
+      ).toEqual([['stand-analysis-team', 'lead', 'cursor-agent', 'gpt-5']]);
+      expect(
+        (await new TeamStoreService({ teamsDir: libraryDir }).list()).map(
+          (summary) => summary.slug,
+        ),
+      ).toEqual(['stand-analysis-team']);
+    });
+
+    it('is replaced by a second seed rather than doubled', async () => {
+      await seed(['agent-authored']);
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      expect(
+        await em.count(KnowledgeDocument, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(3);
+      expect(
+        await em.count(KnowledgeRevision, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(3);
+      expect(
+        await em.count(MemberAssessmentRecord, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(1);
     });
   });
 

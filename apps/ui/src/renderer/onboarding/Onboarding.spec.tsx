@@ -240,7 +240,7 @@ describe('Onboarding', () => {
     ]);
     await mount(PUBLISHED_IDENTITIES);
 
-    expect(agentNames()).toEqual(['Claude', 'Cursor', 'grok', 'Codex']);
+    expect(agentNames()).toEqual(['Claude', 'Cursor', 'Grok', 'Codex']);
   });
 
   it('scrolls the PANE, not the reading column', async () => {

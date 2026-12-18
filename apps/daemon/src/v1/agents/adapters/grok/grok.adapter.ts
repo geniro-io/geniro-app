@@ -150,7 +150,7 @@ export class GrokAdapter extends AgentAdapter {
       kind: AgentKind.Grok,
       identity: {
         displayName: 'Grok Build',
-        shortName: 'grok',
+        shortName: 'Grok',
         summary: 'Grok Build CLI — honours per-member tool approvals.',
         details: [
           'Runs headlessly through the grok CLI, one process per conversation.',
@@ -184,6 +184,7 @@ export class GrokAdapter extends AgentAdapter {
       artifactToolNames: [],
       // grok has no code mode of its own: every tool call is an ACP tool call of the model.
       codeModeCallIdPrefix: null,
+      taskListTools: null,
       approval: {
         modes: ['auto', 'ask', 'autoReview'],
         probedModes: [],

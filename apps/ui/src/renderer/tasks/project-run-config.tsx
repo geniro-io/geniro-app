@@ -184,7 +184,7 @@ export function ProjectRunConfig({
   const label =
     target !== null && teamSlug === null
       ? agentDisplayName(identities, target)
-      : targetLabel(target, teams);
+      : targetLabel(target, teams, identities);
   const teamPortrait =
     teamSlug === null
       ? undefined

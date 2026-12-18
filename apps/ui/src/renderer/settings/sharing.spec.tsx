@@ -10,6 +10,7 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
+import { expectGroupHelp } from '../__tests__/group-help';
 import type {
   RevokeAllSharesDto,
   Share,
@@ -734,15 +735,25 @@ describe('Sharing — explanations and long lists', () => {
     }
   });
 
-  it('keeps the background-service note on the Places title, as its tooltip', async () => {
+  it('keeps the background-service note in the Places "?"', async () => {
     install(sharing([GCS]));
     await render(fakeApi());
 
-    const places = [...container.querySelectorAll('h2')].find(
-      (h) => h.textContent === 'Places to share to',
+    expectGroupHelp(
+      'Places to share to',
+      /Geniro's background service/,
+      container,
     );
-    expect(places?.getAttribute('title')).toContain(
-      "Geniro's background service",
+  });
+
+  it('explains the shared pages behind a "?"', async () => {
+    install(sharing([GCS]));
+    await render(fakeApi([SHARED]));
+
+    expectGroupHelp(
+      'Shared pages',
+      /Every page that has been shared and not yet revoked/,
+      container,
     );
   });
 

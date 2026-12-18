@@ -144,7 +144,7 @@ export function FastActionsPane({
             ? null
             : `${actions.length} of ${MAX_FAST_ACTIONS}`
         }
-        hint="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
+        help="A fast action is a message you write once and reuse, like “Review the branch and report findings”. Its button appears under the message box on the new-chat screen. Pressing it writes the text into the message box and sends nothing, so you can still edit it, add to it, or change the agent before you send."
         actions={
           editing || !listed || !loaded ? undefined : (
             <Button

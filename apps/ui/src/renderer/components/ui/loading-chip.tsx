@@ -16,7 +16,7 @@ import { cn } from './utils';
  * (`Loading <noun>`) and the default title; the VISIBLE text defaults to a
  * bare "Loading…", which no noun composes. Both are overridable because call
  * sites word them differently: one names the CLI inline ("Loading models for
- * cursor-agent…") and prints the noun on the chip itself, another leaves the
+ * Cursor…") and prints the noun on the chip itself, another leaves the
  * default standing since the row's own label beside it already names the axis.
  */
 export function LoadingChip({

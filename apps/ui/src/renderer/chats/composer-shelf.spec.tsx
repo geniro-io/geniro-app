@@ -984,6 +984,65 @@ describe('TaskListChip', () => {
     ...over,
   });
 
+  it('says a team run’s figure sums every agent’s list, not the lead’s alone', async () => {
+    const lead = Array.from({ length: 11 }, (_, index) =>
+      task({ id: `m${index}`, status: 'pending' }),
+    );
+    const callee = Array.from({ length: 4 }, (_, index) =>
+      task({ id: `e${index}` }),
+    );
+    const el = mount(
+      <TaskListChip
+        done={4}
+        total={15}
+        tasks={[]}
+        groups={[
+          { agentId: 'manager', agentName: 'Manager', tasks: lead },
+          { agentId: 'middle', agentName: 'Middle', tasks: callee },
+        ]}
+        live={true}
+      />,
+    );
+    const button = el.querySelector('[data-slot="open-tasks"] button')!;
+
+    expect(button.getAttribute('title')).toBe(
+      'Tasks of every agent · 4 of 15 done across 2 task lists',
+    );
+    expect(button.getAttribute('aria-label')).toBe(
+      '4 of 15 tasks done across 2 task lists',
+    );
+
+    await press(el, 'open-tasks');
+
+    const panel = document.querySelector('[aria-label="Task list"]')!;
+    expect(panel.textContent).toContain('Tasks of every agent');
+    expect(panel.textContent).toContain('4 of 15 done · 2 lists');
+  });
+
+  it('keeps a team run with one list worded as that list', () => {
+    const el = mount(
+      <TaskListChip
+        done={1}
+        total={2}
+        tasks={[]}
+        groups={[
+          {
+            agentId: 'manager',
+            agentName: 'Manager',
+            tasks: [task(), task({ id: '2', status: 'pending' })],
+          },
+        ]}
+        live={true}
+      />,
+    );
+
+    expect(
+      el
+        .querySelector('[data-slot="open-tasks"] button')!
+        .getAttribute('title'),
+    ).toBe('Tasks · 1 of 2 done');
+  });
+
   it('draws nothing when no agent here keeps a list', () => {
     const el = mount(
       <TaskListChip done={0} total={0} tasks={[]} live={true} />,

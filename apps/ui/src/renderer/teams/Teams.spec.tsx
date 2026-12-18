@@ -4742,6 +4742,32 @@ describe('Teams — a member’s model from its row, and its sheet in one scroll
     expect(sheetText).not.toContain('· sonnet');
   });
 
+  it('words the sheet’s subtitle with the loading text until the CLI’s models land, never the model’s id', async () => {
+    const listing = deferred<AgentModel[]>();
+    listAgentModels.mockImplementation(() => listing.promise);
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      hash: 'h-1',
+      team: teamOf({ members: [{ ...LEAD, model: 'sonnet' }] }),
+    }));
+    await openBuilder();
+    await press('Open Lead');
+    const subtitle = (): string =>
+      document.querySelector(
+        '[data-slot="member-sheet"] [data-slot="side-sheet-head"]',
+      )?.textContent ?? '';
+
+    expect(subtitle()).toContain('Loading models…');
+    expect(subtitle()).not.toContain('sonnet');
+
+    await act(async () => {
+      listing.resolve([{ id: 'sonnet', label: 'Sonnet', source: 'cli' }]);
+    });
+
+    await vi.waitFor(() => expect(subtitle()).toContain('· Sonnet'));
+    expect(subtitle()).not.toContain('Loading models…');
+  });
+
   it('draws the member sheet with no tab strip: one scroll of Runs on, Instructions, Tools and Results, and a jump row to each', async () => {
     await openBuilder();
     await press('Open Lead');

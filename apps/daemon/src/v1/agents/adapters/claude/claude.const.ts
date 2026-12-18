@@ -2173,6 +2173,10 @@ export const CLAUDE_STOPPED_CALL_RESULT = 'Stopped before it finished.';
  */
 export const CLAUDE_TASK_UPDATE_TOOL = 'TaskUpdate';
 
+/** How a team lead's reminder names claude's own task-list tools; they are deferred until searched for. */
+export const CLAUDE_TASK_LIST_TOOLS =
+  'TaskCreate, TaskUpdate and TaskList (load them through your tool search first when they are deferred)';
+
 /**
  * The `TaskUpdate` status that REMOVES a task. Read out of the 2.1.270 bundle's
  * own input schema — `status: enum(["pending","in_progress","completed",

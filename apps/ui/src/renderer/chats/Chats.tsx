@@ -6528,7 +6528,10 @@ export function Chats({
         <ExpiryCauseContext.Provider
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
-            'turn-ended'
+            (requestId !== null &&
+            deadRequestKeys.has(`${item.runId}:${requestId}`)
+              ? 'closed'
+              : 'turn-ended')
           }>
           <ApprovalCard
             toolName={payloadString(item.payload, 'toolName') ?? 'tool'}

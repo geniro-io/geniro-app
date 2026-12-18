@@ -384,6 +384,7 @@ import {
   SETTINGS_APPLY_ANSWER,
   settingsApplyOfRow,
 } from './resource-change-card';
+import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
 import type { RunConfigDraft } from './run-config';
@@ -639,7 +640,7 @@ import { useMinuteClock } from './use-minute-clock';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
-import { unsentCommentCount, useReviewComments } from './use-review-comments';
+import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
@@ -9338,10 +9339,11 @@ export function Chats({
           followUpDelivery({ ...activeFacts, queued: false }).action ===
             'queue',
   });
-  const unsentComments = useMemo(
-    () => unsentCommentCount(review.comments),
+  const reviewCounts = useMemo(
+    () => countComments(review.comments),
     [review.comments],
   );
+  const unsentComments = reviewCounts.drafts;
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
    * the hold counted as a parked stretch, exactly like an approval card's wait.
@@ -12371,7 +12373,7 @@ export function Chats({
             "since" to answer about, so only their pull requests can. */}
       <FolderChangesChip
         reading={changesReading}
-        unsentComments={unsentComments}
+        comments={reviewCounts}
         onOpen={openChatChanges}
       />
       <ThreadPullRequestChips

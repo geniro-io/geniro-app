@@ -58,6 +58,7 @@ import {
   inTreeOrder,
 } from './changes-tree';
 import { folderName } from './directory-select';
+import { foldOnPress } from './fold-press';
 import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestStateIcon, pullRequestStateWord } from './pull-request-row';
 import {
@@ -1227,8 +1228,14 @@ function GroupHeading({
   return (
     <header
       data-slot="review-group-heading"
+      onClick={
+        open === null || onToggle === undefined
+          ? undefined
+          : foldOnPress(onToggle)
+      }
       className={cn(
         'flex flex-col gap-[2px] bg-card px-3 py-2',
+        open !== null && 'cursor-pointer',
         divided && 'border-b border-border',
       )}>
       <Row gap={2}>

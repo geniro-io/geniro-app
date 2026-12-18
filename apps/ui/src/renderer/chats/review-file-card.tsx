@@ -1,4 +1,9 @@
-import { MessageSquarePlus, Plus } from 'lucide-react';
+import {
+  ChevronsDown,
+  ChevronsUp,
+  MessageSquarePlus,
+  Plus,
+} from 'lucide-react';
 import {
   type CSSProperties,
   Fragment,
@@ -25,6 +30,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { cn } from '../components/ui/utils';
 import { DIFF_ROW_LIMIT } from './diff-view';
+import { foldOnPress } from './fold-press';
 import { markHiddenChars } from './hidden-char-marks';
 import {
   ReviewCommentEditor,
@@ -67,6 +73,22 @@ const ROW_GRID =
 const NUMBER_CELL =
   'px-[8px] text-right whitespace-nowrap text-muted-foreground tabular-nums select-none';
 
+const GUTTER_TINT: Record<DiffRow['kind'], string> = {
+  context: 'bg-muted/40',
+  added: 'bg-success/20',
+  removed: 'bg-destructive/20',
+  note: 'bg-muted/40',
+};
+
+const BAND_ROW =
+  'grid grid-cols-(--review-gutter) items-stretch bg-info/10 font-mono text-xs leading-5 text-muted-foreground';
+
+const BAND_GUTTER =
+  'col-span-(--review-numbers) flex items-center justify-center bg-info/20';
+
+const BAND_BUTTON =
+  'flex size-[20px] cursor-pointer items-center justify-center rounded-md text-info focus-outline is-hover:bg-info/20';
+
 /** The number columns a file's rows need, each as wide as its longest number, and where the code starts: an added file has no old side, a deleted one no new side. */
 export function gutterOf(
   hunks: readonly DiffHunk[],
@@ -97,6 +119,7 @@ export function gutterOf(
         'minmax(0,1fr)',
       ].join(' '),
       '--review-code-column': numbers + 2,
+      '--review-numbers': Math.max(1, numbers),
     } as CSSProperties,
   };
 }
@@ -245,8 +268,10 @@ export function ReviewFileCard({
       data-path={change.path}
       className="rounded-lg border border-border bg-card">
       <header
+        data-slot="review-file-heading"
+        onClick={foldOnPress(() => onToggleOpen(!open))}
         className={cn(
-          'sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
+          'sticky top-0 z-10 flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
           open && 'rounded-b-none border-b border-border',
         )}>
         <button
@@ -730,12 +755,13 @@ function FileBody({
     side: Side,
     line: number | null,
     allowed: boolean,
+    kind: DiffRow['kind'],
   ): ReactNode => {
     if (line === null) {
-      return <span />;
+      return <span className={GUTTER_TINT[kind]} />;
     }
     if (!allowed || !commentable) {
-      return <span className={NUMBER_CELL}>{line}</span>;
+      return <span className={cn(NUMBER_CELL, GUTTER_TINT[kind])}>{line}</span>;
     }
     const picked =
       target?.kind === 'lines' &&
@@ -749,7 +775,8 @@ function FileBody({
         title="Comment on this line — Shift-click another to cover a range"
         className={cn(
           NUMBER_CELL,
-          'cursor-pointer rounded-sm text-[length:inherit] leading-[inherit] font-normal focus-outline-inset hover:text-primary focus-visible:text-primary',
+          GUTTER_TINT[kind],
+          'cursor-pointer text-[length:inherit] leading-[inherit] font-normal focus-outline-inset hover:text-primary focus-visible:text-primary',
           picked && 'bg-primary/15 text-primary',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -775,7 +802,9 @@ function FileBody({
     return (
       <button
         type="button"
-        className="cursor-pointer rounded px-1.5 font-mono text-xs text-primary hover:bg-primary/10"
+        aria-label={`Show ${count} more lines above`}
+        title={`Show ${count} more lines above`}
+        className={BAND_BUTTON}
         onClick={() =>
           void reveal(to - count + 1, to, (got) =>
             setRevealedAbove((current) =>
@@ -783,7 +812,7 @@ function FileBody({
             ),
           )
         }>
-        {`Show ${count} more lines above`}
+        <ChevronsUp className="size-[14px]" aria-hidden />
       </button>
     );
   };
@@ -798,20 +827,25 @@ function FileBody({
     }
     const count = Math.min(EXPAND_STEP, total - from + 1);
     return (
-      <div className="border-t border-border px-3 py-1">
-        <button
-          type="button"
-          className="cursor-pointer rounded px-1.5 font-mono text-xs text-primary hover:bg-primary/10"
-          onClick={() =>
-            void reveal(from, from + count - 1, (got) => {
-              setRevealedBelow((current) => current + got);
-              if (got < count) {
-                setTotal(from + got - 1);
-              }
-            })
-          }>
-          {`Show ${count} more lines below`}
-        </button>
+      <div data-slot="review-diff-band" className={BAND_ROW}>
+        <span className={cn(BAND_GUTTER, 'py-[2px]')}>
+          <button
+            type="button"
+            aria-label={`Show ${count} more lines below`}
+            title={`Show ${count} more lines below`}
+            className={BAND_BUTTON}
+            onClick={() =>
+              void reveal(from, from + count - 1, (got) => {
+                setRevealedBelow((current) => current + got);
+                if (got < count) {
+                  setTotal(from + got - 1);
+                }
+              })
+            }>
+            <ChevronsDown className="size-[14px]" aria-hidden />
+          </button>
+        </span>
+        <span className="col-span-2 border-l border-border/70" />
       </div>
     );
   };
@@ -869,12 +903,15 @@ function FileBody({
               return (
                 <div
                   key={row.key}
-                  className="flex flex-wrap items-center gap-x-3 border-y border-border/60 bg-muted/50 px-3 py-0.5 font-mono text-xs text-muted-foreground">
-                  <span className="min-w-0 break-words">
+                  data-slot="review-diff-band"
+                  className={BAND_ROW}>
+                  <span className={cn(BAND_GUTTER, 'py-[2px]')}>
+                    {bandButton(hunkIndex)}
+                  </span>
+                  <span className="col-span-2 min-w-0 border-l border-border/70 px-[8px] py-[2px] break-words">
                     {`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`}{' '}
                     {hunk.context.trim()}
                   </span>
-                  {bandButton(hunkIndex)}
                 </div>
               );
             }
@@ -907,12 +944,20 @@ function FileBody({
                     }
                   }}>
                   {gutter.old
-                    ? numberCell('old', row.oldLine, row.kind === 'removed')
+                    ? numberCell(
+                        'old',
+                        row.oldLine,
+                        row.kind === 'removed',
+                        row.kind,
+                      )
                     : null}
-                  {gutter.new ? numberCell('new', row.newLine, newSide) : null}
+                  {gutter.new
+                    ? numberCell('new', row.newLine, newSide, row.kind)
+                    : null}
                   <span
+                    data-slot="review-line-sign"
                     className={cn(
-                      'relative select-none',
+                      'relative border-l border-border/70 text-center select-none',
                       row.kind === 'added' && 'text-success',
                       row.kind === 'removed' && 'text-destructive',
                     )}>
@@ -935,6 +980,7 @@ function FileBody({
               </Fragment>
             );
           })}
+          {belowButton()}
         </div>
       ) : null}
       {hidden > 0 ? (
@@ -948,7 +994,6 @@ function FileBody({
           </Button>
         </div>
       ) : null}
-      {belowButton()}
       {readError === null ? null : (
         <p className="px-3 py-2 text-xs text-destructive">{readError}</p>
       )}

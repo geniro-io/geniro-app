@@ -26,7 +26,7 @@ export function commentsPhrase({ drafts, sent }: CommentCounts): string {
       : `${words}, ${drafts} not sent`;
 }
 
-/** A file's, folder's or pull request's open comments: the speech glyph and their count, in the attention hue while any is not sent. */
+/** The open review comments of a file, a folder, a pull request or the whole changes chip: the speech glyph and their count, in the attention hue while any is not sent and the success hue once all are; the words are its label only. */
 export function ReviewCommentsMark({
   counts,
   slot = 'review-comments-mark',
@@ -50,7 +50,7 @@ export function ReviewCommentsMark({
       className={cn(
         'flex shrink-0 items-center tabular-nums',
         size === 'small' ? 'gap-[2px] text-[11px]' : 'gap-[4px] text-[12px]',
-        counts.drafts > 0 ? 'text-attention' : 'text-muted-foreground',
+        counts.drafts > 0 ? 'text-attention' : 'text-success',
       )}>
       <MessageSquare
         className={size === 'small' ? 'size-[12px]' : 'size-[14px]'}

@@ -4,12 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { countComments } from './review-comments-mark';
 import { ACTION_RETRY_MS } from './use-chat-actions';
 import {
   type ReviewComment,
   type ReviewCommentInput,
   type ReviewController,
-  unsentCommentCount,
   unsentCommentsPhrase,
   useReviewComments,
 } from './use-review-comments';
@@ -100,15 +100,16 @@ function comment(id: string, status: ReviewComment['status']): ReviewComment {
   };
 }
 
-describe('unsentCommentCount', () => {
-  it('counts only the drafts', () => {
+describe('countComments', () => {
+  it('counts the drafts and the sent ones apart, leaving the resolved out', () => {
     expect(
-      unsentCommentCount([
+      countComments([
         comment('c1', 'draft'),
         comment('c2', 'sent'),
         comment('c3', 'draft'),
+        comment('c4', 'resolved'),
       ]),
-    ).toBe(2);
+    ).toEqual({ drafts: 2, sent: 1 });
   });
 
   it('words one and several', () => {

@@ -332,23 +332,28 @@ describe('FolderChangesChip', () => {
     expect(chip.getAttribute('title')).toContain('line counts cover only');
   });
 
-  it('counts the review comments not sent yet, in the figure and in its name', () => {
+  it('counts the review comments as a glyph and a figure in the attention hue while any is not sent, its words in the name only', () => {
     const chip = chipOf(
       mount(
         <FolderChangesChip
           reading={local(summary)}
-          unsentComments={2}
+          comments={{ drafts: 2, sent: 1 }}
           onOpen={() => {}}
         />,
       ),
     );
 
-    expect(
-      chip.querySelector('[data-slot="folder-changes-unsent"]')?.textContent,
-    ).toBe('2 not sent');
+    const mark = chip.querySelector<HTMLElement>(
+      '[data-slot="folder-changes-comments"]',
+    )!;
+    expect(mark.textContent).toBe('3');
+    expect(mark.querySelector('svg')).not.toBeNull();
+    expect(mark.className).toContain('text-attention');
+    expect(chip.textContent).not.toContain('not sent');
     expect(chip.getAttribute('aria-label')).toBe(
-      '500 files changed since this chat started, +41547 / −12146 lines, 2 comments not sent — open the list',
+      '500 files changed since this chat started, +41547 / −12146 lines, 3 comments, 2 not sent — open the list',
     );
+    expect(chip.getAttribute('title')).toBe(chip.getAttribute('aria-label'));
   });
 
   it('names the changed lines in the chip title and keeps each figure whole', () => {
@@ -397,21 +402,36 @@ describe('FolderChangesChip', () => {
     expect(chip.getAttribute('title')).not.toContain('lines');
   });
 
-  it('draws no unsent count while every comment is sent', () => {
-    const chip = chipOf(
+  it('draws the count in the success hue once every comment is sent, and nothing with none', () => {
+    const sentOnly = chipOf(
       mount(
         <FolderChangesChip
           reading={local(summary)}
-          unsentComments={0}
+          comments={{ drafts: 0, sent: 2 }}
           onOpen={() => {}}
         />,
       ),
     );
+    const mark = sentOnly.querySelector<HTMLElement>(
+      '[data-slot="folder-changes-comments"]',
+    )!;
+    expect(mark.textContent).toBe('2');
+    expect(mark.className).toContain('text-success');
+    expect(sentOnly.getAttribute('aria-label')).toContain('2 comments —');
+    expect(sentOnly.getAttribute('aria-label')).not.toContain('not sent');
 
+    const none = chipOf(
+      mount(
+        <FolderChangesChip
+          reading={local(summary)}
+          comments={{ drafts: 0, sent: 0 }}
+          onOpen={() => {}}
+        />,
+      ),
+    );
     expect(
-      chip.querySelector('[data-slot="folder-changes-unsent"]'),
+      none.querySelector('[data-slot="folder-changes-comments"]'),
     ).toBeNull();
-    expect(chip.getAttribute('aria-label')).not.toContain('not sent');
   });
 });
 

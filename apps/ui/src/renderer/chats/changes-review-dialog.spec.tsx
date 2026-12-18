@@ -1662,6 +1662,34 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
+  it('folds and unfolds a pull request from its source line and the heading’s empty room, not from its link', async () => {
+    await mount(screen({ plan: treePlan() }));
+
+    const frame = () =>
+      document.querySelector<HTMLElement>('[data-slot="review-group"]')!;
+    const heading = () =>
+      frame().querySelector<HTMLElement>('[data-slot="review-group-heading"]')!;
+    const body = () => frame().querySelector('[data-slot="review-group-body"]');
+    expect(body()).not.toBeNull();
+
+    await press(heading().querySelector<HTMLElement>('p')!);
+    expect(body()).toBeNull();
+    expect(
+      heading()
+        .querySelector('button[aria-expanded]')!
+        .getAttribute('aria-expanded'),
+    ).toBe('false');
+
+    await press(heading());
+    expect(body()).not.toBeNull();
+
+    const link = heading().querySelector<HTMLAnchorElement>('a[href]')!;
+    link.addEventListener('click', (event) => event.preventDefault());
+    await press(link);
+    expect(body()).not.toBeNull();
+    expect(heading().className).toContain('cursor-pointer');
+  });
+
   it('roots the tree at the pull request, its files under their folders, and folds the pull request away on a press', async () => {
     await mount(screen({ plan: treePlan() }));
 
@@ -2852,7 +2880,7 @@ describe('ChangesReviewDialog — the diff gutter, the file header and the tree,
     expect(mark()?.getAttribute('aria-label')).toBe('2 comments, 1 not sent');
   });
 
-  it('draws a sent-only file’s comment mark in the quiet tone, the same mark the tree draws', async () => {
+  it('draws a sent-only file’s comment mark in the success hue, the same mark the tree draws', async () => {
     const ctl = review({ comments: [sent()] });
     await mount(screen({ changes: [FILE_A, FILE_B], review: ctl }));
 
@@ -2862,7 +2890,7 @@ describe('ChangesReviewDialog — the diff gutter, the file header and the tree,
     const tree = document.querySelector<HTMLElement>(
       '[role="treeitem"][title="src/a.ts"] [data-slot="tree-comments"]',
     )!;
-    expect(header.className).toContain('text-muted-foreground');
+    expect(header.className).toContain('text-success');
     expect(tree.getAttribute('aria-label')).toBe(
       header.getAttribute('aria-label'),
     );
@@ -2927,5 +2955,85 @@ describe('splitName', () => {
 
   it('keeps the last six characters of a long name with no extension', () => {
     expect(splitName('abcdefghijklmnop')).toEqual(['abcdefghij', 'klmnop']);
+  });
+});
+
+describe('ChangesReviewDialog — a heading folds on a press anywhere but its own controls', () => {
+  it('folds a file from anywhere on its header, its path included, but not from its copy button', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+
+    const card = () =>
+      document.querySelector<HTMLElement>(
+        '[data-slot="review-file-card"][data-path="src/a.ts"]',
+      )!;
+    const header = () =>
+      card().querySelector<HTMLElement>('[data-slot="review-file-heading"]')!;
+    const open = () =>
+      card().querySelector('[data-slot="review-diff"]') !== null;
+    expect(open()).toBe(true);
+
+    await press(
+      header().querySelector<HTMLElement>('[aria-label="Copy path"]')!,
+    );
+    expect(open()).toBe(true);
+
+    await press(header().querySelector<HTMLElement>('span.font-mono')!);
+    expect(open()).toBe(false);
+    await press(header());
+    expect(open()).toBe(true);
+    expect(header().className).toContain('cursor-pointer');
+  });
+});
+
+describe('ChangesReviewDialog — the gutter, as GitHub draws it', () => {
+  it('tints the number cells by the line’s kind, parts them from the code with a rule and keeps the sign a column of its own', async () => {
+    await mount(screen({ changes: [FILE_B] }));
+
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-path="src/b.ts"] [data-slot="review-diff-rows"] > .group\\/line',
+      ),
+    ];
+    const [removed, added, context] = rows;
+    expect(
+      [...removed!.children]
+        .slice(0, 2)
+        .every((cell) => cell.className.includes('bg-destructive/20')),
+    ).toBe(true);
+    expect(
+      [...added!.children]
+        .slice(0, 2)
+        .every((cell) => cell.className.includes('bg-success/20')),
+    ).toBe(true);
+    expect(
+      [...context!.children]
+        .slice(0, 2)
+        .every((cell) => cell.className.includes('bg-muted/40')),
+    ).toBe(true);
+    for (const row of rows) {
+      const sign = row.children[2]!;
+      expect(sign.getAttribute('data-slot')).toBe('review-line-sign');
+      expect(sign.className).toContain('border-l');
+    }
+    expect(added!.children[2]!.textContent).toBe('+');
+    expect(removed!.children[2]!.textContent).toBe('−');
+  });
+
+  it('draws a hunk header as a full-width band with a gutter cell as wide as the number columns', async () => {
+    await mount(screen({ changes: [FILE_B] }));
+
+    const rows = document.querySelector<HTMLElement>(
+      '[data-path="src/b.ts"] [data-slot="review-diff-rows"]',
+    )!;
+    expect(rows.style.getPropertyValue('--review-numbers')).toBe('2');
+    const band = rows.querySelector<HTMLElement>(
+      '[data-slot="review-diff-band"]',
+    )!;
+    expect(band.className).toContain('grid-cols-(--review-gutter)');
+    expect(band.className).toContain('bg-info/10');
+    expect(band.children[0]!.className).toContain(
+      'col-span-(--review-numbers)',
+    );
+    expect(band.children[1]!.textContent).toContain('@@ -1,2 +1,2 @@');
   });
 });

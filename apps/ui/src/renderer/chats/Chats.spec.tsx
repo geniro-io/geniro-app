@@ -10686,6 +10686,17 @@ describe('Chats — the whole-run reads a thread’s own rows move', () => {
     expect(sharesApi.listShares).toHaveBeenCalledTimes(1);
   });
 
+  it('reads the open chat’s shares on a paired device too, so its pages can be shared from there', async () => {
+    runtimeOverride.remote = true;
+    try {
+      await openChat([msg(1, 'user', 'publish it'), showArtifactCall]);
+
+      expect(sharesApi.listShares).toHaveBeenCalledTimes(1);
+    } finally {
+      runtimeOverride.remote = null;
+    }
+  });
+
   it('reads the shares again when a paired show_artifact result arrives live, and no other whole-run list', async () => {
     const { emitItem } = await openChat([
       msg(1, 'user', 'publish it'),

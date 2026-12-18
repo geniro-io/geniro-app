@@ -127,6 +127,7 @@ describe('ArtifactCard — the share panel', () => {
   async function openPanel(latest: boolean): Promise<HTMLElement | null> {
     const sharing = {
       shareOf: () => null,
+      refresh: () => undefined,
     } as unknown as ArtifactSharing;
     await act(async () => {
       root.render(

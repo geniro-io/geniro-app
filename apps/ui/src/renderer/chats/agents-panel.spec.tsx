@@ -267,6 +267,7 @@ describe('AgentsTab — Pages', () => {
       share: vi.fn(),
       link: vi.fn(),
       revoke: vi.fn(),
+      refresh: vi.fn(),
       signIn: {} as ArtifactSharing['signIn'],
     };
     const el = render(

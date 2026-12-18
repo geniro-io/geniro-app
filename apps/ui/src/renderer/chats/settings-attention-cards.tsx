@@ -345,7 +345,7 @@ export type SettingsNoticeView =
  * What a Settings notice's card shows: what Settings' own live readings hold
  * for it while the notice stands and was not dismissed, nothing otherwise.
  * While a live reading is not known (a check under way, an account not asked
- * yet, shares a paired device cannot read) it is what the notice holds. A
+ * yet, shares a paired device does not read) it is what the notice holds. A
  * sign-in under way keeps its card until it ends.
  */
 export function settingsNoticeView(

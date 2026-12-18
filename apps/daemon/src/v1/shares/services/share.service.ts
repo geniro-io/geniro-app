@@ -70,7 +70,7 @@ const AUTO_REVOKE_CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
 const KEY_MISSING =
   'the key for this link is no longer in the Keychain — revoke it and share the page again';
 const NO_DEFAULT_DESTINATION =
-  'no default place to share to is set in Settings → Sharing';
+  'no default place to share to is set in Settings → Sharing on the Mac';
 const PAGE_GONE = 'this page is no longer stored, so it cannot be shared';
 const PLACE_REMOVED =
   'the place it was being shared to was removed from Settings → Sharing';
@@ -1055,7 +1055,7 @@ export class ShareService implements OnModuleInit, OnApplicationShutdown {
         'SHARE_NO_DESTINATION',
         id === null
           ? NO_DEFAULT_DESTINATION
-          : 'that place to share to is not in Settings → Sharing',
+          : 'that place to share to is not in Settings → Sharing on the Mac',
       );
     }
     return destination;

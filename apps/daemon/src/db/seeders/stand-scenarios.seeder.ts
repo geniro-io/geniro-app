@@ -4167,9 +4167,9 @@ function writeAgentAuthored(em: EntityManager, cwd: string): void {
     },
     { partial: true },
   );
-  for (const [key, agentKind, minutesAgo] of [
-    ['claude', AgentKind.Claude, 90],
-    ['cursor', AgentKind.CursorAgent, 200],
+  for (const [key, agentKind, minutesAgo, usage] of [
+    ['claude', AgentKind.Claude, 90, { costUsd: 1.84, durationMs: 252_000 }],
+    ['cursor', AgentKind.CursorAgent, 200, { durationMs: 252_000 }],
   ] as const) {
     const id = `stand-system-analysis-${key}`;
     writeChat(em, {
@@ -4178,7 +4178,11 @@ function writeAgentAuthored(em: EntityManager, cwd: string): void {
       minutesAgo,
       cwd,
       agentKind,
-      items: [say('Read the last week and file what Geniro should fix.')],
+      items: [
+        say('Read the last week and file what Geniro should fix.'),
+        reply('Filed what the last week showed, most costly first.'),
+        { kind: 'turn_complete', payload: { usage } },
+      ],
     });
     patchSeededRun(em, id, { analysisPurpose: 'system' });
   }

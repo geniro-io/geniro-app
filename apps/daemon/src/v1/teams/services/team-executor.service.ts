@@ -4863,6 +4863,9 @@ export class TeamExecutorService
               await this.sendMessage(runId, text);
             }
           },
+          lateResultJoinsTurn: () =>
+            this.adapterFor(node.agent).getConfig().followUp
+              .unavailableReason === null,
           folder: cwdOf,
         }),
       ),

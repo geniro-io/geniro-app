@@ -30,6 +30,7 @@ import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { hostToolCallNames } from '../../agents/utils/host-tool';
 import {
+  handBackText,
   lateRefusalText,
   lateResultNotice,
   lateResultText,
@@ -720,7 +721,14 @@ export class CodeModeService {
       calls: script.calls,
       error: {
         kind: 'waiting',
-        message: `waiting for ${first?.card === null ? `${first?.call ?? ''} to finish` : `the user's decision on ${first?.call ?? ''}`}: the script stopped at that call, and nothing it had after it ran. Each pending call goes on by itself and its result arrives as your next message, so end your turn now and do not make a pending call again; after it, do only what the script had left after ${first?.call ?? 'it'}.${alreadyRanText(script)}`,
+        message: `${handBackText({
+          waitingFor:
+            first?.card === null
+              ? `${first?.call ?? ''} to finish`
+              : `the user's decision on ${first?.call ?? ''}`,
+          call: first?.call ?? 'it',
+          joins: script.sink.lateResultJoinsTurn(script.context.caller),
+        })}${alreadyRanText(script)}`,
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
       ...describedOf(script),

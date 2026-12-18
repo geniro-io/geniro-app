@@ -1,4 +1,15 @@
+import type { AdapterConfig } from '../adapters/adapter.types';
 import type { HostRowWire, ItemWire } from '../chat.types';
+
+/**
+ * Whether a late script result joins a chat's running turn: only on a CLI that
+ * takes a message mid-turn without interrupting the step under way.
+ */
+export function lateResultJoinsTurn(
+  followUp: Pick<AdapterConfig['followUp'], 'unavailableReason' | 'interrupts'>,
+): boolean {
+  return followUp.unavailableReason === null && !followUp.interrupts;
+}
 
 const FINISHED = ' call your execute script was waiting on has finished: ';
 const NOT_RUN = ', which your execute script was waiting on, did not run: ';
@@ -6,6 +17,28 @@ const NOT_RUN = ', which your execute script was waiting on, did not run: ';
 /** What the agent is told when a call its `execute` script stopped waiting on finished. */
 export function lateResultText(label: string, text: string): string {
   return `The ${label}${FINISHED}${text}`;
+}
+
+/**
+ * What `execute` answers when it stops waiting on a call that goes on: the
+ * agent keeps working on what does not need the call, and is told how its
+ * result will reach it, which its CLI decides (`joins`: a message reaches its
+ * running turn).
+ */
+export function handBackText({
+  waitingFor,
+  call,
+  joins,
+}: {
+  /** `<call> to finish`, or `the user's decision on <call>`. */
+  waitingFor: string;
+  call: string;
+  joins: boolean;
+}): string {
+  const arrives = joins
+    ? 'Its result reaches you as a message while you keep working, or as your next message if your turn has ended by then'
+    : 'Its result arrives as your next message once your turn has ended, so end your turn only when nothing is left that does not need it';
+  return `waiting for ${waitingFor}: the script stopped at that call, and nothing it had after it ran. The call goes on by itself: do not make it again. Meanwhile, go on with any work that does not need its result. ${arrives}. When it arrives, do what the script had left after ${call}.`;
 }
 
 /** What the agent is told when such a call never ran. */

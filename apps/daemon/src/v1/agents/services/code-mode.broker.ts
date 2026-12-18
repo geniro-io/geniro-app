@@ -57,6 +57,8 @@ export interface CodeModeSink {
    * message from the user.
    */
   deliverLater(caller: string, text: string, notice: string): Promise<void>;
+  /** Whether {@link deliverLater} hands a result to this caller's running turn, rather than only once it has ended. */
+  lateResultJoinsTurn(caller: string): boolean;
   /** The folder the caller's turn works in — what a script's `fs` calls read from — or null when it has none. */
   folder(caller: string): string | null;
   /** What this caller's calls beside `geniro` are held to. */

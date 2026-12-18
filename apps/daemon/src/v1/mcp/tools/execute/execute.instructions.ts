@@ -54,7 +54,7 @@ export function executeInstructions(
     '',
     `\`code\` is the body of an async function: \`return\` the value you want back. \`console.log\` lines come back in \`logs\`. The script can reach nothing but ${globals}: ${reach}. Limits per script: ${SCRIPT_LIMITS.runMs / 1000} s of its own run time (time a call waits on a person or an agent does not count), ${SCRIPT_LIMITS.memoryBytes / (1024 * 1024)} MB of memory, ${SCRIPT_LIMITS.maxCalls} calls.`,
     '',
-    "Each call keeps its tool's rules: a call that needs the user's approval puts the same card on screen and waits for it inside the script. When a call waits longer than this agent's tool call may last, `execute` answers with `error.kind: 'waiting'`: end your turn; the call's result arrives as your next message, and you redo the rest of the script then.",
+    "Each call keeps its tool's rules: a call that needs the user's approval puts the same card on screen and waits for it inside the script. When a call waits longer than this agent's tool call may last, `execute` answers with `error.kind: 'waiting'`: the call goes on by itself, so do not make it again; go on with work that does not need its result, and its `error.message` says how the result reaches you. Redo the rest of the script once it has.",
     '',
     ...capabilities.flatMap((capability) => [
       capability.instructions(caller),

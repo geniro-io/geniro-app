@@ -462,6 +462,44 @@ describe('execute — the answer', () => {
     expect(delivered[1]).toContain('{"updated":"t1"}');
   });
 
+  it.each([
+    [
+      true,
+      'Its result reaches you as a message while you keep working, or as your next message if your turn has ended by then.',
+    ],
+    [
+      false,
+      'Its result arrives as your next message once your turn has ended, so end your turn only when nothing is left that does not need it.',
+    ],
+  ])(
+    'lets the agent go on with other work at the hand-back, saying how the result reaches it (joins its turn: %s)',
+    async (joins, arrives) => {
+      const { server, codeMode, approvals } = build();
+      const { rows, deliverLater } = lendSink(codeMode, {
+        toolCallDeadlineMs: 1000,
+        lateResultJoinsTurn: joins,
+        decide: (name) => (name === toolName('update_task') ? null : true),
+      });
+
+      const reply = await executeCall(
+        server,
+        "return await geniro.update_task({ id: 't1' });",
+      );
+      const card = await cardOf(rows);
+      const message = String(executeAnswerOf(reply).error?.message);
+
+      expect(message).toContain(
+        'Meanwhile, go on with any work that does not need its result.',
+      );
+      expect(message).toContain(arrives);
+      expect(message).not.toContain('end your turn now');
+      expect(approvals.resolve(RUN_ID, String(card.payload.id), true)).toBe(
+        true,
+      );
+      await waitFor(() => deliverLater.mock.calls[0], 'the hand-back');
+    },
+  );
+
   it('keeps every card still waiting after the hand-back through the turn another answer starts', async () => {
     const { server, codeMode, approvals } = build();
     const { rows, deliverLater } = lendSink(codeMode, {

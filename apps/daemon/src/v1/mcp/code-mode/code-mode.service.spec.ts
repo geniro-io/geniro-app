@@ -80,6 +80,7 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
       notices.push(notice);
       return Promise.resolve();
     },
+    lateResultJoinsTurn: () => false,
     folder: () => null,
     policy: () => ({
       mode: 'ask',

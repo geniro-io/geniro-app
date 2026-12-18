@@ -231,6 +231,7 @@ import { threadCardFields } from '../utils/host-thread-message';
 import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { interruptedSpendPayload } from '../utils/interrupted-spend';
 import { itemToWire } from '../utils/item-wire';
+import { lateResultJoinsTurn } from '../utils/late-script-result';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
   gatewayNotesRow,
@@ -10271,8 +10272,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             ),
           );
         };
-        const followUp = adapter.getConfig().followUp;
-        if (followUp.unavailableReason !== null || followUp.interrupts) {
+        if (!lateResultJoinsTurn(adapter.getConfig().followUp)) {
           wake();
           return;
         }
@@ -10299,6 +10299,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           wake();
         }
       },
+      lateResultJoinsTurn: () =>
+        lateResultJoinsTurn(adapter.getConfig().followUp),
       folder: () => cwd,
       policy,
     };

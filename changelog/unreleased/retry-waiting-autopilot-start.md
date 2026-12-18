@@ -7,3 +7,7 @@
 
 - After the background service restarts, the count of threads waiting on you and the command center show the threads the restart stopped, without reloading the window
 - A phone that loses its connection says the service on your Mac isn't answering from the first moment, instead of briefly showing a different line
+
+### Internal
+
+- The Mac's address for your phone refuses requests from other web pages on every route, including the one that starts the background service

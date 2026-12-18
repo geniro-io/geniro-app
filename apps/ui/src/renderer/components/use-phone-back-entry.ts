@@ -38,7 +38,7 @@ const held = new Set<string>();
  * `framesAbove` entries a frame stands above this document's current one are
  * stepped over in the same `history.go`.
  */
-function goBack(depth: number, framesAbove = 0): void {
+function goBack(depth: number, framesAbove = 0): number {
   const navigation = (window as { navigation?: Navigation }).navigation;
   const index = navigation?.currentEntry?.index ?? -1;
   const target =
@@ -50,11 +50,47 @@ function goBack(depth: number, framesAbove = 0): void {
     } else {
       history.go(-steps);
     }
-    return;
+    return framesAbove;
   }
   const result = navigation.traverseTo(target.key);
   result.committed?.catch(() => undefined);
   result.finished?.catch(() => undefined);
+  return 0;
+}
+
+/**
+ * How long a close that stepped over a frame's entries holds every other
+ * page's back entry off the popstates it causes, at most.
+ */
+export const BACK_SETTLE_MS = 1000;
+
+/**
+ * The page whose close is landing after stepping over a frame's entries: a
+ * frame's count can overshoot the entry under the page (a page that stepped
+ * back through its own entries and still claims them), and until the close
+ * has stepped forward onto that entry again no other page's entry may read the
+ * pops as its own back.
+ */
+let settling: { token: string; timer: ReturnType<typeof setTimeout> } | null =
+  null;
+
+function settleFor(token: string): void {
+  if (settling !== null) {
+    clearTimeout(settling.timer);
+  }
+  settling = {
+    token,
+    timer: setTimeout(() => {
+      settling = null;
+    }, BACK_SETTLE_MS),
+  };
+}
+
+function settled(token: string | null): void {
+  if (settling !== null && settling.token === token) {
+    clearTimeout(settling.timer);
+    settling = null;
+  }
 }
 
 /**
@@ -148,6 +184,8 @@ export function usePhoneBackEntry(
   useEffect(() => {
     stackedRef.current = stacked;
   }, [stacked]);
+  /** Steps forward a close may still take to land on the entry under the page, after a frame's count sent it past it. */
+  const forwardRef = useRef(0);
   const framesAboveRef = useRef(framesAbove);
   useEffect(() => {
     framesAboveRef.current = framesAbove;
@@ -219,9 +257,19 @@ export function usePhoneBackEntry(
 
   useEffect(() => {
     const onPopState = (): void => {
+      if (settling !== null && settling.token !== tokenRef.current) {
+        return;
+      }
       const landedUnder =
         tokenRef.current !== null && entryState()?.[UNDER] === tokenRef.current;
       if (poppingRef.current) {
+        if (forwardRef.current > 0 && !landedUnder) {
+          forwardRef.current -= 1;
+          history.forward();
+          return;
+        }
+        forwardRef.current = 0;
+        settled(tokenRef.current);
         poppingRef.current = false;
         letGo();
         onBackRef.current();
@@ -268,16 +316,22 @@ export function usePhoneBackEntry(
         tokenRef.current === null ? -1 : stack.lastIndexOf(tokenRef.current);
       pushedRef.current = false;
       poppingRef.current = true;
-      goBack(
-        index < 0 ? 1 : stack.length - index,
-        entriesAbove(
-          framesAboveRef.current?.() ?? 0,
-          history.length - heldLengthRef.current,
-        ),
+      const above = entriesAbove(
+        framesAboveRef.current?.() ?? 0,
+        history.length - heldLengthRef.current,
       );
+      if (above > 0 && tokenRef.current !== null) {
+        settleFor(tokenRef.current);
+      }
+      forwardRef.current = goBack(index < 0 ? 1 : stack.length - index, above);
+      if (forwardRef.current === 0) {
+        settled(tokenRef.current);
+      }
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry
       // took it, so the page closes without one.
+      forwardRef.current = 0;
+      settled(tokenRef.current);
       poppingRef.current = false;
       onBackRef.current();
     }

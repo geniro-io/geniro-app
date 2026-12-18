@@ -686,6 +686,63 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     },
   );
 
+  it('steps forward onto its own entry when a page that stepped back through its entries still claims them', async () => {
+    history.replaceState(null, '', '#/chats');
+    history.pushState(null, '', '#/chats/one');
+    history.pushState(null, '', '#/chats/two');
+    const onClose = vi.fn<() => void>();
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <Dialog open fullScreen onClose={onClose} title="Migration plan">
+            <ArtifactFrame artifact={ARTIFACT} fill />
+          </Dialog>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    frameSteps(3);
+    await afterPopstate(() => history.go(-3), 'the page stepping back');
+    const source = document.body.querySelector<HTMLIFrameElement>(
+      '[role="dialog"] iframe',
+    )!.contentWindow;
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { source: 'geniro-artifact', type: 'depth', depth: 3 },
+          source,
+        }),
+      );
+    });
+    act(() => {
+      document.body
+        .querySelector<HTMLButtonElement>(
+          '[role="dialog"] button[aria-label="Close"]',
+        )!
+        .click();
+    });
+    for (
+      let wait = 0;
+      wait < 40 && onClose.mock.calls.length === 0;
+      wait += 1
+    ) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
+      });
+    }
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 30);
+      });
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(location.hash).toBe('#/chats/two');
+  });
+
   it('caps a forged depth at the entries added since the view opened', async () => {
     const { fromFrame, close } = await openFullScreen();
     frameSteps(2);

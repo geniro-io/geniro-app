@@ -2,12 +2,12 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import {
   SCRIPT_LIMITS,
-  STUCK_SCRIPT_MESSAGE,
   type ScriptCallAnswer,
   type ScriptLimits,
   type ScriptNamespace,
   type ScriptRun,
   ScriptSandbox,
+  STUCK_SCRIPT_MESSAGE,
 } from './script-sandbox';
 
 const sandbox = new ScriptSandbox();

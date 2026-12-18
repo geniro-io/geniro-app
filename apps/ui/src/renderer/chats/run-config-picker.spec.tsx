@@ -1164,7 +1164,10 @@ describe('RunConfigSummary — the line a configuration reads as', () => {
     let answer: (models: unknown[]) => void = () => undefined;
     const slow = withVocabulary({
       listAgentModels: vi.fn(
-        () => new Promise<unknown[]>((resolve) => (answer = resolve)),
+        () =>
+          new Promise<unknown[]>((resolve) => {
+            answer = resolve;
+          }),
       ),
     } as never) as unknown as DaemonApis['agents'];
 

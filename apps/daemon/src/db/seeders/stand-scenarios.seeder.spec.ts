@@ -151,6 +151,7 @@ describe('standScenariosFrom', () => {
       'file-links',
       'long-lists',
       'agent-authored',
+      'changes-by-pr',
     ]);
   });
 
@@ -1559,6 +1560,32 @@ describe('StandScenariosSeeder', () => {
           false,
         );
       }
+    });
+  });
+
+  describe('changes-by-pr', () => {
+    it('writes a thread on a git folder with pull requests and a merge request, and an archived one whose folder is gone', async () => {
+      await seed(['changes-by-pr']);
+      const runs = await db.em.fork().find(Run, {
+        id: { $in: [`${PREFIX}changes-by-pr`, `${PREFIX}changes-gone-folder`] },
+      });
+      const live = runs.find((run) => run.id.endsWith('changes-by-pr'))!;
+      const gone = runs.find((run) => run.id.endsWith('changes-gone-folder'))!;
+
+      expect(existsSync(join(live.cwd!, '.git'))).toBe(true);
+      expect(live.startSha).toMatch(/^[0-9a-f]{40}$/);
+      expect(
+        (JSON.parse(live.pullRequests!) as { url: string }[]).map(
+          (row) => row.url,
+        ),
+      ).toEqual([
+        'https://github.com/geniro-io/geniro-app/pull/1014',
+        'https://github.com/geniro-io/geniro-app/pull/1015',
+        'https://git.acme.dev/acme/platform/web/-/merge_requests/42',
+      ]);
+      expect(live.archivedAt).toBeNull();
+      expect(gone.archivedAt).not.toBeNull();
+      expect(existsSync(gone.cwd!)).toBe(false);
     });
   });
 

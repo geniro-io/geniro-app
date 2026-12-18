@@ -651,10 +651,9 @@ async function folderPullRequest(
 /** The remote ref of the base branch of a folder's pull request, when fetched. */
 async function pullRequestBaseRef(
   dir: string,
-  pullRequests: readonly ChangesPullRequest[],
+  pullRequest: ChangesPullRequest | null,
   config: readonly string[],
 ): Promise<string | null> {
-  const pullRequest = await folderPullRequest(dir, pullRequests, config);
   if (pullRequest === null) {
     return null;
   }
@@ -694,10 +693,10 @@ async function upstreamBaseSince(
   dir: string,
   sha: string,
   config: readonly string[],
-  pullRequests: readonly ChangesPullRequest[],
+  pullRequest: ChangesPullRequest | null,
 ): Promise<GitUpstreamBase | null> {
   for (const remote of [
-    await pullRequestBaseRef(dir, pullRequests, config),
+    await pullRequestBaseRef(dir, pullRequest, config),
     await defaultRemoteBranch(dir, config),
   ]) {
     const base =
@@ -793,6 +792,7 @@ async function readChanges(
     movedOffStart: false,
     upstreamBase: null,
     baseSha: null,
+    pullRequest: null,
   });
   const repository = await openRepository(dir);
   if (repository === 'unsafe') {
@@ -830,10 +830,14 @@ async function readChanges(
   // A checkout that PULLED still descends — see `upstreamBaseSince`. A work
   // folder cut from a freshly fetched remote branch is past its fork point the
   // same way, so what upstream gained since is left out of it too.
+  const onPullRequest =
+    descends || forkPoint !== null
+      ? await folderPullRequest(dir, pullRequests, config)
+      : null;
   const upstreamBase = descends
-    ? await upstreamBaseSince(dir, sha, config, pullRequests)
+    ? await upstreamBaseSince(dir, sha, config, onPullRequest)
     : forkPoint !== null
-      ? await upstreamBaseSince(dir, forkPoint, config, pullRequests)
+      ? await upstreamBaseSince(dir, forkPoint, config, onPullRequest)
       : null;
   const base = upstreamBase?.sha ?? (descends ? sha : (forkPoint ?? 'HEAD'));
 
@@ -859,6 +863,7 @@ async function readChanges(
       movedOffStart: false,
       upstreamBase: null,
       baseSha: null,
+      pullRequest: null,
     };
   }
 
@@ -921,6 +926,13 @@ async function readChanges(
     movedOffStart: !descends && forkPoint === null,
     upstreamBase,
     baseSha,
+    pullRequest:
+      onPullRequest === null
+        ? null
+        : {
+            repository: onPullRequest.repository,
+            headRefName: onPullRequest.headRefName,
+          },
   };
 }
 

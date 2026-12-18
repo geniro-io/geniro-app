@@ -29,7 +29,24 @@ import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import { TimelineChip } from './timeline-tab';
+import type { ChangesReading } from './use-changes-source';
 import { WorkingAgentsChip } from './working-agents-chip';
+
+function chipReading(
+  summary: ChangesReading['summary'],
+  over: Partial<ChangesReading> = {},
+): ChangesReading {
+  return {
+    summary,
+    partial: false,
+    note: null,
+    parts: [],
+    pullRequests: 0,
+    folders: 1,
+    noun: 'pull request',
+    ...over,
+  };
+}
 
 function note(seq: number, over: Partial<TeamNote>): TeamNote {
   return {
@@ -279,7 +296,7 @@ export const OnTheShelf: Story = {
           </>
         }>
         <FolderChangesChip
-          summary={{ files: 3, added: 26, removed: 1 }}
+          reading={chipReading({ files: 3, added: 26, removed: 1 })}
           onOpen={() => {}}
         />
         <ThreadPullRequestChips results={[pullRequest]} />
@@ -329,8 +346,10 @@ export const ChangesCutShort: Story = {
     <div className="w-[760px] bg-background p-5">
       <ComposerShelf>
         <FolderChangesChip
-          summary={{ files: 500, added: 41_547, removed: 12_146 }}
-          truncated
+          reading={chipReading(
+            { files: 500, added: 41_547, removed: 12_146 },
+            { partial: true },
+          )}
           onOpen={() => {}}
         />
       </ComposerShelf>
@@ -343,14 +362,17 @@ export const ChangesFromPullRequests: Story = {
     <div className="w-[760px] bg-background p-5">
       <ComposerShelf>
         <FolderChangesChip
-          summary={null}
-          host={{
-            pullRequests: [],
-            omitted: 0,
-            summary: { files: 12, added: 259, removed: 103 },
-            partial: false,
-            note: null,
-          }}
+          reading={chipReading(
+            { files: 15, added: 269, removed: 105 },
+            {
+              pullRequests: 2,
+              folders: 0,
+              parts: [
+                'acme/web#2: 12 files, +259 −103',
+                'acme/web#1: 3 files, +10 −2',
+              ],
+            },
+          )}
           onOpen={() => {}}
         />
       </ComposerShelf>
@@ -363,14 +385,11 @@ export const ChangesNotCounted: Story = {
     <div className="w-[760px] bg-background p-5">
       <ComposerShelf>
         <FolderChangesChip
-          summary={null}
-          host={{
-            pullRequests: [],
-            omitted: 0,
-            summary: null,
-            partial: false,
+          reading={chipReading(null, {
+            pullRequests: 1,
+            folders: 0,
             note: 'Not signed in to GitHub in gh.',
-          }}
+          })}
           onOpen={() => {}}
         />
       </ComposerShelf>
@@ -408,7 +427,7 @@ export const ChipsFoldOnANarrowShelf: Story = {
         }>
         <ThreadProjectChip project={{ id: 'p-billing', name: 'Billing' }} />
         <FolderChangesChip
-          summary={{ files: 3, added: 26, removed: 1 }}
+          reading={chipReading({ files: 3, added: 26, removed: 1 })}
           onOpen={() => {}}
         />
         <ThreadPullRequestChips results={[pullRequest]} />
@@ -519,7 +538,7 @@ export const ReferenceSolo: Story = {
           ]}
         />
         <FolderChangesChip
-          summary={{ files: 3, added: 124, removed: 18 }}
+          reading={chipReading({ files: 3, added: 124, removed: 18 })}
           onOpen={() => {}}
         />
       </ComposerShelf>
@@ -611,7 +630,7 @@ export const AgentsChipAlwaysShown: Story = {
           project={{ id: 'p-geniro', name: 'Geniro application and plugin' }}
         />
         <FolderChangesChip
-          summary={{ files: 34, added: 1260, removed: 310 }}
+          reading={chipReading({ files: 34, added: 1260, removed: 310 })}
           onOpen={() => {}}
         />
         <ThreadPullRequestChips results={[pullRequest]} />

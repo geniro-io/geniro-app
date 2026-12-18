@@ -37,7 +37,7 @@ export interface ReviewController {
   edit: (id: string, body: string) => Promise<void>;
   remove: (id: string) => Promise<void>;
   setStatus: (id: string, status: 'resolved' | 'sent') => Promise<void>;
-  send: (note: string | null) => Promise<void>;
+  send: (note: string | null, outdated?: readonly string[]) => Promise<void>;
   sending: ReviewSending;
   cancelWaiting: () => void;
 }
@@ -56,6 +56,7 @@ type Events = Pick<DaemonClient, 'onReviewCommentsChanged' | 'onReconnect'>;
 interface PendingSend {
   clientMessageId: string;
   note: string | null;
+  outdated: string[];
 }
 
 const NONE: ReviewComment[] = [];
@@ -203,6 +204,7 @@ export function useReviewComments({
       const sendReviewDto = {
         clientMessageId: request.clientMessageId,
         note: request.note,
+        ...(request.outdated.length > 0 ? { outdated: request.outdated } : {}),
       };
       try {
         await (teamApi === null
@@ -230,8 +232,15 @@ export function useReviewComments({
   );
 
   const send = useLatestCallback(
-    async (note: string | null): Promise<void> => {
-      const request = { clientMessageId: randomId(), note };
+    async (
+      note: string | null,
+      outdated: readonly string[] = [],
+    ): Promise<void> => {
+      const request = {
+        clientMessageId: randomId(),
+        note,
+        outdated: [...outdated],
+      };
       if (agentWorking) {
         pending.current = request;
         setSending('waiting');

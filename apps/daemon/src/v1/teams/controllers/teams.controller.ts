@@ -323,6 +323,7 @@ export class TeamsController {
     return this.reviews.send(runId, {
       clientMessageId: dto.clientMessageId,
       note: dto.note ?? null,
+      outdated: dto.outdated,
     });
   }
 

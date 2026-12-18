@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
   FileLines,
   GitChange,
+  PullRequestInfo,
   PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
@@ -14,6 +15,11 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
+import {
+  type ChangesPlan,
+  changesPlanOf,
+  pullRequestRootKey,
+} from './use-changes-source';
 import type { ReviewComment, ReviewController } from './use-review-comments';
 
 (
@@ -36,6 +42,95 @@ vi.mock('../components/ui/button', async (importOriginal) => {
 type DialogProps = Parameters<typeof ChangesReviewDialog>[0];
 
 const openRoot = mountRoots();
+
+interface HeldFolder {
+  folder: string;
+  changes: GitChange[];
+  upstreamBase: DialogProps['upstreamBase'];
+  baseSha: string | null;
+}
+
+type ScreenInput = Omit<DialogProps, 'plan'> & {
+  changes?: GitChange[];
+  elsewhere?: HeldFolder[];
+  host?: {
+    pullRequests: { ref: PullRequestRef; title: string | null }[];
+    omitted: number;
+  };
+  plan?: ChangesPlan;
+};
+
+function infoTitled(ref: PullRequestRef, title: string): PullRequestInfo {
+  return {
+    number: ref.number,
+    title,
+    state: 'merged',
+    isDraft: false,
+    headRefName: `feat/${ref.number}`,
+    isCrossRepository: false,
+    headRepositoryOwner: ref.owner,
+    author: 'someone',
+    url: ref.url,
+    updatedAt: '2026-11-24T10:00:00.000Z',
+    added: null,
+    removed: null,
+    changedFiles: null,
+  };
+}
+
+function propsOf({
+  changes = [],
+  elsewhere = [],
+  host,
+  plan,
+  ...rest
+}: ScreenInput): DialogProps {
+  if (plan !== undefined) {
+    return { ...rest, plan };
+  }
+  if (host !== undefined) {
+    return {
+      ...rest,
+      plan: {
+        roots: host.pullRequests.map(({ ref, title }) => ({
+          kind: 'pull-request',
+          key: pullRequestRootKey(ref),
+          result: {
+            ref,
+            pullRequest: title === null ? null : infoTitled(ref, title),
+          },
+          answered: true,
+          local: null,
+        })),
+        omitted: host.omitted,
+        hasPullRequests: true,
+      },
+    };
+  }
+  return {
+    ...rest,
+    plan: changesPlanOf({
+      folders: [
+        {
+          folder: rest.folder,
+          primary: true,
+          changes,
+          upstreamBase: rest.upstreamBase ?? null,
+          pullRequest: null,
+        },
+        ...elsewhere.map((held) => ({
+          folder: held.folder,
+          primary: false,
+          changes: held.changes,
+          upstreamBase: held.upstreamBase ?? null,
+          pullRequest: null,
+        })),
+      ],
+      pullRequests: [],
+      byKey: new Map(),
+    }),
+  };
+}
 
 const FOLDER = '/work/shop';
 const THREAD = 'run-1';
@@ -177,7 +272,7 @@ function review(over: Partial<ReviewController> = {}): ReviewController {
   };
 }
 
-function screen(over: Partial<DialogProps> = {}): DialogProps {
+function screen(over: Partial<ScreenInput> = {}): ScreenInput {
   return {
     open: true,
     folder: FOLDER,
@@ -201,17 +296,17 @@ let container: HTMLDivElement | null = null;
 let root: Root | null = null;
 const originalMatchMedia = window.matchMedia;
 
-async function update(props: DialogProps): Promise<void> {
+async function update(props: ScreenInput): Promise<void> {
   await act(async () => {
     root!.render(
       <ThreadUiMemoryContext.Provider value={THREAD}>
-        <ChangesReviewDialog {...props} />
+        <ChangesReviewDialog {...propsOf(props)} />
       </ThreadUiMemoryContext.Provider>,
     );
   });
 }
 
-async function mount(props: DialogProps): Promise<void> {
+async function mount(props: ScreenInput): Promise<void> {
   ({ root, container } = openRoot());
   await update(props);
 }
@@ -471,9 +566,6 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
       },
     ],
     omitted: 3,
-    summary: { files: 2, added: 2, removed: 2 },
-    partial: false,
-    note: null,
   };
 
   const hostRead = vi.fn(async (refs: readonly PullRequestRef[]) =>
@@ -507,15 +599,18 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
     ),
   );
 
+  const hostAnswer = hostRead.getMockImplementation()!;
+
   beforeEach(() => {
-    hostRead.mockClear();
+    hostRead.mockReset();
+    hostRead.mockImplementation(hostAnswer);
     vi.stubGlobal('geniro', { getPullRequestChanges: hostRead });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  const hostScreen = (over: Partial<DialogProps> = {}): DialogProps =>
+  const hostScreen = (over: Partial<ScreenInput> = {}): ScreenInput =>
     screen({
       changes: [],
       unavailableReason: 'git could not read this folder’s changes.',
@@ -534,30 +629,113 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
     expect(dialog).toContain('img/pic.png');
     expect(dialog).toContain('GitHub sends no diff for this file');
     expect(dialog).toContain('More files changed than one read lists');
-    expect(dialog).toContain('so they are read from GitHub and GitLab');
-    expect(dialog).toContain('The newest 2 of 5 pull requests are shown.');
+    expect(dialog).toContain(
+      'They are read from GitHub. Comments stay in Geniro and go to this thread’s agent.',
+    );
+    expect(dialog).toContain('GitLab could not be read');
+    expect(dialog).toContain('2+ files');
+    expect(dialog).toContain('3 older ones are not shown.');
     expect(dialog).not.toContain('git could not read');
     expect(
       document.querySelector('a[href="https://github.com/acme/web/pull/2"]'),
     ).not.toBeNull();
-    expect(hostRead).toHaveBeenCalledTimes(1);
-    expect(hostRead).toHaveBeenCalledWith(
-      HOST.pullRequests.map(({ ref }) => ref),
+    expect(hostRead.mock.calls).toEqual(
+      HOST.pullRequests.map(({ ref }) => [[ref]]),
     );
   });
 
-  it('takes no comments and no more lines, and keeps Viewed', async () => {
+  it('reads each pull request on its own, so one still read waits in its own frame', async () => {
+    let answerLate: () => void = () => undefined;
+    hostRead.mockImplementation(async (refs) => {
+      if (refs[0]!.kind === 'gitlab') {
+        await new Promise<void>((resolve) => {
+          answerLate = resolve;
+        });
+      }
+      return refs.map((ref) => ({
+        ref,
+        changes: [change({ path: 'src/host.ts', added: 1, removed: 0 })],
+        truncated: false,
+        unavailableReason: null,
+      }));
+    });
+    await mount(hostScreen());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const frame = (key: string): HTMLElement =>
+      [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),
+      ].find((section) => section.getAttribute('data-group')?.endsWith(key))!;
+    const late = frame('group/api!9');
+    const early = frame('acme/web#2');
+    expect(
+      late.querySelector('[data-slot="review-group-body"]')?.textContent,
+    ).toContain('Reading from GitLab…');
+    expect(early.textContent).not.toContain('Reading from');
+    expect(early.querySelector('[data-review-key]')).not.toBeNull();
+
+    await act(async () => {
+      answerLate();
+      await Promise.resolve();
+    });
+    expect(document.body.textContent).not.toContain('Reading from');
+  });
+
+  it('says a pull request whose read failed could not be read, in its own frame', async () => {
+    hostRead.mockImplementation(async (refs) => {
+      if (refs[0]!.kind === 'gitlab') {
+        throw new Error('glab crashed');
+      }
+      return [];
+    });
+    await mount(hostScreen());
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const late = [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),
+    ].find((section) =>
+      section.getAttribute('data-group')?.endsWith('group/api!9'),
+    )!;
+    expect(late.textContent).toContain('glab crashed');
+    expect(document.body.textContent).not.toContain('Reading from');
+  });
+
+  it('takes comments on a host file under its pull request, reads no more lines, and keeps Viewed', async () => {
     const readFileLines = vi.fn(async () => ({
       lines: [],
       total: 99,
       unavailableReason: null,
     }));
-    await mount(hostScreen({ readFileLines }));
+    const ctl = review();
+    await mount(hostScreen({ readFileLines, review: ctl }));
+    await act(async () => {
+      await Promise.resolve();
+    });
 
-    expect(document.querySelector('[aria-label^="Comment on"]')).toBeNull();
+    expect(
+      document.querySelector('[aria-label="Comment on src/host.ts"]'),
+    ).not.toBeNull();
     expect(readFileLines).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toContain('more lines above');
-    expect(document.body.textContent).not.toContain('Send review');
+    expect(document.body.textContent).toContain('Send review');
+
+    await press(must('Comment on new line 20'));
+    await typeInto(editor(), 'Why 2?');
+    await press(must('Add to review'));
+    expect(ctl.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        folder: 'pull-request:acme/web#2',
+        path: 'src/host.ts',
+        side: 'new',
+        startLine: 20,
+        quote: 'const a = 2;',
+        body: 'Why 2?',
+      }),
+    );
 
     const viewed = document.querySelector<HTMLElement>(
       '[aria-label="Viewed src/host.ts"]',
@@ -566,6 +744,33 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
       viewed.click();
     });
     expect(document.body.textContent).toContain('1 of 2 viewed');
+  });
+
+  it('marks a host comment outdated once its line is gone from the pull request', async () => {
+    await mount(
+      hostScreen({
+        review: review({
+          comments: [
+            comment({
+              folder: 'pull-request:acme/web#2',
+              path: 'src/host.ts',
+              side: 'new',
+              startLine: 20,
+              endLine: 20,
+              quote: 'const a = 3;',
+              body: 'Was 3',
+            }),
+          ],
+        }),
+      }),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(document.body.textContent).toContain('Was 3');
+    expect(document.body.textContent).toMatch(/outdated/i);
+    expect(document.body.textContent).not.toContain('No longer changed');
   });
 
   it('reads the host again on the Refresh press', async () => {
@@ -578,7 +783,7 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
         .click();
     });
 
-    expect(hostRead).toHaveBeenCalledTimes(2);
+    expect(hostRead).toHaveBeenCalledTimes(4);
     expect(onRefresh).toHaveBeenCalledTimes(2);
   });
 });
@@ -786,7 +991,7 @@ describe('ChangesReviewDialog — Send review', () => {
     );
     await press(must('Send review'));
 
-    expect(ctl.send).toHaveBeenCalledWith('Please check the sums');
+    expect(ctl.send).toHaveBeenCalledWith('Please check the sums', []);
   });
 
   it('sends with null when no note is given', async () => {
@@ -796,7 +1001,7 @@ describe('ChangesReviewDialog — Send review', () => {
     await press(sendHeader());
     await press(must('Send review'));
 
-    expect(ctl.send).toHaveBeenCalledWith(null);
+    expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 
   it('disables Send review when there are no drafts', async () => {
@@ -860,7 +1065,7 @@ describe('ChangesReviewDialog — Send review', () => {
 
     await keyDown(note, { key: 'Enter', metaKey: true });
 
-    expect(ctl.send).toHaveBeenCalledWith('All of them');
+    expect(ctl.send).toHaveBeenCalledWith('All of them', []);
     expect(document.querySelector('[data-slot="finish-review"]')).toBeNull();
   });
 
@@ -1008,11 +1213,13 @@ describe('ChangesReviewDialog — more lines', () => {
 });
 
 describe('ChangesReviewDialog — a phone-width screen', () => {
-  it('draws one file at a time, picked from File, with Previous and Next', async () => {
+  it('draws one file at a time, picked from Files, with Previous and Next', async () => {
     stubViewport(true);
     await mount(screen({ changes: [FILE_A, FILE_B] }));
 
-    expect(control('File')).not.toBeNull();
+    expect(
+      document.querySelector('[data-slot="review-files-button"]'),
+    ).not.toBeNull();
     expect(text()).toContain('@@ -20,3 +20,4 @@');
     expect(text()).not.toContain('@@ -1,2 +1,2 @@');
 
@@ -1038,7 +1245,7 @@ describe('ChangesReviewDialog — a phone-width screen', () => {
 
     await press(sendHeader());
     await press(must('Send review'));
-    expect(ctl.send).toHaveBeenCalledWith(null);
+    expect(ctl.send).toHaveBeenCalledWith(null, []);
   });
 });
 
@@ -1386,6 +1593,659 @@ async function typeIntoFilter(
   });
 }
 
+describe('ChangesReviewDialog — the tree of pull requests and folders', () => {
+  const REF: PullRequestRef = {
+    owner: 'acme',
+    repo: 'web',
+    number: 2,
+    url: 'https://github.com/acme/web/pull/2',
+  };
+  const DOC = change({
+    path: 'docs/guide.md',
+    diff: [
+      'diff --git a/docs/guide.md b/docs/guide.md',
+      'index 1..2 100644',
+      '--- a/docs/guide.md',
+      '+++ b/docs/guide.md',
+      '@@ -1 +1 @@',
+      '-old guide',
+      '+new guide',
+    ].join('\n'),
+    added: 1,
+    removed: 1,
+  });
+  const treePlan = (
+    files: GitChange[] = [FILE_A, FILE_B, DOC],
+  ): ChangesPlan => ({
+    roots: [
+      {
+        kind: 'pull-request',
+        key: pullRequestRootKey(REF),
+        result: { ref: REF, pullRequest: infoTitled(REF, 'Tree work') },
+        answered: true,
+        local: {
+          folder: FOLDER,
+          primary: true,
+          changes: files,
+          upstreamBase: null,
+          pullRequest: { repository: 'acme/web', headRefName: 'feat/2' },
+        },
+      },
+    ],
+    omitted: 0,
+    hasPullRequests: true,
+  });
+  const items = (): HTMLElement[] => [
+    ...document.querySelectorAll<HTMLElement>(
+      '[role="tree"] [role="treeitem"]',
+    ),
+  ];
+  const item = (label: string): HTMLElement | undefined =>
+    items().find((one) => one.textContent?.includes(label));
+  const key = async (target: HTMLElement, name: string): Promise<void> => {
+    await act(async () => {
+      target.dispatchEvent(
+        new KeyboardEvent('keydown', { key: name, bubbles: true }),
+      );
+    });
+  };
+
+  const scrolled = vi.fn();
+  beforeEach(() => {
+    localStorage.clear();
+    scrolled.mockClear();
+    Element.prototype.scrollIntoView = scrolled;
+  });
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+
+  it('roots the tree at the pull request, its files under their folders, and folds the pull request away on a press', async () => {
+    await mount(screen({ plan: treePlan() }));
+
+    const root = item('#2')!;
+    expect(root.getAttribute('aria-level')).toBe('1');
+    expect(root.getAttribute('aria-expanded')).toBe('true');
+    expect(item('src')?.getAttribute('aria-level')).toBe('2');
+    expect(item('a.ts')?.getAttribute('aria-level')).toBe('3');
+
+    await act(async () => {
+      root.click();
+    });
+
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('false');
+    expect(item('a.ts')).toBeUndefined();
+    expect(document.querySelector('[data-review-key]')).toBeNull();
+  });
+
+  it('folds a folder of the tree, leaving the others', async () => {
+    await mount(screen({ plan: treePlan() }));
+
+    await act(async () => {
+      item('src')!.click();
+    });
+
+    expect(item('src')?.getAttribute('aria-expanded')).toBe('false');
+    expect(item('a.ts')).toBeUndefined();
+    expect(item('guide.md')).not.toBeUndefined();
+  });
+
+  it('keeps what was folded when the screen is opened again', async () => {
+    await mount(screen({ plan: treePlan() }));
+    await act(async () => {
+      item('src')!.click();
+    });
+    await unmount();
+
+    await mount(screen({ plan: treePlan() }));
+
+    expect(item('src')?.getAttribute('aria-expanded')).toBe('false');
+    expect(item('a.ts')).toBeUndefined();
+  });
+
+  it('shows a filter’s match inside a folded folder without unfolding it for good', async () => {
+    await mount(screen({ plan: treePlan() }));
+    await act(async () => {
+      item('src')!.click();
+    });
+    const filter = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Filter files"]',
+    )!;
+
+    await typeIntoFilter(filter, 'b.ts');
+    expect(item('b.ts')).not.toBeUndefined();
+    expect(item('guide.md')).toBeUndefined();
+
+    await typeIntoFilter(filter, '');
+    expect(item('src')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  describe('marks of what was viewed and commented', () => {
+    const marks = (
+      label: string,
+    ): { viewed: boolean; comments: string | null } => {
+      const row = item(label)!;
+      return {
+        viewed: row.querySelector('[data-slot="tree-viewed"]') !== null,
+        comments:
+          row
+            .querySelector('[data-slot="tree-comments"]')
+            ?.getAttribute('aria-label') ?? null,
+      };
+    };
+
+    it('ticks a viewed file, and its folder and pull request once every file inside is viewed', async () => {
+      await mount(screen({ plan: treePlan() }));
+
+      await press(must('Viewed src/a.ts'));
+      expect(marks('a.ts').viewed).toBe(true);
+      expect(marks('src').viewed).toBe(false);
+      expect(marks('#2').viewed).toBe(false);
+
+      await press(must('Viewed src/b.ts'));
+      expect(marks('src').viewed).toBe(true);
+      expect(marks('#2').viewed).toBe(false);
+
+      await press(must('Viewed docs/guide.md'));
+      expect(marks('#2').viewed).toBe(true);
+    });
+
+    it('counts a file’s comments, tells the ones not sent, and sums them on a folded folder and pull request', async () => {
+      await mount(
+        screen({
+          plan: treePlan(),
+          review: review({
+            comments: [
+              comment({ id: 'c1', number: 1, path: 'src/a.ts' }),
+              sent({ id: 'c2', number: 2, path: 'src/a.ts' }),
+              sent({ id: 'c3', number: 3, path: 'src/b.ts' }),
+              sent({
+                id: 'c4',
+                number: 4,
+                path: 'src/b.ts',
+                status: 'resolved',
+              }),
+            ],
+          }),
+        }),
+      );
+
+      expect(marks('a.ts').comments).toBe('2 comments, 1 not sent');
+      expect(marks('b.ts').comments).toBe('1 comment');
+      expect(marks('guide.md').comments).toBeNull();
+
+      await act(async () => {
+        item('src')!.click();
+      });
+      expect(marks('src').comments).toBe('3 comments, 1 not sent');
+
+      await act(async () => {
+        item('#2')!.click();
+      });
+      expect(marks('#2').comments).toBe('3 comments, 1 not sent');
+    });
+
+    it('keeps the comments of one path in two pull requests apart', async () => {
+      const other: PullRequestRef = {
+        owner: 'acme',
+        repo: 'web',
+        number: 3,
+        url: 'https://github.com/acme/web/pull/3',
+      };
+      const plan = treePlan([FILE_A]);
+      await mount(
+        screen({
+          plan: {
+            ...plan,
+            roots: [
+              ...plan.roots,
+              {
+                kind: 'pull-request',
+                key: pullRequestRootKey(other),
+                result: { ref: other, pullRequest: infoTitled(other, 'Other') },
+                answered: true,
+                local: {
+                  folder: '/work/other',
+                  primary: false,
+                  changes: [FILE_A],
+                  upstreamBase: null,
+                  pullRequest: {
+                    repository: 'acme/web',
+                    headRefName: 'feat/3',
+                  },
+                },
+              },
+            ],
+          },
+          review: review({
+            comments: [comment({ folder: '/work/other', path: 'src/a.ts' })],
+          }),
+        }),
+      );
+
+      const rows = items().filter((one) => one.textContent?.includes('a.ts'));
+      expect(rows).toHaveLength(2);
+      expect(rows[0]!.querySelector('[data-slot="tree-comments"]')).toBeNull();
+      expect(
+        rows[1]!
+          .querySelector('[data-slot="tree-comments"]')
+          ?.getAttribute('aria-label'),
+      ).toBe('1 comment, not sent');
+    });
+  });
+
+  describe('following the feed', () => {
+    const feed = (): HTMLElement =>
+      document.querySelector<HTMLElement>('[data-slot="review-feed"]')!;
+    const laidOut = (tops: Record<string, number>): void => {
+      const rect = (top: number): DOMRect => ({
+        top,
+        bottom: top + 200,
+        left: 0,
+        right: 0,
+        height: 200,
+        width: 0,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      });
+      feed().getBoundingClientRect = () => rect(100);
+      for (const card of document.querySelectorAll<HTMLElement>(
+        '[data-review-key]',
+      )) {
+        const key = card.getAttribute('data-review-key')!;
+        const entry = Object.entries(tops).find(([path]) =>
+          key.includes(`${path}\0`),
+        );
+        card.getBoundingClientRect = () => rect(entry?.[1] ?? 5000);
+      }
+    };
+    const scroll = async (): Promise<void> => {
+      await act(async () => {
+        feed().dispatchEvent(new Event('scroll'));
+        await Promise.resolve();
+      });
+    };
+    const current = (): string[] =>
+      items()
+        .filter((one) => one.getAttribute('aria-current') === 'true')
+        .map((one) => one.textContent ?? '');
+
+    beforeEach(() => {
+      vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => {
+        queueMicrotask(() => run(0));
+        return 1;
+      });
+      vi.stubGlobal('cancelAnimationFrame', () => undefined);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('marks in the tree the file at the top of the feed as it scrolls', async () => {
+      await mount(screen({ plan: treePlan() }));
+
+      laidOut({ 'docs/guide.md': -800, 'src/a.ts': -300, 'src/b.ts': 120 });
+      await scroll();
+      expect(current()).toEqual([expect.stringContaining('b.ts')]);
+      expect(scrolled.mock.contexts.at(-1)).toBe(item('b.ts'));
+
+      laidOut({ 'docs/guide.md': -800, 'src/a.ts': 90, 'src/b.ts': 400 });
+      await scroll();
+      expect(current()).toEqual([expect.stringContaining('a.ts')]);
+    });
+
+    it('keeps the file pressed in the tree marked until the reader scrolls the feed', async () => {
+      await mount(screen({ plan: treePlan() }));
+
+      await act(async () => {
+        item('a.ts')!.click();
+      });
+      laidOut({ 'docs/guide.md': -800, 'src/a.ts': -300, 'src/b.ts': 120 });
+      await scroll();
+      expect(current()).toEqual([expect.stringContaining('a.ts')]);
+
+      await act(async () => {
+        feed().dispatchEvent(new Event('wheel'));
+      });
+      await scroll();
+      expect(current()).toEqual([expect.stringContaining('b.ts')]);
+    });
+
+    it('marks the folded folder that holds the file, and leaves it folded', async () => {
+      await mount(screen({ plan: treePlan() }));
+      laidOut({ 'docs/guide.md': -800, 'src/a.ts': -300, 'src/b.ts': 120 });
+      await scroll();
+
+      await act(async () => {
+        item('src')!.click();
+      });
+
+      expect(item('src')?.getAttribute('aria-expanded')).toBe('false');
+      expect(current()).toEqual([expect.stringContaining('src')]);
+    });
+
+    it('keeps the mark on a file the filter still shows', async () => {
+      await mount(screen({ plan: treePlan() }));
+      laidOut({ 'docs/guide.md': -800, 'src/a.ts': -300, 'src/b.ts': 120 });
+      await scroll();
+
+      await typeIntoFilter(
+        document.querySelector<HTMLInputElement>(
+          'input[aria-label="Filter files"]',
+        )!,
+        'b.ts',
+      );
+
+      expect(current()).toEqual([expect.stringContaining('b.ts')]);
+    });
+
+    it('tells apart one path in two pull requests', async () => {
+      const other: PullRequestRef = {
+        owner: 'acme',
+        repo: 'web',
+        number: 3,
+        url: 'https://github.com/acme/web/pull/3',
+      };
+      const plan = treePlan([FILE_A]);
+      await mount(
+        screen({
+          plan: {
+            ...plan,
+            roots: [
+              ...plan.roots,
+              {
+                kind: 'pull-request',
+                key: pullRequestRootKey(other),
+                result: { ref: other, pullRequest: infoTitled(other, 'Other') },
+                answered: true,
+                local: {
+                  folder: '/work/other',
+                  primary: false,
+                  changes: [FILE_A],
+                  upstreamBase: null,
+                  pullRequest: {
+                    repository: 'acme/web',
+                    headRefName: 'feat/3',
+                  },
+                },
+              },
+            ],
+          },
+        }),
+      );
+      const cards = [
+        ...document.querySelectorAll<HTMLElement>('[data-review-key]'),
+      ];
+      expect(cards).toHaveLength(2);
+      feed().getBoundingClientRect = () => ({ top: 100 }) as DOMRect;
+      cards[0]!.getBoundingClientRect = () => ({ top: -400 }) as DOMRect;
+      cards[1]!.getBoundingClientRect = () => ({ top: 110 }) as DOMRect;
+      await scroll();
+
+      const marked = items().filter(
+        (one) => one.getAttribute('aria-current') === 'true',
+      );
+      expect(marked).toHaveLength(1);
+      expect(marked[0]!.getAttribute('data-tree-id')).toContain('/work/other');
+    });
+  });
+
+  it('walks the tree with the arrow keys, folds with Left, unfolds with Right and opens a file with Enter', async () => {
+    await mount(screen({ plan: treePlan() }));
+    const root = item('#2')!;
+
+    await key(root, 'ArrowLeft');
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('false');
+    await key(item('#2')!, 'ArrowRight');
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('true');
+    await key(item('#2')!, 'ArrowRight');
+    expect(document.activeElement).toBe(item('docs'));
+    await key(item('docs')!, 'ArrowDown');
+    await key(item('guide.md')!, 'Enter');
+
+    expect(item('guide.md')?.getAttribute('aria-selected')).toBe('true');
+    expect(item('a.ts')?.getAttribute('aria-selected')).toBe('false');
+    expect(scrolled.mock.contexts.at(-1)).toBe(
+      [...document.querySelectorAll('[data-review-key]')].find((element) =>
+        element.textContent?.includes('docs/guide.md'),
+      ),
+    );
+  });
+
+  it('names a merge request by its ! number and as a merge request', async () => {
+    const mergeRequest: PullRequestRef = {
+      owner: 'group',
+      repo: 'api',
+      number: 9,
+      url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/api',
+    };
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [FILE_A],
+          truncated: false,
+          unavailableReason: null,
+        })),
+      ),
+    });
+    try {
+      await mount(
+        screen({
+          host: {
+            pullRequests: [{ ref: mergeRequest, title: 'Fix' }],
+            omitted: 0,
+          },
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(item('!9')).not.toBeUndefined();
+      expect(document.body.textContent).toContain('in 1 merge request');
+      expect(document.body.textContent).toContain('From GitLab');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('lists the cards on the right in the tree’s order, folders before files', async () => {
+    const readme = change({
+      path: 'README.md',
+      diff: '@@ -1 +1 @@\n-old\n+new',
+      added: 1,
+      removed: 1,
+    });
+    await mount(screen({ plan: treePlan([readme, FILE_B, FILE_A, DOC]) }));
+
+    const cards = [
+      ...document.querySelectorAll<HTMLElement>('[data-review-key]'),
+    ].map((card) => card.getAttribute('data-review-key')!.split('\0')[1]);
+    const tree = items()
+      .filter((row) => row.getAttribute('aria-expanded') === null)
+      .map((row) => row.getAttribute('title'));
+
+    expect(cards).toEqual([
+      'docs/guide.md',
+      'src/a.ts',
+      'src/b.ts',
+      'README.md',
+    ]);
+    expect(tree).toEqual(cards);
+  });
+
+  it('marks a merge request the host gave nothing about with a glyph, and draws no fold for a root with no files', async () => {
+    const mergeRequest: PullRequestRef = {
+      owner: 'group',
+      repo: 'api',
+      number: 9,
+      url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/api',
+    };
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [],
+          truncated: false,
+          unavailableReason: null,
+          access: {
+            reason: 'cli-missing' as const,
+            cli: 'glab' as const,
+            host: 'gitlab.example.com',
+            command: ['brew', 'install', 'glab'],
+          },
+        })),
+      ),
+    });
+    try {
+      await mount(
+        screen({
+          host: {
+            pullRequests: [{ ref: mergeRequest, title: null }],
+            omitted: 0,
+          },
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const root = item('!9')!;
+      expect(root.querySelector('svg.lucide-git-pull-request')).not.toBeNull();
+      expect(root.getAttribute('aria-expanded')).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('says the count is a floor and which host could not be read, and names the folder beside the pull requests', async () => {
+    const mergeRequest: PullRequestRef = {
+      owner: 'group',
+      repo: 'api',
+      number: 9,
+      url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+      kind: 'gitlab',
+      host: 'gitlab.example.com',
+      path: 'group/api',
+    };
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) => ({
+          ref,
+          changes: [],
+          truncated: false,
+          unavailableReason: 'GitLab did not list the files.',
+        })),
+      ),
+    });
+    const plan = treePlan();
+    try {
+      await mount(
+        screen({
+          plan: {
+            ...plan,
+            roots: [
+              {
+                kind: 'pull-request',
+                key: pullRequestRootKey(mergeRequest),
+                result: { ref: mergeRequest, pullRequest: null },
+                answered: true,
+                local: null,
+              },
+              ...plan.roots,
+              {
+                kind: 'folder',
+                key: 'folder:/work/other',
+                reading: {
+                  folder: '/work/other',
+                  primary: true,
+                  changes: [change({ path: 'stray.ts', added: 1, removed: 0 })],
+                  upstreamBase: null,
+                  pullRequest: null,
+                },
+              },
+            ],
+          },
+        }),
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      const body = document.body.textContent ?? '';
+      expect(body).toContain('4+ files');
+      expect(body).toContain('in 2 pull requests and the thread’s folder');
+      expect(body).toContain('GitLab could not be read');
+      expect(body).not.toContain('read from GitLab');
+      const scope = document.querySelector('[data-slot="review-scope"]')!;
+      expect(scope.textContent).toBe(
+        'in 2 pull requests and the thread’s folder',
+      );
+      expect(scope.classList).toContain('max-sm:shrink');
+      expect(scope.classList).toContain('max-sm:min-w-0');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('folds a pull request from its heading on a phone, which names its state', async () => {
+    stubViewport(true);
+    await mount(screen({ plan: treePlan() }));
+
+    const heading = document.querySelector<HTMLButtonElement>(
+      '[data-slot="review-group-heading"] button[aria-expanded]',
+    )!;
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    expect(heading.textContent).toContain('merged');
+    expect(document.querySelector('[data-review-key]')).not.toBeNull();
+
+    await act(async () => {
+      heading.click();
+    });
+
+    expect(heading.getAttribute('aria-expanded')).toBe('false');
+    expect(document.querySelector('[data-review-key]')).toBeNull();
+  });
+
+  it('gives Collapse all and Expand all a touch height on a phone', async () => {
+    await mount(screen({ plan: treePlan() }));
+
+    for (const label of ['Collapse all', 'Expand all']) {
+      const button = [...document.querySelectorAll('button')].find(
+        (one) => one.textContent === label,
+      );
+      expect(button?.className).toContain('max-sm:h-touch');
+    }
+  });
+
+  it('opens the same tree in a sheet from Files on a phone, and a pick shows that file', async () => {
+    stubViewport(true);
+    await mount(screen({ plan: treePlan() }));
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="review-files-button"]')!
+        .click();
+    });
+    expect(item('#2')?.getAttribute('aria-expanded')).toBe('true');
+
+    await act(async () => {
+      item('guide.md')!.click();
+    });
+
+    expect(text()).toContain('new guide');
+    expect(text()).not.toContain('const b = 3;');
+  });
+});
+
 describe('ChangesReviewDialog — the file filter', () => {
   it('leaves the dialog buttons alone while the filter is typed, and narrows the list to the match', async () => {
     await mount(screen());
@@ -1423,5 +2283,422 @@ describe('ChangesReviewDialog — the review note', () => {
 
     expect(renderCounts.buttons).toBe(before);
     expect(note.value).toBe('abc');
+  });
+});
+
+describe('ChangesReviewDialog — the file list’s width', () => {
+  const pane = (): HTMLElement | null =>
+    document.querySelector<HTMLElement>('[data-slot="review-files-pane"]');
+  const handle = (): HTMLElement =>
+    document.querySelector<HTMLElement>(
+      '[role="separator"][aria-label="Resize the file list"]',
+    )!;
+
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('widens from the keyboard, remembers the width and goes back to the default on a double click', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+    expect(handle().getAttribute('aria-valuenow')).toBe('248');
+
+    await keyDown(handle(), { key: 'ArrowRight' });
+    expect(pane()!.style.width).toBe('264px');
+    expect(localStorage.getItem('review.filesWidth')).toBe('264');
+
+    await unmount();
+    await mount(screen({ changes: [FILE_A] }));
+    expect(pane()!.style.width).toBe('264px');
+
+    await act(async () => {
+      handle().dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(pane()!.style.width).toBe('248px');
+  });
+
+  it('stops at its bounds', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+
+    await keyDown(handle(), { key: 'Home' });
+    expect(pane()!.style.width).toBe('200px');
+    await keyDown(handle(), { key: 'End' });
+    expect(pane()!.style.width).toBe('520px');
+  });
+
+  it('has no handle on a phone, where the files open in a sheet', async () => {
+    stubViewport(true);
+    await mount(screen({ changes: [FILE_A] }));
+
+    expect(pane()).toBeNull();
+    expect(
+      document.querySelector('[aria-label="Resize the file list"]'),
+    ).toBeNull();
+  });
+});
+
+describe('ChangesReviewDialog — one frame per pull request', () => {
+  it('draws a folded file card with no divider under its header, so no line doubles its border', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+    const header = (): HTMLElement =>
+      document.querySelector<HTMLElement>(
+        '[data-slot="review-file-card"] header',
+      )!;
+    expect(header().classList).toContain('border-b');
+
+    await press(must('Fold src/a.ts'));
+
+    expect(header().classList).not.toContain('border-b');
+  });
+
+  it('frames each pull request once, the feed itself unbordered, its divider only between heading and files', async () => {
+    const REF: PullRequestRef = {
+      owner: 'acme',
+      repo: 'web',
+      number: 2,
+      url: 'https://github.com/acme/web/pull/2',
+    };
+    await mount(
+      screen({
+        plan: {
+          roots: [
+            {
+              kind: 'pull-request',
+              key: pullRequestRootKey(REF),
+              result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
+              answered: true,
+              local: {
+                folder: FOLDER,
+                primary: true,
+                changes: [FILE_A],
+                upstreamBase: null,
+                pullRequest: { repository: 'acme/web', headRefName: 'feat/2' },
+              },
+            },
+          ],
+          omitted: 0,
+          hasPullRequests: true,
+        },
+      }),
+    );
+
+    const frame = document.querySelector<HTMLElement>(
+      '[data-slot="review-group"]',
+    )!;
+    expect(frame.classList).toContain('border');
+    expect(
+      frame.querySelector('[data-slot="review-group-heading"]')!.classList,
+    ).toContain('border-b');
+    expect(
+      frame.querySelector('[data-slot="review-group-body"] [data-review-key]'),
+    ).not.toBeNull();
+    const list = frame.parentElement!.parentElement!;
+    expect(list.classList).toContain('border-0');
+
+    await act(async () => {
+      frame
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="review-group-heading"] button[aria-expanded]',
+        )!
+        .click();
+    });
+    expect(
+      frame.querySelector('[data-slot="review-group-heading"]')!.classList,
+    ).not.toContain('border-b');
+    expect(frame.querySelector('[data-slot="review-group-body"]')).toBeNull();
+  });
+});
+
+describe('ChangesReviewDialog — QA round five', () => {
+  const MR: PullRequestRef = {
+    owner: 'group',
+    repo: 'api',
+    number: 9,
+    url: 'https://gitlab.example.com/group/api/-/merge_requests/9',
+    kind: 'gitlab',
+    host: 'gitlab.example.com',
+    path: 'group/api',
+  };
+  const GH: PullRequestRef = {
+    owner: 'acme',
+    repo: 'web',
+    number: 2,
+    url: 'https://github.com/acme/web/pull/2',
+  };
+  const HOST_FILE = change({
+    path: 'src/host.ts',
+    diff: '@@ -20,1 +20,1 @@\n-const a = 1;\n+const a = 2;',
+    added: 1,
+    removed: 1,
+  });
+  const hostPlan: ChangesPlan = {
+    roots: [GH, MR].map((ref) => ({
+      kind: 'pull-request' as const,
+      key: pullRequestRootKey(ref),
+      result: { ref, pullRequest: infoTitled(ref, 'Host') },
+      answered: true,
+      local: null,
+    })),
+    omitted: 0,
+    hasPullRequests: true,
+  };
+  const scrolled = vi.fn();
+
+  beforeEach(() => {
+    scrolled.mockClear();
+    Element.prototype.scrollIntoView = scrolled;
+    vi.stubGlobal('geniro', {
+      getPullRequestChanges: vi.fn(async (refs: readonly PullRequestRef[]) =>
+        refs.map((ref) =>
+          ref.kind === 'gitlab'
+            ? {
+                ref,
+                changes: [],
+                truncated: false,
+                unavailableReason: null,
+                access: {
+                  reason: 'cli-missing' as const,
+                  cli: 'glab' as const,
+                  host: 'gitlab.example.com',
+                  command: ['brew', 'install', 'glab'],
+                },
+              }
+            : {
+                ref,
+                changes: [HOST_FILE],
+                truncated: false,
+                unavailableReason: null,
+              },
+        ),
+      ),
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  });
+  const settle = async (): Promise<void> => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+  const frameOf = (tail: string): HTMLElement | undefined =>
+    [
+      ...document.querySelectorAll<HTMLElement>('[data-slot="review-group"]'),
+    ].find((section) => section.getAttribute('data-group')?.endsWith(tail));
+
+  it('shows on a phone why a pull request with no files was not read, and goes to it from the Files sheet', async () => {
+    stubViewport(true);
+    await mount(screen({ plan: hostPlan }));
+    await settle();
+
+    const unread = frameOf('group/api!9');
+    expect(unread).not.toBeUndefined();
+    expect(unread!.textContent).toMatch(/glab/);
+    expect(
+      frameOf('acme/web#2')?.querySelector('[data-review-key]'),
+    ).not.toBeNull();
+
+    await press(
+      document.querySelector<HTMLElement>('[data-slot="review-files-button"]')!,
+    );
+    const root = [
+      ...document.querySelectorAll<HTMLElement>('[role="treeitem"]'),
+    ].find((one) => one.textContent?.includes('!9'))!;
+    await act(async () => {
+      root.click();
+    });
+
+    expect(
+      document
+        .querySelector('[data-slot="review-files-button"]')
+        ?.getAttribute('aria-expanded'),
+    ).toBe('false');
+    expect(scrolled.mock.contexts).toContain(frameOf('group/api!9'));
+  });
+
+  it('puts a plus button on each commentable line that shows on hover or focus and opens the comment there', async () => {
+    const ctl = review();
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    const plus = document.querySelector<HTMLButtonElement>(
+      '[data-slot="review-line-add"][aria-label="Add a comment on new line 21"]',
+    )!;
+    expect(plus).not.toBeNull();
+    expect(plus.classList).toContain('opacity-0');
+    expect(plus.classList).toContain('group-hover/line:opacity-100');
+    expect(plus.classList).toContain('group-focus-within/line:opacity-100');
+    expect(plus.title).toContain('Shift');
+    expect(
+      document.querySelector('[aria-label="Comment on new line 21"]'),
+    ).not.toBeNull();
+
+    await press(plus);
+    await typeInto(editor(), 'From the plus');
+    await press(must('Add to review'));
+    expect(ctl.add).toHaveBeenCalledWith(
+      expect.objectContaining({
+        side: 'new',
+        startLine: 21,
+        body: 'From the plus',
+      }),
+    );
+  });
+
+  it('shows the plus of a line touched on a touch screen', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+    const plus = (): HTMLElement =>
+      document.querySelector<HTMLElement>(
+        '[aria-label="Add a comment on new line 21"]',
+      )!;
+    const row = plus().closest<HTMLElement>('.group\\/line')!;
+
+    await act(async () => {
+      row.dispatchEvent(
+        new PointerEvent('pointerdown', {
+          bubbles: true,
+          pointerType: 'touch',
+        }),
+      );
+    });
+
+    expect(plus().classList).toContain('opacity-100');
+  });
+
+  it('stands every tree mark in one column at the row’s right end', async () => {
+    await mount(
+      screen({
+        changes: [FILE_A, FILE_B],
+        review: review({ comments: [comment()] }),
+      }),
+    );
+
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>('[role="treeitem"]'),
+    ];
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) {
+      const marks = row.querySelector<HTMLElement>('[data-slot="tree-marks"]')!;
+      expect(marks.classList).toContain('w-[44px]');
+      expect(marks.parentElement!.lastElementChild).toBe(marks);
+    }
+  });
+
+  it('opens no comment editor in an archived thread and says why', async () => {
+    await mount(screen({ changes: [FILE_A], archived: true }));
+
+    expect(document.querySelector('[aria-label^="Comment on"]')).toBeNull();
+    expect(document.querySelector('[data-slot="review-line-add"]')).toBeNull();
+    expect(text()).toContain('This chat is archived — unarchive it to comment');
+  });
+
+  it('names the pull request of each draft when finishing the review', async () => {
+    const ctl = review({
+      comments: [
+        comment({
+          folder: 'pull-request:acme/web#2',
+          path: 'src/host.ts',
+          startLine: 20,
+          endLine: 20,
+          quote: 'const a = 2;',
+        }),
+      ],
+    });
+    await mount(screen({ plan: hostPlan, review: ctl }));
+    await settle();
+
+    await press(sendHeader());
+
+    expect(
+      document.querySelector('[data-slot="finish-review"]')?.textContent,
+    ).toContain('#1 · acme/web#2 · src/host.ts · Line 20');
+  });
+
+  it('tells the send which drafts are outdated', async () => {
+    const ctl = review({
+      comments: [
+        comment({ id: 'kept' }),
+        comment({
+          id: 'old',
+          number: 2,
+          startLine: 40,
+          endLine: 40,
+          quote: 'gone();',
+        }),
+      ],
+    });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    await press(sendHeader());
+    await press(must('Send review'));
+
+    expect(ctl.send).toHaveBeenCalledWith(null, ['old']);
+  });
+});
+
+describe('ChangesReviewDialog — QA round six', () => {
+  const REF: PullRequestRef = {
+    owner: 'acme',
+    repo: 'web',
+    number: 2,
+    url: 'https://github.com/acme/web/pull/2',
+  };
+  const plan = (): ChangesPlan => ({
+    roots: [
+      {
+        kind: 'pull-request',
+        key: pullRequestRootKey(REF),
+        result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
+        answered: true,
+        local: {
+          folder: FOLDER,
+          primary: true,
+          changes: [FILE_A],
+          upstreamBase: null,
+          pullRequest: { repository: 'acme/web', headRefName: 'feat/2' },
+        },
+      },
+    ],
+    omitted: 0,
+    hasPullRequests: true,
+  });
+
+  it('rings the focused line number with the shared focus outline', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+
+    const number = document.querySelector<HTMLElement>(
+      '[aria-label="Comment on new line 21"]',
+    )!;
+    expect(number.classList).toContain('focus-outline-inset');
+    expect(number.classList).not.toContain('focus-visible:outline-none');
+  });
+
+  it('shows a comment on a file the pull request no longer holds inside that pull request’s frame, once, with its controls', async () => {
+    const ctl = review({
+      comments: [
+        comment({ id: 'gone', path: 'src/gone.ts', body: 'Was here' }),
+      ],
+    });
+    await mount(screen({ plan: plan(), review: ctl }));
+
+    const frame = document.querySelector<HTMLElement>(
+      '[data-slot="review-group"]',
+    )!;
+    const block = frame.querySelector<HTMLElement>(
+      '[data-slot="review-gone-comments"]',
+    )!;
+    expect(block.textContent).toContain('No longer in this pull request');
+    expect(block.textContent).toContain('src/gone.ts');
+    expect(block.textContent).toContain('Was here');
+    expect(
+      document.querySelectorAll('[data-slot="review-gone-comments"]'),
+    ).toHaveLength(1);
+    expect(text()).not.toContain('No longer changed');
+
+    await press(
+      [...block.querySelectorAll<HTMLElement>('button')].find(
+        (button) => button.textContent?.trim() === 'Delete',
+      )!,
+    );
+    expect(ctl.remove).toHaveBeenCalledWith('gone');
   });
 });

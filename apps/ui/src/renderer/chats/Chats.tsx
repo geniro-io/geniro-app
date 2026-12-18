@@ -611,7 +611,7 @@ import {
   type CallTarget,
   useCallMessageQueues,
 } from './use-call-message-queues';
-import { changesSourceOf } from './use-changes-source';
+import { changesPlanOf, changesReadingOf } from './use-changes-source';
 import {
   type PressHooks,
   pressStartsTurn,
@@ -762,6 +762,7 @@ interface ComposerProject {
 const FOLDER_PROJECT: ComposerProject = { projectId: null, source: 'folder' };
 const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
+const NO_RUN_ROWS: readonly ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
@@ -7114,7 +7115,19 @@ export function Chats({
    * and listing it beside these put the thread's own pull request on the panel
    * twice.
    */
-  const { byKey: resolvedThreadPullRequests } = useThreadPullRequests(runs);
+  const { byKey: listedPullRequests } = useThreadPullRequests(runs);
+  const activeRunRows = useMemo(
+    () => (isHosted || activeRun === null ? NO_RUN_ROWS : [activeRun]),
+    [isHosted, activeRun],
+  );
+  const { byKey: activePullRequests } = useThreadPullRequests(activeRunRows);
+  const resolvedThreadPullRequests = useMemo(
+    () =>
+      activePullRequests.size === 0
+        ? listedPullRequests
+        : new Map([...listedPullRequests, ...activePullRequests]),
+    [listedPullRequests, activePullRequests],
+  );
   const openedByActiveThread = useMemo(
     () => threadPullRequestsOf(activeRun ?? null, resolvedThreadPullRequests),
     [activeRun, resolvedThreadPullRequests],
@@ -7138,23 +7151,30 @@ export function Chats({
     changesPullRequestsOf(openedByActiveThread),
   );
   const refreshChatChanges = chatChanges.refresh;
-  const changesHost = useMemo(
+  const changesPlan = useMemo(
     () =>
-      changesSourceOf({
-        localFiles: chatChanges.summary?.files ?? 0,
-        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
-        folderSettled: chatChanges.settled && workFolders.settled,
+      changesPlanOf({
+        folders: chatChanges.folders,
         pullRequests: activeRun?.pullRequests,
         byKey: resolvedThreadPullRequests,
       }),
+    [chatChanges.folders, activeRun?.pullRequests, resolvedThreadPullRequests],
+  );
+  const changesReading = useMemo(
+    () =>
+      changesReadingOf({
+        plan: changesPlan,
+        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
+        folderSettled: chatChanges.settled && workFolders.settled,
+        truncated: chatChanges.truncated,
+      }),
     [
-      chatChanges.summary,
-      chatChanges.settled,
-      workFolders.settled,
+      changesPlan,
       activeRun?.cwd,
       activeRun?.startSha,
-      activeRun?.pullRequests,
-      resolvedThreadPullRequests,
+      chatChanges.settled,
+      chatChanges.truncated,
+      workFolders.settled,
     ],
   );
   // What the DIALOG asks for when it opens: past the freshness floor, because
@@ -12349,16 +12369,11 @@ export function Chats({
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
             "since" to answer about, so only their pull requests can. */}
-      {changesHost !== null ||
-      (activeRun?.cwd !== null && activeRun?.startSha !== null) ? (
-        <FolderChangesChip
-          summary={chatChanges.summary}
-          truncated={chatChanges.truncated}
-          host={changesHost}
-          unsentComments={unsentComments}
-          onOpen={openChatChanges}
-        />
-      ) : null}
+      <FolderChangesChip
+        reading={changesReading}
+        unsentComments={unsentComments}
+        onOpen={openChatChanges}
+      />
       <ThreadPullRequestChips
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
@@ -13570,12 +13585,11 @@ export function Chats({
                               pullRequestCount={openedByActiveThread.length}
                               onOpenPullRequests={() => openInspector('pulls')}
                               changesCount={
-                                (changesHost === null
-                                  ? chatChanges.summary
-                                  : changesHost.summary
-                                )?.files ?? null
+                                changesReading?.summary?.files ?? null
                               }
-                              changesTruncated={changesHost?.partial === true}
+                              changesTruncated={
+                                changesReading?.partial === true
+                              }
                               unsentComments={unsentComments}
                               onOpenChanges={openChatChanges}
                               inspectorOpen={inspectorOpen}
@@ -14840,15 +14854,17 @@ export function Chats({
                                   window.geniro.readFileLines(request)
                           }
                           focusComment={reviewFocus}
-                          changes={chatChanges.changes}
-                          elsewhere={chatChanges.elsewhere}
+                          archived={
+                            activeRun.archivedAt !== null &&
+                            activeRun.archivedAt !== undefined
+                          }
+                          plan={changesPlan}
                           truncated={chatChanges.truncated}
                           unavailableReason={chatChanges.unavailableReason}
                           movedOffStart={chatChanges.movedOffStart}
                           upstreamBase={chatChanges.upstreamBase}
                           error={chatChanges.error}
                           loading={chatChanges.loading}
-                          host={changesHost}
                           onRefresh={readChangesNow}
                           onClose={closeChatChanges}
                         />

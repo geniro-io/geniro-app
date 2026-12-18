@@ -352,6 +352,7 @@ export function createPreloadStub(
         movedOffStart: false,
         upstreamBase: null,
         baseSha: null,
+        pullRequest: null,
       });
     },
     readFileLines: () => {

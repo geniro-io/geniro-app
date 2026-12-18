@@ -73,6 +73,7 @@ import {
   ARTIFACT_COMPONENT_PAGES,
   ARTIFACT_LOOK_PAGES,
 } from './artifact-looks-pages';
+import { writeChangesRepo } from './fixture-changes-repo';
 import {
   finishReadme,
   README_RELEASE_RUN_ID,
@@ -105,6 +106,7 @@ import {
   gallery,
   gitlabMergeRequestRef,
   glabMrCreate,
+  type PullRequestRef,
   reply,
   REPO_ROOT,
   say,
@@ -185,6 +187,7 @@ export const STAND_SCENARIO_NAMES = [
   'long-lists',
   'agent-authored',
   'team-analysis-runs',
+  'changes-by-pr',
   'readme',
 ] as const;
 
@@ -453,6 +456,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'file-links': writeFileLinks,
   'long-lists': writeLongLists,
   'agent-authored': writeAgentAuthored,
+  'changes-by-pr': writeChangesByPullRequest,
   readme: writeReadme,
 };
 
@@ -3340,6 +3344,61 @@ function writeCrowdedThreads(
       },
       at,
     );
+  });
+}
+
+const geniroPullRequest = (number: number): PullRequestRef => ({
+  owner: 'geniro-io',
+  repo: 'geniro-app',
+  number,
+  url: `https://github.com/geniro-io/geniro-app/pull/${number}`,
+});
+
+/**
+ * A thread with two merged pull requests of the public geniro-app repository,
+ * a merge request on a GitLab host nobody is signed in to and work of its own
+ * in its folder, and an archived thread whose folder is gone: the review
+ * screen's roots, read from the user's own `gh` and `glab`.
+ */
+function writeChangesByPullRequest(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const folder = standProjectFolder(userDataDir, 'changes-by-pr');
+  const startSha = writeChangesRepo(folder);
+  writeChat(em, {
+    id: 'stand-changes-by-pr',
+    title: 'Changes by pull request',
+    minutesAgo: 1,
+    cwd: folder,
+    pullRequests: [
+      geniroPullRequest(1014),
+      geniroPullRequest(1015),
+      gitlabMergeRequestRef(),
+    ],
+    extra: { startSha },
+    items: [
+      say('Ship the two Stop fixes and the merge request.'),
+      reply('Both pull requests are merged; the merge request waits.'),
+      turnComplete(),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-changes-gone-folder',
+    title: 'Changes of a pull request whose folder is gone',
+    minutesAgo: 90,
+    cwd: standProjectFolder(userDataDir, 'removed-worktree'),
+    pullRequests: [geniroPullRequest(1013)],
+    extra: { startSha },
+    items: [
+      say('Keep the unfinished message when Stop is pressed.'),
+      reply('Merged.'),
+      turnComplete(),
+    ],
+  });
+  patchSeededRun(em, 'stand-changes-gone-folder', {
+    archivedAt: new Date(),
   });
 }
 

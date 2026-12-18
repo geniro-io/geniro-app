@@ -290,6 +290,7 @@ vi.mock('../remote/remote-session', async (importOriginal) => {
 const chatHeaderRenders = vi.hoisted(() => ({
   count: 0,
   members: [] as readonly { name: string; lead: boolean; called: boolean }[],
+  changesCount: null as number | null | undefined,
 }));
 vi.mock('./chat-header', async (importOriginal) => {
   const actual = await importOriginal<typeof chatHeaderModule>();
@@ -301,6 +302,7 @@ vi.mock('./chat-header', async (importOriginal) => {
     ) {
       chatHeaderRenders.count += 1;
       chatHeaderRenders.members = props.members ?? [];
+      chatHeaderRenders.changesCount = props.changesCount;
       return createElement(actual.ChatHeader, props);
     },
   };
@@ -4853,6 +4855,7 @@ describe('Chats — the changes chip', () => {
       movedOffStart: false,
       upstreamBase: null,
       baseSha: null,
+      pullRequest: null,
     }));
     window.geniro.getChangesSince = getChangesSince;
     window.geniro.getPullRequestsByRef = vi.fn(
@@ -4913,6 +4916,7 @@ describe('Chats — the changes chip', () => {
     movedOffStart: false,
     upstreamBase: null,
     baseSha: null,
+    pullRequest: null,
   };
   const mergedInfo = {
     number: 87,
@@ -4962,7 +4966,7 @@ describe('Chats — the changes chip', () => {
     ['it has no start commit', { startSha: null }],
     ['it has no folder', { cwd: null }],
   ])(
-    'draws the chip from the pull request’s own figures when %s, and opens its files read-only',
+    'draws the chip from the pull request’s own figures when %s, and opens its files for comments',
     async (_when, run) => {
       window.geniro.getPullRequestsByRef = vi.fn(
         async (refs: PullRequestRef[]) =>
@@ -5009,7 +5013,9 @@ describe('Chats — the changes chip', () => {
       expect(screen?.textContent).toContain('const a = 2;');
       expect(screen?.textContent).toContain('GitHub');
       expect(screen?.querySelector(`a[href="${mergedUrl}"]`)).not.toBeNull();
-      expect(screen?.querySelector('[aria-label^="Comment on"]')).toBeNull();
+      expect(
+        screen?.querySelector('[aria-label="Comment on src/from-the-host.ts"]'),
+      ).not.toBeNull();
     },
   );
 
@@ -5062,7 +5068,7 @@ describe('Chats — the changes chip', () => {
     expect(chipOf(none)).toBeNull();
   });
 
-  it('reads nothing from the host while the folder lists the changes', async () => {
+  it('reads from the host only the pull request no folder holds, and adds the folder’s own changes beside it', async () => {
     window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
       refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
     );
@@ -5098,16 +5104,183 @@ describe('Chats — the changes chip', () => {
       await Promise.resolve();
     });
 
+    expect(chipOf(container)?.textContent).toContain('4 files');
+    expect(chipOf(container)?.title).toContain('in this thread’s work');
+    expect(chipOf(container)?.title).toContain('acme/platform#87: 3 files');
+    expect(getPullRequestChanges).not.toHaveBeenCalled();
+
+    await act(async () => {
+      chipOf(container)?.click();
+    });
+    expect(getPullRequestChanges).toHaveBeenCalledWith([
+      expect.objectContaining({ number: 87 }),
+    ]);
+    const screen = document.querySelector('[role="dialog"]');
+    expect(screen?.textContent).toContain('mine.ts');
+    expect(screen?.textContent).toContain('Not in a pull request');
+  });
+
+  it('reads a pull request its folder has checked out from that folder, and asks the host for none of its files', async () => {
+    const openInfo = {
+      ...mergedInfo,
+      state: 'open' as const,
+      headRefName: 'feature/top',
+      baseRefName: 'main',
+    };
+    window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({ ref, pullRequest: openInfo })),
+    );
+    const getPullRequestChanges = vi.fn(async () => []);
+    window.geniro.getPullRequestChanges = getPullRequestChanges;
+    api.listChats.mockResolvedValue([
+      {
+        ...run1,
+        status: 'completed',
+        startSha: 'e'.repeat(40),
+        pullRequests: [mergedRow],
+      },
+    ]);
+    window.geniro.getChangesSince = vi.fn(async () => ({
+      ...goneFolder,
+      unavailableReason: null,
+      pullRequest: { repository: 'acme/platform', headRefName: 'feature/top' },
+      changes: [
+        {
+          path: 'src/unpushed.ts',
+          status: 'modified' as const,
+          oldPath: null,
+          diff: null,
+          added: 2,
+          removed: 1,
+        },
+      ],
+    }));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      await Promise.resolve();
+    });
+
     expect(chipOf(container)?.textContent).toContain('1 file');
-    expect(chipOf(container)?.title).toContain('since this chat started');
+    expect(chipOf(container)?.title).toContain('in this thread’s pull request');
 
     await act(async () => {
       chipOf(container)?.click();
     });
     expect(getPullRequestChanges).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
-      'mine.ts',
+    const screen = document.querySelector('[role="dialog"]');
+    expect(screen?.textContent).toContain('acme/platform#87');
+    expect(screen?.textContent).toContain('From this Mac');
+    expect(screen?.textContent).toContain('unpushed.ts');
+  });
+
+  it('keeps the chip with the reason on a thread opened off the list when gh is not installed', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          params?.scope === 'all'
+            ? [
+                {
+                  ...run1,
+                  status: 'completed',
+                  archivedAt: '2026-12-01T00:00:00.000Z',
+                  cwd: '/gone',
+                  startSha: 'e'.repeat(40),
+                  pullRequests: [mergedRow],
+                },
+              ]
+            : [],
+        ),
     );
+    window.geniro.getChangesSince = vi.fn(async () => goneFolder);
+    window.geniro.getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({
+        ref,
+        pullRequest: null,
+        access: {
+          reason: 'cli-missing' as const,
+          cli: 'gh' as const,
+          host: 'github.com',
+          command: ['brew', 'install', 'gh'],
+        },
+      })),
+    );
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { openRunId: 'r1' });
+    await flushChats();
+    await flushChats();
+
+    expect(chipOf(container)?.textContent).toBe('Changes');
+    expect(chipOf(container)?.title).toContain('gh is not installed');
+  });
+
+  it('keeps the chip with the reason when asking the host failed outright', async () => {
+    window.geniro.getPullRequestsByRef = vi.fn(() =>
+      Promise.reject(new Error('gh crashed')),
+    );
+
+    const container = await openMergedThread();
+
+    expect(chipOf(container)?.textContent).toBe('Changes');
+    expect(chipOf(container)?.title).toContain(
+      'GitHub did not answer about acme/platform#87.',
+    );
+  });
+
+  it('draws no chip for a thread with no pull request and no changes, and counts none on the phone', async () => {
+    window.geniro.getPullRequestsByRef = vi.fn(async () => []);
+    window.geniro.getChangesSince = vi.fn(async () => ({
+      ...goneFolder,
+      unavailableReason: null,
+    }));
+    chatHeaderRenders.changesCount = undefined;
+
+    const container = await openMergedThread({
+      cwd: '/proj',
+      pullRequests: [],
+    });
+
+    expect(chipOf(container)).toBeNull();
+    expect(chatHeaderRenders.changesCount).toBe(0);
+  });
+
+  it('draws the changes of a pull request on a thread opened off the sidebar’s list, its folder gone', async () => {
+    api.listChats.mockImplementation(
+      (params?: { scope?: string }): Promise<ChatRun[]> =>
+        Promise.resolve(
+          params?.scope === 'all'
+            ? [
+                {
+                  ...run1,
+                  status: 'completed',
+                  archivedAt: '2026-12-01T00:00:00.000Z',
+                  cwd: '/gone',
+                  startSha: 'e'.repeat(40),
+                  pullRequests: [mergedRow],
+                },
+              ]
+            : [],
+        ),
+    );
+    window.geniro.getChangesSince = vi.fn(async () => ({
+      ...goneFolder,
+      unavailableReason: 'Not a git repository.',
+    }));
+    const getPullRequestsByRef = vi.fn(async (refs: PullRequestRef[]) =>
+      refs.map((ref) => ({ ref, pullRequest: mergedInfo })),
+    );
+    window.geniro.getPullRequestsByRef = getPullRequestsByRef;
+    const { client } = makeClient();
+    const container = await mount(client, undefined, { openRunId: 'r1' });
+    await flushChats();
+    await flushChats();
+
+    expect(getPullRequestsByRef).toHaveBeenCalledWith([
+      expect.objectContaining({ number: 87, url: mergedUrl }),
+    ]);
+    expect(chipOf(container)?.textContent).toContain('3 files');
+    expect(chatHeaderRenders.changesCount).toBe(3);
   });
 });
 

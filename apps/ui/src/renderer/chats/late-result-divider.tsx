@@ -1,6 +1,6 @@
 import { RowText } from '../components/ui/row';
-import { scriptCallName } from './run-status';
 import { clip } from './script-describe';
+import { scriptCallName } from './script-payload';
 import { TranscriptDivider } from './transcript-divider';
 
 const TOOL_NAME_CHARS = 40;

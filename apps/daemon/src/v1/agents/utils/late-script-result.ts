@@ -49,7 +49,7 @@ export function lateRefusalText(label: string, text: string): string {
 /** The line a late result's row carries, for logs and the agent's own transcript; the renderer never draws it. */
 export function lateResultNotice(tool: string, text: string): string {
   const kb = Math.max(1, Math.round(Buffer.byteLength(text) / 1024));
-  return `geniro.${tool} finished after the script stopped waiting — its result (${kb} KB) went to the agent.`;
+  return `${tool.includes('.') ? tool : `geniro.${tool}`} finished after the script stopped waiting — its result (${kb} KB) went to the agent.`;
 }
 
 const LATE_RESULT_NOTICE =

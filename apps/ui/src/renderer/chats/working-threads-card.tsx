@@ -9,7 +9,8 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
-import { scriptWaitPhrase, threadStatusPhrase } from './run-status';
+import { threadStatusPhrase } from './run-status';
+import { scriptCallName } from './script-payload';
 import {
   CallGlyph,
   MonitorGlyph,
@@ -125,6 +126,12 @@ function summaryParts(threads: readonly WorkingThread[]): string[] {
   return words;
 }
 
+function scriptCallsLabel(tools: readonly string[]): string {
+  return tools.length === 1
+    ? scriptCallName(tools[0]!)
+    : plural(tools.length, 'script call', 'script calls');
+}
+
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -156,7 +163,7 @@ function ThreadBackground({
       {(background.scripts ?? []).length === 0 ? null : (
         <span data-slot="working-thread-scripts" className={item}>
           <CallGlyph live className="size-3.5 text-info" />
-          {scriptWaitPhrase(background.scripts ?? [])}
+          {scriptCallsLabel(background.scripts ?? [])}
         </span>
       )}
       {background.subagents === 0 ? null : (

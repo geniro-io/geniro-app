@@ -11,6 +11,7 @@ import {
   handBackText,
   lateRefusalText,
   lateResultJoinsTurn,
+  lateResultNotice,
   lateResultText,
 } from './late-script-result';
 
@@ -160,5 +161,14 @@ describe('asLateResultRow', () => {
       role: 'assistant' as const,
     };
     expect(asLateResultRow(agent)).toBe(agent);
+  });
+});
+
+describe('lateResultNotice', () => {
+  it('names a geniro tool as geniro.<tool> and a namespace call as the script wrote it', () => {
+    expect(lateResultNotice('show_chart', 'drawn')).toMatch(
+      /^geniro\.show_chart finished/,
+    );
+    expect(lateResultNotice('sh.run', 'done')).toMatch(/^sh\.run finished/);
   });
 });

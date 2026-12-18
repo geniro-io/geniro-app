@@ -545,7 +545,7 @@ describe('WorkingThreadsCard', () => {
     await openPanel(el);
 
     expect(slot(rowsOf(el)[0]!, 'working-thread-scripts')!.textContent).toBe(
-      'Waiting for the result of geniro.read_analyzed_thread',
+      'geniro.read_analyzed_thread',
     );
   });
 

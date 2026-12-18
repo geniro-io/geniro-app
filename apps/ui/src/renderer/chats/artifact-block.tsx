@@ -384,7 +384,6 @@ function PreviewArtifactCard({
               side="bottom"
               anchor="viewport"
               triggerRef={menuRef}
-              className="w-44 min-w-0"
               groups={[
                 {
                   items: [

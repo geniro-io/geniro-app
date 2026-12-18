@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
+import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { ArtifactCard } from './artifact-block';
@@ -671,6 +672,9 @@ describe('ArtifactCard — preview', () => {
       });
       expect(document.body.textContent).toContain('Save as an HTML file');
       expect(document.body.textContent).toContain('Share as a link');
+      expect(
+        document.body.querySelector(MENU_PANEL_SELECTOR)?.className,
+      ).not.toMatch(/(^|\s)(w-44|min-w-0)(\s|$)/);
     } finally {
       vi.unstubAllGlobals();
     }

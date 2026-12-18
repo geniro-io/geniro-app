@@ -150,8 +150,8 @@ describe('standScenariosFrom', () => {
       'artifact-looks',
       'file-links',
       'long-lists',
-      'changes-by-pr',
       'agent-authored',
+      'changes-by-pr',
     ]);
   });
 

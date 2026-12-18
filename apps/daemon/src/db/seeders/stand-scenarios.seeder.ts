@@ -455,8 +455,8 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'artifact-looks': writeArtifactLooks,
   'file-links': writeFileLinks,
   'long-lists': writeLongLists,
-  'changes-by-pr': writeChangesByPullRequest,
   'agent-authored': writeAgentAuthored,
+  'changes-by-pr': writeChangesByPullRequest,
   readme: writeReadme,
 };
 

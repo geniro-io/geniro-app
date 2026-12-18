@@ -2,10 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 
 import { EXTERNAL_LINK_SCHEMES } from '../../shared/link-schemes';
 import { ErrorBanner } from '../components/error-banner';
-import {
-  ViewerCloseContext,
-  ViewerFrameDepthContext,
-} from '../components/ui/dialog';
+import { ViewerCloseContext } from '../components/ui/dialog';
 import { closeTopEscapeLayer } from '../components/ui/escape-layers';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
@@ -34,7 +31,7 @@ import { pathToOpen, useShowInFinder } from './use-show-in-finder';
  * TWIN PARSER: apps/daemon/src/v1/agents/utils/artifact-page.ts — the page half of
  * this channel. The frame sends `ready`, `height`, `link`, `picture`, `escape`,
  * `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`),
- * `traversed` and `depth`;
+ * and `traversed`;
  * the host sends `theme` and `answers`. There is no
  * generated type for a `postMessage` payload, so the two files are the whole
  * contract.
@@ -75,23 +72,6 @@ interface FrameLoads {
  * reads the load as one that is not the page.
  */
 export const FRAME_READY_GRACE_MS = 500;
-
-/** The most history entries a browser keeps for one tab, and more. */
-const MAX_HISTORY_ENTRIES = 1000;
-
-function isHistoryIndex(value: unknown): value is number {
-  return (
-    typeof value === 'number' &&
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value < MAX_HISTORY_ENTRIES
-  );
-}
-
-/** A frame's reported depth, as a count of entries; 0 when unreadable. */
-function frameDepthOf(depth: unknown): number {
-  return isHistoryIndex(depth) ? depth : 0;
-}
 
 function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
   if (typeof src !== 'string' || !PICTURE_SOURCE.test(src)) {
@@ -198,16 +178,11 @@ export const MAX_INLINE_HEIGHT = 520;
  * before the app's, arrives as `traversed` and closes the full-screen view the
  * same way: Back leaves the page at once rather than turning its slides back.
  *
- * In a full-screen view the page also reports how many history entries it
- * stands above its first (`depth`), which the view's close steps over at once
- * where the browser has no Navigation API.
- *
  * A load the page never announced itself for (its own `location.reload()`,
  * which a paired device's gateway refuses: the request comes from the frame's
  * opaque origin, which sends no `SameSite` cookie) is loaded again from here,
  * once, after {@link FRAME_READY_GRACE_MS}, in place of the refused one, so it
- * adds no history entry; the depth the page stood at carries over to the new
- * load's.
+ * adds no history entry.
  *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
  * embedder's CSP — see {@link ARTIFACT_PAGE_CSP} in the daemon's
@@ -243,7 +218,6 @@ export function ArtifactFrame({
 }): React.JSX.Element {
   const urlFor = useContext(ArtifactUrlContext);
   const closeViewer = useContext(ViewerCloseContext);
-  const reportFrameDepth = useContext(ViewerFrameDepthContext);
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
   const loads = useRef<FrameLoads>({
@@ -253,39 +227,6 @@ export function ArtifactFrame({
     reloaded: false,
   });
   const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /**
-   * What each frame of reference the page reports depths from (its `base`)
-   * stands on: 0 for the page as first loaded; for a load the host started in
-   * place of a refused one, the depth the page stood at then.
-   */
-  const depthOffsets = useRef(new Map<number, number>());
-  const offsetForNextBase = useRef<number | null>(null);
-  const depthShown = useRef(0);
-  /**
-   * The depth a load's reports stand on: the first base the page reports is
-   * its first load's, at 0; a base first seen after the host reloaded the page
-   * takes the depth it stood at then; any other counts from 0. Only the first
-   * report and a host reload add a base, so the page cannot grow the list.
-   */
-  const depthOffsetOf = useLatestCallback((base: unknown): number => {
-    if (!isHistoryIndex(base)) {
-      return 0;
-    }
-    const known = depthOffsets.current.get(base);
-    if (known !== undefined) {
-      return known;
-    }
-    const pending = offsetForNextBase.current;
-    if (pending === null) {
-      if (depthOffsets.current.size === 0) {
-        depthOffsets.current.set(base, 0);
-      }
-      return 0;
-    }
-    offsetForNextBase.current = null;
-    depthOffsets.current.set(base, pending);
-    return pending;
-  }, []);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
@@ -446,8 +387,6 @@ export function ArtifactFrame({
         value?: unknown;
         seq?: unknown;
         gesture?: unknown;
-        depth?: unknown;
-        base?: unknown;
       };
       if (message.source !== FRAME_SOURCE) {
         return;
@@ -458,14 +397,6 @@ export function ArtifactFrame({
         loads.current.reloaded = false;
         postTheme();
         restoreAnswers();
-        return;
-      }
-      if (message.type === 'depth') {
-        if (fill) {
-          depthShown.current =
-            depthOffsetOf(message.base) + frameDepthOf(message.depth);
-          reportFrameDepth?.(depthShown.current);
-        }
         return;
       }
       if (message.type === 'link') {
@@ -541,21 +472,7 @@ export function ArtifactFrame({
     finder.show,
     fill,
     closeViewer,
-    reportFrameDepth,
-    depthOffsetOf,
   ]);
-
-  useEffect(() => {
-    if (!fill) {
-      return;
-    }
-    return () => {
-      depthOffsets.current.clear();
-      offsetForNextBase.current = null;
-      depthShown.current = 0;
-      reportFrameDepth?.(0);
-    };
-  }, [fill, reportFrameDepth, artifact.artifactId, artifact.version]);
 
   useEffect(
     () => () => {
@@ -587,7 +504,6 @@ export function ArtifactFrame({
       }
       state.reloaded = true;
       state.loads = state.readies;
-      offsetForNextBase.current = depthShown.current;
       reloadFrame(frame.current, url);
     }, FRAME_READY_GRACE_MS);
   }, [postTheme, urlFor, artifact]);

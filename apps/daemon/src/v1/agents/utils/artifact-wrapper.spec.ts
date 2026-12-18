@@ -538,7 +538,6 @@ describe('the frame wrapper — a step through the page’s own history', () => 
       ARTIFACT_HISTORY_MARK
     ];
   const keyNow = (): unknown => markNow()?.key;
-  const depths = (): unknown[] => ofType('depth').map((m) => m.depth);
   const land = (state: unknown, hash?: string): void => {
     History.prototype.replaceState.call(history, state, '', hash);
     popState();
@@ -697,36 +696,5 @@ describe('the frame wrapper — a step through the page’s own history', () => 
     history.pushState({ view: 'list' }, '', '#b');
     land(first, '#a');
     expect(traversed()).toBe(1);
-  });
-
-  it('tells the host how far above its first entry the page stands', () => {
-    const firstEntry = history.length - 1;
-    runWrapper('<p>slides</p>');
-    const start = history.state as unknown;
-    hashStep('#slide-2');
-    hashStep('#slide-3');
-    history.pushState({ slide: 4 }, '', '#slide-4');
-    History.prototype.replaceState.call(history, null, '', '#slide-5');
-    popState();
-    expect(markNow()?.depth).toBe(3);
-    land(start, '#');
-
-    expect(depths()).toEqual([1, 2, 3, 0]);
-    expect(ofType('depth').map((m) => m.base)).toEqual([
-      firstEntry,
-      firstEntry,
-      firstEntry,
-      firstEntry,
-    ]);
-  });
-
-  it('keeps the depth of the entry it stands on across a reload of the page', () => {
-    runWrapper('<p>slides</p>');
-    hashStep('#slide-2');
-    hashStep('#slide-3');
-    unload();
-    posted = [];
-    runWrapper('<p>slides</p>');
-    expect(depths()).toEqual([2]);
   });
 });

@@ -34,9 +34,9 @@ const held = new Set<string>();
  * Goes `depth` entries back in this document's own history. A frame on the page
  * adds entries to the same history (an agent's page turning its slides), so
  * `history.go` would step back inside the frame; the Navigation API lists this
- * document's entries alone, where the browser has it. Where it has not, a
- * close over a frame's entries steps back one entry at a time instead
- * (`stepBack` in {@link usePhoneBackEntry}).
+ * document's entries alone, where the browser has it. Where it has not, a page
+ * over a frame steps back one entry at a time instead (`stepBack` in
+ * {@link usePhoneBackEntry}).
  */
 function goBack(depth: number): void {
   const navigation = (window as { navigation?: Navigation }).navigation;
@@ -57,10 +57,10 @@ function goBack(depth: number): void {
 }
 
 /**
- * How long one step back over a frame's entry is waited for before the next
- * is taken. A frame's entry raises no popstate here, so the step that does
- * raise one is the step onto this document's own entry, and nothing is taken
- * past it.
+ * How long one step back is waited for before the next is taken. A frame's
+ * entry raises no popstate here, so the step that does raise one is the step
+ * onto this document's own entry, and nothing is taken past it; a close whose
+ * last step raised none ends there all the same.
  */
 export const FRAME_STEP_MS = 250;
 
@@ -89,18 +89,6 @@ function settled(token: string | null): void {
     clearTimeout(settling.timer);
     settling = null;
   }
-}
-
-/**
- * How many entries a frame says it stands above the page's own, taken only as
- * far as the history grew since the page took its entry: the count comes from
- * the frame's page, which could otherwise send the close past the app.
- */
-function entriesAbove(claimed: number, grown: number): number {
-  if (!Number.isInteger(claimed) || claimed <= 0 || grown <= 0) {
-    return 0;
-  }
-  return Math.min(claimed, grown);
 }
 
 function entryState(): EntryState {
@@ -158,11 +146,19 @@ export function usePhoneBackEntry(
   onBack: () => void,
   {
     stackedOwners = [],
-    framesAbove,
+    overFrame = false,
+    onLeaving,
   }: {
     stackedOwners?: readonly string[];
-    /** How many entries a frame inside the page stands above the page's own, read at each way back. */
-    framesAbove?: () => number;
+    /**
+     * A frame inside the page may add entries above the page's own. Where the
+     * browser has no Navigation API, every way back steps back over as many
+     * entries as the history grew by since the page took its entry, one at a
+     * time, until one lands on the entry under the page.
+     */
+    overFrame?: boolean;
+    /** A way back that steps over a frame's entries has begun; the page closes once it lands. */
+    onLeaving?: () => void;
   } = {},
 ): () => void {
   const stacked = stackedOwners.join(' ');
@@ -184,17 +180,19 @@ export function usePhoneBackEntry(
   }, [stacked]);
   /**
    * A close stepping back over a frame's entries one at a time: the steps it
-   * may still take, the ones taken whose landing is not known yet, and the
-   * timer for the next. The frame's count only bounds the steps; landing is
-   * read from this document's own popstate.
+   * may still take, and the timer for the next. The history's growth only
+   * bounds the steps; landing is read from this document's own popstate.
    */
   const stepsRef = useRef<{
     left: number;
-    inFlight: number;
     timer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
-  /** Steps taken past the entry under the page, each undone by one forward. */
-  const overshotRef = useRef(0);
+  const closed = (): void => {
+    settled(tokenRef.current);
+    poppingRef.current = false;
+    letGo();
+    onBackRef.current();
+  };
   const stepBack = (): void => {
     const steps = stepsRef.current;
     if (steps === null) {
@@ -202,20 +200,32 @@ export function usePhoneBackEntry(
     }
     if (steps.left <= 0) {
       stepsRef.current = null;
+      closed();
       return;
     }
     steps.left -= 1;
-    steps.inFlight += 1;
     history.back();
-    steps.timer = setTimeout(() => {
-      steps.inFlight = Math.max(0, steps.inFlight - 1);
-      stepBack();
-    }, FRAME_STEP_MS);
+    steps.timer = setTimeout(stepBack, FRAME_STEP_MS);
   };
-  const framesAboveRef = useRef(framesAbove);
+  const overFrameRef = useRef(overFrame);
   useEffect(() => {
-    framesAboveRef.current = framesAbove;
-  }, [framesAbove]);
+    overFrameRef.current = overFrame;
+  }, [overFrame]);
+  const onLeavingRef = useRef(onLeaving);
+  useEffect(() => {
+    onLeavingRef.current = onLeaving;
+  }, [onLeaving]);
+  useEffect(
+    () => () => {
+      const steps = stepsRef.current;
+      if (steps !== null && steps.timer !== null) {
+        clearTimeout(steps.timer);
+      }
+      stepsRef.current = null;
+      settled(tokenRef.current);
+    },
+    [],
+  );
 
   /** The history's length when the page took its entry: no frame's entries above it can outnumber what it grew by since. */
   const heldLengthRef = useRef(0);
@@ -288,37 +298,19 @@ export function usePhoneBackEntry(
       }
       const landedUnder =
         tokenRef.current !== null && entryState()?.[UNDER] === tokenRef.current;
-      if (!poppingRef.current && overshotRef.current > 0) {
-        if (landedUnder) {
-          overshotRef.current -= 1;
-          if (overshotRef.current === 0) {
-            settled(tokenRef.current);
-          }
-        } else {
-          history.forward();
-        }
-        return;
-      }
       if (poppingRef.current) {
         const steps = stepsRef.current;
         if (steps !== null) {
           if (steps.timer !== null) {
             clearTimeout(steps.timer);
           }
-          steps.inFlight = Math.max(0, steps.inFlight - 1);
           if (!landedUnder && steps.left > 0) {
             stepBack();
             return;
           }
           stepsRef.current = null;
-          overshotRef.current = steps.inFlight;
         }
-        if (overshotRef.current === 0) {
-          settled(tokenRef.current);
-        }
-        poppingRef.current = false;
-        letGo();
-        onBackRef.current();
+        closed();
         return;
       }
       if (!pushedRef.current) {
@@ -367,15 +359,20 @@ export function usePhoneBackEntry(
         tokenRef.current === null ? -1 : stack.lastIndexOf(tokenRef.current);
       pushedRef.current = false;
       poppingRef.current = true;
-      const above = entriesAbove(
-        framesAboveRef.current?.() ?? 0,
-        history.length - heldLengthRef.current,
-      );
       const depth = index < 0 ? 1 : stack.length - index;
       const navigation = (window as { navigation?: Navigation }).navigation;
-      if (above > 0 && navigation === undefined && tokenRef.current !== null) {
-        settleFor(tokenRef.current, FRAME_STEP_MS * (depth + above + 2));
-        stepsRef.current = { left: depth + above, inFlight: 0, timer: null };
+      if (
+        overFrameRef.current &&
+        navigation === undefined &&
+        tokenRef.current !== null
+      ) {
+        const steps =
+          depth + Math.max(0, history.length - heldLengthRef.current);
+        settleFor(tokenRef.current, FRAME_STEP_MS * (steps + 2));
+        stepsRef.current = { left: steps, timer: null };
+        if (steps > depth) {
+          onLeavingRef.current?.();
+        }
         stepBack();
       } else {
         goBack(depth);

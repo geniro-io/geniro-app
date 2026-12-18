@@ -8,11 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import {
-  Dialog,
-  ViewerCloseContext,
-  ViewerFrameDepthContext,
-} from '../components/ui/dialog';
+import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { FRAME_STEP_MS } from '../components/use-phone-back-entry';
 import {
@@ -667,150 +663,111 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     }
   }
 
-  const frameSteps = (count: number): void => {
-    for (let step = 0; step < count; step += 1) {
-      history.pushState(null, '');
+  /**
+   * A frame's entries as Chrome keeps them in this history: `above` the view's
+   * own entry and `ahead` of where the page stands, each step back over one
+   * raising no popstate here, the step onto the view's entry landing under it.
+   */
+  const frameEntries = (above: number, ahead = 0): (() => number) => {
+    const pushed = above + ahead;
+    for (let step = 0; step < pushed; step += 1) {
+      history.pushState(history.state, '');
     }
-  };
-
-  it('steps back one entry at a time onto the view’s own entry where the browser has no Navigation API', async () => {
-    const onClose = vi.fn<() => void>();
-    const { fromFrame } = await openFullScreen(onClose);
-    frameSteps(3);
-    const back = vi.spyOn(history, 'back');
-    const go = vi.spyOn(history, 'go');
-    await fromFrame({ type: 'depth', depth: 3 });
-    await fromFrame({ type: 'traversed' });
-    await until(() => onClose.mock.calls.length > 0);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(back).toHaveBeenCalledTimes(4);
-    expect(go).not.toHaveBeenCalled();
-    expect(landedUnderTheView()).toBe(true);
-    back.mockRestore();
-    go.mockRestore();
-  });
-
-  it('takes the next step once a step over a frame’s entry raised no popstate here', async () => {
-    const onClose = vi.fn<() => void>();
-    const { fromFrame, close } = await openFullScreen(onClose);
-    frameSteps(2);
-    let silent = 2;
-    const back = vi.spyOn(history, 'back').mockImplementation(function (
-      this: History,
-    ) {
+    let silent = above;
+    let backs = 0;
+    vi.spyOn(history, 'back').mockImplementation(() => {
+      backs += 1;
       if (silent > 0) {
         silent -= 1;
         return;
       }
-      History.prototype.go.call(history, -3);
+      History.prototype.go.call(history, -(pushed + 1));
     });
-    await fromFrame({ type: 'depth', depth: 2 });
+    return () => backs;
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('steps back one entry at a time onto the view’s own entry where the browser has no Navigation API', async () => {
+    const onClose = vi.fn<() => void>();
+    const { fromFrame } = await openFullScreen(onClose);
+    const backs = frameEntries(3);
+    const go = vi.spyOn(history, 'go');
+    await fromFrame({ type: 'traversed' });
+    expect(
+      document.body.querySelector('[role="dialog"][data-leaving]'),
+    ).not.toBeNull();
+    await until(() => onClose.mock.calls.length > 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(4);
+    expect(go).not.toHaveBeenCalled();
+    expect(landedUnderTheView()).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>[]]>([
+    ['none', []],
+    ['fewer than it added', [{ depth: 1 }]],
+    ['an unreadable one after the true one', [{ depth: 2 }, { depth: 'x' }]],
+    ['more than it added', [{ depth: 50 }]],
+    ['a base of its own', [{ depth: 1, base: 0 }]],
+  ])(
+    'closes at the first press over two entries of the page when it reports %s',
+    async (_, messages) => {
+      const onClose = vi.fn<() => void>();
+      const { fromFrame, close } = await openFullScreen(onClose);
+      const backs = frameEntries(2);
+      for (const message of messages) {
+        await fromFrame({ type: 'depth', ...message });
+      }
+      close();
+      await until(() => onClose.mock.calls.length > 0);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(backs()).toBe(3);
+      expect(landedUnderTheView()).toBe(true);
+    },
+  );
+
+  it('takes the next step once a step over a frame’s entry raised no popstate here, the frame telling of its steps', async () => {
+    const onClose = vi.fn<() => void>();
+    const { fromFrame, close } = await openFullScreen(onClose);
+    const backs = frameEntries(2);
     close();
     await fromFrame({ type: 'traversed' });
     await until(() => onClose.mock.calls.length > 0, FRAME_STEP_MS * 6);
-    expect(back).toHaveBeenCalledTimes(3);
+    expect(backs()).toBe(3);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(landedUnderTheView()).toBe(true);
-    back.mockRestore();
   });
 
-  it.each([1, 3, 50])(
-    'takes a depth of %i from the page only as far as the history grew, so the close never leaves the view’s own entry',
-    async (forged) => {
-      const { fromFrame, close } = await openFullScreen();
-      const go = vi.spyOn(history, 'go').mockImplementation(() => {});
-      const back = vi.spyOn(history, 'back').mockImplementation(() => {});
-      await fromFrame({ type: 'depth', depth: forged });
-      close();
-      expect(go).not.toHaveBeenCalled();
-      expect(back).toHaveBeenCalledTimes(1);
-      go.mockRestore();
-      back.mockRestore();
-    },
-  );
-
-  it('steps forward onto its own entry when a page that stepped back through its entries still claims them', async () => {
-    history.replaceState(null, '', '#/chats');
-    history.pushState(null, '', '#/chats/one');
-    history.pushState(null, '', '#/chats/two');
-    const onClose = vi.fn<() => void>();
-    await act(async () => {
-      root.render(
-        <ArtifactUrlContext.Provider value={() => URL}>
-          <Dialog open fullScreen onClose={onClose} title="Migration plan">
-            <ArtifactFrame artifact={ARTIFACT} fill />
-          </Dialog>
-        </ArtifactUrlContext.Provider>,
-      );
-    });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    frameSteps(3);
-    await afterPopstate(() => history.go(-3), 'the page stepping back');
-    const source = document.body.querySelector<HTMLIFrameElement>(
-      '[role="dialog"] iframe',
-    )!.contentWindow;
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          data: { source: 'geniro-artifact', type: 'depth', depth: 3 },
-          source,
-        }),
-      );
-    });
-    act(() => {
-      document.body
-        .querySelector<HTMLButtonElement>(
-          '[role="dialog"] button[aria-label="Close"]',
-        )!
-        .click();
-    });
-    for (
-      let wait = 0;
-      wait < 40 && onClose.mock.calls.length === 0;
-      wait += 1
-    ) {
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 10);
-        });
-      });
-    }
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 30);
-      });
-    });
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(location.hash).toBe('#/chats/two');
-  });
-
-  it('caps a forged depth at the entries added since the view opened', async () => {
+  it('stops on the view’s own entry when the page stepped back through the entries it added', async () => {
     const onClose = vi.fn<() => void>();
     const { fromFrame, close } = await openFullScreen(onClose);
-    frameSteps(2);
-    const back = vi.spyOn(history, 'back');
-    await fromFrame({ type: 'depth', depth: 50 });
+    const backs = frameEntries(0, 3);
+    await fromFrame({ type: 'depth', depth: 3 });
     close();
     await until(() => onClose.mock.calls.length > 0);
-    expect(back).toHaveBeenCalledTimes(3);
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, FRAME_STEP_MS * 2);
+      });
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(1);
     expect(landedUnderTheView()).toBe(true);
-    back.mockRestore();
   });
 
-  it.each([-2, 2.5, '3', 5000])(
-    'reads an unreadable depth %s as none',
-    async (depth) => {
-      const { fromFrame, close } = await openFullScreen();
-      frameSteps(3);
-      const back = vi.spyOn(history, 'back').mockImplementation(() => {});
-      await fromFrame({ type: 'depth', depth });
-      close();
-      expect(back).toHaveBeenCalledTimes(1);
-      back.mockRestore();
-    },
-  );
+  it('closes when no step lands, as in a history at the browser’s cap', async () => {
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    close();
+    expect(onClose).not.toHaveBeenCalled();
+    await until(() => onClose.mock.calls.length > 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('ArtifactFrame — a load the page never announced itself for', () => {
@@ -875,45 +832,6 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     await load();
     await settle();
     expect(reloadFrame).not.toHaveBeenCalled();
-  });
-
-  async function reloadedInView(): Promise<{
-    fromFrame: (data: Record<string, unknown>) => Promise<void>;
-    reported: ReturnType<typeof vi.fn<(depth: number) => void>>;
-  }> {
-    const reported = vi.fn<(depth: number) => void>();
-    await act(async () => {
-      root.render(
-        <ArtifactUrlContext.Provider value={() => URL}>
-          <ViewerFrameDepthContext.Provider value={reported}>
-            <ArtifactFrame artifact={ARTIFACT} fill />
-          </ViewerFrameDepthContext.Provider>
-        </ArtifactUrlContext.Provider>,
-      );
-    });
-    const fromFrame = (data: Record<string, unknown>): Promise<void> =>
-      post(data);
-    await fromFrame({ type: 'ready' });
-    await load();
-    await fromFrame({ type: 'depth', depth: 2, base: 5 });
-    await load();
-    await settle();
-    expect(reloadFrame).toHaveBeenCalledTimes(1);
-    await fromFrame({ type: 'ready' });
-    await load();
-    return { fromFrame, reported };
-  }
-
-  it('keeps the depth the page was reloaded at under the depths its new load reports', async () => {
-    const { fromFrame, reported } = await reloadedInView();
-    await fromFrame({ type: 'depth', depth: 1, base: 7 });
-    expect(reported).toHaveBeenLastCalledWith(3);
-  });
-
-  it('reads a depth from the page as first loaded as it stands, after a reload', async () => {
-    const { fromFrame, reported } = await reloadedInView();
-    await fromFrame({ type: 'depth', depth: 1, base: 5 });
-    expect(reported).toHaveBeenLastCalledWith(1);
   });
 });
 

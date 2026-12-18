@@ -7,7 +7,6 @@ import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
-import { useLatestCallback } from '../use-latest-callback';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
@@ -40,15 +39,6 @@ const InViewerDialog = React.createContext(false);
 export const ViewerCloseContext = React.createContext<(() => void) | null>(
   null,
 );
-
-/**
- * Where a frame inside the viewer reports how many history entries its page
- * stands above the frame's first one, so a close steps over them at once in a
- * browser with no Navigation API; null outside a viewer.
- */
-export const ViewerFrameDepthContext = React.createContext<
-  ((depth: number) => void) | null
->(null);
 
 /** Text the user typed into a field of the dialog's own, not a search box or a menu's filter. */
 function isTypedInput(target: EventTarget): boolean {
@@ -151,17 +141,17 @@ export function Dialog({
   const titleId = React.useId();
   const insideViewer = React.useContext(InViewerDialog);
   const isViewer = fullScreen || viewer;
-  const frameDepthRef = React.useRef(0);
-  const reportFrameDepth = useLatestCallback((depth: number): void => {
-    frameDepthRef.current = depth;
-  }, []);
-  const framesAbove = useLatestCallback(() => frameDepthRef.current, []);
-  const close = usePhoneBackEntry(
-    FULL_SCREEN_BACK_OWNER,
-    open && dismissible && (isViewer || insideViewer),
-    onClose,
-    { framesAbove },
-  );
+  const [leaving, setLeaving] = React.useState(false);
+  const holdsEntry = open && dismissible && (isViewer || insideViewer);
+  const close = usePhoneBackEntry(FULL_SCREEN_BACK_OWNER, holdsEntry, onClose, {
+    overFrame: true,
+    onLeaving: () => setLeaving(true),
+  });
+  React.useEffect(() => {
+    if (!open) {
+      setLeaving(false);
+    }
+  }, [open]);
   const tabBarShown = useBottomTabBarShown();
   const limitedByTabBar = dismissible && tabBarShown;
   // The Escape layer must not re-register on a render: that would move an OUTER
@@ -266,6 +256,7 @@ export function Dialog({
         label === undefined && title !== undefined ? titleId : undefined
       }
       data-covers-browser={coversBrowser ? '' : undefined}
+      data-leaving={leaving ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
         // beneath an overlay, regardless of its z-index. Exclude the whole
@@ -282,6 +273,7 @@ export function Dialog({
           !fullScreen &&
           limitedByTabBar &&
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
+        leaving && 'opacity-0',
       )}
       onClick={dismissible ? close : undefined}>
       <div className="absolute inset-0 bg-overlay" aria-hidden="true" />
@@ -399,10 +391,7 @@ export function Dialog({
             <InViewerDialog.Provider value={isViewer || insideViewer}>
               <ViewerCloseContext.Provider
                 value={isViewer && dismissible ? close : null}>
-                <ViewerFrameDepthContext.Provider
-                  value={isViewer && dismissible ? reportFrameDepth : null}>
-                  {children}
-                </ViewerFrameDepthContext.Provider>
+                {children}
               </ViewerCloseContext.Provider>
             </InViewerDialog.Provider>
           </div>

@@ -212,7 +212,7 @@ export function withMediaRoute(
  * TWIN PARSER: apps/ui/src/renderer/chats/artifact-frame.tsx — the host half of
  * the same channel. The frame sends `ready`, `height`, `link`, `picture`,
  * `escape`, `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`,
- * `wheel-up`), `traversed` and `depth`; the host sends `theme` and `answers`.
+ * `wheel-up`) and `traversed`; the host sends `theme` and `answers`.
  * There is no generated type for a
  * `postMessage` payload, so these two files are the whole contract; a message or
  * field added to one must be added to the other.
@@ -251,11 +251,9 @@ export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
 
 /**
  * The `history.state` field holding the mark the wrapper gives each entry the
- * page stands on: `key`, unique to one load of the page, `depth`, how many
- * entries above the frame's first one it is (null once unknown), and `base`,
- * the history's index of that first entry. A step onto an entry with another
- * key is a step back or forward; a hash step makes an entry with no state, and
- * one to the hash already shown keeps the entry and its mark.
+ * page stands on: `key`, unique to one load of the page. A step onto an entry
+ * with another key is a step back or forward; a hash step makes an entry with
+ * no state, and one to the hash already shown keeps the entry and its mark.
  */
 export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
 
@@ -532,12 +530,9 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   }
   // A hash or pushState step of the page joins the app's own history, so the
   // platform's Back steps the page before it reaches the app. Every entry the
-  // page stands on gets a mark in its state: a key unique to this load, and
-  // how many entries above the frame's first one it stands (its depth). A
+  // page stands on gets a mark in its state, a key unique to this load. A
   // popstate onto another key is a step back or forward the page did not
-  // take, which the host is told of; the depth goes to the host on every
-  // change, so a close can step over the page's entries at once where the
-  // browser has no Navigation API. A page's own state keeps its fields beside
+  // take, which the host is told of. A page's own state keeps its fields beside
   // the mark (a state that is no plain object keeps no mark). A hash step lands
   // on an entry with no state, and one to the hash already shown keeps the
   // entry and its mark.
@@ -575,55 +570,19 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   function newKey() {
     return loadKey + ':' + ++historyKeys;
   }
-  var startMark = markOf(history.state);
-  var depth = startMark ? (typeof startMark.depth === 'number' ? startMark.depth : null) : 0;
-  var base = startMark && typeof startMark.base === 'number' ? startMark.base : history.length - 1;
-  var lengthSeen = history.length;
-  var depthTold = 0;
-  function markFor(key, at) {
-    return { key: key, depth: at, base: base };
-  }
   // The entry the page stands on now: its key, marking it when it has none.
-  // An entry with no state is a hash step, pushed when the history grew to end
-  // just above the entry left, else replaced; a case that could be either is
-  // read as replaced, since a depth read too low only leaves steps for Back.
   function keyThisEntry() {
     var state = history.state;
-    var mark = markOf(state);
-    if (mark) {
-      depth = typeof mark.depth === 'number' ? mark.depth : null;
-      lengthSeen = history.length;
-      return mark.key;
-    }
-    if (state !== null && state !== undefined) {
-      depth = null;
-      lengthSeen = history.length;
-      return keyOf(state);
-    }
-    if (
-      depth !== null &&
-      history.length === base + depth + 2 &&
-      history.length !== lengthSeen
-    ) {
-      depth += 1;
-    }
-    lengthSeen = history.length;
+    if (state !== null && state !== undefined) return keyOf(state);
     var key = newKey();
     try {
-      markEntry(withMark(null, markFor(key, depth)), '');
+      markEntry(withMark(null, { key: key }), '');
     } catch (err) {
       /* an entry that cannot be marked is told apart by this key alone */
     }
     return key;
   }
-  function tellDepth() {
-    var told = depth === null ? 0 : depth;
-    if (told === depthTold) return;
-    depthTold = told;
-    post({ type: 'depth', depth: told, base: base });
-  }
   var entryKey = keyThisEntry();
-  tellDepth();
   ['back', 'forward', 'go'].forEach(function (name) {
     var step = history[name];
     if (typeof step !== 'function') return;
@@ -640,31 +599,23 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     var write = history[name];
     if (typeof write !== 'function') return;
     history[name] = function (state) {
-      var pushed = name === 'pushState';
-      var at = depth === null ? null : pushed ? depth + 1 : depth;
       var args = Array.prototype.slice.call(arguments);
-      args[0] = withMark(state, markFor(pushed ? newKey() : entryKey, at));
+      args[0] = withMark(state, { key: name === 'pushState' ? newKey() : entryKey });
       var result = write.apply(history, args);
       entryKey = keyOf(history.state) || newKey();
-      depth = at;
-      lengthSeen = history.length;
-      tellDepth();
       return result;
     };
   });
   window.addEventListener('load', function () {
     entryKey = keyThisEntry();
-    tellDepth();
   });
   window.addEventListener('hashchange', function () {
     entryKey = keyThisEntry();
-    tellDepth();
   });
   window.addEventListener('popstate', function () {
     var landed = keyOf(history.state);
     var before = entryKey;
     entryKey = keyThisEntry();
-    tellDepth();
     if (landed === null) return;
     if (ownTraversals > 0) {
       ownTraversals -= 1;

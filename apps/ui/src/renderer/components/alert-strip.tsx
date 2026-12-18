@@ -19,6 +19,7 @@ import { Expand } from './ui/expand';
 import { FOCUSABLE_SELECTOR } from './ui/focus-trap';
 import { Popover } from './ui/popover';
 import { useReturnFocus } from './ui/return-focus';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 export interface AlertStripConnection {
@@ -490,7 +491,7 @@ function DismissButton({
       type="button"
       variant="ghost"
       size="icon"
-      className={cn('size-[24px]', className)}
+      className={cn('size-[24px]', PHONE_TOUCH_REACH_TALL_CLASS, className)}
       aria-label="Dismiss alert"
       onClick={() => onDismiss(alertId)}>
       <X aria-hidden="true" />

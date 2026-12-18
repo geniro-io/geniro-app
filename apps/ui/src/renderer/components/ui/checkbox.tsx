@@ -62,7 +62,7 @@ function CheckIndicator({
 }
 
 const OPTION_CLASS =
-  'inline-flex max-w-full cursor-pointer items-center gap-[8px] rounded-md text-left text-[13px] focus-outline disabled:cursor-not-allowed disabled:opacity-45';
+  'inline-flex max-w-full cursor-pointer items-center gap-[8px] rounded-md text-left text-[13px] focus-outline disabled:cursor-not-allowed disabled:opacity-45 max-sm:min-h-touch';
 
 /**
  * A square checkbox with its label beside it, as a native `<button role="checkbox">`.

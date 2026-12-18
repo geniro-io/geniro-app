@@ -217,3 +217,22 @@ describe('Checkbox description', () => {
     expect(onCheckedChange).toHaveBeenCalledWith(true);
   });
 });
+
+describe('a phone row', () => {
+  it('stands 40px tall below sm and keeps its size from sm up, a checkbox and a radio alike', () => {
+    const checkbox = checkboxOf(
+      render(<Checkbox checked onCheckedChange={() => {}} label="Digest" />),
+    );
+    const radio = render(
+      <Radio checked onSelect={() => {}} label="Daily" />,
+    ).querySelector('[role="radio"]')!;
+
+    for (const row of [checkbox, radio]) {
+      const classes = row.className.split(' ');
+      expect(classes).toContain('max-sm:min-h-touch');
+      expect(classes.filter((name) => name.includes('min-h-touch'))).toEqual([
+        'max-sm:min-h-touch',
+      ]);
+    }
+  });
+});

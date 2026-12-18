@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   PHONE_TEXT_REACH_CLASS,
   PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_PLACED_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
   PHONE_TOUCH_REACH_TIGHT_CLASS,
   TOUCH_REACH_CLASS,
 } from './touch-reach';
@@ -39,6 +41,39 @@ describe('the phone press-target helpers', () => {
     );
     expect(classes).not.toContain('max-sm:after:min-w-touch');
     for (const name of classes.filter((c) => c !== 'relative')) {
+      expect(name.startsWith('max-sm:after:'), name).toBe(true);
+    }
+  });
+
+  it('lays the tall box 40px tall and exactly as wide as the control, below sm', () => {
+    const classes = PHONE_TOUCH_REACH_TALL_CLASS.split(' ');
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'relative',
+        'max-sm:after:absolute',
+        'max-sm:after:h-touch',
+        'max-sm:after:w-full',
+        'max-sm:after:-translate-1/2',
+      ]),
+    );
+    expect(classes).not.toContain('max-sm:after:min-w-touch');
+    for (const name of classes.filter((c) => c !== 'relative')) {
+      expect(name.startsWith('max-sm:after:'), name).toBe(true);
+    }
+  });
+
+  it('lays the placed box like the first one but never makes the control relative', () => {
+    const classes = PHONE_TOUCH_REACH_PLACED_CLASS.split(' ');
+    expect(classes).not.toContain('relative');
+    expect(classes).toEqual(
+      expect.arrayContaining([
+        'max-sm:after:absolute',
+        'max-sm:after:h-touch',
+        'max-sm:after:min-w-touch',
+        'max-sm:after:-translate-1/2',
+      ]),
+    );
+    for (const name of classes) {
       expect(name.startsWith('max-sm:after:'), name).toBe(true);
     }
   });

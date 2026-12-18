@@ -14,7 +14,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
 import { ChangesReviewDialog } from './changes-review-dialog';
-import { splitName } from './review-tree-row';
+import { fitName, splitName } from './review-tree-row';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import {
   type ChangesPlan,
@@ -3035,5 +3035,80 @@ describe('ChangesReviewDialog — the gutter, as GitHub draws it', () => {
       'col-span-(--review-numbers)',
     );
     expect(band.children[1]!.textContent).toContain('@@ -1,2 +1,2 @@');
+  });
+});
+
+describe('ChangesReviewDialog — a wrapped line keeps its gutter whole', () => {
+  it('stretches the number cells and the sign over the whole row, keeps the numbers at its top and stands the + by its first line', async () => {
+    await mount(screen({ changes: [FILE_B] }));
+
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-path="src/b.ts"] [data-slot="review-diff-rows"] > .group\\/line',
+      ),
+    ];
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) {
+      expect(row.className).toContain('items-stretch');
+      expect(row.className).not.toContain('items-start');
+      const sign = row.querySelector<HTMLElement>(
+        '[data-slot="review-line-sign"]',
+      )!;
+      expect(sign.className).toContain('border-l');
+      expect(sign.className).toContain('border-border');
+      expect(sign.className).not.toContain('border-border/');
+    }
+    const number = must('Comment on new line 2');
+    expect(number.className).toContain('items-start');
+    for (const add of document.querySelectorAll<HTMLElement>(
+      '[data-slot="review-line-add"]',
+    )) {
+      expect(add.className).toContain('top-[0.625rem]');
+      expect(add.className).not.toContain('top-1/2');
+    }
+  });
+});
+
+describe('ChangesReviewDialog — a Viewed file’s tick takes its kind’s place', () => {
+  it('draws the tick where the kind’s dot stood, named with the kind, and no second tick among the marks', async () => {
+    await mount(
+      screen({
+        changes: [FILE_A, FILE_B],
+        review: review({ comments: [comment()] }),
+      }),
+    );
+    await press(must('Viewed src/a.ts'));
+
+    const row = document.querySelector<HTMLElement>(
+      '[role="treeitem"][title="src/a.ts"]',
+    )!;
+    const ticks = row.querySelectorAll('[data-slot="tree-viewed"]');
+    expect(ticks).toHaveLength(1);
+    expect(ticks[0]!.getAttribute('aria-label')).toBe('Viewed · modified');
+    expect(row.querySelector('[data-slot="tree-file-kind"]')).toBeNull();
+    expect(
+      row.querySelector('[data-slot="tree-marks"] [data-slot="tree-viewed"]'),
+    ).toBeNull();
+    expect(
+      row.querySelector('[data-slot="tree-marks"] [data-slot="tree-comments"]'),
+    ).not.toBeNull();
+  });
+});
+
+describe('fitName', () => {
+  const upTo = (room: number) => (candidate: string) =>
+    candidate.length <= room;
+
+  it('keeps a name that fits whole', () => {
+    expect(fitName('Chats.spec.tsx', upTo(20))).toBe('Chats.spec.tsx');
+  });
+
+  it('cuts the start behind one ellipsis with nothing between it and the extension', () => {
+    expect(fitName('agents-panel.spec.tsx', upTo(14))).toBe('agen….spec.tsx');
+  });
+
+  it('keeps the extension whole when only it fits', () => {
+    expect(fitName('Chats.spec.tsx', upTo(10))).toBe('….spec.tsx');
+    expect(fitName('Chats.spec.tsx', upTo(3))).toBe('….spec.tsx');
   });
 });

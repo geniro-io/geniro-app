@@ -68,7 +68,7 @@ export const STATUS_META: Record<
 const EXPAND_STEP = 20;
 
 const ROW_GRID =
-  'grid grid-cols-(--review-gutter) items-start font-mono text-xs leading-5';
+  'grid grid-cols-(--review-gutter) items-stretch font-mono text-xs leading-5';
 
 const NUMBER_CELL =
   'px-[8px] text-right whitespace-nowrap text-muted-foreground tabular-nums select-none';
@@ -742,7 +742,7 @@ function FileBody({
         aria-label={`Add a comment on ${side} line ${line}`}
         title="Add a comment — Shift-click another line to cover a range"
         className={cn(
-          'absolute top-1/2 -left-[6px] z-[1] flex size-[20px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
           shown && 'opacity-100',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -776,7 +776,7 @@ function FileBody({
         className={cn(
           NUMBER_CELL,
           GUTTER_TINT[kind],
-          'cursor-pointer text-[length:inherit] leading-[inherit] font-normal focus-outline-inset hover:text-primary focus-visible:text-primary',
+          'flex cursor-pointer items-start justify-end text-[length:inherit] leading-[inherit] font-normal focus-outline-inset hover:text-primary focus-visible:text-primary',
           picked && 'bg-primary/15 text-primary',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -845,7 +845,7 @@ function FileBody({
             <ChevronsDown className="size-[14px]" aria-hidden />
           </button>
         </span>
-        <span className="col-span-2 border-l border-border/70" />
+        <span className="col-span-2 border-l border-border" />
       </div>
     );
   };
@@ -908,7 +908,7 @@ function FileBody({
                   <span className={cn(BAND_GUTTER, 'py-[2px]')}>
                     {bandButton(hunkIndex)}
                   </span>
-                  <span className="col-span-2 min-w-0 border-l border-border/70 px-[8px] py-[2px] break-words">
+                  <span className="col-span-2 min-w-0 border-l border-border px-[8px] py-[2px] break-words">
                     {`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`}{' '}
                     {hunk.context.trim()}
                   </span>
@@ -957,7 +957,7 @@ function FileBody({
                   <span
                     data-slot="review-line-sign"
                     className={cn(
-                      'relative border-l border-border/70 text-center select-none',
+                      'relative border-l border-border text-center select-none',
                       row.kind === 'added' && 'text-success',
                       row.kind === 'removed' && 'text-destructive',
                     )}>

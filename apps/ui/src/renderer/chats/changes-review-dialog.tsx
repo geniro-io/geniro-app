@@ -1,4 +1,5 @@
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
@@ -1630,7 +1631,16 @@ function FilteredTree({
             selected: file.key === selected,
             dimmed: viewedOf(file),
             title: file.change.path,
-            lead: (
+            lead: viewedOf(file) ? (
+              <span
+                data-slot="tree-viewed"
+                role="img"
+                aria-label={`Viewed · ${status.label}`}
+                title={`Viewed · ${status.label}`}
+                className="flex text-success">
+                <Check className="size-[14px]" aria-hidden />
+              </span>
+            ) : (
               <span
                 data-slot="tree-file-kind"
                 role="img"
@@ -1641,7 +1651,7 @@ function FilteredTree({
               </span>
             ),
           },
-          marks: marksOf(file),
+          marks: { ...marksOf(file), viewed: false },
           draw: (slot) => (
             <>
               {slot}

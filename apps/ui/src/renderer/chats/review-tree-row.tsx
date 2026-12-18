@@ -1,7 +1,8 @@
 import { Check } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useMemo } from 'react';
 
-import { cn } from '../components/ui/utils';
+import { fitsWithin } from '../components/fits-within';
+import { useElementSize } from '../components/use-element-size';
 import { type CommentCounts, ReviewCommentsMark } from './review-comments-mark';
 
 export interface TreeMarks extends CommentCounts {
@@ -54,7 +55,48 @@ export function splitName(name: string): [string, string] {
   return [name.slice(0, at), name.slice(at)];
 }
 
-/** A row's name, cut in its middle when the row is short of room, then what follows it, which leaves the line whole before the name gives way. */
+/** A name shortened to what `fits` allows: its start cut first, behind one ellipsis, its extension kept whole. */
+export function fitName(
+  name: string,
+  fits: (candidate: string) => boolean,
+): string {
+  if (fits(name)) {
+    return name;
+  }
+  const [head, tail] = splitName(name);
+  const cut = (keep: number): string => `${head.slice(0, keep)}…${tail}`;
+  let low = 0;
+  let high = head.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(cut(middle))) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return cut(Math.max(0, low));
+}
+
+function TreeName({ name }: { name: string }): React.JSX.Element {
+  const [measure, { width }, element] = useElementSize<HTMLSpanElement>();
+  const shown = useMemo(() => {
+    const fits = fitsWithin(element, width, name);
+    return fits === null ? name : fitName(name, fits);
+  }, [element, width, name]);
+  return (
+    // The hidden copy of the whole name sizes the box, so cutting never narrows it.
+    <span
+      ref={measure}
+      data-slot="tree-name"
+      data-full={name}
+      className="block max-w-full min-w-0 overflow-hidden text-ellipsis whitespace-pre before:invisible before:block before:h-0 before:overflow-hidden before:content-[attr(data-full)]">
+      {shown}
+    </span>
+  );
+}
+
+/** A row's name, cut in its start when the row is short of room with its extension kept, then what follows it, which leaves the line whole before the name gives way. */
 export function TreeLine({
   name,
   trailing = null,
@@ -62,23 +104,11 @@ export function TreeLine({
   name: string;
   trailing?: ReactNode;
 }): React.JSX.Element {
-  const [head, tail] = splitName(name);
   return (
     <span
       data-slot="tree-line"
       className="flex h-[18px] min-w-0 flex-1 flex-wrap content-start items-center gap-x-[6px] overflow-hidden leading-[18px]">
-      <span
-        data-slot="tree-name"
-        className="flex max-w-full min-w-0 overflow-hidden whitespace-nowrap">
-        <span
-          className={cn(
-            'shrink-[10000] truncate',
-            head.length >= 4 && tail !== '' ? 'min-w-[2ch]' : 'min-w-0',
-          )}>
-          {head}
-        </span>
-        {tail === '' ? null : <span className="min-w-0 truncate">{tail}</span>}
-      </span>
+      <TreeName name={name} />
       {trailing === null ? null : (
         <span
           data-slot="tree-figures"

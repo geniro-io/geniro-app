@@ -154,6 +154,7 @@ function SharePanel({
   // read, and each rebuild would read the Keychain again.
   const { link, refresh } = sharing;
   const [url, setUrl] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -184,6 +185,7 @@ function SharePanel({
       return;
     }
     let cancelled = false;
+    setLinkError(null);
     void link(shareId)
       .then((found) => {
         if (!cancelled) {
@@ -192,7 +194,7 @@ function SharePanel({
       })
       .catch((err: unknown) => {
         if (!cancelled && !gone(err)) {
-          setError(describeDaemonError(err));
+          setLinkError(describeDaemonError(err));
         }
       });
     return () => {
@@ -277,23 +279,27 @@ function SharePanel({
         )
       ) : (
         <>
-          <div className="flex min-w-0 items-center gap-1">
-            <Input
-              readOnly
-              aria-label="Share link"
-              value={url ?? ''}
-              placeholder="Reading the link…"
-              className="min-w-0 flex-1 truncate text-xs"
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            {url !== null && (
-              <CopyButton
-                text={url}
-                label="Copy link"
-                className="max-sm:size-touch"
+          {url === null && linkError !== null ? (
+            <ErrorText className="text-xs">{linkError}</ErrorText>
+          ) : (
+            <div className="flex min-w-0 items-center gap-1">
+              <Input
+                readOnly
+                aria-label="Share link"
+                value={url ?? ''}
+                placeholder="Reading the link…"
+                className="min-w-0 flex-1 truncate text-xs"
+                onFocus={(event) => event.currentTarget.select()}
               />
-            )}
-          </div>
+              {url !== null && (
+                <CopyButton
+                  text={url}
+                  label="Copy link"
+                  className="max-sm:size-touch"
+                />
+              )}
+            </div>
+          )}
           {share !== null && (
             <>
               <p className="text-xs text-muted-foreground">

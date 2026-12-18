@@ -519,6 +519,8 @@ describe('a share the Mac changed meanwhile', () => {
       'the key for this link is no longer in the Keychain',
     );
     expect(button('Revoke')).toBeTruthy();
+    expect(linkField()).toBeNull();
+    expect(document.querySelector('button[aria-label="Copy link"]')).toBeNull();
     expect(fake.calls.listShares).toHaveBeenCalledTimes(2);
   });
 

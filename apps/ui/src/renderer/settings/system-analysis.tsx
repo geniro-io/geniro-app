@@ -692,9 +692,9 @@ function PastAnalyses({
           variant="ghost"
           className="self-start"
           title={`Read the next ${SYSTEM_ANALYSIS_PAGE_SIZE} older analyses.`}
-          disabled={loadingMore}
+          busy={loadingMore}
           onClick={onMore}>
-          {loadingMore ? 'Loading…' : 'Show all'}
+          Show all
         </Button>
       ) : null}
     </div>

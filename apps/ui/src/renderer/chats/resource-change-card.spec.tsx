@@ -8,11 +8,14 @@ import type {
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import { AgentIdentityContext } from '../agent-identity';
+import type { DaemonApis } from '../daemon-api';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
+import { AgentsApiContext } from './agents-api-context';
 import { ApprovalCard } from './approval-card';
 import {
   applySettingsWhenAcked,
@@ -417,6 +420,34 @@ describe('the card body', () => {
     const member = el.querySelector('[data-slot="resource-members"] li');
     expect(member?.textContent).toContain('Codex · gpt-5-codex');
     expect(member?.textContent).not.toContain('codex · gpt-5-codex');
+  });
+
+  it('names a member’s model as the CLI’s model menu does, once its list has answered', async () => {
+    const agentsApi = withVocabulary({
+      listAgentModels: vi.fn(async () => [
+        { id: 'gpt-5-codex', label: 'GPT-5 Codex', source: 'cli' as const },
+      ]),
+    } as never) as unknown as DaemonApis['agents'];
+    const el = render(
+      <AgentsApiContext.Provider value={agentsApi}>
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <ApprovalCard
+            toolName="import_team"
+            input={importInput}
+            requester="claude"
+            verdict={null}
+            requestId="req-1"
+            onRespond={vi.fn()}
+          />
+        </AgentIdentityContext.Provider>
+      </AgentsApiContext.Provider>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const member = el.querySelector('[data-slot="resource-members"] li');
+    expect(member?.textContent).toContain('Codex · GPT-5 Codex');
+    expect(member?.textContent).not.toContain('gpt-5-codex');
   });
 
   it('draws an export card with its replace notice', () => {

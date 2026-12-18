@@ -13,7 +13,7 @@ function RenderFailure({ error }: { error: unknown }): never {
  * Load the app's own chunk and render it — or, when that chunk cannot be
  * loaded, render the failure through the root `ErrorBoundary`.
  *
- * The app is imported DYNAMICALLY (see `main.tsx`), so it is a chunk like any
+ * The app is imported DYNAMICALLY (see `start-renderer.tsx`), so it is a chunk like any
  * lazy view and can go missing the same way: a page kept across an update
  * asks for the old build's file. With nothing catching the import, that left
  * a blank window with the reason in a console nobody can open on a phone.

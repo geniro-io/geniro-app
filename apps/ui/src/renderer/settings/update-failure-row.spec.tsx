@@ -128,7 +128,8 @@ describe('UpdateFailureRow', () => {
   it('will not retry while an update is already running', () => {
     const { el, onRetry } = render({ busy: true });
 
-    expect(button(el, 'Retry')!.disabled).toBe(true);
+    expect(button(el, 'Retry')!.getAttribute('aria-disabled')).toBe('true');
+    expect(button(el, 'Retry')!.getAttribute('aria-busy')).toBe('true');
     act(() => button(el, 'Retry')!.click());
     expect(onRetry).not.toHaveBeenCalled();
   });

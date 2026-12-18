@@ -99,6 +99,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { useTimeouts } from '../components/use-timeouts';
 import {
   createDaemonApis,
   daemonAnswerLost,
@@ -6528,7 +6529,10 @@ export function Chats({
         <ExpiryCauseContext.Provider
           value={
             (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
-            'turn-ended'
+            (requestId !== null &&
+            deadRequestKeys.has(`${item.runId}:${requestId}`)
+              ? 'closed'
+              : 'turn-ended')
           }>
           <ApprovalCard
             toolName={payloadString(item.payload, 'toolName') ?? 'tool'}
@@ -6699,6 +6703,7 @@ export function Chats({
   // Asked for once per opening, off the page's first rows: rows landing while
   // they load never start the wait over.
   const imagesAskedRunIdRef = useRef<string | null>(null);
+  const later = useTimeouts();
   useEffect(() => {
     if (activeRunId !== imagesAskedRunIdRef.current) {
       imagesAskedRunIdRef.current = null;
@@ -6751,7 +6756,7 @@ export function Chats({
         ...surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
       ]),
       new Promise((resolve) => {
-        setTimeout(resolve, OPENING_IMAGES_WAIT_MS);
+        later(() => resolve(undefined), OPENING_IMAGES_WAIT_MS);
       }),
     ]).then(() => {
       if (imagesAskedRunIdRef.current === runId) {
@@ -6765,6 +6770,7 @@ export function Chats({
     imagesReadRunId,
     loadMarkdownImage,
     readSurfaceAhead,
+    later,
   ]);
   // A thread restored from its window does not wait for the node readings: its
   // member rings fill in when those land.

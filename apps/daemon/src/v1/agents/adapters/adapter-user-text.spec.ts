@@ -13,6 +13,8 @@ import { GrokAdapter } from './grok/grok.adapter';
 const LOWERCASE_CLI_NAME =
   /(?<![\w./~-])(grok|codex|claude|cursor-agent|cursor)(?![\w/-]|\.\w)(?! (?:app-server|exec|resume|mcp|login|auth|agent|usage|update|acp|models|status))/;
 
+const LOWERCASE_PRODUCT_NAME = /(?<![\w./~<-])geniro(?![\w/-]|\.\w)/;
+
 const NOT_PROSE_KEYS = new Set(['expiredMarkers']);
 
 const MESSAGE_OPENING =
@@ -30,7 +32,19 @@ function adapterSources(dir: string): string[] {
   });
 }
 
-function stringsOf(path: string): string[] {
+function isLogArgument(node: ts.Node): boolean {
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (
+      ts.isCallExpression(parent) &&
+      /(?:^|\.)(?:logger\.\w+|log)$/.test(parent.expression.getText())
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function stringsOf(path: string, skipLogs = false): string[] {
   const source = ts.createSourceFile(
     path,
     readFileSync(path, 'utf8'),
@@ -39,6 +53,9 @@ function stringsOf(path: string): string[] {
   );
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
+    if (skipLogs && isLogArgument(node)) {
+      return;
+    }
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
       found.push(node.text);
     } else if (ts.isTemplateExpression(node)) {
@@ -76,6 +93,13 @@ function lowercaseNames(sentence: string): string[] {
   return sentence
     .split(/`[^`]*`/)
     .filter((part) => LOWERCASE_CLI_NAME.test(part))
+    .map(() => sentence);
+}
+
+function lowercaseProductName(sentence: string): string[] {
+  return sentence
+    .split(/`[^`]*`/)
+    .filter((part) => LOWERCASE_PRODUCT_NAME.test(part))
     .map(() => sentence);
 }
 
@@ -117,6 +141,25 @@ describe('the words every adapter publishes about its CLI', () => {
       [...readFileSync(path, 'utf8').matchAll(MESSAGE_OPENING)]
         .filter(([, opening]) => LOWERCASE_CLI_NAME.test(opening ?? ''))
         .map(([opening]) => `${relative(__dirname, path)}: ${opening.trim()}`),
+    );
+    expect(lowercase).toEqual([]);
+  });
+
+  it.each(Object.entries(ADAPTERS))(
+    'names the product Geniro, never geniro, in the sentences %s publishes',
+    (_kind, adapter) => {
+      expect(
+        sentencesOf(adapter.getConfig()).flatMap(lowercaseProductName),
+      ).toEqual([]);
+    },
+  );
+
+  it('writes the product name with a capital in every sentence an adapter source declares outside a log line', () => {
+    const lowercase = adapterSources(__dirname).flatMap((path) =>
+      stringsOf(path, true)
+        .filter((text) => /\s\S+\s/.test(text))
+        .flatMap(lowercaseProductName)
+        .map((sentence) => `${relative(__dirname, path)}: ${sentence}`),
     );
     expect(lowercase).toEqual([]);
   });

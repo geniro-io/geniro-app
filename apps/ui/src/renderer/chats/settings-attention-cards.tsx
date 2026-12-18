@@ -116,10 +116,10 @@ export function AgentUpdatesCard({
                   type="button"
                   variant="update"
                   size="sm"
-                  disabled={running}
+                  busy={running}
                   title={`Install the newer version of ${nameOf(detection.kind)}, as Settings does`}
                   onClick={() => void updates.update(detection.kind)}>
-                  {running ? 'Updating…' : 'Update'}
+                  Update
                 </Button>
               }>
               {result !== undefined && !result.ok && !running ? (
@@ -187,11 +187,12 @@ export function AgentSignInCard({
                 <Button
                   key={`${row.kind}:${row.configDir ?? ''}`}
                   type="button"
-                  disabled={busy}
+                  busy={starting}
+                  disabled={busy && !starting}
                   className={GALLERY_ACTION_CLASS}
                   title={`Sign ${accountName(row.kind, row.configDir)} in again, here, as Settings does`}
                   onClick={() => void login.start(row.kind, row.configDir)}>
-                  {starting ? 'Signing in…' : `Sign in to ${nameOf(row.kind)}`}
+                  {`Sign in to ${nameOf(row.kind)}`}
                 </Button>
               );
             })
@@ -225,10 +226,11 @@ export function AgentSignInCard({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={busy}
+                    busy={starting}
+                    disabled={busy && !starting}
                     title={`Sign ${text} in again, here, as Settings does`}
                     onClick={() => void login.start(row.kind, row.configDir)}>
-                    {starting ? 'Signing in…' : 'Sign in'}
+                    Sign in
                   </Button>
                 }
               />

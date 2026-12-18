@@ -3,19 +3,25 @@ import * as React from 'react';
 import { cn } from '../components/ui/utils';
 
 /**
- * Why a card can no longer be answered: its turn ended, or the agent stopped
- * waiting while the turn went on (an `unanswerable` row's `cause: 'withdrawn'`).
+ * Why a card can no longer be answered: its turn ended, the agent stopped
+ * waiting while the turn went on (an `unanswerable` row's `cause: 'withdrawn'`),
+ * or the daemon answered a verdict that it holds no such request (`closed`,
+ * whose reason it does not give).
  */
-export type ExpiryCause = 'turn-ended' | 'withdrawn';
+export type ExpiryCause = 'turn-ended' | 'withdrawn' | 'closed';
 
 /** The cause of the card drawn inside; a card drawn outside the transcript reads `turn-ended`. */
 export const ExpiryCauseContext =
   React.createContext<ExpiryCause>('turn-ended');
 
+const EXPIRED_WORDS: Readonly<Record<ExpiryCause, string>> = {
+  'turn-ended': '⏱ expired — the turn ended before an answer',
+  withdrawn: '⏱ expired — the agent stopped waiting for an answer',
+  closed: '⏱ expired — it is no longer waiting for an answer',
+};
+
 export function expiredText(cause: ExpiryCause): string {
-  return cause === 'withdrawn'
-    ? '⏱ expired — the agent stopped waiting for an answer'
-    : '⏱ expired — the turn ended before an answer';
+  return EXPIRED_WORDS[cause];
 }
 
 /** The one line an expired card says in place of its buttons. */

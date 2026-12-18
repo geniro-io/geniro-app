@@ -531,6 +531,11 @@ export interface RunStatusEvent {
   /** Monitors the user stopped that their agents were not told about yet, beside {@link monitorsOpen}. */
   monitorsStopped?: number;
   /**
+   * The geniro tools whose results this run's handed-back scripts still wait
+   * for, or `undefined` when this event says nothing about them.
+   */
+  scriptWaits?: string[];
+  /**
    * What this team run waits on while nobody in it works, null once somebody
    * does, or absent when the event says nothing about it.
    */
@@ -800,6 +805,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     monitorsChangedAt,
     monitorsOpen,
     monitorsStopped,
+    scriptWaits,
     callsWaiting,
     pullRequests,
     taskList,
@@ -931,6 +937,10 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
       : {}),
     ...(typeof monitorsStopped === 'number' && Number.isFinite(monitorsStopped)
       ? { monitorsStopped: Math.max(0, Math.trunc(monitorsStopped)) }
+      : {}),
+    ...(Array.isArray(scriptWaits) &&
+    scriptWaits.every((tool) => typeof tool === 'string')
+      ? { scriptWaits: scriptWaits }
       : {}),
     ...(callsWaiting === null || isCallsWait(callsWaiting)
       ? { callsWaiting }

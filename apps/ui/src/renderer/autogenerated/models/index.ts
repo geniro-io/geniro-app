@@ -4911,6 +4911,12 @@ export interface CommandCenterCardRun {
      */
     monitorsStopped: number;
     /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof CommandCenterCardRun
+     */
+    scriptWaits: Array<string>;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof CommandCenterCardRun
@@ -19189,6 +19195,12 @@ export interface RunDto {
      */
     monitorsStopped: number;
     /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof RunDto
+     */
+    scriptWaits: Array<string>;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof RunDto
@@ -27080,6 +27092,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     monitorsStopped: number;
+    /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    scriptWaits: Array<string>;
     /**
      * 
      * @type {RunCallsWait}

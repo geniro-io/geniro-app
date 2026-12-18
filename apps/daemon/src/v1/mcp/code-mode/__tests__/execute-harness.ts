@@ -229,6 +229,8 @@ export function buildExecuteServer(
 
 export interface SinkOptions {
   decide?: (toolName: string) => boolean | null;
+  /** Whether a late result reaches the caller's running turn; false when not given. */
+  lateResultJoinsTurn?: boolean;
   toolOutputLimitChars?: number;
   toolCallDeadlineMs?: number;
   folder?: string | null;
@@ -292,6 +294,7 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     announceAwaiting: () => {},
     openExecuteCall,
     deliverLater,
+    lateResultJoinsTurn: () => options.lateResultJoinsTurn ?? false,
     folder: () => options.folder ?? null,
     policy: () => ({
       mode: options.mode ?? 'ask',

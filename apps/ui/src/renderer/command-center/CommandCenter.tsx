@@ -926,6 +926,7 @@ export function CommandCenter({
       subagents: card.run.subagentsOut ?? 0,
       commands: card.run.shellsOpen ?? 0,
       monitors: card.run.monitorsOpen ?? 0,
+      scripts: card.run.scriptWaits ?? [],
     },
   });
 

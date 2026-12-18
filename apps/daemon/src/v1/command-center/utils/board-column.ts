@@ -13,6 +13,7 @@ type BoardRun = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'monitorsStopped'
+  | 'scriptWaits'
   | 'newestShellOpenedAt'
   | 'flag'
 >;
@@ -21,7 +22,8 @@ function heldForWork(run: BoardRun): boolean {
   return (
     (run.holdingFor ?? 0) > 0 ||
     (run.subagentsOut ?? 0) > 0 ||
-    (run.monitorsOpen ?? 0) > 0
+    (run.monitorsOpen ?? 0) > 0 ||
+    (run.scriptWaits ?? []).length > 0
   );
 }
 

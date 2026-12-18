@@ -124,6 +124,7 @@ export const ChatListItem = memo(function ChatListItem({
   subagents = 0,
   waitsFor = null,
   unit = null,
+  scripts = null,
   systemKind = null,
   agentKind = null,
   taskIdentifier = null,
@@ -359,6 +360,7 @@ export const ChatListItem = memo(function ChatListItem({
         subagents,
         waitsFor,
         unit,
+        scripts,
       }) ?? (lastMessage ? plainPreview(lastMessage) : null));
   const identities = useContext(AgentIdentityContext);
   const [editing, setEditing] = useState(false);

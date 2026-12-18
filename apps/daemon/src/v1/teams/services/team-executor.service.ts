@@ -162,6 +162,7 @@ import { RunGroupsService } from '../../agents/services/run-groups.service';
 import { RunKindRowsCache } from '../../agents/services/run-kind-rows.cache';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { RunTeardownService } from '../../agents/services/run-teardown.service';
+import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import { SkillHarvestStore } from '../../agents/services/skill-harvest.store';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
 import { SurfaceService } from '../../agents/services/surface.service';
@@ -230,6 +231,7 @@ import {
   refusedFolderAt,
 } from '../../agents/utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../../agents/utils/follow-up-background-work';
+import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import {
@@ -1251,6 +1253,8 @@ export class TeamExecutorService
     @Optional() private readonly monitorStops?: MonitorStopNotes,
     /** What each conversation's own task list holds. Optional for the positional specs. */
     @Optional() private readonly taskLists?: TaskListCaptureService,
+    /** Its handed-back script calls still running. Optional for the positional specs. */
+    @Optional() private readonly scriptWaits?: ScriptWaits,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -3437,7 +3441,7 @@ export class TeamExecutorService
     );
   }
 
-  /** The user's press on a stalled call: go on with it, or stop it. */
+  /** The user's press on a call: stop it, or go on with a stalled one. */
   async settleStalledCall(
     runId: string,
     memberId: string,
@@ -3451,7 +3455,7 @@ export class TeamExecutorService
       case 'not_stalled':
         throw new ConflictException(
           'CALL_NOT_STALLED',
-          'this agent is working again, so there is nothing to stop or resume',
+          'this agent is working again, so there is nothing to resume',
         );
       case 'done':
     }
@@ -4832,7 +4836,7 @@ export class TeamExecutorService
           announceAwaiting: () => this.announceAwaiting(runId),
           openExecuteCall: (_caller, code) =>
             this.openExecuteCalls.claim(`${runId}::${node.id}`, code),
-          deliverLater: async (caller, text, notice) => {
+          deliverLater: async (caller, text, tool) => {
             const hostWakes = this.hostWakes;
             if (hostWakes !== undefined) {
               const wake = (): void => {
@@ -4846,14 +4850,14 @@ export class TeamExecutorService
                       target: 'team',
                     },
                     text,
-                    notice,
+                    tool,
                   ),
                 );
               };
               const joined =
                 this.liveRuns.get(runId)?.joinConversation(caller, {
                   prompt: text,
-                  row: lateResultRow(notice, false),
+                  row: lateResultRow(tool, text, false),
                   onDropped: wake,
                 }) ?? false;
               if (!joined) {
@@ -4863,6 +4867,8 @@ export class TeamExecutorService
               await this.sendMessage(runId, text);
             }
           },
+          lateResultJoinsTurn: () =>
+            joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
           folder: cwdOf,
         }),
       ),
@@ -4964,6 +4970,7 @@ export class TeamExecutorService
         this.backgroundWork.newestShellOpenedAt(run.id),
         this.callBroker.callsWaiting(run.id),
         this.monitorStops?.count(run.id) ?? 0,
+        this.scriptWaits?.toolsOf(run.id) ?? [],
       ),
     );
   }
@@ -12408,7 +12415,7 @@ export class TeamExecutorService
         cancelRequested ||
         (runFinished && !reopened) ||
         !liveConversations.has(caller) ||
-        this.adapterFor(node.agent).getConfig().followUp.interrupts
+        !joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp)
       ) {
         return false;
       }

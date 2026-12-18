@@ -48,8 +48,9 @@ export interface RunAtSnapshot {
 /**
  * The pull requests an analysed run itself named — opened, touched, or
  * recorded an outcome for, up to its snapshot — each with its done marks and
- * its GitHub life, read for every run of one analysis read in one budget. No
- * other pull request is ever asked about.
+ * its GitHub life, read for every run of one analysis read before `deadline`
+ * (the instant its caller must have answered by). No other pull request is
+ * ever asked about.
  */
 @Injectable()
 export class PullRequestAfterDoneService {
@@ -72,6 +73,7 @@ export class PullRequestAfterDoneService {
       number: number;
       host?: string;
     },
+    deadline: number,
   ): Promise<RunPullRequestLife | null> {
     const githubLinks = new RegExp(
       `github\\.com/([\\w.-]+)/([\\w.-]+)/pull/${named.number}(?!\\d)`,
@@ -131,7 +133,7 @@ export class PullRequestAfterDoneService {
       at.snapshotSeq,
       MAX_DONE_MARK_ROWS,
     );
-    const reads = await this.lifecycles.readMany([ref]);
+    const reads = await this.lifecycles.readMany([ref], deadline);
     return {
       key,
       ...ref,
@@ -140,9 +142,10 @@ export class PullRequestAfterDoneService {
     };
   }
 
-  /** `only`, when given, asks GitHub about that pull request alone; the rest answer `read-budget-spent` unless cached. */
+  /** `only`, when given, asks GitHub about that pull request alone; the rest answer `read-budget-spent` unless cached, as does any not read by `deadline`. */
   async forRuns(
     runs: readonly RunAtSnapshot[],
+    deadline: number,
     only?: (key: string) => boolean,
   ): Promise<Map<string, RunPullRequestLife[]>> {
     const perRun: {
@@ -193,6 +196,7 @@ export class PullRequestAfterDoneService {
       perRun
         .flatMap(({ entries }) => entries)
         .filter((entry) => only === undefined || only(entry.key)),
+      deadline,
     );
     return new Map(
       perRun.map(({ runId, entries }) => [

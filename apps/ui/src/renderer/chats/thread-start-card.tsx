@@ -88,7 +88,7 @@ const STATE_META: Record<
   started: {
     label: 'Started',
     icon: CircleCheck,
-    attention: 'working',
+    attention: 'done',
     note: null,
   },
   declined: {

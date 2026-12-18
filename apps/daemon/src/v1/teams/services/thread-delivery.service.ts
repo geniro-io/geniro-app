@@ -37,6 +37,7 @@ import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { ThreadInboxService } from '../../agents/services/thread-inbox.service';
+import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { KeyedChain } from '../../agents/utils/keyed-chain';
 import { persistItemAndEmit } from '../../agents/utils/persist-item';
 import { originFields } from '../../agents/utils/row-origin';
@@ -521,11 +522,7 @@ export class ThreadDeliveryService implements OnModuleInit {
         ? undefined
         : this.adapters.all().get(run.agentKind);
     const followUp = adapter?.getConfig().followUp;
-    if (
-      followUp === undefined ||
-      followUp.unavailableReason !== null ||
-      followUp.interrupts
-    ) {
+    if (followUp === undefined || !joinsRunningTurn(followUp)) {
       return 'busy';
     }
     if (overBudget) {

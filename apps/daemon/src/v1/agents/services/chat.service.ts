@@ -162,6 +162,7 @@ import {
 import { firstTurnWindow } from '../utils/first-turn-window';
 import { refusedFolderAt } from '../utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../utils/follow-up-background-work';
+import { joinsRunningTurn } from '../utils/follow-up-joins';
 import { isHostActionCall } from '../utils/host-action';
 import {
   isHostAnalysisReadCall,
@@ -391,6 +392,7 @@ import { RunHoldRegistry } from './run-hold.registry';
 import { RunOutcomeBroker } from './run-outcome.broker';
 import { RunTeardownService } from './run-teardown.service';
 import { RunWriteQueue } from './run-write.queue';
+import { ScriptWaits } from './script-waits.registry';
 import { SkillHarvestStore } from './skill-harvest.store';
 import { SurfaceBroker, type SurfaceDrawer } from './surface.broker';
 import { SurfaceService } from './surface.service';
@@ -1100,6 +1102,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
     /** Stopped monitors its agent was not told about. Optional for the positional specs. */
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    /** Its handed-back script calls still running. Optional for the positional specs. */
+    @Optional() private readonly scriptWaits?: ScriptWaits,
   ) {}
 
   /**
@@ -10250,7 +10254,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       announceAwaiting: () => this.announceAwaiting(runId),
       openExecuteCall: (_caller, code) =>
         this.openExecuteCalls.claim(runId, code),
-      deliverLater: async (caller, text, notice) => {
+      deliverLater: async (caller, text, tool) => {
         const hostWakes = this.hostWakes;
         if (hostWakes === undefined) {
           await this.sendMessage(runId, text);
@@ -10267,12 +10271,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 target: 'chat',
               },
               text,
-              notice,
+              tool,
             ),
           );
         };
-        const followUp = adapter.getConfig().followUp;
-        if (followUp.unavailableReason !== null || followUp.interrupts) {
+        if (!joinsRunningTurn(adapter.getConfig().followUp)) {
           wake();
           return;
         }
@@ -10284,7 +10287,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         try {
           await this.sendMessage(runId, text, [], {
             joinOnly: true,
-            hostRow: lateResultRow(notice, false),
+            hostRow: lateResultRow(tool, text, false),
             deliveryId,
           });
         } catch (err) {
@@ -10299,6 +10302,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           wake();
         }
       },
+      lateResultJoinsTurn: () => joinsRunningTurn(adapter.getConfig().followUp),
       folder: () => cwd,
       policy,
     };
@@ -10812,6 +10816,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       this.backgroundWork.newestShellOpenedAt(run.id),
       null,
       this.monitorStops?.count(run.id) ?? 0,
+      this.scriptWaits?.toolsOf(run.id) ?? [],
     );
   }
 

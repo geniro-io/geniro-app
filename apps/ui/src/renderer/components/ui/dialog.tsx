@@ -281,6 +281,7 @@ export function Dialog({
       <div
         ref={cardRef}
         tabIndex={-1}
+        inert={leaving}
         onKeyDown={trapCardTab}
         onInput={(event) => {
           if (isTypedInput(event.target)) {
@@ -298,6 +299,7 @@ export function Dialog({
           // edge went unused, so the list showed fewer rows than it could.
           'relative z-10 flex max-h-full w-full max-w-[400px] animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
           fullScreen && 'h-full max-w-none rounded-none border-0 shadow-none',
+          leaving && 'pointer-events-none',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>

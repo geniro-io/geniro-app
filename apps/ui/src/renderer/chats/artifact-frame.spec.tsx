@@ -12,6 +12,7 @@ import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import {
   FRAME_STEP_MS,
+  HISTORY_CAP,
   MAX_FRAME_STEPS,
 } from '../components/use-phone-back-entry';
 import {
@@ -699,9 +700,16 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     const backs = frameEntries(3);
     const go = vi.spyOn(history, 'go');
     await fromFrame({ type: 'traversed' });
-    expect(
-      document.body.querySelector('[role="dialog"][data-leaving]'),
-    ).not.toBeNull();
+    const hidden = document.body.querySelector<HTMLElement>(
+      '[role="dialog"][data-leaving]',
+    );
+    expect(hidden).not.toBeNull();
+    expect(hidden!.classList.contains('pointer-events-none')).toBe(false);
+    const card = hidden!.querySelector<HTMLElement>(
+      ':scope > [tabindex="-1"]',
+    )!;
+    expect(card.hasAttribute('inert')).toBe(true);
+    expect(card.classList.contains('pointer-events-none')).toBe(true);
     await until(() => onClose.mock.calls.length > 0);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(backs()).toBe(4);
@@ -761,17 +769,37 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     expect(landedUnderTheView()).toBe(true);
   });
 
-  it('takes no more than its most steps over a history that grew past them, then closes', async () => {
+  it('steps over every entry a page added while the history is under the browser’s cap', async () => {
     const onClose = vi.fn<() => void>();
     const { close } = await openFullScreen(onClose);
-    for (let step = 0; step < MAX_FRAME_STEPS + 5; step += 1) {
+    const entries = MAX_FRAME_STEPS + 5;
+    const backs = frameEntries(entries);
+    expect(history.length).toBeLessThan(HISTORY_CAP);
+    close();
+    await until(
+      () => onClose.mock.calls.length > 0,
+      FRAME_STEP_MS * (entries + 6),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(entries + 1);
+    expect(landedUnderTheView()).toBe(true);
+  }, 15_000);
+
+  it('takes no more than its most steps in a history at the browser’s cap, then closes', async () => {
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
+    for (
+      let pushed = 0;
+      pushed <= MAX_FRAME_STEPS || history.length < HISTORY_CAP;
+      pushed += 1
+    ) {
       history.pushState(history.state, '');
     }
     const back = vi.spyOn(history, 'back').mockImplementation(() => {});
     close();
     await until(
       () => onClose.mock.calls.length > 0,
-      FRAME_STEP_MS * (MAX_FRAME_STEPS + 4),
+      FRAME_STEP_MS * (MAX_FRAME_STEPS + 6),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(back).toHaveBeenCalledTimes(MAX_FRAME_STEPS + 1);

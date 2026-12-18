@@ -62,13 +62,16 @@ function goBack(depth: number): void {
  * onto this document's own entry, and nothing is taken past it; a close whose
  * last step raised none ends there all the same.
  */
-export const FRAME_STEP_MS = 200;
+export const FRAME_STEP_MS = 120;
 
 /**
- * The most steps one close takes over a frame's entries. A history at the
- * browser's cap has dropped its oldest entries, the page's own among them, so
- * no step may land; past this many the page closes and leaves the rest.
+ * The fewest entries a browser keeps for one tab (Chrome's). A history this
+ * long may have dropped its oldest entries, the page's own among them, so no
+ * step may land.
  */
+export const HISTORY_CAP = 50;
+
+/** The most steps one close takes over a frame's entries in a history at {@link HISTORY_CAP}. */
 export const MAX_FRAME_STEPS = 20;
 
 /**
@@ -373,12 +376,12 @@ export function usePhoneBackEntry(
         navigation === undefined &&
         tokenRef.current !== null
       ) {
+        const grown = Math.max(0, history.length - heldLengthRef.current);
         const steps =
           depth +
-          Math.min(
-            MAX_FRAME_STEPS,
-            Math.max(0, history.length - heldLengthRef.current),
-          );
+          (history.length >= HISTORY_CAP
+            ? Math.min(MAX_FRAME_STEPS, grown)
+            : grown);
         settleFor(tokenRef.current, FRAME_STEP_MS * (steps + 2));
         stepsRef.current = { left: steps, timer: null };
         if (steps > depth) {

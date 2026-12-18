@@ -2,7 +2,10 @@ import { useContext, useEffect, useRef, useState } from 'react';
 
 import { EXTERNAL_LINK_SCHEMES } from '../../shared/link-schemes';
 import { ErrorBanner } from '../components/error-banner';
-import { ViewerCloseContext } from '../components/ui/dialog';
+import {
+  ViewerCloseContext,
+  ViewerFrameDepthContext,
+} from '../components/ui/dialog';
 import { closeTopEscapeLayer } from '../components/ui/escape-layers';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
@@ -29,8 +32,8 @@ import { pathToOpen, useShowInFinder } from './use-show-in-finder';
  *
  * TWIN PARSER: apps/daemon/src/v1/agents/utils/artifact-page.ts — the page half of
  * this channel. The frame sends `ready`, `height`, `link`, `picture`, `escape`,
- * `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`)
- * and `traversed`;
+ * `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`),
+ * `traversed` and `depth`;
  * the host sends `theme` and `answers`. There is no
  * generated type for a `postMessage` payload, so the two files are the whole
  * contract.
@@ -51,6 +54,13 @@ const PICTURE_SOURCE =
 interface FramePicture {
   src: string;
   alt: string;
+}
+
+/** A frame's reported depth, as a count of entries; 0 when unreadable. */
+function frameDepthOf(depth: unknown): number {
+  return typeof depth === 'number' && Number.isInteger(depth) && depth > 0
+    ? depth
+    : 0;
 }
 
 function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
@@ -158,6 +168,10 @@ export const MAX_INLINE_HEIGHT = 520;
  * before the app's, arrives as `traversed` and closes the full-screen view the
  * same way: Back leaves the page at once rather than turning its slides back.
  *
+ * In a full-screen view the page also reports how many history entries it
+ * stands above its first (`depth`), which the view's close steps over at once
+ * where the browser has no Navigation API.
+ *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
  * embedder's CSP — see {@link ARTIFACT_PAGE_CSP} in the daemon's
  * `utils/artifact-page.ts` for what that would cost.
@@ -192,6 +206,7 @@ export function ArtifactFrame({
 }): React.JSX.Element {
   const urlFor = useContext(ArtifactUrlContext);
   const closeViewer = useContext(ViewerCloseContext);
+  const reportFrameDepth = useContext(ViewerFrameDepthContext);
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
@@ -354,6 +369,7 @@ export function ArtifactFrame({
         value?: unknown;
         seq?: unknown;
         gesture?: unknown;
+        depth?: unknown;
       };
       if (message.source !== FRAME_SOURCE) {
         return;
@@ -361,6 +377,12 @@ export function ArtifactFrame({
       if (message.type === 'ready') {
         postTheme();
         restoreAnswers();
+        return;
+      }
+      if (message.type === 'depth') {
+        if (fill) {
+          reportFrameDepth?.(frameDepthOf(message.depth));
+        }
         return;
       }
       if (message.type === 'link') {
@@ -436,7 +458,15 @@ export function ArtifactFrame({
     finder.show,
     fill,
     closeViewer,
+    reportFrameDepth,
   ]);
+
+  useEffect(() => {
+    if (!fill) {
+      return;
+    }
+    return () => reportFrameDepth?.(0);
+  }, [fill, reportFrameDepth, artifact.artifactId, artifact.version]);
 
   // Answers still settling when the frame goes are kept, not dropped.
   useEffect(() => saveAnswers, [saveAnswers]);

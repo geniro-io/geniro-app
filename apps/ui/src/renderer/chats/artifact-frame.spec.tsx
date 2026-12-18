@@ -597,6 +597,41 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     );
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('steps over the page’s own entries in one go where the browser has no Navigation API', async () => {
+    history.replaceState(null, '');
+    expect((window as { navigation?: unknown }).navigation).toBeUndefined();
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <Dialog open fullScreen onClose={() => {}} title="Migration plan">
+            <ArtifactFrame artifact={ARTIFACT} fill />
+          </Dialog>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    const source = document.body.querySelector(
+      '[role="dialog"] iframe',
+    )!.contentWindow;
+    const fromFrame = (data: Record<string, unknown>): void => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { source: 'geniro-artifact', ...data },
+          source,
+        }),
+      );
+    };
+    await act(async () => {
+      fromFrame({ type: 'depth', depth: 3 });
+      fromFrame({ type: 'traversed' });
+    });
+    expect(go).toHaveBeenCalledWith(-4);
+    go.mockRestore();
+  });
 });
 
 describe('ArtifactFrame — a folder button on the page', () => {

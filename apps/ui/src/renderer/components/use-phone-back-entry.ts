@@ -34,18 +34,21 @@ const held = new Set<string>();
  * Goes `depth` entries back in this document's own history. A frame on the page
  * adds entries to the same history (an agent's page turning its slides), so
  * `history.go` would step back inside the frame; the Navigation API lists this
- * document's entries alone, where the browser has it.
+ * document's entries alone, where the browser has it. Where it has not, the
+ * `framesAbove` entries a frame stands above this document's current one are
+ * stepped over in the same `history.go`.
  */
-function goBack(depth: number): void {
+function goBack(depth: number, framesAbove = 0): void {
   const navigation = (window as { navigation?: Navigation }).navigation;
   const index = navigation?.currentEntry?.index ?? -1;
   const target =
     index >= depth ? navigation?.entries()[index - depth] : undefined;
   if (navigation === undefined || target === undefined) {
-    if (depth === 1) {
+    const steps = depth + framesAbove;
+    if (steps === 1) {
       history.back();
     } else {
-      history.go(-depth);
+      history.go(-steps);
     }
     return;
   }
@@ -107,7 +110,14 @@ export function usePhoneBackEntry(
   owner: string,
   open: boolean,
   onBack: () => void,
-  { stackedOwners = [] }: { stackedOwners?: readonly string[] } = {},
+  {
+    stackedOwners = [],
+    framesAbove,
+  }: {
+    stackedOwners?: readonly string[];
+    /** How many entries a frame inside the page stands above the page's own, read at each way back. */
+    framesAbove?: () => number;
+  } = {},
 ): () => void {
   const stacked = stackedOwners.join(' ');
   const openRef = useRef(open);
@@ -126,6 +136,10 @@ export function usePhoneBackEntry(
   useEffect(() => {
     stackedRef.current = stacked;
   }, [stacked]);
+  const framesAboveRef = useRef(framesAbove);
+  useEffect(() => {
+    framesAboveRef.current = framesAbove;
+  }, [framesAbove]);
 
   const hold = (token: string): void => {
     tokenRef.current = token;
@@ -239,7 +253,10 @@ export function usePhoneBackEntry(
         tokenRef.current === null ? -1 : stack.lastIndexOf(tokenRef.current);
       pushedRef.current = false;
       poppingRef.current = true;
-      goBack(index < 0 ? 1 : stack.length - index);
+      goBack(
+        index < 0 ? 1 : stack.length - index,
+        framesAboveRef.current?.() ?? 0,
+      );
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry
       // took it, so the page closes without one.

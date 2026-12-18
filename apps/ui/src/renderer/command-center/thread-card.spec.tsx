@@ -10,6 +10,7 @@ import {
   type ThreadArchiveOf,
 } from '../components/thread-archive';
 import type { ThreadAttention } from '../components/thread-labels';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import {
   ThreadCard,
   threadCardHeight,
@@ -278,6 +279,18 @@ describe('ThreadCard — content', () => {
 
     expect(answer.className).toContain('bg-accent');
     expect(answer.className).not.toContain('bg-primary');
+  });
+
+  it('stretches Answer to a 40px phone press box without growing it', () => {
+    const answer = render({
+      attention: 'question',
+      onAnswer: () => undefined,
+    }).querySelector<HTMLElement>('[data-slot="thread-card-answer"]')!;
+
+    expect(answer.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+    expect(answer.className).toContain('max-sm:h-[30px]');
   });
 
   it('marks only a question card with the straight attention bar', () => {

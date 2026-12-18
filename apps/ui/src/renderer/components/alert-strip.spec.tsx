@@ -15,6 +15,7 @@ import {
   SERVICE_STUCK,
   socketFailureReason,
 } from './alert-strip';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -349,6 +350,14 @@ describe('AlertStrip', () => {
     render({ alerts: [lowDisk], onOpenStorage });
     act(() => button('Open Storage')?.click());
     expect(onOpenStorage).toHaveBeenCalledTimes(1);
+  });
+
+  it('stretches the dismiss cross of an alert to a 40px phone press box', () => {
+    render({ alerts: [alert('a1')] });
+
+    expect(button('Dismiss alert')?.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
   });
 
   it('dismisses one alert by its id', () => {

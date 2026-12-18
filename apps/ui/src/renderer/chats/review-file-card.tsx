@@ -323,6 +323,7 @@ export function ReviewFileCard({
             onCheckedChange={onViewedChange}
             label="Viewed"
             aria-label={`Viewed ${change.path}`}
+            compact
           />
         </span>
       </header>

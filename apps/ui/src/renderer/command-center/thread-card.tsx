@@ -45,6 +45,7 @@ import {
 } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 export type ThreadCardStatus =
@@ -621,7 +622,10 @@ export function ThreadCard({
             variant="secondary"
             size="sm"
             data-slot="thread-card-answer"
-            className="h-[24px] rounded-md px-[10px] max-sm:h-[30px]"
+            className={cn(
+              'h-[24px] rounded-md px-[10px] max-sm:h-[30px]',
+              PHONE_TOUCH_REACH_TALL_CLASS,
+            )}
             onClick={(event) => onAnswer(event.currentTarget)}>
             {answerKind === 'approval' ? 'Review' : 'Answer'}
           </Button>

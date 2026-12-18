@@ -4010,6 +4010,20 @@ describe('ApprovalCard — a move of MCP servers', () => {
     expect(tickOf(el)?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('draws the copy-keys tick as a 40px row on a phone', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const names = tickOf(el)!.className.split(/\s+/);
+    expect(names).toContain('max-sm:min-h-touch');
+    expect(names).not.toContain('max-sm:after:h-touch');
+  });
+
   it('draws no tick on a move that offers no option', () => {
     const el = render(
       <ApprovalCard

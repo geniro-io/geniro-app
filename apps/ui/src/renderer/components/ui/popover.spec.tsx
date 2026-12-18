@@ -390,6 +390,28 @@ describe('Popover — anchor="viewport"', () => {
     expect(panel?.style.top).toBe('');
   });
 
+  it('flips a panel up when its room below stops at the phone tab bar', () => {
+    const bar = document.createElement('nav');
+    bar.setAttribute('data-slot', 'bottom-tab-bar');
+    bar.getBoundingClientRect = () =>
+      ({ top: 700, bottom: 748, left: 0, right: 390, height: 48 }) as DOMRect;
+    const restore = stubPanelBox({ height: 300, width: 260 });
+    try {
+      const rect = { top: 400, bottom: 440, right: 300 };
+      const clear = panelOf(render(<Harness anchor="viewport" rect={rect} />));
+      expect(clear?.style.top).toBe('446px');
+
+      document.body.appendChild(bar);
+      const placed = panelOf(render(<Harness anchor="viewport" rect={rect} />));
+
+      expect(placed?.style.bottom).toBe(`${window.innerHeight - 400 + 6}px`);
+      expect(placed?.style.top).toBe('');
+    } finally {
+      bar.remove();
+      restore();
+    }
+  });
+
   it('renders nothing until the trigger has been measured', () => {
     // Painting anyway would put the panel at the ancestor-relative position for
     // a frame before it jumped. No ref = no panel, rather than a misplaced one.

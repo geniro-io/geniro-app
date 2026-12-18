@@ -372,13 +372,13 @@ describe('PullRequestLifecycleService', () => {
       ]);
     });
 
-    it('answers a read that joins one already running read-budget-spent by its own deadline, while the first still gets the reading', async () => {
+    it('ends a read that joins a running one at its own earlier deadline: a caller that began first can reach the pull request second', async () => {
       vi.useFakeTimers();
       vi.setSystemTime(START);
-      const { service, calls } = slowService(20_000);
+      const { service, calls } = slowService(8_000);
       let joinedAt = 0;
 
-      const first = service.read(ref, Infinity);
+      const first = service.read(ref, START + 20_000);
       const joined = service.read(ref, START + 5_000).then((read) => {
         joinedAt = Date.now();
         return read;

@@ -1,7 +1,11 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind, PracticeStepId } from '../shared/contracts';
-import type { DaemonHandle, DaemonMigration } from '../shared/contracts';
+import type {
+  DaemonHandle,
+  DaemonMigration,
+  DaemonStartPhase,
+} from '../shared/contracts';
 import { matchesShortcut, type MenuCommand } from '../shared/shortcuts';
 import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
@@ -57,7 +61,7 @@ import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
-import { DaemonClient } from './daemon-client';
+import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
 import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
 import { recordUiFreezes } from './debug/ui-freeze-recorder';
@@ -217,6 +221,13 @@ function currentRoute(
 
 // A socket failure this soon after a Retry brought the daemon back is the socket catching up.
 const RETRY_SETTLE_MS = 6_000;
+
+// Main's autopilot holds no socket until it finds a project armed, so a switch just turned on is told to it here.
+function nudgeAutopilotOn(event: ProjectsChangedEvent): void {
+  if (!event.textsOnly) {
+    void window.geniro.nudgeAutopilot().catch(() => undefined);
+  }
+}
 
 export function App(): React.JSX.Element {
   // Read once, before the first render decides anything: a pasted link must
@@ -746,12 +757,26 @@ export function App(): React.JSX.Element {
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
 
   const [startingAfterRetry, setStartingAfterRetry] = useState(false);
+  const [startingElsewhere, setStartingElsewhere] = useState(false);
   const startingSinceRef = useRef<number | null>(null);
   const lossProbeRef = useRef(0);
   const holdStarting = useLatestCallback((since: number | null): void => {
     startingSinceRef.current = since;
     setStartingAfterRetry(since !== null);
   }, []);
+  const followStart = useLatestCallback(
+    (phase: DaemonStartPhase): void => {
+      if (connected) {
+        setStartingElsewhere(false);
+        return;
+      }
+      setStartingElsewhere(phase === 'starting');
+      if (phase !== 'starting') {
+        holdStarting(phase === 'started' ? Date.now() : null);
+      }
+    },
+    [holdStarting],
+  );
   const reportSocketLoss = useLatestCallback((): void => {
     const since = startingSinceRef.current;
     if (since !== null && Date.now() - since < RETRY_SETTLE_MS) {
@@ -762,6 +787,7 @@ export function App(): React.JSX.Element {
       setConnectionError(socketFailureReason(null));
       return;
     }
+    setConnectionError((held) => held ?? socketFailureReason(true));
     lossProbeRef.current += 1;
     const asked = lossProbeRef.current;
     void macAnswers().then((answers) => {
@@ -823,6 +849,9 @@ export function App(): React.JSX.Element {
       });
       client.onTeamsChanged(announceTeamsChanged);
       client.onReconnect(announceTeamsChanged);
+      if (!isRemoteRuntime()) {
+        client.onProjectsChanged(nudgeAutopilotOn);
+      }
       if (isRemoteRuntime()) {
         client.onAppSettingsChanged(announceRemoteSettingsChanged);
         client.onReconnect(announceRemoteSettingsChanged);
@@ -881,7 +910,7 @@ export function App(): React.JSX.Element {
     }
     return {
       reason: connectionError ?? startError,
-      retrying: reconnecting || startingAfterRetry,
+      retrying: reconnecting || startingElsewhere || startingAfterRetry,
       onRetry: () => void connectDaemon({ retry: true }),
     };
   }, [
@@ -891,6 +920,7 @@ export function App(): React.JSX.Element {
     startError,
     connectionError,
     reconnecting,
+    startingElsewhere,
     startingAfterRetry,
     connectDaemon,
   ]);
@@ -908,6 +938,7 @@ export function App(): React.JSX.Element {
     let cancelled = false;
     const unsubscribeRestart = window.geniro.onDaemonRestarted(attachDaemon);
     const unsubscribeMigrating = window.geniro.onDaemonMigrating(setMigrating);
+    const unsubscribeStarting = window.geniro.onDaemonStarting(followStart);
     void window.geniro.getStatus().then((status) => {
       if (cancelled) {
         return;
@@ -925,9 +956,10 @@ export function App(): React.JSX.Element {
       cancelled = true;
       unsubscribeRestart();
       unsubscribeMigrating();
+      unsubscribeStarting();
       clientRef.current?.close();
     };
-  }, [attachDaemon, connectDaemon]);
+  }, [attachDaemon, connectDaemon, followStart]);
 
   const handleOnboardingDone = useLatestCallback(
     (destination?: FirstLaunch): void => {

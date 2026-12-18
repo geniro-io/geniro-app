@@ -463,7 +463,26 @@ export class RemoteGateway {
     // this same origin, so nothing here is ever answering a legitimate
     // cross-origin request, and a CORS header would only ever help an
     // illegitimate one.
-    if (url.pathname.startsWith(REMOTE_ROUTE_PREFIX)) {
+    const own = url.pathname.startsWith(REMOTE_ROUTE_PREFIX);
+    const proxied =
+      url.pathname === '/health' ||
+      url.pathname.startsWith('/v1/') ||
+      url.pathname === '/ws' ||
+      url.pathname.startsWith('/ws/');
+    // The same Origin check the `/ws` upgrade makes, for the same reason, on
+    // every arm that acts: the gateway's own routes (the bridge starts the
+    // daemon) and the proxied ones. The cookie's `SameSite` ignores PORTS, so
+    // a page served from any other port on this Mac's LAN address is
+    // same-site and the browser attaches the cookie to its requests here. A
+    // request with no Origin is the page's own same-origin GET and passes as
+    // it always has; a same-origin POST names this gateway (or the tunnel's
+    // public origin), which the check admits exactly as it does for `/ws`.
+    if ((own || proxied) && !this.originAllowed(req)) {
+      res.writeHead(403, { 'content-type': 'text/plain' });
+      res.end('forbidden origin');
+      return;
+    }
+    if (own) {
       await this.routeOwn(req, res, url);
       return;
     }
@@ -474,24 +493,7 @@ export class RemoteGateway {
     // that looks like a success. This app's own client asks for websocket
     // only, so nothing today depends on it; answering it correctly is what
     // stops the fallback being a trap for the next client that does.
-    if (
-      url.pathname === '/health' ||
-      url.pathname.startsWith('/v1/') ||
-      url.pathname === '/ws' ||
-      url.pathname.startsWith('/ws/')
-    ) {
-      // The same Origin check the `/ws` upgrade makes, for the same reason.
-      // The cookie's `SameSite` ignores PORTS, so a page served from any
-      // other port on this Mac's LAN address is same-site and the browser
-      // attaches the cookie to its requests here. A request with no Origin
-      // is the page's own same-origin GET and passes as it always has; a
-      // same-origin POST names this gateway (or the tunnel's public origin),
-      // which the check admits exactly as it does for `/ws`.
-      if (!this.originAllowed(req)) {
-        res.writeHead(403, { 'content-type': 'text/plain' });
-        res.end('forbidden origin');
-        return;
-      }
+    if (proxied) {
       // The pairing gate, on the surface that most needs it: `proxyHttp`
       // injects the daemon's bearer token, so an ungated arm here hands an
       // unpaired stranger the credential the daemon's own guard exists to

@@ -3,6 +3,8 @@ import * as React from 'react';
 
 import type { RunConfig } from '../../shared/contracts';
 import { Menu } from '../components/ui/menu';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import type { ProjectRef } from '../projects/use-projects';
 import { runConfigMenuGroups } from './run-config-picker';
 
@@ -76,7 +78,10 @@ export function NewChatButton({
           setOpen(false);
           onNewChat();
         }}
-        className="flex h-full cursor-pointer items-center rounded-l-control pr-[1px] pl-[7px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
+        className={cn(
+          'flex h-full cursor-pointer items-center rounded-l-control pr-[1px] pl-[7px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]',
+          PHONE_TOUCH_REACH_TALL_CLASS,
+        )}>
         <SquarePen aria-hidden="true" className="size-[15px] shrink-0" />
       </button>
       <button
@@ -89,7 +94,10 @@ export function NewChatButton({
         aria-expanded={open}
         title="Saved configurations"
         onClick={() => setOpen((current) => !current)}
-        className="flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]">
+        className={cn(
+          'flex h-full cursor-pointer items-center rounded-r-control pr-[3px] pl-[1px] transition-colors duration-fast ease-standard focus-outline is-hover:bg-secondary is-active:bg-foreground/[0.12]',
+          PHONE_TOUCH_REACH_TALL_CLASS,
+        )}>
         <ChevronDown aria-hidden="true" className="size-[12px] shrink-0" />
       </button>
       <Menu

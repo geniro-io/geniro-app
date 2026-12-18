@@ -17,6 +17,7 @@ import { ErrorBanner } from '../components/error-banner';
 import { DataState, LoadingState } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { focusOnNothing } from '../components/ui/return-focus';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -771,7 +772,7 @@ export function Tasks({
                 </div>
               ) : (
                 <>
-                  <div className="flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[10px] sm:hidden">
+                  <div className="-mb-[5px] flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[10px] pb-[5px] sm:hidden">
                     {columns.map((status) => {
                       const count = board.tasks.filter(
                         (row) => row.status === status,
@@ -787,6 +788,7 @@ export function Tasks({
                           }}
                           className={cn(
                             'flex h-[30px] shrink-0 items-center gap-[6px] rounded-full px-[12px] text-[13px] font-medium focus-outline',
+                            PHONE_TOUCH_REACH_TALL_CLASS,
                             selected
                               ? 'bg-accent text-foreground'
                               : 'text-muted-foreground is-hover:bg-accent/60',

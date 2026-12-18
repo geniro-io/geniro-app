@@ -4,6 +4,11 @@ import * as React from 'react';
 import { type QuickFilter, QuickFilters } from '../components/quick-filters';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
+import {
+  PHONE_TOUCH_REACH_TALL_CLASS,
+  PHONE_TOUCH_REACH_TIGHT_CLASS,
+} from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 
 export type ChatListFilter = 'all' | 'waiting' | 'working';
 
@@ -71,7 +76,10 @@ export function ChatListHeader({
                 aria-label="Leave the archive"
                 title="Show active chats"
                 onClick={onLeaveArchive}
-                className="flex size-[16px] cursor-pointer items-center justify-center rounded-full text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground">
+                className={cn(
+                  'flex size-[16px] cursor-pointer items-center justify-center rounded-full text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground',
+                  PHONE_TOUCH_REACH_TIGHT_CLASS,
+                )}>
                 <X aria-hidden="true" className="size-[11px]" />
               </button>
             </span>
@@ -85,6 +93,7 @@ export function ChatListHeader({
           variant="ghost"
           size="icon"
           data-menu-trigger
+          className={PHONE_TOUCH_REACH_TALL_CLASS}
           aria-label="More list actions"
           aria-haspopup="menu"
           aria-expanded={moreOpen}
@@ -133,7 +142,7 @@ export function ChatListHeader({
         filters={filters}
         value={filter}
         onSelect={onFilter}
-        className="pr-[10px] pb-[6px] pl-[12px] max-sm:px-[14px] max-sm:pt-[2px]"
+        className="pr-[10px] pb-[6px] pl-[12px] max-sm:px-[14px] max-sm:pt-[7px] max-sm:pb-[11px]"
       />
     </div>
   );

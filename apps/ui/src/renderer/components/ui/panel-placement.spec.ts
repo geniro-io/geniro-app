@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { uncappedRect } from './panel-placement';
+import { panelFloor, uncappedRect } from './panel-placement';
 
 describe('uncappedRect', () => {
   it('measures with the cap lifted, putting the cap and the scroll back', () => {
@@ -24,5 +24,41 @@ describe('uncappedRect', () => {
     expect(uncappedRect(panel).height).toBe(400);
     expect(panel.style.maxHeight).toBe('200px');
     expect(pane.scrollTop).toBe(120);
+  });
+});
+
+describe('panelFloor', () => {
+  function standTabBar(rect: Partial<DOMRect>): void {
+    const bar = document.createElement('nav');
+    bar.setAttribute('data-slot', 'bottom-tab-bar');
+    bar.getBoundingClientRect = () =>
+      ({ top: 0, bottom: 0, left: 0, right: 0, height: 0, ...rect }) as DOMRect;
+    document.body.appendChild(bar);
+  }
+
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it('is the window bottom while no tab bar stands', () => {
+    expect(panelFloor()).toBe(window.innerHeight);
+  });
+
+  it("is the top of the phone's tab bar while it stands", () => {
+    standTabBar({ top: window.innerHeight - 48, height: 48 });
+
+    expect(panelFloor()).toBe(window.innerHeight - 48);
+  });
+
+  it('ignores a tab bar that takes no room, as the one hidden from sm up', () => {
+    standTabBar({ top: 0, height: 0 });
+
+    expect(panelFloor()).toBe(window.innerHeight);
+  });
+
+  it('never reaches below the window bottom', () => {
+    standTabBar({ top: window.innerHeight + 40, height: 48 });
+
+    expect(panelFloor()).toBe(window.innerHeight);
   });
 });

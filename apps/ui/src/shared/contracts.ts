@@ -54,6 +54,9 @@ export interface DaemonHandle {
 }
 
 /** One step of the data migration a starting daemon runs before it serves. */
+/** Where one `ensureDaemon` call stands, pushed to every window (`onDaemonStarting`). */
+export type DaemonStartPhase = 'starting' | 'started' | 'failed';
+
 export interface DaemonMigration {
   id: string;
   /** 1-based, among this start's pending migrations. */
@@ -2355,6 +2358,11 @@ export interface GeniroApi {
   /** Subscribe to daemon restarts that rotate the loopback handle/token. */
   onDaemonRestarted(listener: (handle: DaemonHandle) => void): () => void;
   /**
+   * Subscribe to every `ensureDaemon` call, whichever window or paired device
+   * asked: `starting` when it begins, then `started` or `failed`.
+   */
+  onDaemonStarting(listener: (phase: DaemonStartPhase) => void): () => void;
+  /**
    * Subscribe to the data migration a starting daemon reports, step by step,
    * and null once that start has settled.
    */
@@ -2713,6 +2721,8 @@ export interface GeniroApi {
    * for a schedule just saved or run by hand.
    */
   nudgeSchedules(): Promise<void>;
+  /** Sweeps the autopilot's armed projects now rather than at its next tick. */
+  nudgeAutopilot(): Promise<void>;
   /**
    * Settings → Storage: size the data folder's entries the daemon did not
    * claim (its `unclaimed` answer) — the task worktrees one by one, the
@@ -3027,6 +3037,7 @@ export const IPC = {
   ensureDaemon: 'geniro:ensureDaemon',
   onDaemonRestarted: 'geniro:onDaemonRestarted',
   onDaemonMigrating: 'geniro:onDaemonMigrating',
+  onDaemonStarting: 'geniro:onDaemonStarting',
   onClearAgentCaches: 'geniro:onClearAgentCaches',
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',
@@ -3079,6 +3090,7 @@ export const IPC = {
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
   nudgeSchedules: 'geniro:nudgeSchedules',
+  nudgeAutopilot: 'geniro:nudgeAutopilot',
   openInTerminal: 'geniro:openInTerminal',
   terminalCreate: 'geniro:terminalCreate',
   terminalWrite: 'geniro:terminalWrite',

@@ -1203,6 +1203,7 @@ function main(): void {
       },
       runStartDeps,
       () => void schedules.tick(),
+      () => autopilot.nudge(),
     );
     const access = new RemoteAccess({
       ipcRegistry,

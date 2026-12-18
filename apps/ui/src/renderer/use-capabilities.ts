@@ -191,9 +191,52 @@ export function useSharedCapabilities(
 export function useAgentIdentities(
   capabilities: CapabilitiesDto | null,
 ): readonly AgentIdentityCapability[] {
-  const agents = capabilities?.agents ?? [];
+  const [kept] = useState(readKeptIdentities);
+  const answered = capabilities !== null;
+  const agents = capabilities?.agents ?? kept;
   const content = JSON.stringify(agents);
+  useEffect(() => {
+    if (answered) {
+      localStorage.setItem(KEPT_IDENTITIES_KEY, content);
+    }
+  }, [answered, content]);
   // Keyed on the content rather than on `agents`, whose reference changes with
   // every answer.
   return useMemo(() => agents, [content]);
+}
+
+const KEPT_IDENTITIES_KEY = 'geniro.agentIdentities';
+
+function isIdentity(value: unknown): value is AgentIdentityCapability {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const { agent, displayName, shortName, icon } = value as Record<
+    string,
+    unknown
+  >;
+  return [agent, displayName, shortName, icon].every(
+    (field) => typeof field === 'string',
+  );
+}
+
+/**
+ * The identities this device was last told, so the first frame after a load
+ * names each CLI by its short name instead of its wire id until the read lands.
+ * Nothing stored, or anything unreadable, is the empty list an unanswered read
+ * stands for.
+ */
+function readKeptIdentities(): readonly AgentIdentityCapability[] {
+  const stored = localStorage.getItem(KEPT_IDENTITIES_KEY);
+  if (stored === null) {
+    return [];
+  }
+  try {
+    const value: unknown = JSON.parse(stored);
+    return Array.isArray(value) && value.every(isIdentity)
+      ? (value as AgentIdentityCapability[])
+      : [];
+  } catch {
+    return [];
+  }
 }

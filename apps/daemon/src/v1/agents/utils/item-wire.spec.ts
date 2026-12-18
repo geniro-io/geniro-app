@@ -31,7 +31,7 @@ describe('itemToWire', () => {
       }),
     );
     expect(wire.payload).toMatchObject({
-      title: 'Независимая проверка PR #1055…',
+      title: 'Независимая проверка PR #1055 …',
       message: BRIEF,
     });
   });

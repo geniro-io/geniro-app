@@ -168,7 +168,7 @@ describe('chatExportSummary — agent calls', () => {
         callId: 'call-1',
         callerNodeId: 'manager',
         calleeNodeId: 'engineer',
-        title: 'Независимая проверка PR #1055…',
+        title: 'Независимая проверка PR #1055 …',
         message: 'Независимая проверка PR #1055 (draft).',
       }),
       row('call_started', {
@@ -181,7 +181,7 @@ describe('chatExportSummary — agent calls', () => {
     ]);
 
     expect(summary.calls.map((call) => call.title)).toEqual([
-      'Независимая проверка PR #1055…',
+      'Независимая проверка PR #1055 …',
       null,
     ]);
   });

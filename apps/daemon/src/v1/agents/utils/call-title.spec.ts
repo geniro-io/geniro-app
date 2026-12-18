@@ -104,7 +104,7 @@ describe('readableCallTitle', () => {
         message,
         true,
       ),
-    ).toBe('Независимая проверка PR #1055…');
+    ).toBe('Независимая проверка PR #1055 …');
     expect(readableCallTitle('', '```sh\nls\n```', true)).toBeNull();
   });
 

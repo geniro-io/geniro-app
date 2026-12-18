@@ -6,10 +6,10 @@ describe('startedCallTitle', () => {
   it('reads the served title as it is', () => {
     expect(
       startedCallTitle({
-        title: 'Независимая проверка PR #1055…',
+        title: 'Независимая проверка PR #1055 …',
         message: 'Независимая проверка PR #1055 (draft).',
       }),
-    ).toBe('Независимая проверка PR #1055…');
+    ).toBe('Независимая проверка PR #1055 …');
   });
 
   it('is null for a call served with no title, or the empty one a live row carries', () => {

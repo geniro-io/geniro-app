@@ -179,7 +179,10 @@ function cut(text: string): string {
   if (bracket > 0 && plain(kept.slice(0, bracket)) !== '') {
     kept = kept.slice(0, bracket);
   }
-  return `${kept.replace(/[\s,;:—–-]+$/u, '')}…`;
+  const end = kept.replace(/[\s,;:—–-]+$/u, '');
+  return /\p{N}$/u.test(end) && [...end].length + 2 <= AUTO_CALL_TITLE_MAX_CHARS
+    ? `${end} …`
+    : `${end}…`;
 }
 
 /** What one sentence says about the task: its words, with a label's value taken for it, or nothing. */

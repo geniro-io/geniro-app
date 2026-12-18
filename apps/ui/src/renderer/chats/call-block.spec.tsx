@@ -755,7 +755,7 @@ describe('CallBlock', () => {
     act(() =>
       root.render(
         <TranscriptEntryView
-          entry={makeBlock('Независимая проверка PR #1055…', {
+          entry={makeBlock('Независимая проверка PR #1055 …', {
             message:
               'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd).',
           })}
@@ -768,10 +768,10 @@ describe('CallBlock', () => {
       container
         .querySelector('[data-slot="work-row-toggle"]')
         ?.getAttribute('aria-label'),
-    ).toBe('Независимая проверка PR #1055… — Orchestrator → Poet call');
+    ).toBe('Независимая проверка PR #1055 … — Orchestrator → Poet call');
   });
 
-  it('draws a caller’s title as written even when it is the brief’s first line', () => {
+  it('draws the served title as it is, never writing one from the brief', () => {
     act(() =>
       root.render(
         <TranscriptEntryView

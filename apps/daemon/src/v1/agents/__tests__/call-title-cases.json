@@ -152,7 +152,7 @@
   {
     "name": "a manager's brief: a pull request, its branch, commit and base in brackets, then a path",
     "message": "Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd). Репо /Users/x/geniro-app, worktree .claude/worktrees/qa-pr1055.",
-    "title": "Независимая проверка PR #1055…"
+    "title": "Независимая проверка PR #1055 …"
   },
   {
     "name": "a short sentence keeps its brackets whole",

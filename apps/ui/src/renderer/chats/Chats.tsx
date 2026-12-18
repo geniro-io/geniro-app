@@ -4004,7 +4004,8 @@ export function Chats({
       followingRef.current = true;
     }
   }, []);
-  useEffect(() => {
+  // A layout cleanup runs before the next thread's landing in the same commit; a passive one would end that landing's hold.
+  useLayoutEffect(() => {
     if (activeRunId === null) {
       return;
     }

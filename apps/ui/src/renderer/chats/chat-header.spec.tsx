@@ -201,65 +201,106 @@ describe('ChatHeader', () => {
     }
   });
 
-  it("moves a system chat's readout into the menu while its header has no room beside the status, where a thread's stays", () => {
-    const widthSpy = vi
-      .spyOn(Element.prototype, 'clientWidth', 'get')
-      .mockReturnValue(700);
-    try {
-      const figures = {
-        workedMs: 252_000,
-        turnCount: 6,
-        costUsd: 1.25,
-        costedTurns: 6,
-      };
-      const el = render(
-        <ChatHeader
-          {...baseProps}
-          status="completed"
-          systemKind="Team analysis"
-          onSearch={vi.fn()}
-          {...figures}
-        />,
-      );
-      expect(metrics(el)).toBe('');
-      act(() => {
-        el.querySelector<HTMLButtonElement>(
-          '[data-slot="chat-header-menu"]',
-        )!.click();
+  interface SystemHeaderLayout {
+    width: number;
+    pill: number;
+  }
+
+  const stubSystemHeaderLayout = ({
+    width,
+    pill,
+  }: SystemHeaderLayout): (() => void) => {
+    const readoutWidth = 92;
+    const asideWithoutReadout = 142 + 113 + 28;
+    const widths: Record<string, number> = {
+      'system-chat-kind': 148,
+      'thread-status': pill,
+      'thread-metrics': readoutWidth,
+      'thread-metrics-probe': readoutWidth,
+    };
+    const offset = vi
+      .spyOn(HTMLElement.prototype, 'offsetWidth', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return widths[this.dataset.slot ?? ''] ?? 0;
       });
-      const panel = document.querySelector('[data-slot="menu-panel"]');
-      expect(panel?.textContent).toContain('4m 12s');
-      expect(panel?.textContent).toContain('$1.25');
-
-      const thread = render(
-        <ChatHeader {...baseProps} status="completed" {...figures} />,
-      );
-      expect(metrics(thread)).toContain('$1.25');
-    } finally {
-      widthSpy.mockRestore();
-    }
-  });
-
-  it("draws a system chat's readout in its header once the header is wide enough", () => {
-    const widthSpy = vi
+    const client = vi
       .spyOn(Element.prototype, 'clientWidth', 'get')
-      .mockReturnValue(800);
+      .mockImplementation(function (this: Element) {
+        const slot = (this as HTMLElement).dataset.slot;
+        if (slot === 'chat-header') {
+          return width;
+        }
+        if (slot === 'chat-header-lead') {
+          const readoutInFlow =
+            this.parentElement?.querySelector(
+              '[data-slot="thread-metrics"]',
+            ) !== null;
+          return (
+            width - asideWithoutReadout - (readoutInFlow ? readoutWidth : 0)
+          );
+        }
+        return 0;
+      });
+    return () => {
+      offset.mockRestore();
+      client.mockRestore();
+    };
+  };
+
+  const renderSystemHeader = (layout: SystemHeaderLayout): HTMLElement => {
+    const restore = stubSystemHeaderLayout(layout);
     try {
-      const el = render(
+      return render(
         <ChatHeader
           {...baseProps}
           status="completed"
           systemKind="Team analysis"
+          systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen: vi.fn() }}
+          onSearch={vi.fn()}
           workedMs={252_000}
           turnCount={6}
           costUsd={1.25}
           costedTurns={6}
         />,
       );
-      expect(metrics(el)).toContain('$1.25');
     } finally {
-      widthSpy.mockRestore();
+      restore();
     }
+  };
+
+  it("keeps a system chat's readout beside the buttons only while its title keeps room, whichever status pill it wears", () => {
+    expect(metrics(renderSystemHeader({ width: 720, pill: 86 }))).toContain(
+      '$1.25',
+    );
+    expect(metrics(renderSystemHeader({ width: 700, pill: 86 }))).toBe('');
+
+    expect(metrics(renderSystemHeader({ width: 770, pill: 146 }))).toContain(
+      '$1.25',
+    );
+    expect(metrics(renderSystemHeader({ width: 760, pill: 146 }))).toBe('');
+
+    expect(metrics(renderSystemHeader({ width: 820, pill: 191 }))).toContain(
+      '$1.25',
+    );
+    expect(metrics(renderSystemHeader({ width: 800, pill: 191 }))).toBe('');
+  });
+
+  it("moves a system chat's readout into the menu when its title would have no room, and draws it again once it has", () => {
+    const el = renderSystemHeader({ width: 760, pill: 146 });
+    expect(
+      el.querySelector('[data-slot="thread-metrics-probe"]'),
+    ).not.toBeNull();
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        '[data-slot="chat-header-menu"]',
+      )!.click();
+    });
+    const panel = document.querySelector('[data-slot="menu-panel"]');
+    expect(panel?.textContent).toContain('4m 12s');
+    expect(panel?.textContent).toContain('$1.25');
+
+    const wide = renderSystemHeader({ width: 770, pill: 146 });
+    expect(wide.querySelector('[data-slot="thread-metrics-probe"]')).toBeNull();
   });
 
   it('says what a thread waiting on the user waits for, and only then', () => {

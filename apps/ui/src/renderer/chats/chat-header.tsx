@@ -94,10 +94,37 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
-/** The same line for a system chat, whose right side also holds Open the thread and its action beside the status. */
-const NARROW_SYSTEM_HEADER_PX = 760;
+/** The title room a system header must keep for its readout to stay beside the buttons. */
+const MIN_SYSTEM_TITLE_PX = 96;
+
 /** The header's own width at or under which the avatars, the status time and the Browser and Terminal buttons leave it for the Agents tab, the status tooltip and the menu. */
 const COMPACT_HEADER_PX = 480;
+
+function titleRoomWithReadout(header: HTMLElement): number {
+  const lead = header.querySelector<HTMLElement>(
+    '[data-slot="chat-header-lead"]',
+  );
+  const readout = header.querySelector<HTMLElement>(
+    '[data-slot="thread-metrics"], [data-slot="thread-metrics-probe"]',
+  );
+  if (lead === null || readout === null) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const gapOf = (el: Element): number =>
+    Number.parseFloat(getComputedStyle(el).columnGap) || 0;
+  const others = [...lead.children].filter(
+    (child): child is HTMLElement =>
+      child instanceof HTMLElement && child.tagName !== 'H2',
+  );
+  const fixed =
+    others.reduce((sum, child) => sum + child.offsetWidth, 0) +
+    gapOf(lead) * others.length;
+  const outOfFlow = readout.dataset.slot === 'thread-metrics-probe';
+  const readoutShare = outOfFlow
+    ? readout.offsetWidth + gapOf(readout.parentElement ?? readout)
+    : 0;
+  return lead.clientWidth - fixed - readoutShare;
+}
 
 /**
  * The "nothing is running" default, hoisted so it is one identity: a `[]`
@@ -450,8 +477,10 @@ function ThreadStatusPill({
  */
 function MetricsReadout({
   inputs,
+  measureOnly = false,
 }: {
   inputs: MetricsInputs;
+  measureOnly?: boolean;
 }): React.JSX.Element | null {
   const reading = useMetricsReading(inputs);
   if (reading.worked === null && reading.spend === null) {
@@ -459,9 +488,13 @@ function MetricsReadout({
   }
   return (
     <span
-      data-slot="thread-metrics"
-      className="flex shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px] tabular-nums text-muted-foreground"
-      title={reading.title ?? undefined}>
+      data-slot={measureOnly ? 'thread-metrics-probe' : 'thread-metrics'}
+      aria-hidden={measureOnly || undefined}
+      className={cn(
+        'flex shrink-0 items-center gap-[6px] whitespace-nowrap text-[12px] tabular-nums text-muted-foreground',
+        measureOnly && 'pointer-events-none invisible absolute',
+      )}
+      title={measureOnly ? undefined : (reading.title ?? undefined)}>
       {reading.worked}
       {reading.worked !== null && reading.spend !== null ? (
         <span aria-hidden="true">·</span>
@@ -1043,11 +1076,18 @@ export function ChatHeader({
 }): React.JSX.Element {
   const phone = useNarrowViewport();
   const identities = React.useContext(AgentIdentityContext);
-  const [measureHeader, headerSize] = useElementSize<HTMLElement>();
-  const narrow =
-    headerSize.width > 0 &&
-    headerSize.width <
-      (systemKind === null ? NARROW_HEADER_PX : NARROW_SYSTEM_HEADER_PX);
+  const [measureHeader, headerSize, headerElement] =
+    useElementSize<HTMLElement>();
+  const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
+  const [roomForReadout, setRoomForReadout] = React.useState(true);
+  React.useLayoutEffect(() => {
+    if (systemKind !== null && headerElement !== null && headerSize.width > 0) {
+      setRoomForReadout(
+        titleRoomWithReadout(headerElement) >= MIN_SYSTEM_TITLE_PX,
+      );
+    }
+  });
+  const readoutInMenu = narrow || (systemKind !== null && !roomForReadout);
   const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
   const metrics: MetricsInputs = {
     settledMs: workedMs,
@@ -1084,11 +1124,9 @@ export function ChatHeader({
     }
   };
 
-  // A system chat and an archived thread draw neither the where nor the faces
-  // nor the panel buttons; every thread, a system chat included, keeps its readout.
   const surface = systemKind === null && !archived;
   const whereShown = surface && !narrow;
-  const metricsShown = !narrow;
+  const metricsShown = !readoutInMenu;
   const panelShown = surface && !phone;
   const whereText = [
     project?.name ??
@@ -1205,7 +1243,7 @@ export function ChatHeader({
   const where = surface && whereText !== '' ? whereText : null;
   const menuGroups: MenuGroup[] =
     actionGroups.length === 0 ||
-    !narrow ||
+    !readoutInMenu ||
     (where === null && reading.worked === null && reading.spend === null)
       ? actionGroups
       : [
@@ -1368,7 +1406,9 @@ export function ChatHeader({
           </div>
         </div>
       ) : (
-        <div className="flex min-w-0 flex-1 items-center gap-[10px]">
+        <div
+          data-slot="chat-header-lead"
+          className="flex min-w-0 flex-1 items-center gap-[10px]">
           {systemKind === null ? null : (
             <Tag
               variant="neutral"
@@ -1449,7 +1489,9 @@ export function ChatHeader({
               />
             </>
           ) : null}
-          {metricsShown ? <MetricsReadout inputs={metrics} /> : null}
+          {metricsShown || systemKind !== null ? (
+            <MetricsReadout inputs={metrics} measureOnly={!metricsShown} />
+          ) : null}
           {surface && !compact ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
           ) : null}

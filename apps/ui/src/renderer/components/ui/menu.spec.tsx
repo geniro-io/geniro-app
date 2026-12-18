@@ -1800,6 +1800,99 @@ describe('Menu — escaping a clipping container', () => {
     }
   });
 
+  describe('above the phone tab bar', () => {
+    const TAB_BAR_TOP = 700;
+
+    function standTabBar(): () => void {
+      const bar = document.createElement('nav');
+      bar.setAttribute('data-slot', 'bottom-tab-bar');
+      bar.getBoundingClientRect = () =>
+        ({
+          top: TAB_BAR_TOP,
+          bottom: TAB_BAR_TOP + 48,
+          left: 0,
+          right: 390,
+          height: 48,
+          width: 390,
+        }) as DOMRect;
+      document.body.appendChild(bar);
+      return () => bar.remove();
+    }
+
+    it('flips a panel up when its room below stops at the bar', () => {
+      const { ref } = triggerAt({
+        top: 400,
+        bottom: 440,
+        left: 120,
+        right: 260,
+      });
+      const stub = stubPanelHeight(300);
+      try {
+        const below = renderViewport(ref, 'bottom');
+        expect(panel(below).style.top).toBe('446px');
+        expect(panel(below).style.bottom).toBe('');
+
+        const removeBar = standTabBar();
+        try {
+          const el = renderViewport(ref, 'bottom');
+          const placed = el.querySelectorAll<HTMLElement>(
+            '[data-slot="menu-panel"]',
+          );
+          expect(placed[placed.length - 1]?.style.bottom).toBe(
+            `${window.innerHeight - 400 + 6}px`,
+          );
+          expect(placed[placed.length - 1]?.style.top).toBe('');
+        } finally {
+          removeBar();
+        }
+      } finally {
+        stub.restore();
+      }
+    });
+
+    it('caps a panel that fits on neither side to the room above the bar', () => {
+      const removeBar = standTabBar();
+      const { ref } = triggerAt({
+        top: 300,
+        bottom: 340,
+        left: 120,
+        right: 260,
+      });
+      const stub = stubPanelHeight(900);
+      try {
+        const el = renderViewport(ref, 'bottom');
+
+        expect(panel(el).style.maxHeight).toBe(
+          `${TAB_BAR_TOP - 340 - 6 - 8}px`,
+        );
+      } finally {
+        stub.restore();
+        removeBar();
+      }
+    });
+
+    it('moves a submenu up until its tail clears the bar', () => {
+      const removeBar = standTabBar();
+      const { ref } = triggerAt({
+        top: 500,
+        bottom: 540,
+        left: 120,
+        right: 260,
+      });
+      const stub = stubPanelHeight(300);
+      try {
+        const el = renderViewport(ref, 'right');
+        const top = Number.parseFloat(panel(el).style.top);
+
+        expect(top + 300).toBe(TAB_BAR_TOP - 8);
+        expect(panel(el).style.maxHeight).toBe('');
+      } finally {
+        stub.restore();
+        removeBar();
+      }
+    });
+  });
+
   it('falls back to the ancestor placement when it has nothing to measure', () => {
     // A viewport anchor with no trigger ref cannot be honoured; rendering at
     // the window's origin would be worse than the placement it replaced.

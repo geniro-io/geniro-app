@@ -8,7 +8,7 @@ import { pushEscapeLayer } from './escape-layers';
 import { closeOnFrameFocus } from './frame-focus';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
-import { followTrigger, uncappedRect } from './panel-placement';
+import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
 import { useReturnFocus } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
@@ -190,7 +190,7 @@ export function Popover({
       const width = panel?.width ?? 0;
       // What each side actually has, once the 6px gap and the edge margin are
       // taken out of it.
-      const below = window.innerHeight - rect.bottom - GAP_PX - EDGE_MARGIN_PX;
+      const below = panelFloor() - rect.bottom - GAP_PX - EDGE_MARGIN_PX;
       const above = rect.top - GAP_PX - EDGE_MARGIN_PX;
       // FLIP rather than let it run off the edge. REPORTED as "этот поповер
       // иногда заезжает за пределы окна видимого", against a group's options

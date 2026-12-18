@@ -18,6 +18,19 @@ export function uncappedRect(panel: HTMLElement): DOMRect {
 }
 
 /**
+ * The lowest line a floating panel may reach: the window's bottom edge, or the
+ * top of the phone's tab bar while it stands, so a tall menu ends above the bar
+ * the way a dialog and a sheet do.
+ */
+export function panelFloor(): number {
+  const bar = document.querySelector('[data-slot="bottom-tab-bar"]');
+  const rect = bar?.getBoundingClientRect();
+  return rect !== undefined && rect.height > 0
+    ? Math.min(window.innerHeight, rect.top)
+    : window.innerHeight;
+}
+
+/**
  * Runs `measure` when a panel's trigger may have moved: the window resized, or
  * something outside the panel scrolled. Answers the stop.
  */

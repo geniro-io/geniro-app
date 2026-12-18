@@ -13,7 +13,7 @@ import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
 import { MenuAnchorContext } from './menu-anchor';
-import { returnTargetOf } from './return-focus';
+import { focusHomeIfLost, returnTargetOf } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -203,7 +203,8 @@ export function Dialog({
       return;
     }
     const opener =
-      document.activeElement instanceof HTMLElement
+      document.activeElement instanceof HTMLElement &&
+      document.activeElement !== document.body
         ? document.activeElement
         : null;
     const openerGone = returnTargetOf(opener);
@@ -223,11 +224,15 @@ export function Dialog({
     return () => {
       // Restore the opener on close — otherwise focus falls to <body> and a
       // keyboard user restarts from the top of the window. An opener that went
-      // with its sheet hands over to where that sheet gives focus back.
+      // with its sheet hands over to where that sheet gives focus back; a
+      // dialog that opened by itself, or whose opener left nothing behind,
+      // gives it to the app's content.
       if (opener?.isConnected) {
         opener.focus();
+      } else if (openerGone !== null) {
+        openerGone.focus();
       } else {
-        openerGone?.focus();
+        focusHomeIfLost();
       }
     };
   }, [open]);

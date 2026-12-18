@@ -201,6 +201,40 @@ describe('Dialog focus management', () => {
     renderDialog(false);
     expect(document.activeElement).toBe(opener);
   });
+
+  function renderInApp(open: boolean): void {
+    act(() => {
+      root.render(
+        <main data-focus-home="" tabIndex={-1}>
+          <button type="button">In the page</button>
+          <Dialog open={open} onClose={vi.fn()} title="Interrupted runs">
+            <button type="button">Continue</button>
+          </Dialog>
+        </main>,
+      );
+    });
+  }
+
+  it('gives focus to the app’s content when it opened by itself, with focus on nothing', () => {
+    renderInApp(false);
+    expect(document.activeElement).toBe(document.body);
+
+    renderInApp(true);
+    renderInApp(false);
+    expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+
+  it('still gives focus back to an opener in the app’s content', () => {
+    renderInApp(false);
+    const opener = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'In the page',
+    )!;
+    act(() => opener.focus());
+
+    renderInApp(true);
+    renderInApp(false);
+    expect(document.activeElement).toBe(opener);
+  });
 });
 
 /**

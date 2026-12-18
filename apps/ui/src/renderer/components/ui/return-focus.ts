@@ -5,6 +5,23 @@ interface OpenOverlay {
   target: HTMLElement | null;
 }
 
+/**
+ * The app's content region (the shell's `main`), where focus goes once an
+ * overlay closes with nothing to give it back to.
+ */
+export const FOCUS_HOME_SELECTOR = '[data-focus-home]';
+
+/** Moves focus to the app's content region, when focus is on nothing else. */
+export function focusHomeIfLost(): void {
+  const active = document.activeElement;
+  if (active !== null && active !== document.body) {
+    return;
+  }
+  document
+    .querySelector<HTMLElement>(FOCUS_HOME_SELECTOR)
+    ?.focus({ preventScroll: true });
+}
+
 /** The overlays open now that named what they hold, each with where focus goes back to. */
 const openOverlays = new Set<OpenOverlay>();
 

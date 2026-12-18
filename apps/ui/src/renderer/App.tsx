@@ -1494,7 +1494,10 @@ export function App(): React.JSX.Element {
           content, so one long unbreakable string (a cwd path) would otherwise
           push the whole layout wider than the window and the transcript
           auto-scroll would then drag the document sideways, clipping the rail. */}
-                      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background sm:rounded-tl-card">
+                      <main
+                        data-focus-home=""
+                        tabIndex={-1}
+                        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background outline-none sm:rounded-tl-card">
                         <TaskOpenContext.Provider value={openTaskFromTitleBar}>
                           {/* Above every view, because every view is made of daemon calls: a
             failure here explains an empty chat list, a Send that does nothing

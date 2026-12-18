@@ -10,9 +10,9 @@
     "title": "Take the screenshots for the presentation"
   },
   {
-    "name": "a pull request, a commit and a path inside the task",
+    "name": "a pull request, a commit and a path inside the task are kept whole",
     "message": "Work: review PR #998 at a1d568451b9b0fb143a194f29a422df4c831c87c in apps/ui/src/renderer/chats",
-    "title": "Review a pull request"
+    "title": "Review PR #998 at a1d568451b9b0fb143a194f29a422df4c831c87c in…"
   },
   {
     "name": "a message with no setup lines",
@@ -35,9 +35,9 @@
     "title": "Confirm the layout and/or the copy"
   },
   {
-    "name": "a preposition in front of a path goes with it",
+    "name": "a path inside the task is kept whole",
     "message": "Work: fix the bug in apps/ui/src/renderer/chats/call-block.tsx and add a test",
-    "title": "Fix the bug and add a test"
+    "title": "Fix the bug in apps/ui/src/renderer/chats/call-block.tsx and add a test"
   },
   {
     "name": "every line is setup",
@@ -70,29 +70,29 @@
     "title": "Fix the header"
   },
   {
-    "name": "two pull requests joined by a conjunction",
+    "name": "two pull requests keep their numbers",
     "message": "Посмотри PR #1002 и PR #1007 и скажи, что не так",
-    "title": "Посмотри PR и скажи, что не так"
+    "title": "Посмотри PR #1002 и PR #1007 и скажи, что не так"
   },
   {
-    "name": "a ticket id before a colon goes with the word before it",
+    "name": "a ticket id before a colon stays in its sentence",
     "message": "Почини баг из GEN-822: заголовок вызова показывает язык",
-    "title": "Почини баг: заголовок вызова показывает язык"
+    "title": "Почини баг из GEN-822: заголовок вызова показывает язык"
   },
   {
-    "name": "a reference after a preposition that is not a place stays a noun",
+    "name": "a pull request the task follows up keeps its number",
     "message": "Work: follow-up on PR #999. Fix the two findings.",
-    "title": "Follow-up on a pull request"
+    "title": "Follow-up on PR #999"
   },
   {
     "name": "a pull request as the object",
     "message": "Review PR #12",
-    "title": "Review a pull request"
+    "title": "Review PR #12"
   },
   {
-    "name": "a named ticket id in the middle of the task is left out",
+    "name": "a ticket id in the task stays though a label names it",
     "message": "Ticket: GEN-822\nWork: fix GEN-822 header bug",
-    "title": "Fix header bug"
+    "title": "Fix GEN-822 header bug"
   },
   {
     "name": "a ticket id nothing names stays",
@@ -148,5 +148,55 @@
     "name": "a long title is cut at a word",
     "message": "Take the screenshots for the presentation of the release across every screen the new call row appears on",
     "title": "Take the screenshots for the presentation of the release across every screen…"
+  },
+  {
+    "name": "a manager's brief: a pull request, its branch, commit and base in brackets, then a path",
+    "message": "Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd). Репо /Users/x/geniro-app, worktree .claude/worktrees/qa-pr1055.",
+    "title": "Независимая проверка PR #1055…"
+  },
+  {
+    "name": "a short sentence keeps its brackets whole",
+    "message": "Review PR #1055 (draft, base develop) and report.",
+    "title": "Review PR #1055 (draft, base develop) and report"
+  },
+  {
+    "name": "a line of paths alone is not the task",
+    "message": "/Users/x/repo/.claude/worktrees/qa-1055\nhttps://github.com/geniro-io/geniro-app/pull/1055\nCheck the call rows on the phone",
+    "title": "Check the call rows on the phone"
+  },
+  {
+    "name": "a bold task label, code marks and a path over several lines",
+    "message": "**Язык:** русский\n**Задача:** проверь `apps/ui/src/renderer/chats/call-block.tsx` на телефоне\n\n- Ветка: `fix/x`",
+    "title": "Проверь apps/ui/src/renderer/chats/call-block.tsx на телефоне"
+  },
+  {
+    "name": "a link inside the task is kept",
+    "message": "Review https://github.com/geniro-io/geniro-app/pull/1055 and report back",
+    "title": "Review https://github.com/geniro-io/geniro-app/pull/1055 and report back"
+  },
+  {
+    "name": "a very long first sentence is cut at a space, never inside a word",
+    "message": "Пройди все экраны, где показывается карточка вызова агента: чат, Team activity, Command Center, Threads working и телефон в обеих темах, и сравни заголовки.",
+    "title": "Пройди все экраны, где показывается карточка вызова агента: чат, Team activity…"
+  },
+  {
+    "name": "a brief that is only a code block has no title",
+    "message": "```sh\npnpm full-check\n```",
+    "title": null
+  },
+  {
+    "name": "a brief in another script",
+    "message": "Διόρθωσε τους τίτλους των κλήσεων στην κάρτα.",
+    "title": "Διόρθωσε τους τίτλους των κλήσεων στην κάρτα"
+  },
+  {
+    "name": "a sentence that ends in a full stop of its own script",
+    "message": "修正してください。呼び出しのタイトルが壊れているので、カードとチームの活動と司令センターとスレッドと電話の全ての画面で同じ読みやすい見出しになるように直してください",
+    "title": "修正してください"
+  },
+  {
+    "name": "text with no spaces longer than a title is cut at its length",
+    "message": "呼び出しのタイトルが壊れているのでカードとチームの活動と司令センターとスレッドと電話の全ての画面で同じ読みやすい見出しになるように直してくださいそしてテストも書いてください",
+    "title": "呼び出しのタイトルが壊れているのでカードとチームの活動と司令センターとスレッドと電話の全ての画面で同じ読みやすい見出しになるように直してくださいそしてテストも…"
   }
 ]

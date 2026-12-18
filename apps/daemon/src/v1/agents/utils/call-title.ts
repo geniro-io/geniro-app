@@ -1,10 +1,3 @@
-/**
- * TWIN PARSER: `readableCallTitle` in
- * `apps/ui/src/renderer/chats/call-title.ts`, which reads the title of a call
- * stored before setup lines were skipped. A change to the rules here must
- * change them there, and `call-title-cases.json` pins both to one list.
- */
-
 /** How long a title written from a message may be. */
 const AUTO_CALL_TITLE_MAX_CHARS = 80;
 
@@ -82,98 +75,19 @@ const TASK_LABELS: ReadonlySet<string> = new Set([
   'задание',
 ]);
 
-/** Labels whose value names the tracker's ticket ids. */
-const TICKET_LABELS: ReadonlySet<string> = new Set([
-  'ticket',
-  'tracker',
-  'issue',
-  'тикет',
-  'номер тикета',
-]);
-
-/** Letters and digits that begin or end a word; `\b` sees only ASCII ones. */
-const B = '(?<![\\p{L}\\p{N}_])';
-const E = '(?![\\p{L}\\p{N}_])';
-/** A preposition that goes with a path or a link it points at. */
-const PREP_PATH = `(?:${B}(?:in|under|inside|within|at|from|of|on|из|в|во|на|при|у|от)\\s+)?`;
-/** A preposition that goes with a reference that only says where something is. */
-const PREP_REF = `(${B}(?:in|at|from|of|within|из|в|во|при|у|от)\\s+)?`;
-
-const PULL_REQUEST = '\uE001';
-const TICKET = '\uE002';
-const ISSUE = '\uE003';
-const MARKERS = /[\uE001-\uE003]/gu;
-const ANY_MARKER = '[\uE001-\uE003]';
-
-/** Tokens that look like a ticket id before a colon and are ordinary words. */
-const TECHNICAL_PREFIXES: ReadonlySet<string> = new Set([
-  'UTF',
-  'GPT',
-  'HTTP',
-  'SHA',
-  'MD',
-  'ISO',
-  'COVID',
-  'TLS',
-  'SSL',
-  'AES',
-  'RSA',
-  'TCP',
-  'UDP',
-  'USB',
-  'UTC',
-  'CVE',
-  'RFC',
-  'IPV',
-  'SSH',
-  'DES',
-]);
-
 const LABELLED = /^([\p{L}][\p{L}\p{N} #-]{0,30}):\s*(.*)$/u;
-const TICKET_ID = /([A-Z][A-Z0-9]{1,9})-\d+/g;
 const FENCE = /^\s*(?:```|~~~)/u;
-
-const PATHS = [
-  `${PREP_PATH}https?:\\/\\/\\S+`,
-  `${PREP_PATH}${B}(?:fix|feat|feature|chore|refactor|hotfix|bugfix)\\/[\\w./-]+`,
-  `${PREP_PATH}(?<![\\p{L}\\p{N}_:])(?:~|\\.{1,2})?(?:\\/[\\w.@+-]+)+\\/?`,
-  `${PREP_PATH}(?<![\\w])\\.[\\w-]+(?:\\/[\\w.-]+)+`,
-  `${PREP_PATH}${B}[\\w-]+(?:\\/[\\w.-]+){2,}`,
-  `${PREP_PATH}${B}[\\w-]+\\/[\\w-]+(?:\\.[A-Za-z0-9]+)+${E}`,
-].map((source) => new RegExp(source, 'giu'));
-
-const COMMIT = new RegExp(
-  `(?:(?:${B}(?:at|on|from|of|в|на|из)\\s+))?${B}(?=[0-9a-f]*\\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}${E}`,
-  'gu',
-);
-const PULL_REQUEST_REF = new RegExp(
-  `${PREP_REF}${B}(?:PR|pull request)\\s*#?\\d+${E}`,
-  'giu',
-);
-const TICKET_REF = new RegExp(
-  `${PREP_REF}${B}(issue|ticket|тикет|задач[аиуе])\\s*#?\\d+${E}`,
-  'giu',
-);
-const TICKET_WORD_ID = new RegExp(
-  `${PREP_REF}${B}(?:issue|ticket|task|card|тикет|задача|карточка)\\s+[A-Z][A-Z0-9]{1,9}-\\d+${E}`,
-  'giu',
-);
-const BARE_NUMBER = new RegExp(`${PREP_REF}#\\d+${E}`, 'giu');
-const ID_BEFORE_COLON = new RegExp(
-  `${PREP_REF}${B}([A-Z][A-Z0-9]{1,9})-\\d+(?=\\s*[:—–]\\s)`,
-  'gu',
-);
-
-const DANGLING_END =
-  /\s+(?:at|on|of|in|for|to|from|with|by|as|and|or|в|на|из|для|к|по|с|о|об|от|за|при|у|и|или)$/iu;
-const LEADING_CONNECTOR = /^(?:and|or|then|и|а|но|или)\s+/iu;
+/** Two letters in a row make a token a word, unless it carries what a number, an id, a path or a link does. */
+const LETTERS = /\p{L}{2}/u;
+const REFERENCE_MARK = /[\p{N}/\\#@_=~]/u;
+const SENTENCE_END = /(?<=[.!?])\s+|(?<=[。！？])/u;
+const OPENING = '([';
+const CLOSING = ')]';
 
 function labelOf(label: string): string {
   const words = label.toLowerCase().split(/\s+/);
   const two = words.slice(0, 2).join(' ');
-  return [SETUP_LABELS, CARRY_LABELS, TASK_LABELS, TICKET_LABELS].some((set) =>
-    set.has(two),
-  )
+  return [SETUP_LABELS, CARRY_LABELS, TASK_LABELS].some((set) => set.has(two))
     ? two
     : (words[0] ?? '');
 }
@@ -192,9 +106,7 @@ function lines(message: string): MessageLine[] {
   let fenced = false;
   const found: MessageLine[] = [];
   for (const source of message.split(/\r?\n/)) {
-    const clean = source
-      .replace(UNREADABLE_TITLE_CHARACTERS_ALL, '')
-      .replace(MARKERS, '');
+    const clean = source.replace(UNREADABLE_TITLE_CHARACTERS_ALL, '');
     const fence = FENCE.test(clean);
     const code = fenced || fence;
     if (fence) {
@@ -218,150 +130,87 @@ function lines(message: string): MessageLine[] {
   return found;
 }
 
-/** The ticket prefixes the brief itself names: in a ticket label's value or in a branch or path. */
-function namedPrefixes(all: readonly MessageLine[]): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const line of all) {
-    if (line.code) {
-      continue;
-    }
-    const labelled = LABELLED.exec(line.text);
-    if (labelled !== null && TICKET_LABELS.has(labelOf(labelled[1]!))) {
-      for (const match of line.text.matchAll(TICKET_ID)) {
-        names.add(match[1]!);
-      }
-    }
-    for (const token of line.text.split(/\s+/u)) {
-      if (!token.includes('/')) {
-        continue;
-      }
-      for (const match of token.matchAll(
-        /(?:^|[/_-])([A-Za-z][A-Za-z0-9]{1,9})-\d+/gu,
-      )) {
-        names.add(match[1]!.toUpperCase());
-      }
-    }
+/** A sentence as a title reads it: its words as written, references included, without the stop that ends it. Empty when no word in it is made of letters alone. */
+function plain(sentence: string): string {
+  const text = sentence
+    .replace(/\s+/gu, ' ')
+    .trim()
+    .replace(/[\s.!?;:,。！？]+$/u, '');
+  if (
+    !text
+      .split(' ')
+      .some((token) => LETTERS.test(token) && !REFERENCE_MARK.test(token))
+  ) {
+    return '';
   }
-  return names;
+  return `${text[0]!.toUpperCase()}${text.slice(1)}`;
 }
 
-function nouns(text: string): Record<string, string> {
-  return /\p{Script=Cyrillic}/u.test(text)
-    ? { [PULL_REQUEST]: 'PR', [TICKET]: 'тикет', [ISSUE]: 'issue' }
-    : {
-        [PULL_REQUEST]: 'a pull request',
-        [TICKET]: 'a ticket',
-        [ISSUE]: 'an issue',
-      };
+/** Where the first bracket the text leaves open opens, or -1 when it closes every one. */
+function firstOpenBracket(text: string): number {
+  const open: number[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    if (OPENING.includes(text[index]!)) {
+      open.push(index);
+    } else if (CLOSING.includes(text[index]!)) {
+      open.pop();
+    }
+  }
+  return open[0] ?? -1;
 }
 
 /**
- * A sentence with its references taken out: links, paths, commit hashes, and
- * the pull requests and tickets the brief points at, which read as their plain
- * noun where they are the object and are dropped where they are not. Empty
- * when too little of it is words.
+ * A title cut to its length at a space, never inside a word, a number, a
+ * branch or a path; a cut that would fall inside brackets ends before them
+ * instead, so no bracket is left open.
  */
-function plain(sentence: string, named: ReadonlySet<string>): string {
-  let text = sentence.replace(MARKERS, '');
-  const point = (marker: string) => (_match: string, preposition?: string) =>
-    preposition === undefined || preposition === '' ? marker : '';
-  text = text
-    .replace(
-      ID_BEFORE_COLON,
-      (match, preposition: string | undefined, prefix: string) =>
-        TECHNICAL_PREFIXES.has(prefix) ? match : preposition ? '' : TICKET,
-    )
-    .replace(PULL_REQUEST_REF, point(PULL_REQUEST))
-    .replace(
-      TICKET_REF,
-      (_match, preposition: string | undefined, word: string) =>
-        preposition ? '' : /^issue$/iu.test(word) ? ISSUE : TICKET,
-    )
-    .replace(TICKET_WORD_ID, point(TICKET));
-  if (named.size > 0) {
-    const ids = new RegExp(
-      `${PREP_REF}${B}(?:${[...named].join('|')})-\\d+${E}`,
-      'gu',
-    );
-    text = text.replace(ids, point(TICKET));
-  }
-  text = text.replace(BARE_NUMBER, point(TICKET)).replace(COMMIT, ' ');
-  for (const pattern of PATHS) {
-    text = text.replace(pattern, ' ');
-  }
-  text = text
-    .replace(
-      new RegExp(`(${ANY_MARKER})(?:\\s*(?:,|and|&|or|и|или)\\s*\\1)+`, 'giu'),
-      '$1',
-    )
-    .replace(/(?<![\p{L}])(and|or|и|или)\s+\1(?![\p{L}])/giu, '$1');
-  if ((text.replace(MARKERS, '').match(/\p{L}/gu) ?? []).length < 3) {
-    return '';
-  }
-  const words = nouns(text);
-  text = text.replace(MARKERS, (marker, offset: number, whole: string) =>
-    marker === PULL_REQUEST ||
-    /^\s*[.!?]*\s*$|^\s*,|^\s+(?:and|or|и|или)(?:\s|$)/iu.test(
-      whole.slice(offset + 1),
-    )
-      ? (words[marker] ?? '')
-      : '',
-  );
-  for (let pass = 0; pass < 3; pass += 1) {
-    text = text
-      .replace(/\(\s*\)/gu, ' ')
-      .replace(/\s+/gu, ' ')
-      .replace(/\s+([,.;:!?])/gu, '$1')
-      .replace(/^[\s,;:—–-]+|[\s,;:—–-]+$/gu, '')
-      .replace(/[.!?]+$/u, '')
-      .replace(DANGLING_END, '')
-      .replace(LEADING_CONNECTOR, '')
-      .trim();
-  }
-  return text === '' ? '' : `${text[0]!.toUpperCase()}${text.slice(1)}`;
-}
-
 function cut(text: string): string {
   const chars = [...text];
   if (chars.length <= AUTO_CALL_TITLE_MAX_CHARS) {
     return text;
   }
-  const head = chars.slice(0, AUTO_CALL_TITLE_MAX_CHARS - 1).join('');
+  const head = chars.slice(0, AUTO_CALL_TITLE_MAX_CHARS).join('');
   const space = head.lastIndexOf(' ');
-  return `${(space >= AUTO_CALL_TITLE_MAX_CHARS / 2 ? head.slice(0, space) : head).trimEnd()}…`;
+  let kept =
+    space > 0
+      ? head.slice(0, space)
+      : chars.slice(0, AUTO_CALL_TITLE_MAX_CHARS - 1).join('');
+  const bracket = firstOpenBracket(kept);
+  if (bracket > 0 && plain(kept.slice(0, bracket)) !== '') {
+    kept = kept.slice(0, bracket);
+  }
+  return `${kept.replace(/[\s,;:—–-]+$/u, '')}…`;
 }
 
 /** What one sentence says about the task: its words, with a label's value taken for it, or nothing. */
-function taskOf(sentence: string, named: ReadonlySet<string>): string {
+function taskOf(sentence: string): string {
   const labelled = LABELLED.exec(sentence);
   if (labelled === null) {
-    return plain(sentence, named);
+    return plain(sentence);
   }
   const label = labelOf(labelled[1]!);
   if (SETUP_LABELS.has(label)) {
     return '';
   }
   if (TASK_LABELS.has(label)) {
-    return plain(labelled[2]!, named);
+    return plain(labelled[2]!);
   }
   if (CARRY_LABELS.has(label)) {
-    const value = plain(labelled[2]!, named);
+    const value = plain(labelled[2]!);
     return value.split(' ').length >= 3 ? value : '';
   }
-  return plain(sentence, named);
+  return plain(sentence);
 }
 
-/** The first sentence of a message that says what the call does, with the setup lines and references left out; empty when there is none. */
+/** The first sentence of a message that says what the call does, the setup lines and code blocks skipped; empty when there is none. */
 function deriveCallTitle(message: string): string {
-  const all = lines(message);
-  const named = namedPrefixes(all);
   let heading = '';
-  for (const line of all) {
+  for (const line of lines(message)) {
     if (line.code) {
       continue;
     }
-    for (const sentence of line.text.split(/(?<=[.!?])\s+/u)) {
-      const text = taskOf(sentence, named);
+    for (const sentence of line.text.split(SENTENCE_END)) {
+      const text = taskOf(sentence);
       if (text === '') {
         continue;
       }
@@ -392,21 +241,26 @@ export function briefHasText(message: string): boolean {
   return lines(message).length > 0;
 }
 
-/** The title a call goes out with when none was sent; empty when the brief holds only setup lines. */
+/** The title a call goes out with when none was sent; empty when the brief holds only setup lines or code. */
 export function callTitleFromMessage(message: string): string {
   return deriveCallTitle(message);
 }
 
 /**
  * The title to show for a stored call: the one its caller wrote, or, when the
- * stored title is just the message's first line as older calls were given it,
- * the one {@link callTitleFromMessage} writes now. Null when there is none, so
- * the row names the agent.
+ * stored title was written from the message — marked `titleFromMessage`, or
+ * the message's first line as older calls were given it — the one
+ * {@link callTitleFromMessage} writes now. Null when there is none, so the row
+ * names the agent.
  */
 export function readableCallTitle(
   stored: string | null,
   message: string | null,
+  fromMessage = false,
 ): string | null {
+  if (message !== null && fromMessage) {
+    return deriveCallTitle(message) || null;
+  }
   if (stored === null || stored === '') {
     return null;
   }
@@ -414,4 +268,19 @@ export function readableCallTitle(
     return stored;
   }
   return deriveCallTitle(message) || null;
+}
+
+/** The title to show for a `call_started` row, read off its payload; null when it names none. */
+export function callStartedTitle(payload: unknown): string | null {
+  if (payload === null || typeof payload !== 'object') {
+    return null;
+  }
+  const record = payload as Record<string, unknown>;
+  const text = (key: string): string | null =>
+    typeof record[key] === 'string' ? record[key] : null;
+  return readableCallTitle(
+    text('title'),
+    text('message'),
+    record.titleFromMessage === true,
+  );
 }

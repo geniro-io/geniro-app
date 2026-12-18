@@ -16,6 +16,13 @@ export interface HeldRunsController {
   dismiss: () => void;
 }
 
+/** The launch (`DaemonHandle.startedAt`) whose dialog this device put away. */
+const PUT_AWAY_FOR_KEY = 'geniro.heldRunsPutAwayFor';
+
+function putAwayFor(launch: string | null): boolean {
+  return launch !== null && localStorage.getItem(PUT_AWAY_FOR_KEY) === launch;
+}
+
 interface HeldRunsSession {
   apis: DaemonApis;
   runs: readonly HeldRun[];
@@ -26,16 +33,20 @@ interface HeldRunsSession {
 
 /**
  * The list belongs to the daemon that gave it: after a respawn the old answer
- * cannot close the new daemon's list. Put away unanswered, it stays away for
- * that daemon: the runs stay held, and writing into one continues it. A status change of a listed run — one
- * continued by a message written into it, or stopped — reads the list again,
- * so a run no longer held leaves it.
+ * cannot close the new daemon's list. Put away unanswered, it stays away on
+ * this device for that daemon's launch (`launch`, its `startedAt`), a reload
+ * of the page included: the runs stay held, and writing into one continues it.
+ * A status change of a listed run — one continued by a message written into
+ * it, or stopped — reads the list again, so a run no longer held leaves it.
  */
 export function useHeldRuns(
   apis: DaemonApis | null,
   client: Pick<DaemonClient, 'onRunStatus'> | null = null,
+  launch: string | null = null,
 ): HeldRunsController {
   const [session, setSession] = useState<HeldRunsSession | null>(null);
+  const launchRef = useRef(launch);
+  launchRef.current = launch;
 
   useEffect(() => {
     if (apis === null) {
@@ -50,7 +61,7 @@ export function useHeldRuns(
             runs,
             answering: false,
             error: null,
-            dismissed: false,
+            dismissed: putAwayFor(launchRef.current),
           });
         }
       },
@@ -116,6 +127,12 @@ export function useHeldRuns(
   };
 
   const dismiss = (): void => {
+    if (current === null || current.answering) {
+      return;
+    }
+    if (launch !== null) {
+      localStorage.setItem(PUT_AWAY_FOR_KEY, launch);
+    }
     setSession((latest) =>
       latest?.apis === apis && !latest.answering
         ? { ...latest, dismissed: true }

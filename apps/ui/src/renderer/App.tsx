@@ -413,7 +413,11 @@ export function App(): React.JSX.Element {
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
-  const heldRuns = useHeldRuns(apis, clientRef.current);
+  const heldRuns = useHeldRuns(
+    apis,
+    clientRef.current,
+    handle?.startedAt ?? null,
+  );
   // The board and the manager's notices are read once, for every screen, by
   // CommandCenterReader into this store: the command center draws them from
   // it, and Chats counts what its Inbox waits on (`boardWaits`), which alone

@@ -30872,6 +30872,20 @@ describe('Chats — one hosted conversation', () => {
         ...document.querySelectorAll('[data-slot="pull-request-group-name"]'),
       ].map((name) => name.textContent),
     ).toEqual(['Cache rebase']);
+
+    const getPullRequestChanges = vi.fn(async () => []);
+    window.geniro.getPullRequestChanges = getPullRequestChanges;
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[data-slot="pull-request-review"]')!
+        .click();
+    });
+    expect(getPullRequestChanges).toHaveBeenCalledWith([
+      expect.objectContaining({ url: 'https://github.com/acme/web/pull/9' }),
+    ]);
+    expect(api.listReviewComments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ runId: 'run-b' }),
+    );
   });
 
   it('draws the shelf of a compact chat whose surface asks for it, with the queue in its composer card', async () => {

@@ -81,6 +81,22 @@ describe('rosterPullRequestGroupsOf', () => {
     ).toEqual([['a', 'Fix the login redirect', [2]]]);
   });
 
+  it('marks a team run’s group, whose review goes through the team’s route', () => {
+    const open = new Map([resolved(1, 'open'), resolved(2, 'open')]);
+    const groups = rosterPullRequestGroupsOf(
+      [
+        card('team', [row(1, true)], 0, { teamId: 'dev-team' }),
+        card('chat', [row(2, true)], 0, { teamId: null }),
+      ],
+      open,
+      new Map(),
+    );
+    expect(groups.map((group) => [group.id, group.teamRun])).toEqual([
+      ['team', true],
+      ['chat', false],
+    ]);
+  });
+
   it('leaves out a closed pull request and keeps a draft', () => {
     const groups = rosterPullRequestGroupsOf(
       [card('a', [row(1, true), row(2, true)])],

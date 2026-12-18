@@ -148,6 +148,23 @@ export function changesPlanOf({
   };
 }
 
+/** One pull request alone, read from its host: the review of a pull request another thread opened. */
+export function pullRequestPlanOf(result: PullRequestRefResult): ChangesPlan {
+  return {
+    roots: [
+      {
+        kind: 'pull-request',
+        key: pullRequestRootKey(result.ref),
+        result,
+        answered: true,
+        local: null,
+      },
+    ],
+    omitted: 0,
+    hasPullRequests: true,
+  };
+}
+
 export interface RootFigures {
   summary: ChangesSummary | null;
   why: string | null;

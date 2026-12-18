@@ -25,6 +25,7 @@ import type {
   FastAction,
   ProfileColor,
   PullRequestInfo,
+  PullRequestRefResult,
   RunConfig,
 } from '../../shared/contracts';
 import {
@@ -627,7 +628,11 @@ import {
   type CallTarget,
   useCallMessageQueues,
 } from './use-call-message-queues';
-import { changesPlanOf, changesReadingOf } from './use-changes-source';
+import {
+  changesPlanOf,
+  changesReadingOf,
+  pullRequestPlanOf,
+} from './use-changes-source';
 import {
   type PressHooks,
   pressStartsTurn,
@@ -749,6 +754,8 @@ const SEEN_SETTLE_MS = 200;
 const NEW_MESSAGES_MARGIN_PX = 8;
 
 const LAND_ON_NEW_WINDOW_MS = 3_000;
+
+const noRosterRefresh = (): void => {};
 
 /**
  * How many merged rows the picker shows.
@@ -9589,6 +9596,27 @@ export function Chats({
     () => countComments(review.comments),
     [review.comments],
   );
+  const [rosterReview, setRosterReview] = useState<{
+    group: PullRequestGroup;
+    result: PullRequestRefResult;
+  } | null>(null);
+  const openRosterReview = useLatestCallback(
+    (group: PullRequestGroup, result: PullRequestRefResult): void =>
+      setRosterReview({ group, result }),
+    [],
+  );
+  const rosterReviewComments = useReviewComments({
+    api: chatApi,
+    teamApi: rosterReview?.group.teamRun === true ? teamApi : null,
+    client,
+    runId: rosterReview?.group.id ?? null,
+    agentWorking: rosterReview?.group.status?.status === 'running',
+  });
+  const rosterReviewPlan = useMemo(
+    () =>
+      rosterReview === null ? null : pullRequestPlanOf(rosterReview.result),
+    [rosterReview],
+  );
   const unsentComments = reviewCounts.drafts;
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
@@ -12453,6 +12481,7 @@ export function Chats({
             id: ownShelfGroupId,
             name: shelfRoster.ownName,
             results: openedByActiveThread,
+            teamRun: activeTeamId !== null,
           },
           ...shelfRoster.pullRequests,
         ];
@@ -12629,6 +12658,9 @@ export function Chats({
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
         groups={shelfPullRequestGroups}
+        onReview={
+          shelfPullRequestGroups === undefined ? undefined : openRosterReview
+        }
       />
       {/* After the pull requests: on a phone the row shows few chips, and the
           project is the one a reader needs least. */}
@@ -15102,6 +15134,23 @@ export function Chats({
                     describing at the same instant. Opening still asks for a
                     fresh read (`refresh(true)`, past the freshness floor), which
                     is the behaviour the dialog documented for itself. */}
+                      {rosterReview !== null && rosterReviewPlan !== null ? (
+                        <ChangesReviewDialog
+                          open
+                          folder=""
+                          threadId={rosterReview.group.id}
+                          startSha={null}
+                          baseSha={null}
+                          review={rosterReviewComments}
+                          plan={rosterReviewPlan}
+                          truncated={false}
+                          unavailableReason={null}
+                          error={null}
+                          loading={false}
+                          onRefresh={noRosterRefresh}
+                          onClose={() => setRosterReview(null)}
+                        />
+                      ) : null}
                       {changesOpen && activeRun ? (
                         <ChangesReviewDialog
                           open

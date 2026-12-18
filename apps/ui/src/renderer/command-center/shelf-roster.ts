@@ -46,6 +46,7 @@ export function rosterPullRequestGroupsOf(
               activity: card.run.activity,
             },
             results,
+            teamRun: card.run.teamId !== null,
           },
         ];
   });

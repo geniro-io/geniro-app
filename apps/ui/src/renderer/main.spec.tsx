@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
+  onSettingsChanged: vi.fn((_listener: () => void) => () => undefined),
   onWindowFullScreen: vi.fn(() => () => undefined),
   browserWindowApp: vi.fn(() => () => null),
   App: function MockApp() {
@@ -58,8 +59,10 @@ beforeEach(() => {
   document.documentElement.style.removeProperty('--window-controls-inset');
   (window as unknown as { geniro: unknown }).geniro = {
     getSettings: mocks.getSettings,
+    onSettingsChanged: mocks.onSettingsChanged,
     onWindowFullScreen: mocks.onWindowFullScreen,
   };
+  mocks.onSettingsChanged.mockClear();
 });
 
 afterEach(() => {
@@ -95,6 +98,23 @@ describe('renderer entry', () => {
     await import('./main');
     await vi.waitFor(() =>
       expect(document.documentElement.dataset.theme).toBe('light'),
+    );
+  });
+
+  it('adopts a theme picked elsewhere when the settings change, without a reload', async () => {
+    stubMatchMedia(false);
+    mocks.getSettings.mockResolvedValue({ theme: 'light' });
+
+    await import('./main');
+    await vi.waitFor(() =>
+      expect(document.documentElement.dataset.theme).toBe('light'),
+    );
+    mocks.getSettings.mockResolvedValue({ theme: 'dark' });
+    const changed = mocks.onSettingsChanged.mock.calls[0]?.[0];
+    changed?.();
+
+    await vi.waitFor(() =>
+      expect(document.documentElement.dataset.theme).toBe('dark'),
     );
   });
 

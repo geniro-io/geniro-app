@@ -2,13 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
 
-const { io, closes } = vi.hoisted(() => {
+const { io, closes, handlers } = vi.hoisted(() => {
   const closes: string[] = [];
+  const handlers = new Map<string, () => void>();
   return {
     closes,
+    handlers,
     io: vi.fn((url: string) => ({
       close: vi.fn(() => {
         closes.push(url);
+      }),
+      on: vi.fn((event: string, handler: () => void) => {
+        handlers.set(event, handler);
       }),
     })),
   };
@@ -37,6 +42,20 @@ describe('DaemonKeepAlive', () => {
   beforeEach(() => {
     io.mockClear();
     closes.length = 0;
+    handlers.clear();
+  });
+
+  it('tells its listeners of every board change the held socket hears', () => {
+    const keepAlive = new DaemonKeepAlive();
+    const heard = vi.fn();
+    keepAlive.onTaskChanged(heard);
+    keepAlive.useDaemon(handle());
+    keepAlive.setArmed(true);
+
+    handlers.get('task_changed')?.();
+    handlers.get('task_changed')?.();
+
+    expect(heard).toHaveBeenCalledTimes(2);
   });
 
   it('holds nothing until a project is armed', () => {

@@ -35,6 +35,7 @@ import {
   extractBooleanField,
   extractStringField,
 } from '../../agents/utils/ws-payload';
+import { AppSettingsSnapshotService } from '../../app-settings/services/app-settings-snapshot.service';
 import { BackgroundJobsRegistry } from '../../background-jobs/services/background-jobs.registry';
 import { BROWSER_REPLY_MAX_BYTES } from '../../browser/browser.types';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
@@ -212,6 +213,7 @@ export class NotificationsGateway
   private resourceAlertSubscription?: Subscription;
   private stopSignInsChanged?: () => void;
   private stopStandingsChanged?: () => void;
+  private stopAppSettingsChanged?: () => void;
   /**
    * Debug fan-out failures, counted rather than logged.
    *
@@ -250,6 +252,7 @@ export class NotificationsGateway
     @Optional() private readonly accountSignIns?: AccountSignIns,
     @Optional() private readonly teamLibrary?: TeamLibraryEventBus,
     @Optional() private readonly pullRequestStandings?: PullRequestStandings,
+    @Optional() private readonly appSettings?: AppSettingsSnapshotService,
   ) {}
 
   afterInit(server: Server): void {
@@ -705,6 +708,20 @@ export class NotificationsGateway
         );
       }
     });
+    // No payload: a paired device re-reads the settings it draws, the theme
+    // first, since no Electron push reaches it.
+    //
+    // TWIN PARSER: `onAppSettingsChanged` in apps/ui/src/renderer/daemon-client.ts
+    // listens for this event name.
+    this.stopAppSettingsChanged = this.appSettings?.onChanged(() => {
+      try {
+        server.emit('app_settings_changed', {});
+      } catch (err) {
+        this.logger.error(
+          `failed to broadcast app_settings_changed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    });
     // No payload: an open team thread re-reads its notes, whose sheet and
     // settled pointers these decide.
     //
@@ -790,6 +807,7 @@ export class NotificationsGateway
     this.groupsSubscription?.unsubscribe();
     this.stopSignInsChanged?.();
     this.stopStandingsChanged?.();
+    this.stopAppSettingsChanged?.();
     this.debugSubscription?.unsubscribe();
     this.usageSubscription?.unsubscribe();
   }

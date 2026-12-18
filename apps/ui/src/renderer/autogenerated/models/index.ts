@@ -20357,6 +20357,12 @@ export interface RunStateDto {
      * @memberof RunStateDto
      */
     turnHeldSince: string | null;
+    /**
+     * a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered
+     * @type {number}
+     * @memberof RunStateDto
+     */
+    turnCardHeldMs: number;
 }
 
 /**
@@ -27574,6 +27580,12 @@ export interface ThreadOverviewDtoState {
      * @memberof ThreadOverviewDtoState
      */
     turnHeldSince: string | null;
+    /**
+     * a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered
+     * @type {number}
+     * @memberof ThreadOverviewDtoState
+     */
+    turnCardHeldMs: number;
 }
 /**
  * 

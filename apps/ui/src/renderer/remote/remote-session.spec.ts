@@ -8,6 +8,7 @@ import {
 } from '../../shared/remote';
 import {
   isRemoteRuntime,
+  macAnswers,
   readSession,
   submitPairingCode,
 } from './remote-session';
@@ -18,6 +19,29 @@ function jsonResponse(status: number, body: unknown): Response {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+describe('macAnswers', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('counts any reply from the Mac, a refusal included, as the Mac answering', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(401, {}));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(macAnswers()).resolves.toBe(true);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(REMOTE_ROUTE_SESSION);
+  });
+
+  it('reads a request that reached nothing as the Mac not answering', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new TypeError('Load failed')),
+    );
+
+    await expect(macAnswers()).resolves.toBe(false);
+  });
+});
 
 describe('isRemoteRuntime', () => {
   afterEach(() => {

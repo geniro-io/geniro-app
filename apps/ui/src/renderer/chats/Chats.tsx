@@ -585,6 +585,7 @@ import {
   TranscriptRow,
 } from './transcript-row';
 import {
+  durableChatParking,
   heldSinceOf,
   parkWhileHeld,
   parsedAt,
@@ -9374,6 +9375,7 @@ export function Chats({
           ),
           runState.turnStartedAt,
           CHAT_AGENT_KEY,
+          durableChatParking(runState.turnCardHeldMs, runState.openRequests),
         ),
         // A chat's holds are the daemon's: it knows the ones that ended and
         // when the standing one began, which a window opened mid-turn cannot.
@@ -9389,6 +9391,8 @@ export function Chats({
       holding,
       activeRunId,
       runState.turnStartedAt,
+      runState.turnCardHeldMs,
+      runState.openRequests,
       runState.turnHeldSince,
       runState.turnHeldMs,
     ],

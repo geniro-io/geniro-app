@@ -143,6 +143,26 @@ function noSubscription(): () => void {
   return () => undefined;
 }
 
+const settingsListeners = new Set<() => void>();
+
+/**
+ * Tell this page's `onSettingsChanged` listeners the Mac's settings moved.
+ * Electron's push does not reach a browser; the daemon's
+ * `app_settings_changed` does, and `App` hands it here.
+ */
+export function announceRemoteSettingsChanged(): void {
+  for (const listener of settingsListeners) {
+    listener();
+  }
+}
+
+function onRemoteSettingsChanged(listener: () => void): () => void {
+  settingsListeners.add(listener);
+  return () => {
+    settingsListeners.delete(listener);
+  };
+}
+
 /** The in-app browser runs only on the Mac; a paired device never reaches it. */
 function browserOnTheMac(): Promise<never> {
   return Promise.reject(new Error('The browser runs on your Mac'));
@@ -203,7 +223,7 @@ export function installRemoteBridge(): void {
     onOpenPractice: () => noSubscription(),
     onMenuCommand: () => noSubscription(),
     onFlushLineMeasurements: () => noSubscription(),
-    onSettingsChanged: () => noSubscription(),
+    onSettingsChanged: onRemoteSettingsChanged,
     pickProjectFolder: (defaultPath?: string) =>
       invoke(IPC.pickProjectFolder, [defaultPath]) as ReturnType<
         GeniroApi['pickProjectFolder']

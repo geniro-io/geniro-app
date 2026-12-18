@@ -8339,6 +8339,13 @@ export const RunStateWireSchema = z.object({
     .describe(
       "a 1:1 chat's open turn: when the hold still standing began; null when none stands",
     ),
+  turnCardHeldMs: z
+    .number()
+    .int()
+    .min(0)
+    .describe(
+      "a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered",
+    ),
 });
 export type RunStateWire = z.infer<typeof RunStateWireSchema>;
 

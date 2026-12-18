@@ -192,6 +192,12 @@ export interface OpenTurn {
   openSince: readonly number[];
   /** Opened by the agent's own output after its turn ended, not by a message. */
   offTurn?: true;
+  /**
+   * The window holds the ending before this turn, so the turn's start and every
+   * card inside it are in the window. Without it the row it opened at may be a
+   * message delivered into a turn that began above the window.
+   */
+  startInWindow?: true;
 }
 
 /**
@@ -286,6 +292,29 @@ export function withDurableOpenTurns(
   return out ?? open;
 }
 
+const NOTHING_PARKED: Pick<OpenTurn, 'parkedMs' | 'openSince'> = {
+  parkedMs: 0,
+  openSince: [],
+};
+
+/**
+ * A chat's turn as the daemon parked it: its answered cards' time
+ * (`RunStateDto.turnCardHeldMs`) and since when each card it still waits on
+ * stands (`openRequests`, the chat's own).
+ */
+export function durableChatParking(
+  cardHeldMs: number,
+  openRequests: readonly ChatItem[],
+): Pick<OpenTurn, 'parkedMs' | 'openSince'> {
+  return {
+    parkedMs: Math.max(0, cardHeldMs),
+    openSince: openRequests
+      .filter((row) => row.memberId === null)
+      .map((row) => parsedAt(row.createdAt))
+      .filter((at): at is number => at !== null),
+  };
+}
+
 /**
  * A 1:1 chat's open turn, from the daemon's own record of when it began
  * (`RunStateDto.turnStartedAt`), for a window that holds no row opening it.
@@ -296,25 +325,63 @@ export function withDurableOpenTurns(
  * The window's own reading wins whenever it has one, except for a stretch the
  * agent runs by itself: the daemon knows when it woke for it, before its first
  * row, and which stretch is the current one when an earlier one ended with no
- * row to say so.
+ * row to say so. A turn read from the daemon carries the daemon's card waits
+ * too: the cards it raised above the window are not there to subtract. The
+ * daemon's reading also wins over a turn the window opened at a message with no
+ * ending before it in the window, when the daemon's start is no later: that
+ * message may have joined a turn begun above the window. With no start from the
+ * daemon (a run a restart settled with its card still open), such a turn is
+ * still parked on the cards the daemon says stand open.
  */
 export function withDurableChatTurn(
   open: readonly OpenTurn[],
   turnStartedAt: string | null,
   agentKey: string,
+  parked: Pick<OpenTurn, 'parkedMs' | 'openSince'> = NOTHING_PARKED,
 ): readonly OpenTurn[] {
   const startedAt =
     turnStartedAt === null ? Number.NaN : Date.parse(turnStartedAt);
-  if (!Number.isFinite(startedAt)) {
-    return open;
-  }
   const windowTurn = open.find((turn) => turn.agentKey === agentKey);
+  if (!Number.isFinite(startedAt)) {
+    return windowTurn === undefined ||
+      windowTurn.startInWindow === true ||
+      parked.openSince.length === 0
+      ? open
+      : open.map((turn) =>
+          turn === windowTurn
+            ? { ...turn, openSince: [...parked.openSince, ...turn.openSince] }
+            : turn,
+        );
+  }
   if (windowTurn === undefined) {
-    return [...open, { agentKey, startedAt, parkedMs: 0, openSince: [] }];
+    return [
+      ...open,
+      {
+        agentKey,
+        startedAt,
+        parkedMs: parked.parkedMs,
+        openSince: parked.openSince.filter((since) => since >= startedAt),
+      },
+    ];
   }
   if (windowTurn.offTurn === true && startedAt !== windowTurn.startedAt) {
     return open.map((turn) =>
       turn === windowTurn ? { ...turn, startedAt } : turn,
+    );
+  }
+  if (windowTurn.startInWindow !== true && startedAt <= windowTurn.startedAt) {
+    return open.map((turn) =>
+      turn === windowTurn
+        ? {
+            ...turn,
+            startedAt,
+            parkedMs: parked.parkedMs,
+            openSince: [
+              ...parked.openSince.filter((since) => since >= startedAt),
+              ...turn.openSince,
+            ],
+          }
+        : turn,
     );
   }
   return open;
@@ -766,6 +833,7 @@ export function scanTurns(
         parkedMs: state.parkedMs,
         openSince: [...state.parkedSince.values()],
         ...(state.startedAt === null ? { offTurn: true as const } : {}),
+        ...(state.ended ? { startInWindow: true as const } : {}),
       });
     }
   }

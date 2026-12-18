@@ -72,6 +72,7 @@ if (container) {
 
   function renderApp(): void {
     applyStoredTheme();
+    window.geniro.onSettingsChanged(applyStoredTheme);
     if (browserWindow !== null) {
       void renderLoadedApp(root, () =>
         import('./chats/browser/browser-window-root').then((module) => ({

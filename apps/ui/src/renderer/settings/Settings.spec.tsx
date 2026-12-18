@@ -27,6 +27,7 @@ import type * as settingsPanelModule from '../components/settings-panel';
 import type * as daemonApiModule from '../daemon-api';
 import type { PracticeController } from '../practice/use-practice';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
+import { setThemePreference } from '../theme/apply-theme';
 import { CapabilitiesContext } from '../use-capabilities';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
 import { INSTRUCTIONS_SETTINGS } from './catalog/instructions';
@@ -2883,6 +2884,7 @@ describe('Settings appearance section', () => {
       })),
     );
     delete document.documentElement.dataset.theme;
+    setThemePreference('system');
   });
 
   /*
@@ -2929,9 +2931,20 @@ describe('Settings appearance section', () => {
   });
 
   it('opens on the stored preference rather than on the default', async () => {
-    geniro.getSettings.mockResolvedValue({ ...settings, theme: 'dark' });
+    setThemePreference('dark');
 
     await mount('general');
+
+    expect(chosenSwatch()).toBe('Dark');
+  });
+
+  it('shows a theme picked elsewhere while it is open', async () => {
+    await mount('general');
+    expect(chosenSwatch()).toBe('System');
+
+    act(() => {
+      setThemePreference('dark');
+    });
 
     expect(chosenSwatch()).toBe('Dark');
   });

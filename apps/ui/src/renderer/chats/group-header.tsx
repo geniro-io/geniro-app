@@ -14,6 +14,10 @@ import { Menu } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TIGHT_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { shortenPath } from './directory-select';
@@ -34,7 +38,7 @@ export const SIDEBAR_MENU_WIDTH = 'min-w-0 w-56';
 
 /** A row in the options panel — the look shared by its two action rows. */
 const OPTION_ROW =
-  'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors [&>svg]:size-4 [&>svg]:shrink-0';
+  'flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left text-sm transition-colors max-sm:min-h-touch [&>svg]:size-4 [&>svg]:shrink-0';
 
 /** What the header's options panel asks the sidebar to do. */
 export type GroupCommand =
@@ -245,7 +249,10 @@ export const GroupHeader = memo(function GroupHeader({
             aria-expanded={colorMenuOpen}
             aria-label={`Colour of ${group.name}`}
             title="Group colour"
-            className="flex size-[14px] cursor-pointer items-center justify-center rounded-full text-[12px] font-normal focus-outline"
+            className={cn(
+              'flex size-[14px] cursor-pointer items-center justify-center rounded-full text-[12px] font-normal focus-outline',
+              PHONE_TOUCH_REACH_TIGHT_CLASS,
+            )}
             onClick={() => setColorMenuOpen((open) => !open)}>
             <span
               data-slot="group-dot"
@@ -352,7 +359,10 @@ export const GroupHeader = memo(function GroupHeader({
             size="icon"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
-            className="size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100"
+            className={cn(
+              'size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100',
+              PHONE_TOUCH_REACH_CLASS,
+            )}
             aria-label={`Group options for ${group.name}`}
             title="Group options"
             onClick={() => setMenuOpen((open) => !open)}>
@@ -399,7 +409,7 @@ export const GroupHeader = memo(function GroupHeader({
                 <Button
                   type="button"
                   variant="outline"
-                  className="mt-2 w-full justify-start gap-2 px-2 text-xs"
+                  className="mt-2 w-full justify-start gap-2 px-2 text-xs max-sm:h-touch"
                   onClick={() => onCommand(group.id, { kind: 'auto-folder' })}>
                   <FolderOpen className="size-3.5 shrink-0" />
                   Choose folder…

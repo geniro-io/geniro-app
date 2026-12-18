@@ -6,6 +6,7 @@ import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import type * as buttonModule from '../components/ui/button';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
 import { agentStanding } from './agent-standing';
@@ -1578,6 +1579,42 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
       waiting.compareDocumentPosition(members) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it('stretches the phone header’s back, members and ⋯ buttons to 40px tall by the shared tight box', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        onBack={vi.fn()}
+        onArchive={vi.fn()}
+        members={[
+          {
+            id: 'lead',
+            name: 'Lead',
+            colorIndex: 0,
+            standing: null,
+            lead: false,
+            called: false,
+          },
+        ]}
+        onOpenAgents={vi.fn()}
+      />,
+    );
+    const reach = PHONE_TOUCH_REACH_TIGHT_CLASS.split(' ');
+
+    for (const selector of [
+      '[data-slot="chat-back"]',
+      'button[aria-label="Agents"]',
+      '[data-slot="chat-header-menu"]',
+    ]) {
+      const button = el.querySelector<HTMLButtonElement>(selector);
+      expect(button, selector).not.toBeNull();
+      expect(button!.className.split(/\s+/), selector).toEqual(
+        expect.arrayContaining(reach),
+      );
+    }
   });
 
   it('draws no waiting count in the desktop header', () => {

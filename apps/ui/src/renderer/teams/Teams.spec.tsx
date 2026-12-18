@@ -1176,7 +1176,7 @@ describe('Teams — the Change with chat control', () => {
 
     await press('Change with chat');
     expect(control().getAttribute('aria-busy')).toBe('true');
-    expect(control().disabled).toBe(true);
+    expect(control().getAttribute('aria-disabled')).toBe('true');
     await press('Change with chat');
     expect(listTeamChats).toHaveBeenCalledTimes(1);
 

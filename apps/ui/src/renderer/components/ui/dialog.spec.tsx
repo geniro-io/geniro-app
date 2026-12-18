@@ -111,6 +111,39 @@ describe('Dialog — portal', () => {
   });
 });
 
+describe('Dialog — the corner ✕ on a phone', () => {
+  const closeOf = (): string[] =>
+    document.body
+      .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+      .className.split(/\s+/);
+
+  it('stands 40px tall and wide below sm and 28px from sm up', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={vi.fn()} title="Rename chat">
+          <p>Body</p>
+        </Dialog>,
+      );
+    });
+
+    expect(closeOf()).toContain('size-[28px]');
+    expect(closeOf()).toContain('max-sm:size-touch');
+  });
+
+  it('leaves a viewer’s ✕ at its own 44px', () => {
+    act(() => {
+      root.render(
+        <Dialog open viewer onClose={vi.fn()} title="Picture">
+          <p>Body</p>
+        </Dialog>,
+      );
+    });
+
+    expect(closeOf()).toContain('size-[44px]');
+    expect(closeOf()).not.toContain('max-sm:size-touch');
+  });
+});
+
 describe('Dialog focus management', () => {
   it('moves initial focus to the first focusable child after the corner ✕', () => {
     renderDialog(true);
@@ -852,6 +885,30 @@ describe('Dialog — the phone tab bar', () => {
     }
   });
 
+  it('dims the tab bar under it with its scrim, which a press goes through', () => {
+    renderPhoneDialog({ fullScreen: true });
+    const scrim = overlayOf().querySelector<HTMLElement>(
+      '[data-slot="tab-bar-scrim"]',
+    )!;
+
+    expect(scrim.getAttribute('aria-hidden')).toBe('true');
+    expect(scrim.className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'top-full',
+        'h-tab-bar',
+        'bg-overlay',
+        'pointer-events-none',
+        'sm:hidden',
+      ]),
+    );
+  });
+
+  it('draws no tab bar scrim over a screen it already covers whole', () => {
+    renderPhoneDialog({ fullScreen: true, dismissible: false });
+
+    expect(overlayOf().querySelector('[data-slot="tab-bar-scrim"]')).toBeNull();
+  });
+
   it('keeps a non-dismissible dialog covering the whole screen', () => {
     renderPhoneDialog({ fullScreen: true, dismissible: false });
 
@@ -886,6 +943,48 @@ describe('Dialog — the phone tab bar', () => {
     });
 
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dialog — first focus on a touch screen', () => {
+  function renderForm(): void {
+    act(() => {
+      root.render(
+        <Dialog open fullScreen title="New schedule" onClose={vi.fn()}>
+          <input aria-label="Name" />
+          <button type="button">Time</button>
+        </Dialog>,
+      );
+    });
+  }
+  const focusedLabel = (): string | null =>
+    document.activeElement?.getAttribute('aria-label') ??
+    document.activeElement?.textContent ??
+    null;
+
+  it('takes focus on the card rather than raising the keyboard for its first field', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      renderForm();
+      const card = document.body.querySelector(
+        '[role="dialog"] [tabindex="-1"]',
+      );
+      expect(document.activeElement).toBe(card);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('still focuses the first field under a mouse and keyboard', () => {
+    renderForm();
+    expect(focusedLabel()).toBe('Name');
   });
 });
 

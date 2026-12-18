@@ -184,6 +184,21 @@ describe('BottomSheet — the phone tab bar', () => {
     }
   });
 
+  it('dims the tab bar under it with its scrim, which a press goes through', () => {
+    render(
+      <BottomSheet open onClose={() => undefined} title="Sort">
+        <p>Body</p>
+      </BottomSheet>,
+    );
+    const scrim = document.body.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"] [data-slot="tab-bar-scrim"]',
+    )!;
+
+    expect(scrim.className.split(' ')).toEqual(
+      expect.arrayContaining(['top-full', 'h-tab-bar', 'pointer-events-none']),
+    );
+  });
+
   it('closes when a tab is pressed', () => {
     const onClose = vi.fn();
     render(

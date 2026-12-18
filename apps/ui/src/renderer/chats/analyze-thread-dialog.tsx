@@ -577,11 +577,13 @@ export function AnalyzeThreadDialog({
           <Button
             ref={cancelRef}
             variant="ghost"
+            className="max-sm:h-touch"
             disabled={starting}
             onClick={onClose}>
             Cancel
           </Button>
           <Button
+            className="max-sm:h-touch"
             disabled={
               !open ||
               starting ||

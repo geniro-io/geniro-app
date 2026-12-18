@@ -176,17 +176,36 @@ describe('AlertStrip', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
-  it('offers a retry, and disables it while one is in flight', () => {
+  it('offers a retry, and holds it busy while one is in flight, keeping its focus', () => {
     const onRetry = vi.fn();
     render({ connection: connection({ onRetry }) });
 
     expect(button('Retry')?.disabled).toBe(false);
     act(() => button('Retry')?.click());
     expect(onRetry).toHaveBeenCalledTimes(1);
+    button('Retry')?.focus();
 
     render({ connection: connection({ onRetry, retrying: true }) });
-    expect(button('Retry')?.disabled).toBe(true);
-    expect(container.querySelector('svg.animate-spin')).not.toBeNull();
+    const retry = button('Retry')!;
+    expect(retry.getAttribute('aria-busy')).toBe('true');
+    expect(retry.getAttribute('aria-disabled')).toBe('true');
+    expect(retry.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    expect(document.activeElement).toBe(retry);
+    act(() => retry.click());
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives focus back to what held it when the connection came back', () => {
+    const field = document.createElement('textarea');
+    document.body.appendChild(field);
+    field.focus();
+    render({ connection: connection() });
+    button('Retry')!.focus();
+
+    render({ connection: null });
+
+    expect(document.activeElement).toBe(field);
+    field.remove();
   });
 
   it('says the background service is starting while a Retry runs, in place of the last failure', () => {
@@ -275,8 +294,11 @@ describe('AlertStrip', () => {
     render({ alerts: [alert('a1', { stoppable: true })], stoppingId: 'a1' });
 
     const stop = button('Stopping…');
-    expect(stop?.disabled).toBe(true);
-    expect(button('Stop command')).toBeUndefined();
+    expect(stop?.getAttribute('aria-busy')).toBe('true');
+    expect(stop?.getAttribute('aria-disabled')).toBe('true');
+    expect(
+      stop?.querySelector('[data-slot="button-busy-label"]')?.textContent,
+    ).toBe('Stopping…');
   });
 
   it('shows low disk as free space on its line alone', () => {
@@ -447,7 +469,7 @@ describe('AlertStrip', () => {
     const stop = [...item.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('Stopping…'),
     );
-    expect(stop?.disabled).toBe(true);
+    expect(stop?.getAttribute('aria-disabled')).toBe('true');
 
     act(() =>
       item

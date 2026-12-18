@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import {
   ANSWERS_RETRY_MS,
@@ -527,6 +528,74 @@ describe('ArtifactFrame — an Escape the page hands over', () => {
     await render();
     await post({ type: 'escape' });
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe('ArtifactFrame — a Back that stepped the page’s own history', () => {
+  async function renderIn(
+    closeViewer: (() => void) | null,
+    fill: boolean,
+  ): Promise<void> {
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <ViewerCloseContext.Provider value={closeViewer}>
+            <ArtifactFrame artifact={ARTIFACT} fill={fill} />
+          </ViewerCloseContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+  }
+
+  it('closes the full-screen view it fills, focused or not', async () => {
+    const close = vi.fn<() => void>();
+    await renderIn(close, true);
+    await post({ type: 'traversed' });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an inline page’s surroundings alone', async () => {
+    const close = vi.fn<() => void>();
+    await renderIn(close, false);
+    await post({ type: 'traversed' });
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('ignores a step posted from anything that is not its own frame', async () => {
+    const close = vi.fn<() => void>();
+    await renderIn(close, true);
+    await post({ type: 'traversed' }, window);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('closes the full-screen dialog it sits in, through that dialog’s own Back entry', async () => {
+    history.replaceState(null, '');
+    const onClose = vi.fn<() => void>();
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <Dialog open fullScreen onClose={onClose} title="Migration plan">
+            <ArtifactFrame artifact={ARTIFACT} fill />
+          </Dialog>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const inDialog = (): HTMLIFrameElement | null =>
+      document.body.querySelector('[role="dialog"] iframe');
+    await afterPopstate(
+      () =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { source: 'geniro-artifact', type: 'traversed' },
+            source: inDialog()!.contentWindow,
+          }),
+        ),
+      'traversed',
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

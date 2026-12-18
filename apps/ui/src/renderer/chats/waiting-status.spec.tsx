@@ -8,6 +8,7 @@ import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_HOVER_CLASS,
 } from '../components/attention-chip';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import type { WaitReading } from './waiting';
 import { WaitingStatus } from './waiting-status';
 
@@ -155,6 +156,20 @@ describe('WaitingStatus', () => {
         ?.click();
     });
     expect(onJump).toHaveBeenCalledTimes(1);
+  });
+
+  it('stretches the compact press target to 40px by the shared tight box, and leaves the title bar’s chip alone', () => {
+    const phone = render([reading('a', 'asking')], vi.fn(), true)
+      .querySelector('[data-slot="waiting-status"]')!
+      .className.split(' ');
+    const bar = render([reading('a', 'asking')], vi.fn(), false)
+      .querySelector('[data-slot="waiting-status"]')!
+      .className.split(' ');
+
+    expect(phone).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TIGHT_CLASS.split(' ')),
+    );
+    expect(bar).not.toContain('max-sm:after:h-touch');
   });
 
   it('draws nothing in the compact header while nothing waits', () => {

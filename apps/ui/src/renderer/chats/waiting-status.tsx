@@ -6,6 +6,7 @@ import {
   ATTENTION_CHIP_ICON_CLASS,
 } from '../components/attention-chip';
 import { Kbd } from '../components/ui/kbd';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import {
   OWED_STATES,
@@ -69,7 +70,9 @@ export function WaitingStatus({
       }
       className={cn(
         'app-no-drag flex shrink-0 items-center rounded-lg',
-        compact ? 'h-[28px] gap-[4px] px-[7px]' : 'h-[24px] gap-[6px] px-[8px]',
+        compact
+          ? cn('h-[28px] gap-[4px] px-[7px]', PHONE_TOUCH_REACH_TIGHT_CLASS)
+          : 'h-[24px] gap-[6px] px-[8px]',
         ATTENTION_CHIP_CLASS,
       )}>
       <MessageCircleQuestion

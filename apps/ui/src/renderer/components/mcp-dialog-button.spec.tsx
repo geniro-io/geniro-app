@@ -178,10 +178,10 @@ describe('McpDialogButton — the header', () => {
     expect(head.querySelector('[data-slot="mcp-add-server"]')).not.toBeNull();
     expect(head.querySelector('[data-slot="mcp-edit-json"]')).not.toBeNull();
     expect(
-      head.querySelector<HTMLButtonElement>(
-        '[aria-label="Refresh MCP servers"]',
-      )!.disabled,
-    ).toBe(true);
+      head
+        .querySelector<HTMLButtonElement>('[aria-label="Refresh MCP servers"]')!
+        .getAttribute('aria-busy'),
+    ).toBe('true');
     expect(
       el.querySelector(
         '[data-slot="mcp-section"] [data-slot="mcp-add-server"]',

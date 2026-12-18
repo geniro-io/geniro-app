@@ -1978,10 +1978,11 @@ describe('AgentsTab — MCP servers', () => {
     const refresh = document.querySelector<HTMLButtonElement>(
       'button[aria-label="Refresh MCP servers"]',
     );
-    // A real disabled <button>, not an aria-disabled div — that is what makes
-    // the browser suppress the click, so it is the part worth asserting.
     expect(refresh?.tagName).toBe('BUTTON');
-    expect(refresh?.disabled).toBe(true);
+    expect(refresh?.getAttribute('aria-busy')).toBe('true');
+    expect(refresh?.getAttribute('aria-disabled')).toBe('true');
+    click(refresh);
+    expect(onRefreshMcp).toHaveBeenCalledOnce();
   });
 
   it('offers no refresh control when the owner supplies no handler', () => {

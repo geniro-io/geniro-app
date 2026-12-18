@@ -623,7 +623,7 @@ describe('Run now while a run is at work', () => {
   const button = (label: string): HTMLButtonElement =>
     byLabel(label) as HTMLButtonElement;
   const spinning = (node: HTMLButtonElement): boolean =>
-    node.disabled &&
+    node.getAttribute('aria-disabled') === 'true' &&
     node.getAttribute('aria-busy') === 'true' &&
     node.querySelector('[data-slot="spinner"]') !== null;
   const fired = (scheduleId = 's1'): Promise<void> => {

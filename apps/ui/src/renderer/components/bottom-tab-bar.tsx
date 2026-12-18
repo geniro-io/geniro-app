@@ -17,6 +17,28 @@ export function useBottomTabBarShown(): boolean {
   return !useSoftKeyboardOpen();
 }
 
+/**
+ * A modal layer's scrim over the tab bar under it, drawn inside the layer's
+ * own box, which ends at the bar: the bar reads as under the layer yet stays
+ * pressable, since a tab press closes the layers above it.
+ */
+export function TabBarScrim({
+  className,
+}: {
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <div
+      aria-hidden="true"
+      data-slot="tab-bar-scrim"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-full h-tab-bar bg-overlay sm:hidden',
+        className,
+      )}
+    />
+  );
+}
+
 /** The tab a view belongs to: the views More lists are under More. */
 export function phoneTabOf(view: AppView): AppView {
   return MORE_VIEWS.has(view) ? 'more' : view;

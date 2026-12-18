@@ -3,10 +3,11 @@ import * as React from 'react';
 import { createPortal } from 'react-dom';
 
 import { CoveredConnectionStrip } from '../alert-strip';
-import { useBottomTabBarShown } from '../bottom-tab-bar';
+import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { takesTyping } from '../use-soft-keyboard-open';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
@@ -25,6 +26,15 @@ const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 
 /** True inside a viewer dialog, whose Back must close a dialog over it first. */
 const InViewerDialog = React.createContext(false);
+
+/**
+ * The close of the viewer a surface sits in, the one its Back closes; null
+ * outside a viewer. A frame whose own history the platform's Back stepped
+ * closes it through this.
+ */
+export const ViewerCloseContext = React.createContext<(() => void) | null>(
+  null,
+);
 
 /** Text the user typed into a field of the dialog's own, not a search box or a menu's filter. */
 function isTypedInput(target: EventTarget): boolean {
@@ -188,9 +198,15 @@ export function Dialog({
     // Prefer the first focusable AFTER the corner ✕ (a form's input/button);
     // the card itself is the fallback for a content-only popup.
     const initial =
+      initialFocusRef.current?.current ??
       focusables.find((el) => el.getAttribute('aria-label') !== 'Close') ??
       focusables[0];
-    (initialFocusRef.current?.current ?? initial ?? card)?.focus();
+    // On a touch screen a field focused by script raises the keyboard and puts
+    // the tab bar aside, so the card takes focus until the user picks a field.
+    const touch =
+      window.matchMedia?.('(pointer: coarse)').matches === true &&
+      takesTyping(initial ?? null);
+    (touch ? card : (initial ?? card))?.focus();
     return () => {
       // Restore the opener on close — otherwise focus falls to <body> and a
       // keyboard user restarts from the top of the window. An opener that went
@@ -247,6 +263,7 @@ export function Dialog({
       )}
       onClick={dismissible ? close : undefined}>
       <div className="absolute inset-0 bg-overlay" aria-hidden="true" />
+      {limitedByTabBar ? <TabBarScrim /> : null}
       <div
         ref={cardRef}
         tabIndex={-1}
@@ -306,7 +323,9 @@ export function Dialog({
               size="icon"
               className={cn(
                 'shrink-0 text-muted-foreground',
-                isViewer ? VIEWER_HEADER_BUTTON_CLASS : 'size-[28px]',
+                isViewer
+                  ? VIEWER_HEADER_BUTTON_CLASS
+                  : 'size-[28px] max-sm:size-touch',
               )}
               aria-label="Close"
               onClick={close}>
@@ -356,7 +375,10 @@ export function Dialog({
                 'px-[16px] pt-[12px] pb-[14px] text-[13px] leading-[1.5]',
             )}>
             <InViewerDialog.Provider value={isViewer || insideViewer}>
-              {children}
+              <ViewerCloseContext.Provider
+                value={isViewer && dismissible ? close : null}>
+                {children}
+              </ViewerCloseContext.Provider>
             </InViewerDialog.Provider>
           </div>
         </MenuAnchorContext.Provider>

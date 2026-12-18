@@ -50,7 +50,7 @@ describe('Button', () => {
     );
   });
 
-  it('keeps its label in place under the spinner while busy, and takes no press', () => {
+  it('keeps its label in place under the spinner while busy, named for assistive tech, and takes no press', () => {
     let presses = 0;
     ({ root, container } = openRoot());
     act(() => {
@@ -63,12 +63,69 @@ describe('Button', () => {
     const button = container.querySelector('button')!;
     const label = button.querySelector('[data-slot="button-label"]')!;
     expect(label.textContent).toBe('Save');
-    expect(label.className.split(/\s+/)).toContain('invisible');
+    expect(label.className.split(/\s+/)).not.toContain('invisible');
+    expect(label.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['text-transparent', '[&>*]:opacity-0']),
+    );
     expect(button.querySelector('svg')).not.toBeNull();
     expect(button.querySelector('[data-slot="button-busy-label"]')).toBeNull();
     expect(button.getAttribute('aria-busy')).toBe('true');
     act(() => button.click());
     expect(presses).toBe(0);
+  });
+
+  it('stays focusable while busy, so focus does not fall to the page', () => {
+    ({ root, container } = openRoot());
+    const draw = (busy: boolean): void => {
+      act(() => {
+        root!.render(<Button busy={busy}>Retry</Button>);
+      });
+    };
+    draw(false);
+    const button = container.querySelector('button')!;
+    button.focus();
+    draw(true);
+    expect(button.disabled).toBe(false);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    draw(false);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('submits no form while busy', () => {
+    let submits = 0;
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            submits += 1;
+          }}>
+          <Button type="submit" busy>
+            Save
+          </Button>
+        </form>,
+      );
+    });
+    act(() => container!.querySelector('button')!.click());
+    expect(submits).toBe(0);
+  });
+
+  it('stays disabled while busy when its caller disables it', () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <Button busy disabled>
+          Save
+        </Button>,
+      );
+    });
+    const button = container.querySelector('button')!;
+    expect(button.disabled).toBe(true);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
   });
 
   it('draws the spinner and its busy words in the resting label’s cell', () => {

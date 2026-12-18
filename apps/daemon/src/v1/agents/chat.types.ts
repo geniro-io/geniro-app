@@ -11352,6 +11352,8 @@ export interface CallStartedPayload {
   /** The call this one continues; absent for a fresh call. */
   thread?: string;
   title: string;
+  /** The title was written from `message` (`callTitleFromMessage`), so readers write it again under the rule they hold. */
+  titleFromMessage?: true;
   /**
    * The callee pool member the call STARTS on; absent without a pool. A
    * hand-on can move it — the `call_result` row's `member` is the final one.

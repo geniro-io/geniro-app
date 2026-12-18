@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredConnection } from '../alert-strip';
+import { watchHardwareKeyboard } from '../hardware-keyboard';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
 import { Dialog } from './dialog';
 import { Popover } from './popover';
@@ -198,6 +199,67 @@ describe('Dialog focus management', () => {
     expect(document.activeElement).not.toBe(opener);
 
     renderDialog(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  function renderInApp(open: boolean): void {
+    act(() => {
+      root.render(
+        <main data-focus-home="">
+          <button type="button">In the page</button>
+          <Dialog open={open} onClose={vi.fn()} title="Interrupted runs">
+            <button type="button">Continue</button>
+          </Dialog>
+        </main>,
+      );
+    });
+  }
+
+  it('gives focus to the app’s content when it opened by itself, with focus on nothing', () => {
+    renderInApp(false);
+    expect(document.activeElement).toBe(document.body);
+
+    renderInApp(true);
+    renderInApp(false);
+    expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+
+  it('lets the app’s content take focus only until a pointer is pressed, so a press on an empty part leaves focus on nothing', () => {
+    renderInApp(false);
+    const main = container.querySelector('main')!;
+    expect(main.hasAttribute('tabindex')).toBe(false);
+
+    renderInApp(true);
+    renderInApp(false);
+    expect(main.getAttribute('tabindex')).toBe('-1');
+
+    act(() => {
+      main.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(main.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('lets the app’s content stop taking focus once focus leaves it', () => {
+    renderInApp(false);
+    const main = container.querySelector('main')!;
+    renderInApp(true);
+    renderInApp(false);
+    const control = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'In the page',
+    )!;
+    act(() => control.focus());
+    expect(main.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('still gives focus back to an opener in the app’s content', () => {
+    renderInApp(false);
+    const opener = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'In the page',
+    )!;
+    act(() => opener.focus());
+
+    renderInApp(true);
+    renderInApp(false);
     expect(document.activeElement).toBe(opener);
   });
 });
@@ -978,6 +1040,28 @@ describe('Dialog — first focus on a touch screen', () => {
       );
       expect(document.activeElement).toBe(card);
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('focuses the first field on a touch screen whose hardware keyboard was used', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    const stop = watchHardwareKeyboard();
+    try {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'n', bubbles: true }),
+      );
+      renderForm();
+      expect(focusedLabel()).toBe('Name');
+    } finally {
+      stop();
       vi.unstubAllGlobals();
     }
   });

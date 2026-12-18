@@ -18,6 +18,14 @@ import {
 
 const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
 
+const HISTORY_STEPS = [
+  'back',
+  'forward',
+  'go',
+  'pushState',
+  'replaceState',
+] as const;
+
 let posted: Record<string, unknown>[];
 let cleanups: (() => void)[];
 
@@ -48,16 +56,21 @@ function listenWithCleanup(): void {
   );
 }
 
-function runWrapper(body: string): void {
-  document.body.innerHTML = body;
-  listenWithCleanup();
-  (new Function(ARTIFACT_WRAPPER_SCRIPT) as () => void)();
-  vi.restoreAllMocks();
+function catchPosts(): void {
   vi.spyOn(window.parent, 'postMessage').mockImplementation(
     (message: unknown) => {
       posted.push(message as Record<string, unknown>);
     },
   );
+}
+
+function runWrapper(body: string): void {
+  document.body.innerHTML = body;
+  listenWithCleanup();
+  catchPosts();
+  (new Function(ARTIFACT_WRAPPER_SCRIPT) as () => void)();
+  vi.restoreAllMocks();
+  catchPosts();
 }
 
 const ofType = (type: string): Record<string, unknown>[] =>
@@ -92,7 +105,7 @@ afterEach(() => {
   for (const cleanup of cleanups) {
     cleanup();
   }
-  for (const step of ['back', 'forward', 'go'] as const) {
+  for (const step of HISTORY_STEPS) {
     Reflect.deleteProperty(history, step);
   }
   History.prototype.replaceState.call(history, null, '');
@@ -233,11 +246,41 @@ describe('the frame wrapper — an Escape pressed inside the frame', () => {
     expect(ofType('escape')).toEqual([]);
   });
 
-  it('waits for the page before handing it over', async () => {
+  it('waits for the page before handing it over', () => {
     runWrapper('<p>nothing listens</p>');
     pressEscape();
-    await vi.advanceTimersByTimeAsync(ARTIFACT_ESCAPE_SETTLE_MS - 1);
     expect(ofType('escape')).toEqual([]);
+  });
+
+  it('keeps an Escape the page answered in a microtask, as a framework redraws', async () => {
+    runWrapper('<div id="zoom" class="zoom on"></div>');
+    const close = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        queueMicrotask(() =>
+          document.getElementById('zoom')!.classList.remove('on'),
+        );
+      }
+    };
+    document.addEventListener('keydown', close);
+    cleanups.push(() => document.removeEventListener('keydown', close));
+
+    pressEscape();
+    await vi.advanceTimersByTimeAsync(ARTIFACT_ESCAPE_SETTLE_MS);
+    expect(ofType('escape')).toEqual([]);
+  });
+
+  it('hands over an Escape pressed while a slide still settles from the arrow before it', async () => {
+    runWrapper('<section id="slide" class="slide entering"></section>');
+    setTimeout(
+      () => document.getElementById('slide')!.classList.remove('entering'),
+      20,
+    );
+
+    pressEscape();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(ofType('escape')).toEqual([
+      { source: ARTIFACT_FRAME_SOURCE, type: 'escape' },
+    ]);
   });
 
   it('hands over no other key', async () => {
@@ -490,8 +533,11 @@ describe('the frame wrapper — a step through the page’s own history', () => 
   const popState = (): void => {
     window.dispatchEvent(new PopStateEvent('popstate'));
   };
-  const keyNow = (): unknown =>
-    (history.state as Record<string, unknown> | null)?.[ARTIFACT_HISTORY_MARK];
+  const markNow = (): Record<string, unknown> | undefined =>
+    (history.state as Record<string, Record<string, unknown>> | null)?.[
+      ARTIFACT_HISTORY_MARK
+    ];
+  const keyNow = (): unknown => markNow()?.key;
   const land = (state: unknown, hash?: string): void => {
     History.prototype.replaceState.call(history, state, '', hash);
     popState();
@@ -501,10 +547,20 @@ describe('the frame wrapper — a step through the page’s own history', () => 
     popState();
   };
   const traversed = (): number => ofType('traversed').length;
+  const unload = (): void => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    cleanups = [];
+    for (const step of HISTORY_STEPS) {
+      Reflect.deleteProperty(history, step);
+    }
+  };
 
   it('gives the entry it starts on a key of this load', () => {
     runWrapper('<p>slides</p>');
     const first = keyNow();
+    unload();
     History.prototype.replaceState.call(history, null, '');
     runWrapper('<p>slides</p>');
 
@@ -564,7 +620,7 @@ describe('the frame wrapper — a step through the page’s own history', () => 
   it('keeps a hash step to the hash already shown on an entry the page gave a state', () => {
     runWrapper('<p>slides</p>');
     history.pushState({ slide: 2 }, '', '#slide-2');
-    land({ slide: 2 }, '#slide-2');
+    land(history.state, '#slide-2');
     expect(traversed()).toBe(0);
   });
 
@@ -588,6 +644,57 @@ describe('the frame wrapper — a step through the page’s own history', () => 
     history.forward();
     await vi.advanceTimersByTimeAsync(ARTIFACT_OWN_TRAVERSAL_MS);
     land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('keeps two history.back calls of the page in a row to the page', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    hashStep('#slide-2');
+    const second = history.state as unknown;
+    hashStep('#slide-3');
+    history.back();
+    history.back();
+    land(second, '#slide-2');
+    land(start, '#');
+    expect(traversed()).toBe(0);
+
+    hashStep('#slide-4');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('keeps the page’s own fields beside the mark', () => {
+    runWrapper('<p>slides</p>');
+    history.pushState({ slide: 2 }, '', '#slide-2');
+    expect((history.state as { slide: number }).slide).toBe(2);
+    expect(typeof keyNow()).toBe('string');
+  });
+
+  it('tells a step back after the page wiped the state of the entry it stands on', () => {
+    runWrapper('<p>slides</p>');
+    history.replaceState(null, '');
+    const start = history.state as unknown;
+    expect(typeof keyNow()).toBe('string');
+    hashStep('#slide-2');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('tells a step back from an entry the page pushed with a copy of the state it stood on', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    history.pushState(history.state, '', '#copy');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('tells a step back between two entries the page pushed with the same state', () => {
+    runWrapper('<p>slides</p>');
+    history.pushState({ view: 'list' }, '', '#a');
+    const first = history.state as unknown;
+    history.pushState({ view: 'list' }, '', '#b');
+    land(first, '#a');
     expect(traversed()).toBe(1);
   });
 });

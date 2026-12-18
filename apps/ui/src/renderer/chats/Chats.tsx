@@ -90,6 +90,7 @@ import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
 import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
@@ -4039,7 +4040,7 @@ export function Chats({
     const onPointerUp = (): void => intent.release(Date.now());
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        event.target === document.body ||
+        focusOnNothing(event.target) ||
         (event.target instanceof Node && scroller.contains(event.target))
       ) {
         intent.key(event.key, event.shiftKey, Date.now());

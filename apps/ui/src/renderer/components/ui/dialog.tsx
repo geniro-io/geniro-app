@@ -5,14 +5,18 @@ import { createPortal } from 'react-dom';
 import { CoveredConnectionStrip } from '../alert-strip';
 import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
+import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
-import { takesTyping } from '../use-soft-keyboard-open';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
 import { MenuAnchorContext } from './menu-anchor';
-import { returnTargetOf } from './return-focus';
+import {
+  focusHomeIfLost,
+  focusOnNothing,
+  returnTargetOf,
+} from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -137,11 +141,17 @@ export function Dialog({
   const titleId = React.useId();
   const insideViewer = React.useContext(InViewerDialog);
   const isViewer = fullScreen || viewer;
-  const close = usePhoneBackEntry(
-    FULL_SCREEN_BACK_OWNER,
-    open && dismissible && (isViewer || insideViewer),
-    onClose,
-  );
+  const [leaving, setLeaving] = React.useState(false);
+  const holdsEntry = open && dismissible && (isViewer || insideViewer);
+  const close = usePhoneBackEntry(FULL_SCREEN_BACK_OWNER, holdsEntry, onClose, {
+    overFrame: true,
+    onLeaving: () => setLeaving(true),
+  });
+  React.useEffect(() => {
+    if (!open) {
+      setLeaving(false);
+    }
+  }, [open]);
   const tabBarShown = useBottomTabBarShown();
   const limitedByTabBar = dismissible && tabBarShown;
   // The Escape layer must not re-register on a render: that would move an OUTER
@@ -187,7 +197,8 @@ export function Dialog({
       return;
     }
     const opener =
-      document.activeElement instanceof HTMLElement
+      document.activeElement instanceof HTMLElement &&
+      !focusOnNothing(document.activeElement)
         ? document.activeElement
         : null;
     const openerGone = returnTargetOf(opener);
@@ -203,18 +214,19 @@ export function Dialog({
       focusables[0];
     // On a touch screen a field focused by script raises the keyboard and puts
     // the tab bar aside, so the card takes focus until the user picks a field.
-    const touch =
-      window.matchMedia?.('(pointer: coarse)').matches === true &&
-      takesTyping(initial ?? null);
-    (touch ? card : (initial ?? card))?.focus();
+    (focusRaisesKeyboard(initial ?? null) ? card : (initial ?? card))?.focus();
     return () => {
       // Restore the opener on close — otherwise focus falls to <body> and a
       // keyboard user restarts from the top of the window. An opener that went
-      // with its sheet hands over to where that sheet gives focus back.
+      // with its sheet hands over to where that sheet gives focus back; a
+      // dialog that opened by itself, or whose opener left nothing behind,
+      // gives it to the app's content.
       if (opener?.isConnected) {
         opener.focus();
+      } else if (openerGone !== null) {
+        openerGone.focus();
       } else {
-        openerGone?.focus();
+        focusHomeIfLost();
       }
     };
   }, [open]);
@@ -244,6 +256,7 @@ export function Dialog({
         label === undefined && title !== undefined ? titleId : undefined
       }
       data-covers-browser={coversBrowser ? '' : undefined}
+      data-leaving={leaving ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
         // beneath an overlay, regardless of its z-index. Exclude the whole
@@ -260,6 +273,7 @@ export function Dialog({
           !fullScreen &&
           limitedByTabBar &&
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
+        leaving && 'opacity-0',
       )}
       onClick={dismissible ? close : undefined}>
       <div className="absolute inset-0 bg-overlay" aria-hidden="true" />
@@ -267,6 +281,7 @@ export function Dialog({
       <div
         ref={cardRef}
         tabIndex={-1}
+        inert={leaving}
         onKeyDown={trapCardTab}
         onInput={(event) => {
           if (isTypedInput(event.target)) {
@@ -284,6 +299,7 @@ export function Dialog({
           // edge went unused, so the list showed fewer rows than it could.
           'relative z-10 flex max-h-full w-full max-w-[400px] animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
           fullScreen && 'h-full max-w-none rounded-none border-0 shadow-none',
+          leaving && 'pointer-events-none',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>

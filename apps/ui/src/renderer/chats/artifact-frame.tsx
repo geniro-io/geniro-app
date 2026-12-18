@@ -17,6 +17,7 @@ import {
   ArtifactUrlContext,
   type PublishedArtifact,
 } from './published-artifact';
+import { reloadFrame } from './reload-frame';
 import {
   FRAME_GESTURE_EVENT,
   type FrameGesture,
@@ -29,7 +30,7 @@ import { pathToOpen, useShowInFinder } from './use-show-in-finder';
  *
  * TWIN PARSER: apps/daemon/src/v1/agents/utils/artifact-page.ts — the page half of
  * this channel. The frame sends `ready`, `height`, `link`, `picture`, `escape`,
- * `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`)
+ * `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`),
  * and `traversed`;
  * the host sends `theme` and `answers`. There is no
  * generated type for a `postMessage` payload, so the two files are the whole
@@ -52,6 +53,25 @@ interface FramePicture {
   src: string;
   alt: string;
 }
+
+/**
+ * The frame's loads and the page's `ready`s counted since the host last
+ * loaded it again (a `ready` may land before or after its own load), whether
+ * the page ever announced itself, and whether the host already loaded it again
+ * for a load the page did not announce.
+ */
+interface FrameLoads {
+  loads: number;
+  readies: number;
+  everReady: boolean;
+  reloaded: boolean;
+}
+
+/**
+ * How long after a load the page's `ready` may still arrive before the host
+ * reads the load as one that is not the page.
+ */
+export const FRAME_READY_GRACE_MS = 500;
 
 function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
   if (typeof src !== 'string' || !PICTURE_SOURCE.test(src)) {
@@ -158,6 +178,12 @@ export const MAX_INLINE_HEIGHT = 520;
  * before the app's, arrives as `traversed` and closes the full-screen view the
  * same way: Back leaves the page at once rather than turning its slides back.
  *
+ * A load the page never announced itself for (its own `location.reload()`,
+ * which a paired device's gateway refuses: the request comes from the frame's
+ * opaque origin, which sends no `SameSite` cookie) is loaded again from here,
+ * once, after {@link FRAME_READY_GRACE_MS}, in place of the refused one, so it
+ * adds no history entry.
+ *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
  * embedder's CSP — see {@link ARTIFACT_PAGE_CSP} in the daemon's
  * `utils/artifact-page.ts` for what that would cost.
@@ -194,6 +220,13 @@ export function ArtifactFrame({
   const closeViewer = useContext(ViewerCloseContext);
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
+  const loads = useRef<FrameLoads>({
+    loads: 0,
+    readies: 0,
+    everReady: false,
+    reloaded: false,
+  });
+  const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
@@ -359,6 +392,9 @@ export function ArtifactFrame({
         return;
       }
       if (message.type === 'ready') {
+        loads.current.readies += 1;
+        loads.current.everReady = true;
+        loads.current.reloaded = false;
         postTheme();
         restoreAnswers();
         return;
@@ -438,6 +474,40 @@ export function ArtifactFrame({
     closeViewer,
   ]);
 
+  useEffect(
+    () => () => {
+      if (loadCheck.current !== null) {
+        clearTimeout(loadCheck.current);
+      }
+    },
+    [],
+  );
+
+  const frameLoaded = useLatestCallback((): void => {
+    postTheme();
+    loads.current.loads += 1;
+    if (loadCheck.current !== null) {
+      clearTimeout(loadCheck.current);
+    }
+    loadCheck.current = setTimeout(() => {
+      loadCheck.current = null;
+      const state = loads.current;
+      const url = urlFor?.(artifact);
+      if (
+        state.readies >= state.loads ||
+        !state.everReady ||
+        state.reloaded ||
+        frame.current === null ||
+        url === undefined
+      ) {
+        return;
+      }
+      state.reloaded = true;
+      state.loads = state.readies;
+      reloadFrame(frame.current, url);
+    }, FRAME_READY_GRACE_MS);
+  }, [postTheme, urlFor, artifact]);
+
   // Answers still settling when the frame goes are kept, not dropped.
   useEffect(() => saveAnswers, [saveAnswers]);
 
@@ -490,7 +560,7 @@ export function ArtifactFrame({
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
       scrolling={inlineClip ? 'no' : undefined}
-      onLoad={postTheme}
+      onLoad={frameLoaded}
       className={cn(
         'w-full rounded-lg border border-border bg-transparent',
         cutOff && 'mask-b-from-70%',

@@ -2,6 +2,7 @@ import { KeyRound, MessageCircleQuestion } from 'lucide-react';
 import type React from 'react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
+import { focusRaisesKeyboard } from '../components/hardware-keyboard';
 import {
   tabId,
   tabPanelId,
@@ -11,6 +12,7 @@ import {
 import { CardLayoutProvider } from '../components/transcript-card';
 import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { threadQuestionRelayOfRow } from './thread-question-card';
@@ -109,14 +111,14 @@ export function waitingOnYouLabel(cards: readonly DockCard[]): string {
 
 /** Whether the page has lost focus: it sits on the body or nowhere. */
 function focusLost(): boolean {
-  const active = document.activeElement;
-  return active === null || active === document.body;
+  return focusOnNothing(document.activeElement);
 }
 
 /**
  * Where focus goes once the docked card that held it has gone: the dock's
- * card now shown, else the chat's composer. On a touch screen the composer is
- * left alone, since focusing it raises the keyboard nobody asked for.
+ * card now shown, else the chat's composer. On a touch screen with no
+ * hardware keyboard the composer is left alone, since focusing it raises the
+ * keyboard nobody asked for.
  */
 function focusAfterCardLeft(
   dock: HTMLElement | null,
@@ -130,15 +132,14 @@ function focusAfterCardLeft(
     next.focus({ preventScroll: true });
     return;
   }
-  if (window.matchMedia?.('(pointer: coarse)').matches === true) {
-    return;
-  }
   for (let node = around; node !== null; node = node.parentElement) {
     const field = node.querySelector<HTMLElement>(
       '[data-slot="composer-field"]',
     );
     if (field !== null) {
-      field.focus({ preventScroll: true });
+      if (!focusRaisesKeyboard(field)) {
+        field.focus({ preventScroll: true });
+      }
       return;
     }
   }

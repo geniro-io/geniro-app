@@ -5,6 +5,7 @@ import { CoveredConnectionStrip } from './alert-strip';
 import { useBottomTabBarShown } from './bottom-tab-bar';
 import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
+import { focusOnNothing } from './ui/return-focus';
 import { TitleLine } from './ui/title-line';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
@@ -122,9 +123,7 @@ export function SideSheet({
       document.removeEventListener('focusin', remember);
       const active = document.activeElement;
       const lost =
-        active === null ||
-        active === document.body ||
-        (asideRef.current?.contains(active) ?? false);
+        focusOnNothing(active) || (asideRef.current?.contains(active) ?? false);
       if (lost && opener?.isConnected === true) {
         opener.focus({ preventScroll: true });
       }

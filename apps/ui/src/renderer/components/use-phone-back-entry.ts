@@ -34,7 +34,9 @@ const held = new Set<string>();
  * Goes `depth` entries back in this document's own history. A frame on the page
  * adds entries to the same history (an agent's page turning its slides), so
  * `history.go` would step back inside the frame; the Navigation API lists this
- * document's entries alone, where the browser has it.
+ * document's entries alone, where the browser has it. Where it has not, a page
+ * over a frame steps back one entry at a time instead (`stepBack` in
+ * {@link usePhoneBackEntry}).
  */
 function goBack(depth: number): void {
   const navigation = (window as { navigation?: Navigation }).navigation;
@@ -52,6 +54,51 @@ function goBack(depth: number): void {
   const result = navigation.traverseTo(target.key);
   result.committed?.catch(() => undefined);
   result.finished?.catch(() => undefined);
+}
+
+/**
+ * How long one step back is waited for before the next is taken. A frame's
+ * entry raises no popstate here, so the step that does raise one is the step
+ * onto this document's own entry, and nothing is taken past it; a close whose
+ * last step raised none ends there all the same.
+ */
+export const FRAME_STEP_MS = 120;
+
+/**
+ * The fewest entries a browser keeps for one tab (Chrome's). A history this
+ * long may have dropped its oldest entries, the page's own among them, so no
+ * step may land.
+ */
+export const HISTORY_CAP = 50;
+
+/** The most steps one close takes over a frame's entries in a history at {@link HISTORY_CAP}. */
+export const MAX_FRAME_STEPS = 20;
+
+/**
+ * The page whose close is stepping back over a frame's entries one at a time:
+ * until it has landed on the entry under it no other page's entry may read the
+ * pops as its own back.
+ */
+let settling: { token: string; timer: ReturnType<typeof setTimeout> } | null =
+  null;
+
+function settleFor(token: string, ms: number): void {
+  if (settling !== null) {
+    clearTimeout(settling.timer);
+  }
+  settling = {
+    token,
+    timer: setTimeout(() => {
+      settling = null;
+    }, ms),
+  };
+}
+
+function settled(token: string | null): void {
+  if (settling !== null && settling.token === token) {
+    clearTimeout(settling.timer);
+    settling = null;
+  }
 }
 
 function entryState(): EntryState {
@@ -107,7 +154,22 @@ export function usePhoneBackEntry(
   owner: string,
   open: boolean,
   onBack: () => void,
-  { stackedOwners = [] }: { stackedOwners?: readonly string[] } = {},
+  {
+    stackedOwners = [],
+    overFrame = false,
+    onLeaving,
+  }: {
+    stackedOwners?: readonly string[];
+    /**
+     * A frame inside the page may add entries above the page's own. Where the
+     * browser has no Navigation API, every way back steps back over as many
+     * entries as the history grew by since the page took its entry, one at a
+     * time, until one lands on the entry under the page.
+     */
+    overFrame?: boolean;
+    /** A way back that steps over a frame's entries has begun; the page closes once it lands. */
+    onLeaving?: () => void;
+  } = {},
 ): () => void {
   const stacked = stackedOwners.join(' ');
   const openRef = useRef(open);
@@ -126,10 +188,61 @@ export function usePhoneBackEntry(
   useEffect(() => {
     stackedRef.current = stacked;
   }, [stacked]);
+  /**
+   * A close stepping back over a frame's entries one at a time: the steps it
+   * may still take, and the timer for the next. The history's growth only
+   * bounds the steps; landing is read from this document's own popstate.
+   */
+  const stepsRef = useRef<{
+    left: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+  const closed = (): void => {
+    settled(tokenRef.current);
+    poppingRef.current = false;
+    letGo();
+    onBackRef.current();
+  };
+  const stepBack = (): void => {
+    const steps = stepsRef.current;
+    if (steps === null) {
+      return;
+    }
+    if (steps.left <= 0) {
+      stepsRef.current = null;
+      closed();
+      return;
+    }
+    steps.left -= 1;
+    history.back();
+    steps.timer = setTimeout(stepBack, FRAME_STEP_MS);
+  };
+  const overFrameRef = useRef(overFrame);
+  useEffect(() => {
+    overFrameRef.current = overFrame;
+  }, [overFrame]);
+  const onLeavingRef = useRef(onLeaving);
+  useEffect(() => {
+    onLeavingRef.current = onLeaving;
+  }, [onLeaving]);
+  useEffect(
+    () => () => {
+      const steps = stepsRef.current;
+      if (steps !== null && steps.timer !== null) {
+        clearTimeout(steps.timer);
+      }
+      stepsRef.current = null;
+      settled(tokenRef.current);
+    },
+    [],
+  );
 
+  /** The history's length when the page took its entry: no frame's entries above it can outnumber what it grew by since. */
+  const heldLengthRef = useRef(0);
   const hold = (token: string): void => {
     tokenRef.current = token;
     pushedRef.current = true;
+    heldLengthRef.current = history.length;
     held.add(token);
   };
   // Every hook's popstate listener sees one pop: a token is let go after the
@@ -190,12 +303,24 @@ export function usePhoneBackEntry(
 
   useEffect(() => {
     const onPopState = (): void => {
+      if (settling !== null && settling.token !== tokenRef.current) {
+        return;
+      }
       const landedUnder =
         tokenRef.current !== null && entryState()?.[UNDER] === tokenRef.current;
       if (poppingRef.current) {
-        poppingRef.current = false;
-        letGo();
-        onBackRef.current();
+        const steps = stepsRef.current;
+        if (steps !== null) {
+          if (steps.timer !== null) {
+            clearTimeout(steps.timer);
+          }
+          if (!landedUnder && steps.left > 0) {
+            stepBack();
+            return;
+          }
+          stepsRef.current = null;
+        }
+        closed();
         return;
       }
       if (!pushedRef.current) {
@@ -232,6 +357,11 @@ export function usePhoneBackEntry(
   }, []);
 
   return useLatestCallback((): void => {
+    // A close stepping over a frame's entries makes the frame tell of each
+    // step; it is the same close, still under way.
+    if (stepsRef.current !== null) {
+      return;
+    }
     if (pushedRef.current) {
       // Entries a stacked page left above this one's go too.
       const stack = stackOf(entryState());
@@ -239,10 +369,32 @@ export function usePhoneBackEntry(
         tokenRef.current === null ? -1 : stack.lastIndexOf(tokenRef.current);
       pushedRef.current = false;
       poppingRef.current = true;
-      goBack(index < 0 ? 1 : stack.length - index);
+      const depth = index < 0 ? 1 : stack.length - index;
+      const navigation = (window as { navigation?: Navigation }).navigation;
+      if (
+        overFrameRef.current &&
+        navigation === undefined &&
+        tokenRef.current !== null
+      ) {
+        const grown = Math.max(0, history.length - heldLengthRef.current);
+        const steps =
+          depth +
+          (history.length >= HISTORY_CAP
+            ? Math.min(MAX_FRAME_STEPS, grown)
+            : grown);
+        settleFor(tokenRef.current, FRAME_STEP_MS * (steps + 2));
+        stepsRef.current = { left: steps, timer: null };
+        if (steps > depth) {
+          onLeavingRef.current?.();
+        }
+        stepBack();
+      } else {
+        goBack(depth);
+      }
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry
       // took it, so the page closes without one.
+      settled(tokenRef.current);
       poppingRef.current = false;
       onBackRef.current();
     }

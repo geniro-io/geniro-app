@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 
 import { Button } from './ui/button';
 import { Menu, type MenuItem } from './ui/menu';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
@@ -53,7 +54,10 @@ export function RowActionsMenu({
         className={cn(
           'shrink-0 rounded-control [&_svg]:size-4',
           variant === 'ghost'
-            ? 'text-hint is-hover:text-muted-foreground'
+            ? cn(
+                'text-hint is-hover:text-muted-foreground',
+                PHONE_TOUCH_REACH_TALL_CLASS,
+              )
             : 'text-foreground',
           className,
         )}

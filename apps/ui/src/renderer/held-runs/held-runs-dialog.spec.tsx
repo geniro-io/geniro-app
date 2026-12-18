@@ -135,6 +135,16 @@ describe('HeldRunsDialog', () => {
     heights(['Back', 'Continue selected (3)']);
   });
 
+  it('stands every Choose row 40px tall on a phone, so a tick is a target and not a line of text', () => {
+    renderDialog();
+    act(() => button('Choose…')!.click());
+
+    expect(checkboxes()).toHaveLength(RUNS.length);
+    for (const row of checkboxes()) {
+      expect(row.className.split(/\s+/)).toContain('max-sm:min-h-touch');
+    }
+  });
+
   it('opens with Continue all focused, so Enter never declines', () => {
     renderDialog();
 

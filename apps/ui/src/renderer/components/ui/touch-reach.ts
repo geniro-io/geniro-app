@@ -10,6 +10,10 @@ export const PHONE_TOUCH_REACH_CLASS =
 export const PHONE_TOUCH_REACH_TIGHT_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-[calc(100%+12px)] max-sm:after:-translate-1/2';
 
+/** The same box as wide as the control and no wider: for a control with another press target standing 4px or less off, where the first box's 40px width would take that neighbour's edge. */
+export const PHONE_TOUCH_REACH_TALL_CLASS =
+  'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-1/2';
+
 /** On a phone a press inside a sentence reaches 40px by padding that a negative margin takes back, so the line keeps its height and a press standing after it still lies above it. */
 export const PHONE_TEXT_REACH_CLASS =
   'max-sm:-mx-[2px] max-sm:-mt-[14px] max-sm:-mb-[11px] max-sm:px-[2px] max-sm:pt-[14px] max-sm:pb-[11px]';

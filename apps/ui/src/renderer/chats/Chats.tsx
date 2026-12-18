@@ -92,6 +92,7 @@ import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
@@ -12708,6 +12709,7 @@ export function Chats({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  className={PHONE_TOUCH_REACH_TALL_CLASS}
                                   aria-label="Search all chats"
                                   title={`Search all chats (${primaryKeys('chat-search')})`}
                                   onClick={() => setGlobalSearchOpen(true)}>

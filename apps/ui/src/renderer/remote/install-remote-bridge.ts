@@ -218,6 +218,7 @@ export function installRemoteBridge(): void {
       gatewayHandle((await invoke(IPC.ensureDaemon)) as DaemonHandle),
     onDaemonRestarted: () => noSubscription(),
     onDaemonMigrating: () => noSubscription(),
+    onDaemonStarting: () => noSubscription(),
     onClearAgentCaches: () => noSubscription(),
     onOpenGuide: () => noSubscription(),
     onOpenPractice: () => noSubscription(),
@@ -236,6 +237,8 @@ export function installRemoteBridge(): void {
       invoke(IPC.getSettings) as ReturnType<GeniroApi['getSettings']>,
     nudgeSchedules: () =>
       invoke(IPC.nudgeSchedules) as ReturnType<GeniroApi['nudgeSchedules']>,
+    nudgeAutopilot: () =>
+      invoke(IPC.nudgeAutopilot) as ReturnType<GeniroApi['nudgeAutopilot']>,
     applySettingsChange: (change) =>
       invoke(IPC.applySettingsChange, [change]) as ReturnType<
         GeniroApi['applySettingsChange']

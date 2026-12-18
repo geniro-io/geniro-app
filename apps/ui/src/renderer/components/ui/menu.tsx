@@ -11,7 +11,7 @@ import { Kbd } from './kbd';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
-import { followTrigger, uncappedRect } from './panel-placement';
+import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
 import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { useReturnFocus } from './return-focus';
 import { showInTopLayer } from './top-layer';
@@ -631,7 +631,7 @@ export function Menu({
         // before it shrinks: a shifted panel still sits beside its row, a
         // shortened one drops choices. Its side is settled on the same pass,
         // so it never lands over a panel it came from.
-        const overhang = rect.bottom - (window.innerHeight - VIEWPORT_MARGIN);
+        const overhang = rect.bottom - (panelFloor() - VIEWPORT_MARGIN);
         const currentTop =
           typeof box.top === 'number' ? box.top : VIEWPORT_MARGIN;
         const top =
@@ -646,7 +646,7 @@ export function Menu({
               VIEWPORT_MARGIN,
               Math.min(
                 rects.holder.top,
-                window.innerHeight - VIEWPORT_MARGIN - rect.height,
+                panelFloor() - VIEWPORT_MARGIN - rect.height,
               ),
             )
           : top;
@@ -662,7 +662,7 @@ export function Menu({
           return;
         }
       }
-      const room = window.innerHeight - VIEWPORT_MARGIN - rect.top;
+      const room = panelFloor() - VIEWPORT_MARGIN - rect.top;
       setMaxHeight(rect.height > room ? Math.max(0, room) : null);
       return;
     }
@@ -677,7 +677,7 @@ export function Menu({
     }
     const roomAbove = anchorRect.top - TRIGGER_GAP - VIEWPORT_MARGIN;
     const roomBelow =
-      window.innerHeight - anchorRect.bottom - TRIGGER_GAP - VIEWPORT_MARGIN;
+      panelFloor() - anchorRect.bottom - TRIGGER_GAP - VIEWPORT_MARGIN;
     const requestedRoom = side === 'top' ? roomAbove : roomBelow;
     const otherRoom = side === 'top' ? roomBelow : roomAbove;
     const flip = rect.height > requestedRoom && otherRoom > requestedRoom;

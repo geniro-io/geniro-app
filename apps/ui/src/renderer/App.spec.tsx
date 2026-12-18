@@ -129,7 +129,14 @@ vi.mock('./daemon-client', () => ({
     onUsageRecorded(): () => void {
       return () => {};
     }
-    onProjectsChanged(): () => void {
+    readonly projectsChangedListeners: ((event: {
+      projectId: string;
+      textsOnly: boolean;
+    }) => void)[] = [];
+    onProjectsChanged(
+      listener: (event: { projectId: string; textsOnly: boolean }) => void,
+    ): () => void {
+      this.projectsChangedListeners.push(listener);
       return () => {};
     }
     onAppSettingsChanged(): () => void {
@@ -267,6 +274,7 @@ import type { ChangelogRelease } from '../shared/changelog';
 import {
   CLI_KINDS,
   type DaemonHandle,
+  type DaemonStartPhase,
   DEFAULT_SETTINGS,
   type PracticeProgress,
   type Settings,
@@ -285,6 +293,7 @@ import {
   CoveredConnectionStrip,
   MAC_NOT_ANSWERING,
   SERVICE_NOT_ANSWERING,
+  SERVICE_NOT_ANSWERING_ON_MAC,
   SERVICE_STUCK,
 } from './components/alert-strip';
 import { DaemonClient } from './daemon-client';
@@ -1821,6 +1830,127 @@ describe('App — the connection banner’s Retry', () => {
 
     expect(container.textContent).toContain(CONNECTION_STARTING);
     expect(container.textContent).not.toContain('websocket error');
+  });
+
+  it('says the service on the Mac is not answering while the gateway is still being asked, never the no-reason line', async () => {
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.withResolvers<Response>().promise),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+
+    await act(async () => {
+      client.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    await flush();
+
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING_ON_MAC);
+    expect(container.textContent).not.toContain(
+      'Nothing on this machine is answering yet.',
+    );
+  });
+
+  it('says the service is starting while a start another device asked for runs, and the failure once it failed', async () => {
+    runtimeOverride.remote = false;
+    let follow: ((phase: DaemonStartPhase) => void) | null = null;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      onDaemonStarting: (listener) => {
+        follow = listener;
+        return () => undefined;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+    await act(async () => {
+      client.events.onError?.('websocket error (127.0.0.1:47615)');
+    });
+    await flush();
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+
+    await act(async () => {
+      follow?.('starting');
+    });
+    expect(container.textContent).toContain(CONNECTION_STARTING);
+
+    await act(async () => {
+      follow?.('failed');
+    });
+    expect(container.textContent).toContain(SERVICE_NOT_ANSWERING);
+    expect(container.textContent).not.toContain(CONNECTION_STARTING);
+
+    await act(async () => {
+      follow?.('starting');
+      follow?.('started');
+    });
+    expect(container.textContent).toContain(CONNECTION_STARTING);
+  });
+
+  it('asks main to sweep the autopilot on a project change the Mac window hears, never on a text edit', async () => {
+    runtimeOverride.remote = false;
+    const nudgeAutopilot = vi.fn(() => Promise.resolve());
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      nudgeAutopilot,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      projectsChangedListeners: ((event: {
+        projectId: string;
+        textsOnly: boolean;
+      }) => void)[];
+    };
+    const announce = (textsOnly: boolean): void => {
+      for (const listener of client.projectsChangedListeners) {
+        listener({ projectId: 'p1', textsOnly });
+      }
+    };
+
+    await act(async () => {
+      announce(true);
+    });
+    expect(nudgeAutopilot).not.toHaveBeenCalled();
+
+    await act(async () => {
+      announce(false);
+    });
+    expect(nudgeAutopilot).toHaveBeenCalledOnce();
   });
 
   it('words a socket failure on the Mac itself, never as the socket’s own error', async () => {

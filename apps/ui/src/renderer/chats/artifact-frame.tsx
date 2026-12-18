@@ -76,11 +76,21 @@ interface FrameLoads {
  */
 export const FRAME_READY_GRACE_MS = 500;
 
+/** The most history entries a browser keeps for one tab, and more. */
+const MAX_HISTORY_ENTRIES = 1000;
+
+function isHistoryIndex(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value < MAX_HISTORY_ENTRIES
+  );
+}
+
 /** A frame's reported depth, as a count of entries; 0 when unreadable. */
 function frameDepthOf(depth: unknown): number {
-  return typeof depth === 'number' && Number.isInteger(depth) && depth > 0
-    ? depth
-    : 0;
+  return isHistoryIndex(depth) ? depth : 0;
 }
 
 function pictureToShow(src: unknown, alt: unknown): FramePicture | null {
@@ -249,8 +259,33 @@ export function ArtifactFrame({
    * place of a refused one, the depth the page stood at then.
    */
   const depthOffsets = useRef(new Map<number, number>());
-  const offsetForNextBase = useRef(0);
+  const offsetForNextBase = useRef<number | null>(null);
   const depthShown = useRef(0);
+  /**
+   * The depth a load's reports stand on: the first base the page reports is
+   * its first load's, at 0; a base first seen after the host reloaded the page
+   * takes the depth it stood at then; any other counts from 0. Only the first
+   * report and a host reload add a base, so the page cannot grow the list.
+   */
+  const depthOffsetOf = useLatestCallback((base: unknown): number => {
+    if (!isHistoryIndex(base)) {
+      return 0;
+    }
+    const known = depthOffsets.current.get(base);
+    if (known !== undefined) {
+      return known;
+    }
+    const pending = offsetForNextBase.current;
+    if (pending === null) {
+      if (depthOffsets.current.size === 0) {
+        depthOffsets.current.set(base, 0);
+      }
+      return 0;
+    }
+    offsetForNextBase.current = null;
+    depthOffsets.current.set(base, pending);
+    return pending;
+  }, []);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const frameToken = useRef(Symbol('artifact frame'));
@@ -427,13 +462,8 @@ export function ArtifactFrame({
       }
       if (message.type === 'depth') {
         if (fill) {
-          const base = typeof message.base === 'number' ? message.base : -1;
-          if (!depthOffsets.current.has(base)) {
-            depthOffsets.current.set(base, offsetForNextBase.current);
-            offsetForNextBase.current = 0;
-          }
           depthShown.current =
-            (depthOffsets.current.get(base) ?? 0) + frameDepthOf(message.depth);
+            depthOffsetOf(message.base) + frameDepthOf(message.depth);
           reportFrameDepth?.(depthShown.current);
         }
         return;
@@ -512,6 +542,7 @@ export function ArtifactFrame({
     fill,
     closeViewer,
     reportFrameDepth,
+    depthOffsetOf,
   ]);
 
   useEffect(() => {
@@ -520,7 +551,7 @@ export function ArtifactFrame({
     }
     return () => {
       depthOffsets.current.clear();
-      offsetForNextBase.current = 0;
+      offsetForNextBase.current = null;
       depthShown.current = 0;
       reportFrameDepth?.(0);
     };

@@ -612,7 +612,10 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('steps over the page’s own entries in one go where the browser has no Navigation API', async () => {
+  async function openFullScreen(): Promise<{
+    fromFrame: (data: Record<string, unknown>) => Promise<void>;
+    close: () => void;
+  }> {
     history.replaceState(null, '');
     expect((window as { navigation?: unknown }).navigation).toBeUndefined();
     await act(async () => {
@@ -627,25 +630,84 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     await act(async () => {
       await Promise.resolve();
     });
-    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
     const source = document.body.querySelector<HTMLIFrameElement>(
       '[role="dialog"] iframe',
     )!.contentWindow;
-    const fromFrame = (data: Record<string, unknown>): void => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          data: { source: 'geniro-artifact', ...data },
-          source,
-        }),
-      );
+    const fromFrame = async (data: Record<string, unknown>): Promise<void> => {
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { source: 'geniro-artifact', ...data },
+            source,
+          }),
+        );
+      });
     };
-    await act(async () => {
-      fromFrame({ type: 'depth', depth: 3 });
-      fromFrame({ type: 'traversed' });
-    });
+    const close = (): void => {
+      act(() => {
+        document.body
+          .querySelector<HTMLButtonElement>(
+            '[role="dialog"] button[aria-label="Close"]',
+          )!
+          .click();
+      });
+    };
+    return { fromFrame, close };
+  }
+
+  const frameSteps = (count: number): void => {
+    for (let step = 0; step < count; step += 1) {
+      history.pushState(null, '');
+    }
+  };
+
+  it('steps over the page’s own entries in one go where the browser has no Navigation API', async () => {
+    const { fromFrame } = await openFullScreen();
+    frameSteps(3);
+    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    await fromFrame({ type: 'depth', depth: 3 });
+    await fromFrame({ type: 'traversed' });
     expect(go).toHaveBeenCalledWith(-4);
     go.mockRestore();
   });
+
+  it.each([1, 3, 50])(
+    'takes a depth of %i from the page only as far as the history grew, so the close never leaves the view’s own entry',
+    async (forged) => {
+      const { fromFrame, close } = await openFullScreen();
+      const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+      const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+      await fromFrame({ type: 'depth', depth: forged });
+      close();
+      expect(go).not.toHaveBeenCalled();
+      expect(back).toHaveBeenCalledTimes(1);
+      go.mockRestore();
+      back.mockRestore();
+    },
+  );
+
+  it('caps a forged depth at the entries added since the view opened', async () => {
+    const { fromFrame, close } = await openFullScreen();
+    frameSteps(2);
+    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    await fromFrame({ type: 'depth', depth: 50 });
+    close();
+    expect(go).toHaveBeenCalledWith(-3);
+    go.mockRestore();
+  });
+
+  it.each([-2, 2.5, '3', 5000])(
+    'reads an unreadable depth %s as none',
+    async (depth) => {
+      const { fromFrame, close } = await openFullScreen();
+      frameSteps(3);
+      const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+      await fromFrame({ type: 'depth', depth });
+      close();
+      expect(back).toHaveBeenCalledTimes(1);
+      back.mockRestore();
+    },
+  );
 });
 
 describe('ArtifactFrame — a load the page never announced itself for', () => {
@@ -746,6 +808,9 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
         inDialog().dispatchEvent(new Event('load'));
       });
     };
+    for (let step = 0; step < 3; step += 1) {
+      history.pushState(null, '');
+    }
     const go = vi.spyOn(history, 'go').mockImplementation(() => {});
     await fromFrame({ type: 'ready' });
     await loadInDialog();

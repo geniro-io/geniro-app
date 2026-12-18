@@ -57,6 +57,18 @@ function goBack(depth: number, framesAbove = 0): void {
   result.finished?.catch(() => undefined);
 }
 
+/**
+ * How many entries a frame says it stands above the page's own, taken only as
+ * far as the history grew since the page took its entry: the count comes from
+ * the frame's page, which could otherwise send the close past the app.
+ */
+function entriesAbove(claimed: number, grown: number): number {
+  if (!Number.isInteger(claimed) || claimed <= 0 || grown <= 0) {
+    return 0;
+  }
+  return Math.min(claimed, grown);
+}
+
 function entryState(): EntryState {
   const state: unknown = history.state;
   return typeof state === 'object' && state !== null
@@ -141,9 +153,12 @@ export function usePhoneBackEntry(
     framesAboveRef.current = framesAbove;
   }, [framesAbove]);
 
+  /** The history's length when the page took its entry: no frame's entries above it can outnumber what it grew by since. */
+  const heldLengthRef = useRef(0);
   const hold = (token: string): void => {
     tokenRef.current = token;
     pushedRef.current = true;
+    heldLengthRef.current = history.length;
     held.add(token);
   };
   // Every hook's popstate listener sees one pop: a token is let go after the
@@ -255,7 +270,10 @@ export function usePhoneBackEntry(
       poppingRef.current = true;
       goBack(
         index < 0 ? 1 : stack.length - index,
-        framesAboveRef.current?.() ?? 0,
+        entriesAbove(
+          framesAboveRef.current?.() ?? 0,
+          history.length - heldLengthRef.current,
+        ),
       );
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry

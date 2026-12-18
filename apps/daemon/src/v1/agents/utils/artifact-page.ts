@@ -620,7 +620,7 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     var told = depth === null ? 0 : depth;
     if (told === depthTold) return;
     depthTold = told;
-    post({ type: 'depth', depth: told });
+    post({ type: 'depth', depth: told, base: base });
   }
   var entryKey = keyThisEntry();
   tellDepth();

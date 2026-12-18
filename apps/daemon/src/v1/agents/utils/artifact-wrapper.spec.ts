@@ -700,6 +700,7 @@ describe('the frame wrapper — a step through the page’s own history', () => 
   });
 
   it('tells the host how far above its first entry the page stands', () => {
+    const firstEntry = history.length - 1;
     runWrapper('<p>slides</p>');
     const start = history.state as unknown;
     hashStep('#slide-2');
@@ -711,6 +712,12 @@ describe('the frame wrapper — a step through the page’s own history', () => 
     land(start, '#');
 
     expect(depths()).toEqual([1, 2, 3, 0]);
+    expect(ofType('depth').map((m) => m.base)).toEqual([
+      firstEntry,
+      firstEntry,
+      firstEntry,
+      firstEntry,
+    ]);
   });
 
   it('keeps the depth of the entry it stands on across a reload of the page', () => {

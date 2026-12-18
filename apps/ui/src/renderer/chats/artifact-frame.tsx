@@ -243,8 +243,13 @@ export function ArtifactFrame({
     reloaded: false,
   });
   const loadCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
-  /** The depth the page was reloaded at by the host, under every depth its new load reports. */
-  const depthBase = useRef(0);
+  /**
+   * What each frame of reference the page reports depths from (its `base`)
+   * stands on: 0 for the page as first loaded; for a load the host started in
+   * place of a refused one, the depth the page stood at then.
+   */
+  const depthOffsets = useRef(new Map<number, number>());
+  const offsetForNextBase = useRef(0);
   const depthShown = useRef(0);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
   const answersTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -407,6 +412,7 @@ export function ArtifactFrame({
         seq?: unknown;
         gesture?: unknown;
         depth?: unknown;
+        base?: unknown;
       };
       if (message.source !== FRAME_SOURCE) {
         return;
@@ -421,7 +427,13 @@ export function ArtifactFrame({
       }
       if (message.type === 'depth') {
         if (fill) {
-          depthShown.current = depthBase.current + frameDepthOf(message.depth);
+          const base = typeof message.base === 'number' ? message.base : -1;
+          if (!depthOffsets.current.has(base)) {
+            depthOffsets.current.set(base, offsetForNextBase.current);
+            offsetForNextBase.current = 0;
+          }
+          depthShown.current =
+            (depthOffsets.current.get(base) ?? 0) + frameDepthOf(message.depth);
           reportFrameDepth?.(depthShown.current);
         }
         return;
@@ -507,7 +519,8 @@ export function ArtifactFrame({
       return;
     }
     return () => {
-      depthBase.current = 0;
+      depthOffsets.current.clear();
+      offsetForNextBase.current = 0;
       depthShown.current = 0;
       reportFrameDepth?.(0);
     };
@@ -543,7 +556,7 @@ export function ArtifactFrame({
       }
       state.reloaded = true;
       state.loads = state.readies;
-      depthBase.current = depthShown.current;
+      offsetForNextBase.current = depthShown.current;
       reloadFrame(frame.current, url);
     }, FRAME_READY_GRACE_MS);
   }, [postTheme, urlFor, artifact]);

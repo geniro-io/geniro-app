@@ -4,7 +4,15 @@ import { join } from 'node:path';
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -704,7 +712,10 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     expect(reloadFrame).not.toHaveBeenCalled();
   });
 
-  it('keeps the depth the page was reloaded at under the depths its new load reports', async () => {
+  async function reloadedInDialog(): Promise<{
+    fromFrame: (data: Record<string, unknown>) => Promise<void>;
+    go: MockInstance<History['go']>;
+  }> {
     history.replaceState(null, '');
     await act(async () => {
       root.render(
@@ -738,16 +749,28 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     const go = vi.spyOn(history, 'go').mockImplementation(() => {});
     await fromFrame({ type: 'ready' });
     await loadInDialog();
-    await fromFrame({ type: 'depth', depth: 2 });
+    await fromFrame({ type: 'depth', depth: 2, base: 5 });
     await loadInDialog();
     await settle();
     expect(reloadFrame).toHaveBeenCalledTimes(1);
-
     await fromFrame({ type: 'ready' });
     await loadInDialog();
-    await fromFrame({ type: 'depth', depth: 1 });
+    return { fromFrame, go };
+  }
+
+  it('keeps the depth the page was reloaded at under the depths its new load reports', async () => {
+    const { fromFrame, go } = await reloadedInDialog();
+    await fromFrame({ type: 'depth', depth: 1, base: 7 });
     await fromFrame({ type: 'traversed' });
     expect(go).toHaveBeenCalledWith(-4);
+    go.mockRestore();
+  });
+
+  it('reads a depth from the page as first loaded as it stands, after a reload', async () => {
+    const { fromFrame, go } = await reloadedInDialog();
+    await fromFrame({ type: 'depth', depth: 1, base: 5 });
+    await fromFrame({ type: 'traversed' });
+    expect(go).toHaveBeenCalledWith(-2);
     go.mockRestore();
   });
 });

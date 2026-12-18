@@ -274,9 +274,10 @@ export function LessonsHistory({
                   size="sm"
                   variant="outline"
                   title="Read the next older lessons."
-                  disabled={history.loading}
+                  busy={history.loading}
+                  busyLabel="Loading…"
                   onClick={history.loadMore}>
-                  {history.loading ? 'Loading…' : 'Show more'}
+                  Show more
                 </Button>
               </div>
             )}

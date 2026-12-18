@@ -181,8 +181,8 @@ function SubmitButton({
 }): React.JSX.Element {
   const empty = useLiveValueFact(name, (text) => text.trim().length === 0);
   return (
-    <Button type="submit" disabled={busy || empty}>
-      {busy ? busyLabel : submitLabel}
+    <Button type="submit" busy={busy} busyLabel={busyLabel} disabled={empty}>
+      {submitLabel}
     </Button>
   );
 }

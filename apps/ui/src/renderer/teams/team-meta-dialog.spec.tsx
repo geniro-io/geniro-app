@@ -166,8 +166,11 @@ describe('TeamMetaDialog', () => {
   it('blocks re-submitting while busy and shows the progress label', () => {
     render({ busy: true });
     type(nameInput(), 'Review team');
-    expect(submitButton().textContent).toBe('Creating…');
-    expect(submitButton().disabled).toBe(true);
+    expect(
+      submitButton().querySelector('[data-slot="button-busy-label"]')
+        ?.textContent,
+    ).toBe('Creating…');
+    expect(submitButton().getAttribute('aria-disabled')).toBe('true');
     submit();
     expect(onSubmit).not.toHaveBeenCalled();
   });

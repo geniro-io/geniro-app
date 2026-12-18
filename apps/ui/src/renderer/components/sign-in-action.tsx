@@ -107,10 +107,12 @@ export function SignInAction({
           compact && '-my-0.5 px-2 text-xs',
           className,
         )}
-        disabled={api === null || signIn.starting}
+        busy={signIn.starting}
+        busyLabel="Starting sign-in…"
+        disabled={api === null}
         onClick={() => signIn.start(destinationId)}>
         <span data-slot="sign-in-action-label" className="truncate">
-          {signIn.starting ? 'Starting sign-in…' : `Sign in to ${label}`}
+          {`Sign in to ${label}`}
         </span>
       </Button>
       {signIn.error !== null && (

@@ -66,9 +66,11 @@ export function McpServerReviewDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy || server.approval === 'invalid'}
+            busy={busy}
+            busyLabel="Approving…"
+            disabled={server.approval === 'invalid'}
             onClick={approve}>
-            {busy ? 'Approving…' : 'Approve'}
+            Approve
           </Button>
         </div>
       </div>

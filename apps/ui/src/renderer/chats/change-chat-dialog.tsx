@@ -215,9 +215,11 @@ export function ChangeChatDialog({
           </Button>
           <Button
             data-slot="change-chat-start"
-            disabled={!open || starting || config === null}
+            busy={starting}
+            busyLabel="Starting…"
+            disabled={!open || config === null}
             onClick={() => void begin()}>
-            {starting ? 'Starting…' : 'Start chat'}
+            Start chat
           </Button>
         </div>
       </div>

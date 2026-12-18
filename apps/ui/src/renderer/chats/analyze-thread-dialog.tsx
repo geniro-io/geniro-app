@@ -584,15 +584,16 @@ export function AnalyzeThreadDialog({
           </Button>
           <Button
             className="max-sm:h-touch"
+            busy={starting}
+            busyLabel="Starting…"
             disabled={
               !open ||
-              starting ||
               attachments.reading ||
               (folderGone && folder === null) ||
               noRunsInPeriod
             }
             onClick={() => void start()}>
-            {starting ? 'Starting…' : 'Start analysis'}
+            Start analysis
           </Button>
         </div>
       </div>

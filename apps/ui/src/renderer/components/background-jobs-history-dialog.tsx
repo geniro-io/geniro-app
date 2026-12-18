@@ -85,9 +85,10 @@ export function BackgroundJobsHistoryDialog({
           <Button
             variant="outline"
             size="sm"
-            disabled={loading}
+            busy={loading}
+            busyLabel="Loading…"
             onClick={onLoadMore}>
-            {loading ? 'Loading…' : 'Load more'}
+            Load more
           </Button>
         </div>
       ) : null}

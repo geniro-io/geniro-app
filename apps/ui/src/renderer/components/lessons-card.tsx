@@ -909,9 +909,11 @@ export function DecidedRow({
         <Button
           size="sm"
           title="Approve it, so agents can find this entry."
-          disabled={busy || onApprove === undefined}
+          busy={request === 'approve'}
+          busyLabel="Approving…"
+          disabled={(busy && request !== 'approve') || onApprove === undefined}
           onClick={approve}>
-          {request === 'approve' ? 'Approving…' : 'Approve'}
+          Approve
         </Button>
       </div>
     ) : null;
@@ -1032,9 +1034,15 @@ export function DecidedRow({
             <Button
               size="sm"
               title="Save the edited title and rule."
-              disabled={busy || !draftValid || onEdit === undefined}
+              busy={request === 'edit'}
+              busyLabel="Saving…"
+              disabled={
+                (busy && request !== 'edit') ||
+                !draftValid ||
+                onEdit === undefined
+              }
               onClick={save}>
-              {request === 'edit' ? 'Saving…' : 'Save'}
+              Save
             </Button>
             <Button
               size="sm"

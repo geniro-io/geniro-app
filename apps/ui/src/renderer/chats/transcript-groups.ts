@@ -6648,8 +6648,10 @@ export function drawnCardRowIds(
 
 /**
  * The transcript with each answered card whose own row it does not draw (it
- * sits above the loaded page) put at its end, folded to its answer: the card
- * the user answered from the dock stays as the record of the decision.
+ * sits above the loaded page) laid in where its row stands in the run, before
+ * the first entry that starts after it, folded to its answer: the card the user
+ * answered from the dock stays as the record of the decision, and rows that
+ * came after it stay after it.
  */
 export function withCardsOffWindow(
   entries: readonly TranscriptEntry[],
@@ -6676,17 +6678,19 @@ export function withCardsOffWindow(
   const settlement = recommendationsSettlementOf(settling);
   const lessonOutcomes = foldLessonOutcomes(settling);
   const shown = cardIdsOf(missing);
-  return [
-    ...entries.filter(
-      (entry) =>
-        entry.type !== 'item' || !shown.has(answeredCardOf(entry.item) ?? ''),
-    ),
-    ...missing.map(
-      (item): TranscriptEntry =>
-        recommendationsEntryOf(item, settlement) ??
-        lessonsEntryOf(item, lessonOutcomes) ?? { type: 'item', item },
-    ),
-  ];
+  const placed = entries.filter(
+    (entry) =>
+      entry.type !== 'item' || !shown.has(answeredCardOf(entry.item) ?? ''),
+  );
+  for (const item of missing) {
+    const card: TranscriptEntry = recommendationsEntryOf(item, settlement) ??
+      lessonsEntryOf(item, lessonOutcomes) ?? { type: 'item', item };
+    const after = placed.findIndex(
+      (entry) => (entryStartSeq(entry) ?? -Infinity) > item.seq,
+    );
+    placed.splice(after === -1 ? placed.length : after, 0, card);
+  }
+  return placed;
 }
 
 /**

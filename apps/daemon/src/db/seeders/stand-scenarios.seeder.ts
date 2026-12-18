@@ -177,6 +177,7 @@ export const STAND_SCENARIO_NAMES = [
   'relay-thread',
   'crowded-threads',
   'pinned-cards',
+  'question-above-page',
   'artifact-looks',
   'file-links',
   'long-lists',
@@ -433,6 +434,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'relay-thread': writeRelayThread,
   'crowded-threads': writeCrowdedThreads,
   'pinned-cards': writePinnedCards,
+  'question-above-page': writeQuestionAbovePage,
   'artifact-looks': writeArtifactLooks,
   'file-links': writeFileLinks,
   'long-lists': writeLongLists,
@@ -3529,6 +3531,34 @@ function writePinnedCards(em: EntityManager, cwd: string): void {
     items,
   });
 }
+
+/** The question-above-page chat's id, before {@link fixtureId}. */
+const QUESTION_ABOVE_PAGE_CHAT = 'stand-question-above-page';
+
+/**
+ * A chat whose two-question card waits on the user above a tail longer than a
+ * page, answerable after a boot: answered from the dock, the card leaves it for
+ * a row the window does not hold.
+ */
+function writeQuestionAbovePage(em: EntityManager, cwd: string): void {
+  const requestId = fixtureId(`${QUESTION_ABOVE_PAGE_CHAT}-question`);
+  const items = waitingQuestionItems(requestId);
+  for (let step = 1; step <= QUESTION_TAIL_STEPS; step += 1) {
+    items.push(say(`Check step ${step}.`), reply(`Step ${step} is clean.`));
+  }
+  items.push(reply('The question above still waits on you.'));
+  writeChat(em, {
+    id: QUESTION_ABOVE_PAGE_CHAT,
+    title: 'Question far above',
+    minutesAgo: 4,
+    cwd,
+    items,
+    extra: waitingQuestionExtra(requestId, WAITING_QUESTIONS),
+  });
+}
+
+/** More rows than the largest transcript page a phone reads (250). */
+const QUESTION_TAIL_STEPS = 150;
 
 /** The release card's knowledge document beside one repository instruction. */
 function pinnedRecommendations(): SeedItem {

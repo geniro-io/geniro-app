@@ -5031,7 +5031,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       await this.seqs.reserve(runId),
       'unanswerable',
       null,
-      unanswerablePayload(approval),
+      unanswerablePayload(approval, 'withdrawn'),
     );
   }
 
@@ -7820,7 +7820,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               await this.seqs.reserve(runId),
               'unanswerable',
               null,
-              unanswerablePayload(approval),
+              unanswerablePayload(approval, 'withdrawn'),
             );
           });
         };

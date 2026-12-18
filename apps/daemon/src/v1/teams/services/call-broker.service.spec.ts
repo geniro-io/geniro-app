@@ -2262,6 +2262,66 @@ describe('CallBroker — parked questions (M4)', () => {
     });
   });
 
+  describe('a working caller told mid-turn with calls still running', () => {
+    async function tellWith(
+      which: 'finished' | 'asked',
+      taskListReminder: RunCallCapability['taskListReminder'],
+    ): Promise<string> {
+      const told: string[] = [];
+      const { broker } = harness({
+        launch: 'defer',
+        tellLiveNode: (_nodeId, prompt) => {
+          told.push(prompt);
+          return true;
+        },
+        taskListReminder,
+      });
+      for (const title of ['first', 'second']) {
+        await broker.callAgent('run-1', 'orch', {
+          title,
+          agent: 'helper',
+          message: 'm',
+          mode: 'async',
+        });
+      }
+      if (which === 'finished') {
+        broker.noteCalleeSettling('run-1', 'call-1', settledWith());
+      } else {
+        broker.parkQuestion('run-1', 'call-1', {
+          question: 'Ship it?',
+          options: ['Yes'],
+          payload: null,
+          deliver: () => true,
+          fail: () => {},
+        });
+      }
+      expect(told).toHaveLength(1);
+      expect(told[0]).toContain(
+        '[geniro] A call of yours needs you while you work:',
+      );
+      return told[0]!;
+    }
+
+    it.each(['finished', 'asked'] as const)(
+      'names the other calls still running and asks for the task list (%s)',
+      async (which) => {
+        const prompt = await tellWith(which, () => ({ tools: null }));
+
+        expect(prompt).toContain(
+          '[geniro] Still running: call-2 (Helper). Before you reply, put them on your task list if your CLI keeps one:',
+        );
+        expect(prompt).not.toContain('call-1 (Helper)');
+      },
+    );
+
+    it("names only the calls once the conversation's list holds open tasks", async () => {
+      const prompt = await tellWith('finished', () => null);
+
+      expect(prompt).toContain('[geniro] Still running: call-2 (Helper).');
+      expect(prompt).not.toContain('task list');
+    });
+  });
+
   it('parkQuestion refuses unknown calls and double parking', async () => {
     const { broker, deferred } = harness({ launch: 'defer' });
     expect(

@@ -51,7 +51,7 @@ export function cursorScriptPermissionRulesOf(
 ): ScriptPermissionRules {
   const root = recordOf(config);
   if (root === null) {
-    throw new Error('cursor: cli-config.json is not a JSON object');
+    throw new Error('Cursor: cli-config.json is not a JSON object');
   }
   const permissions = root[CURSOR_PERMISSIONS_CONFIG_KEY];
   if (permissions === undefined) {
@@ -59,7 +59,7 @@ export function cursorScriptPermissionRulesOf(
   }
   const lists = recordOf(permissions);
   if (lists === null) {
-    throw new Error('cursor: cli-config.json permissions is not an object');
+    throw new Error('Cursor: cli-config.json permissions is not an object');
   }
   return {
     allow: ruleList(
@@ -86,14 +86,14 @@ function ruleList(
   }
   if (!Array.isArray(entries)) {
     throw new Error(
-      'cursor: cli-config.json permissions.' + key + ' is not a list',
+      'Cursor: cli-config.json permissions.' + key + ' is not a list',
     );
   }
   const rules: ScriptPermissionRule[] = [];
   for (const entry of entries as unknown[]) {
     if (typeof entry !== 'string') {
       throw new Error(
-        'cursor: cli-config.json permissions.' +
+        'Cursor: cli-config.json permissions.' +
           key +
           ' holds an entry that is not text',
       );

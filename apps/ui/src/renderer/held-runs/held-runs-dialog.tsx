@@ -21,19 +21,21 @@ export function HeldRunsDialog({
   answering,
   error,
   onAnswer,
+  onDismiss,
 }: {
   open: boolean;
   runs: readonly HeldRun[];
   answering: boolean;
   error: string | null;
   onAnswer: (continueRunIds: string[], declineRunIds: string[]) => void;
+  onDismiss: () => void;
 }): React.JSX.Element | null {
   const continueAllRef = React.useRef<HTMLButtonElement>(null);
   return (
     <Dialog
       open={open}
-      onClose={() => undefined}
-      dismissible={false}
+      onClose={onDismiss}
+      dismissible={!answering}
       initialFocus={continueAllRef}
       title={titleFor(runs)}>
       <HeldRunsChoice

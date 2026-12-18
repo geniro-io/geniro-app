@@ -24,6 +24,7 @@ import {
   HOST_CHECK_MCP_SERVER_TOOL,
   HOST_COMPARISON_TOOL,
   HOST_DETACH_TASK_TOOL,
+  HOST_EXECUTE_TOOL,
   HOST_FLAG_ISSUE_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
@@ -68,6 +69,7 @@ import {
   turnInstructionParts,
 } from './agent-instructions';
 import {
+  HOST_MCP_SERVER_NAME,
   MAX_HOST_OPTION_DESCRIPTION_LENGTH,
   MAX_HOST_QUESTION_TEXT_LENGTH,
 } from './host-question';
@@ -671,6 +673,18 @@ describe('the composed block', () => {
     ).toContain(GENIRO_UI_PREAMBLE);
     expect(composedBy(new ClaudeAdapter(), TURN)).toContain(GENIRO_UI_PREAMBLE);
     expect(GENIRO_UI_PREAMBLE_CODE_MODE).not.toBe(GENIRO_UI_PREAMBLE);
+  });
+
+  it('names execute in code mode as the tool list shows it, server prefix included, never as a bare word to call', () => {
+    const listed = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_EXECUTE_TOOL}`;
+
+    expect(GENIRO_UI_PREAMBLE_CODE_MODE).toContain(`\`${listed}\``);
+    expect(GENIRO_UI_PREAMBLE_CODE_MODE).toContain(
+      'call each by the name your list shows, never by its bare name',
+    );
+    expect(answerSectionOf(GENIRO_UI_PREAMBLE_CODE_MODE)).toContain(
+      "this app's `execute` tool, by the name your tool list shows",
+    );
   });
 
   it('names the fs namespace in the code-mode preamble only on a turn whose scripts get it', () => {

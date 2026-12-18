@@ -27,7 +27,7 @@ export const Both: Story = {
 export const Phone: Story = {
   render: () => (
     <PhoneWidth>
-      <KeychainUnreadableNote agent="Cursor (legacy)" />
+      <KeychainUnreadableNote agent="Cursor" />
     </PhoneWidth>
   ),
 };

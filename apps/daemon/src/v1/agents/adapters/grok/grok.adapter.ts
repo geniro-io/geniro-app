@@ -153,7 +153,7 @@ export class GrokAdapter extends AgentAdapter {
         shortName: 'Grok',
         summary: 'Grok Build CLI — honours per-member tool approvals.',
         details: [
-          'Runs headlessly through the grok CLI, one process per conversation.',
+          'Runs headlessly through the Grok CLI, one process per conversation.',
           'Tool approvals are per member — set the member to auto, auto review or ask.',
           'Model is chosen per member (empty = the CLI default).',
           'Signs itself in — Settings offers the sign-in; no API key to enter.',

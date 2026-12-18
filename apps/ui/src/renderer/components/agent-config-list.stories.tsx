@@ -56,7 +56,7 @@ const UPDATE_CLIS: CliDetection[] = [
       available: null,
       latestVersion: null,
       checkUnavailableReason:
-        'claude has no check of its own — it looks for a new version only while installing one.',
+        'Claude has no check of its own — it looks for a new version only while installing one.',
     },
   },
   {

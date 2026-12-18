@@ -26,7 +26,9 @@ function isEntitlementRefusal(text: string): boolean {
 
 function withEntitlementHint(sentence: string): string {
   return isEntitlementRefusal(sentence)
-    ? `${sentence.replace(/^permission denied:\s*/i, '')} ${GROK_ENTITLEMENT_HINT}`
+    ? `${sentence
+        .replace(/^permission denied:\s*/i, '')
+        .replace(/^Grok Build\b/i, 'Grok')} ${GROK_ENTITLEMENT_HINT}`
     : sentence;
 }
 

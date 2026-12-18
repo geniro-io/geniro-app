@@ -16,7 +16,7 @@ import type {
   CliKind,
   DaemonHandle,
 } from '../../shared/contracts';
-import { agentDisplayName } from '../agent-identity';
+import { agentShortName } from '../agent-identity';
 import type {
   AgentKind,
   InstructionBlock,
@@ -683,8 +683,7 @@ export function Teams({
   );
   const [signInRefresh, setSignInRefresh] = useState(0);
   const signIn = useSignInHealth(members, {
-    agentLabelOf: (agent) =>
-      agentDisplayName(capabilities?.agents ?? [], agent),
+    agentLabelOf: (agent) => agentShortName(capabilities?.agents ?? [], agent),
     refreshKey: signInRefresh,
     signInEvents: client,
   });
@@ -1690,7 +1689,7 @@ export function Teams({
   }
 
   const agentLabelOf = (agent: AgentKind): string =>
-    agentDisplayName(capabilities?.agents ?? [], agent);
+    agentShortName(capabilities?.agents ?? [], agent);
   const selectedIssues = (field: MemberField): string[] =>
     selected === null
       ? []
@@ -2552,7 +2551,7 @@ export function Teams({
             }
             replaces={hasAnalysis}
             agentLabelOf={(kind) =>
-              agentDisplayName(capabilities?.agents ?? [], kind)
+              agentShortName(capabilities?.agents ?? [], kind)
             }
             sourceLabel={team.name}
             chatApi={apis.chats}

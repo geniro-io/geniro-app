@@ -1046,7 +1046,7 @@ describe('mapClaudeMessage', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'claude run failed (error_during_execution)',
+        message: 'Claude run failed (error_during_execution)',
         // …and the same word as a FIELD, which is what a reader can search
         // and a report can carry without the sentence around it.
         detail: { code: 'error_during_execution' },

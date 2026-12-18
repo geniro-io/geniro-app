@@ -2271,7 +2271,7 @@ describe('TaskDetail — the run’s own figures', () => {
     expect(readChatTotals).not.toHaveBeenCalled();
   });
 
-  it('names the agent in the facts line by its display name', async () => {
+  it('names the agent in the facts line by its short name', async () => {
     const readChatTotals = totalsReader(42 * 60_000, 3.18);
     ({ root, container } = openRoot());
     await act(async () => {
@@ -2291,9 +2291,7 @@ describe('TaskDetail — the run’s own figures', () => {
       );
     });
 
-    expect(container.textContent).toContain(
-      'Claude (long name) · worked 42m · $3.18',
-    );
+    expect(container.textContent).toContain('Claude · worked 42m · $3.18');
   });
 });
 

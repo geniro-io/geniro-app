@@ -9,6 +9,7 @@ import {
   ARTIFACT_COMPONENT_TAGS,
   type ArtifactComponentTag,
 } from './artifact-components';
+import { boundedTreeAdapter } from './artifact-html-images';
 
 type Node = DefaultTreeAdapterMap['node'];
 type Element = DefaultTreeAdapterMap['element'];
@@ -115,10 +116,14 @@ const SNIPPET_MAX = 90;
  * or an attribute is never mistaken for markup. A `<g-custom>` block is free:
  * it is counted, measured and not looked into. The check cannot see markup a
  * script builds, so every inline script outside a `<g-custom>` is itself a
- * warning. It never refuses anything: the page is published as written.
+ * warning. It refuses only a page nested past where a browser stops nesting
+ * (`ARTIFACT_NESTING_TOO_DEEP`); every other page is published as written.
  */
 export function checkArtifactMarkup(html: string): ArtifactMarkupReport {
-  const document = parse(html, { sourceCodeLocationInfo: true });
+  const document = parse(html, {
+    treeAdapter: boundedTreeAdapter(),
+    sourceCodeLocationInfo: true,
+  });
   const warnings: ArtifactMarkupWarning[] = [];
   let customBlocks = 0;
   let customChars = 0;

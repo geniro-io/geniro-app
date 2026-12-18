@@ -143,11 +143,13 @@ export function takeAnswer(
 /** The receipt for a marked answer that was not refused. */
 export function answerMarkResultText(
   message: AnswerMessage,
-  outcome:
-    Exclude<AnswerMarkOutcome, { status: 'refused' }> | HostSinkUnavailable,
+  outcome: AnswerMarkOutcome | HostSinkUnavailable,
 ): string {
   if (outcome.status === 'unavailable') {
     return `Answer not marked: ${outcome.reason}.`;
+  }
+  if (outcome.status === 'in-call') {
+    return "Nothing to mark: you are answering another agent's call, so your reply goes to your caller as its result. End your turn with your full answer.";
   }
   return message === 'final'
     ? 'The message you end this turn with is marked as the answer: write the whole answer in it, and nothing after it.'

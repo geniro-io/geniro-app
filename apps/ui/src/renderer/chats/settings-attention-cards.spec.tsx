@@ -641,14 +641,14 @@ describe('SettingsNoticeCard in the gallery', () => {
       card.querySelector('[data-slot="settings-attention-sign-in"]'),
     ).toBeNull();
     expect(card.textContent).toContain('cannot start a turn until you sign in');
-    expect(card.textContent).toContain('Threads that use Claude (long name)');
-    expect(card.textContent).toContain('Claude (long name) is signed out');
+    expect(card.textContent).toContain('Threads that use Claude');
+    expect(card.textContent).toContain('Claude is signed out');
     const footer = card.querySelector<HTMLElement>(
       '[data-slot="transcript-card-footer"]',
     )!;
     expect(
       [...footer.querySelectorAll('button')].map((b) => b.textContent),
-    ).toEqual(['Sign in to Claude (long name)', 'Dismiss']);
+    ).toEqual(['Sign in to Claude', 'Dismiss']);
   });
 
   it('keeps the account rows in the manager chat, with no footer', async () => {

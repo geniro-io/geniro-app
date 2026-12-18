@@ -19,6 +19,7 @@ export function executeInstructions(
   index: string,
   capabilities: readonly ScriptCapability[] = [],
   caller?: ScriptCapabilityCaller,
+  answeringACall = false,
 ): string {
   const globals = quotedList([
     'geniro',
@@ -39,9 +40,10 @@ export function executeInstructions(
     describers.length === 1
       ? '`geniro.describe(name)` gives full input and rules'
       : `\`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
-  const marking = index.includes(HOST_RECORD_OUTCOME_TOOL)
-    ? ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`
-    : '';
+  const marking =
+    !answeringACall && index.includes(HOST_RECORD_OUTCOME_TOOL)
+      ? ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`
+      : '';
   return [
     `Run a script against Geniro's API.${marking} Functions and the keys they need (${describe}):`,
     index,

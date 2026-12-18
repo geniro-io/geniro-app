@@ -10,6 +10,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
+import { ExpiredNote } from './expired-note';
 import {
   type CardFold,
   SettledCardHeader,
@@ -124,9 +125,7 @@ export function BrowserHostCard({
           </TranscriptCardBody>
           {expired && verdict === null ? (
             <TranscriptCardFooter>
-              <p className="m-0 text-[12px] text-hint">
-                ⏱ expired — the turn ended before an answer
-              </p>
+              <ExpiredNote />
             </TranscriptCardFooter>
           ) : sending ? (
             <TranscriptCardFooter>

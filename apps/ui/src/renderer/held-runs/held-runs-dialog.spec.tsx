@@ -41,6 +41,7 @@ function renderDialog(
         answering={false}
         error={null}
         onAnswer={vi.fn()}
+        onDismiss={vi.fn()}
         {...overrides}
       />,
     );
@@ -85,8 +86,28 @@ describe('HeldRunsDialog', () => {
     ).toBe('1 team run was interrupted when Geniro stopped unexpectedly');
   });
 
-  it('offers no corner ✕, so only its buttons close it', () => {
-    renderDialog();
+  it('puts itself away from its corner ✕ and from Escape without answering, so the screen under it stays reachable', () => {
+    const onAnswer = vi.fn();
+    const onDismiss = vi.fn();
+    renderDialog({ onAnswer, onDismiss });
+
+    act(() =>
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Close"]')!
+        .click(),
+    );
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+    expect(onDismiss).toHaveBeenCalledTimes(2);
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('cannot be put away while its answer is being sent', () => {
+    renderDialog({ answering: true });
 
     expect(document.querySelector('[aria-label="Close"]')).toBeNull();
   });

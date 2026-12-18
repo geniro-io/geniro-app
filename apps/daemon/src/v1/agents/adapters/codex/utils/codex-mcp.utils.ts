@@ -159,11 +159,11 @@ export function codexMcpStatus(
     case 'failed':
       return { status: 'failed', detail: server.toolsError };
     case 'cancelled':
-      return { status: 'failed', detail: 'codex cancelled its startup' };
+      return { status: 'failed', detail: 'Codex cancelled its startup' };
     case 'disabled':
       return { status: 'disabled', detail: null };
     case 'notStarted':
-      return { status: 'unknown', detail: 'codex has not started it' };
+      return { status: 'unknown', detail: 'Codex has not started it' };
     default:
       break;
   }
@@ -528,8 +528,8 @@ export class CodexMcpListing {
         ok: false,
         reason:
           stdout === null
-            ? 'codex did not answer about its MCP servers in time'
-            : 'codex stopped before it finished listing its MCP servers',
+            ? 'Codex did not answer about its MCP servers in time'
+            : 'Codex stopped before it finished listing its MCP servers',
       };
     }
     const config = readCodexMcpConfig(this.configResult);
@@ -585,7 +585,7 @@ export class CodexMcpListing {
     switch (message.id) {
       case INITIALIZE_ID:
         if (failed !== null) {
-          this.fail(`codex refused the handshake: ${failed}`);
+          this.fail(`Codex refused the handshake: ${failed}`);
         }
         return;
       case CONFIG_READ_ID:
@@ -596,12 +596,12 @@ export class CodexMcpListing {
         return;
       case THREAD_START_ID: {
         if (failed !== null) {
-          this.fail(`codex could not open a thread to list from: ${failed}`);
+          this.fail(`Codex could not open a thread to list from: ${failed}`);
           return;
         }
         const threadId = asString(asRecord(asRecord(result)?.thread)?.id);
         if (threadId === null) {
-          this.fail('codex opened a thread without naming it');
+          this.fail('Codex opened a thread without naming it');
           return;
         }
         this.threadId = threadId;
@@ -619,7 +619,7 @@ export class CodexMcpListing {
     }
     this.awaitingPage = null;
     if (failed !== null) {
-      this.fail(`codex could not list its MCP servers: ${failed}`);
+      this.fail(`Codex could not list its MCP servers: ${failed}`);
       return;
     }
     const record = asRecord(result);
@@ -747,7 +747,7 @@ export function codexMcpToggleTarget(
     }
     return {
       ok: false,
-      reason: `"${server}" is not defined in codex's config.toml, so the switch geniro writes there cannot reach it`,
+      reason: `"${server}" is not defined in Codex's config.toml, so the switch geniro writes there cannot reach it`,
     };
   }
   switch (entry.layer) {
@@ -838,7 +838,7 @@ export function readCodexUserMcpLayer(result: unknown): CodexUserMcpLayer {
     return {
       ok: false,
       reason:
-        'codex did not report its user config layer, so its MCP servers cannot be edited here',
+        'Codex did not report its user config layer, so its MCP servers cannot be edited here',
     };
   }
   const file = asString(asRecord(layer.name)?.file);
@@ -850,7 +850,7 @@ export function readCodexUserMcpLayer(result: unknown): CodexUserMcpLayer {
     if (table === null || Array.isArray(raw)) {
       return {
         ok: false,
-        reason: `codex's ${CODEX_MCP_SERVERS_KEY} is not a table, so geniro will not rewrite it`,
+        reason: `Codex's ${CODEX_MCP_SERVERS_KEY} is not a table, so geniro will not rewrite it`,
       };
     }
     for (const [name, entry] of Object.entries(table)) {
@@ -858,7 +858,7 @@ export function readCodexUserMcpLayer(result: unknown): CodexUserMcpLayer {
       if (record === null || Array.isArray(entry)) {
         return {
           ok: false,
-          reason: `codex's ${CODEX_MCP_SERVERS_KEY}.${name} is not a table, so geniro will not rewrite it`,
+          reason: `Codex's ${CODEX_MCP_SERVERS_KEY}.${name} is not a table, so geniro will not rewrite it`,
         };
       }
       servers[name] = record;

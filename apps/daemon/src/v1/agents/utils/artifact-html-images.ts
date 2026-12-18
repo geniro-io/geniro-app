@@ -130,13 +130,16 @@ const HTML_NAMESPACE = parse5Html.NS.HTML;
 /** Browsers stop nesting a page's tree at this depth; the parser's time grows with the square of it. */
 const MAX_NESTING = 512;
 
-function boundedAdapter(): TreeAdapter<DefaultTreeAdapterMap> {
+export const ARTIFACT_NESTING_TOO_DEEP = 'ARTIFACT_NESTING_TOO_DEEP';
+
+/** A tree adapter that refuses a page past {@link MAX_NESTING} levels, so a parse is never left to run on a deeper one. */
+export function boundedTreeAdapter(): TreeAdapter<DefaultTreeAdapterMap> {
   const depths = new WeakMap<object, number>();
   const note = (parent: Node, child: Node): void => {
     const depth = (depths.get(parent) ?? 0) + 1;
     if (depth > MAX_NESTING) {
       throw new BadRequestException(
-        'ARTIFACT_NESTING_TOO_DEEP',
+        ARTIFACT_NESTING_TOO_DEEP,
         `this page nests tags more than ${MAX_NESTING} levels deep, where a browser stops nesting — flatten the markup`,
       );
     }
@@ -174,7 +177,7 @@ function readSources(
 ): PageSources {
   let cutInTag = false;
   const document = parse(html, {
-    treeAdapter: boundedAdapter(),
+    treeAdapter: boundedTreeAdapter(),
     sourceCodeLocationInfo: true,
     onParseError: (error) => {
       cutInTag ||= error.code === 'eof-in-tag';

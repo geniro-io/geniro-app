@@ -815,6 +815,106 @@ describe('ArtifactStoreService', () => {
       );
     });
 
+    describe('named by a script string in a page stored before only markup counted', () => {
+      const script = (tag: 'audio' | 'video', path: string): string =>
+        `<script>box.innerHTML = '<${tag} src="${path}"></${tag}>';</script>`;
+      const patched = (baseVersion: number, oldString: string, to: string) =>
+        store.publish(RUN, {
+          id: 'tour',
+          title: 'Plan',
+          patch: {
+            baseVersion,
+            edits: [{ oldString, newString: to, replaceAll: false }],
+          },
+        });
+
+      it('carries over an edit the copies its version stored, for audio and video, and reads no file for them', async () => {
+        const song = imageFile('song.mp3', MP3);
+        const clip = imageFile('clip.mp4', MP4);
+        const key = keyOf(
+          await publish({
+            id: 'tour',
+            html: `<p>see</p><audio src="${song}"></audio><video src="${clip}"></video>`,
+          }),
+        );
+        const songName = `${sha256(MP3)}.mp3`;
+        const clipName = `${sha256(MP4)}.mp4`;
+        const written = `<p>see</p>${script('audio', song)}${script('video', clip)}`;
+        const served = `<p>see</p>${script('audio', `media/${songName}`)}${script('video', `media/${clipName}`)}`;
+        writeFileSync(join(root, RUN, 'tour', 'v1.source.html'), written);
+        writeFileSync(join(root, RUN, 'tour', 'v1.html'), served);
+        rmSync(song);
+        rmSync(clip);
+
+        const first = await patched(1, 'see', 'look');
+        const second = await patched(2, 'look', 'watch');
+
+        expect(first.ok && second.ok).toBe(true);
+        expect(store.read(RUN, 'tour', 2, key)).toBe(
+          served.replace('see', 'look'),
+        );
+        expect(store.read(RUN, 'tour', 3, key)).toBe(
+          served.replace('see', 'watch'),
+        );
+        expect(
+          JSON.parse(
+            readFileSync(join(root, RUN, 'tour', 'v3.media.json'), 'utf8'),
+          ),
+        ).toEqual({ [song]: songName, [clip]: clipName });
+        expect(readdirSync(join(root, RUN, 'tour', 'media')).sort()).toEqual(
+          [clipName, songName].sort(),
+        );
+      });
+
+      it('counts a carried copy against the limit on files a page plays', async () => {
+        const song = imageFile('song.mp3', MP3);
+        keyOf(
+          await publish({
+            id: 'tour',
+            html: `<p>see</p><audio src="${song}">`,
+          }),
+        );
+        const name = `${sha256(MP3)}.mp3`;
+        writeFileSync(
+          join(root, RUN, 'tour', 'v1.source.html'),
+          `<p>see</p>${script('audio', song)}`,
+        );
+        writeFileSync(
+          join(root, RUN, 'tour', 'v1.html'),
+          `<p>see</p>${script('audio', `media/${name}`)}`,
+        );
+        const extra = Array.from({ length: MAX_ARTIFACT_PAGE_MEDIA }, (_, i) =>
+          imageFile(
+            `extra-${i}.mp3`,
+            Buffer.concat([MP3, Buffer.from(`${i}`)]),
+          ),
+        );
+
+        const result = await patched(
+          1,
+          'see',
+          extra.map((path) => `<audio src="${path}"></audio>`).join(''),
+        );
+
+        expect(result.ok).toBe(false);
+        expect(!result.ok && result.reason).toContain(
+          `more than ${MAX_ARTIFACT_PAGE_MEDIA} audio or video files`,
+        );
+      });
+
+      it('does not read a file a script string names that its page never stored', async () => {
+        const key = keyOf(await publish({ id: 'tour', html: '<p>see</p>' }));
+        const other = imageFile('other.mp3', MP3);
+        const text = script('audio', other);
+
+        const result = await patched(1, 'see', `see${text}`);
+
+        expect(result.ok).toBe(true);
+        expect(store.read(RUN, 'tour', 2, key)).toBe(`<p>see${text}</p>`);
+        expect(existsSync(join(root, RUN, 'tour', 'media'))).toBe(false);
+      });
+    });
+
     type Copying = {
       copyMedia: (...args: unknown[]) => Promise<unknown>;
     };
@@ -1291,6 +1391,55 @@ describe('ArtifactStoreService', () => {
         previousVersion: 1,
         carried: [1],
         warnings: [{ rule: 'layout-container' }],
+      });
+    });
+
+    describe('a previous version nested past where a browser stops nesting', () => {
+      const DEEP = '<div>'.repeat(40_000);
+      const deepFirstVersion = async (): Promise<void> => {
+        const first = await publish({ id: 'plan', html: '<p>one</p>' });
+        expect(first.ok).toBe(true);
+        writeFileSync(join(root, RUN, 'plan', 'v1.html'), `${DEEP}one`);
+      };
+
+      it('is not parsed again by an edit that flattens it, which compares nothing with it', async () => {
+        await deepFirstVersion();
+        const started = performance.now();
+
+        const flattened = await edits(1, DEEP, '<p>');
+
+        expect(performance.now() - started).toBeLessThan(2000);
+        expect(flattened.ok).toBe(true);
+        expect(flattened.ok && flattened.stored.markup).toMatchObject({
+          previousVersion: null,
+          carried: [],
+          warnings: [],
+        });
+      });
+
+      it('is not parsed again by a whole page published over it', async () => {
+        await deepFirstVersion();
+        const started = performance.now();
+
+        const whole = await publish({ id: 'plan', html: '<p>two</p>' });
+
+        expect(performance.now() - started).toBeLessThan(2000);
+        expect(whole.ok).toBe(true);
+        expect(whole.ok && whole.stored.markup).toMatchObject({
+          previousVersion: null,
+          carried: [],
+        });
+      });
+
+      it('still refuses an edit that leaves the page that deep, as a published page is', async () => {
+        await deepFirstVersion();
+
+        const result = await edits(1, 'one', 'two');
+
+        expect(result.ok).toBe(false);
+        expect(!result.ok && result.reason).toContain(
+          'nests tags more than 512 levels deep',
+        );
       });
     });
 

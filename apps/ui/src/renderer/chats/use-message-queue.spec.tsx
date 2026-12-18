@@ -421,9 +421,9 @@ describe('useMessageQueue drain', () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(vi.getTimerCount()).toBe(1);
     act(() => root!.unmount());
+    expect(vi.getTimerCount()).toBe(0);
     await act(() => drained);
 
-    expect(vi.getTimerCount()).toBe(0);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
     });

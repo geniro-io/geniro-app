@@ -606,7 +606,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       /** Null: the list above is non-empty, so there is nothing to explain. */
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason:
-        'geniro drives Cursor through ACP sessions only and keeps no one-off print-mode turn for it, as it asks Cursor for no chat titles either.',
+        'Geniro drives Cursor through ACP sessions only and keeps no one-off print-mode turn for it, as it asks Cursor for no chat titles either.',
       options: [
         {
           id: CURSOR_MAX_MODE_OPTION,
@@ -1059,7 +1059,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * terminal, which is the handoff button and not this picker.
          */
         listingPartialReason:
-          'only the conversations started in geniro are listed — Cursor keeps the ones you started in your terminal separately, and cannot reopen those from here',
+          'only the conversations started in Geniro are listed — Cursor keeps the ones you started in your terminal separately, and cannot reopen those from here',
         // `session/load` streams the whole prior conversation back before the
         // turn's prompt can be sent, so the history arrives on the first turn
         // via `AgentTurnInput.importSessionHistory` rather than off disk.
@@ -1345,7 +1345,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       handoff: {
         kind: 'unavailable',
         reason:
-          'Cursor cannot reopen a geniro conversation in your terminal — it keeps those separately from its own chats, and would open an empty one instead',
+          'Cursor cannot reopen a Geniro conversation in your terminal — it keeps those separately from its own chats, and would open an empty one instead',
       },
     };
   }

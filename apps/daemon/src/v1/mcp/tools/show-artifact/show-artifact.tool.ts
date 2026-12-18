@@ -84,9 +84,13 @@ export class ShowArtifactTool extends BaseMcpTool {
             context.remote,
           )
         : null;
-    // Same reading as its drawing siblings, and it covers `rejected` too:
-    // an oversize page is an answer the agent acts on by writing a
-    // smaller one, not a call it got wrong.
-    return this.answerTo(outcome, hostArtifactResultText(outcome, share));
+    // A page the store refuses is the agent's own input refused, an error it
+    // fixes by editing the page; a missing channel and a failure inside geniro
+    // stay outcomes, the latter carrying its mark.
+    return this.answerTo(
+      outcome,
+      hostArtifactResultText(outcome, share),
+      outcome.status === 'rejected' && outcome.failure === undefined,
+    );
   }
 }

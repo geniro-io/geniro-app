@@ -369,7 +369,7 @@ function PlaceRow({
             variant="ghost"
             size="sm"
             title="Ask this place whether you are signed in. Nothing is uploaded."
-            disabled={state?.kind === 'checking'}
+            busy={state?.kind === 'checking'}
             onClick={onCheck}>
             Check
           </Button>
@@ -1089,7 +1089,7 @@ function DestinationForm({
         <Button
           type="button"
           size="sm"
-          disabled={saving}
+          busy={saving}
           title="Save this place. Nothing is uploaded until a page is shared."
           onClick={onSave}>
           Add place

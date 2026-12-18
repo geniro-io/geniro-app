@@ -375,9 +375,9 @@ export function MemoryCheckPanel({
           size="sm"
           variant="outline"
           title="Stop asking for more batches. The batch already asked still finishes and is billed."
-          disabled={check.stopping}
+          busy={check.stopping}
           onClick={check.stop}>
-          {check.stopping ? 'Stopping after this batch…' : 'Stop'}
+          Stop
         </Button>
       </div>
       <ProgressBar
@@ -510,9 +510,10 @@ function MergeSaveButton({
       type="button"
       size="sm"
       title="Save this text as one entry in place of the two; Undo is offered after."
-      disabled={busy || titleEmpty || bodyEmpty}
+      busy={busy}
+      disabled={titleEmpty || bodyEmpty}
       onClick={onClick}>
-      {busy ? 'Saving…' : 'Save merged entry'}
+      Save merged entry
     </Button>
   );
 }

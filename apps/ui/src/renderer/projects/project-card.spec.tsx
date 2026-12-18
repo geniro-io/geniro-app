@@ -296,29 +296,31 @@ describe('ProjectCard', () => {
   it('names a team by its library name, else the agent and its model, else says no agent is set', () => {
     const teams = [{ slug: 'ship-it', name: 'Ship it' }];
     const names = PUBLISHED_IDENTITIES;
-    expect(runsAsLabel(aProject({ teamSlug: 'ship-it' }), teams, names)).toBe(
-      'Ship it',
-    );
+    expect(
+      runsAsLabel(aProject({ teamSlug: 'ship-it' }), teams, names, null),
+    ).toBe('Ship it');
     expect(
       runsAsLabel(
         aProject({ teamSlug: 'ship-it', agentKind: 'claude', model: 'opus' }),
         teams,
         names,
+        'Opus 5',
       ),
     ).toBe('Ship it');
-    expect(runsAsLabel(aProject({ teamSlug: 'gone' }), teams, names)).toBe(
-      'gone',
-    );
+    expect(
+      runsAsLabel(aProject({ teamSlug: 'gone' }), teams, names, null),
+    ).toBe('gone');
     expect(
       runsAsLabel(
         aProject({ agentKind: 'claude', model: 'opus' }),
         teams,
         names,
+        'Opus 5',
       ),
-    ).toBe('Claude · opus');
-    expect(runsAsLabel(aProject({ agentKind: 'codex' }), teams, names)).toBe(
-      'Codex',
-    );
-    expect(runsAsLabel(aProject(), teams, names)).toBe('No agent');
+    ).toBe('Claude · Opus 5');
+    expect(
+      runsAsLabel(aProject({ agentKind: 'codex' }), teams, names, null),
+    ).toBe('Codex');
+    expect(runsAsLabel(aProject(), teams, names, null)).toBe('No agent');
   });
 });

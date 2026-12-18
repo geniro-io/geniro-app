@@ -1548,13 +1548,12 @@ export function RecommendationsCard({
                 type="button"
                 size="sm"
                 className="max-[420px]:flex-1"
-                disabled={sending || selected.length === 0}
+                busy={sending}
+                disabled={selected.length === 0}
                 onClick={() => onApply?.([...selected], tickedChoices)}>
-                {sending
-                  ? 'Applying…'
-                  : selected.length === 0
-                    ? 'Apply selected'
-                    : `Apply ${selected.length} selected`}
+                {selected.length === 0
+                  ? 'Apply selected'
+                  : `Apply ${selected.length} selected`}
               </Button>
             ) : (
               <SplitButton

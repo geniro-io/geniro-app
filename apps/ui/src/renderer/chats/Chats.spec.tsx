@@ -8153,7 +8153,7 @@ describe('Chats verdict acknowledgments', () => {
     });
 
     expect(container.textContent).not.toContain(
-      'expired — the turn ended before an answer',
+      'expired — it is no longer waiting for an answer',
     );
     expect(
       [...container.querySelectorAll('button')].map(
@@ -8185,19 +8185,53 @@ describe('Chats verdict acknowledgments', () => {
       });
     });
     expect(container.textContent).toContain(
-      'expired — the turn ended before an answer',
+      'expired — it is no longer waiting for an answer',
     );
 
     await clickRun(container, 'Second chat');
 
     expect(container.textContent).not.toContain(
-      'expired — the turn ended before an answer',
+      'expired — it is no longer waiting for an answer',
     );
     expect(
       [...container.querySelectorAll('button')].map(
         (button) => button.textContent,
       ),
     ).toContain('Approve');
+  });
+
+  it('gives the daemon’s own reason once its unanswerable row names one, over the words for a verdict it could not place', async () => {
+    api.listRunItems.mockResolvedValue([approval('r1', 0, 'req-1')]);
+    const { client, fireVerdictAck, emitItem } = makeClient();
+    const container = await mount(client);
+
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      fireVerdictAck({ runId: 'r1', requestId: 'req-1', status: 'expired' });
+    });
+    expect(container.textContent).toContain(
+      'expired — it is no longer waiting for an answer',
+    );
+    expect(container.textContent).not.toContain(
+      'the turn ended before an answer',
+    );
+
+    await act(async () => {
+      emitItem({
+        id: 'r1-unanswerable-1',
+        runId: 'r1',
+        memberId: null,
+        seq: 1,
+        kind: 'unanswerable' as const,
+        role: null,
+        payload: { id: 'req-1', toolName: 'Write', cause: 'withdrawn' },
+        createdAt: 'now',
+      });
+    });
+
+    expect(container.textContent).toContain(
+      'expired — the agent stopped waiting for an answer',
+    );
   });
 });
 

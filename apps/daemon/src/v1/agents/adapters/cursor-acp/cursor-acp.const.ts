@@ -819,7 +819,7 @@ export const CURSOR_MCP_CONFIG_FALLBACK_MODE = 0o600;
  * project root (`~/.cursor/projects/<root>/mcp-auth.json`).
  */
 export const CURSOR_PLUGIN_NOTE =
-  "These servers come from Cursor plugins, which only Cursor's own app loads — the sessions geniro runs load servers from mcp.json alone. Add one to ~/.cursor/mcp.json to use it here, then sign in; each folder signs in once.";
+  "These servers come from Cursor plugins, which only Cursor's own app loads — the sessions Geniro runs load servers from mcp.json alone. Add one to ~/.cursor/mcp.json to use it here, then sign in; each folder signs in once.";
 
 /**
  * Argv for the two halves of the switch.
@@ -953,7 +953,7 @@ export const CURSOR_MCP_TOGGLE_FAILED_MESSAGE =
  * and it says what it would mean if one were ever found.
  */
 export const CURSOR_MCP_USER_DISABLED_REASON =
-  'switched off in Cursor’s own configuration, which geniro cannot undo';
+  'switched off in Cursor’s own configuration, which Geniro cannot undo';
 
 /**
  * Shown to the user when the listing command could not be run at all — a

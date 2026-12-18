@@ -1647,7 +1647,6 @@ export function Teams({
           error={createOpen ? error : null}
           title="New team"
           submitLabel="Create"
-          busyLabel="Creating…"
           maxActiveTurnsCeiling={capabilities?.maxActiveTurnsCeiling ?? null}
           onClose={() => setCreateOpen(false)}
           onSubmit={(meta) => void createTeam(meta)}
@@ -2478,7 +2477,6 @@ export function Teams({
         error={renameOpen ? error : null}
         title="Edit team"
         submitLabel="Save"
-        busyLabel="Saving…"
         initial={{
           name: team.name,
           ...(team.description?.trim()

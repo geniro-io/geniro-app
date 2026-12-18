@@ -36,9 +36,11 @@ import {
 } from '../settings/setting-choices';
 import { taskStatusMeta } from '../tasks/task-status';
 import { setThemePreference } from '../theme/apply-theme';
+import { AgentsApiContext } from './agents-api-context';
 import { MODE_LABELS } from './approval-mode-select';
 import { isResourceChangeTool } from './geniro-tool';
 import { recordOf } from './tool-result-text';
+import { useModelNameLookup } from './use-model-display-name';
 
 /** The longest new value set in bold, as the prototype sets a name or a short value; a longer text stays in the body weight. */
 const EMPHASIS_MAX_CHARS = 60;
@@ -533,9 +535,12 @@ export function resourceWaitsForMac(card: ResourceCard | null): boolean {
 function memberLine(
   member: ResourceCardMember,
   identities: readonly AgentIdentityCapability[],
+  modelNameOf: (agent: string, model: string) => string,
 ): string {
   const agent = agentShortName(identities, member.agent);
-  return member.model === null ? agent : `${agent} · ${member.model}`;
+  return member.model === null
+    ? agent
+    : `${agent} · ${modelNameOf(member.agent, member.model)}`;
 }
 
 function ChangeValues({
@@ -600,6 +605,10 @@ export function ResourceChangeBody({
   pending: boolean;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
+  const modelNameOf = useModelNameLookup(
+    useContext(AgentsApiContext),
+    card.members.map((member) => member.agent),
+  );
   return (
     <div className="flex flex-col gap-[8px]" data-slot="resource-change-body">
       {card.path === null ? null : (
@@ -695,7 +704,7 @@ export function ResourceChangeBody({
                   {member.name}
                 </span>{' '}
                 <span className="text-muted-foreground">
-                  {memberLine(member, identities)}
+                  {memberLine(member, identities, modelNameOf)}
                 </span>
               </span>
               <span className="flex min-w-0 flex-wrap gap-x-[10px] text-[12px] text-hint">

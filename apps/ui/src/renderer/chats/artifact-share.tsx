@@ -272,9 +272,9 @@ function SharePanel({
             type="button"
             size="sm"
             className="max-sm:h-touch"
-            disabled={busy}
+            busy={busy}
             onClick={createOrUpdate}>
-            {busy ? 'Sharing…' : 'Create link'}
+            Create link
           </Button>
         )
       ) : (

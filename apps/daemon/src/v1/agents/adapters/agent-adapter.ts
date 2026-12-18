@@ -1196,7 +1196,7 @@ export abstract class AgentAdapter {
       servers: null,
       path: null,
       version: null,
-      unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from geniro`,
+      unavailableReason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
     });
   }
 
@@ -1276,7 +1276,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have its MCP servers edited from geniro`,
+      reason: `${this.getConfig().kind} cannot have its MCP servers edited from Geniro`,
     });
   }
 
@@ -1298,7 +1298,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpConfigWriteResult> {
     return Promise.resolve({
       ok: false,
-      reason: `${this.getConfig().kind} cannot have MCP servers added from geniro`,
+      reason: `${this.getConfig().kind} cannot have MCP servers added from Geniro`,
     });
   }
 

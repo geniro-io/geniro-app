@@ -8,7 +8,7 @@ import {
   vocabularyPart,
 } from './agent-vocabulary-request';
 import { createClientCache } from './client-cache';
-import { modelDisplayName, modelNameWhileListing } from './model-options';
+import { modelNameWhileListing } from './model-options';
 import { useAgentVocabulary, vocabularyVariant } from './use-agent-vocabulary';
 
 /** One list per CLI and account for every surface that names a model. */
@@ -31,7 +31,11 @@ function loadModelList(
   );
 }
 
-/** The model's name as the composer's model menu shows it, or null for no model. */
+/**
+ * The model's name as the composer's model menu shows it, or null for no model:
+ * "Loading models…" until the agent's list has answered, never the id the list
+ * would rename; the id itself when the list failed or there is no client.
+ */
 export function useModelDisplayName(
   agentsApi: DaemonApis['agents'] | null,
   agentKind: AgentKind | null,
@@ -43,12 +47,14 @@ export function useModelDisplayName(
     async (agent: AgentKind) => loadModelList(agentsApi!, agent, configDir),
     [agentsApi, configDir],
   );
-  const { items } = useAgentVocabulary<AgentModel>(
+  const { items, loading } = useAgentVocabulary<AgentModel>(
     model === null ? null : agentKind,
     agentsApi && fetchFor,
     variant,
   );
-  return model === null ? null : modelDisplayName(items, model);
+  return model === null
+    ? null
+    : modelNameWhileListing({ models: items, loading }, model);
 }
 
 /**

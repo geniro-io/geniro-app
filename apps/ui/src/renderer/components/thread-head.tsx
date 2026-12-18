@@ -12,6 +12,7 @@ import {
 } from './thread-labels';
 import { GALLERY_ACTION_CLASS, useCardLayout } from './transcript-card';
 import { Button } from './ui/button';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /** Who a thread is, as the command center's graph shows it. */
@@ -293,7 +294,10 @@ export function ThreadHeadIcon({
       variant="ghost"
       size="icon"
       data-slot={slot}
-      className="shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5"
+      className={cn(
+        'shrink-0 text-muted-foreground hover:text-foreground [&_svg]:size-3.5',
+        PHONE_TOUCH_REACH_TALL_CLASS,
+      )}
       aria-label={label}
       title={title}
       onClick={onClick}>
@@ -409,7 +413,9 @@ export function ThreadActionButton({
             )
           : cn(
               'shrink-0 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground @max-[480px]/foot:w-control @max-[480px]/foot:px-0 [&_svg]:size-3.5',
-              layout === 'gallery' && GALLERY_ACTION_CLASS,
+              layout === 'gallery'
+                ? GALLERY_ACTION_CLASS
+                : PHONE_TOUCH_REACH_TALL_CLASS,
             )
       }
       onClick={(event) => onClick(event.currentTarget)}>

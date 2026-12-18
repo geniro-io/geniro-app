@@ -190,6 +190,30 @@ describe('McpAddServerSheet — Also in your CLIs', () => {
   });
 });
 
+describe('McpAddServerSheet — Also in your CLIs on a phone', () => {
+  it('draws each copy as a 40px row', async () => {
+    api.listMatchingMcpCopies.mockResolvedValue({
+      copies: [
+        aDiscoveredSource({ id: 'own', profile: null }),
+        aDiscoveredSource({ id: 'second', profile: '/Users/me/work/' }),
+      ],
+    });
+    await renderSheet();
+    await typeIn('#mcp-server-url', 'https://mcp.example.com/mcp');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, MATCH_WAIT_MS);
+      });
+    });
+
+    const boxes = [...document.querySelectorAll('[role="checkbox"]')];
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) {
+      expect(box.className.split(/\s+/)).toContain('max-sm:min-h-touch');
+    }
+  });
+});
+
 describe('McpAddServerSheet — a variable’s Secret switch', () => {
   it('ticks Secret for a name that looks like a key as it is typed, until the switch is set by hand', async () => {
     await renderSheet();

@@ -34,6 +34,7 @@ import { runCliInstall } from './cli-install';
 import { detectionExpectsNewer, runCliUpdate } from './cli-update';
 import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
+import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
@@ -281,6 +282,8 @@ export function registerIpc(
   cardRuns?: RunStartDeps,
   /** Looks for due scheduled fires now; the schedules page asks after a save or a run-now. */
   nudgeSchedules?: () => void,
+  /** Sweeps the armed projects now; the window asks on every project change it hears. */
+  nudgeAutopilot?: () => void,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -409,8 +412,22 @@ export function registerIpc(
   // changing a setting that needs one (`updateSettings`). This is strictly
   // less — it starts a daemon only where none answers, and never replaces or
   // reconfigures one that does.
-  handle(IPC.ensureDaemon, allowRemotelyRedacted(redactHandleCredential), () =>
-    supervisor.start(),
+  // Every window hears how the start stands, so one a paired device asked for
+  // reads as starting on the Mac as well.
+  handle(
+    IPC.ensureDaemon,
+    allowRemotelyRedacted(redactHandleCredential),
+    async () => {
+      notifyDaemonStarting(BrowserWindow.getAllWindows(), 'starting');
+      try {
+        const started = await supervisor.start();
+        notifyDaemonStarting(BrowserWindow.getAllWindows(), 'started');
+        return started;
+      } catch (err) {
+        notifyDaemonStarting(BrowserWindow.getAllWindows(), 'failed');
+        throw err;
+      }
+    },
   );
 
   handle(
@@ -995,6 +1012,13 @@ export function registerIpc(
   handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
     nudgeSchedules?.();
   });
+  handle(
+    IPC.nudgeAutopilot,
+    denyRemotely('the Mac window hears every project change and asks itself'),
+    () => {
+      nudgeAutopilot?.();
+    },
+  );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
     pruneWorktreeForTask(taskIdSchema.parse(taskId)),
   );

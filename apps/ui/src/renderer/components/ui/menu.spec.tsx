@@ -117,6 +117,29 @@ describe('Menu', () => {
     expect(el.querySelector('[role="listbox"]')).toBeNull();
   });
 
+  it('stands each row 40px tall on a phone and keeps the 30px row from sm up', () => {
+    const el = open();
+
+    expect(rows(el)).toHaveLength(3);
+    for (const row of rows(el)) {
+      const names = row.className.split(/\s+/);
+      expect(names).toContain('min-h-menu-item');
+      expect(names).toContain('max-sm:min-h-touch');
+    }
+  });
+
+  it('keeps the phone menu room for as many rows as the 320px desktop cap holds', () => {
+    const list = open().querySelector('[role="listbox"]')!;
+    const names = list.className.split(/\s+/);
+    const phoneCap = names.find((name) => name.startsWith('max-sm:max-h-'));
+    const phoneRows = Number(
+      /\(var\(--touch-height\)\*(\d+)\)/.exec(phoneCap ?? '')?.[1],
+    );
+
+    expect(names).toContain('max-h-[320px]');
+    expect(phoneRows).toBeGreaterThanOrEqual(Math.ceil(320 / 30));
+  });
+
   it('filters rows by the search query', () => {
     const el = open(BRANCHES, { searchPlaceholder: 'Search branches…' });
 
@@ -2143,6 +2166,46 @@ describe('Menu — a submenu beside the panel it came from', () => {
         expect(levels(el)[0]!.className.split(/\s+/)).not.toContain(
           'invisible',
         );
+      });
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        value: innerWidth,
+        configurable: true,
+      });
+    }
+  });
+
+  it('stands the back row of a laid-over level 40px tall on a phone', () => {
+    const { innerWidth } = window;
+    Object.defineProperty(window, 'innerWidth', {
+      value: 390,
+      configurable: true,
+    });
+    try {
+      withPanelGeometry(() => {
+        const el = render(
+          <Menu
+            open
+            anchor="viewport"
+            triggerRef={anchorAt({
+              top: 100,
+              bottom: 140,
+              left: 100,
+              right: 200,
+            })}
+            side="bottom"
+            groups={NESTED}
+            onSelect={() => {}}
+            onClose={() => {}}
+          />,
+        );
+        clickRow(el, 'Axis');
+        const back = levels(el)[1]!.querySelector<HTMLButtonElement>(
+          '[data-slot="menu-back"]',
+        )!;
+        const names = back.className.split(/\s+/);
+        expect(names).toContain('min-h-menu-item');
+        expect(names).toContain('max-sm:min-h-touch');
       });
     } finally {
       Object.defineProperty(window, 'innerWidth', {

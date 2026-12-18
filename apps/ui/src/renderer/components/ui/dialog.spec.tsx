@@ -111,6 +111,39 @@ describe('Dialog — portal', () => {
   });
 });
 
+describe('Dialog — the corner ✕ on a phone', () => {
+  const closeOf = (): string[] =>
+    document.body
+      .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+      .className.split(/\s+/);
+
+  it('stands 40px tall and wide below sm and 28px from sm up', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={vi.fn()} title="Rename chat">
+          <p>Body</p>
+        </Dialog>,
+      );
+    });
+
+    expect(closeOf()).toContain('size-[28px]');
+    expect(closeOf()).toContain('max-sm:size-touch');
+  });
+
+  it('leaves a viewer’s ✕ at its own 44px', () => {
+    act(() => {
+      root.render(
+        <Dialog open viewer onClose={vi.fn()} title="Picture">
+          <p>Body</p>
+        </Dialog>,
+      );
+    });
+
+    expect(closeOf()).toContain('size-[44px]');
+    expect(closeOf()).not.toContain('max-sm:size-touch');
+  });
+});
+
 describe('Dialog focus management', () => {
   it('moves initial focus to the first focusable child after the corner ✕', () => {
     renderDialog(true);

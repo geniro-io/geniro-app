@@ -54,6 +54,7 @@ import { Menu, type MenuGroup, type MenuItem } from '../components/ui/menu';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -750,7 +751,10 @@ function HeaderMembers({
       title="Agents"
       aria-label="Agents"
       onClick={onOpen}
-      className="flex shrink-0 rounded-full">
+      className={cn(
+        'flex shrink-0 rounded-full',
+        PHONE_TOUCH_REACH_TIGHT_CLASS,
+      )}>
       {faces}
     </button>
   );
@@ -783,6 +787,7 @@ function HeaderIconButton({
       onClick={onPress}
       className={cn(
         'size-[28px] rounded-md',
+        PHONE_TOUCH_REACH_TIGHT_CLASS,
         pressed === true && 'bg-accent text-foreground',
       )}>
       <Icon aria-hidden="true" className="size-[16px]" />
@@ -1278,7 +1283,7 @@ export function ChatHeader({
         aria-expanded={phone ? sheetOpen : menuOpen}
         data-slot="chat-header-menu"
         onClick={() => (phone ? setSheetOpen(true) : setMenuOpen(true))}
-        className="size-[28px] rounded-md">
+        className={cn('size-[28px] rounded-md', PHONE_TOUCH_REACH_TIGHT_CLASS)}>
         <Ellipsis aria-hidden="true" className="size-[16px]" />
       </Button>
       {phone ? null : (

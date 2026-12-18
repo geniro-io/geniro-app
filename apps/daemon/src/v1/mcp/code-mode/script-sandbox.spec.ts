@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import {
   SCRIPT_LIMITS,
+  STUCK_SCRIPT_MESSAGE,
   type ScriptCallAnswer,
   type ScriptLimits,
   type ScriptNamespace,
@@ -390,6 +391,31 @@ describe('ScriptSandbox', () => {
       ok: false,
       error: { kind: 'calls', message: 'the script made more than 2 calls' },
     });
+  });
+
+  it('ends a script that waits on a promise nothing can settle, instead of hanging', async () => {
+    const { outcome } = run(
+      "await geniro.echo({}); await new Promise((resolve) => resolve); return 'never';",
+    );
+    expect(await outcome).toEqual({
+      ok: false,
+      error: { kind: 'runtime', message: STUCK_SCRIPT_MESSAGE },
+    });
+  });
+
+  it('keeps waiting on a promise a call that is still out settles', async () => {
+    const { outcome } = run(
+      'const p = new Promise((resolve) => { geniro.echo({ n: 1 }).then(resolve); }); return (await p).echoed.n;',
+      {
+        onCall: async (_name, input) => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 100);
+          });
+          return { ok: true, value: { echoed: input } };
+        },
+      },
+    );
+    expect(await outcome).toEqual({ ok: true, value: 1 });
   });
 
   it('ends cancelled when its signal trips', async () => {

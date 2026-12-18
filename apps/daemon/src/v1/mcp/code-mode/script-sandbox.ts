@@ -91,6 +91,13 @@ type WorkerMessage =
   | { t: 'fail'; error: ScriptError };
 
 /**
+ * Why a script that waits on nothing ends: its realm has no timers or events,
+ * so once no call is out and no job is queued, an unsettled promise never settles.
+ */
+export const STUCK_SCRIPT_MESSAGE =
+  'the script waits on a promise nothing can settle: no call of it is still out and the sandbox has no timers or events, so an await like `await new Promise((resolve) => resolve)`, whose resolve is never called, never ends. Call its resolve, or leave that await out';
+
+/**
  * The worker's own source, run with `eval` like `vacuum-database.ts`'s: it
  * loads QuickJS, then waits for ONE script. Each script gets a fresh worker,
  * so nothing a script leaves behind — an unsettled promise, a leaked handle, a
@@ -192,6 +199,12 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     const full = quoted ? text + lineNote(line) : text;
     finish({ t: 'fail', error: line === undefined ? { kind, message: full } : { kind, message: full, line } });
   };
+  const failIfStuck = () => {
+    if (finished || pending.size > 0 || runtime.hasPendingJob()) {
+      return;
+    }
+    finish({ t: 'fail', error: { kind: 'runtime', message: ${JSON.stringify(STUCK_SCRIPT_MESSAGE)} } });
+  };
   const pump = () => {
     if (finished) {
       return;
@@ -201,7 +214,9 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
       const error = dump(outcome.error);
       outcome.error.dispose();
       failWith(error, false);
+      return;
     }
+    setImmediate(failIfStuck);
   };
   const json = vm.getProp(vm.global, 'JSON');
   const parse = vm.getProp(json, 'parse');

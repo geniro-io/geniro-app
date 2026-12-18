@@ -140,12 +140,74 @@ function toolRowResultOf(
   return { kind: 'changed', ...lineChanges(change.oldText, change.newText) };
 }
 
+/** One row of a group: a call, or the same call made again and again in a row (a polling loop). */
+export interface ToolRowRun {
+  first: ToolPair;
+  last: ToolPair;
+  count: number;
+}
+
+/**
+ * The group's calls, with each stretch of the very same call — same tool, same
+ * input, same answer — made one after another folded into one run: a script
+ * that polls a process ten times reads as one row made ten times, not ten rows.
+ * A call whose answer differs, failed or has not come back yet keeps a row of
+ * its own, so folding never hides what any one of them said.
+ */
+export function toolRowRuns(pairs: readonly ToolPair[]): ToolRowRun[] {
+  const runs: ToolRowRun[] = [];
+  for (const pair of pairs) {
+    const previous = runs.at(-1);
+    if (previous !== undefined && sameCall(previous.last, pair)) {
+      previous.last = pair;
+      previous.count += 1;
+    } else {
+      runs.push({ first: pair, last: pair, count: 1 });
+    }
+  }
+  return runs;
+}
+
+function sameCall(a: ToolPair, b: ToolPair): boolean {
+  const left = a.call.payload as { name?: unknown; input?: unknown } | null;
+  const right = b.call.payload as { name?: unknown; input?: unknown } | null;
+  return (
+    typeof left?.name === 'string' &&
+    left.name === right?.name &&
+    left.input !== undefined &&
+    JSON.stringify(actionOf(left.input)) ===
+      JSON.stringify(actionOf(right.input)) &&
+    a.result !== null &&
+    b.result !== null &&
+    JSON.stringify(answerOf(a.result.payload)) ===
+      JSON.stringify(answerOf(b.result.payload))
+  );
+}
+
+function answerOf(payload: unknown): unknown {
+  const answer = payload as { result?: unknown; isError?: unknown } | null;
+  return [answer?.result ?? null, answer?.isError === true];
+}
+
+/** A call's input without the agent's note on why it makes it, which the row does not show. */
+function actionOf(input: unknown): unknown {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return input;
+  }
+  const { description: _note, ...action } = input as Record<string, unknown>;
+  return action;
+}
+
 function ToolRow({
   pair,
   settled,
+  foldKey = pair.call.id,
+  repeats = 1,
 }: {
   pair: ToolPair;
   settled: boolean;
+  foldKey?: string;
+  repeats?: number;
 }): React.JSX.Element {
   // DERIVED from the call, with the user's own press layered over it — never
   // seeded into `useState`, which only reads its argument at mount. A row is
@@ -154,7 +216,7 @@ function ToolRow({
   // the edits this exists to show. Same shape as `TaskListCard`'s `latest`.
   // Remembered per thread, keyed by the call, so leaving the conversation and
   // coming back finds the row the way the reader left it.
-  const [override, setOverride] = useThreadOverride(`tool:${pair.call.id}`);
+  const [override, setOverride] = useThreadOverride(`tool:${foldKey}`);
   // The user's own press outranks BOTH — the setting decides what a row starts
   // as, never what it can be.
   const collapseSteps = useContext(CollapseToolStepsContext);
@@ -207,7 +269,7 @@ function ToolRow({
         data-slot="tool-row"
         onClick={() => setOverride(!open)}
         className={cn(
-          'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground',
+          'flex min-h-[26px] w-full items-center gap-2 pl-2 text-left text-[12.5px] text-muted-foreground transition-colors focus-outline-inset hover:text-foreground',
           toolRowAccent(payload, status === 'error'),
         )}>
         <FoldChevron open={open} className="size-3" />
@@ -226,19 +288,27 @@ function ToolRow({
         </span>
         <span
           data-slot="tool-row-summary"
-          className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
+          className="min-w-0 truncate font-mono text-[12px] text-foreground">
           {besidePath ? <PathText text={beside} /> : beside}
         </span>
+        {repeats > 1 ? (
+          <span
+            data-slot="tool-row-repeats"
+            title={`The same call, made ${repeats} times in a row`}
+            className="shrink-0 font-mono text-[12px] text-hint tabular-nums">
+            ×{repeats}
+          </span>
+        ) : null}
         {outcome === null ? null : outcome.kind === 'failed' ? (
           <span
             data-slot="tool-row-result"
-            className="shrink-0 text-destructive">
+            className="ml-auto shrink-0 pl-2 text-destructive">
             failed
           </span>
         ) : (
           <span
             data-slot="tool-row-result"
-            className="shrink-0 font-mono text-[12px] tabular-nums">
+            className="ml-auto shrink-0 pl-2 font-mono text-[12px] tabular-nums">
             <span className="text-success">+{outcome.added}</span>{' '}
             <span className="text-destructive">−{outcome.removed}</span>
           </span>
@@ -435,7 +505,7 @@ const GroupedTools = memo(function GroupedTools({
         type="button"
         aria-expanded={open}
         onClick={() => setOverride(!open)}
-        className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors hover:text-foreground">
+        className="flex items-center gap-[7px] text-left text-[12.5px] text-muted-foreground transition-colors focus-outline-inset hover:text-foreground">
         <FoldChevron open={open} className="size-3.5" />
         {/*
           Said out loud, because the alternative is what the user reported:
@@ -479,10 +549,17 @@ const GroupedTools = memo(function GroupedTools({
       </button>
       {open ? (
         <div className="ml-[21px] flex flex-col gap-px text-muted-foreground">
-          {group.pairs.map((pair) => {
-            const browser = browserToolEntryOf(pair);
+          {toolRowRuns(group.pairs).map(({ first, last, count }) => {
+            const browser = count === 1 ? browserToolEntryOf(last) : null;
+            const pair = last;
             return browser === null ? (
-              <ToolRow key={pair.call.id} pair={pair} settled={settled} />
+              <ToolRow
+                key={first.call.id}
+                pair={pair}
+                settled={settled}
+                foldKey={first.call.id}
+                repeats={count}
+              />
             ) : (
               <BrowserToolRow
                 key={pair.call.id}

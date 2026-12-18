@@ -182,6 +182,7 @@ import {
   CLAUDE_SKIP_PERMISSIONS_FLAG,
   CLAUDE_STRICT_MCP_CONFIG_FLAG,
   CLAUDE_SYSTEM_PROMPT_INLINE_MAX_BYTES,
+  CLAUDE_TASK_LIST_TOOLS,
   CLAUDE_THINKING_DISPLAY_ACCEPTED,
   CLAUDE_THINKING_DISPLAY_ARGS,
   CLAUDE_THINKING_DISPLAY_PROBE_ARGS,
@@ -516,11 +517,12 @@ export class ClaudeAdapter extends AgentAdapter {
         // each runs on a kept process (`canHostSession`). A backgrounded
         // command holds nothing.
         agentNote:
-          '## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they report, and you are started again automatically with their results. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never start a background timer to check on them, never read their output files, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. Background COMMANDS are different: they are not waited for — run a command whose result you need in the foreground.',
+          "## Work you leave running\n\nSub-agents you start in the background keep running after you end your turn. This conversation — and the call you are answering, if any — stays open until they report, and you are started again automatically with their results. With nothing else to do, say briefly what you launched and END YOUR TURN instead of waiting: never poll with sleep, date, ls or until/tail loops, never start a background timer to check on them, never read their output files, and never predict what they will report. Your answer is the reply you give in the turn that has nothing left running. Background COMMANDS are different: they are not waited for — run a command whose result you need in the foreground, or, when it outlasts the foreground limit, wait for its end with geniro's `monitor` where you have it, never with a loop of checks.",
       },
       // The Artifact tool, whose reply carries the published page's URL.
       artifactToolNames: ['Artifact'],
       codeModeCallIdPrefix: CLAUDE_CODE_MODE_CALL_ID_PREFIX,
+      taskListTools: CLAUDE_TASK_LIST_TOOLS,
       approval: {
         /** Every `--permission-mode` value the CLI exposes, plus the `auto` bypass. */
         modes: ['auto', 'ask', 'acceptEdits', 'plan'],

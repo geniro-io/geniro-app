@@ -596,6 +596,32 @@ describe('ApprovalCard', () => {
     expect(el.textContent).not.toContain(SECRET_HINT);
   });
 
+  it('draws a screenshot the question names by its bare path as a picture', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              question:
+                'Step 3 passed. Screenshot: /tmp/pr-shots/step1/s1-case-page.png',
+              options: [{ label: 'Go on' }, { label: 'Stop' }],
+              multiSelect: false,
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const question = el.querySelector('[data-slot="question-card-question"]');
+
+    expect(
+      question?.querySelector('[data-slot="markdown-image-loading"]')
+        ?.textContent,
+    ).toBe('/tmp/pr-shots/step1/s1-case-page.png');
+  });
+
   it('renders the question as markdown, not literal asterisks/backticks', () => {
     const el = render(
       <ApprovalCard

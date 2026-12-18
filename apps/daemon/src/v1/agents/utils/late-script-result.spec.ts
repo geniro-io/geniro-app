@@ -6,11 +6,11 @@ import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import { GrokAdapter } from '../adapters/grok/grok.adapter';
 import type { ItemWire } from '../chat.types';
+import { joinsRunningTurn } from './follow-up-joins';
 import {
   asLateResultRow,
   handBackText,
   lateRefusalText,
-  lateResultJoinsTurn,
   lateResultNotice,
   lateResultText,
 } from './late-script-result';
@@ -32,7 +32,7 @@ describe('a late script result, by CLI', () => {
   ])(
     'joins the running turn of %s only where a message neither waits nor interrupts its step',
     (_cli, adapter, joins) => {
-      expect(lateResultJoinsTurn(adapter.getConfig().followUp)).toBe(joins);
+      expect(joinsRunningTurn(adapter.getConfig().followUp)).toBe(joins);
     },
   );
 

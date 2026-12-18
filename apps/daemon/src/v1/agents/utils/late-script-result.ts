@@ -1,14 +1,8 @@
-import type { AdapterConfig } from '../adapters/adapter.types';
 import type { HostRowWire, ItemWire } from '../chat.types';
 
-/**
- * Whether a late script result joins a chat's running turn: only on a CLI that
- * takes a message mid-turn without interrupting the step under way.
- */
-export function lateResultJoinsTurn(
-  followUp: Pick<AdapterConfig['followUp'], 'unavailableReason' | 'interrupts'>,
-): boolean {
-  return followUp.unavailableReason === null && !followUp.interrupts;
+/** A script call by the name the script wrote it: `geniro.<tool>`, or a namespace call (`sh.run`) as it is. */
+export function scriptCallName(tool: string): string {
+  return tool.includes('.') ? tool : `geniro.${tool}`;
 }
 
 const FINISHED = ' call your execute script was waiting on has finished: ';
@@ -49,7 +43,7 @@ export function lateRefusalText(label: string, text: string): string {
 /** The line a late result's row carries, for logs and the agent's own transcript; the renderer never draws it. */
 export function lateResultNotice(tool: string, text: string): string {
   const kb = Math.max(1, Math.round(Buffer.byteLength(text) / 1024));
-  return `${tool.includes('.') ? tool : `geniro.${tool}`} finished after the script stopped waiting — its result (${kb} KB) went to the agent.`;
+  return `${scriptCallName(tool)} finished after the script stopped waiting — its result (${kb} KB) went to the agent.`;
 }
 
 const LATE_RESULT_NOTICE =

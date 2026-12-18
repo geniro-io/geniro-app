@@ -34,6 +34,7 @@ import {
   handBackText,
   lateRefusalText,
   lateResultText,
+  scriptCallName,
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { scriptReadRoots } from '../../agents/utils/read-roots';
@@ -707,7 +708,7 @@ export class CodeModeService {
                 )
                 .catch((err: unknown) =>
                   this.logger.error(
-                    `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+                    `run ${script.context.runId}: the result of ${scriptCallName(call.tool)} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
                   ),
                 ),
         )

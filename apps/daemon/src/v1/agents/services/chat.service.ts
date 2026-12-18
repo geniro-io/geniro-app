@@ -162,6 +162,7 @@ import {
 import { firstTurnWindow } from '../utils/first-turn-window';
 import { refusedFolderAt } from '../utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../utils/follow-up-background-work';
+import { joinsRunningTurn } from '../utils/follow-up-joins';
 import { isHostActionCall } from '../utils/host-action';
 import {
   isHostAnalysisReadCall,
@@ -231,7 +232,6 @@ import { threadCardFields } from '../utils/host-thread-message';
 import { hostUiDownloads, isHostUiCall } from '../utils/host-ui';
 import { interruptedSpendPayload } from '../utils/interrupted-spend';
 import { itemToWire } from '../utils/item-wire';
-import { lateResultJoinsTurn } from '../utils/late-script-result';
 import { endsReasoningStretch, isLiveWordsEvent } from '../utils/live-words';
 import {
   gatewayNotesRow,
@@ -10275,7 +10275,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             ),
           );
         };
-        if (!lateResultJoinsTurn(adapter.getConfig().followUp)) {
+        if (!joinsRunningTurn(adapter.getConfig().followUp)) {
           wake();
           return;
         }
@@ -10302,8 +10302,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           wake();
         }
       },
-      lateResultJoinsTurn: () =>
-        lateResultJoinsTurn(adapter.getConfig().followUp),
+      lateResultJoinsTurn: () => joinsRunningTurn(adapter.getConfig().followUp),
       folder: () => cwd,
       policy,
     };

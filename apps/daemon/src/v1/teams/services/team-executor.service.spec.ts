@@ -18017,6 +18017,29 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(ctx.codeModeSinks.sinkFor(run.id, 'a')).toBeUndefined();
   });
 
+  it.each([
+    ['claude', true],
+    ['cursor-agent', false],
+  ] as const)(
+    "tells a %s member's script whether its late result reaches the running turn, as tellConversation delivers it",
+    async (agent, joins) => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'late',
+        team: teamOf([member('a', { approval: 'auto', agent })], {
+          name: 'late',
+        }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(
+        ctx.codeModeSinks.sinkFor(run.id, 'a')!.lateResultJoinsTurn('a'),
+      ).toBe(joins);
+    },
+  );
+
   describe('a script result that arrives after execute stopped waiting', () => {
     async function lateResultRun() {
       const hostWakes = new HostWakeBus();

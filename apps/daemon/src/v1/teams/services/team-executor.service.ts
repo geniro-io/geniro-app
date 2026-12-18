@@ -231,6 +231,7 @@ import {
   refusedFolderAt,
 } from '../../agents/utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../../agents/utils/follow-up-background-work';
+import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import {
@@ -4867,8 +4868,7 @@ export class TeamExecutorService
             }
           },
           lateResultJoinsTurn: () =>
-            this.adapterFor(node.agent).getConfig().followUp
-              .unavailableReason === null,
+            joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
           folder: cwdOf,
         }),
       ),
@@ -12415,7 +12415,7 @@ export class TeamExecutorService
         cancelRequested ||
         (runFinished && !reopened) ||
         !liveConversations.has(caller) ||
-        this.adapterFor(node.agent).getConfig().followUp.interrupts
+        !joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp)
       ) {
         return false;
       }

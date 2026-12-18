@@ -245,13 +245,13 @@ export function PullRequestBadge({
   );
 }
 
-/** A tooltip with the sentence on what is missing under it, when the state could not be read. */
 /** Why a read the host was asked for gave no state. */
 const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed', string> = {
   'rate-limit': 'the request limit is spent for now',
   failed: 'the host did not answer',
 };
 
+/** A tooltip with the sentence on what is missing under it, when the state could not be read. */
 const UNREAD_WORDS: Record<
   NonNullable<PullRequestRefResult['unread']>,
   string

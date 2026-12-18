@@ -6,6 +6,7 @@ import { reportRendererIssue } from '../debug/report-ui-errors';
 import {
   firstNewEntry,
   forgetReadMark,
+  laterReadFrom,
   MAX_READ_MARKS,
   newFromOf,
   readReadMark,
@@ -126,5 +127,39 @@ describe('the entry the New messages line stands above', () => {
 
   it('is none while new rows may stand above the loaded window', () => {
     expect(firstNewEntry(entries, 1, true)).toBeNull();
+  });
+});
+
+describe('where "new" starts within one opening', () => {
+  it('moves forward with what is found, and never back when a window lets rows go', () => {
+    expect(laterReadFrom(null, 12)).toBe(12);
+    expect(laterReadFrom(12, 19)).toBe(19);
+    expect(laterReadFrom(19, 12)).toBe(19);
+    expect(laterReadFrom(19, null)).toBe(19);
+    expect(laterReadFrom(null, null)).toBeNull();
+  });
+});
+
+describe('writing a mark the storage refuses after its index', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('leaves no mark outside the index', () => {
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key === 'geniro.readMark.index') {
+        throw new DOMException('full', 'QuotaExceededError');
+      }
+      setItem.call(this, key, value);
+    });
+
+    writeReadMark('r7', 5, 1_000);
+
+    expect(readReadMark('r7')).toBeNull();
   });
 });

@@ -1373,10 +1373,8 @@ function FinishReview({
           {drafts.length === 1
             ? 'One comment goes'
             : `${drafts.length} comments go`}{' '}
-          to{' '}
-          {threadName === null ? 'the agent' : `the agent of “${threadName}”`}{' '}
-          as one message. If it is working, the review waits for its turn to
-          end.
+          to {reviewRecipient(threadName)} as one message. If it is working, the
+          review waits for its turn to end.
         </p>
       </div>
       <ul className="m-0 flex max-h-48 list-none flex-col gap-2 overflow-y-auto p-0">

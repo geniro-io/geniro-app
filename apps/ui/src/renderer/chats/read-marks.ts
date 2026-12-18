@@ -63,17 +63,13 @@ function reportUnsaved(action: string, error: unknown): void {
   });
 }
 
-/** Records that the reader left the thread having seen `seq`; the row never moves back. */
+/** Records that the reader left the thread having seen `seq`; the row never moves back. The index is written first, so no mark is ever left out of it to outlive the cap. */
 export function writeReadMark(runId: string, seq: number, at: number): void {
   if (!Number.isInteger(seq) || seq <= 0) {
     return;
   }
   const held = readReadMark(runId);
   try {
-    localStorage.setItem(
-      storageKey(runId),
-      JSON.stringify({ seq: Math.max(seq, held?.seq ?? 0), at }),
-    );
     const index = readIndex().filter((id) => id !== runId);
     index.push(runId);
     while (index.length > MAX_READ_MARKS) {
@@ -83,6 +79,10 @@ export function writeReadMark(runId: string, seq: number, at: number): void {
       }
     }
     localStorage.setItem(INDEX_KEY, JSON.stringify(index));
+    localStorage.setItem(
+      storageKey(runId),
+      JSON.stringify({ seq: Math.max(seq, held?.seq ?? 0), at }),
+    );
   } catch (error) {
     reportUnsaved('saved', error);
   }
@@ -188,4 +188,16 @@ export function lastSeqOnScreen(scroller: HTMLElement): number {
     }
   }
   return newest;
+}
+
+/**
+ * Where "new" starts within one opening only ever moves forward: rows another
+ * device read (written before its `seenAt`) move it once they land, and a
+ * window that later lets them go never moves it back.
+ */
+export function laterReadFrom(
+  held: number | null,
+  found: number | null,
+): number | null {
+  return held === null ? found : found === null ? held : Math.max(held, found);
 }

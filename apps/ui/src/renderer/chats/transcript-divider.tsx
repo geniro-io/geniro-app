@@ -3,7 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '../components/ui/utils';
 
 const dividerVariants = cva(
-  'flex min-w-0 items-center gap-[10px] whitespace-nowrap text-[11.5px]',
+  'flex min-w-0 items-center gap-[10px] whitespace-nowrap text-[11.5px] leading-normal',
   {
     variants: { tone: { neutral: 'text-hint', info: 'text-info' } },
     defaultVariants: { tone: 'neutral' },

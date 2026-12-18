@@ -378,6 +378,7 @@ import {
   firstNewEntry,
   forgetReadMark,
   lastSeqOnScreen,
+  laterReadFrom,
   newFromOf,
   type ReadMark,
   readReadMark,
@@ -757,17 +758,20 @@ const LAND_ON_NEW_WINDOW_MS = 3_000;
 
 const noRosterRefresh = (): void => {};
 
-/**
- * Where "new" starts within one opening only ever moves forward: rows another
- * device read (written before its `seenAt`) move it once they land, and a
- * window that later lets them go never moves it back.
- */
-function laterReadFrom(
-  held: number | null,
-  found: number | null,
-): number | null {
-  return held === null ? found : found === null ? held : Math.max(held, found);
+/** How far below the scroller's top edge the New messages line stands, in the scroller's own pixels; null with no line. */
+function newMessagesLineOffset(scroller: HTMLElement): number | null {
+  const divider = scroller.querySelector<HTMLElement>(
+    `[data-slot="${NEW_MESSAGES_DIVIDER_SLOT}"]`,
+  );
+  return divider === null
+    ? null
+    : (divider.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top) /
+        cssZoomOf(scroller);
 }
+
+/** How many times a landing on the line is redone as rows above it settle their height. */
+const LAND_ON_NEW_RETRIES = 3;
 
 /**
  * How many merged rows the picker shows.
@@ -4058,24 +4062,33 @@ export function Chats({
     // `scroll` event — see `createTouchScrollGuard` for what reacting only to
     // `scroll` did on a phone.
     const guard = touchGuardRef.current;
-    const onTouchStart = (): void => guard.touchStart(Date.now());
+    const onTouchStart = (): void => {
+      landingHeldRef.current = null;
+      guard.touchStart(Date.now());
+    };
     const onTouchEnd = (): void => guard.touchEnd(Date.now());
     const intent = upwardIntentRef.current;
-    const onWheel = (event: WheelEvent): void =>
+    const onWheel = (event: WheelEvent): void => {
+      landingHeldRef.current = null;
       intent.wheel(event.deltaY, Date.now());
+    };
     const onFrameGesture = (event: Event): void => {
       const gesture = frameGestureOf((event as CustomEvent<unknown>).detail);
       if (gesture !== null) {
         applyFrameGesture(gesture, guard, intent, Date.now());
       }
     };
-    const onPointerDown = (): void => intent.press();
+    const onPointerDown = (): void => {
+      landingHeldRef.current = null;
+      intent.press();
+    };
     const onPointerUp = (): void => intent.release(Date.now());
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         event.target === document.body ||
         (event.target instanceof Node && scroller.contains(event.target))
       ) {
+        landingHeldRef.current = null;
         intent.key(event.key, event.shiftKey, Date.now());
       }
     };
@@ -4122,17 +4135,50 @@ export function Chats({
     // was pure churn, and per streaming TOKEN it was churn at token rate.
   }, [activeRunId]);
 
+  /**
+   * A landing on the New messages line not yet settled: rows above it (a call
+   * card's figures, a picture) may change height right after it, which moves
+   * the line with no scroll. Let go once the reader touches the transcript.
+   */
+  const landingHeldRef = useRef<{ at: number; left: number } | null>(null);
   useEffect(() => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (!scroller) {
       return;
     }
+    const relandOnNewMessages = (): boolean => {
+      const held = landingHeldRef.current;
+      if (
+        held === null ||
+        held.left <= 0 ||
+        followingRef.current ||
+        Date.now() - held.at > LAND_ON_NEW_WINDOW_MS
+      ) {
+        landingHeldRef.current = null;
+        return false;
+      }
+      const offset = newMessagesLineOffset(scroller);
+      if (offset === null || Math.abs(offset - NEW_MESSAGES_MARGIN_PX) <= 1) {
+        return false;
+      }
+      held.left -= 1;
+      const before = scroller.scrollTop;
+      scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
+      if (scroller.scrollTop === before) {
+        landingHeldRef.current = null;
+      }
+      setAboveTail(!isScrolledToBottom(scroller));
+      return true;
+    };
     // jsdom has no ResizeObserver, and neither does an old runtime — the
     // commit-time effect above is still the baseline behaviour without it.
     const observer =
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver(() => {
+            if (relandOnNewMessages()) {
+              return;
+            }
             if (
               !followingRef.current ||
               touchGuardRef.current.active(Date.now())
@@ -8617,18 +8663,19 @@ export function Chats({
     if (activeRunId === null || threadOpening || !followingRef.current) {
       return false;
     }
-    const stored = readReadMark(activeRunId);
-    if (stored === null || newestSeqRef.current <= stored.seq) {
+    const seq = newFromOf(
+      readReadMark(activeRunId),
+      items,
+      activeRun?.seenAt ?? null,
+    );
+    if (seq === null || newestSeqRef.current <= seq) {
       return false;
     }
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
       return {
         opening,
-        seq: laterReadFrom(
-          held?.opening === opening ? held.seq : null,
-          stored.seq,
-        ),
+        seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
       };
     });
     armLandOnNew();
@@ -8690,18 +8737,13 @@ export function Chats({
   }, [active, keepSeen, returnToThread]);
   const landOnNewMessages = useLatestCallback(
     (scroller: HTMLElement): boolean => {
-      const divider = scroller.querySelector<HTMLElement>(
-        `[data-slot="${NEW_MESSAGES_DIVIDER_SLOT}"]`,
-      );
-      if (divider === null) {
+      const offset = newMessagesLineOffset(scroller);
+      if (offset === null) {
         return false;
       }
       followingRef.current = false;
-      scroller.scrollTop +=
-        (divider.getBoundingClientRect().top -
-          scroller.getBoundingClientRect().top) /
-          cssZoomOf(scroller) -
-        NEW_MESSAGES_MARGIN_PX;
+      scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
+      landingHeldRef.current = { at: Date.now(), left: LAND_ON_NEW_RETRIES };
       if (isScrolledToBottom(scroller)) {
         followingRef.current = true;
       }

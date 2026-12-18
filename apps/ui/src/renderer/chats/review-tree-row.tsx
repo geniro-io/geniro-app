@@ -92,10 +92,10 @@ export function fitName(
     const shortTail = name.slice(last);
     const shortKeep = longestCut(shortHead, shortTail, fits);
     if (shortKeep >= KEPT_START) {
-      return `${shortHead.slice(0, shortKeep)}…${shortTail}`;
+      return `${shortHead.slice(0, shortKeep).replace(/\.+$/, '')}…${shortTail}`;
     }
   }
-  return `${head.slice(0, keep)}…${tail}`;
+  return `${head.slice(0, keep).replace(/\.+$/, '')}…${tail}`;
 }
 
 function TreeName({ name }: { name: string }): React.JSX.Element {

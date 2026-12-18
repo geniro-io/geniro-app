@@ -3162,6 +3162,10 @@ describe('fitName', () => {
     expect(fitName('Chats.spec.tsx', upTo(8))).toBe('Cha….tsx');
   });
 
+  it('drops a dot the cut leaves before the ellipsis', () => {
+    expect(fitName('Chats.spec.tsx', upTo(11))).toBe('Chats….tsx');
+  });
+
   it('keeps the extension whole when even that leaves no room for the start', () => {
     expect(fitName('Chats.spec.tsx', upTo(7))).toBe('….spec.tsx');
     expect(fitName('Chats.spec.tsx', upTo(3))).toBe('….spec.tsx');

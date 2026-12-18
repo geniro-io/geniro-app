@@ -623,7 +623,7 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
       await Promise.resolve();
     });
     const go = vi.spyOn(history, 'go').mockImplementation(() => {});
-    const source = document.body.querySelector(
+    const source = document.body.querySelector<HTMLIFrameElement>(
       '[role="dialog"] iframe',
     )!.contentWindow;
     const fromFrame = (data: Record<string, unknown>): void => {

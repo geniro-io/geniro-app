@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { AgentIdentityContext } from '../agent-identity';
 import {
   type CommandCenterThreadStartState,
   type ItemDto as ChatItem,
@@ -180,7 +182,9 @@ describe('ThreadStartCard', () => {
       ),
     );
     await render(
-      <ThreadStartCard pair={pair(FILED, { ...ARGS, agent: 'claude' })} />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <ThreadStartCard pair={pair(FILED, { ...ARGS, agent: 'claude' })} />
+      </AgentIdentityContext.Provider>,
       reader,
     );
 
@@ -195,11 +199,16 @@ describe('ThreadStartCard', () => {
     ].map((chip) => [chip.getAttribute('data-slot'), chip.textContent]);
     expect(chips).toEqual([
       ['thread-card-board-card', 'MAN-16'],
-      ['thread-start-agent', 'claude'],
+      ['thread-start-agent', 'Claude'],
       ['thread-start-project', 'ManifestOS'],
     ]);
     expect(stateText()).toBe('Waiting for your Start');
     expect(container.textContent).toContain('Answer the Start card to run it.');
+    expect(
+      container
+        .querySelector('[data-slot="thread-start-agent"]')
+        ?.getAttribute('title'),
+    ).toBe('Agent Claude');
   });
 
   it('names the team, or the project default when the call named neither', async () => {

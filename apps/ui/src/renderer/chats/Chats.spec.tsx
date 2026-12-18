@@ -18,6 +18,7 @@ import {
   type PullRequestRef,
   type PullRequestRefResult,
 } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
@@ -28,6 +29,7 @@ import { NO_TOTALS, totals } from '../__tests__/chat-totals';
 import { withHistoryPages } from '../__tests__/history-page';
 import { emptyRunState } from '../__tests__/run-state';
 import { pinWholeSecond } from '../__tests__/whole-second';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   ItemDto as ChatItem,
   ItemKind,
@@ -7017,6 +7019,47 @@ describe('Chats — an answered question keeps the answer on screen', () => {
 
     expect(container.textContent).toContain('You answered');
     expect(container.textContent).toContain('and move MAN-4177 with it');
+  });
+
+  it('names the agent a question card asks for by its published short name, never by its wire id', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, agentKind: 'cursor-agent' }]);
+    api.listRunItems.mockResolvedValue([
+      {
+        id: 'r1-ask-0',
+        runId: 'r1',
+        memberId: null,
+        seq: 0,
+        kind: 'approval_request' as const,
+        role: null,
+        payload: {
+          id: 'req-q',
+          toolName: 'AskUserQuestion',
+          questions: [
+            {
+              question: 'Which project do we update?',
+              options: [{ label: 'Linear' }],
+            },
+          ],
+        },
+        createdAt: 'now',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <Chats client={client} handle={handle} />
+        </AgentIdentityContext.Provider>,
+      );
+    });
+    await clickRun(container, 'My chat');
+
+    expect(container.textContent).toContain('Cursor asks');
+    expect(container.textContent).not.toContain('cursor-agent asks');
   });
 
   it("reads a team proposal's save back onto its card, and opens the saved team", async () => {
@@ -15460,6 +15503,29 @@ describe('Chats queued messages', () => {
     // a turn that never started.
     expect(composerButton(container, 'Stop')).toBeNull();
     expect(container.textContent).not.toContain('Working…');
+  });
+
+  it('names a chat’s one agent by its published short name on its face in the header, never by its wire id', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, agentKind: 'cursor-agent' }]);
+    const { client } = makeClient();
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    roots.push(root);
+    await act(async () => {
+      root.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <Chats client={client} handle={handle} />
+        </AgentIdentityContext.Provider>,
+      );
+    });
+    await clickRun(container, 'My chat');
+
+    expect(
+      container
+        .querySelector('[data-slot="header-members"] [title]')
+        ?.getAttribute('title'),
+    ).toMatch(/^Cursor · /);
   });
 
   it('withholds “send now” from a CLI with no mid-turn channel, and says why', async () => {

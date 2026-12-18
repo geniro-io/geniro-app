@@ -8,11 +8,13 @@ import type {
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   memoryRowActions,
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import {
   addConfigProfile,
   ConfigProfileList,
@@ -69,13 +71,15 @@ describe('ConfigProfileList — a new configuration', () => {
     ({ root, container } = openRoot());
     act(() => {
       root.render(
-        <ConfigProfileList
-          agent="codex"
-          profiles={[]}
-          onChange={() => undefined}
-          onPickDirectory={async () => null}
-          onCreateNew={onCreateNew}
-        />,
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <ConfigProfileList
+            agent="codex"
+            profiles={[]}
+            onChange={() => undefined}
+            onPickDirectory={async () => null}
+            onCreateNew={onCreateNew}
+          />
+        </AgentIdentityContext.Provider>,
       );
     });
     const labels = [...container.querySelectorAll('button')]
@@ -86,10 +90,21 @@ describe('ConfigProfileList — a new configuration', () => {
       'Add existing folder',
     ]);
 
-    act(() => {
+    const create = container.querySelector<HTMLElement>(
+      'button[title^="Makes a new folder"]',
+    )!;
+    expect(create.getAttribute('title')).toBe(
+      "Makes a new folder for Codex in Geniro's data folder and opens the Codex sign-in there, in your browser.",
+    );
+    expect(
       container
-        .querySelector('button[title^="Makes a new folder"]')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        .querySelector('button[title^="Choose a folder"]')
+        ?.getAttribute('title'),
+    ).toBe(
+      'Choose a folder Codex already uses as a configuration and add it to this list.',
+    );
+    act(() => {
+      create.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(onCreateNew).toHaveBeenCalledTimes(1);
   });

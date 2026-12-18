@@ -6,9 +6,11 @@ import type {
   SettingsChange,
   SettingsChangeResult,
 } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import { AgentIdentityContext } from '../agent-identity';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
 import { ApprovalCard } from './approval-card';
@@ -397,6 +399,24 @@ describe('the card body', () => {
     expect(el.textContent).toContain('Dmitri');
     expect(el.textContent).toContain('Runs without asking');
     expect(el.querySelector('[data-runs-unasked="yes"]')).not.toBeNull();
+  });
+
+  it('names a member’s CLI by its published name, never by its wire id', () => {
+    const el = render(
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <ApprovalCard
+          toolName="import_team"
+          input={importInput}
+          requester="claude"
+          verdict={null}
+          requestId="req-1"
+          onRespond={vi.fn()}
+        />
+      </AgentIdentityContext.Provider>,
+    );
+    const member = el.querySelector('[data-slot="resource-members"] li');
+    expect(member?.textContent).toContain('Codex · gpt-5-codex');
+    expect(member?.textContent).not.toContain('codex · gpt-5-codex');
   });
 
   it('draws an export card with its replace notice', () => {

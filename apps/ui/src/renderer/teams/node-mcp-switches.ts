@@ -330,9 +330,9 @@ export const OFF_IN_PROFILE =
 export const COPY_OF_GENIRO =
   "Copy of a Geniro server · switched on Geniro's side";
 
-/** grok has no per-turn switch and Geniro cannot read its MCP config, so a server it also has runs twice. */
+/** Grok has no per-turn switch and Geniro cannot read its MCP config, so a server it also has runs twice. */
 export const GROK_MOVED_TWICE_WARNING =
-  'grok has no per-turn switch: a Geniro server grok also has on its own appears twice, once under its own name and once under Geniro servers.';
+  'Grok has no per-turn switch: a Geniro server Grok also has on its own appears twice, once under its own name and once under Geniro servers.';
 
 /** The registry servers a member window can offer, or why none could be read. */
 export interface RegistryServers {

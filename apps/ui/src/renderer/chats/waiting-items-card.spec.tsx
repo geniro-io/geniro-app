@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aKnowledgeRevision } from '../__fixtures__/knowledge';
 import { PROJECT_PLACES } from '../__fixtures__/lessons';
 import { memoryEntry } from '../__fixtures__/memories';
@@ -11,6 +12,7 @@ import {
   memoryRowActions,
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   KnowledgeRevisionHead,
   LessonProposal,
@@ -142,13 +144,15 @@ function draw(
 ): void {
   act(() =>
     root.render(
-      <MemoryOpenContext.Provider value={open}>
-        <KnowledgeOpenContext.Provider value={null}>
-          <WaitingItemsContext.Provider value={store}>
-            <WaitingItemsCard row={row} />
-          </WaitingItemsContext.Provider>
-        </KnowledgeOpenContext.Provider>
-      </MemoryOpenContext.Provider>,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <MemoryOpenContext.Provider value={open}>
+          <KnowledgeOpenContext.Provider value={null}>
+            <WaitingItemsContext.Provider value={store}>
+              <WaitingItemsCard row={row} />
+            </WaitingItemsContext.Provider>
+          </KnowledgeOpenContext.Provider>
+        </MemoryOpenContext.Provider>
+      </AgentIdentityContext.Provider>,
     ),
   );
 }
@@ -369,6 +373,17 @@ describe('WaitingItemsCard', () => {
       });
       return made;
     }
+
+    it('says who proposed it by the agent’s published short name', () => {
+      const made = storeOf({ knowledge: new Map([[head.id, head]]) });
+      draw(made.store, row);
+
+      const text = container.querySelector(
+        '[data-slot="waiting-knowledge"]',
+      )?.textContent;
+      expect(text).toContain('Proposed by Claude · agent');
+      expect(text).not.toContain('claude');
+    });
 
     it('opens the review dialog on Review, reading that revision', async () => {
       const made = await openReview();

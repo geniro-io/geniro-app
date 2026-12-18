@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   inheritsProjectRunConfig,
   runConfigSource,
@@ -68,20 +69,26 @@ describe('targetLabel', () => {
   const library = [{ slug: 'dev-team', name: 'Dev team' }];
 
   it('names a team by its NAME, not the slug the wire carries', () => {
-    expect(targetLabel('team:dev-team', library)).toBe('Dev team');
+    expect(targetLabel('team:dev-team', library, [])).toBe('Dev team');
   });
 
   it('falls back to the slug for a team the library no longer holds', () => {
     // A deleted team still says something rather than rendering blank.
-    expect(targetLabel('team:gone', library)).toBe('gone');
+    expect(targetLabel('team:gone', library, [])).toBe('gone');
   });
 
-  it('leaves an agent as it is', () => {
-    expect(targetLabel('cursor-agent', library)).toBe('cursor-agent');
+  it('names an agent by the short name the daemon published, never its wire id', () => {
+    expect(targetLabel('cursor-agent', library, PUBLISHED_IDENTITIES)).toBe(
+      'Cursor',
+    );
+  });
+
+  it('leaves an agent as the daemon spells it before capabilities have answered', () => {
+    expect(targetLabel('cursor-agent', library, [])).toBe('cursor-agent');
   });
 
   it('answers null for a row naming nothing', () => {
-    expect(targetLabel(null, library)).toBeNull();
+    expect(targetLabel(null, library, [])).toBeNull();
   });
 });
 

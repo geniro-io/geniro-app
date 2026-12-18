@@ -14,6 +14,7 @@ import {
   withMemberMcpRegistryDisabled,
   withMemberPool,
   withMemberSettings,
+  withoutBlankBlocks,
   withoutChanges,
   withTeamSettings,
 } from './team-overlay-doc';
@@ -336,6 +337,65 @@ describe('changedMemberCount', () => {
         { instructionBlocks: [{ ...block, audience: ['gone'] }] },
       ),
     ).toBe(0);
+  });
+
+  it('does not count a block that has no text yet, which the daemon drops from every turn', () => {
+    const blank = { id: 'b1', title: '', audience: ['qa'] };
+    expect(
+      changedMemberCount(
+        { members: [LEAD, QA] },
+        { instructionBlocks: [{ ...blank, text: '' }] },
+      ),
+    ).toBe(0);
+    expect(
+      changedMemberCount(
+        { members: [LEAD, QA] },
+        { instructionBlocks: [{ ...blank, text: '  \n ' }] },
+      ),
+    ).toBe(0);
+    expect(
+      changedMemberCount(
+        { members: [LEAD, QA] },
+        {
+          instructionBlocks: [
+            { ...blank, text: '' },
+            { ...blank, id: 'b2', text: 'Run e2e.', audience: ['lead'] },
+          ],
+        },
+      ),
+    ).toBe(1);
+  });
+});
+
+describe('withoutBlankBlocks', () => {
+  const FILLED = { id: 'b1', title: 'Checklist', text: 'x', audience: ['qa'] };
+  const BLANK = { id: 'b2', title: '', text: '  ', audience: ['lead'] };
+
+  it('leaves out a block with no text and keeps the others in their order', () => {
+    expect(
+      withoutBlankBlocks({
+        members: { lead: { extraInstructions: 'y' } },
+        instructionBlocks: [BLANK, FILLED],
+      }),
+    ).toEqual({
+      members: { lead: { extraInstructions: 'y' } },
+      instructionBlocks: [FILLED],
+    });
+  });
+
+  it('drops the whole list once every block is blank, so the file holds no empty list', () => {
+    const written = withoutBlankBlocks({ instructionBlocks: [BLANK] });
+
+    expect(written).toEqual({});
+    expect('instructionBlocks' in written).toBe(false);
+  });
+
+  it('hands back the same overlay when every block carries text, or there are none', () => {
+    const withText: TeamOverlay = { instructionBlocks: [FILLED] };
+    const none: TeamOverlay = { members: {} };
+
+    expect(withoutBlankBlocks(withText)).toBe(withText);
+    expect(withoutBlankBlocks(none)).toBe(none);
   });
 });
 

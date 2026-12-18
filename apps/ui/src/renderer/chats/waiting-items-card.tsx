@@ -1,6 +1,7 @@
 import { CircleCheck } from 'lucide-react';
 import { useContext, useEffect, useState } from 'react';
 
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   KnowledgeRevisionDetailDto,
   KnowledgeRevisionHead,
@@ -486,6 +487,7 @@ function KnowledgeItem({
   id: string;
 }): React.JSX.Element | null {
   const openKnowledge = useContext(KnowledgeOpenContext);
+  const identities = useContext(AgentIdentityContext);
   const [reviewing, setReviewing] = useState(false);
   const revision = store.knowledge?.get(id);
   if (revision === undefined) {
@@ -497,7 +499,7 @@ function KnowledgeItem({
       className="flex min-w-0 flex-col gap-1.5 px-2 py-1">
       <span className="text-sm font-medium break-words">{revision.title}</span>
       <span className="text-xs text-muted-foreground">
-        Proposed by {byLine(revision.source)}
+        Proposed by {byLine(revision.source, identities)}
       </span>
       <div className="flex flex-wrap items-center gap-3">
         <Button

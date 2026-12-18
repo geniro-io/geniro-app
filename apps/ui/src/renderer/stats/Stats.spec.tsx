@@ -4,8 +4,10 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   ActivityTotals,
   ChatTotals,
@@ -575,6 +577,34 @@ describe('Stats', () => {
         '[data-slot="share-bar"]',
       ).length,
     ).toBe(2);
+  });
+
+  it('names each agent by its published short name, never by its wire id', async () => {
+    mocks.readUsageStats.mockResolvedValue(
+      stats({
+        byAgent: [
+          { key: 'cursor-agent', totals: totals({ costUsd: 3 }) },
+          { key: 'claude', totals: totals({ costUsd: 1 }) },
+        ],
+      }),
+    );
+    const el = await render(
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <Stats handle={HANDLE} />
+      </AgentIdentityContext.Provider>,
+    );
+
+    const rows = rowsOf(
+      cardTitled(el, 'Where it went').querySelector('[role="table"]'),
+    );
+    expect(rows.map((row) => row[0])).toEqual(['Cursor', 'Claude']);
+    expect(
+      [
+        ...cardTitled(el, 'Where it went').querySelectorAll(
+          '[role="table"] [title]',
+        ),
+      ].map((cell) => cell.getAttribute('title')),
+    ).toEqual(['Cursor (long name)', 'Claude (long name)']);
   });
 
   it('says "cost not reported" with a dash, instead of a bar, for a row whose CLI reported no cost', async () => {

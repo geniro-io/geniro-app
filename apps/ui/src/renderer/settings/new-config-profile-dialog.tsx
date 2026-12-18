@@ -1,7 +1,8 @@
 import { LogIn } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 
 import { type CliKind, MAX_CONFIG_PROFILE_NAME } from '../../shared/contracts';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { Field } from '../components/field';
 import { HelpHint } from '../components/help-hint';
 import { LiveInput } from '../components/live-text-fields';
@@ -56,6 +57,7 @@ export function NewConfigProfileDialog({
   onCreate: (request: NewConfigProfileRequest) => Promise<void>;
   onClose: () => void;
 }): React.JSX.Element {
+  const agentName = agentShortName(useContext(AgentIdentityContext), agent);
   const name = useOwnLiveValue('');
   const [listing, setListing] = useState<ServerListing>({ state: 'loading' });
   const [picked, setPicked] = useState<readonly string[]>([]);
@@ -110,7 +112,7 @@ export function NewConfigProfileDialog({
           onClose();
         }
       }}
-      title={`New ${agent} configuration`}
+      title={`New ${agentName} configuration`}
       className="max-w-lg">
       <form
         className="flex flex-col gap-4"
@@ -208,7 +210,7 @@ export function NewConfigProfileDialog({
             onClick={onClose}>
             Cancel
           </Button>
-          <CreateButton agent={agent} name={name} creating={creating} />
+          <CreateButton agentName={agentName} name={name} creating={creating} />
         </div>
       </form>
     </Dialog>
@@ -216,11 +218,11 @@ export function NewConfigProfileDialog({
 }
 
 function CreateButton({
-  agent,
+  agentName,
   name,
   creating,
 }: {
-  agent: CliKind;
+  agentName: string;
   name: LiveValue<string>;
   creating: boolean;
 }): React.JSX.Element {
@@ -229,7 +231,7 @@ function CreateButton({
     <Button
       type="submit"
       disabled={empty || creating}
-      title={`Makes the folder, copies the ticked MCP servers into it, then opens the ${agent} sign-in there in your browser.`}>
+      title={`Makes the folder, copies the ticked MCP servers into it, then opens the ${agentName} sign-in there in your browser.`}>
       {creating ? (
         <Spinner className="size-3.5 text-current" />
       ) : (

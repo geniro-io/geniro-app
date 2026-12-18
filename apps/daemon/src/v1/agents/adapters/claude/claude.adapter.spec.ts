@@ -1231,6 +1231,10 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     expect(user.child.stdin.written).not.toContain('"type":"user"');
   });
 
+  it('is called Claude, one capitalised word, in a row of chrome', () => {
+    expect(new ClaudeAdapter().getConfig().identity.shortName).toBe('Claude');
+  });
+
   it('reports the tool it asks the user with, so no service spells the name', () => {
     expect(new ClaudeAdapter().getConfig().questionToolName).toBe(
       'AskUserQuestion',

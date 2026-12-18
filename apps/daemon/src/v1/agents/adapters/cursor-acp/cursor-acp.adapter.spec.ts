@@ -783,6 +783,13 @@ describe('CursorAcpAdapter identity', () => {
     }).getConfig();
     expect(config.identity.displayName).toBe('Cursor (legacy)');
   });
+
+  it('is called Cursor, one capitalised word, in a row of chrome (documented shape)', () => {
+    const config = new CursorAcpAdapter({
+      vocabularyStore: freshVocabularyStore(),
+    }).getConfig();
+    expect(config.identity.shortName).toBe('Cursor');
+  });
 });
 
 describe('CursorAcpAdapter.savedLoginItem', () => {

@@ -268,7 +268,7 @@ export function ScriptTurnsGroup({
     <SettingsGroup
       title={SCRIPT_TURNS_COPY.title}
       description={SCRIPT_TURNS_COPY.description}
-      hint="Turns are compared only within one agent and model. A turn that called a Geniro script is a Geniro script turn, one that ran inside the agent's own code mode is a code mode turn, and the others are turns without a script.">
+      help="Turns are compared only within one agent and model. A turn that called a Geniro script is a Geniro script turn, one that ran inside the agent's own code mode is a code mode turn, and the others are turns without a script.">
       {error !== null ? (
         <div
           data-slot="script-turns-error"

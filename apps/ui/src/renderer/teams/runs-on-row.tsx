@@ -48,7 +48,7 @@ export function RunsOnRow({
       className="flex min-h-row min-w-0 items-center gap-[8px] px-[12px] py-[6px] max-sm:flex-wrap">
       <RunsOnNumber>{number}</RunsOnNumber>
       <span className="flex shrink-0 items-center">{agent}</span>
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-[6px] [&>*]:max-w-full">
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-[6px] max-sm:basis-auto [&>*]:max-w-full">
         {model}
       </div>
       {mark === undefined || mark === null ? null : (
@@ -57,7 +57,9 @@ export function RunsOnRow({
         </span>
       )}
       {actions === undefined ? null : (
-        <span className="flex shrink-0 items-center">{actions}</span>
+        <span className="flex shrink-0 items-center max-sm:ml-auto">
+          {actions}
+        </span>
       )}
     </div>
   );

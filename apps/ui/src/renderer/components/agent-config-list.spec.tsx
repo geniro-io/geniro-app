@@ -1359,7 +1359,7 @@ describe('AgentConfigList — the card header', () => {
     expect(names(el).map((name) => name.textContent)).toEqual([
       'Claude',
       'Cursor',
-      'grok',
+      'Grok',
       'Codex',
     ]);
     // The readiness beside the name is untouched by the rename.

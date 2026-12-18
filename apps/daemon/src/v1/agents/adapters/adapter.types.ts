@@ -4725,7 +4725,7 @@ export interface AdapterConfig {
   readonly identity: {
     /** The name on a card or a palette tile (`Cursor`). */
     readonly displayName: string;
-    /** The one word a row of chrome has room for (`cursor`). */
+    /** The one capitalised word a row of chrome has room for (`Cursor`). */
     readonly shortName: string;
     /** One sentence on what this agent is, for the team palette. */
     readonly summary: string;

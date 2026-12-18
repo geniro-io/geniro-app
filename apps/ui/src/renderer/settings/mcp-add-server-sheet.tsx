@@ -1,6 +1,7 @@
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   McpDiscoveredSource,
   McpRegistryApi,
@@ -197,6 +198,7 @@ export function McpAddServerSheet({
     [kind, url, command, args],
   );
   const matchKey = match === null ? '' : JSON.stringify(match);
+  const identities = useContext(AgentIdentityContext);
   const shownCopies =
     found !== null && found.key === matchKey ? found.copies : NO_COPIES;
   const searching =
@@ -618,7 +620,7 @@ export function McpAddServerSheet({
               key={copy.id}
               checked={ticked.has(copy.id)}
               onCheckedChange={(on) => toggleCopy(copy.id, on)}
-              label={`Switch off ${copy.cli} · ${profileLabelOf(copy)}${
+              label={`Switch off ${agentShortName(identities, copy.cli)} · ${profileLabelOf(copy)}${
                 copy.scope === 'user'
                   ? ''
                   : ` · ${copy.scope}${

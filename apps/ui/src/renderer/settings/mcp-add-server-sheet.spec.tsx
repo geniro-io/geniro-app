@@ -3,10 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   aDiscoveredSource,
   aRegistryServer,
 } from '../__fixtures__/mcp-registry';
+import { AgentIdentityContext } from '../agent-identity';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
 
 (
@@ -30,13 +32,15 @@ function makeApi() {
 async function renderSheet(): Promise<void> {
   await act(async () => {
     root?.render(
-      <McpAddServerSheet
-        api={api}
-        takenNames={new Set(['linear'])}
-        readProfiles={() => Promise.resolve([])}
-        onAdded={vi.fn()}
-        onClose={vi.fn()}
-      />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <McpAddServerSheet
+          api={api}
+          takenNames={new Set(['linear'])}
+          readProfiles={() => Promise.resolve([])}
+          onAdded={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
 }
@@ -180,8 +184,8 @@ describe('McpAddServerSheet — Also in your CLIs', () => {
       (box) => box.textContent?.trim(),
     );
     expect(labels).toEqual([
-      'Switch off claude · Default profile’s copy',
-      'Switch off claude · work’s copy',
+      'Switch off Claude · Default profile’s copy',
+      'Switch off Claude · work’s copy',
     ]);
   });
 });

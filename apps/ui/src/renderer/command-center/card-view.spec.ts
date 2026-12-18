@@ -587,7 +587,7 @@ describe('threadIdentitiesOf', () => {
     );
     const claude = {
       agent: 'claude',
-      shortName: 'claude',
+      shortName: 'Claude',
       icon: 'terminal',
     } as unknown as AgentIdentityCapability;
     const pr = {
@@ -635,7 +635,7 @@ describe('threadIdentitiesOf', () => {
     expect(identities.get('run-web')?.face).toEqual({
       kind: 'agent',
       icon: 'terminal',
-      name: 'claude',
+      name: 'Claude',
     });
     expect(identities.get('run-api')?.face).toEqual({
       kind: 'team',

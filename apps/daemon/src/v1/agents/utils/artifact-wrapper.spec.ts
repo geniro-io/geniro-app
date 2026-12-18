@@ -5,6 +5,8 @@ import {
   ARTIFACT_ESCAPE_SETTLE_MS,
   ARTIFACT_FRAME_SOURCE,
   ARTIFACT_HOST_SOURCE,
+  ARTIFACT_INPUT_STEP_MS,
+  ARTIFACT_OWN_TRAVERSAL_MS,
   ARTIFACT_PICTURE_SOURCE,
   ARTIFACT_WHEEL_UP_GAP_MS,
   ARTIFACT_WRAPPER_SCRIPT,
@@ -89,6 +91,15 @@ beforeEach(() => {
 afterEach(() => {
   for (const cleanup of cleanups) {
     cleanup();
+  }
+  for (const step of [
+    'back',
+    'forward',
+    'go',
+    'pushState',
+    'replaceState',
+  ] as const) {
+    Reflect.deleteProperty(history, step);
   }
   vi.restoreAllMocks();
   vi.useRealTimers();
@@ -473,5 +484,70 @@ describe('the frame wrapper — the ground a page is drawn on', () => {
 
     expect(root().backgroundColor).toBe('');
     expect(root().colorScheme).toBe('light');
+  });
+});
+
+describe('the frame wrapper — a step through the page’s own history', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  const popState = (): void => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
+
+  it('tells the host about a step it did not take itself, the platform’s Back', () => {
+    runWrapper('<p>slides</p>');
+    popState();
+    expect(ofType('traversed')).toEqual([
+      { source: ARTIFACT_FRAME_SOURCE, type: 'traversed' },
+    ]);
+  });
+
+  it('keeps the page’s own history.back to the page', () => {
+    runWrapper('<p>slides</p>');
+    history.back();
+    popState();
+    expect(ofType('traversed')).toEqual([]);
+    popState();
+    expect(ofType('traversed')).toHaveLength(1);
+  });
+
+  it('forgets a page step that never landed, so a later Back is still told', async () => {
+    runWrapper('<p>slides</p>');
+    history.go(-1);
+    await vi.advanceTimersByTimeAsync(ARTIFACT_OWN_TRAVERSAL_MS);
+    popState();
+    expect(ofType('traversed')).toHaveLength(1);
+  });
+});
+
+describe('the frame wrapper — a hash step of the page itself, which fires popstate too', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  const popState = (): void => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
+
+  it('keeps a step that added an entry to the page, as a slide turned by its hash does', () => {
+    runWrapper('<p>slides</p>');
+    History.prototype.pushState.call(history, null, '', '#slide-2');
+    popState();
+    expect(ofType('traversed')).toEqual([]);
+  });
+
+  it('keeps a step that follows a press inside the page, and tells one that comes later', async () => {
+    runWrapper('<button id="next">Next</button>');
+    document
+      .getElementById('next')!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+    popState();
+    expect(ofType('traversed')).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(ARTIFACT_INPUT_STEP_MS);
+    popState();
+    expect(ofType('traversed')).toHaveLength(1);
   });
 });

@@ -59,13 +59,17 @@ function Button({
   busyLabel,
   disabled,
   children,
+  onClick,
+  'aria-disabled': ariaDisabled,
   ...props
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
     /**
-     * Working on its press, dimmed like a disabled button. Alone, the spinner
-     * stands over the hidden label, so the width is the label's to the pixel.
+     * Working on its press, dimmed like a disabled button and taking no press,
+     * yet still focusable (`aria-disabled`), so a keyboard keeps its place
+     * while it works. Alone, the spinner stands over the label, kept for
+     * assistive tech, so the width is the label's to the pixel.
      */
     busy?: boolean;
     /**
@@ -77,12 +81,20 @@ function Button({
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';
   const spinning = busy && !asChild;
+  const holdsPress = spinning && disabled !== true;
   return (
     <Comp
       data-slot="button"
       data-size={size ?? 'default'}
       aria-busy={busy || undefined}
-      disabled={disabled || busy}
+      aria-disabled={holdsPress ? true : ariaDisabled}
+      disabled={disabled === true || (busy && asChild)}
+      onClick={
+        holdsPress
+          ? (event: React.MouseEvent<HTMLButtonElement>) =>
+              event.preventDefault()
+          : onClick
+      }
       className={cn(
         buttonVariants({ variant, size, className }),
         spinning && busyLabel === undefined && 'relative',
@@ -92,7 +104,9 @@ function Button({
         children
       ) : busyLabel === undefined ? (
         <>
-          <span data-slot="button-label" className="invisible contents">
+          <span
+            data-slot="button-label"
+            className="contents text-transparent [&>*]:opacity-0">
             {children}
           </span>
           <Spinner className="absolute inset-0 m-auto size-[14px] text-current" />

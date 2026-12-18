@@ -249,9 +249,10 @@ export function PluginBlockSection({
             className="text-muted-foreground [&_svg]:size-3.5"
             title="Refresh now"
             aria-label={`Refresh ${label}`}
-            disabled={!approved || loading}
+            disabled={!approved}
+            busy={loading}
             onClick={() => void run(true)}>
-            <RefreshCw aria-hidden className={cn(loading && 'animate-spin')} />
+            <RefreshCw aria-hidden />
           </Button>
           <Button
             ref={menuRef}

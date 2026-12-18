@@ -373,7 +373,12 @@ describe('RunProcesses — what the agents left detached', () => {
       (button) => shown(button) === 'Cancel' || shown(button) === 'Stopping…',
     );
     expect(locked).toHaveLength(2);
-    expect(locked.every((button) => button.disabled)).toBe(true);
+    expect(
+      locked.every(
+        (button) =>
+          button.disabled || button.getAttribute('aria-disabled') === 'true',
+      ),
+    ).toBe(true);
     await act(async () => resolveStop());
     expect(stop).toHaveBeenCalledOnce();
   });

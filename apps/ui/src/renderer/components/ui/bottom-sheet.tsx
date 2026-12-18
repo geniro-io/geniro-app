@@ -2,7 +2,7 @@ import { Check } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
-import { useBottomTabBarShown } from '../bottom-tab-bar';
+import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
@@ -130,6 +130,11 @@ export function BottomSheet({
           leaving ? 'animate-fade-out' : 'animate-fade-in',
         )}
       />
+      {tabBarShown ? (
+        <TabBarScrim
+          className={leaving ? 'animate-fade-out' : 'animate-fade-in'}
+        />
+      ) : null}
       <div
         ref={panelRef}
         tabIndex={-1}

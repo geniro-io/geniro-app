@@ -211,8 +211,8 @@ export function withMediaRoute(
  *
  * TWIN PARSER: apps/ui/src/renderer/chats/artifact-frame.tsx — the host half of
  * the same channel. The frame sends `ready`, `height`, `link`, `picture`,
- * `escape`, `open-path`, `answer` and `gesture` (`touch-start`, `touch-end`,
- * `wheel-up`); the host sends `theme` and `answers`.
+ * `escape`, `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`,
+ * `wheel-up`) and `traversed`; the host sends `theme` and `answers`.
  * There is no generated type for a
  * `postMessage` payload, so these two files are the whole contract; a message or
  * field added to one must be added to the other.
@@ -239,6 +239,20 @@ export const ARTIFACT_ESCAPE_SETTLE_MS = 50;
 
 /** The shortest gap between two `wheel-up` gestures the frame relays. */
 export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
+
+/**
+ * How long a step the page takes through its own history (`history.back`,
+ * `forward`, `go`) is waited for: a step that lands within it is the page's,
+ * and is not relayed as `traversed`.
+ */
+export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
+
+/**
+ * How long after the reader's own press or key inside the page a history step
+ * counts as the page's: a hash change fires `popstate` as a step back does, and
+ * a page turns its slides on a press.
+ */
+export const ARTIFACT_INPUT_STEP_MS = 500;
 
 /**
  * geniro's own script inside the page — the only code here the agent did not
@@ -511,6 +525,51 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   function gesture(name) {
     post({ type: 'gesture', gesture: name });
   }
+  // A hash or pushState step of the page joins the app's own history, so the
+  // platform's Back steps the page before it reaches the app. A step the page
+  // did not take itself is relayed, and the host closes its full-screen view.
+  var ownTraversal = 0;
+  var historyLength = history.length;
+  var inputAt = 0;
+  ['back', 'forward', 'go'].forEach(function (name) {
+    var step = history[name];
+    if (typeof step !== 'function') return;
+    history[name] = function () {
+      var mark = ++ownTraversal;
+      setTimeout(function () {
+        if (ownTraversal === mark) ownTraversal = 0;
+      }, ${ARTIFACT_OWN_TRAVERSAL_MS});
+      return step.apply(history, arguments);
+    };
+  });
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var write = history[name];
+    if (typeof write !== 'function') return;
+    history[name] = function () {
+      var result = write.apply(history, arguments);
+      historyLength = history.length;
+      return result;
+    };
+  });
+  ['pointerdown', 'keydown', 'click'].forEach(function (type) {
+    window.addEventListener(type, function () { inputAt = Date.now(); }, true);
+  });
+  window.addEventListener('popstate', function () {
+    var grew = history.length > historyLength;
+    historyLength = history.length;
+    if (ownTraversal) {
+      ownTraversal = 0;
+      return;
+    }
+    if (
+      grew ||
+      document.readyState !== 'complete' ||
+      Date.now() - inputAt < ${ARTIFACT_INPUT_STEP_MS}
+    ) {
+      return;
+    }
+    post({ type: 'traversed' });
+  });
   var gestureOptions = { passive: true, capture: true };
   window.addEventListener('touchstart', function () { gesture('touch-start'); }, gestureOptions);
   window.addEventListener('touchend', function () { gesture('touch-end'); }, gestureOptions);

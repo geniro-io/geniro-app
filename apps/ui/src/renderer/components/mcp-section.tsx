@@ -1107,11 +1107,9 @@ export function McpListingActions({
           className="shrink-0 text-muted-foreground"
           aria-label="Refresh MCP servers"
           title="Reconnect — re-dial each server and re-check its health"
-          disabled={loading}
+          busy={loading}
           onClick={onRefresh}>
-          <RefreshCw
-            className={cn('size-[14px] shrink-0', loading && 'animate-spin')}
-          />
+          <RefreshCw className="size-[14px] shrink-0" />
         </Button>
       ) : null}
     </span>

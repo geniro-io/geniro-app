@@ -4,20 +4,17 @@ import { join } from 'node:path';
 
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  type MockInstance,
-  vi,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
+import {
+  Dialog,
+  ViewerCloseContext,
+  ViewerFrameDepthContext,
+} from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
+import { FRAME_STEP_MS } from '../components/use-phone-back-entry';
 import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,
@@ -612,7 +609,7 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  async function openFullScreen(): Promise<{
+  async function openFullScreen(onClose: () => void = () => {}): Promise<{
     fromFrame: (data: Record<string, unknown>) => Promise<void>;
     close: () => void;
   }> {
@@ -621,7 +618,7 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => URL}>
-          <Dialog open fullScreen onClose={() => {}} title="Migration plan">
+          <Dialog open fullScreen onClose={onClose} title="Migration plan">
             <ArtifactFrame artifact={ARTIFACT} fill />
           </Dialog>
         </ArtifactUrlContext.Provider>,
@@ -655,20 +652,65 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     return { fromFrame, close };
   }
 
+  const landedUnderTheView = (): boolean =>
+    typeof (history.state as Record<string, unknown> | null)?.[
+      'geniroPhoneUnder'
+    ] === 'string';
+
+  async function until(done: () => boolean, ms = 3000): Promise<void> {
+    for (let waited = 0; waited < ms && !done(); waited += 20) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+  }
+
   const frameSteps = (count: number): void => {
     for (let step = 0; step < count; step += 1) {
       history.pushState(null, '');
     }
   };
 
-  it('steps over the page’s own entries in one go where the browser has no Navigation API', async () => {
-    const { fromFrame } = await openFullScreen();
+  it('steps back one entry at a time onto the view’s own entry where the browser has no Navigation API', async () => {
+    const onClose = vi.fn<() => void>();
+    const { fromFrame } = await openFullScreen(onClose);
     frameSteps(3);
-    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    const back = vi.spyOn(history, 'back');
+    const go = vi.spyOn(history, 'go');
     await fromFrame({ type: 'depth', depth: 3 });
     await fromFrame({ type: 'traversed' });
-    expect(go).toHaveBeenCalledWith(-4);
+    await until(() => onClose.mock.calls.length > 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(4);
+    expect(go).not.toHaveBeenCalled();
+    expect(landedUnderTheView()).toBe(true);
+    back.mockRestore();
     go.mockRestore();
+  });
+
+  it('takes the next step once a step over a frame’s entry raised no popstate here', async () => {
+    const onClose = vi.fn<() => void>();
+    const { fromFrame, close } = await openFullScreen(onClose);
+    frameSteps(2);
+    let silent = 2;
+    const back = vi.spyOn(history, 'back').mockImplementation(function (
+      this: History,
+    ) {
+      if (silent > 0) {
+        silent -= 1;
+        return;
+      }
+      History.prototype.go.call(history, -3);
+    });
+    await fromFrame({ type: 'depth', depth: 2 });
+    close();
+    await until(() => onClose.mock.calls.length > 0, FRAME_STEP_MS * 6);
+    expect(back).toHaveBeenCalledTimes(3);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(landedUnderTheView()).toBe(true);
+    back.mockRestore();
   });
 
   it.each([1, 3, 50])(
@@ -744,13 +786,16 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
   });
 
   it('caps a forged depth at the entries added since the view opened', async () => {
-    const { fromFrame, close } = await openFullScreen();
+    const onClose = vi.fn<() => void>();
+    const { fromFrame, close } = await openFullScreen(onClose);
     frameSteps(2);
-    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    const back = vi.spyOn(history, 'back');
     await fromFrame({ type: 'depth', depth: 50 });
     close();
-    expect(go).toHaveBeenCalledWith(-3);
-    go.mockRestore();
+    await until(() => onClose.mock.calls.length > 0);
+    expect(back).toHaveBeenCalledTimes(3);
+    expect(landedUnderTheView()).toBe(true);
+    back.mockRestore();
   });
 
   it.each([-2, 2.5, '3', 5000])(
@@ -831,69 +876,43 @@ describe('ArtifactFrame — a load the page never announced itself for', () => {
     expect(reloadFrame).not.toHaveBeenCalled();
   });
 
-  async function reloadedInDialog(): Promise<{
+  async function reloadedInView(): Promise<{
     fromFrame: (data: Record<string, unknown>) => Promise<void>;
-    go: MockInstance<History['go']>;
+    reported: ReturnType<typeof vi.fn<(depth: number) => void>>;
   }> {
-    history.replaceState(null, '');
+    const reported = vi.fn<(depth: number) => void>();
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => URL}>
-          <Dialog open fullScreen onClose={() => {}} title="Migration plan">
+          <ViewerFrameDepthContext.Provider value={reported}>
             <ArtifactFrame artifact={ARTIFACT} fill />
-          </Dialog>
+          </ViewerFrameDepthContext.Provider>
         </ArtifactUrlContext.Provider>,
       );
     });
-    await act(async () => {
-      await Promise.resolve();
-    });
-    const inDialog = (): HTMLIFrameElement =>
-      document.body.querySelector<HTMLIFrameElement>('[role="dialog"] iframe')!;
-    const fromFrame = async (data: Record<string, unknown>): Promise<void> => {
-      await act(async () => {
-        window.dispatchEvent(
-          new MessageEvent('message', {
-            data: { source: 'geniro-artifact', ...data },
-            source: inDialog().contentWindow,
-          }),
-        );
-      });
-    };
-    const loadInDialog = async (): Promise<void> => {
-      await act(async () => {
-        inDialog().dispatchEvent(new Event('load'));
-      });
-    };
-    for (let step = 0; step < 3; step += 1) {
-      history.pushState(null, '');
-    }
-    const go = vi.spyOn(history, 'go').mockImplementation(() => {});
+    const fromFrame = (data: Record<string, unknown>): Promise<void> =>
+      post(data);
     await fromFrame({ type: 'ready' });
-    await loadInDialog();
+    await load();
     await fromFrame({ type: 'depth', depth: 2, base: 5 });
-    await loadInDialog();
+    await load();
     await settle();
     expect(reloadFrame).toHaveBeenCalledTimes(1);
     await fromFrame({ type: 'ready' });
-    await loadInDialog();
-    return { fromFrame, go };
+    await load();
+    return { fromFrame, reported };
   }
 
   it('keeps the depth the page was reloaded at under the depths its new load reports', async () => {
-    const { fromFrame, go } = await reloadedInDialog();
+    const { fromFrame, reported } = await reloadedInView();
     await fromFrame({ type: 'depth', depth: 1, base: 7 });
-    await fromFrame({ type: 'traversed' });
-    expect(go).toHaveBeenCalledWith(-4);
-    go.mockRestore();
+    expect(reported).toHaveBeenLastCalledWith(3);
   });
 
   it('reads a depth from the page as first loaded as it stands, after a reload', async () => {
-    const { fromFrame, go } = await reloadedInDialog();
+    const { fromFrame, reported } = await reloadedInView();
     await fromFrame({ type: 'depth', depth: 1, base: 5 });
-    await fromFrame({ type: 'traversed' });
-    expect(go).toHaveBeenCalledWith(-2);
-    go.mockRestore();
+    expect(reported).toHaveBeenLastCalledWith(1);
   });
 });
 

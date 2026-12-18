@@ -34,47 +34,45 @@ const held = new Set<string>();
  * Goes `depth` entries back in this document's own history. A frame on the page
  * adds entries to the same history (an agent's page turning its slides), so
  * `history.go` would step back inside the frame; the Navigation API lists this
- * document's entries alone, where the browser has it. Where it has not, the
- * `framesAbove` entries a frame stands above this document's current one are
- * stepped over in the same `history.go`.
+ * document's entries alone, where the browser has it. Where it has not, a
+ * close over a frame's entries steps back one entry at a time instead
+ * (`stepBack` in {@link usePhoneBackEntry}).
  */
-function goBack(depth: number, framesAbove = 0): number {
+function goBack(depth: number): void {
   const navigation = (window as { navigation?: Navigation }).navigation;
   const index = navigation?.currentEntry?.index ?? -1;
   const target =
     index >= depth ? navigation?.entries()[index - depth] : undefined;
   if (navigation === undefined || target === undefined) {
-    const steps = depth + framesAbove;
-    if (steps === 1) {
+    if (depth === 1) {
       history.back();
     } else {
-      history.go(-steps);
+      history.go(-depth);
     }
-    return framesAbove;
+    return;
   }
   const result = navigation.traverseTo(target.key);
   result.committed?.catch(() => undefined);
   result.finished?.catch(() => undefined);
-  return 0;
 }
 
 /**
- * How long a close that stepped over a frame's entries holds every other
- * page's back entry off the popstates it causes, at most.
+ * How long one step back over a frame's entry is waited for before the next
+ * is taken. A frame's entry raises no popstate here, so the step that does
+ * raise one is the step onto this document's own entry, and nothing is taken
+ * past it.
  */
-export const BACK_SETTLE_MS = 1000;
+export const FRAME_STEP_MS = 250;
 
 /**
- * The page whose close is landing after stepping over a frame's entries: a
- * frame's count can overshoot the entry under the page (a page that stepped
- * back through its own entries and still claims them), and until the close
- * has stepped forward onto that entry again no other page's entry may read the
+ * The page whose close is stepping back over a frame's entries one at a time:
+ * until it has landed on the entry under it no other page's entry may read the
  * pops as its own back.
  */
 let settling: { token: string; timer: ReturnType<typeof setTimeout> } | null =
   null;
 
-function settleFor(token: string): void {
+function settleFor(token: string, ms: number): void {
   if (settling !== null) {
     clearTimeout(settling.timer);
   }
@@ -82,7 +80,7 @@ function settleFor(token: string): void {
     token,
     timer: setTimeout(() => {
       settling = null;
-    }, BACK_SETTLE_MS),
+    }, ms),
   };
 }
 
@@ -184,8 +182,32 @@ export function usePhoneBackEntry(
   useEffect(() => {
     stackedRef.current = stacked;
   }, [stacked]);
-  /** Steps forward a close may still take to land on the entry under the page, after a frame's count sent it past it. */
-  const forwardRef = useRef(0);
+  /**
+   * A close stepping back over a frame's entries one at a time: the steps it
+   * may still take, the ones taken whose landing is not known yet, and the
+   * timer for the next. The frame's count only bounds the steps; landing is
+   * read from this document's own popstate.
+   */
+  const stepsRef = useRef<{
+    left: number;
+    inFlight: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null>(null);
+  /** Steps taken past the entry under the page, each undone by one forward. */
+  const overshotRef = useRef(0);
+  const stepBack = (): void => {
+    const steps = stepsRef.current;
+    if (steps === null || steps.left <= 0) {
+      return;
+    }
+    steps.left -= 1;
+    steps.inFlight += 1;
+    history.back();
+    steps.timer = setTimeout(() => {
+      steps.inFlight = Math.max(0, steps.inFlight - 1);
+      stepBack();
+    }, FRAME_STEP_MS);
+  };
   const framesAboveRef = useRef(framesAbove);
   useEffect(() => {
     framesAboveRef.current = framesAbove;
@@ -262,14 +284,34 @@ export function usePhoneBackEntry(
       }
       const landedUnder =
         tokenRef.current !== null && entryState()?.[UNDER] === tokenRef.current;
-      if (poppingRef.current) {
-        if (forwardRef.current > 0 && !landedUnder) {
-          forwardRef.current -= 1;
+      if (!poppingRef.current && overshotRef.current > 0) {
+        if (landedUnder) {
+          overshotRef.current -= 1;
+          if (overshotRef.current === 0) {
+            settled(tokenRef.current);
+          }
+        } else {
           history.forward();
-          return;
         }
-        forwardRef.current = 0;
-        settled(tokenRef.current);
+        return;
+      }
+      if (poppingRef.current) {
+        const steps = stepsRef.current;
+        if (steps !== null) {
+          if (steps.timer !== null) {
+            clearTimeout(steps.timer);
+          }
+          steps.inFlight = Math.max(0, steps.inFlight - 1);
+          if (!landedUnder && steps.left > 0) {
+            stepBack();
+            return;
+          }
+          stepsRef.current = null;
+          overshotRef.current = steps.inFlight;
+        }
+        if (overshotRef.current === 0) {
+          settled(tokenRef.current);
+        }
         poppingRef.current = false;
         letGo();
         onBackRef.current();
@@ -320,17 +362,22 @@ export function usePhoneBackEntry(
         framesAboveRef.current?.() ?? 0,
         history.length - heldLengthRef.current,
       );
-      if (above > 0 && tokenRef.current !== null) {
-        settleFor(tokenRef.current);
-      }
-      forwardRef.current = goBack(index < 0 ? 1 : stack.length - index, above);
-      if (forwardRef.current === 0) {
-        settled(tokenRef.current);
+      const depth = index < 0 ? 1 : stack.length - index;
+      const navigation = (window as { navigation?: Navigation }).navigation;
+      if (above > 0 && navigation === undefined && tokenRef.current !== null) {
+        settleFor(tokenRef.current, FRAME_STEP_MS * (depth + above + 2));
+        stepsRef.current = { left: depth + above, inFlight: 0, timer: null };
+        stepBack();
+      } else {
+        goBack(depth);
       }
     } else {
       // Also a press while an earlier pop has not landed: a frame's own entry
       // took it, so the page closes without one.
-      forwardRef.current = 0;
+      if (stepsRef.current?.timer) {
+        clearTimeout(stepsRef.current.timer);
+      }
+      stepsRef.current = null;
       settled(tokenRef.current);
       poppingRef.current = false;
       onBackRef.current();

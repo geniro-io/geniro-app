@@ -2,13 +2,21 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ExternalLink,
   FolderTree,
   GitPullRequest,
-  MessageSquare,
   RefreshCw,
 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  type ReactNode,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import type {
   FileLines,
@@ -41,6 +49,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
+import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useElementSize } from '../components/use-element-size';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -50,6 +59,7 @@ import {
   inTreeOrder,
 } from './changes-tree';
 import { folderName } from './directory-select';
+import { foldOnPress } from './fold-press';
 import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestStateIcon, pullRequestStateWord } from './pull-request-row';
 import {
@@ -59,6 +69,7 @@ import {
 } from './review-comment-thread';
 import { anchorComment, parseFileDiff } from './review-diff-model';
 import { ReviewFileCard, STATUS_META } from './review-file-card';
+import { TreeLine, TreeMarkSlot } from './review-tree-row';
 import { useThreadFlags } from './thread-ui-memory';
 import {
   type ChangesPlan,
@@ -180,51 +191,12 @@ function sumMarks(
   };
 }
 
-function commentsPhrase({ drafts, sent }: FileMarks): string {
-  const total = drafts + sent;
-  const words = `${total} ${total === 1 ? 'comment' : 'comments'}`;
-  return drafts === 0
-    ? words
-    : drafts === total
-      ? `${words}, not sent`
-      : `${words}, ${drafts} not sent`;
-}
-
-/** A tree row's Viewed tick and comment count; the tick's place is kept empty so rows never shift. */
-function TreeMarks({ marks }: { marks: FileMarks }): React.JSX.Element {
-  const total = marks.drafts + marks.sent;
-  return (
-    <span
-      data-slot="tree-marks"
-      className="flex w-[44px] shrink-0 items-center justify-end gap-[4px]">
-      {total > 0 ? (
-        <span
-          data-slot="tree-comments"
-          role="img"
-          aria-label={commentsPhrase(marks)}
-          title={commentsPhrase(marks)}
-          className={cn(
-            'flex shrink-0 items-center gap-[2px] text-[11px] tabular-nums',
-            marks.drafts > 0 ? 'text-attention' : 'text-muted-foreground',
-          )}>
-          <MessageSquare className="size-3" aria-hidden />
-          {total > 1 ? total : null}
-        </span>
-      ) : null}
-      <span className="flex size-[14px] shrink-0 items-center justify-center">
-        {marks.viewed ? (
-          <span
-            data-slot="tree-viewed"
-            role="img"
-            aria-label="Viewed"
-            title="Viewed"
-            className="flex text-success">
-            <Check className="size-[14px]" aria-hidden />
-          </span>
-        ) : null}
-      </span>
-    </span>
-  );
+/** A Viewed file's tick in its kind's hue: green for a file added, red for one deleted, quiet for any other change. */
+function viewedTickTone(status: GitChange['status']): string {
+  if (status === 'added' || status === 'untracked') {
+    return 'text-success';
+  }
+  return status === 'deleted' ? 'text-destructive' : 'text-muted-foreground';
 }
 
 const PULL_REQUEST_PLACE = 'pull-request:';
@@ -1265,8 +1237,14 @@ function GroupHeading({
   return (
     <header
       data-slot="review-group-heading"
+      onClick={
+        open === null || onToggle === undefined
+          ? undefined
+          : foldOnPress(onToggle)
+      }
       className={cn(
         'flex flex-col gap-[2px] bg-card px-3 py-2',
+        open !== null && 'cursor-pointer',
         divided && 'border-b border-border',
       )}>
       <Row gap={2}>
@@ -1465,30 +1443,35 @@ function ChangedFilesNav({
         placeholder="Filter files"
         aria-label="Filter files"
       />
-      <p className="px-1 text-[12px] tabular-nums text-muted-foreground">
-        {`${viewedCount} of ${fileCount} viewed`}
-        {openComments + resolved > 0
-          ? ` · ${openComments} open · ${resolved} resolved`
-          : ''}
-      </p>
-      <Row gap={1} className="justify-end">
+      <Row
+        gap={1}
+        data-slot="review-nav-summary"
+        className="pl-1 max-sm:gap-[16px] max-sm:pr-[8px]">
+        <RowText className="flex-1 text-[12px] tabular-nums text-muted-foreground">
+          {`${viewedCount} of ${fileCount} viewed`}
+          {openComments + resolved > 0
+            ? ` · ${openComments} open · ${resolved} resolved`
+            : ''}
+        </RowText>
         <Button
           type="button"
           variant="ghost"
-          size="sm"
-          className="h-[24px] px-[6px] text-[12px] text-muted-foreground max-sm:h-touch"
-          title="Fold every pull request and folder"
+          size="icon"
+          aria-label="Collapse all"
+          title="Collapse all — fold every pull request and folder"
+          className={cn('size-[24px] shrink-0', PHONE_TOUCH_REACH_CLASS)}
           onClick={() => onEveryFold(false)}>
-          Collapse all
+          <ChevronsDownUp className="size-[14px]" aria-hidden />
         </Button>
         <Button
           type="button"
           variant="ghost"
-          size="sm"
-          className="h-[24px] px-[6px] text-[12px] text-muted-foreground max-sm:h-touch"
-          title="Unfold every pull request and folder"
+          size="icon"
+          aria-label="Expand all"
+          title="Expand all — unfold every pull request and folder"
+          className={cn('size-[24px] shrink-0', PHONE_TOUCH_REACH_CLASS)}
           onClick={() => onEveryFold(true)}>
-          Expand all
+          <ChevronsUpDown className="size-[14px]" aria-hidden />
         </Button>
       </Row>
       <FilteredTree
@@ -1536,7 +1519,11 @@ function FilteredTree({
   const byKey = new Map(
     groups.flatMap((group) => group.files.map((file) => [file.key, file])),
   );
-  const rows: TreeListRow[] = [];
+  const entries: {
+    row: Omit<TreeListRow, 'content'>;
+    marks: FileMarks;
+    draw: (slot: ReactNode) => ReactNode;
+  }[] = [];
   const anyPullRequest = groups.some(
     (group) => group.root.kind === 'pull-request',
   );
@@ -1559,23 +1546,26 @@ function FilteredTree({
       );
     if (named) {
       const figures = rootFiguresOf(group.root).summary;
-      rows.push({
-        id: group.key,
-        depth: 0,
-        parentId: null,
-        open: group.files.length === 0 ? null : opened,
-        heading: true,
-        selected: !opened && holdsSelected(null),
-        title: groupSource(group, anyPullRequest),
-        content: (
+      entries.push({
+        row: {
+          id: group.key,
+          depth: 0,
+          parentId: null,
+          open: group.files.length === 0 ? null : opened,
+          heading: true,
+          selected: !opened && holdsSelected(null),
+          title: groupSource(group, anyPullRequest),
+        },
+        marks: sumMarks(group.files, marksOf),
+        draw: (slot) => (
           <>
+            {slot}
             <GroupTitle group={group} compact />
             {figures === null ? null : (
               <span className="shrink-0 text-[11px] font-normal text-hint tabular-nums">
                 {figures.files}
               </span>
             )}
-            <TreeMarks marks={sumMarks(group.files, marksOf)} />
           </>
         ),
       });
@@ -1592,36 +1582,41 @@ function FilteredTree({
         if (node.type === 'dir') {
           const id = `${group.key}\0${node.path}`;
           const dirOpened = needle !== '' || dirOpen(group.key, node.path);
-          rows.push({
-            id,
-            depth: level,
-            parentId,
-            open: dirOpened,
-            selected: !dirOpened && holdsSelected(node.path),
-            title: node.path,
-            content: (
+          entries.push({
+            row: {
+              id,
+              depth: level,
+              parentId,
+              open: dirOpened,
+              selected: !dirOpened && holdsSelected(node.path),
+              title: node.path,
+            },
+            marks: sumMarks(
+              group.files.filter((file) =>
+                file.change.path.startsWith(`${node.path}/`),
+              ),
+              marksOf,
+            ),
+            draw: (slot) => (
               <>
-                <RowText className="flex-1 font-mono text-[12px] text-muted-foreground">
-                  {node.name}
-                </RowText>
-                {dirOpened ? null : (
-                  <span className="flex shrink-0 items-center gap-[6px] text-[11px] text-hint tabular-nums">
-                    {node.files}
-                    <DiffFigures
-                      added={node.added}
-                      removed={node.removed}
-                      className="text-[11px]"
-                    />
-                  </span>
-                )}
-                <TreeMarks
-                  marks={sumMarks(
-                    group.files.filter((file) =>
-                      file.change.path.startsWith(`${node.path}/`),
-                    ),
-                    marksOf,
-                  )}
-                />
+                {slot}
+                <span className="contents text-muted-foreground">
+                  <TreeLine
+                    name={node.name}
+                    trailing={
+                      dirOpened ? null : (
+                        <>
+                          {node.files}
+                          <DiffFigures
+                            added={node.added}
+                            removed={node.removed}
+                            className="text-[11px]"
+                          />
+                        </>
+                      )
+                    }
+                  />
+                </span>
               </>
             ),
           });
@@ -1634,33 +1629,50 @@ function FilteredTree({
         if (file === undefined) {
           continue;
         }
-        rows.push({
-          id: file.key,
-          depth: level,
-          parentId,
-          open: null,
-          selected: file.key === selected,
-          dimmed: viewedOf(file),
-          title: file.change.path,
-          content: (
-            <>
+        const status = STATUS_META[file.change.status];
+        entries.push({
+          row: {
+            id: file.key,
+            depth: level,
+            parentId,
+            open: null,
+            selected: file.key === selected,
+            dimmed: viewedOf(file),
+            title: file.change.path,
+            lead: viewedOf(file) ? (
               <span
-                aria-hidden
-                className={cn(
-                  'text-[10px]',
-                  STATUS_META[file.change.status].className,
-                )}>
+                data-slot="tree-viewed"
+                role="img"
+                aria-label={`Viewed · ${status.label}`}
+                title={`Viewed · ${status.label}`}
+                className={cn('flex', viewedTickTone(file.change.status))}>
+                <Check className="size-[14px]" aria-hidden />
+              </span>
+            ) : (
+              <span
+                data-slot="tree-file-kind"
+                role="img"
+                aria-label={status.label}
+                title={status.label}
+                className={cn('text-[10px] leading-none', status.className)}>
                 ●
               </span>
-              <RowText className="flex-1 font-mono text-[12px]">
-                {node.name}
-              </RowText>
-              <DiffFigures
-                added={file.change.added}
-                removed={file.change.removed}
-                className="text-[11px]"
+            ),
+          },
+          marks: { ...marksOf(file), viewed: false },
+          draw: (slot) => (
+            <>
+              {slot}
+              <TreeLine
+                name={node.name}
+                trailing={
+                  <DiffFigures
+                    added={file.change.added}
+                    removed={file.change.removed}
+                    className="text-[11px]"
+                  />
+                }
               />
-              <TreeMarks marks={marksOf(file)} />
             </>
           ),
         });
@@ -1672,6 +1684,10 @@ function FilteredTree({
       named ? group.key : null,
     );
   }
+  const rows: TreeListRow[] = entries.map((entry) => ({
+    ...entry.row,
+    content: entry.draw(<TreeMarkSlot marks={entry.marks} />),
+  }));
   return (
     <TreeList
       label="Changed files"

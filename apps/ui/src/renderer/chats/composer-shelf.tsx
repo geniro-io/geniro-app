@@ -4,7 +4,6 @@ import {
   GitCompare,
   GitPullRequest,
   Mail,
-  MessageSquare,
   NotebookPen,
   Workflow as WorkflowIcon,
 } from 'lucide-react';
@@ -44,6 +43,11 @@ import {
   ThreadPullRequestChip,
 } from './pull-request-row';
 import { formatClockTime, formatRelativeTime } from './relative-time';
+import {
+  type CommentCounts,
+  commentsPhrase,
+  ReviewCommentsMark,
+} from './review-comments-mark';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
   RunStatusIcon,
@@ -88,7 +92,6 @@ import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
 import type { ChangesReading } from './use-changes-source';
-import { unsentCommentsPhrase } from './use-review-comments';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
 import { WorkflowChip, workflowShellStatus } from './workflow-block';
@@ -389,14 +392,16 @@ export function ResetWakeChip({
  * to stay reachable: this row is a row of what EXISTS, so an empty folder is
  * said by the chip's absence, exactly as a thread with no pull requests is.
  */
+const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
+
 export function FolderChangesChip({
   reading,
-  unsentComments = 0,
+  comments = NO_COMMENTS,
   onOpen,
 }: {
   reading: ChangesReading | null;
-  /** Review comments written on these changes and not sent to the agent yet. */
-  unsentComments?: number;
+  /** The open review comments on these changes: drafts not sent to the agent yet, and those sent. */
+  comments?: CommentCounts;
   onOpen: () => void;
 }): React.JSX.Element | null {
   const figures = reading?.summary ?? null;
@@ -413,7 +418,7 @@ export function FolderChangesChip({
     figures === null ? null : linesPhrase(figures.added, figures.removed);
   const parts =
     reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
-  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
+  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -423,7 +428,7 @@ export function FolderChangesChip({
       onClick={onOpen}
       className={shelfChip({
         role: 'counter',
-        tone: unsentComments > 0 ? 'attention' : 'neutral',
+        tone: comments.drafts > 0 ? 'attention' : 'neutral',
         className: 'shrink-0',
       })}>
       <GitCompare aria-hidden="true" className="size-3.5 shrink-0" />
@@ -442,17 +447,11 @@ export function FolderChangesChip({
           />
         </>
       )}
-      {unsentComments > 0 ? (
-        <span
-          data-slot="folder-changes-unsent"
-          className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
-          <MessageSquare
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-attention"
-          />
-          {unsentComments} not sent
-        </span>
-      ) : null}
+      <ReviewCommentsMark
+        counts={comments}
+        slot="folder-changes-comments"
+        size="header"
+      />
     </button>
   );
 }

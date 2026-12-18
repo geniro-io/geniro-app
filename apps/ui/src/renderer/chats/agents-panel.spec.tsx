@@ -210,6 +210,7 @@ const agents: AgentDisplay[] = [
         callIds: ['call-1'],
         openCallIds: [],
         label: 'call-1 · Write a haiku about rivers.',
+        title: 'Write a haiku about rivers.',
         status: 'completed',
         sessionId: 'sess-call-1',
       },
@@ -219,6 +220,7 @@ const agents: AgentDisplay[] = [
         callIds: ['call-2'],
         openCallIds: ['call-2'],
         label: 'call-2 · Write a haiku about mountains.',
+        title: 'Write a haiku about mountains.',
         status: 'running',
         sessionId: null,
       },
@@ -1071,8 +1073,8 @@ describe('AgentsTab', () => {
         onOpenThread={onOpenThread}
       />,
     );
-    expect(el.textContent).toContain('call-1 · Write a haiku about rivers.');
-    expect(el.textContent).toContain('call-2 · Write a haiku about mountains.');
+    expect(el.textContent).toContain('Write a haiku about rivers.');
+    expect(el.textContent).toContain('Write a haiku about mountains.');
 
     // call-1 settled with a session id → openable; call-2 still running → not.
     const openCall1 = el.querySelector(
@@ -3203,6 +3205,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     callIds: [id],
     openCallIds: status === 'running' ? [id] : [],
     label: `${id} · ${label}`,
+    title: label,
     status,
     sessionId: null,
     ...over,
@@ -3602,7 +3605,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     ).toBeNull();
   });
 
-  it('draws EVERY instance in one shape: a disclosure, the brief’s first line as its title, and a second line', () => {
+  it('draws EVERY instance in one shape: a disclosure, the served title as its title, and a second line', () => {
     // REPORTED against a card where two finished calls had a chevron and one
     // line while two others had no chevron and two lines — "some of them open,
     // some of them are not".
@@ -3610,11 +3613,16 @@ describe('AgentsTab — the instances of a called agent', () => {
       ...engineer,
       threads: [
         call('call-8', 'x', 'completed', {
-          label: 'call-8 · Fix it — add the two missing guards',
-          brief: 'Fix it — add the two missing guards\nThen re-run QA.',
+          label: 'call-8 · Language: Russian',
+          title: 'Fix it — add the two missing guards',
+          brief: 'Language: Russian\nThen re-run QA.',
           latest: 'Still paused.',
         }),
-        call('call-9', 'x', 'completed', { label: 'call-9', brief: null }),
+        call('call-9', 'x', 'completed', {
+          label: 'call-9 · Language: Russian',
+          title: null,
+          brief: 'Language: Russian',
+        }),
       ],
     });
     for (const id of ['call-8', 'call-9']) {
@@ -3626,8 +3634,8 @@ describe('AgentsTab — the instances of a called agent', () => {
       ).not.toBeNull();
     }
     const briefed = block(el, 'call-8')!;
-    // The title is the brief's first line; the call id is not drawn, only
-    // named on hover.
+    // The title is the one the daemon serves, never a line of the brief; the
+    // call id is not drawn, only named on hover.
     expect(briefed.textContent).not.toContain('call-8');
     expect(briefed.querySelector('span[title^="call-8 — "]')?.textContent).toBe(
       'Fix it — add the two missing guards',
@@ -3639,17 +3647,18 @@ describe('AgentsTab — the instances of a called agent', () => {
         .querySelector('button[aria-expanded]')
         ?.getAttribute('aria-label'),
     ).toBe('Show what Fix it — add the two missing guards holds');
-    // Opening it shows the rest of the brief — never the title a second time.
+    // Opening it shows the brief it was given.
     click(briefed.querySelector('button[aria-expanded]'));
     expect(
       block(el, 'call-8')!.querySelector('[data-slot="agent-instance-brief"]')
         ?.textContent,
-    ).toBe('Then re-run QA.');
-    // A call with no brief is titled by its id IN WORDS — `call-10` is the
-    // broker's spelling, not a name.
+    ).toBe('Language: Russian\nThen re-run QA.');
+    // A call with no title is named by its id IN WORDS — `call-10` is the
+    // broker's spelling, not a name — never by its brief's first line.
     const bare = block(el, 'call-9')!;
     expect(bare.textContent).toContain('Call 9');
     expect(bare.textContent).not.toContain('call-9');
+    expect(bare.textContent).not.toContain('Language');
     // …and with nothing said or measured, its second line still says its state.
     expect(
       bare.querySelector('[data-slot="agent-instance-latest"]')
@@ -3812,6 +3821,7 @@ describe('AgentsTab — the instances of a called agent', () => {
       threads: [
         call('call-8', 'x', 'running', {
           label: 'call-8',
+          title: null,
           brief:
             'Implement **CI-784**\n⚠️ **DO NOT PARK A QUESTION.**\nhttps://linear.app/acme/issue/CI-784/finish-the-page',
         }),
@@ -3823,7 +3833,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(open.textContent).toContain('Implement CI-784');
     const brief = open.querySelector('[data-slot="agent-instance-brief"]')!;
     expect(brief.querySelector('p')?.textContent).toBe(
-      '⚠️ DO NOT PARK A QUESTION.',
+      'Implement CI-784\n⚠️ DO NOT PARK A QUESTION.',
     );
     // A bare ticket URL is one short link, not a paragraph of path.
     const link = brief.querySelector('a')!;
@@ -3843,7 +3853,7 @@ describe('AgentsTab — the instances of a called agent', () => {
   it('folds a finished instance to its heading — terminal kept — and opens it on a press', () => {
     const el = panel();
     const done = block(el, 'call-0')!;
-    expect(done.textContent).toContain('call-0 · Explore the repo');
+    expect(done.textContent).toContain('Explore the repo');
     // Shut: its delegate is history, and not drawn until asked for.
     expect(done.querySelector('[data-slot="agent-instance-body"]')).toBeNull();
     // The heading stays live, because a SETTLED call is exactly the one whose

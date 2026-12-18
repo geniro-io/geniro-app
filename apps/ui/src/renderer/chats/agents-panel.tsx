@@ -784,7 +784,7 @@ function ThreadRow({
   hideTerminal?: boolean;
   /**
    * What the row says in place of `thread.label` — an instance heading states
-   * its brief's first line.
+   * its call's title.
    */
   title?: string;
   /** What the row's hover says, when it should say more than its label. */
@@ -1234,7 +1234,7 @@ function InstanceCounts({
  * Where one instance has got to and what it has spent — one muted line under
  * its heading, indented to its label.
  *
- * The heading names what the instance was ASKED (the call's brief), which does
+ * The heading names what the instance was ASKED (the call's title), which does
  * not change while it works; this is what moves. ALWAYS drawn, so every block
  * has the same two-line shape — a block with words and one without used to be
  * one and two lines tall beside each other, which read as some calls being
@@ -1311,9 +1311,8 @@ function InstanceSummary({
 }
 
 /**
- * The part of a brief the heading does not already state — its lines after the
- * first — with a line that is nothing but a web link drawn as one short link
- * rather than a URL wrapping over three lines.
+ * The brief an instance was given, with a line that is nothing but a web link
+ * drawn as one short link rather than a URL wrapping over three lines.
  */
 function BriefBody({ lines }: { lines: readonly string[] }): React.JSX.Element {
   const text: string[] = [];
@@ -1363,8 +1362,8 @@ function BriefBody({ lines }: { lines: readonly string[] }): React.JSX.Element {
  * card used to pool their sub-agents, commands and plans into one list each,
  * with nothing saying which conversation any row belonged to.
  *
- * The heading states the brief's FIRST line and the body only what follows it,
- * so the brief is never on screen twice. The call id is not drawn — it is the
+ * The heading states the call's title as the daemon serves it and the body the
+ * brief, so no rule of the renderer titles a call. The call id is not drawn — it is the
  * broker's bookkeeping — and stays on the heading's hover. Whether the block
  * starts open is the panel's decision; the reader's own press outranks it.
  */
@@ -1486,16 +1485,14 @@ function InstanceBlock({
     () => (rawBrief === null ? null : briefParts(rawBrief)),
     [rawBrief],
   );
-  const briefTitle =
-    brief !== null && brief.title.length > 0 ? brief.title : null;
-  const briefRest = brief?.rest ?? [];
-  // What the heading says, and so what its disclosure is named after — never
-  // the whole brief, which runs to pages.
+  const briefLines =
+    brief === null || brief.title.length === 0
+      ? []
+      : [brief.title, ...brief.rest];
+  const servedTitle = thread.kind === 'call' ? (thread.title ?? null) : null;
   const headingTitle =
-    briefTitle ??
-    (thread.kind === 'call' && thread.label === thread.id
-      ? callTitle(thread.id)
-      : thread.label);
+    servedTitle ??
+    (thread.kind === 'call' ? callTitle(thread.id) : thread.label);
   const live = isInstanceLive(instance);
   return (
     <li
@@ -1518,11 +1515,11 @@ function InstanceBlock({
             <FoldChevron open={open} className="size-3" />
           </button>
         }
-        // A call with no brief is titled by what it is called — `Call 10`, the
+        // A call with no title is named by what it is called — `Call 10`, the
         // id in words, since `call-10` is the broker's spelling, not a name.
         title={headingTitle}
         hoverTitle={
-          briefTitle === null ? undefined : `${thread.id} — ${briefTitle}`
+          servedTitle === null ? undefined : `${thread.id} — ${servedTitle}`
         }
         // The node's own conversation carries its terminal in the card header.
         hideTerminal={thread.kind === 'main'}
@@ -1558,8 +1555,8 @@ function InstanceBlock({
         <div
           data-slot="agent-instance-body"
           className="flex flex-col gap-1.5 border-t border-border/60 py-1.5">
-          {briefRest.length > 0 ? <BriefBody lines={briefRest} /> : null}
-          {briefRest.length === 0 && !content ? (
+          {briefLines.length > 0 ? <BriefBody lines={briefLines} /> : null}
+          {briefLines.length === 0 && !content ? (
             <p className="m-0 text-[11px] text-muted-foreground">
               Nothing else happened in this conversation.
             </p>

@@ -7,3 +7,7 @@
 - **Command center:** review any thread's pull request from the manager's Pull requests chip
 
   Each pull request in the manager's list has a review button that opens the changes screen on its files and diff, read from GitHub or GitLab. Comments you leave there go to the thread that opened it.
+
+### Fixed
+
+- **Pull requests:** a pull request whose status could not be read says "Status unavailable" instead of looking like a draft, keeps the last status it had, and the list reads every status again when you open it

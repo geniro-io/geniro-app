@@ -30791,6 +30791,7 @@ describe('Chats — one hosted conversation', () => {
     });
     const stopThreadMonitor = vi.fn();
     const refreshMonitors = vi.fn();
+    const refreshPullRequests = vi.fn();
     const container = await mount(makeClient().client, undefined, {
       hosted: hostedThread({
         compact: true,
@@ -30806,6 +30807,7 @@ describe('Chats — one hosted conversation', () => {
             },
           ],
           refreshMonitors,
+          refreshPullRequests,
           pullRequests: [
             {
               id: 'run-b',
@@ -30872,6 +30874,7 @@ describe('Chats — one hosted conversation', () => {
         ...document.querySelectorAll('[data-slot="pull-request-group-name"]'),
       ].map((name) => name.textContent),
     ).toEqual(['Cache rebase']);
+    expect(refreshPullRequests).toHaveBeenCalledTimes(1);
 
     const getPullRequestChanges = vi.fn(async () => []);
     window.geniro.getPullRequestChanges = getPullRequestChanges;

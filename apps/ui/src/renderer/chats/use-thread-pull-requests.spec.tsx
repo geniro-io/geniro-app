@@ -329,6 +329,82 @@ describe('GitLab merge requests', () => {
       ]);
     });
 
+    it('keeps the state an earlier read found when the host stops answering, marked as not refreshed', async () => {
+      const answered = {
+        number: 5,
+        title: 'Kept',
+        state: 'merged' as const,
+        isDraft: false,
+        headRefName: 'feat/5',
+        isCrossRepository: false,
+        headRepositoryOwner: 'acme',
+        author: 'someone',
+        url: 'https://github.com/acme/platform/pull/5',
+        updatedAt: '2026-11-06T00:00:00Z',
+        added: null,
+        removed: null,
+        changedFiles: null,
+      };
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: answered,
+          })),
+        ),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+        store: null,
+      };
+      const runs = [{ pullRequests: [row('platform', 5, 1)] }];
+      const Probe = (): null => {
+        seen.store = useThreadPullRequests(runs);
+        return null;
+      };
+      ({ root, container } = openRoot());
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      asked.mockImplementation((refs) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: null,
+            unread: 'rate-limit',
+          })),
+        ),
+      );
+      await act(async () => {
+        seen.store!.refresh();
+        await Promise.resolve();
+      });
+
+      expect([...seen.store!.byKey.values()]).toEqual([
+        expect.objectContaining({
+          pullRequest: answered,
+          unread: 'rate-limit',
+        }),
+      ]);
+    });
+
+    it('marks a pull request not answered yet as being read', () => {
+      expect(
+        threadPullRequestsOf(
+          { pullRequests: [row('platform', 5, 1)] },
+          new Map(),
+        ),
+      ).toEqual([
+        expect.objectContaining({ pullRequest: null, unread: 'pending' }),
+      ]);
+    });
+
     it('answers a resolve that failed as read with nothing, rather than as not asked yet', async () => {
       const asked = vi.fn(() => Promise.reject(new Error('gh crashed')));
       (window as unknown as { geniro: unknown }).geniro = {
@@ -339,7 +415,7 @@ describe('GitLab merge requests', () => {
 
       expect(asked).toHaveBeenCalled();
       expect([...seen.current.values()]).toEqual([
-        expect.objectContaining({ pullRequest: null }),
+        expect.objectContaining({ pullRequest: null, unread: 'failed' }),
       ]);
     });
 
@@ -386,12 +462,15 @@ describe('ThreadPullRequestChips', () => {
   let container: HTMLElement;
   let root: Root;
 
-  const render = (results: PullRequestRefResult[]): void => {
+  const render = (
+    results: PullRequestRefResult[],
+    onOpen?: () => void,
+  ): void => {
     ({ root, container } = openRoot());
     act(() => {
       root.render(
         <ThreadUiMemoryContext.Provider value="run-1">
-          <ThreadPullRequestChips results={results} />
+          <ThreadPullRequestChips results={results} onOpen={onOpen} />
         </ThreadUiMemoryContext.Provider>,
       );
     });
@@ -481,6 +560,17 @@ describe('ThreadPullRequestChips', () => {
       expect.stringContaining('#80'),
       expect.stringContaining('#87'),
     ]);
+  });
+
+  it('asks for the states again each time the list opens', () => {
+    const onOpen = vi.fn();
+    render([result('platform', 90, 'open'), result('platform', 87)], onOpen);
+
+    act(() => trigger()?.click());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    act(() => trigger()?.click());
+    act(() => trigger()?.click());
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
   it('hands the list to the PANEL from inside it', () => {
@@ -748,6 +838,53 @@ describe('useThreadPullRequests refresh triggers', () => {
     await advance(OPEN_REFRESH_MS * 3);
 
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('keeps polling a ref the host could not answer this time', async () => {
+    asked.mockImplementation((refs) =>
+      Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          pullRequest: null,
+          unread: 'rate-limit' as const,
+        })),
+      ),
+    );
+    await remount();
+
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again on a list opening only once the last answer is past the TTL', async () => {
+    const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+      store: null,
+    };
+    const Store = (): null => {
+      seen.store = useThreadPullRequests([
+        { pullRequests: [row('platform', 5, 1)] },
+      ]);
+      return null;
+    };
+    act(() => root?.unmount());
+    root = openRoot(container).root;
+    await act(async () => {
+      root?.render(<Store />);
+    });
+    asked.mockClear();
+
+    await act(async () => {
+      seen.store!.refreshIfStale();
+    });
+    expect(asked).not.toHaveBeenCalled();
+
+    await advance(VISIBLE_REFRESH_TTL_MS);
+    asked.mockClear();
+    await act(async () => {
+      seen.store!.refreshIfStale();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it('reads nothing on a timer while the document is hidden', async () => {

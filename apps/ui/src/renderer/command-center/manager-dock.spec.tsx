@@ -135,6 +135,7 @@ const ROSTER: ShelfRoster = {
   ownName: 'Manager',
   monitors: [],
   refreshMonitors: () => {},
+  refreshPullRequests: () => {},
   pullRequests: [],
 };
 

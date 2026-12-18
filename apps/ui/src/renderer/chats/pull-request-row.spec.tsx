@@ -204,6 +204,60 @@ describe('a GitLab merge request', () => {
   });
 });
 
+describe('a pull request whose state could not be read', () => {
+  const ref = {
+    owner: 'o',
+    repo: 'r',
+    number: 70,
+    url: 'https://github.com/o/r/pull/70',
+  };
+
+  it('says the status is unavailable with its own glyph, never the draft glyph', async () => {
+    await mount(
+      <PullRequestListRow
+        result={{ ref, pullRequest: null, unread: 'rate-limit' }}
+        showRepo={false}
+      />,
+    );
+    const row = container.querySelector('[data-slot="pull-request-list-row"]')!;
+    expect(
+      row.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Status unavailable');
+    expect(row.querySelector('.lucide-circle-dashed')).not.toBeNull();
+    expect(row.querySelector('.lucide-git-pull-request')).toBeNull();
+    expect(row.getAttribute('title')).toBe(
+      'o/r#70\nStatus unavailable: the request limit is spent for now',
+    );
+  });
+
+  it('says it is reading while the first answer is out', async () => {
+    await mount(
+      <ThreadPullRequestRow
+        result={{ ref, pullRequest: null, unread: 'pending' }}
+        showRepo={false}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Reading…');
+  });
+
+  it('keeps the last state read and says it was not refreshed', async () => {
+    await mount(
+      <ThreadPullRequestChip
+        result={{ ref, pullRequest: pr('merged'), unread: 'failed' }}
+        showRepo={false}
+      />,
+    );
+    const chip = container.querySelector('[data-slot="pull-request-chip"]')!;
+    expect(chip.getAttribute('title')).toContain('merged');
+    expect(chip.getAttribute('title')).toContain(
+      'Not refreshed: status unavailable',
+    );
+    expect(chip.querySelector('.lucide-circle-dashed')).toBeNull();
+  });
+});
+
 describe('PullRequestBadge', () => {
   it('says the number and NOT the title', async () => {
     // REPORTED as "make chip with current pr in threads list smaller - just

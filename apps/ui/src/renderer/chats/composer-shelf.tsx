@@ -520,11 +520,19 @@ function openFirst(
 
 function PullRequestListChip({
   results,
+  onOpen,
   children,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens. */
+  onOpen?: () => void;
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
 }): React.JSX.Element {
+  const reportOpen = useLatestCallback((opened: boolean): void => {
+    if (opened) {
+      onOpen?.();
+    }
+  }, []);
   const open = results.filter(isOpenPullRequest).length;
   const count = `${results.length} ${results.length === 1 ? 'pull request' : 'pull requests'}`;
   const summary = open === 0 ? count : `${count} · ${open} open`;
@@ -534,6 +542,7 @@ function PullRequestListChip({
     <HoverPopover
       slot="thread-pull-requests"
       openOn="click"
+      onOpenChange={reportOpen}
       label={`${summary} — show the list`}
       title={`Pull requests · ${open} open of ${results.length}`}
       panelLabel="Pull requests"
@@ -584,8 +593,11 @@ export function ThreadPullRequestChips({
   outcomes = new Map(),
   groups,
   onReview,
+  onOpen,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens, to read the states again. */
+  onOpen?: () => void;
   /** The thread's newest recorded outcome per pull request, as the daemon states it. */
   outcomes?: ReadonlyMap<string, PullRequestOutcome>;
   /**
@@ -601,7 +613,9 @@ export function ThreadPullRequestChips({
   if (groups !== undefined) {
     const shown = groups.filter((group) => group.results.length > 0);
     return shown.length === 0 ? null : (
-      <PullRequestListChip results={shown.flatMap((group) => group.results)}>
+      <PullRequestListChip
+        results={shown.flatMap((group) => group.results)}
+        onOpen={onOpen}>
         {(close, showRepo) => (
           <div className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5">
             {shown.map((group) => {
@@ -697,7 +711,7 @@ export function ThreadPullRequestChips({
     );
   }
   return (
-    <PullRequestListChip results={results}>
+    <PullRequestListChip results={results} onOpen={onOpen}>
       {(close, showRepo) => (
         <>
           <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain">

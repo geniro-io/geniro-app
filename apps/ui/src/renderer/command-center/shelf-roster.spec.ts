@@ -97,6 +97,42 @@ describe('rosterPullRequestGroupsOf', () => {
     ]);
   });
 
+  it('keeps one the host could not answer this time, and leaves out one the login cannot see', () => {
+    const ref = (number: number) => ({
+      owner: 'acme',
+      repo: 'web',
+      number,
+      url: `https://github.com/acme/web/pull/${number}`,
+    });
+    const groups = rosterPullRequestGroupsOf(
+      [card('a', [row(1, true), row(2, true), row(3, true)])],
+      new Map<string, PullRequestRefResult>([
+        [
+          'acme/web#1',
+          { ref: ref(1), pullRequest: null, unread: 'rate-limit' },
+        ],
+        [
+          'acme/web#2',
+          {
+            ref: ref(2),
+            pullRequest: null,
+            access: {
+              reason: 'no-access',
+              cli: 'gh',
+              host: 'github.com',
+              command: null,
+            },
+          },
+        ],
+        ['acme/web#3', { ...resolved(3, 'merged')[1], unread: 'rate-limit' }],
+      ]),
+      new Map(),
+    );
+    expect(
+      groups.map((group) => group.results.map((r) => r.ref.number)),
+    ).toEqual([[1]]);
+  });
+
   it('leaves out a closed pull request and keeps a draft', () => {
     const groups = rosterPullRequestGroupsOf(
       [card('a', [row(1, true), row(2, true)])],

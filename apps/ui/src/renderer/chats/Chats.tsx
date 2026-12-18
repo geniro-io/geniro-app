@@ -7152,12 +7152,26 @@ export function Chats({
    * and listing it beside these put the thread's own pull request on the panel
    * twice.
    */
-  const { byKey: listedPullRequests } = useThreadPullRequests(runs);
+  const {
+    byKey: listedPullRequests,
+    refreshIfStale: refreshListedPullRequests,
+  } = useThreadPullRequests(runs);
   const activeRunRows = useMemo(
     () => (isHosted || activeRun === null ? NO_RUN_ROWS : [activeRun]),
     [isHosted, activeRun],
   );
-  const { byKey: activePullRequests } = useThreadPullRequests(activeRunRows);
+  const {
+    byKey: activePullRequests,
+    refreshIfStale: refreshActivePullRequests,
+  } = useThreadPullRequests(activeRunRows);
+  const refreshShelfPullRequests = useLatestCallback((): void => {
+    if (isHosted) {
+      refreshListedPullRequests();
+    } else {
+      refreshActivePullRequests();
+    }
+    hosted?.shelfRoster?.refreshPullRequests();
+  }, [isHosted, refreshListedPullRequests, refreshActivePullRequests, hosted]);
   const resolvedThreadPullRequests = useMemo(
     () =>
       activePullRequests.size === 0
@@ -12658,6 +12672,7 @@ export function Chats({
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
         groups={shelfPullRequestGroups}
+        onOpen={refreshShelfPullRequests}
         onReview={
           shelfPullRequestGroups === undefined ? undefined : openRosterReview
         }

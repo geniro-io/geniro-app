@@ -37,6 +37,7 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import type { MenuGroup } from '../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
@@ -893,6 +894,7 @@ export function RunConfigEditor({
           type="button"
           variant="secondary"
           size="sm"
+          className={PHONE_TOUCH_REACH_TALL_CLASS}
           data-tour="config-save"
           onClick={onCommit}>
           Done

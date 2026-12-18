@@ -14,6 +14,8 @@ import { Button } from '../components/ui/button';
 import { DateField } from '../components/ui/date-field';
 import { Menu } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import {
   type ActivityPreset,
   type ActivityWindow,
@@ -113,7 +115,10 @@ export function ChatScopeFilter({
         title={`Filter chats · ${current.label}${
           window === null ? '' : ` · ${currentPreset.label}`
         }`}
-        className={narrowed ? 'text-primary hover:text-primary' : undefined}
+        className={cn(
+          PHONE_TOUCH_REACH_TALL_CLASS,
+          narrowed && 'text-primary hover:text-primary',
+        )}
         onClick={() => setOpen((wasOpen) => !wasOpen)}>
         <Filter className="shrink-0" />
       </Button>

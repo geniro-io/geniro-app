@@ -1119,6 +1119,32 @@ describe('RunConfigSummary — the line a configuration reads as', () => {
     );
   });
 
+  it('names the model as its own model menu does, once the list has answered', async () => {
+    const { RunConfigSummary } = await import('./run-config-picker');
+    const { AgentsApiContext } = await import('./agents-api-context');
+    const agentsApi = withVocabulary({
+      listAgentModels: vi.fn(async () => [
+        { id: 'sonnet', label: 'Sonnet 5.5', source: 'cli' as const },
+      ]),
+    } as never) as unknown as DaemonApis['agents'];
+    await act(async () =>
+      root.render(
+        <AgentsApiContext.Provider value={agentsApi}>
+          <RunConfigSummary
+            config={config({ model: 'sonnet', approval: 'ask' })}
+            projectName={null}
+          />
+        </AgentsApiContext.Provider>,
+      ),
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toContain('Sonnet 5.5');
+    expect(container.textContent).not.toContain('·sonnet·');
+  });
+
   it('shows the folder and the approval wording on a line of its own, without a project', async () => {
     const { RunConfigSummary } = await import('./run-config-picker');
     await act(async () =>

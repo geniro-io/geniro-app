@@ -8792,7 +8792,9 @@ export function Chats({
       }
     };
   }, [activeRunId, threadOpening, noteSeen]);
-  useEffect(() => {
+  // A layout cleanup, as the hold's: the thread left is written before the
+  // next thread's landing notes what it shows.
+  useLayoutEffect(() => {
     if (activeRunId === null) {
       return;
     }

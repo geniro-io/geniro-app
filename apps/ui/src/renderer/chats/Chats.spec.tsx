@@ -3427,6 +3427,41 @@ describe('Chats transcript auto-scroll', () => {
     ).toMatchObject({ seq: 2 });
   });
 
+  it('writes the mark of the thread left, read to its end, when the next thread lands on its line as it opens', async () => {
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    api.listRunItems.mockImplementation(({ runId }: { runId: string }) =>
+      Promise.resolve(
+        runId === 'r2'
+          ? [1, 2, 3, 4, 5].map((seq) => ({
+              ...msg(seq, 'assistant', `second ${seq}`),
+              runId: 'r2',
+            }))
+          : [
+              msg(1, 'assistant', 'read before'),
+              msg(2, 'assistant', 'left unread below'),
+            ],
+      ),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    localStorage.setItem(
+      'geniro.readMark.r1',
+      JSON.stringify({ seq: 1, at: Date.now() }),
+    );
+
+    await clickRun(container, 'My chat');
+
+    expect(rowAfterLine(container)).toContain('left unread below');
+    expect(
+      JSON.parse(localStorage.getItem('geniro.readMark.r2') ?? 'null'),
+    ).toMatchObject({ seq: 5 });
+  });
+
   it('draws the line on a thread closed and opened again, not as its first opening found it', async () => {
     api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
     const { client } = makeClient();

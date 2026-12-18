@@ -248,11 +248,11 @@ export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
 export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
 
 /**
- * How long after the reader's own press or key inside the page a history step
- * counts as the page's: a hash change fires `popstate` as a step back does, and
- * a page turns its slides on a press.
+ * The `history.state` key the wrapper marks each entry the page reached by a
+ * hash step with. Such a step lands on an entry with no state, so only a step
+ * back or forward lands on a marked one.
  */
-export const ARTIFACT_INPUT_STEP_MS = 500;
+export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
 
 /**
  * geniro's own script inside the page — the only code here the agent did not
@@ -526,11 +526,21 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
     post({ type: 'gesture', gesture: name });
   }
   // A hash or pushState step of the page joins the app's own history, so the
-  // platform's Back steps the page before it reaches the app. A step the page
-  // did not take itself is relayed, and the host closes its full-screen view.
+  // platform's Back steps the page before it reaches the app. A hash step fires
+  // popstate too, and always onto an entry with no state; every entry the page
+  // reaches that way is marked here, so a popstate onto a marked entry is a
+  // step back or forward the page did not take, which the host is told of.
   var ownTraversal = 0;
-  var historyLength = history.length;
-  var inputAt = 0;
+  var stepMark = 0;
+  var markEntry = history.replaceState.bind(history);
+  function markThisEntry() {
+    if (history.state !== null) return;
+    try {
+      markEntry({ ${JSON.stringify(ARTIFACT_HISTORY_MARK)}: ++stepMark }, '');
+    } catch (err) {
+      /* an entry that cannot be marked is left as the page's */
+    }
+  }
   ['back', 'forward', 'go'].forEach(function (name) {
     var step = history[name];
     if (typeof step !== 'function') return;
@@ -542,33 +552,17 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
       return step.apply(history, arguments);
     };
   });
-  ['pushState', 'replaceState'].forEach(function (name) {
-    var write = history[name];
-    if (typeof write !== 'function') return;
-    history[name] = function () {
-      var result = write.apply(history, arguments);
-      historyLength = history.length;
-      return result;
-    };
-  });
-  ['pointerdown', 'keydown', 'click'].forEach(function (type) {
-    window.addEventListener(type, function () { inputAt = Date.now(); }, true);
-  });
+  markThisEntry();
+  window.addEventListener('load', markThisEntry);
+  window.addEventListener('hashchange', markThisEntry);
   window.addEventListener('popstate', function () {
-    var grew = history.length > historyLength;
-    historyLength = history.length;
+    var stepped = history.state !== null;
+    markThisEntry();
     if (ownTraversal) {
       ownTraversal = 0;
       return;
     }
-    if (
-      grew ||
-      document.readyState !== 'complete' ||
-      Date.now() - inputAt < ${ARTIFACT_INPUT_STEP_MS}
-    ) {
-      return;
-    }
-    post({ type: 'traversed' });
+    if (stepped && document.readyState === 'complete') post({ type: 'traversed' });
   });
   var gestureOptions = { passive: true, capture: true };
   window.addEventListener('touchstart', function () { gesture('touch-start'); }, gestureOptions);

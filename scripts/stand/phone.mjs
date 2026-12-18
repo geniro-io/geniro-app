@@ -16,8 +16,10 @@ import {
   PHONE_SCALE,
   PHONE_WIDTH,
   PHONES_ROOT,
+  assertUnderKillCap,
   buildKillList,
   callerProcesses,
+  cdpListenerToClose,
   cdpSession,
   checkPhoneStop,
   closeBrowser,
@@ -115,15 +117,18 @@ async function waitForBrowser(port, child, timeoutMs) {
   );
 }
 
-/** Stops what the record names and removes its profile, log and record; returns what is left. */
-async function terminate(record, { log = () => {} } = {}) {
-  const table = readProcessTable();
-  const { kill, kept } = buildKillList(table, phoneProcessPids(table, record), {
+function planStop(table, record) {
+  return buildKillList(table, phoneProcessPids(table, record), {
     uid: process.getuid(),
     keep: callerProcesses(table, process.pid),
     trustRoots: true,
   });
-  if (kill.length > 0 && (await closeBrowser(record.port))) {
+}
+
+/** Signals the planned processes and, once they are gone and the port is free, removes the phone's profile, log and record; returns what is left. */
+async function terminate(record, { kill, kept }, { log = () => {} } = {}) {
+  const listener = cdpListenerToClose(listenerPids(record.port), kill);
+  if (listener !== undefined && (await closeBrowser(record.port))) {
     log('sent Browser.close');
     const deadline = Date.now() + 8000;
     while (Date.now() < deadline) {
@@ -244,7 +249,13 @@ async function start(args) {
       rmSync(profile, { recursive: true, force: true });
       rmSync(phoneLogPath(profile), { force: true });
     } else {
-      await terminate(record);
+      try {
+        const plan = planStop(readProcessTable(), record);
+        assertUnderKillCap(plan);
+        await terminate(record, plan);
+      } catch (cleanupError) {
+        error.message = `${error.message}; cleanup refused: ${cleanupError.message}`;
+      }
     }
     error.details = tail ? { log: tail } : undefined;
     throw error;
@@ -274,11 +285,8 @@ async function stop(args) {
     error.refused = true;
     throw error;
   }
-  const { kill, kept } = buildKillList(table, phoneProcessPids(table, record), {
-    uid: process.getuid(),
-    keep: callerProcesses(table, process.pid),
-    trustRoots: true,
-  });
+  const plan = planStop(table, record);
+  const { kill, kept } = plan;
   console.log(
     `phone pid ${pid}, cdp port ${record.port}, profile ${record.profile}`,
   );
@@ -288,6 +296,7 @@ async function stop(args) {
   kept.forEach((proc) =>
     console.log(`${formatProc(proc)}  [kept: ${proc.reason}]`),
   );
+  assertUnderKillCap(plan);
   if (values['dry-run']) {
     console.log(
       JSON.stringify({
@@ -299,7 +308,7 @@ async function stop(args) {
     );
     return;
   }
-  const { survivors, portBusy } = await terminate(record, {
+  const { survivors, portBusy } = await terminate(record, plan, {
     log: (line) => console.log(line),
   });
   console.log(

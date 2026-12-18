@@ -470,6 +470,19 @@ export function buildKillList(
   };
 }
 
+export function assertUnderKillCap({ kill, overCap }) {
+  if (overCap) {
+    throw new Error(
+      `refusing: ${kill.length} processes is over the cap; the filter is wrong, nothing was signalled`,
+    );
+  }
+}
+
+/** The CDP port's listener to ask for `Browser.close`: one on the kill list, never whatever else holds the port. */
+export function cdpListenerToClose(listeners, kill) {
+  return listeners.find((pid) => kill.some((proc) => proc.pid === pid));
+}
+
 export function splitSeedList(list) {
   const names = (list ?? '')
     .split(',')
@@ -635,10 +648,7 @@ export async function pointerClick(call, box) {
 
 export async function tap(call, box) {
   const point = [{ x: box.x, y: box.y }];
-  await call('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: point,
-  });
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
   await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
@@ -733,8 +743,7 @@ export async function cdpSession(target) {
   ws.onmessage = (event) => {
     const message = JSON.parse(String(event.data));
     if (message.method) {
-      for (const listener of listeners.get(message.method) ?? [])
-        listener(message.params);
+      for (const listener of listeners.get(message.method) ?? []) listener(message.params);
       return;
     }
     pending.get(message.id)?.(message);
@@ -742,11 +751,7 @@ export async function cdpSession(target) {
   };
   const on = (method, listener) => {
     listeners.set(method, [...(listeners.get(method) ?? []), listener]);
-    return () =>
-      listeners.set(
-        method,
-        (listeners.get(method) ?? []).filter((l) => l !== listener),
-      );
+    return () => listeners.set(method, (listeners.get(method) ?? []).filter((l) => l !== listener));
   };
   await new Promise((done, fail) => {
     ws.onopen = done;
@@ -1067,20 +1072,43 @@ export function checkPhoneStop({ pid, record, proc, uid }) {
     return `pid ${pid} now belongs to another process (started ${proc.started}, the phone started ${record.started})`;
   }
   if (
-    !proc.command.includes(`--user-data-dir=${record.profile}`) ||
-    !proc.command.includes(`--remote-debugging-port=${record.port}`)
+    !hasArgument(proc.command, `--user-data-dir=${record.profile}`) ||
+    !hasArgument(proc.command, `--remote-debugging-port=${record.port}`)
   ) {
     return `pid ${pid} does not run with the phone's profile and port`;
   }
   return null;
 }
 
-/** The phone's own processes: the browser, its helpers and its crash handler all carry its one-off profile path. */
+/** Whether `command` holds `argument` as a whole argument, not inside a longer path or word. */
+export function hasArgument(command, argument) {
+  for (
+    let at = command.indexOf(argument);
+    at !== -1;
+    at = command.indexOf(argument, at + 1)
+  ) {
+    const before = at === 0 ? ' ' : command[at - 1];
+    const after = command[at + argument.length] ?? ' ';
+    if (before === ' ' && after === ' ') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The roots of what `phone.mjs` signals: the recorded browser (same pid and
+ * start time) and any process started with exactly its `--user-data-dir=<profile>`
+ * argument. A process that only names the profile or its log is never one; the
+ * browser's helpers join as its descendants.
+ */
 export function phoneProcessPids(table, record) {
+  const profileArgument = `--user-data-dir=${record.profile}`;
   return [...table.values()]
     .filter(
       (proc) =>
-        proc.pid === record.pid || proc.command.includes(record.profile),
+        (proc.pid === record.pid && proc.started === record.started) ||
+        hasArgument(proc.command, profileArgument),
     )
     .map((proc) => proc.pid);
 }

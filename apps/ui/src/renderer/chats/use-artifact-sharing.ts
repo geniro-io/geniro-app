@@ -78,6 +78,8 @@ export interface ArtifactSharing {
   share: (artifact: PublishedArtifact) => Promise<string | null>;
   link: (shareId: string) => Promise<string>;
   revoke: (shareId: string) => Promise<RevokeShareDto>;
+  /** Reads the run's shares again: what a paired device, which hears no `shares_changed`, does on each opening. */
+  refresh: () => void;
   /**
    * What a "Sign in to …" press starts the destination's sign-in through; null
    * on a paired device, since the sign-in runs the CLI's login on the Mac.
@@ -203,6 +205,8 @@ export function useArtifactSharing(
     [api],
   );
 
+  const refresh = useLatestCallback(() => setBump((n) => n + 1), []);
+
   return useMemo(
     () =>
       api === null
@@ -212,8 +216,9 @@ export function useArtifactSharing(
             share,
             link,
             revoke,
+            refresh,
             signIn: isRemoteRuntime() ? null : api,
           },
-    [api, shareOf, share, link, revoke],
+    [api, shareOf, share, link, revoke, refresh],
   );
 }

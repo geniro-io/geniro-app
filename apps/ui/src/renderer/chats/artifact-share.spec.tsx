@@ -254,7 +254,7 @@ describe('ArtifactShareButton', () => {
 
     await render(fake.api, 2);
 
-    expect(fake.calls.listShares).toHaveBeenCalledTimes(2);
+    expect(fake.calls.listShares).toHaveBeenCalledTimes(3);
     expect(fake.calls.readShareLink).toHaveBeenCalledTimes(1);
   });
 
@@ -460,6 +460,57 @@ describe('a share waiting on sign-in', () => {
     });
 
     expect(fake.calls.listShares).toHaveBeenCalledTimes(before);
+  });
+});
+
+describe('a share the Mac changed meanwhile', () => {
+  const notFound = (): Error =>
+    new Error(
+      'daemon GET /v1/shares/share-1/link failed (404): {"code":"SHARE_NOT_FOUND","message":"no such shared page"}',
+    );
+
+  it('reads the run’s shares again each time the panel opens', async () => {
+    const fake = fakeApi();
+    await render(fake.api);
+    expect(fake.calls.listShares).toHaveBeenCalledTimes(1);
+
+    await press(trigger()!);
+
+    expect(fake.calls.listShares).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows Create link, not a stale link and an error, when the link was revoked on the Mac', async () => {
+    const fake = fakeApi([share()]);
+    await render(fake.api);
+    fake.calls.setShares([]);
+    fake.calls.readShareLink.mockImplementation(() =>
+      Promise.reject(notFound()),
+    );
+
+    await press(trigger()!);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const panel = document.querySelector('[data-slot="artifact-share"]');
+    expect(button('Create link')).toBeTruthy();
+    expect(linkField()).toBeNull();
+    expect(panel?.textContent).not.toContain('no such shared page');
+  });
+
+  it('takes a revoke answered 404 as already revoked', async () => {
+    const fake = fakeApi([share()]);
+    await render(fake.api);
+    await press(trigger()!);
+    fake.calls.setShares([]);
+    fake.calls.revokeShare.mockImplementation(() => Promise.reject(notFound()));
+
+    await press(button('Revoke'));
+    await press(confirmInDialog('Revoke'));
+
+    const panel = document.querySelector('[data-slot="artifact-share"]');
+    expect(button('Create link')).toBeTruthy();
+    expect(panel?.textContent).not.toContain('no such shared page');
   });
 });
 

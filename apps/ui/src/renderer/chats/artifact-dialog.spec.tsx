@@ -243,6 +243,7 @@ describe('ArtifactDialog — the header', () => {
     }
     // Nothing narrower takes the box back on a phone, and the ✕'s glyph is sized on itself.
     expect(classesOf(/^Save /)).not.toContain('max-sm:size-touch');
+    expect(classesOf(/^Share /)).not.toContain('max-sm:size-touch');
     expect(
       document.body
         .querySelector('[role="dialog"] button[aria-label="Close"] svg')

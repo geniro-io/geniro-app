@@ -27,8 +27,8 @@ const DAEMON_CONNECT_TIMEOUT_MS = 10_000;
 
 /**
  * Stamped on every request this gateway forwards, so the daemon can refuse
- * what only the Mac's own user may do (sharing a page through their CLI
- * logins) however the phone phrases the request.
+ * what only the Mac's own user may do (signing in to a CLI, changing the
+ * sharing settings) however the phone phrases the request.
  *
  * TWIN PARSER: `REMOTE_VIA_HEADER` in `apps/daemon/src/auth/remote-marker.ts`,
  * which reads it.

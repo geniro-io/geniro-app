@@ -11,7 +11,8 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
-import { describeDaemonError } from '../daemon-api';
+import { useLatestCallback } from '../components/use-latest-callback';
+import { daemonErrorStatus, describeDaemonError } from '../daemon-api';
 import type { PublishedArtifact } from './published-artifact';
 import {
   type ArtifactSharing,
@@ -91,7 +92,7 @@ export function ArtifactShareButton({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={state.label}
-        className={cn('shrink-0 max-sm:size-touch', state.tone, className)}
+        className={cn('shrink-0', state.tone, className ?? 'max-sm:size-touch')}
         onClick={() => setOpen((value) => !value)}>
         <Link2 className="size-3" />
       </Button>
@@ -151,10 +152,30 @@ function SharePanel({
   const shareId = share !== null && hasLink(share) ? share.id : null;
   // `link` alone, not the whole object: the object is rebuilt on every list
   // read, and each rebuild would read the Keychain again.
-  const { link } = sharing;
+  const { link, refresh } = sharing;
   const [url, setUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A share changed on the Mac is announced to the Mac's own windows only, so
+  // every opening reads the list again.
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // A link or revoke answered 404 names a share the Mac revoked meanwhile: the
+  // list read again says what stands now.
+  const gone = useLatestCallback(
+    (err: unknown): boolean => {
+      if (daemonErrorStatus(err) !== 404) {
+        return false;
+      }
+      setUrl(null);
+      refresh();
+      return true;
+    },
+    [refresh],
+  );
 
   // The link's key lives in the Keychain, never in the list this panel was
   // drawn from, so an existing share's link is read when the panel opens.
@@ -170,14 +191,14 @@ function SharePanel({
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
+        if (!cancelled && !gone(err)) {
           setError(describeDaemonError(err));
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [link, shareId]);
+  }, [link, shareId, gone]);
 
   const run = (work: () => Promise<void>): void => {
     setBusy(true);
@@ -207,7 +228,9 @@ function SharePanel({
       }
       setUrl(null);
     } catch (err: unknown) {
-      setError(describeDaemonError(err));
+      if (!gone(err)) {
+        setError(describeDaemonError(err));
+      }
     }
   };
 

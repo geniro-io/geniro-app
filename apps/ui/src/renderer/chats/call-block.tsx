@@ -63,7 +63,7 @@ import {
   NestedWorkBox,
 } from './call-expanded';
 import { CallMessagePanel } from './call-message-box';
-import { readableCallTitle } from './call-title';
+import { startedCallTitle } from './call-title';
 import { ContextFigures } from './context-figures';
 import { CallFolderTrustAction } from './folder-trust-action';
 import { jumpAnchorProps } from './jump-target';
@@ -206,10 +206,7 @@ export function CallContinuedRow({
   const callee = nameOf(calleeMemberId) ?? 'agent';
   const caller = nameOf(item.memberId);
   const identityText = caller ? `${caller} → ${callee}` : callee;
-  const title = readableCallTitle(
-    payloadString(item.payload, 'title'),
-    payloadString(item.payload, 'message'),
-  );
+  const title = startedCallTitle(item.payload);
   const body = (
     <>
       <span className="flex shrink-0 items-center text-muted-foreground">

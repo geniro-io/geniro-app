@@ -90,7 +90,7 @@ describe('validateCallAgentArgs', () => {
     expect(
       acceptedOf({ agent: 'helper', message: '\n  \nReview PR #12\nthe rest' })
         .title,
-    ).toBe('Review a pull request');
+    ).toBe('Review PR #12');
     expect(
       acceptedOf({
         agent: 'helper',

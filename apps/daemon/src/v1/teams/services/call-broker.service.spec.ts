@@ -348,6 +348,18 @@ describe('CallBroker', () => {
     });
     const started = items.find((i) => i.kind === 'call_started')!;
     expect(started.payload.title).toBe('Get concrete UAT links from the DB');
+    expect(started.payload).not.toHaveProperty('titleFromMessage');
+  });
+
+  it('marks a title written from the message, so readers write it again under their rule', async () => {
+    const { broker, items } = harness();
+    await broker.callAgent('run-1', 'orch', {
+      agent: 'helper',
+      message: 'Review PR #1055 (draft). Repo /Users/x/geniro-app.',
+      title: 'Review PR #1055 (draft)',
+    });
+    const started = items.find((i) => i.kind === 'call_started')!;
+    expect(started.payload.titleFromMessage).toBe(true);
   });
 
   it('resolves the callee by display name and refuses names off the call wiring', async () => {

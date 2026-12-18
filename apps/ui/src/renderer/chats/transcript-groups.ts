@@ -15,7 +15,7 @@ import {
   readActionPayload,
 } from './action-payload';
 import { callErrorOf } from './call-error';
-import { readableCallTitle } from './call-title';
+import { startedCallTitle } from './call-title';
 import type { MemberCallWait } from './call-waits';
 import { answeredCardOf } from './card-answer-payload';
 // The PURE payload module, deliberately not `transcript-item.tsx` (which
@@ -4880,10 +4880,7 @@ function foldCallBlock(
     callerMemberId: shell.started.memberId,
     mode: payloadString(shell.started.payload, 'mode'),
     message: payloadString(shell.started.payload, 'message'),
-    title: readableCallTitle(
-      payloadString(shell.started.payload, 'title'),
-      payloadString(shell.started.payload, 'message'),
-    ),
+    title: startedCallTitle(shell.started.payload),
     ...(folder !== null ? { folder } : {}),
     status,
     result,

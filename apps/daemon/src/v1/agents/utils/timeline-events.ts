@@ -5,7 +5,7 @@ import {
   type NewestKindPick,
   TIMELINE_EVENTS_MAX,
 } from '../chat.types';
-import { readableCallTitle } from './call-title';
+import { callStartedTitle } from './call-title';
 import {
   asArray,
   asNumber,
@@ -203,9 +203,7 @@ export function eventOfRow(
     case 'call_started':
       return eventOf('call', row, {
         memberId: asString(payload.callerNodeId) ?? row.memberId,
-        text: oneLine(
-          readableCallTitle(asString(payload.title), asString(payload.message)),
-        ),
+        text: oneLine(callStartedTitle(payload)),
         detail: asString(payload.calleeNodeId),
       });
     case 'approval_request': {

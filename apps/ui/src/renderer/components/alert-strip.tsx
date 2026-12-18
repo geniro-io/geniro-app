@@ -305,6 +305,7 @@ function ConnectionRow({
           size="sm"
           className={cn(controlClass(actions.wrap), ON_TINT_FILL)}
           busy={connection.retrying}
+          busyLabel="Retry"
           onClick={() => connection.onRetry()}>
           <RefreshCw aria-hidden="true" />
           Retry

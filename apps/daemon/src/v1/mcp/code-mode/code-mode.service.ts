@@ -22,6 +22,7 @@ import {
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
+import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
@@ -30,9 +31,10 @@ import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { hostToolCallNames } from '../../agents/utils/host-tool';
 import {
+  handBackText,
   lateRefusalText,
-  lateResultNotice,
   lateResultText,
+  scriptCallName,
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
 import { scriptReadRoots } from '../../agents/utils/read-roots';
@@ -48,6 +50,7 @@ import {
 } from '../../agents/utils/script-action-policy';
 import { runScriptHooks } from '../../agents/utils/script-hooks';
 import { scriptRowId } from '../../agents/utils/script-row-id';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
   McpCallContext,
@@ -85,13 +88,6 @@ import {
 import { ShellCapability } from './shell/shell.capability';
 
 const GENIRO_NAMESPACE = 'geniro';
-
-/**
- * The share of the CLI's own tool-call deadline a script may spend before
- * `execute` answers with what is done — the call-broker's ceiling, for the
- * same reason: an answer that lands after the client gave up reaches nobody.
- */
-const HAND_BACK_FRACTION = 0.8;
 
 /** How much of a call's input the agent is shown when told which call settled. */
 const CALL_LABEL_INPUT_CHARS = 200;
@@ -455,6 +451,7 @@ export class CodeModeService {
     shell: ShellCapability,
     private readonly processes: ProcessRegistry,
     @Optional() private readonly grants?: ChatGrants,
+    @Optional() private readonly scriptWaits?: ScriptWaits,
   ) {
     this.capabilities = [files, mcp, shell];
   }
@@ -610,15 +607,12 @@ export class CodeModeService {
       context.gone?.addEventListener('abort', stopAll);
       let handBack: ReturnType<typeof setTimeout> | null = null;
       if (deadlineMs !== null) {
-        handBack = setTimeout(
-          () => {
-            script.deadlinePassed = true;
-            if (script.pending.size > 0) {
-              this.handBackNow(script);
-            }
-          },
-          Math.floor(deadlineMs * HAND_BACK_FRACTION),
-        );
+        handBack = setTimeout(() => {
+          script.deadlinePassed = true;
+          if (script.pending.size > 0) {
+            this.handBackNow(script);
+          }
+        }, toolCallHandBackMs(deadlineMs));
       }
       try {
         const outcome = await this.sandbox.run({
@@ -699,28 +693,40 @@ export class CodeModeService {
         call === first
           ? 'The script stopped at this call: nothing it had after it ran. Do not make this call again.'
           : 'Do not make this call again.';
-      void call.settled.then((text) =>
-        text === null
-          ? undefined
-          : script.sink
-              .deliverLater(
-                script.context.caller,
-                `${text}\n${tail}${alreadyRanText(script)}`,
-                lateResultNotice(call.tool, text),
-              )
-              .catch((err: unknown) =>
-                this.logger.error(
-                  `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+      const waited =
+        this.scriptWaits?.begin(script.context.runId, call.tool) ??
+        (() => undefined);
+      void call.settled
+        .then((text) =>
+          text === null
+            ? undefined
+            : script.sink
+                .deliverLater(
+                  script.context.caller,
+                  `${text}\n${tail}${alreadyRanText(script)}`,
+                  call.tool,
+                )
+                .catch((err: unknown) =>
+                  this.logger.error(
+                    `run ${script.context.runId}: the result of ${scriptCallName(call.tool)} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+                  ),
                 ),
-              ),
-      );
+        )
+        .finally(waited);
     }
     return {
       logs,
       calls: script.calls,
       error: {
         kind: 'waiting',
-        message: `waiting for ${first?.card === null ? `${first?.call ?? ''} to finish` : `the user's decision on ${first?.call ?? ''}`}: the script stopped at that call, and nothing it had after it ran. Each pending call goes on by itself and its result arrives as your next message, so end your turn now and do not make a pending call again; after it, do only what the script had left after ${first?.call ?? 'it'}.${alreadyRanText(script)}`,
+        message: `${handBackText({
+          waitingFor:
+            first?.card === null
+              ? `${first?.call ?? ''} to finish`
+              : `the user's decision on ${first?.call ?? ''}`,
+          call: first?.call ?? 'it',
+          joins: script.sink.lateResultJoinsTurn(script.context.caller),
+        })}${alreadyRanText(script)}`,
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
       ...describedOf(script),

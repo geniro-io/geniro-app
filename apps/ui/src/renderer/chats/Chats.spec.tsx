@@ -526,6 +526,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  scriptWaits: [],
   monitorsStopped: 0,
   callsWaiting: null,
   newestShellOpenedAt: null,
@@ -4939,6 +4940,45 @@ describe('Chats — the system notifications a thread earns', () => {
     expect(row()).not.toContain('on a monitor');
   });
 
+  it('says a thread waits for its script call’s result, on its row and in its header, until the result arrives', async () => {
+    twoChats();
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const rowEl = (): HTMLElement | undefined =>
+      [...container.querySelectorAll<HTMLElement>('li[draggable="true"]')].find(
+        (el) => el.textContent?.includes('Second chat'),
+      );
+    const header = (): string =>
+      container.querySelector('[data-slot="chat-header"]')?.textContent ?? '';
+
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r2',
+        status: null,
+        scriptWaits: ['read_analyzed_thread'],
+      });
+    });
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: 'completed', activity: null });
+    });
+
+    expect(rowStatus(rowEl())).toContain('held');
+    expect(rowEl()?.textContent).toContain(
+      'waiting for the result of geniro.read_analyzed_thread',
+    );
+    await clickRun(container, 'Second chat');
+    expect(header()).toContain(
+      'Waiting for the result of geniro.read_analyzed_thread',
+    );
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: null, scriptWaits: [] });
+    });
+    expect(rowStatus(rowEl())).toContain('completed');
+    expect(header()).not.toContain('Waiting for the result');
+  });
+
   it("posts the agent's OWN notification for a thread that finished and left a server running", async () => {
     // The ending the rule below cannot recognise: a finished agent with a dev
     // server still up looks exactly like one waiting on a test run, so its own
@@ -8258,6 +8298,7 @@ describe('Chats team runs', () => {
     shellsOpen: 0,
     subagentsOut: 0,
     monitorsOpen: 0,
+    scriptWaits: [],
     monitorsStopped: 0,
     callsWaiting: null,
     newestShellOpenedAt: null,
@@ -11641,6 +11682,7 @@ describe('Chats — handing a conversation to the user', () => {
       shellsOpen: 0,
       subagentsOut: 0,
       monitorsOpen: 0,
+      scriptWaits: [],
       monitorsStopped: 0,
       callsWaiting: null,
       newestShellOpenedAt: null,

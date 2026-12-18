@@ -93,6 +93,59 @@ describe('TranscriptItem — message text', () => {
   });
 });
 
+describe('TranscriptItem — late script result that opened a turn', () => {
+  const opened = {
+    severity: 'info',
+    message:
+      'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.',
+    woke: true,
+    lateResult: true,
+  };
+
+  it('draws a divider naming the tool, the whole sentence in its tooltip', () => {
+    render(
+      <TranscriptItem
+        item={item('system', { ...opened, lateResultTools: ['call_agent'] })}
+      />,
+    );
+
+    const divider = container.querySelector(
+      '[data-slot="late-result-divider"]',
+    );
+    expect(divider).not.toBeNull();
+    expect(divider?.textContent).toBe(
+      'The agent continued with the result of geniro.call_agent',
+    );
+    expect(divider?.querySelector('[title]')?.getAttribute('title')).toBe(
+      'The agent continued with the result of geniro.call_agent',
+    );
+    expect(container.textContent).not.toContain('finished after the script');
+  });
+
+  it('names every tool of a wake that carried several results', () => {
+    render(
+      <TranscriptItem
+        item={item('system', {
+          ...opened,
+          lateResultTools: ['call_agent', 'show_chart'],
+        })}
+      />,
+    );
+
+    expect(container.textContent).toBe(
+      'The agent continued with the results of geniro.call_agent and geniro.show_chart',
+    );
+  });
+
+  it('says a script result for a row stored before the tools were named', () => {
+    render(<TranscriptItem item={item('system', opened)} />);
+
+    expect(container.textContent).toBe(
+      'The agent continued with a script result',
+    );
+  });
+});
+
 describe('TranscriptItem — agent-call rows', () => {
   it('keeps internal delivery acknowledgements out of the conversation', () => {
     render(

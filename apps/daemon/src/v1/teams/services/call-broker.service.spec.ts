@@ -3585,10 +3585,10 @@ describe('CallBroker — what a call is really doing', () => {
     });
   });
 
-  it('settles a stall on the user’s press only while the call is stalled, and only as that callee’s', async () => {
+  it('resumes a call on the user’s press only while it is stalled, and settles only that callee’s', async () => {
     const { broker } = harness({ launch: 'defer' });
     await asyncCall(broker);
-    expect(broker.settleStall('run-1', 'helper', 'call-1', 'stop')).toBe(
+    expect(broker.settleStall('run-1', 'helper', 'call-1', 'resume')).toBe(
       'not_stalled',
     );
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
@@ -3617,6 +3617,28 @@ describe('CallBroker — what a call is really doing', () => {
     expect(
       await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
     ).toMatchObject({ status: 'error', error });
+  });
+
+  it('Stop call ends a working call as cancelled by the user and leaves its caller an answer', async () => {
+    const { broker, cancelledTurns, items } = harness({ launch: 'defer' });
+    await asyncCall(broker);
+    expect(activity(broker)?.state).toBe('working');
+    expect(broker.settleStall('run-1', 'helper', 'call-1', 'stop')).toBe(
+      'done',
+    );
+    expect(cancelledTurns).toEqual(['call-1']);
+    await vi.advanceTimersByTimeAsync(1);
+    const error =
+      'CALLEE_CANCELLED: Helper was stopped by the user while it was working';
+    expect(
+      items.find((item) => item.kind === 'call_result')?.payload,
+    ).toMatchObject({ status: 'error', error });
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'error', error });
+    expect(broker.settleStall('run-1', 'helper', 'call-1', 'stop')).toBe(
+      'not_running',
+    );
   });
 
   it('Resume goes on with the same call, which can stall and be told of again', async () => {

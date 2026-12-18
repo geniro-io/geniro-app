@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { LateResultDivider } from './late-result-divider';
 import { NewMessagesDivider } from './new-messages-divider';
 import { OlderMessagesControl } from './older-messages-control';
 import { TranscriptDivider } from './transcript-divider';
@@ -46,4 +47,32 @@ export const LoadingConversation: Story = {
 
 export const NewMessages: Story = {
   render: () => <NewMessagesDivider />,
+};
+
+export const LateScriptResult: Story = {
+  render: () => <LateResultDivider tools={['call_agent']} />,
+};
+
+export const LateScriptResults: Story = {
+  render: () => (
+    <div className="flex flex-col gap-4">
+      <LateResultDivider tools={['call_agent', 'show_chart']} />
+      <LateResultDivider tools={[]} />
+      <LateResultDivider
+        tools={[
+          'read_analyzed_thread_with_a_very_long_tool_name_that_does_not_fit',
+          'call_agent',
+        ]}
+      />
+    </div>
+  ),
+};
+
+export const LateScriptResultOnPhone: Story = {
+  decorators: [
+    (story) => <div className="w-[360px] rounded-md border">{story()}</div>,
+  ],
+  render: () => (
+    <LateResultDivider tools={['call_agent', 'show_chart', 'sh.run']} />
+  ),
 };

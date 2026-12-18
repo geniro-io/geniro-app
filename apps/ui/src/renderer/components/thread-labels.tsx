@@ -77,7 +77,7 @@ export const threadStatusChipVariants = cva(
     variants: {
       attention: {
         blocked: 'bg-destructive/10 text-destructive',
-        working: 'bg-success/10 text-success',
+        working: 'bg-info/10 text-info',
         monitoring: 'bg-info/10 text-info',
         question: 'bg-warning/15 text-warning',
         quiet: 'bg-muted text-muted-foreground',

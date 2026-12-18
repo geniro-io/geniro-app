@@ -716,6 +716,25 @@ describe('parseRunStatus — the run_status twin', () => {
     ).not.toHaveProperty('monitorsStopped');
   });
 
+  it('carries the calls a handed-back script waits for, none included, and drops a malformed list', () => {
+    expect(
+      parseRunStatus({
+        runId: 'r1',
+        status: null,
+        scriptWaits: ['read_analyzed_thread'],
+      }),
+    ).toMatchObject({ scriptWaits: ['read_analyzed_thread'] });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, scriptWaits: [] }),
+    ).toMatchObject({ scriptWaits: [] });
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, scriptWaits: [3] }),
+    ).not.toHaveProperty('scriptWaits');
+    expect(parseRunStatus({ runId: 'r1', status: null })).not.toHaveProperty(
+      'scriptWaits',
+    );
+  });
+
   it('carries what a team waits on, nothing included, and drops a kind it does not know', () => {
     for (const callsWaiting of [
       'sub-agents',

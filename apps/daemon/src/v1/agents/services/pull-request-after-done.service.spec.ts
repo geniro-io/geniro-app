@@ -45,15 +45,18 @@ describe('PullRequestAfterDoneService', () => {
   let db: Awaited<ReturnType<typeof chatSearchDb>>;
   let orm: MikroORM;
   let asked: PullRequestAddress[];
+  let deadlines: number[];
   let service: PullRequestAfterDoneService;
 
   beforeEach(async () => {
     db = await chatSearchDb();
     orm = db.orm;
     asked = [];
+    deadlines = [];
     const lifecycles = {
-      readMany: (refs: readonly PullRequestAddress[]) => {
+      readMany: (refs: readonly PullRequestAddress[], deadline: number) => {
         asked.push(...refs);
+        deadlines.push(deadline);
         return Promise.resolve(
           new Map<string, PullRequestLifecycleRead>(
             refs.map((ref) => [
@@ -83,19 +86,23 @@ describe('PullRequestAfterDoneService', () => {
     });
     await db.ensureIndex();
 
-    const lives = await service.forRuns([
-      {
-        run: {
-          id: 'run-a',
-          pullRequests: JSON.stringify([captured(7, 2), captured(8, 50)]),
-          touchedPullRequests: JSON.stringify([captured(9, 3)]),
+    const lives = await service.forRuns(
+      [
+        {
+          run: {
+            id: 'run-a',
+            pullRequests: JSON.stringify([captured(7, 2), captured(8, 50)]),
+            touchedPullRequests: JSON.stringify([captured(9, 3)]),
+          },
+          snapshotSeq: 10,
+          outcomes: [recorded(7, 6), recorded(11, 8)],
         },
-        snapshotSeq: 10,
-        outcomes: [recorded(7, 6), recorded(11, 8)],
-      },
-    ]);
+      ],
+      1_234_567,
+    );
 
     expect(asked.map((ref) => ref.number).sort()).toEqual([11, 7, 9]);
+    expect(deadlines).toEqual([1_234_567]);
     expect(lives.get('run-a')).toEqual([
       expect.objectContaining({
         key: 'acme/app#7',
@@ -129,6 +136,7 @@ describe('PullRequestAfterDoneService', () => {
           outcomes: [],
         },
       ],
+      Infinity,
       (key) => key === 'acme/app#8',
     );
 
@@ -162,16 +170,21 @@ describe('PullRequestAfterDoneService', () => {
       outcomes: [],
     };
 
-    const life = await service.mentioned(at, { number: 8761 });
+    const life = await service.mentioned(at, { number: 8761 }, 7_654_321);
 
     expect(life).toMatchObject({
       key: 'acme/app#8761',
       url: 'https://github.com/acme/app/pull/8761',
       read: { unavailable: 'gh-signed-out' },
     });
-    expect(await service.mentioned(at, { number: 8762 })).toBeNull();
+    expect(deadlines).toEqual([7_654_321]);
+    expect(await service.mentioned(at, { number: 8762 }, Infinity)).toBeNull();
     expect(
-      await service.mentioned(at, { owner: 'x', repo: 'y', number: 8761 }),
+      await service.mentioned(
+        at,
+        { owner: 'x', repo: 'y', number: 8761 },
+        Infinity,
+      ),
     ).toBeNull();
   });
 
@@ -189,17 +202,20 @@ describe('PullRequestAfterDoneService', () => {
       path: 'g/sub/p',
     };
 
-    const lives = await service.forRuns([
-      {
-        run: {
-          id: 'run-a',
-          pullRequests: JSON.stringify([merge]),
-          touchedPullRequests: null,
+    const lives = await service.forRuns(
+      [
+        {
+          run: {
+            id: 'run-a',
+            pullRequests: JSON.stringify([merge]),
+            touchedPullRequests: null,
+          },
+          snapshotSeq: 10,
+          outcomes: [],
         },
-        snapshotSeq: 10,
-        outcomes: [],
-      },
-    ]);
+      ],
+      Infinity,
+    );
 
     expect(asked).toEqual([
       expect.objectContaining({ kind: 'gitlab', host: 'git.acme.dev' }),
@@ -231,7 +247,7 @@ describe('PullRequestAfterDoneService', () => {
       outcomes: [],
     };
 
-    const life = await service.mentioned(at, { number: 5 });
+    const life = await service.mentioned(at, { number: 5 }, Infinity);
 
     expect(life).toMatchObject({
       key: 'git.acme.dev/g/sub/p!5',
@@ -241,20 +257,27 @@ describe('PullRequestAfterDoneService', () => {
       path: 'g/sub/p',
     });
     expect(
-      await service.mentioned(at, { number: 5, host: 'other.example' }),
+      await service.mentioned(
+        at,
+        { number: 5, host: 'other.example' },
+        Infinity,
+      ),
     ).toBeNull();
   });
 
   it('asks GitHub nothing for a run that named no pull request', async () => {
     await db.run('run-a');
 
-    const lives = await service.forRuns([
-      {
-        run: { id: 'run-a', pullRequests: null, touchedPullRequests: null },
-        snapshotSeq: 10,
-        outcomes: [],
-      },
-    ]);
+    const lives = await service.forRuns(
+      [
+        {
+          run: { id: 'run-a', pullRequests: null, touchedPullRequests: null },
+          snapshotSeq: 10,
+          outcomes: [],
+        },
+      ],
+      Infinity,
+    );
 
     expect(lives.get('run-a')).toEqual([]);
     expect(asked).toEqual([]);

@@ -4824,6 +4824,55 @@ describe('buildTurnBlocks', () => {
     expect(block.entries.map((e) => e.type)).toEqual(['item', 'item']);
   });
 
+  it('draws a divider where a late script result opened a turn, and nothing for one that joined a turn', () => {
+    const notice =
+      'geniro.call_agent finished after the script stopped waiting — its result (1 KB) went to the agent.';
+    const joined = {
+      severity: 'info',
+      message: notice,
+      woke: false,
+      lateResult: true,
+      lateResultTools: ['call_agent'],
+    };
+    const opened = { ...joined, woke: true };
+    const entries = buildTurnBlocks(
+      groupTranscript([
+        item('message', { text: 'ask' }, null, 'user'),
+        item('message', { text: 'building' }, 'orch'),
+        item('system', joined, 'orch'),
+        item('message', { text: 'built' }, 'orch'),
+        item('turn_complete', {}, 'orch'),
+        item('system', opened, 'orch'),
+        item('message', { text: 'continued' }, 'orch'),
+        item('turn_complete', {}, 'orch'),
+      ]),
+    );
+
+    expect(entries.map((e) => e.type)).toEqual([
+      'item',
+      'turn-block',
+      'item',
+      'turn-block',
+    ]);
+    const divider = entries[2];
+    if (divider?.type !== 'item') {
+      throw new Error('expected the divider to be an item');
+    }
+    expect(divider.item.payload).toEqual(opened);
+    const drawn: unknown[] = [];
+    for (const entry of entries) {
+      if (entry.type !== 'turn-block') {
+        continue;
+      }
+      for (const inner of entry.entries) {
+        if (inner.type === 'item') {
+          drawn.push(inner.item.payload);
+        }
+      }
+    }
+    expect(drawn).not.toContainEqual(joined);
+  });
+
   it("a member's plain info note alone stays a quiet line, never opening a turn block", () => {
     const entries = buildTurnBlocks(
       groupTranscript([

@@ -43,6 +43,8 @@ import {
 } from '../../v1/agents/utils/usage-figures';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
@@ -57,6 +59,7 @@ import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
 import { Task } from '../../v1/tasks/entity/task.entity';
@@ -180,6 +183,7 @@ export const STAND_SCENARIO_NAMES = [
   'artifact-looks',
   'file-links',
   'long-lists',
+  'agent-authored',
   'team-analysis-runs',
   'readme',
 ] as const;
@@ -268,6 +272,15 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       id: { $like: `${STAND_PREFIX}%` },
     });
     await em.nativeDelete(Schedule, { id: { $like: `${STAND_PREFIX}%` } });
+    await em.nativeDelete(KnowledgeRevision, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(KnowledgeDocument, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(MemberAssessmentRecord, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const store of ['attachments', 'artifacts']) {
@@ -298,7 +311,10 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     if (context.scenarios.includes('crowded-threads')) {
       await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
     }
-    if (context.scenarios.includes('team-analysis-runs')) {
+    if (
+      context.scenarios.includes('team-analysis-runs') ||
+      context.scenarios.includes('agent-authored')
+    ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
     }
     if (context.scenarios.includes('readme')) {
@@ -436,6 +452,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'artifact-looks': writeArtifactLooks,
   'file-links': writeFileLinks,
   'long-lists': writeLongLists,
+  'agent-authored': writeAgentAuthored,
   readme: writeReadme,
 };
 
@@ -3923,6 +3940,181 @@ function writeTeamAnalysisRuns(em: EntityManager, cwd: string): void {
       ],
     });
   }
+}
+
+const AGENT_AUTHORED_BODY = [
+  '# Release checklist',
+  '',
+  '- Run `pnpm full-check` on the release branch.',
+  '- Read the changelog fragments before the tag.',
+].join('\n');
+
+/**
+ * What an agent wrote, so every place that names the agent that wrote or judged
+ * it has a row: a knowledge document with a pending change from another CLI, a
+ * new document waiting on review, two past system analyses and a member's mark
+ * from a judge on a third CLI. The analysis team stands in the library for the mark.
+ */
+function writeAgentAuthored(em: EntityManager, cwd: string): void {
+  const text = (body: string) => ({
+    body,
+    bodyBytes: Buffer.byteLength(body),
+  });
+  const written = {
+    placeKey: 'global',
+    sourceActor: 'agent' as const,
+    sourceRunId: null,
+    approvedAt: null,
+  };
+  const checklistId = fixtureId('stand-knowledge-checklist');
+  const checklist = {
+    handle: 'release-checklist',
+    title: 'Release checklist',
+    whenToRead: 'Before cutting a release.',
+  };
+  em.create(
+    KnowledgeDocument,
+    {
+      ...written,
+      ...checklist,
+      ...text(AGENT_AUTHORED_BODY),
+      id: checklistId,
+      status: 'active',
+      rev: 1,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+    },
+    { partial: true },
+  );
+  em.create(
+    KnowledgeRevision,
+    {
+      ...written,
+      ...checklist,
+      ...text(AGENT_AUTHORED_BODY),
+      id: fixtureId('stand-knowledge-checklist-rev-1'),
+      documentId: checklistId,
+      rev: 1,
+      status: 'applied',
+      baseRev: 0,
+      sourceMemberId: null,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+      decidedAt: new Date(),
+    },
+    { partial: true },
+  );
+  em.create(
+    KnowledgeRevision,
+    {
+      ...written,
+      ...checklist,
+      ...text(
+        `${AGENT_AUTHORED_BODY}\n- Check that the release note names every new feature.`,
+      ),
+      id: fixtureId('stand-knowledge-checklist-rev-2'),
+      documentId: checklistId,
+      rev: null,
+      status: 'pending',
+      baseRev: 1,
+      sourceMemberId: null,
+      sourceAgentKind: AgentKind.CursorAgent,
+      sourceModel: 'gpt-5',
+    },
+    { partial: true },
+  );
+  const commitStyle = {
+    handle: 'commit-style',
+    title: 'Commit style',
+    whenToRead: 'Before writing a commit message.',
+    ...text('# Commit style\n\nUse type(scope): subject.'),
+  };
+  em.create(
+    KnowledgeDocument,
+    {
+      ...written,
+      ...commitStyle,
+      id: fixtureId('stand-knowledge-commit-style'),
+      status: 'active',
+      rev: 1,
+      sourceAgentKind: AgentKind.CursorAgent,
+      sourceModel: 'gpt-5',
+    },
+    { partial: true },
+  );
+  const proposedId = fixtureId('stand-knowledge-proposed');
+  const proposed = {
+    handle: 'review-etiquette',
+    title: 'Review etiquette',
+    whenToRead: 'When answering review comments.',
+    ...text('# Review etiquette\n\nAnswer every comment, then resolve it.'),
+  };
+  em.create(
+    KnowledgeDocument,
+    {
+      ...written,
+      ...proposed,
+      id: proposedId,
+      status: 'proposed',
+      rev: 0,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+    },
+    { partial: true },
+  );
+  em.create(
+    KnowledgeRevision,
+    {
+      ...written,
+      ...proposed,
+      id: fixtureId('stand-knowledge-proposed-rev'),
+      documentId: proposedId,
+      rev: null,
+      status: 'pending',
+      baseRev: 0,
+      sourceMemberId: null,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+    },
+    { partial: true },
+  );
+  for (const [key, agentKind, minutesAgo] of [
+    ['claude', AgentKind.Claude, 90],
+    ['cursor', AgentKind.CursorAgent, 200],
+  ] as const) {
+    const id = `stand-system-analysis-${key}`;
+    writeChat(em, {
+      id,
+      title: 'System analysis',
+      minutesAgo,
+      cwd,
+      agentKind,
+      items: [say('Read the last week and file what Geniro should fix.')],
+    });
+    patchSeededRun(em, id, { analysisPurpose: 'system' });
+  }
+  em.create(
+    MemberAssessmentRecord,
+    {
+      id: fixtureId('stand-assessment-lead'),
+      slug: ANALYSIS_TEAM_ID,
+      chatRunId: fixtureId('stand-assessment-chat'),
+      chatKind: 'analysis',
+      cardSeq: 1,
+      filedAt: new Date(Date.now() - 45 * 60_000),
+      runs: 3,
+      memberId: 'lead',
+      usefulness: 4,
+      quality: 3,
+      verdict: 'tune',
+      summary: 'Answers fast, but skips the checklist before it says done.',
+      evidence: '[]',
+      items: '[]',
+      judgeAgent: AgentKind.CursorAgent,
+      judgeModel: 'gpt-5',
+    },
+    { partial: true },
+  );
 }
 
 /** The popup's run starts this many minutes before now; every time in the timeline counts minutes from that start. */

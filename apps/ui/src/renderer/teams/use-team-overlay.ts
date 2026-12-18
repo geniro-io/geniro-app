@@ -18,6 +18,7 @@ import {
   describeDaemonError,
   describeSaveFailure,
 } from '../daemon-api';
+import { withoutBlankBlocks } from './team-overlay-doc';
 import { announceOverlaySaved } from './team-write-signals';
 import {
   AUTOSAVE_DELAY_MS,
@@ -126,6 +127,7 @@ export function useTeamOverlay(
   const writeError = useRef<string | null>(null);
   const [stale, setStale] = useState(false);
   const hashRef = useRef<string | null>(null);
+  const persistedRef = useRef<string | null>(null);
   const keyRef = useRef<string | null>(null);
   const changesRef = useRef(0);
 
@@ -139,6 +141,7 @@ export function useTeamOverlay(
         autosave.markSaved(null);
         keepOrphans([]);
         hashRef.current = null;
+        persistedRef.current = null;
         return;
       }
       setLoading(true);
@@ -153,6 +156,7 @@ export function useTeamOverlay(
           return;
         }
         hashRef.current = wire.hash;
+        persistedRef.current = snapshotOf(wire.overlay);
         load(wire.overlay);
         autosave.markSaved(snapshotOf(wire.overlay));
         keepOrphans(wire.orphans);
@@ -184,17 +188,23 @@ export function useTeamOverlay(
       return false;
     }
     const key = `${slug}/${projectId}`;
+    const persisted = withoutBlankBlocks(sent);
+    if (snapshotOf(persisted) === persistedRef.current) {
+      autosave.markSaved(snapshotOf(sent));
+      return true;
+    }
     try {
       const wire = await api.saveTeamOverlay({
         slug,
         projectId,
-        saveTeamOverlayDto: { overlay: sent, baseHash: hashRef.current },
+        saveTeamOverlayDto: { overlay: persisted, baseHash: hashRef.current },
       });
       if (keyRef.current !== key) {
         return true;
       }
       changesRef.current += 1;
       hashRef.current = wire.hash;
+      persistedRef.current = snapshotOf(persisted);
       autosave.markSaved(snapshotOf(sent));
       keepOrphans(wire.orphans);
       if (errorRef.current !== null) {

@@ -2578,10 +2578,14 @@ export function AgentsTab({
                   null;
                 const mainTerminal =
                   mainThread !== null && terminal !== null ? mainThread : null;
-                const memberLabel =
+                const memberCli =
                   agent.agent === null
+                    ? null
+                    : agentShortName(identities, agent.agent);
+                const memberLabel =
+                  memberCli === null || memberCli === agent.name
                     ? agent.name
-                    : `${agent.name} · ${agent.agent}`;
+                    : `${agent.name} · ${memberCli}`;
                 // Everything this agent is doing, split by the CONVERSATION it
                 // belongs to (`agent-instances.ts`). A node that has been CALLED
                 // holds one conversation per call, and each is drawn below as its

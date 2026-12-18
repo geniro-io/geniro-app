@@ -7,8 +7,8 @@ import type {
 /**
  * One published identity. `displayName` differs from `shortName` on purpose, so
  * code that read the wrong field would not pass by coincidence. The short name
- * is capitalised for every agent but grok, which is published as its own kind,
- * so a label test cannot tell its published name from the kind fallback.
+ * is capitalised for every agent, so a label test cannot tell its published
+ * name from the kind fallback.
  */
 export function identity(
   agent: AgentKind,
@@ -31,13 +31,13 @@ export function identity(
 /**
  * The four shipped CLIs, shaped as `GET /v1/capabilities` shapes them but
  * named and drawn so that no field can stand in for another: the short names
- * are capitalised — as published, `claude` and `codex` equal their kinds, which
- * would let a label read from the wrong field pass — and the glyphs differ
+ * are capitalised — as published, so a label read from the wrong field or the
+ * kind fallback cannot pass by coincidence — and the glyphs differ
  * except Cursor's and grok's, which are both the terminal.
  */
 export const PUBLISHED_IDENTITIES: readonly AgentIdentityCapability[] = [
   identity('claude', 'Claude', 'bot'),
   identity('cursor-agent', 'Cursor', 'terminal'),
-  identity('grok', 'grok', 'terminal', 'Grok Build'),
+  identity('grok', 'Grok', 'terminal', 'Grok Build'),
   identity('codex', 'Codex', 'code'),
 ];

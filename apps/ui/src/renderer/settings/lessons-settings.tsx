@@ -323,7 +323,7 @@ export function LessonsSettingsPanel({
     <SettingsGroup
       title="Lessons"
       description={LESSONS_DESCRIPTION}
-      hint="When you archive a chat, Geniro can have a model read it and note what went wrong in it, such as a mistake the agent made twice. Each note is a lesson: a short rule with the quote it rests on. A lesson becomes useful once it is saved to memory, to project instructions or to a member's instructions, and you decide which on the card.">
+      help="When you archive a chat, Geniro can have a model read it and note what went wrong in it, such as a mistake the agent made twice. Each note is a lesson: a short rule with the quote it rests on. A lesson becomes useful once it is saved to memory, to project instructions or to a member's instructions, and you decide which on the card.">
       {error === null ? null : (
         <ErrorBanner
           message={error}

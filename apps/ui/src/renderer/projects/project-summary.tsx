@@ -68,7 +68,7 @@ function WhoRuns({
       ? [agentDisplayName(identities, target), project.model]
           .filter((part) => part !== null && part !== undefined)
           .join(' · ')
-      : runsAsLabel(project, teams);
+      : runsAsLabel(project, teams, identities);
   return (
     <span className="flex min-w-0 shrink items-center gap-[8px]">
       {team?.portrait === undefined ? (

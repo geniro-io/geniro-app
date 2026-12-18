@@ -1214,7 +1214,7 @@ export abstract class AgentAdapter {
   ): Promise<AgentMcpServerSources> {
     return Promise.resolve({
       sources: [],
-      unavailableReason: `Geniro does not read ${this.getConfig().kind}'s MCP configuration`,
+      unavailableReason: `Geniro does not read ${this.getConfig().identity.shortName}'s MCP configuration`,
       unreadable: [],
     });
   }

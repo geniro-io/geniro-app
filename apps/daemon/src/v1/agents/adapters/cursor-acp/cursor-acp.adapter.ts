@@ -404,7 +404,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       identity: {
         displayName: 'Cursor (legacy)',
         // The binary is `cursor-agent`; a row of chrome has room for one word.
-        shortName: 'cursor',
+        shortName: 'Cursor',
         summary: 'cursor-agent CLI — honours per-member tool approvals.',
         details: [
           'Runs one turn per member, headlessly through the cursor-agent CLI.',

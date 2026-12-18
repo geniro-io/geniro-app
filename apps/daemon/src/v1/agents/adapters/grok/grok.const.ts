@@ -75,16 +75,16 @@ export const GROK_CONTEXT_WINDOWS_REASON = NO_DOCUMENTED_SOURCE(
   'a context-window setting among the session’s config options',
 );
 export const GROK_MCP_LISTING_REASON =
-  'Geniro does not read grok’s own MCP configuration or its mcp list output';
+  'Geniro does not read Grok’s own MCP configuration or its mcp list output';
 export const GROK_MCP_TOGGLE_REASON =
-  'Geniro does not edit grok’s own MCP configuration';
+  'Geniro does not edit Grok’s own MCP configuration';
 export const GROK_MCP_ALLOW_LIST_REASON = 'this CLI has no per-turn allow list';
 export const GROK_MCP_LOGIN_REASON =
-  'geniro does not drive grok’s own MCP sign-in';
+  'geniro does not drive Grok’s own MCP sign-in';
 export const GROK_MCP_APPROVE_REASON =
-  'Geniro does not edit grok’s own MCP configuration';
+  'Geniro does not edit Grok’s own MCP configuration';
 export const GROK_MCP_USER_DISABLED_REASON =
-  'switched off in grok’s own configuration, which geniro cannot undo';
+  'switched off in Grok’s own configuration, which geniro cannot undo';
 export const GROK_USER_INSTRUCTIONS_REASON = NO_DOCUMENTED_SOURCE(
   'the one file grok reads as the user’s standing instructions',
 );

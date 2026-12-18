@@ -150,7 +150,7 @@ export class GrokAdapter extends AgentAdapter {
       kind: AgentKind.Grok,
       identity: {
         displayName: 'Grok Build',
-        shortName: 'grok',
+        shortName: 'Grok',
         summary: 'Grok Build CLI — honours per-member tool approvals.',
         details: [
           'Runs headlessly through the grok CLI, one process per conversation.',

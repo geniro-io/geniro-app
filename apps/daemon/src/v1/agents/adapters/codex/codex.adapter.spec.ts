@@ -214,6 +214,10 @@ describe('CodexAdapter config', () => {
     expect(config.auth.inheritedEnvKeys).not.toContain('CODEX_HOME');
   });
 
+  it('is called Codex, one capitalised word, in a row of chrome', () => {
+    expect(config.identity.shortName).toBe('Codex');
+  });
+
   it('tells a call its code mode made by the call id alone', () => {
     const adapter = adapterWith();
     expect(

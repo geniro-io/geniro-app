@@ -368,7 +368,7 @@ function CopyRow({
   actions: McpServerActions;
   loaded?: boolean;
 }): React.JSX.Element {
-  const label = copyLabelOf(copy);
+  const label = copyLabelOf(copy, agent);
   const loose = copy.scope === 'plugin' || copy.scope === 'connector';
   const stop = `Stop ${agent} loading its own ${server.name} in Geniro’s chats`;
   return (

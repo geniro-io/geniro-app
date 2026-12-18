@@ -340,6 +340,32 @@ export function withOverlayBlocks(
   return { ...overlay, instructionBlocks };
 }
 
+/** The overlay's blocks that carry text: the daemon drops a blank one when it composes a turn, so it reaches nobody. */
+export function blocksWithText(overlay: TeamOverlay): InstructionBlock[] {
+  return (overlay.instructionBlocks ?? []).filter(
+    (block) => block.text.trim() !== '',
+  );
+}
+
+/** The overlay as its file holds it: a block still waiting for its text is a draft of the page and is never written. */
+export function withoutBlankBlocks(overlay: TeamOverlay): TeamOverlay {
+  const blocks = overlay.instructionBlocks;
+  if (blocks === undefined) {
+    return overlay;
+  }
+  const kept = blocksWithText(overlay);
+  if (kept.length === blocks.length) {
+    return overlay;
+  }
+  const next = { ...overlay };
+  if (kept.length === 0) {
+    delete next.instructionBlocks;
+  } else {
+    next.instructionBlocks = kept;
+  }
+  return next;
+}
+
 /** What a member's card says it has in the project: "N overrides", project notes. */
 export function memberOverlayBadges(
   overlay: TeamOverlay,
@@ -569,9 +595,7 @@ export function changedMemberCount(
       changed.add(member.id);
     }
     if (
-      (overlay.instructionBlocks ?? []).some((block) =>
-        audienceReaches(block, member.id),
-      )
+      blocksWithText(overlay).some((block) => audienceReaches(block, member.id))
     ) {
       changed.add(member.id);
     }

@@ -4,10 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
 import { pinWholeSecond } from '../__tests__/whole-second';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   Share,
@@ -1522,6 +1524,26 @@ describe('AgentsTab — member terminal', () => {
       cwd: '/work/atlas',
       color: avatarToneOf('mira'),
     });
+  });
+
+  it('names the terminal’s CLI by its published name, never by its wire id', () => {
+    const onOpenAgentTerminal = vi.fn();
+    const el = render(
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <AgentsTab
+          agents={[member]}
+          onOpenThread={vi.fn()}
+          onOpenAgentTerminal={onOpenAgentTerminal}
+          workFolder="/work/atlas"
+        />
+      </AgentIdentityContext.Provider>,
+    );
+
+    click(el.querySelector('button[aria-label="Open terminal for Mira"]'));
+
+    expect(onOpenAgentTerminal).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'Mira · Claude' }),
+    );
   });
 });
 

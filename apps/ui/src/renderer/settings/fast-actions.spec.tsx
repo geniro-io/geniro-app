@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FastAction } from '../../shared/contracts';
 import { MAX_FAST_ACTION_NAME, MAX_FAST_ACTIONS } from '../../shared/contracts';
+import { expectGroupHelp } from '../__tests__/group-help';
 import { FastActionsPane } from './fast-actions';
 
 let container: HTMLDivElement;
@@ -318,11 +319,11 @@ describe('FastActionsPane — explanations and long lists', () => {
 
   it('explains what a fast action is and titles every button', () => {
     render();
-    expect(
-      [...container.querySelectorAll('h2')]
-        .find((h) => h.textContent === 'Your actions')
-        ?.getAttribute('title'),
-    ).toBeTruthy();
+    expectGroupHelp(
+      'Your actions',
+      /A fast action is a message you write once/,
+      container,
+    );
     expect(button('New action').title).toContain('Write a new fast action');
     expect(button('Edit Review the branch').title).toContain('name or text');
     expect(button('Delete Review the branch').title).toContain(

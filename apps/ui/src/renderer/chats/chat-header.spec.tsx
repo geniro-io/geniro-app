@@ -2,7 +2,9 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type * as buttonModule from '../components/ui/button';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
@@ -335,6 +337,47 @@ describe('ChatHeader', () => {
           .click();
       });
       expect(onToggleBrowser).toHaveBeenCalledTimes(1);
+    } finally {
+      widthSpy.mockRestore();
+    }
+  });
+
+  it('names the agent by its published short name when the thread has no folder, never by its wire id', () => {
+    const el = render(
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <ChatHeader {...baseProps} isTeam={false} agentKind="cursor-agent" />
+      </AgentIdentityContext.Provider>,
+    );
+    const identity = el.querySelector('[data-slot="thread-identity"]')!;
+    expect(identity.textContent).toBe('Cursor');
+    expect(identity.querySelector('button')!.getAttribute('aria-label')).toBe(
+      'Thread identity: Cursor',
+    );
+  });
+
+  it('names the agent by its short name in the narrow menu’s where note when the thread has no folder', () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(480);
+    try {
+      const el = render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <ChatHeader
+            {...baseProps}
+            isTeam={false}
+            agentKind="cursor-agent"
+            onSearch={vi.fn()}
+          />
+        </AgentIdentityContext.Provider>,
+      );
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      const menu = document.body.textContent ?? '';
+      expect(menu).toContain('Cursor');
+      expect(menu).not.toContain('cursor-agent');
     } finally {
       widthSpy.mockRestore();
     }

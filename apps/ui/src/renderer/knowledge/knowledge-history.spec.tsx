@@ -3,11 +3,13 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   aKnowledgeDocument,
   aKnowledgeRevision,
 } from '../__fixtures__/knowledge';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type { DaemonApis } from '../daemon-api';
 import { KnowledgeHistory } from './knowledge-history';
 
@@ -32,12 +34,14 @@ async function showVersion(
   ({ root, container } = openRoot());
   await act(async () => {
     root!.render(
-      <KnowledgeHistory
-        apis={apis}
-        document={aKnowledgeDocument()}
-        revisions={[head]}
-        onRestore={async () => undefined}
-      />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <KnowledgeHistory
+          apis={apis}
+          document={aKnowledgeDocument()}
+          revisions={[head]}
+          onRestore={async () => undefined}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
   await act(async () => {
@@ -91,7 +95,7 @@ describe('KnowledgeHistory', () => {
       }),
     );
 
-    expect(el.textContent).toContain('Approved by you · from claude');
+    expect(el.textContent).toContain('Approved by you · from Claude');
     expect(el.querySelector('[data-slot="diff-figures"]')).toBeNull();
   });
 });

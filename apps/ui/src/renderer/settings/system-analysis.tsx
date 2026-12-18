@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useContext, useState } from 'react';
 
 import type {
   AnalysisConfig,
@@ -6,6 +6,7 @@ import type {
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentFlagRunKind,
   CapabilitiesDto,
@@ -291,7 +292,7 @@ export function SystemAnalysisPage({
       )}
       <SettingsGroup
         title="Run an analysis"
-        hint="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
+        help="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
         <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(SYSTEM_ANALYSIS_SETTINGS.period)}
@@ -394,7 +395,7 @@ export function SystemAnalysisPage({
       <SettingsGroup
         title="Past analyses"
         count={pastCount}
-        hint="A row opens its report.">
+        help="A row opens its report.">
         <PastAnalyses
           rows={state.analyses}
           hasMore={state.hasMore}
@@ -594,7 +595,11 @@ function RunningAnalysis({
   row: SystemAnalysisRow;
   onOpen: (run: CommandCenterCardRun) => void;
 }): React.JSX.Element {
-  const agent = row.run.agentKind ?? null;
+  const identities = useContext(AgentIdentityContext);
+  const agent =
+    row.run.agentKind === null || row.run.agentKind === undefined
+      ? null
+      : agentShortName(identities, row.run.agentKind);
   return (
     <Row
       data-slot="system-analysis-running"
@@ -698,11 +703,14 @@ function PastAnalysisRow({
   row: SystemAnalysisRow;
   onOpen: (run: CommandCenterCardRun) => void;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const word = STATUS_TEXT[row.status](row);
   const meta = [
     plural(row.threadsRead, 'thread', 'threads'),
     row.proposals > 0 ? plural(row.proposals, 'proposal', 'proposals') : null,
-    row.run.agentKind ?? null,
+    row.run.agentKind === null || row.run.agentKind === undefined
+      ? null
+      : agentShortName(identities, row.run.agentKind),
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');

@@ -24,14 +24,13 @@ afterEach(() => {
 });
 
 describe('SettingsGroup', () => {
-  it('draws the explanation as the title tooltip, with no "?" after the title', () => {
+  it('draws a title with no tooltip and no "?" while the group has no help', () => {
     act(() => {
       root.render(
         <SettingsGroups>
           <SettingsGroup
             title="Notifications"
-            description="How Geniro tells you an agent needs you."
-            hint="Banners come from macOS.">
+            description="How Geniro tells you an agent needs you.">
             <button type="button">Send a test</button>
           </SettingsGroup>
         </SettingsGroups>,
@@ -42,7 +41,7 @@ describe('SettingsGroup', () => {
     expect(section?.getAttribute('aria-label')).toBe('Notifications');
     const heading = section?.querySelector('h2');
     expect(heading?.textContent).toBe('Notifications');
-    expect(heading?.getAttribute('title')).toBe('Banners come from macOS.');
+    expect(heading?.hasAttribute('title')).toBe(false);
     expect(section?.textContent).toContain(
       'How Geniro tells you an agent needs you.',
     );
@@ -104,6 +103,23 @@ describe('SettingsGroup', () => {
         container.querySelector('[data-testid="rows"]')!,
       ) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it('keeps a wrapped line of the title row 11px below the line above it on a phone, clear of the "?" reach box', () => {
+    act(() => {
+      root.render(
+        <SettingsGroup
+          title="Servers"
+          help="What the list holds."
+          actions={<button type="button">Add server</button>}>
+          <p>rows</p>
+        </SettingsGroup>,
+      );
+    });
+
+    const header = container.querySelector('header')!;
+    expect(header.className).toContain('max-sm:gap-y-[11px]');
+    expect(header.className).toContain('gap-[8px]');
   });
 
   it('lets the group actions wrap inside their own box, so a row wider than the page wraps instead of overflowing', () => {

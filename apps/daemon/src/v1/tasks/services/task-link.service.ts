@@ -27,6 +27,7 @@ import { ChatService } from '../../agents/services/chat.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { TaskLinkBroker } from '../../agents/services/task-link.broker';
 import { agentFlagRunKindOf } from '../../agents/utils/agent-flags';
+import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { runToWire } from '../../agents/utils/persist-item';
 import { checkedOutBranchOf } from '../../agents/utils/repository-root';
 import { ProjectDao } from '../../projects/dao/project.dao';
@@ -496,11 +497,7 @@ export class TaskLinkService implements OnModuleInit, OnModuleDestroy {
       run.agentKind === null
         ? undefined
         : this.adapters.all().get(run.agentKind)?.getConfig().followUp;
-    return (
-      followUp !== undefined &&
-      followUp.unavailableReason === null &&
-      !followUp.interrupts
-    );
+    return followUp !== undefined && joinsRunningTurn(followUp);
   }
 
   /** The other card's worktree a thread's folder is, directly under the worktrees folder. */

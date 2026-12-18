@@ -60,6 +60,19 @@ export class AgentAdapterRegistry {
     return this.byKind;
   }
 
+  /**
+   * The shortest time any registered CLI holds one geniro tool call open
+   * (`AdapterConfig.mcp.toolCallDeadlineMs`): the window an answer must fit
+   * whichever CLI asks. Infinity with no adapter.
+   */
+  shortestToolCallDeadlineMs(): number {
+    return Math.min(
+      ...[...this.byKind.values()].map(
+        (adapter) => adapter.getConfig().mcp.toolCallDeadlineMs,
+      ),
+    );
+  }
+
   /** The adapter driving one agent kind. */
   for(kind: AgentKind): AgentAdapter {
     const adapter = this.byKind.get(kind);

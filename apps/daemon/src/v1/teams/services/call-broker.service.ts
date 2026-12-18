@@ -35,6 +35,7 @@ import { callTitleFromMessage } from '../../agents/utils/call-title';
 import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
   CalleeActivityWire,
   CalleePoolPlan,
@@ -155,19 +156,6 @@ const INTERRUPTED = Symbol('await-interrupted');
 const STOPPING = Symbol('await-stopping');
 
 type WaitRelease = typeof INTERRUPTED | typeof STOPPING;
-
-/**
- * The share of a caller CLI's tool-call deadline (`AdapterConfig.mcp.
- * toolCallDeadlineMs`) one wait may take; the rest is margin for the answer to
- * travel back before the client gives up on the request carrying it.
- *
- * A wait that outlives that deadline is worse than a short one: the model is
- * handed the CLI's own timeout error, while this side still holds a waiter for
- * a reply nobody will read — a question parked meanwhile was handed to it,
- * marked delivered and failed QUESTION_TIMEOUT unseen. 0.8 of claude's 300s is
- * the 240s `MAX_AWAIT_TIMEOUT_MS` already measured safe; of cursor's 60s, 48s.
- */
-const WAIT_CEILING_FRACTION = 0.8;
 
 /**
  * The title of the call that picks a callee back up in its own conversation
@@ -1465,9 +1453,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   private ceilingFor(state: RunCallState, owner: string): number | null {
     const deadline = state.capability.toolCallDeadlineMs(owner);
-    return deadline === null
-      ? null
-      : Math.floor(deadline * WAIT_CEILING_FRACTION);
+    return deadline === null ? null : toolCallHandBackMs(deadline);
   }
 
   /**
@@ -2367,7 +2353,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       };
     }
     // Whatever window was asked for, never past what the caller's CLI holds a
-    // tool call open for — see WAIT_CEILING_FRACTION.
+    // tool call open for — see toolCallHandBackMs.
     const timeoutMs = boundedWait(
       args.timeout_ms,
       this.ceilingFor(state, caller),
@@ -6363,10 +6349,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The user's press on a stalled call. `stop` cancels it, its caller told as
-   * of any call that ends; `resume` stops the silent turn and goes on with the
-   * same call in the same conversation. Refused once the callee has spoken
-   * again: both would end work that is going on.
+   * The user's press on a call. `stop` cancels it, stalled or working, its
+   * caller told as of any call that ends; `resume` stops a silent turn and
+   * goes on with the same call in the same conversation, refused once the
+   * callee has spoken again.
    */
   settleStall(
     runId: string,
@@ -6384,21 +6370,25 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       return 'not_running';
     }
-    if (call.stalledSince === null) {
-      return 'not_stalled';
-    }
     const callee = this.calleeName(state, call.owner, call.calleeId);
-    const silentFor = elapsedText(Date.now() - call.stalledSince);
     if (choice === 'stop') {
+      const why =
+        call.stalledSince === null
+          ? 'while it was working'
+          : `— it had produced nothing for ${elapsedText(Date.now() - call.stalledSince)}`;
       call.stalledSince = null;
       this.stopCall(
         state,
         callId,
         call,
-        `CALLEE_CANCELLED: ${callee} was stopped by the user — it had produced nothing for ${silentFor}`,
+        `CALLEE_CANCELLED: ${callee} was stopped by the user ${why}`,
       );
       return 'done';
     }
+    if (call.stalledSince === null) {
+      return 'not_stalled';
+    }
+    const silentFor = elapsedText(Date.now() - call.stalledSince);
     if (
       state.capability.resumeCallee?.(callId, {
         prompt: callResumedPrompt(silentFor),

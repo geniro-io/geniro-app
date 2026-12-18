@@ -325,6 +325,7 @@ const LIVE_READINGS = [
   'subagentsOut',
   'monitorsOpen',
   'monitorsStopped',
+  'scriptWaits',
   'callsWaiting',
   'awaitingCalls',
   'rootsWorking',
@@ -3545,6 +3546,19 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             : prev,
         );
         setOffScopeRuns((prev) => patchKeptRow(prev, event.runId, withCounts));
+      }
+      if (event.scriptWaits !== undefined) {
+        const scriptWaits = event.scriptWaits;
+        const withWaits = (row: ChatRun): ChatRun => ({ ...row, scriptWaits });
+        const same = (row: ChatRun): boolean =>
+          row.scriptWaits.length === scriptWaits.length &&
+          row.scriptWaits.every((tool, at) => tool === scriptWaits[at]);
+        setRuns((prev) =>
+          prev.some((row) => row.id === event.runId && !same(row))
+            ? prev.map((row) => (row.id === event.runId ? withWaits(row) : row))
+            : prev,
+        );
+        setOffScopeRuns((prev) => patchKeptRow(prev, event.runId, withWaits));
       }
       if (event.callsWaiting !== undefined) {
         const callsWaiting = event.callsWaiting;

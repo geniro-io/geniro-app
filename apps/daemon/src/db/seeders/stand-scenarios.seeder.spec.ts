@@ -1528,7 +1528,12 @@ describe('StandScenariosSeeder', () => {
       expect(payloads[7]).toMatchObject({
         wake: [{ callId: 'call-1', reason: 'finished' }],
       });
-      expect(payloads[8]).toEqual({ ...late, woke: true, lateResult: true });
+      expect(payloads[8]).toEqual({
+        ...late,
+        woke: true,
+        lateResult: true,
+        lateResultTools: ['call_agent'],
+      });
       const times = rows.map((row) => new Date(row.createdAt).getTime());
       const lastBefore = times[at - 1] ?? 0;
       expect(times.slice(at).every((time) => time > lastBefore)).toBe(true);

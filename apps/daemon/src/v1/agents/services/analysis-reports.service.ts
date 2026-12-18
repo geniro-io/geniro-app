@@ -548,19 +548,21 @@ export class AnalysisReportsService {
     if (!turn.team) {
       return null;
     }
-    const folds = await this.threads.foldRuns(turn.team.runs);
-    const index =
-      versionIndex === null
-        ? null
-        : await versionIndex(turn.team.slug).catch(() => null);
-    const pullRequests = await this.threads
-      .cardPullRequests(folds)
-      .catch((error: unknown) => {
+    const startedAt = Date.now();
+    const rows = await this.threads.analysedRows(turn.team.runs);
+    const [folds, pullRequests] = await Promise.all([
+      this.threads.foldRuns(turn.team.runs, rows),
+      this.threads.cardPullRequests(rows, startedAt).catch((error: unknown) => {
         this.logger.warn(
           `the card's pull requests could not be read: ${error instanceof Error ? error.message : String(error)}`,
         );
         return new Map<string, readonly CardPullRequest[]>();
-      });
+      }),
+    ]);
+    const index =
+      versionIndex === null
+        ? null
+        : await versionIndex(turn.team.slug).catch(() => null);
     return teamCardStats(
       folds.flatMap(({ analysed, run, folded }) =>
         run === null || folded === null

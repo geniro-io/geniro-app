@@ -31,6 +31,7 @@ import {
 } from './folder-trust-action';
 import { isGeniroCardKind } from './geniro-tool';
 import { KeychainErrorRow } from './keychain-error-row';
+import { LateResultDivider } from './late-result-divider';
 import {
   ComposingRow,
   liveRowKind,
@@ -589,6 +590,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       const view = readSystemRowView(item.payload);
       if (view.kind === 'empty') {
         return null;
+      }
+      if (view.kind === 'late-result') {
+        return <LateResultDivider tools={view.tools} />;
       }
       if (view.kind === 'settings-notice') {
         return <SettingsNoticeCard row={view.row} />;

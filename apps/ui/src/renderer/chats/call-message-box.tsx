@@ -289,7 +289,6 @@ export function CallMessagePanel({
         <RowText
           data-slot="call-message-hint"
           wrapOnPhone
-          title={refusal ?? hint}
           className="flex-1 text-[12px] text-hint">
           {refusal ?? hint}
         </RowText>

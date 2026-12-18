@@ -8,3 +8,4 @@
 ### Fixed
 
 - **Team analysis:** reading a team's pull requests fits in the time the agent's CLI waits for a tool, and the ones not read in time are named so the analysis can read them again instead of guessing
+- **Command center:** a working thread's status chip in Working threads is blue, as in the chat header and the chat list, instead of the green that means done

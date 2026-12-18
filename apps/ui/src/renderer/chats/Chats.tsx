@@ -276,6 +276,7 @@ import {
 import type { ConversationWorkSource } from './conversation-work-chips';
 import { DecisionStrip } from './decision-strip';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
+import { ExpiryCauseContext } from './expired-note';
 import { FastActionBar } from './fast-action-bar';
 import { FastActionsButton } from './fast-actions-button';
 import {
@@ -6521,47 +6522,53 @@ export function Chats({
       const requestId = payloadString(item.payload, 'id');
       const settled = requestId ? (verdicts.get(requestId) ?? null) : null;
       return (
-        <ApprovalCard
-          toolName={payloadString(item.payload, 'toolName') ?? 'tool'}
-          input={(item.payload as { input?: unknown } | null)?.input ?? null}
-          questions={
-            (item.payload as { questions?: unknown } | null)?.questions
-          }
-          options={(item.payload as { options?: unknown } | null)?.options}
-          requestId={requestId}
-          threadTitle={payloadString(item.payload, 'threadTitle')}
-          threadText={payloadString(item.payload, 'threadText')}
-          scriptPurpose={payloadString(item.payload, 'scriptPurpose')}
-          verdict={settled?.allow ?? null}
-          verdictOption={settled?.optionLabel ?? null}
-          verdictTime={settled?.at ?? null}
-          requester={requesterOf(item)}
-          // The user's own words, read back from the SAME item that settled the
-          // card — so a card can never show an answer the transcript does not
-          // hold, and a replayed transcript reads exactly like the live one.
-          answer={settled?.answer ?? null}
-          outcome={settled?.outcome ?? null}
-          attached={questionAttachmentSetOf(item.payload) ?? undefined}
-          runId={item.runId}
-          folder={
-            activeRun !== null && activeRun.id === item.runId
-              ? (activeRun.cwd ?? null)
-              : null
-          }
-          onOpenTeam={onOpenTeam}
-          onOpenProject={onOpenProject}
-          expired={
-            requestId !== null &&
-            (unanswerableIds.has(requestId) ||
-              // A DIFFERENT plane, deliberately kept: the live verdict_ack
-              // round-trip, which is what corrects a card the daemon never got
-              // to annotate.
-              deadRequestKeys.has(`${item.runId}:${requestId}`))
-          }
-          onRespond={(allow, answer, images, optionId) =>
-            respondApproval(item, allow, answer, images, optionId)
-          }
-        />
+        <ExpiryCauseContext.Provider
+          value={
+            (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
+            'turn-ended'
+          }>
+          <ApprovalCard
+            toolName={payloadString(item.payload, 'toolName') ?? 'tool'}
+            input={(item.payload as { input?: unknown } | null)?.input ?? null}
+            questions={
+              (item.payload as { questions?: unknown } | null)?.questions
+            }
+            options={(item.payload as { options?: unknown } | null)?.options}
+            requestId={requestId}
+            threadTitle={payloadString(item.payload, 'threadTitle')}
+            threadText={payloadString(item.payload, 'threadText')}
+            scriptPurpose={payloadString(item.payload, 'scriptPurpose')}
+            verdict={settled?.allow ?? null}
+            verdictOption={settled?.optionLabel ?? null}
+            verdictTime={settled?.at ?? null}
+            requester={requesterOf(item)}
+            // The user's own words, read back from the SAME item that settled the
+            // card — so a card can never show an answer the transcript does not
+            // hold, and a replayed transcript reads exactly like the live one.
+            answer={settled?.answer ?? null}
+            outcome={settled?.outcome ?? null}
+            attached={questionAttachmentSetOf(item.payload) ?? undefined}
+            runId={item.runId}
+            folder={
+              activeRun !== null && activeRun.id === item.runId
+                ? (activeRun.cwd ?? null)
+                : null
+            }
+            onOpenTeam={onOpenTeam}
+            onOpenProject={onOpenProject}
+            expired={
+              requestId !== null &&
+              (unanswerableIds.has(requestId) ||
+                // A DIFFERENT plane, deliberately kept: the live verdict_ack
+                // round-trip, which is what corrects a card the daemon never got
+                // to annotate.
+                deadRequestKeys.has(`${item.runId}:${requestId}`))
+            }
+            onRespond={(allow, answer, images, optionId) =>
+              respondApproval(item, allow, answer, images, optionId)
+            }
+          />
+        </ExpiryCauseContext.Provider>
       );
     },
     [

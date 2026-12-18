@@ -53,7 +53,12 @@ export class ExecuteTool extends BaseMcpTool {
     ]
       .filter((lines) => lines !== '')
       .join('\n');
-    return executeInstructions(index, capabilities, context);
+    return executeInstructions(
+      index,
+      capabilities,
+      context,
+      context.conversationId !== null,
+    );
   }
 
   protected inputSchema(): Record<string, unknown> {

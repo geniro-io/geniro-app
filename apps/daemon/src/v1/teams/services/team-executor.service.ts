@@ -78,6 +78,7 @@ import {
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
+  type UnanswerableWire,
 } from '../../agents/chat.types';
 import {
   CALL_CONTEXT_SNAPSHOT_LIMIT,
@@ -6677,6 +6678,7 @@ export class TeamExecutorService
     const recordUnanswerable = (
       memberId: string,
       swept: ReturnType<ApprovalRegistry['sweepNode']>,
+      cause?: UnanswerableWire['cause'],
     ): (() => Promise<void>) => {
       // Every settle path sweeps through here, so this one announce is what
       // takes the badge down for all four — a swept card is no longer
@@ -6687,7 +6689,7 @@ export class TeamExecutorService
       return async () => {
         for (const approval of swept) {
           await persistItem(memberId, 'unanswerable', null, {
-            ...unanswerablePayload(approval),
+            ...unanswerablePayload(approval, cause),
             nodeId: memberId,
           }).catch((err: unknown) => {
             this.logger.error(
@@ -8415,6 +8417,7 @@ export class TeamExecutorService
                 await recordUnanswerable(
                   node.id,
                   card === null ? [] : [card],
+                  'withdrawn',
                 )();
               }
             }

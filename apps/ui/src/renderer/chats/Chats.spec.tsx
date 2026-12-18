@@ -6431,6 +6431,41 @@ describe('Chats — the daemon closes a dead approval card', () => {
       ),
     ).toHaveLength(1);
   });
+
+  it('says the agent stopped waiting on a card its turn went on without, and the turn ended on one it took down', async () => {
+    api.listRunItems.mockResolvedValue([
+      approval('r1', 0, 'req-withdrawn'),
+      approval('r1', 1, 'req-swept'),
+      {
+        id: 'r1-unanswerable-2',
+        runId: 'r1',
+        memberId: null,
+        seq: 2,
+        kind: 'unanswerable' as const,
+        role: null,
+        payload: { id: 'req-withdrawn', toolName: 'Write', cause: 'withdrawn' },
+        createdAt: 'now',
+      },
+      {
+        id: 'r1-unanswerable-3',
+        runId: 'r1',
+        memberId: null,
+        seq: 3,
+        kind: 'unanswerable' as const,
+        role: null,
+        payload: { id: 'req-swept', toolName: 'Write' },
+        createdAt: 'now',
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const said = (text: string): number =>
+      container.textContent.split(text).length - 1;
+    expect(said('expired — the agent stopped waiting for an answer')).toBe(1);
+    expect(said('expired — the turn ended before an answer')).toBe(1);
+  });
 });
 
 describe('Chats — a team run’s rows that live in a call', () => {

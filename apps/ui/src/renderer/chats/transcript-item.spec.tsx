@@ -1211,7 +1211,49 @@ describe('unanswerable — the daemon says a card is dead', () => {
       { ...item('unanswerable', { toolName: 'Write' }), id: 'u-2', seq: 2 },
       { ...item('approval_request', { id: 'req-9' }), id: 'a-3', seq: 3 },
     ];
-    expect(unanswerableRequestIds(items)).toEqual(new Set(['req-1']));
+    expect(unanswerableRequestIds(items)).toEqual(
+      new Map([['req-1', 'turn-ended']]),
+    );
+  });
+
+  it('reads a request the agent stopped waiting on apart from one its turn took down', () => {
+    const items = [
+      item('unanswerable', { id: 'req-1', toolName: 'Bash' }),
+      {
+        ...item('unanswerable', {
+          id: 'req-2',
+          toolName: 'save_settings',
+          cause: 'withdrawn',
+        }),
+        id: 'u-2',
+        seq: 2,
+      },
+    ];
+
+    expect(unanswerableRequestIds(items)).toEqual(
+      new Map([
+        ['req-1', 'turn-ended'],
+        ['req-2', 'withdrawn'],
+      ]),
+    );
+  });
+
+  it('says the agent stopped waiting, not that the turn ended, on a request it withdrew', () => {
+    render(
+      <TranscriptItem
+        item={item('unanswerable', {
+          id: 'req-2',
+          toolName: 'save_settings',
+          cause: 'withdrawn',
+        })}
+        nodes={NODES}
+      />,
+    );
+
+    expect(container.textContent).toContain(
+      'the agent stopped waiting before this was answered',
+    );
+    expect(container.textContent).not.toContain('the turn ended');
   });
 });
 

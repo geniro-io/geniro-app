@@ -1326,7 +1326,7 @@ export class CodeModeService {
             }
             void sink
               .persist(context.caller, 'unanswerable', null, {
-                ...unanswerablePayload(dropped),
+                ...unanswerablePayload(dropped, 'withdrawn'),
               })
               .catch(() => {});
             sink.announceAwaiting();

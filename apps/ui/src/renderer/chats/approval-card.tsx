@@ -44,6 +44,7 @@ import {
   projectInstructionsCardOf,
   UnifiedDiff,
 } from './diff-view';
+import { ExpiredNote } from './expired-note';
 import {
   BROWSER_HOST_CARD,
   isProposedChange,
@@ -1276,9 +1277,7 @@ function QuestionCard({
                 ))
               )}
               {expired && verdict === null ? (
-                <p className="text-xs text-muted-foreground">
-                  ⏱ expired — the turn ended before an answer
-                </p>
+                <ExpiredNote className="text-xs text-muted-foreground" />
               ) : sending ? (
                 <p className="text-xs text-muted-foreground">Sending…</p>
               ) : verdict === null ? (

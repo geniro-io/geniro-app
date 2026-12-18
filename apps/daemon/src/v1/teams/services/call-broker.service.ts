@@ -34,6 +34,7 @@ import {
 import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
   CalleeActivityWire,
   CalleePoolPlan,
@@ -154,19 +155,6 @@ const INTERRUPTED = Symbol('await-interrupted');
 const STOPPING = Symbol('await-stopping');
 
 type WaitRelease = typeof INTERRUPTED | typeof STOPPING;
-
-/**
- * The share of a caller CLI's tool-call deadline (`AdapterConfig.mcp.
- * toolCallDeadlineMs`) one wait may take; the rest is margin for the answer to
- * travel back before the client gives up on the request carrying it.
- *
- * A wait that outlives that deadline is worse than a short one: the model is
- * handed the CLI's own timeout error, while this side still holds a waiter for
- * a reply nobody will read — a question parked meanwhile was handed to it,
- * marked delivered and failed QUESTION_TIMEOUT unseen. 0.8 of claude's 300s is
- * the 240s `MAX_AWAIT_TIMEOUT_MS` already measured safe; of cursor's 60s, 48s.
- */
-const WAIT_CEILING_FRACTION = 0.8;
 
 /**
  * The title of the call that picks a callee back up in its own conversation
@@ -1464,9 +1452,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   private ceilingFor(state: RunCallState, owner: string): number | null {
     const deadline = state.capability.toolCallDeadlineMs(owner);
-    return deadline === null
-      ? null
-      : Math.floor(deadline * WAIT_CEILING_FRACTION);
+    return deadline === null ? null : toolCallHandBackMs(deadline);
   }
 
   /**
@@ -2363,7 +2349,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       };
     }
     // Whatever window was asked for, never past what the caller's CLI holds a
-    // tool call open for — see WAIT_CEILING_FRACTION.
+    // tool call open for — see toolCallHandBackMs.
     const timeoutMs = boundedWait(
       args.timeout_ms,
       this.ceilingFor(state, caller),

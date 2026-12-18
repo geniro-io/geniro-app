@@ -49,6 +49,7 @@ import {
 } from '../../agents/utils/script-action-policy';
 import { runScriptHooks } from '../../agents/utils/script-hooks';
 import { scriptRowId } from '../../agents/utils/script-row-id';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
   McpCallContext,
@@ -86,13 +87,6 @@ import {
 import { ShellCapability } from './shell/shell.capability';
 
 const GENIRO_NAMESPACE = 'geniro';
-
-/**
- * The share of the CLI's own tool-call deadline a script may spend before
- * `execute` answers with what is done — the call-broker's ceiling, for the
- * same reason: an answer that lands after the client gave up reaches nobody.
- */
-const HAND_BACK_FRACTION = 0.8;
 
 /** How much of a call's input the agent is shown when told which call settled. */
 const CALL_LABEL_INPUT_CHARS = 200;
@@ -612,15 +606,12 @@ export class CodeModeService {
       context.gone?.addEventListener('abort', stopAll);
       let handBack: ReturnType<typeof setTimeout> | null = null;
       if (deadlineMs !== null) {
-        handBack = setTimeout(
-          () => {
-            script.deadlinePassed = true;
-            if (script.pending.size > 0) {
-              this.handBackNow(script);
-            }
-          },
-          Math.floor(deadlineMs * HAND_BACK_FRACTION),
-        );
+        handBack = setTimeout(() => {
+          script.deadlinePassed = true;
+          if (script.pending.size > 0) {
+            this.handBackNow(script);
+          }
+        }, toolCallHandBackMs(deadlineMs));
       }
       try {
         const outcome = await this.sandbox.run({

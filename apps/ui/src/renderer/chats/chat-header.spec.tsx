@@ -114,6 +114,93 @@ describe('ChatHeader', () => {
     expect(plain.querySelector('[data-slot="system-chat-kind"]')).toBeNull();
   });
 
+  it("draws a system chat's worked time and spend in the same readout as any thread, between the source chip and the actions", () => {
+    const on = {
+      onNewAnalysis: vi.fn<() => void>(),
+      onNewSystemAnalysis: vi.fn<() => void>(),
+      onStartOver: vi.fn<() => void>(),
+    };
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        systemKind="Team analysis"
+        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen: vi.fn() }}
+        systemActions={systemChatActions('team_analysis', on)}
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={1.25}
+        costedTurns={6}
+      />,
+    );
+
+    expect(metrics(el)).toContain('4m 12s');
+    expect(metrics(el)).toContain('$1.25');
+    expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost $1.25');
+    const chip = el.querySelector('[data-slot="system-source-chip"]')!;
+    const readout = el.querySelector('[data-slot="thread-metrics"]')!;
+    const actions = el.querySelector('[data-slot="chat-header-actions"]')!;
+    expect(
+      chip.compareDocumentPosition(readout) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      readout.compareDocumentPosition(actions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
+  it("says nothing but why on a system chat whose agent reports no cost, and never draws a zero", () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        systemKind="Team analysis"
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={null}
+        costedTurns={0}
+      />,
+    );
+
+    expect(metrics(el)).toContain('4m 12s');
+    expect(metrics(el)).not.toContain('$');
+    expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost not reported');
+  });
+
+  it("keeps a running system chat's readout counting", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-04T00:01:00Z'));
+    try {
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          systemKind="System analysis"
+          workedMs={600_000}
+          turnCount={5}
+          costUsd={0.5}
+          costedTurns={5}
+          openTurns={[
+            {
+              agentKey: CHAT_AGENT_KEY,
+              startedAt: Date.parse('2026-08-04T00:00:00.000Z'),
+              parkedMs: 0,
+              openSince: [],
+            },
+          ]}
+        />,
+      );
+
+      expect(metrics(el)).toContain('11m 0s');
+      expect(metrics(el)).toContain('$0.50');
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(metrics(el)).toContain('11m 30s');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('says what a thread waiting on the user waits for, and only then', () => {
     const el = render(
       <ChatHeader {...baseProps} status="needs-input" awaiting="continue" />,

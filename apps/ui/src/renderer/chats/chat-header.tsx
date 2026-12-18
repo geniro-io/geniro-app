@@ -1080,10 +1080,10 @@ export function ChatHeader({
   };
 
   // A system chat and an archived thread draw neither the where nor the faces
-  // nor the panel buttons; the readout stays only on a thread.
+  // nor the panel buttons; every thread, a system chat included, keeps its readout.
   const surface = systemKind === null && !archived;
   const whereShown = surface && !narrow;
-  const metricsShown = !narrow && systemKind === null;
+  const metricsShown = !narrow;
   const panelShown = surface && !phone;
   const whereText = [
     project?.name ??

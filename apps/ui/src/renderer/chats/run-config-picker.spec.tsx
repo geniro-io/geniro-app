@@ -1145,6 +1145,50 @@ describe('RunConfigSummary — the line a configuration reads as', () => {
     expect(container.textContent).not.toContain('·sonnet·');
   });
 
+  it('says the models are loading while the list is out, then names the model, and keeps the id when the list fails', async () => {
+    const { RunConfigSummary } = await import('./run-config-picker');
+    const { AgentsApiContext } = await import('./agents-api-context');
+    const drawn = async (agentsApi: DaemonApis['agents']): Promise<string> => {
+      await act(async () =>
+        root.render(
+          <AgentsApiContext.Provider value={agentsApi}>
+            <RunConfigSummary
+              config={config({ model: 'sonnet', approval: 'ask' })}
+              projectName={null}
+            />
+          </AgentsApiContext.Provider>,
+        ),
+      );
+      return container.textContent ?? '';
+    };
+    let answer: (models: unknown[]) => void = () => undefined;
+    const slow = withVocabulary({
+      listAgentModels: vi.fn(
+        () => new Promise<unknown[]>((resolve) => (answer = resolve)),
+      ),
+    } as never) as unknown as DaemonApis['agents'];
+
+    const waiting = await drawn(slow);
+    expect(waiting).toContain('Loading models…');
+    expect(waiting).not.toContain('sonnet');
+
+    await act(async () =>
+      answer([{ id: 'sonnet', label: 'Sonnet 5.5', source: 'cli' as const }]),
+    );
+    expect(container.textContent).toContain('Sonnet 5.5');
+    expect(container.textContent).not.toContain('Loading models…');
+
+    const failing = withVocabulary({
+      listAgentModels: vi.fn(async () => {
+        throw new Error('the list is out of reach');
+      }),
+    } as never) as unknown as DaemonApis['agents'];
+    await act(async () => root.render(<div />));
+    const failed = await drawn(failing);
+    expect(failed).toContain('sonnet');
+    expect(failed).not.toContain('Loading models…');
+  });
+
   it('shows the folder and the approval wording on a line of its own, without a project', async () => {
     const { RunConfigSummary } = await import('./run-config-picker');
     await act(async () =>

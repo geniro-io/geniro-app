@@ -8,8 +8,8 @@ import type {
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
-import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
 import { AgentIdentityContext } from '../agent-identity';
 import type { DaemonApis } from '../daemon-api';

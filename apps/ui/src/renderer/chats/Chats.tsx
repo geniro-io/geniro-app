@@ -95,10 +95,10 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { useTimeouts } from '../components/use-timeouts';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { useTimeouts } from '../components/use-timeouts';
 import {
   createDaemonApis,
   daemonAnswerLost,

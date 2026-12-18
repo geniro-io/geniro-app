@@ -7,11 +7,11 @@ import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
 import { WhatsNewDialog } from './changelog/whats-new-dialog';
+import { AgentsApiContext } from './chats/agents-api-context';
 import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
 } from './chats/before-send-guards';
-import { AgentsApiContext } from './chats/agents-api-context';
 import { type ChatCommand, Chats } from './chats/Chats';
 import { TaskOpenContext } from './chats/thread-title';
 import { REMOTE_HISTORY_PAGE } from './chats/use-chat-run';

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { expect, it, vi } from 'vitest';
-
 import './main';
+
+import { expect, it, vi } from 'vitest';
 
 const started = vi.hoisted(() => ({ count: 0 }));
 

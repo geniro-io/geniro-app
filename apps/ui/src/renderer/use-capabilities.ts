@@ -233,9 +233,7 @@ function readKeptIdentities(): readonly AgentIdentityCapability[] {
   }
   try {
     const value: unknown = JSON.parse(stored);
-    return Array.isArray(value) && value.every(isIdentity)
-      ? (value as AgentIdentityCapability[])
-      : [];
+    return Array.isArray(value) && value.every(isIdentity) ? value : [];
   } catch {
     return [];
   }

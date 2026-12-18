@@ -181,6 +181,14 @@ export const TurnBlock = memo(function TurnBlock({
       if (first === undefined) {
         return;
       }
+      if (
+        !lineDrawn &&
+        newFrom !== null &&
+        calls.some((call) => holdsNewRow(call, newFrom))
+      ) {
+        lineDrawn = true;
+        out.push(<NewMessagesDivider key="new-messages-divider" />);
+      }
       const seq = entryStartSeq(first);
       out.push(
         <TranscriptRow
@@ -198,9 +206,6 @@ export const TurnBlock = memo(function TurnBlock({
     };
     for (const piece of withReasoningRuns(entries)) {
       if (piece.type === 'call-block') {
-        if (calls.length === 0) {
-          lineBefore(piece);
-        }
         calls.push(piece);
         continue;
       }

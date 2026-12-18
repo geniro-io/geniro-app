@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { NewMessagesDivider } from './new-messages-divider';
 import { OlderMessagesControl } from './older-messages-control';
 import { TranscriptDivider } from './transcript-divider';
 
@@ -41,4 +42,8 @@ export const LoadOlder: Story = {
 
 export const LoadingConversation: Story = {
   render: () => <TranscriptDivider>Loading conversation…</TranscriptDivider>,
+};
+
+export const NewMessages: Story = {
+  render: () => <NewMessagesDivider />,
 };

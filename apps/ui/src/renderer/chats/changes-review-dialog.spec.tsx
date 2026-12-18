@@ -619,6 +619,15 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
       ...over,
     });
 
+  it('names the thread a review goes to when the screen opened away from it', async () => {
+    await mount(hostScreen({ threadName: 'Shelf — a fan-out' }));
+
+    expect(document.body.textContent).toContain(
+      'Comments stay in Geniro and go to the agent of “Shelf — a fan-out”.',
+    );
+    expect(document.body.textContent).not.toContain('this thread’s agent');
+  });
+
   it('heads each pull request with its number and a link, lists its files, and says why they are read from the host', async () => {
     await mount(hostScreen());
 
@@ -1011,6 +1020,21 @@ describe('ChangesReviewDialog — Send review', () => {
     );
 
     expect(sendHeader().disabled).toBe(true);
+  });
+
+  it('names the thread the review goes to in Finish your review', async () => {
+    const ctl = review({ comments: [comment()] });
+    await mount(
+      screen({ changes: [FILE_A], review: ctl, threadName: 'Cache rebase' }),
+    );
+
+    await press(sendHeader());
+
+    expect(
+      document.querySelector('[data-slot="finish-review"]')?.textContent,
+    ).toContain(
+      'One comment goes to the agent of “Cache rebase” as one message.',
+    );
   });
 
   it('finishes the review in the screen under its header, not in a dialog over it', async () => {

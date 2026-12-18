@@ -246,12 +246,18 @@ export function PullRequestBadge({
 }
 
 /** A tooltip with the sentence on what is missing under it, when the state could not be read. */
+/** Why a read the host was asked for gave no state. */
+const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed', string> = {
+  'rate-limit': 'the request limit is spent for now',
+  failed: 'the host did not answer',
+};
+
 const UNREAD_WORDS: Record<
   NonNullable<PullRequestRefResult['unread']>,
   string
 > = {
   pending: 'Reading its status…',
-  'rate-limit': 'Status unavailable: the request limit is spent for now',
+  'rate-limit': `Status unavailable: ${NO_ANSWER_REASONS['rate-limit']}`,
   failed: 'Status unavailable',
 };
 
@@ -281,7 +287,7 @@ function withAccess(text: string, result: PullRequestRefResult): string {
   }
   return result.unread === undefined || result.unread === 'pending'
     ? text
-    : `${text}\nNot refreshed: ${UNREAD_WORDS[result.unread].toLowerCase()}`;
+    : `${text}\nNot refreshed — ${NO_ANSWER_REASONS[result.unread]}`;
 }
 
 /** The glyph of a pull request whose state is not known: never the draft or open glyph. */
@@ -444,7 +450,7 @@ export function PullRequestListRow({
       title={
         outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`
       }
-      className="group flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted">
+      className="group flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted max-sm:h-auto max-sm:min-h-touch max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1">
       {pullRequest === null ? (
         <UnknownStateIcon result={result} />
       ) : (
@@ -473,20 +479,24 @@ export function PullRequestListRow({
       {pullRequest === null ? (
         <span
           data-slot="pull-request-unread"
-          className="min-w-0 flex-1 truncate text-hint">
+          className="min-w-0 flex-1 truncate text-hint max-sm:order-last max-sm:basis-full">
           {saysWhyUnread(result) ? unreadWord(result) : null}
         </span>
       ) : (
-        <span className="min-w-0 flex-1 truncate text-foreground">
+        <span
+          data-slot="pull-request-list-title"
+          className="min-w-0 flex-1 truncate text-foreground max-sm:order-last max-sm:basis-full">
           {pullRequest.title}
         </span>
       )}
       {pullRequest === null ? null : (
-        <PullRequestListEnd pullRequest={pullRequest} />
+        <span className="flex shrink-0 items-center max-sm:ml-auto">
+          <PullRequestListEnd pullRequest={pullRequest} />
+        </span>
       )}
       <ExternalLink
         aria-hidden="true"
-        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 max-sm:hidden"
       />
     </ChatLink>
   );

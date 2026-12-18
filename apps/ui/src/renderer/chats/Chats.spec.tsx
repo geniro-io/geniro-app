@@ -2857,6 +2857,77 @@ describe('Chats transcript auto-scroll', () => {
     }
   });
 
+  it('moves the line past rows read on another device once a kept window’s newer rows land', async () => {
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'hi'),
+      msg(2, 'assistant', 'read here'),
+    ]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+
+    const at = (offsetMs: number): string =>
+      new Date(Date.now() + offsetMs).toISOString();
+    await act(async () => {
+      emitRunStatus({
+        runId: 'r1',
+        status: null,
+        activity: null,
+        seenAt: at(60_000),
+      });
+    });
+    let landDelta: (rows: ChatItem[]) => void = () => {};
+    api.listRunItems.mockImplementation(
+      () =>
+        new Promise<ChatItem[]>((resolve) => {
+          landDelta = resolve;
+        }),
+    );
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      landDelta([
+        msg(1, 'user', 'hi'),
+        msg(2, 'assistant', 'read here'),
+        { ...msg(3, 'assistant', 'read on the phone'), createdAt: at(30_000) },
+        {
+          ...msg(4, 'assistant', 'came after the phone'),
+          createdAt: at(90_000),
+        },
+      ]);
+    });
+    await flushChats();
+
+    expect(rowAfterLine(container)).toContain('came after the phone');
+    expect(rowAfterLine(container)).not.toContain('read on the phone');
+  });
+
+  it('draws no line when the rows past the mark may start above the loaded page', async () => {
+    openAtSmallestPage();
+    localStorage.setItem(
+      'geniro.readMark.r1',
+      JSON.stringify({ seq: 5, at: Date.now() - 1_000 }),
+    );
+    api.listRunItems.mockResolvedValue(
+      Array.from({ length: SMALL_PAGE }, (_, index) =>
+        msg(1000 + index, 'assistant', `reply ${1000 + index}`),
+      ),
+    );
+    const container = await mount(makeClient().client);
+    (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector('[data-slot="older-messages"]'),
+    ).not.toBeNull();
+    expect(newMessagesLine(container)).toBeNull();
+    expect(Element.prototype.scrollTo).toHaveBeenCalled();
+  });
+
   it('draws the line on a thread closed and opened again, not as its first opening found it', async () => {
     api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
     const { client } = makeClient();

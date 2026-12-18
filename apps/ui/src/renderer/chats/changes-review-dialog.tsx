@@ -287,9 +287,17 @@ function scopeLine(plan: ChangesPlan): string {
   return `${requests} and ${rest}`;
 }
 
+/** Who a sent review reaches: the agent of the thread named, else of the thread on screen. */
+function reviewRecipient(threadName: string | null): string {
+  return threadName === null
+    ? 'this thread’s agent'
+    : `the agent of “${threadName}”`;
+}
+
 function pullRequestsLine(
   plan: ChangesPlan,
   groups: readonly ReviewGroup[],
+  threadName: string | null,
 ): string {
   const noun = planNounOf(plan);
   const local = plan.roots.some(
@@ -305,7 +313,7 @@ function pullRequestsLine(
   }
   if (read !== '') {
     parts.push(
-      `${local ? 'The others are' : 'They are'} read from ${read}. Comments stay in Geniro and go to this thread’s agent.`,
+      `${local ? 'The others are' : 'They are'} read from ${read}. Comments stay in Geniro and go to ${reviewRecipient(threadName)}.`,
     );
   }
   if (failed !== '') {
@@ -362,6 +370,7 @@ export function ChangesReviewDialog({
   readFileLines,
   focusComment = null,
   archived = false,
+  threadName = null,
   onRefresh,
   onClose,
 }: {
@@ -385,6 +394,8 @@ export function ChangesReviewDialog({
   focusComment?: number | null;
   /** An archived thread's review is read only: no comment can be written. */
   archived?: boolean;
+  /** The thread the review goes to, named when the screen opens away from it (the manager's list). */
+  threadName?: string | null;
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
@@ -824,7 +835,7 @@ export function ChangesReviewDialog({
       <div className="flex h-full min-h-0 flex-col">
         <p className="shrink-0 border-b border-border px-5 py-2 text-[12px] text-muted-foreground">
           {plan.hasPullRequests
-            ? pullRequestsLine(plan, groups)
+            ? pullRequestsLine(plan, groups, threadName)
             : baseLine({ startSha, movedOffStart, upstreamBase })}
           {archived
             ? ' This chat is archived — unarchive it to comment on its changes.'
@@ -839,6 +850,7 @@ export function ChangesReviewDialog({
         {finishing && drafts.length > 0 && review.sending === 'idle' ? (
           <FinishReview
             drafts={drafts}
+            threadName={threadName}
             placeOf={(draft) =>
               draft.folder.startsWith(PULL_REQUEST_PLACE)
                 ? draft.folder.slice(PULL_REQUEST_PLACE.length)
@@ -1334,12 +1346,15 @@ function GroupNote({
 /** GitHub's "Finish your review", in the screen under its header rather than over it. */
 function FinishReview({
   drafts,
+  threadName,
   placeOf,
   note,
   onClose,
   onSend,
 }: {
   drafts: readonly ReviewComment[];
+  /** The thread the review reaches, when the screen opened away from it. */
+  threadName: string | null;
   placeOf: (draft: ReviewComment) => string | null;
   note: LiveValue<string>;
   onClose: () => void;
@@ -1358,8 +1373,10 @@ function FinishReview({
           {drafts.length === 1
             ? 'One comment goes'
             : `${drafts.length} comments go`}{' '}
-          to the agent as one message. If it is working, the review waits for
-          its turn to end.
+          to{' '}
+          {threadName === null ? 'the agent' : `the agent of “${threadName}”`}{' '}
+          as one message. If it is working, the review waits for its turn to
+          end.
         </p>
       </div>
       <ul className="m-0 flex max-h-48 list-none flex-col gap-2 overflow-y-auto p-0">

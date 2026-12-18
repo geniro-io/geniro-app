@@ -204,6 +204,31 @@ describe('a GitLab merge request', () => {
   });
 });
 
+describe('PullRequestListRow on a phone', () => {
+  it('gives the title a line of its own, so the number, state and a press beside the row never squeeze it', async () => {
+    await mount(
+      <PullRequestListRow
+        result={{
+          ref: { owner: 'o', repo: 'r', number: 70, url: pr().url },
+          pullRequest: pr(),
+        }}
+        showRepo
+      />,
+    );
+    const row = container.querySelector('[data-slot="pull-request-list-row"]')!;
+    expect(row.className.split(' ')).toEqual(
+      expect.arrayContaining(['max-sm:flex-wrap', 'max-sm:min-h-touch']),
+    );
+    expect(
+      container
+        .querySelector('[data-slot="pull-request-list-title"]')!
+        .className.split(' '),
+    ).toEqual(
+      expect.arrayContaining(['max-sm:basis-full', 'max-sm:order-last']),
+    );
+  });
+});
+
 describe('a pull request whose state could not be read', () => {
   const ref = {
     owner: 'o',
@@ -252,7 +277,7 @@ describe('a pull request whose state could not be read', () => {
     const chip = container.querySelector('[data-slot="pull-request-chip"]')!;
     expect(chip.getAttribute('title')).toContain('merged');
     expect(chip.getAttribute('title')).toContain(
-      'Not refreshed: status unavailable',
+      'Not refreshed — the host did not answer',
     );
     expect(chip.querySelector('.lucide-circle-dashed')).toBeNull();
   });

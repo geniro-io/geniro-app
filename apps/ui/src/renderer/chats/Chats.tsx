@@ -758,6 +758,18 @@ const LAND_ON_NEW_WINDOW_MS = 3_000;
 const noRosterRefresh = (): void => {};
 
 /**
+ * Where "new" starts within one opening only ever moves forward: rows another
+ * device read (written before its `seenAt`) move it once they land, and a
+ * window that later lets them go never moves it back.
+ */
+function laterReadFrom(
+  held: number | null,
+  found: number | null,
+): number | null {
+  return held === null ? found : found === null ? held : Math.max(held, found);
+}
+
+/**
  * How many merged rows the picker shows.
  *
  * TWIN LIMIT: apps/daemon/src/v1/agents/services/cli-sessions.service.ts
@@ -8525,19 +8537,19 @@ export function Chats({
           ),
     [threadOpening, items, opening],
   );
-  const newFrom =
-    readFrom !== null && readFrom.opening === opening
-      ? readFrom.seq
-      : openingNewFrom;
+  const newFrom = laterReadFrom(
+    readFrom !== null && readFrom.opening === opening ? readFrom.seq : null,
+    openingNewFrom,
+  );
   useEffect(() => {
     if (
       activeRunId !== null &&
       !threadOpening &&
-      readFrom?.opening !== opening
+      (readFrom?.opening !== opening || readFrom.seq !== newFrom)
     ) {
-      setReadFrom({ opening, seq: openingNewFrom });
+      setReadFrom({ opening, seq: newFrom });
     }
-  }, [activeRunId, threadOpening, readFrom, opening, openingNewFrom]);
+  }, [activeRunId, threadOpening, readFrom, opening, newFrom]);
   const newMessages = useMemo(() => {
     const oldest = items.reduce(
       (min, item) => Math.min(min, item.seq),
@@ -8609,7 +8621,16 @@ export function Chats({
     if (stored === null || newestSeqRef.current <= stored.seq) {
       return false;
     }
-    setReadFrom({ opening: readOpeningRef.current.opening, seq: stored.seq });
+    setReadFrom((held) => {
+      const opening = readOpeningRef.current.opening;
+      return {
+        opening,
+        seq: laterReadFrom(
+          held?.opening === opening ? held.seq : null,
+          stored.seq,
+        ),
+      };
+    });
     armLandOnNew();
     return true;
   }, []);
@@ -15154,6 +15175,7 @@ export function Chats({
                           open
                           folder=""
                           threadId={rosterReview.group.id}
+                          threadName={rosterReview.group.name}
                           startSha={null}
                           baseSha={null}
                           review={rosterReviewComments}

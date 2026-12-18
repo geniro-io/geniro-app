@@ -685,6 +685,17 @@ describe('SurfaceCard — the other input kinds', () => {
     );
   });
 
+  it('draws the box as a 40px row on a phone, not as a small control in a line', async () => {
+    const surface = surfaceOf({ components: AGREE });
+    await renderCard(hostOf(surface, fakeApi(surface)));
+
+    const names = container
+      .querySelector('[role="checkbox"]')!
+      .className.split(/\s+/);
+    expect(names).toContain('max-sm:min-h-touch');
+    expect(names).not.toContain('max-sm:after:h-touch');
+  });
+
   it('saves the options a user picks among several as a list', async () => {
     const surface = surfaceOf({ components: MULTI_CHOICE });
     const api = fakeApi(surface);

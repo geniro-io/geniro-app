@@ -13,6 +13,7 @@ import type {
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
@@ -839,6 +840,16 @@ describe('ChangesReviewDialog — Viewed', () => {
     expect(text()).toContain('1 of 2 viewed');
     expect(text()).not.toContain('@@ -20,3 +20,4 @@');
     expect(text()).toContain('@@ -1,2 +1,2 @@');
+  });
+
+  it('keeps the file header as tall as before on a phone and only stretches the tick’s press target', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+
+    const names = must('Viewed src/a.ts').className.split(/\s+/);
+    expect(names).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+    expect(names).not.toContain('max-sm:min-h-touch');
   });
 
   it('unticks a file whose diff changed since it was viewed, and says so', async () => {

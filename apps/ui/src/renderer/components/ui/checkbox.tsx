@@ -2,6 +2,7 @@ import { cva } from 'class-variance-authority';
 import { Check } from 'lucide-react';
 import * as React from 'react';
 
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -62,7 +63,9 @@ function CheckIndicator({
 }
 
 const OPTION_CLASS =
-  'inline-flex max-w-full cursor-pointer items-center gap-[8px] rounded-md text-left text-[13px] focus-outline disabled:cursor-not-allowed disabled:opacity-45 max-sm:min-h-touch';
+  'inline-flex max-w-full cursor-pointer items-center gap-[8px] rounded-md text-left text-[13px] focus-outline disabled:cursor-not-allowed disabled:opacity-45';
+
+const PHONE_ROW_CLASS = 'max-sm:min-h-touch';
 
 /**
  * A square checkbox with its label beside it, as a native `<button role="checkbox">`.
@@ -76,6 +79,7 @@ function Checkbox({
   label,
   description,
   disabled = false,
+  compact = false,
   id,
   'aria-label': ariaLabel,
 }: {
@@ -85,6 +89,8 @@ function Checkbox({
   /** A muted line under the label, inside the same press target. */
   description?: React.ReactNode;
   disabled?: boolean;
+  /** One control of a line of others: on a phone it keeps its own height and only its press target grows to 40px. */
+  compact?: boolean;
   id?: string;
   /** For a short label that only makes sense beside what it ticks. */
   'aria-label'?: string;
@@ -100,7 +106,11 @@ function Checkbox({
       data-slot="checkbox"
       data-state={checked ? 'checked' : 'unchecked'}
       onClick={() => onCheckedChange(!checked)}
-      className={cn(OPTION_CLASS, description !== undefined && 'items-start')}>
+      className={cn(
+        OPTION_CLASS,
+        compact ? PHONE_TOUCH_REACH_TALL_CLASS : PHONE_ROW_CLASS,
+        description !== undefined && 'items-start',
+      )}>
       <CheckIndicator
         checked={checked}
         shape="square"
@@ -146,7 +156,7 @@ function Radio({
       data-slot="radio"
       data-state={checked ? 'checked' : 'unchecked'}
       onClick={onSelect}
-      className={OPTION_CLASS}>
+      className={cn(OPTION_CLASS, PHONE_ROW_CLASS)}>
       <CheckIndicator checked={checked} shape="round" />
       <span className="min-w-0 break-words">{label}</span>
     </button>

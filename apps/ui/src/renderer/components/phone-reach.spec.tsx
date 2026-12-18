@@ -10,7 +10,7 @@ import { QuickFilters } from './quick-filters';
 import { RowActionsMenu } from './row-actions-menu';
 import { ThreadActionButton, ThreadHeadIcon } from './thread-head';
 import {
-  PHONE_TOUCH_REACH_PLACED_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
 } from './ui/touch-reach';
 
@@ -198,7 +198,11 @@ describe('the 40px phone press box of a dense toolbar', () => {
       .querySelector('button[aria-label="Expand Focus for this analysis"]')!
       .className.split(/\s+/);
     expect(names).toEqual(
-      expect.arrayContaining(PHONE_TOUCH_REACH_PLACED_CLASS.split(' ')),
+      expect.arrayContaining(
+        PHONE_TOUCH_REACH_CLASS.split(' ').filter(
+          (name) => name !== 'relative',
+        ),
+      ),
     );
     expect(names).toContain('absolute');
     expect(names).not.toContain('relative');

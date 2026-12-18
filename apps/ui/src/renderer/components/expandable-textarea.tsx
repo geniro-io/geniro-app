@@ -5,7 +5,7 @@ import { type LiveValue, useLiveValue } from './live-value';
 import { MarkdownEditorDialog } from './markdown-editor-dialog';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
-import { PHONE_TOUCH_REACH_PLACED_CLASS } from './ui/touch-reach';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
@@ -267,8 +267,8 @@ export function ExpandableTextarea({
             aria-label={`Expand ${title}`}
             title="Open in editor"
             className={cn(
+              PHONE_TOUCH_REACH_CLASS,
               'absolute top-1 right-1 text-muted-foreground [&_svg]:size-3.5',
-              PHONE_TOUCH_REACH_PLACED_CLASS,
             )}
             onClick={() => setExpanded(true)}>
             <Maximize2 />

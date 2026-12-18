@@ -5105,6 +5105,58 @@ describe('AcpSession permissions', () => {
     expect(h.driver.buildApprovalResponse('untagged', true)).toBeUndefined();
   });
 
+  describe('the result of a call an MCP tool answered', () => {
+    function settledResult(rawOutput: unknown) {
+      const h = harness();
+      h.feed(initializeReply(1));
+      h.feed({ id: 2, result: { sessionId: 'sess-1' } });
+      h.feed(
+        update({
+          sessionUpdate: 'tool_call',
+          toolCallId: 't-1',
+          name: 'show_artifact',
+          status: 'in_progress',
+          rawInput: { title: 'x' },
+        }),
+      );
+      return h
+        .feed(
+          update({
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 't-1',
+            status: 'completed',
+            rawOutput,
+          }),
+        )
+        .filter((event) => event.type === 'tool_result');
+    }
+
+    it('is an error when the tool answered with isError, though the agent closed the call completed', () => {
+      const answer = {
+        content: [{ type: 'text', text: 'The artifact was not published.' }],
+        isError: true,
+      };
+
+      expect(settledResult(answer)).toMatchObject([
+        { id: 't-1', result: answer, isError: true },
+      ]);
+    });
+
+    it('is a success when the tool answered without isError', () => {
+      const answer = { content: [{ type: 'text', text: 'Published.' }] };
+
+      expect(settledResult(answer)).toMatchObject([
+        { result: answer, isError: false },
+      ]);
+    });
+
+    it('is a success when a body only happens to carry an isError field and no MCP content', () => {
+      expect(settledResult({ isError: true })).toMatchObject([
+        { result: { isError: true }, isError: false },
+      ]);
+    });
+  });
+
   describe('the result of a call whose permission was refused', () => {
     /** A live session with the call announced, so a settle can name it. */
     function withCall(overrides: Partial<AcpDriverOptions> = {}): Harness {

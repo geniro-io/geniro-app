@@ -25,7 +25,7 @@ export function itemToWire(item: WireRow): ItemWire {
 }
 
 /** A `call_started` row's title as every client shows it (`callStartedTitle`), so no client reads a stored title itself. */
-function withReadableCallTitle(kind: string, payload: unknown): unknown {
+export function withReadableCallTitle(kind: string, payload: unknown): unknown {
   if (
     kind !== 'call_started' ||
     payload === null ||

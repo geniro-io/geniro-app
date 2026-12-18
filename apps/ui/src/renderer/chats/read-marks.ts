@@ -182,6 +182,7 @@ export function lastSeqOnScreen(scroller: HTMLElement): number {
     if (
       Number.isFinite(seq) &&
       seq > newest &&
+      seq < LIVE_SEQ &&
       anchor.getBoundingClientRect().top < bottom
     ) {
       newest = seq;

@@ -3462,6 +3462,124 @@ describe('Chats transcript auto-scroll', () => {
     ).toMatchObject({ seq: 5 });
   });
 
+  it('lets go of a landing and follows the tail once a newer window drops the line it landed on', async () => {
+    openAtSmallestPage();
+    const globals = globalThis as { ResizeObserver?: unknown };
+    const previousObserver = globals.ResizeObserver;
+    const resized: ((entries: unknown[]) => void)[] = [];
+    globals.ResizeObserver = class {
+      constructor(callback: (entries: unknown[]) => void) {
+        resized.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    };
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read before'),
+      msg(2, 'assistant', 'left unread below'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    localStorage.setItem(
+      'geniro.readMark.r1',
+      JSON.stringify({ seq: 1, at: Date.now() }),
+    );
+    let readNewest: () => void = () => {};
+    api.listRunItems.mockImplementation(
+      ({ afterSeq }: { afterSeq?: number }) =>
+        afterSeq === undefined
+          ? new Promise((resolve) => {
+              readNewest = () =>
+                resolve(
+                  Array.from({ length: SMALL_PAGE }, (_, index) =>
+                    msg(1000 + index, 'assistant', `reply ${1000 + index}`),
+                  ),
+                );
+            })
+          : Promise.resolve(
+              Array.from({ length: SMALL_PAGE + 1 }, (_, index) =>
+                msg(3 + index, 'assistant', `came ${3 + index}`),
+              ),
+            ),
+    );
+    const tops = new WeakMap<Element, number>();
+    const isScroller = (el: Element): boolean =>
+      (el.getAttribute('class') ?? '').includes('overflow-y-auto');
+    const spies = [
+      vi
+        .spyOn(Element.prototype, 'scrollHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 2600 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'clientHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 400 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'get')
+        .mockImplementation(function (this: Element) {
+          return tops.get(this) ?? 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'set')
+        .mockImplementation(function (this: Element, value: number) {
+          tops.set(this, Math.max(0, Math.min(value, 2600 - 400)));
+        }),
+      vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const scroller = [...container.querySelectorAll('div')].find(
+            isScroller,
+          );
+          const at =
+            this.getAttribute('data-slot') === 'new-messages-divider'
+              ? 1000 - (scroller ? (tops.get(scroller) ?? 0) : 0)
+              : 0;
+          return {
+            top: at,
+            bottom: at,
+            left: 0,
+            right: 0,
+            width: 0,
+            height: 0,
+          } as DOMRect;
+        }),
+    ];
+    try {
+      await clickRun(container, 'My chat');
+      expect(newMessagesLine(container)).not.toBeNull();
+      const scroller = [...container.querySelectorAll('div')].find(isScroller)!;
+      tops.set(scroller, 400);
+
+      await act(async () => {
+        readNewest();
+      });
+      await flushChats();
+      expect(newMessagesLine(container)).toBeNull();
+      (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
+      await act(async () => {
+        for (const callback of resized) {
+          callback([]);
+        }
+      });
+
+      expect(Element.prototype.scrollTo).toHaveBeenCalled();
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+      globals.ResizeObserver = previousObserver;
+    }
+  });
+
   it('draws the line on a thread closed and opened again, not as its first opening found it', async () => {
     api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
     const { client } = makeClient();

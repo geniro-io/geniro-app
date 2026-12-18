@@ -6,6 +6,7 @@ import { reportRendererIssue } from '../debug/report-ui-errors';
 import {
   firstNewEntry,
   forgetReadMark,
+  lastSeqOnScreen,
   laterReadFrom,
   MAX_READ_MARKS,
   newFromOf,
@@ -161,5 +162,33 @@ describe('writing a mark the storage refuses after its index', () => {
     writeReadMark('r7', 5, 1_000);
 
     expect(readReadMark('r7')).toBeNull();
+  });
+});
+
+describe('the newest row on screen', () => {
+  function scrollerWith(
+    rows: { attr: string; seq: number; top: number }[],
+  ): HTMLElement {
+    const scroller = document.createElement('div');
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 400 }) as DOMRect;
+    for (const { attr, seq, top } of rows) {
+      const anchor = document.createElement('div');
+      anchor.setAttribute(attr, String(seq));
+      anchor.getBoundingClientRect = () =>
+        ({ top, bottom: top + 40 }) as DOMRect;
+      scroller.appendChild(anchor);
+    }
+    return scroller;
+  }
+
+  it('is the last stored row, never the live row streaming under it', () => {
+    const scroller = scrollerWith([
+      { attr: 'data-transcript-seq', seq: 41, top: 120 },
+      { attr: 'data-row-seq', seq: 42, top: 220 },
+      { attr: 'data-row-seq', seq: Number.MAX_SAFE_INTEGER, top: 320 },
+      { attr: 'data-call-seq', seq: 50, top: 520 },
+    ]);
+
+    expect(lastSeqOnScreen(scroller)).toBe(42);
   });
 });

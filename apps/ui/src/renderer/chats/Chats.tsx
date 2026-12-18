@@ -4186,11 +4186,12 @@ export function Chats({
         return false;
       }
       const offset = newMessagesLineOffset(scroller);
-      if (
-        held.left > 0 &&
-        offset !== null &&
-        Math.abs(offset - NEW_MESSAGES_MARGIN_PX) > 1
-      ) {
+      if (offset === null) {
+        letGoOfLanding(false);
+        followingRef.current = true;
+        return false;
+      }
+      if (held.left > 0 && Math.abs(offset - NEW_MESSAGES_MARGIN_PX) > 1) {
         held.left -= 1;
         scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
       }

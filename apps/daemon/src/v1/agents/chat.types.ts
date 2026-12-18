@@ -7235,8 +7235,7 @@ export const AnswerMarkPayloadSchema = z.object({
 export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
 
 export type AnswerMarkOutcome =
-  | { status: 'recorded'; seq: number }
-  | { status: 'in-call' };
+  { status: 'recorded'; seq: number } | { status: 'in-call' };
 
 /** What a thread's agent told the user last that still matters. */
 export interface ThreadAnswer {

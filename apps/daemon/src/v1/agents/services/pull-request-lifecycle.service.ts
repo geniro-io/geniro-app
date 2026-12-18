@@ -37,13 +37,10 @@ export const OPEN_LIFECYCLE_TTL_MS = 10 * 60_000;
 /** How long a "gh is missing or signed out" answer stands, so a read of many does not ask for each. */
 const UNAVAILABLE_TTL_MS = 60_000;
 
-/** How long one analysis read may spend asking GitHub; what is left is read on the next one. */
-export const LIFECYCLE_READ_BUDGET_MS = 45_000;
-
 export const LIFECYCLE_READ_CONCURRENCY = 8;
 
-/** A call started just before the budget ends still gets this long, rather than none. */
-const MIN_GH_TIMEOUT_MS = 5_000;
+/** A call is not started with less of the read's time than this left: it could not finish. */
+export const MIN_GH_TIMEOUT_MS = 5_000;
 
 /** At most this many pages of a branch's Actions runs, LIFECYCLE_PAGE each. */
 const ACTIONS_RUN_PAGES = 3;
@@ -122,6 +119,9 @@ export function failureOf(
   return 'unreadable';
 }
 
+/** A read that ran out of its time before it could ask, or while it asked. */
+class ReadBudgetSpent extends Error {}
+
 /**
  * A pull request's life on GitHub, read through the user's own `gh` for an
  * analysis of the runs that recorded it
@@ -154,14 +154,14 @@ export class PullRequestLifecycleService {
 
   /**
    * Each pull request's reading, at most {@link LIFECYCLE_READ_CONCURRENCY}
-   * asked at once, every `gh` call cut to what is left of the budget; one not
-   * started within it answers `read-budget-spent` unless a reading is cached.
+   * asked at once, no `gh` call outlasting `deadline` (the instant the whole
+   * read must be over, set by whoever started the read): a pull request not
+   * read by then answers `read-budget-spent` unless a reading is cached.
    */
   async readMany(
     refs: readonly PullRequestAddress[],
-    budgetMs = LIFECYCLE_READ_BUDGET_MS,
+    deadline: number,
   ): Promise<Map<string, PullRequestLifecycleRead>> {
-    const deadline = this.now() + budgetMs;
     const unique = new Map<string, PullRequestAddress>();
     for (const ref of refs) {
       unique.set(pullRequestOutcomeKey(ref), ref);
@@ -175,7 +175,7 @@ export class PullRequestLifecycleService {
         reads.set(
           key,
           cached ??
-            (this.now() >= deadline
+            (deadline - this.now() < MIN_GH_TIMEOUT_MS
               ? unavailable('read-budget-spent')
               : await this.read(ref, deadline)),
         );
@@ -187,7 +187,7 @@ export class PullRequestLifecycleService {
     return reads;
   }
 
-  /** `deadline`, when given, bounds every `gh` call of a read it starts; a read already running is joined as it is. */
+  /** `deadline`, when given, bounds every `gh` call of a read it starts and ends it as `read-budget-spent` when it passes; a read already running is joined as it is. */
   read(
     ref: PullRequestAddress,
     deadline = Infinity,
@@ -203,6 +203,9 @@ export class PullRequestLifecycleService {
     }
     const reading = this.fetch(ref, deadline)
       .catch((error: unknown) => {
+        if (error instanceof ReadBudgetSpent) {
+          return unavailable('read-budget-spent');
+        }
         this.logger.warn(
           `pull request ${key} could not be read: ${error instanceof Error ? error.message : String(error)}`,
         );
@@ -260,23 +263,28 @@ export class PullRequestLifecycleService {
     return this.runCli(this.run, args, label, deadline);
   }
 
-  private runCli(
+  private async runCli(
     run: GhCommandRunner,
     args: string[],
     label: string,
     deadline: number,
   ): Promise<ManagedCommandResult> {
-    return run({
+    const left = deadline - this.now();
+    if (left < MIN_GH_TIMEOUT_MS) {
+      throw new ReadBudgetSpent();
+    }
+    const result = await run({
       label,
       args,
-      timeoutMs: Math.max(
-        MIN_GH_TIMEOUT_MS,
-        Math.min(GH_QUERY_TIMEOUT_MS, deadline - this.now()),
-      ),
+      timeoutMs: Math.min(GH_QUERY_TIMEOUT_MS, left),
       cwd: homedir(),
       maxOutputChars: MAX_GH_OUTPUT_CHARS,
       endGroupOnExit: true,
     });
+    if (result.timedOut && left < GH_QUERY_TIMEOUT_MS) {
+      throw new ReadBudgetSpent();
+    }
+    return result;
   }
 
   private async fetch(
@@ -421,9 +429,6 @@ export class PullRequestLifecycleService {
   ): Promise<unknown[] | null> {
     const pages: unknown[] = [];
     for (let page = 1; page <= ACTIONS_RUN_PAGES; page += 1) {
-      if (page > 1 && this.now() >= deadline) {
-        break;
-      }
       const result = await this.gh(
         [
           'api',

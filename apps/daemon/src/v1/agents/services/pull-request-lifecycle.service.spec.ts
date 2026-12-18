@@ -4,6 +4,7 @@ import type { GhCommandRunner } from '../chat.types';
 import type { ManagedCommandResult } from '../utils/managed-command';
 import {
   failureOf,
+  GH_QUERY_TIMEOUT_MS,
   LIFECYCLE_READ_CONCURRENCY,
   OPEN_LIFECYCLE_TTL_MS,
   PullRequestLifecycleService,
@@ -217,7 +218,10 @@ describe('PullRequestLifecycleService', () => {
       );
     };
 
-    await new PullRequestLifecycleService(run, noGlab).readMany([ref], 12_000);
+    await new PullRequestLifecycleService(run, noGlab).readMany(
+      [ref],
+      Date.now() + 12_000,
+    );
 
     expect(timeouts).toHaveLength(2);
     for (const timeout of timeouts) {
@@ -242,6 +246,133 @@ describe('PullRequestLifecycleService', () => {
     expect(calls).toEqual([]);
   });
 
+  describe('against a deadline slower than GitHub', () => {
+    const START = 1_000_000;
+
+    function slowService(latencyMs: number): {
+      service: PullRequestLifecycleService;
+      calls: { graphql: boolean; timeoutMs: number; endedAt: number }[];
+    } {
+      const calls: {
+        graphql: boolean;
+        timeoutMs: number;
+        endedAt: number;
+      }[] = [];
+      const run: GhCommandRunner = async (command) => {
+        const cut = command.timeoutMs < latencyMs;
+        await new Promise((resolve) => {
+          setTimeout(resolve, cut ? command.timeoutMs : latencyMs);
+        });
+        calls.push({
+          graphql: isGraphql(command.args),
+          timeoutMs: command.timeoutMs,
+          endedAt: Date.now(),
+        });
+        if (cut) {
+          return { code: null, stdout: '', stderr: '', timedOut: true };
+        }
+        return isGraphql(command.args)
+          ? ok(pullRequest('MERGED'))
+          : ok({ total_count: 0, workflow_runs: [] });
+      };
+      return { service: new PullRequestLifecycleService(run, noGlab), calls };
+    }
+
+    it('returns by the deadline with read-budget-spent for every pull request it could not reach, and no call ends after it', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(START);
+      const { service, calls } = slowService(4_000);
+      const deadline = START + 20_000;
+      let returnedAt = 0;
+
+      const reading = service
+        .readMany(
+          Array.from({ length: 40 }, (_, index) => ({
+            ...ref,
+            number: index + 1,
+          })),
+          deadline,
+        )
+        .then((reads) => {
+          returnedAt = Date.now();
+          return reads;
+        });
+      await vi.advanceTimersByTimeAsync(60_000);
+      const reads = [...(await reading).values()];
+
+      expect(returnedAt).toBeLessThanOrEqual(deadline);
+      expect(
+        Math.max(...calls.map((call) => call.endedAt)),
+      ).toBeLessThanOrEqual(deadline);
+      expect(reads.filter((read) => 'lifecycle' in read)).toHaveLength(
+        2 * LIFECYCLE_READ_CONCURRENCY,
+      );
+      expect(reads.filter((read) => 'unavailable' in read)).toEqual(
+        Array.from({ length: 40 - 2 * LIFECYCLE_READ_CONCURRENCY }, () => ({
+          unavailable: 'read-budget-spent',
+        })),
+      );
+    });
+
+    it('cuts a call the deadline ends in the middle and answers read-budget-spent, never timed-out, keeping nothing of it', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(START);
+      const { service, calls } = slowService(25_000);
+
+      const reading = service.readMany([ref], START + 12_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect([...(await reading).values()]).toEqual([
+        { unavailable: 'read-budget-spent' },
+      ]);
+      expect(calls.map((call) => call.timeoutMs)).toEqual([12_000]);
+
+      const again = service.readMany([ref], Infinity);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([...(await again).values()]).toEqual([
+        expect.objectContaining({ lifecycle: expect.anything() }),
+      ]);
+      expect(calls.map((call) => call.timeoutMs)).toEqual([
+        12_000,
+        GH_QUERY_TIMEOUT_MS,
+        GH_QUERY_TIMEOUT_MS,
+      ]);
+    });
+
+    it('answers a call that used its own full time timed-out, as before', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(START);
+      const { service } = slowService(GH_QUERY_TIMEOUT_MS + 1);
+
+      const reading = service.read(ref, START + 10 * GH_QUERY_TIMEOUT_MS);
+      await vi.advanceTimersByTimeAsync(2 * GH_QUERY_TIMEOUT_MS);
+
+      expect(await reading).toEqual({ unavailable: 'timed-out' });
+    });
+
+    it('answers the whole pull request read-budget-spent when too little time is left to list its Actions runs, and never remembers a reading without them', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(START);
+      const { service, calls } = slowService(3_000);
+
+      const reading = service.readMany([ref], START + 7_000);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect([...(await reading).values()]).toEqual([
+        { unavailable: 'read-budget-spent' },
+      ]);
+      expect(calls.map((call) => call.graphql)).toEqual([true]);
+
+      const later = service.readMany([ref], Infinity);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([...(await later).values()]).toEqual([
+        expect.objectContaining({
+          lifecycle: expect.objectContaining({ actionsRunsRead: true }),
+        }),
+      ]);
+    });
+  });
+
   it('reads up to eight pull requests at once and never more', async () => {
     let inFlight = 0;
     let most = 0;
@@ -259,6 +390,7 @@ describe('PullRequestLifecycleService', () => {
 
     const reads = await new PullRequestLifecycleService(run, noGlab).readMany(
       Array.from({ length: 20 }, (_, index) => ({ ...ref, number: index + 1 })),
+      Infinity,
     );
 
     expect(LIFECYCLE_READ_CONCURRENCY).toBe(8);
@@ -433,7 +565,7 @@ describe('PullRequestLifecycleService on GitLab', () => {
         : ok(mergeRequest()),
     );
 
-    await service.readMany([gitlabRef, { ...gitlabRef, number: 43 }]);
+    await service.readMany([gitlabRef, { ...gitlabRef, number: 43 }], Infinity);
 
     expect(glabCalls.filter(isAuth)).toHaveLength(1);
   });

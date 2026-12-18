@@ -548,13 +548,14 @@ export class AnalysisReportsService {
     if (!turn.team) {
       return null;
     }
+    const startedAt = Date.now();
     const folds = await this.threads.foldRuns(turn.team.runs);
     const index =
       versionIndex === null
         ? null
         : await versionIndex(turn.team.slug).catch(() => null);
     const pullRequests = await this.threads
-      .cardPullRequests(folds)
+      .cardPullRequests(folds, startedAt)
       .catch((error: unknown) => {
         this.logger.warn(
           `the card's pull requests could not be read: ${error instanceof Error ? error.message : String(error)}`,

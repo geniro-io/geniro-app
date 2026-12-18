@@ -50,6 +50,7 @@ import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
 import { systemAnalysisTurn } from '../utils/analysed-runs';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
+import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import { ChatWaterfallService } from './chat-waterfall.service';
 import type { HeldWorkService } from './held-work.service';
@@ -63,6 +64,7 @@ import { RunOutcomeHistoryService } from './run-outcome-history.service';
 import {
   fitToBudget,
   ITEM_TEXT_CHARS,
+  LIFECYCLE_READ_MARGIN_MS,
   OVERVIEW_BYTES,
   PAGE_BYTES,
   ThreadReaderService,
@@ -141,6 +143,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
   function newReader(
     lives?: PullRequestAfterDoneService,
     held?: Pick<HeldWorkService, 'turnHoldsOf'>,
+    toolCallDeadlinesMs: readonly number[] = [60_000, 300_000],
   ): ThreadReaderService {
     const em = orm.em.fork();
     itemDao = new ItemDao(em);
@@ -171,6 +174,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         }),
         all: () =>
           new Map([['claude', { toolCallMetric: claudeToolCallMetric }]]),
+        shortestToolCallDeadlineMs: () => Math.min(...toolCallDeadlinesMs),
       } as unknown as AgentAdapterRegistry,
       wallTurns,
       new RunOutcomeHistoryService(em, itemDao, {
@@ -2277,11 +2281,14 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         ],
       };
       const asked: string[][] = [];
+      const deadlines: number[] = [];
       const fakeLives = {
         forRuns: (
           runs: readonly { run: { id: string } }[],
+          deadline: number,
           only?: (key: string) => boolean,
         ) => {
+          deadlines.push(deadline);
           const entries = runs.flatMap(({ run }) => lives[run.id] ?? []);
           asked.push(
             entries
@@ -2307,8 +2314,10 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         mentioned: (
           _at: unknown,
           named: { owner?: string; repo?: string; number: number },
-        ) =>
-          Promise.resolve(
+          deadline: number,
+        ) => {
+          deadlines.push(deadline);
+          return Promise.resolve(
             named.number === 8761
               ? {
                   key: 'o/r#8761',
@@ -2320,12 +2329,206 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
                   read: { lifecycle },
                 }
               : null,
-          ),
+          );
+        },
       } as unknown as PullRequestAfterDoneService;
 
       beforeEach(() => {
         asked.length = 0;
+        deadlines.length = 0;
         reader = newReader(fakeLives);
+      });
+
+      describe('the time GitHub is given', () => {
+        afterEach(() => {
+          vi.restoreAllMocks();
+        });
+
+        const readAt = async (
+          start: number,
+          args: Parameters<ThreadReaderService['read']>[1],
+          slowMs: number,
+          toolCallDeadlinesMs?: readonly number[],
+        ): Promise<void> => {
+          const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+          await newReader(fakeLives, undefined, toolCallDeadlinesMs).read(
+            scope,
+            args,
+            () => {
+              now.mockReturnValue(start + slowMs);
+              return Promise.reject(new Error('the version index was slow'));
+            },
+          );
+        };
+
+        it('ends before the shortest tool-call window of any adapter hands back, counted from the start of the read and not from the end of the fold', async () => {
+          await readAt(
+            1_000_000,
+            { view: 'runs' },
+            20_000,
+            [300_000, 60_000, 86_400_000],
+          );
+
+          expect(deadlines).toEqual([
+            1_000_000 + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS,
+          ]);
+          expect(deadlines[0]!).toBeLessThan(
+            1_000_000 + toolCallHandBackMs(60_000),
+          );
+        });
+
+        it('widens with the shortest window, never with another adapter’s', async () => {
+          await readAt(1_000_000, { view: 'runs' }, 0, [300_000, 86_400_000]);
+
+          expect(deadlines).toEqual([
+            1_000_000 + toolCallHandBackMs(300_000) - LIFECYCLE_READ_MARGIN_MS,
+          ]);
+        });
+
+        it.each([
+          [
+            'view=pr listing a run’s pull requests',
+            { view: 'pr', runId: 'wf-new' },
+          ],
+          [
+            'view=pr for one pull request',
+            { view: 'pr', runId: 'wf-new', pullRequest: 'o/r#7' },
+          ],
+          [
+            'view=pr for one the run only links to',
+            { view: 'pr', runId: 'wf-new', pullRequest: '#8761' },
+          ],
+        ] as const)('gives %s the same deadline', async (_name, args) => {
+          await readAt(2_000_000, args, 15_000);
+
+          expect(deadlines.length).toBeGreaterThan(0);
+          for (const deadline of deadlines) {
+            expect(deadline).toBe(
+              2_000_000 + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS,
+            );
+          }
+        });
+      });
+
+      describe('a read that ran out of time', () => {
+        const spentLives = (spent: readonly string[]) =>
+          ({
+            forRuns: (runs: readonly { run: { id: string } }[]) =>
+              Promise.resolve(
+                new Map(
+                  runs.map(({ run }) => [
+                    run.id,
+                    (lives[run.id] ?? []).map((entry) =>
+                      spent.includes(entry.key)
+                        ? {
+                            ...entry,
+                            read: { unavailable: 'read-budget-spent' as const },
+                          }
+                        : entry,
+                    ),
+                  ]),
+                ),
+              ),
+            mentioned: () => Promise.resolve(null),
+          }) as unknown as PullRequestAfterDoneService;
+
+        it('says in the comparison which pull requests were not read and how to read them, and words each one’s entry the same way', async () => {
+          const answer = await newReader(spentLives(['o/r#7', 'o/r#9'])).read(
+            scope,
+            { view: 'runs' },
+          );
+
+          expect(answer.pullRequestsNotRead).toEqual({
+            count: 2,
+            listed: [
+              { pullRequest: 'o/r#7', runId: 'wf-new' },
+              { pullRequest: 'o/r#9', runId: 'wf-new' },
+            ],
+            why: expect.stringContaining('Not read is not zero'),
+            next: expect.stringMatching(
+              /again.*kept in memory.*merged one while the daemon runs.*open one for 10 minutes.*view=pr runId=<runId> pullRequest=<pullRequest>/s,
+            ),
+          });
+          expect(answer.runs).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                runId: 'wf-new',
+                pullRequests: [
+                  expect.objectContaining({
+                    pullRequest: 'o/r#7',
+                    lifecycle: null,
+                    lifecycleUnavailable: 'read-budget-spent',
+                    lifecycleUnavailableText: expect.stringContaining(
+                      'not read yet, which is not the same as no events',
+                    ),
+                  }),
+                  expect.objectContaining({
+                    pullRequest: 'o/r#9',
+                    lifecycle: null,
+                    lifecycleUnavailable: 'read-budget-spent',
+                  }),
+                ],
+              }),
+            ]),
+          );
+        });
+
+        it('counts a pull request two runs name once, and only those it did not read', async () => {
+          const spent = {
+            ...lives['wf-new']![1]!,
+            read: { unavailable: 'read-budget-spent' as const },
+          };
+          const answer = await newReader({
+            forRuns: (runs: readonly { run: { id: string } }[]) =>
+              Promise.resolve(
+                new Map(
+                  runs.map(({ run }) => [
+                    run.id,
+                    run.id === 'wf-gone' ? [] : [lives['wf-new']![0]!, spent],
+                  ]),
+                ),
+              ),
+            mentioned: () => Promise.resolve(null),
+          } as unknown as PullRequestAfterDoneService).read(scope, {
+            view: 'runs',
+          });
+
+          expect(answer.pullRequestsNotRead).toMatchObject({
+            count: 1,
+            listed: [{ pullRequest: 'o/r#9', runId: 'wf-new' }],
+          });
+        });
+
+        it('adds no note when every pull request was read or failed for another reason', async () => {
+          const answer = await newReader(spentLives([])).read(scope, {
+            view: 'runs',
+          });
+
+          expect(answer).not.toHaveProperty('pullRequestsNotRead');
+        });
+
+        it('lists them the same way for one run in view=pr, and tells the one asked about how to read it', async () => {
+          const listing = await newReader(spentLives(['o/r#7'])).read(scope, {
+            view: 'pr',
+            runId: 'wf-new',
+          });
+          const one = await newReader(spentLives(['o/r#7'])).read(scope, {
+            view: 'pr',
+            runId: 'wf-new',
+            pullRequest: 'o/r#7',
+          });
+
+          expect(listing.pullRequestsNotRead).toMatchObject({
+            count: 1,
+            listed: [{ pullRequest: 'o/r#7', runId: 'wf-new' }],
+          });
+          expect(one).toMatchObject({
+            pullRequest: 'o/r#7',
+            lifecycle: null,
+            lifecycleUnavailable: 'read-budget-spent',
+            lifecycleUnavailableText: expect.stringContaining('view=pr'),
+          });
+        });
       });
 
       it('gives each pull request of a run its life after the run said done, and lists one the run only touched', async () => {

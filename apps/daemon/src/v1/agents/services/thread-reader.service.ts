@@ -80,6 +80,7 @@ import {
   versionRef,
 } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
+import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import { toolMetricOf } from '../utils/tool-metric';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
@@ -91,6 +92,7 @@ import {
   type RunAtSnapshot,
   type RunPullRequestLife,
 } from './pull-request-after-done.service';
+import { OPEN_LIFECYCLE_TTL_MS } from './pull-request-lifecycle.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 import {
   type RunOutcomeHistory,
@@ -100,6 +102,16 @@ import { ThreadTimelineService } from './thread-timeline.service';
 
 /** The overview's byte budget — small enough to read whole, first. */
 export const OVERVIEW_BYTES = 12_000;
+
+/**
+ * What is left of the shortest tool-call window after GitHub is asked about
+ * the pull requests of a read: the answer is assembled, masked and carried
+ * back, and a `gh` call cut at the deadline is killed, in that time.
+ */
+export const LIFECYCLE_READ_MARGIN_MS = 6_000;
+
+/** How many of the pull requests an answer could not read it names one by one. */
+const NOT_READ_LISTED = 30;
 
 /** A goal's evidence as an overview past its budget quotes it. */
 const OVERVIEW_GOAL_EVIDENCE_CHARS = 300;
@@ -277,6 +289,38 @@ function pullRequestAsked(named: string): PullRequestAsked | null {
 }
 
 /**
+ * Which pull requests an answer could not read in its time, and how to go on;
+ * null when it read every one it could.
+ */
+function notReadPullRequests(
+  lives: ReadonlyMap<string, readonly RunPullRequestLife[]>,
+): Answer | null {
+  const spent = new Map<string, string>();
+  for (const [runId, entries] of lives) {
+    for (const { key, read } of entries) {
+      if (
+        'unavailable' in read &&
+        read.unavailable === 'read-budget-spent' &&
+        !spent.has(key)
+      ) {
+        spent.set(key, runId);
+      }
+    }
+  }
+  if (spent.size === 0) {
+    return null;
+  }
+  return {
+    count: spent.size,
+    listed: [...spent]
+      .slice(0, NOT_READ_LISTED)
+      .map(([pullRequest, runId]) => ({ pullRequest, runId })),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so GitHub and GitLab were not asked about these pull requests in time: their entries read lifecycle: null, lifecycleUnavailable: read-budget-spent. Not read is not zero — report them as not read, never as having no events.',
+    next: `Read the same view again: every pull request already read is kept in memory (a merged one while the daemon runs, an open one for ${OPEN_LIFECYCLE_TTL_MS / 60_000} minutes), so the next read spends its time on the rest. view=pr runId=<runId> pullRequest=<pullRequest> reads one of them alone.`,
+  };
+}
+
+/**
  * A run's pull requests for view=runs: each recorded one with its newest
  * outcome's figures, then each one it only opened or touched, every one with
  * its GitHub life when that was read.
@@ -420,6 +464,7 @@ export class ThreadReaderService {
     /** Every run the team has, which the stats module measures. */
     population: TeamPopulationReader | null = null,
   ): Promise<Answer> {
+    const startedAt = Date.now();
     if (args.view === 'history' || args.view === 'spend') {
       return {
         error: 'UNSUPPORTED',
@@ -476,6 +521,7 @@ export class ThreadReaderService {
             population === null
               ? null
               : await population(turn.team.slug).catch(() => null),
+            this.lifecycleDeadline(startedAt),
           )),
         offset,
       );
@@ -508,7 +554,13 @@ export class ThreadReaderService {
         return this.item(source, args, em);
       case 'pr':
         return pagedAnswer(
-          await this.pullRequest(source, run, args.pullRequest, em),
+          await this.pullRequest(
+            source,
+            run,
+            args.pullRequest,
+            em,
+            this.lifecycleDeadline(startedAt),
+          ),
           args.offset ?? 0,
         );
       case 'team':
@@ -797,6 +849,7 @@ export class ThreadReaderService {
     run: Run,
     named: string | undefined,
     em: EntityManager,
+    deadline: number,
   ): Promise<Answer> {
     if (this.pullRequestLives === undefined) {
       return {
@@ -815,26 +868,28 @@ export class ThreadReaderService {
       outcomes: outcomes.pullRequests,
     };
     if (named === undefined) {
-      const lives = await this.livesOf([atSnapshot]);
+      const lives = await this.livesOf([atSnapshot], deadline);
+      const notRead = notReadPullRequests(lives);
       return maskedAnswer({
         runId: run.id,
         pullRequests: pullRequestEntries(
           outcomes.pullRequests,
           lives.get(run.id) ?? [],
         ),
+        ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
         next: 'view=pr pullRequest=<owner/repo#N> (GitLab: <host/group/project!N>) is one of them as a timeline beside the run.',
       });
     }
     const candidates =
-      (await this.pullRequestLives.forRuns([atSnapshot], () => false)).get(
-        run.id,
-      ) ?? [];
+      (
+        await this.pullRequestLives.forRuns([atSnapshot], deadline, () => false)
+      ).get(run.id) ?? [];
     const asked = pullRequestAsked(named);
     const match = asked === null ? null : matchPullRequest(asked, candidates);
     const mentioned =
       asked === null || match !== null
         ? null
-        : await this.pullRequestLives.mentioned(atSnapshot, asked);
+        : await this.pullRequestLives.mentioned(atSnapshot, asked, deadline);
     if (match === null && mentioned === null) {
       return {
         error: 'UNKNOWN_PULL_REQUEST',
@@ -847,6 +902,7 @@ export class ThreadReaderService {
       (
         await this.pullRequestLives.forRuns(
           [atSnapshot],
+          deadline,
           (key) => key === match!.key,
         )
       )
@@ -908,6 +964,7 @@ export class ThreadReaderService {
   private async outcomesAndLives(
     folds: readonly RunFold[],
     em: EntityManager,
+    deadline: number,
   ): Promise<{
     recorded: Map<string, RunOutcomeHistory>;
     lives: Map<string, RunPullRequestLife[]>;
@@ -930,14 +987,39 @@ export class ThreadReaderService {
         outcomes: history.pullRequests,
       });
     }
-    return { recorded, lives: await this.livesOf(runs) };
+    return { recorded, lives: await this.livesOf(runs, deadline) };
   }
 
-  /** The folded runs' pull requests with their GitHub life, for the card's figures. */
+  /**
+   * The folded runs' pull requests with their GitHub life, for the card's
+   * figures, read in the time a read that began at `startedAt` has.
+   */
   async cardPullRequests(
     folds: readonly RunFold[],
+    startedAt: number,
   ): Promise<Map<string, RunPullRequestLife[]>> {
-    return (await this.outcomesAndLives(folds, this.em.fork())).lives;
+    return (
+      await this.outcomesAndLives(
+        folds,
+        this.em.fork(),
+        this.lifecycleDeadline(startedAt),
+      )
+    ).lives;
+  }
+
+  /**
+   * The instant by which an analysis read that began at `startedAt` must have
+   * asked GitHub about every pull request it will: the shortest tool-call
+   * window any CLI geniro drives holds a call open for, less the margin the
+   * rest of the answer needs. The fold and every other read of the answer
+   * spend from the same window, so a slow one leaves GitHub less.
+   */
+  private lifecycleDeadline(startedAt: number): number {
+    return (
+      startedAt +
+      toolCallHandBackMs(this.adapters.shortestToolCallDeadlineMs()) -
+      LIFECYCLE_READ_MARGIN_MS
+    );
   }
 
   /**
@@ -946,10 +1028,11 @@ export class ThreadReaderService {
    */
   private async livesOf(
     runs: readonly RunAtSnapshot[],
+    deadline: number,
   ): Promise<Map<string, RunPullRequestLife[]>> {
     return this.pullRequestLives === undefined || runs.length === 0
       ? new Map()
-      : this.pullRequestLives.forRuns(runs);
+      : this.pullRequestLives.forRuns(runs, deadline);
   }
 
   /**
@@ -963,12 +1046,18 @@ export class ThreadReaderService {
     analysedRuns: readonly AnalysedRun[],
     index: TeamVersionIndex | null,
     population: RecommendationsTeamPopulation | null,
+    deadline: number,
   ): Promise<Answer> {
     const em = this.em.fork();
     const folded: FoldedRun[] = [];
     const runs: Answer[] = [];
     const sampled = await this.foldRuns(analysedRuns);
-    const { recorded, lives } = await this.outcomesAndLives(sampled, em);
+    const { recorded, lives } = await this.outcomesAndLives(
+      sampled,
+      em,
+      deadline,
+    );
+    const notRead = notReadPullRequests(lives);
     const flagCounts =
       (await this.flagDao?.countsByRun(
         analysedRuns.map((analysed) => analysed.runId),
@@ -1020,6 +1109,7 @@ export class ThreadReaderService {
       currentVersion: index === null ? null : versionRef(index.current, index),
       runsRead: runs.length,
       population,
+      ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
       runs,
       versions: versionFigures(folded, index),
       nodes: nodeFigures(folded),

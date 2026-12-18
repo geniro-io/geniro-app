@@ -1005,7 +1005,7 @@ describe('listings', () => {
     ).resolves.toEqual({
       ok: false,
       reason:
-        'codex could not open a thread to list from: workspace not trusted',
+        'Codex could not open a thread to list from: workspace not trusted',
     });
   });
 
@@ -1093,6 +1093,22 @@ describe('switching an MCP server', () => {
     ).rejects.toThrow('config is read-only');
   });
 
+  it('names Codex when it does not say where a server is defined, and toggles nothing', async () => {
+    const { groupSpawnFn, calls } = oneshotSpawn(
+      '{"id":1,"result":{}}\n{"id":2,"error":{"code":-32600,"message":"config unreadable"}}\n',
+    );
+    await expect(
+      adapterWith({ groupSpawnFn }).setMcpServerEnabled(
+        '/repo',
+        'linear',
+        true,
+      ),
+    ).rejects.toThrow(
+      'Codex did not say where "linear" is defined, so it was left as it is: config unreadable',
+    );
+    expect(sentMethods(calls[0]!.stdin)).not.toContain('config/value/write');
+  });
+
   it('refuses a name its config key could not address, before spawning', async () => {
     const { groupSpawnFn, calls } = oneshotSpawn(answered({}));
     await expect(
@@ -1113,7 +1129,7 @@ describe('switching an MCP server', () => {
         'other_builtin',
         false,
       ),
-    ).rejects.toThrow('is not defined in codex');
+    ).rejects.toThrow('is not defined in Codex');
     expect(calls).toHaveLength(1);
     expect(sentMethods(calls[0]!.stdin)).not.toContain('config/value/write');
   });
@@ -1285,7 +1301,7 @@ describe('editing the MCP servers', () => {
       servers: null,
       path: null,
       version: null,
-      unavailableReason: 'codex refused to read its config: bad toml',
+      unavailableReason: 'Codex refused to read its config: bad toml',
     });
   });
 
@@ -1304,7 +1320,7 @@ describe('editing the MCP servers', () => {
       unreadable: [
         {
           file: '/Users/x/.codex-work/config.toml',
-          reason: 'codex refused to read it (bad toml)',
+          reason: 'Codex refused to read it (bad toml)',
         },
       ],
     });
@@ -1366,6 +1382,20 @@ describe('editing the MCP servers', () => {
     expect(calls).toHaveLength(1);
   });
 
+  it('names Codex when it never answers the request to write its config', async () => {
+    const { groupSpawnFn } = oneshotSpawn([
+      answered(userLayer({})),
+      '{"id":1,"result":{}}\n',
+    ]);
+    await expect(
+      adapterWith({ groupSpawnFn }).writeMcpConfigDocument({
+        configDir: null,
+        servers: { bad: { command: 'x' } },
+        expectedVersion: 'sha256:v1',
+      }),
+    ).rejects.toThrow('Codex did not answer the request to write its config');
+  });
+
   it('surfaces codex’s own validation refusal of a write', async () => {
     const { groupSpawnFn } = oneshotSpawn([
       answered(userLayer({})),
@@ -1379,7 +1409,7 @@ describe('editing the MCP servers', () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      reason: 'codex refused the change: invalid transport',
+      reason: 'Codex refused the change: invalid transport',
     });
   });
 
@@ -1419,7 +1449,7 @@ describe('editing the MCP servers', () => {
       }).addMcpServer({ configDir: null, server: STDIO_SPEC }),
     ).resolves.toEqual({
       ok: false,
-      reason: 'codex did not add the server: Error: something codex said',
+      reason: 'Codex did not add the server: Error: something codex said',
     });
   });
 
@@ -2288,7 +2318,7 @@ describe('CodexAdapter.deleteSessionTranscript', () => {
 
     expect(result).toEqual({
       deleted: false,
-      reason: `codex refused: no rollout found for thread id ${THREAD}`,
+      reason: `Codex refused: no rollout found for thread id ${THREAD}`,
     });
   });
 });

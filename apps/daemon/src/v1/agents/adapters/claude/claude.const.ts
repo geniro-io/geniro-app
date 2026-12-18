@@ -1709,7 +1709,7 @@ export const CLAUDE_MCP_DETAIL_SEPARATOR = '—';
  * an empty listing: only one of the two is a fact about their configuration.
  */
 export const CLAUDE_MCP_LIST_FAILED_MESSAGE =
-  'could not read MCP servers — claude did not answer';
+  'could not read MCP servers — Claude did not answer';
 
 /**
  * Printed INSTEAD of any rows when the folder has none. It is the only thing
@@ -1721,7 +1721,7 @@ export const CLAUDE_MCP_EMPTY_MARKER = 'No MCP servers configured';
 
 /** Shown when the CLI answered but nothing in its output looked like a row. */
 export const CLAUDE_MCP_LIST_UNREADABLE_MESSAGE =
-  'could not read MCP servers — the claude output format may have changed';
+  'could not read MCP servers — the Claude output format may have changed';
 
 // ── Context compaction ────────────────────────────────────────────────────
 
@@ -2027,7 +2027,7 @@ export const CLAUDE_ABORTED_TERMINAL_REASONS: ReadonlySet<string> = new Set([
 // ── Messages ──────────────────────────────────────────────────────────────
 
 /** Fallback for an error `result` line that carries no text of its own. */
-export const CLAUDE_RUN_FAILED_MESSAGE = 'claude run failed';
+export const CLAUDE_RUN_FAILED_MESSAGE = 'Claude run failed';
 
 /**
  * What an {@link CLAUDE_ABORTED_TERMINAL_REASONS} turn says instead, when the
@@ -2038,7 +2038,7 @@ export const CLAUDE_RUN_FAILED_MESSAGE = 'claude run failed';
  * putting a sentence where the raw value used to be.
  */
 export const CLAUDE_TURN_ABORTED_MESSAGE =
-  'claude stopped this turn before it finished — the stream was interrupted rather than refused. The conversation is intact: send the message again to carry on.';
+  'Claude stopped this turn before it finished — the stream was interrupted rather than refused. The conversation is intact: send the message again to carry on.';
 
 /** What the CLI is told when the user denies a permission request. */
 export const CLAUDE_DENY_MESSAGE = 'Denied by the user in Geniro';
@@ -2101,7 +2101,7 @@ export const CLAUDE_PERMISSION_CHANNEL_FAILURE_MARKERS: readonly string[] = [
 
 /** The `system` item a user sees when the channel above has dropped. */
 export const CLAUDE_PERMISSION_CHANNEL_FAILURE_NOTICE =
-  'claude could not reach its permission channel for that tool call, so the CLI refused it — this was not your decision, and the turn continues.';
+  'Claude could not reach its permission channel for that tool call, so the CLI refused it — this was not your decision, and the turn continues.';
 
 /**
  * How the CLI (2.1.346) opens its note to the model on a call its Stop cut off:

@@ -27,6 +27,7 @@ Every styled element goes through the layers in order: token → primitive → s
 
 ## The one home for…
 
+- An agent's name in a line of words: `agentShortName` (`agent-identity.ts`, the capitalised short name the daemon publishes: Claude, Codex, Grok, Cursor). `agentDisplayName` (Cursor (legacy), Grok Build) only where the name is a heading: an agent picker's options, onboarding's agent cards, the Settings preview's caption, the hover title of Stats' By agent rows. A model's name wherever several agents' models are named at once: `useModelNameLookup` (`chats/use-model-display-name.ts`), the model menu's label, never the id.
 - Control-chip look: `chip`. `look` picks the sheet's shape: `flat` (no ground until hover), `h` (the chips tone), `pill` (the composer's "where" pill), `suggestion` (a fast action). `select`'s `ghost` variant is built from it; a trailing `ChipChevron` marks a picker, so never put one on a static chip.
 - A row of items on one centre line: `ui/row.tsx` (`Row`, and `RowText` for a text that gives way with an ellipsis). Never a row of its own with a vertical margin on an item.
 - A fold's chevron: `ui/fold-chevron.tsx` (`FoldChevron`, `open`).

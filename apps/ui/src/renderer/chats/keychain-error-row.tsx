@@ -1,7 +1,7 @@
 import type React from 'react';
 import { useContext } from 'react';
 
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { ErrorText } from '../components/error-text';
 import { KeychainUnreadableNote } from '../components/keychain-unreadable-note';
 import { Button } from '../components/ui/button';
@@ -24,7 +24,7 @@ export function KeychainErrorRow({
   message: string;
 }): React.JSX.Element {
   const { checking, failed, recheck } = useSavedLoginRecheck();
-  const agentName = agentDisplayName(
+  const agentName = agentShortName(
     useContext(AgentIdentityContext),
     account.agent,
   );

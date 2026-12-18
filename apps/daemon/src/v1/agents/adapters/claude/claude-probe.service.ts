@@ -37,7 +37,7 @@ export const CLAUDE_UNPROBED_VERDICT: ClaudeModesVerdict = {
   plan: 'unknown',
   version: null,
   probedAt: null,
-  reason: 'claude permission modes have not been probed yet',
+  reason: 'Claude permission modes have not been probed yet',
 };
 
 /**
@@ -294,7 +294,7 @@ export class ClaudeProbeService implements ClaudeModeProbe {
     } catch (err) {
       return {
         status: 'unknown',
-        reason: `claude ${mode} probe failed to start: ${err instanceof Error ? err.message : String(err)}`,
+        reason: `Claude ${mode} probe failed to start: ${err instanceof Error ? err.message : String(err)}`,
         genuine: false,
       };
     } finally {
@@ -314,7 +314,7 @@ export class ClaudeProbeService implements ClaudeModeProbe {
     if (timedOut) {
       return {
         status: 'unknown',
-        reason: `claude ${mode} probe timed out after ${Math.round(this.turnTimeoutMs / 1000)}s`,
+        reason: `Claude ${mode} probe timed out after ${Math.round(this.turnTimeoutMs / 1000)}s`,
         genuine: false,
       };
     }
@@ -324,14 +324,14 @@ export class ClaudeProbeService implements ClaudeModeProbe {
       );
       return {
         status: 'fail',
-        reason: `installed claude does not support --permission-mode ${mode}`,
+        reason: `installed Claude does not support --permission-mode ${mode}`,
         genuine: true,
       };
     }
     return {
       status: 'unknown',
       reason:
-        lastError ?? `claude exited before its session line (${mode} probe)`,
+        lastError ?? `Claude exited before its session line (${mode} probe)`,
       genuine: false,
     };
   }

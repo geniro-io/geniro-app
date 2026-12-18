@@ -18,7 +18,7 @@ import type {
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   ChatsApi,
   TaskBlocker,
@@ -380,9 +380,7 @@ export function TaskDetail({
   const measured = hasThread && (workedMs !== null || spentUsd !== null);
   const identities = useContext(AgentIdentityContext);
   const agentName =
-    task.agentKind === null
-      ? null
-      : agentDisplayName(identities, task.agentKind);
+    task.agentKind === null ? null : agentShortName(identities, task.agentKind);
   const actor =
     attached && archive.run !== null
       ? attachedThreadLabel(archive.run, teams, identities)

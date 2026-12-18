@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 
+import { agentShortName } from '../agent-identity';
 import type {
   AgentKind,
   AgentModel,
@@ -117,8 +118,7 @@ export function MemberRunsOn({
   );
   const choice = memberChoice(member);
   const agentLabelOf = (agent: AgentKind): string =>
-    capabilities?.agents.find((entry) => entry.agent === agent)?.displayName ??
-    agent;
+    agentShortName(capabilities?.agents ?? [], agent);
   const teamModels = useAgentModels(
     scopeOf === null ? null : agentsApi,
     teamMember.agent,

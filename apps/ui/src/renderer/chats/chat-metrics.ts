@@ -1,6 +1,6 @@
 import { createContext, useMemo } from 'react';
 
-import { agentDisplayName } from '../agent-identity';
+import { agentShortName } from '../agent-identity';
 import type {
   AgentIdentityCapability,
   ChatMetricsDto,
@@ -55,7 +55,7 @@ export function planAccountLabel(
     return null;
   }
   return {
-    agent: agentDisplayName(identities, account.agent),
+    agent: agentShortName(identities, account.agent),
     profile:
       account.configDir === null
         ? 'Default profile'

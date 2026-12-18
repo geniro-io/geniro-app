@@ -2,7 +2,7 @@ import { ChevronRight, RotateCcw } from 'lucide-react';
 import { useContext } from 'react';
 
 import type { ProfileColor } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentKind,
   Team,
@@ -65,7 +65,7 @@ function ChangeValue({
   }
   switch (change.field) {
     case 'agent':
-      return <>{agentDisplayName(identities, value as AgentKind)}</>;
+      return <>{agentShortName(identities, value as AgentKind)}</>;
     case 'model':
       return (
         <>
@@ -224,7 +224,7 @@ export function ProjectTeamChanges({
               const member = memberOf(change.memberId);
               const who =
                 member === undefined
-                  ? `Every ${agentDisplayName(identities, change.cli ?? 'claude')} member`
+                  ? `Every ${agentShortName(identities, change.cli ?? 'claude')} member`
                   : member.name.trim() || member.id;
               const agent =
                 change.cli ??

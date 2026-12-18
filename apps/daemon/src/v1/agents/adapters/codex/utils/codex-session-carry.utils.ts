@@ -40,7 +40,7 @@ export async function carryCodexSession(input: {
     ) {
       return {
         carried: false,
-        reason: 'codex did not locate this thread inside the previous home',
+        reason: 'Codex did not locate this thread inside the previous home',
       };
     }
     await mkdir(input.toHome, { recursive: true });

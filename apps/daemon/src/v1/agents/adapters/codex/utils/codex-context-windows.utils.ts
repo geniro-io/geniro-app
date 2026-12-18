@@ -96,7 +96,7 @@ export function codexContextWindowListing(
     return {
       windows: [],
       unavailableReason:
-        "codex's model catalog states no window sizes for this model",
+        "Codex's model catalog states no window sizes for this model",
       unavailableKind: 'unreadable',
       exact: false,
     };
@@ -104,7 +104,7 @@ export function codexContextWindowListing(
   if (windows.maxTokens <= windows.defaultTokens) {
     return {
       windows: [],
-      unavailableReason: `codex runs this model at its one window, ${codexWindowLabel(windows.defaultTokens)}`,
+      unavailableReason: `Codex runs this model at its one window, ${codexWindowLabel(windows.defaultTokens)}`,
       unavailableKind: 'fixed-window',
       exact: true,
     };

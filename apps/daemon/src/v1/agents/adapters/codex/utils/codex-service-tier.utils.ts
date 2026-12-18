@@ -39,7 +39,7 @@ export function codexModelParameterListing(
   if (models.length === 0) {
     return {
       parameters: [],
-      unavailableReason: `codex could not be asked which settings ${name} offers`,
+      unavailableReason: `Codex could not be asked which settings ${name} offers`,
       exact: false,
     };
   }

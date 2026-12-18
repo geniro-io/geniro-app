@@ -2,6 +2,7 @@ import { ArrowUp, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 
 import type { ConfigProfile } from '../../shared/contracts';
+import { agentShortName } from '../agent-identity';
 import type {
   AgentKind,
   ApprovalMode as TeamApproval,
@@ -435,9 +436,7 @@ function PoolToolsRow({
       }
     }
   }, [settledToken, ownsSignIn, refreshMcp]);
-  const agentLabel =
-    capabilities?.agents.find((entry) => entry.agent === member.agent)
-      ?.displayName ?? member.agent;
+  const agentLabel = agentShortName(capabilities?.agents ?? [], member.agent);
 
   return (
     <div

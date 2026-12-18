@@ -401,9 +401,9 @@ export class ClaudeAdapter extends AgentAdapter {
       identity: {
         displayName: 'Claude',
         shortName: 'Claude',
-        summary: 'Anthropic Claude, driven headlessly via the claude CLI.',
+        summary: 'Anthropic Claude, driven headlessly via the Claude CLI.',
         details: [
-          'Runs one turn per member, headlessly through the claude CLI.',
+          'Runs one turn per member, headlessly through the Claude CLI.',
           'Tool approvals are per member — set the member to auto or ask.',
           'Model is configurable per member (empty = the CLI default).',
         ],
@@ -484,7 +484,7 @@ export class ClaudeAdapter extends AgentAdapter {
        */
       hostQuestionDeferredReason: null,
       resumeKeepsInstructionsReason:
-        'a resumed claude session keeps the system prompt its transcript recorded when it started (its prompt_snapshot) and sends nothing of a new --append-system-prompt (measured on 2.1.331)',
+        'a resumed Claude session keeps the system prompt its transcript recorded when it started (its prompt_snapshot) and sends nothing of a new --append-system-prompt (measured on 2.1.331)',
       // MEASURED on 2.1.295 (2026-10-21) against a stub MCP server: a call
       // under `default` and `acceptEdits` is held for permission (answered on
       // the stdio permission channel), and `plan` refuses it outright.
@@ -550,7 +550,7 @@ export class ClaudeAdapter extends AgentAdapter {
             to: 'ask',
             /** `acceptEdits` still runs on a probed FAIL — every edit just asks first. */
             reason:
-              "installed claude does not support acceptEdits — this turn runs as 'ask'",
+              "installed Claude does not support acceptEdits — this turn runs as 'ask'",
           },
         },
         /** Four honoured modes — the sole-mode collapse never applies to claude. */
@@ -588,7 +588,7 @@ export class ClaudeAdapter extends AgentAdapter {
       options: [
         {
           id: CLAUDE_BROWSER_TOOLS_OPTION,
-          label: 'Let claude drive your browser (Claude in Chrome)',
+          label: 'Let Claude drive your browser (Claude in Chrome)',
           description: `Needs Anthropic’s Chrome extension in a running Chrome. ${AGENT_OPTION_TIMING}`,
           defaultValue: true,
         },
@@ -599,7 +599,7 @@ export class ClaudeAdapter extends AgentAdapter {
       // IS how a turn opens. Left unhandled it would send the retry's empty
       // string as an ordinary user message and bill a turn for it.
       resumeOnlyUnavailableReason:
-        'claude cannot reopen a conversation without sending a message — send your next message and it continues from where it left off',
+        'Claude cannot reopen a conversation without sending a message — send your next message and it continues from where it left off',
       promptCacheWarmupUnavailableReason: null,
       /**
        * True: this vocabulary belongs to the BINARY, not to a model — the same
@@ -617,7 +617,7 @@ export class ClaudeAdapter extends AgentAdapter {
        * every `unavailableReason` on this config follows.
        */
       contextWindowsUnavailableReason:
-        'claude runs each model at its own context window — pick a different model to change it',
+        'Claude runs each model at its own context window — pick a different model to change it',
       /**
        * The aliases `claude --model` documents: each resolves to the latest
        * model of its tier, so they stay correct across releases without an app
@@ -751,9 +751,9 @@ export class ClaudeAdapter extends AgentAdapter {
          * promise the agent tools it will not have.
          */
         interactiveOnlyNote:
-          'claude also loads claude-in-chrome and computer-use in its own interactive session. They are not loaded in the headless turns geniro runs, so they are not listed here.',
+          'Claude also loads claude-in-chrome and computer-use in its own interactive session. They are not loaded in the headless turns geniro runs, so they are not listed here.',
         userDisabledReason:
-          'switched off in your own claude settings, which geniro cannot re-enable',
+          'switched off in your own Claude settings, which geniro cannot re-enable',
         /** `claude mcp login <name>` — probe-verified on 2.1.223. */
         loginArgs: CLAUDE_MCP_LOGIN_ARGS,
         loginUnavailableReason: null,
@@ -792,7 +792,7 @@ export class ClaudeAdapter extends AgentAdapter {
          * exists to prevent.
          */
         approveUnavailableReason:
-          'claude approves a project server in its own /mcp screen, which a headless turn cannot open',
+          'Claude approves a project server in its own /mcp screen, which a headless turn cannot open',
         /**
          * Five minutes, and it is the TRANSPORT's figure rather than the tool
          * timeout geniro writes into the per-turn `--mcp-config`
@@ -2554,8 +2554,8 @@ export class ClaudeAdapter extends AgentAdapter {
       ok: false,
       reason:
         said === ''
-          ? 'claude did not add the server and said nothing about why'
-          : `claude did not add the server: ${said.slice(-500)}`,
+          ? 'Claude did not add the server and said nothing about why'
+          : `Claude did not add the server: ${said.slice(-500)}`,
     };
   }
 

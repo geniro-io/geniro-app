@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 
 import { TOOL_CALL_LOG_RETENTION_CHOICES } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentIdentityCapability,
   ToolUsageListDto,
@@ -168,7 +168,7 @@ function agentNames(
   identities: readonly AgentIdentityCapability[],
 ): string {
   return row.agents
-    .map((agent) => agentDisplayName(identities, agent))
+    .map((agent) => agentShortName(identities, agent))
     .join(' · ');
 }
 
@@ -763,7 +763,7 @@ function ToolCardDialog({
                 label:
                   item.agentKind === null
                     ? 'Unknown'
-                    : agentDisplayName(identities, item.agentKind),
+                    : agentShortName(identities, item.agentKind),
                 calls: item.calls,
                 errors: item.errors,
               }))}

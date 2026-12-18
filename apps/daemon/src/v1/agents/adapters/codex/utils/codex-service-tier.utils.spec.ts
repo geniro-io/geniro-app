@@ -102,7 +102,7 @@ describe('codexModelParameterListing', () => {
     expect(codexModelParameterListing('gpt-6.1-sol', [])).toMatchObject({
       parameters: [],
       unavailableReason:
-        'codex could not be asked which settings gpt-6.1-sol offers',
+        'Codex could not be asked which settings gpt-6.1-sol offers',
       exact: false,
     });
     expect(codexModelParameterListing('other', [model()])).toMatchObject({

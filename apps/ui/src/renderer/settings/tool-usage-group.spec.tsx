@@ -277,7 +277,7 @@ describe('ToolUsageGroup', () => {
       ...container.querySelectorAll('[data-slot="tool-usage-row"]'),
     ].map((node) => node.querySelectorAll('span')[1]?.textContent);
     expect(lines).toEqual([
-      'Claude Code · Codex',
+      'Claude · Codex',
       'CLI tool',
       'Geniro',
       'MCP · github',
@@ -467,8 +467,16 @@ describe('ToolUsageGroup', () => {
     expect(text).toContain('2,048 chars');
     expect(
       card.querySelector('[data-slot="tool-card-kind"]')?.textContent,
-    ).toBe('CLI tool · Claude Code');
-    expect(text).toContain('Claude Code');
+    ).toBe('CLI tool · Claude');
+    const byCli = [...card.querySelectorAll('section')].find(
+      (section) => section.querySelector('h3')?.textContent === 'By CLI',
+    );
+    expect(
+      [...(byCli?.querySelectorAll('li span') ?? [])].map(
+        (span) => span.textContent,
+      ),
+    ).toEqual(['Claude', '20 calls · 4 errors']);
+    expect(text).not.toContain('Claude Code');
     expect(text).toContain('Alpha');
     expect(text).toContain('No project');
     expect(text).toContain('Sub-agent');

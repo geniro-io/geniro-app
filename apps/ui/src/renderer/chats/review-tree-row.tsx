@@ -56,6 +56,27 @@ export function splitName(name: string): [string, string] {
 }
 
 /** A name shortened to what `fits` allows: its start cut first, behind one ellipsis, its extension kept whole. */
+const KEPT_START = 3;
+
+function longestCut(
+  head: string,
+  tail: string,
+  fits: (candidate: string) => boolean,
+): number {
+  let low = 0;
+  let high = head.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (fits(`${head.slice(0, middle)}…${tail}`)) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return Math.max(0, low);
+}
+
+/** A name shortened to what `fits` allows: its start cut first, behind one ellipsis, its extension kept whole — from its first dot, or only its last extension when that leaves a few more letters of its start. */
 export function fitName(
   name: string,
   fits: (candidate: string) => boolean,
@@ -64,18 +85,17 @@ export function fitName(
     return name;
   }
   const [head, tail] = splitName(name);
-  const cut = (keep: number): string => `${head.slice(0, keep)}…${tail}`;
-  let low = 0;
-  let high = head.length - 1;
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2);
-    if (fits(cut(middle))) {
-      low = middle;
-    } else {
-      high = middle - 1;
+  const keep = longestCut(head, tail, fits);
+  const last = name.lastIndexOf('.');
+  if (keep < KEPT_START && last > 0 && name.length - last < tail.length) {
+    const shortHead = name.slice(0, last);
+    const shortTail = name.slice(last);
+    const shortKeep = longestCut(shortHead, shortTail, fits);
+    if (shortKeep >= KEPT_START) {
+      return `${shortHead.slice(0, shortKeep)}…${shortTail}`;
     }
   }
-  return cut(Math.max(0, low));
+  return `${head.slice(0, keep)}…${tail}`;
 }
 
 function TreeName({ name }: { name: string }): React.JSX.Element {

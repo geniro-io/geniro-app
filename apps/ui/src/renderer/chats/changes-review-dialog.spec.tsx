@@ -3095,6 +3095,56 @@ describe('ChangesReviewDialog — a Viewed file’s tick takes its kind’s plac
   });
 });
 
+describe('ChangesReviewDialog — a Viewed file’s tick wears its kind’s hue', () => {
+  const ADDED_FILE = change({
+    path: 'src/new.ts',
+    status: 'added',
+    diff: '@@ -0,0 +1,1 @@\n+export const a = 1;',
+    added: 1,
+    removed: 0,
+  });
+  const DELETED_FILE = change({
+    path: 'src/old.ts',
+    status: 'deleted',
+    diff: '@@ -1,1 +0,0 @@\n-export const b = 2;',
+    added: 0,
+    removed: 1,
+  });
+
+  it.each([
+    ['src/new.ts', 'added', 'text-success'],
+    ['src/old.ts', 'deleted', 'text-destructive'],
+    ['src/a.ts', 'modified', 'text-muted-foreground'],
+  ])(
+    'ticks %s, a file %s, in %s, named with its kind',
+    async (path, kind, tone) => {
+      await mount(
+        screen({
+          changes: [FILE_A, ADDED_FILE, DELETED_FILE],
+          review: review({ comments: [comment({ path })] }),
+        }),
+      );
+      await press(must(`Viewed ${path}`));
+
+      const row = document.querySelector<HTMLElement>(
+        `[role="treeitem"][title="${path}"]`,
+      )!;
+      const tick = row.querySelector<HTMLElement>('[data-slot="tree-viewed"]')!;
+      expect(tick.getAttribute('aria-label')).toBe(`Viewed · ${kind}`);
+      expect(tick.className).toContain(tone);
+      for (const other of [
+        'text-success',
+        'text-destructive',
+        'text-muted-foreground',
+      ].filter((one) => one !== tone)) {
+        expect(tick.className).not.toContain(other);
+      }
+      expect(row.querySelectorAll('[data-slot="tree-viewed"]')).toHaveLength(1);
+      expect(row.querySelector('[data-slot="tree-comments"]')).not.toBeNull();
+    },
+  );
+});
+
 describe('fitName', () => {
   const upTo = (room: number) => (candidate: string) =>
     candidate.length <= room;
@@ -3107,8 +3157,13 @@ describe('fitName', () => {
     expect(fitName('agents-panel.spec.tsx', upTo(14))).toBe('agen….spec.tsx');
   });
 
-  it('keeps the extension whole when only it fits', () => {
-    expect(fitName('Chats.spec.tsx', upTo(10))).toBe('….spec.tsx');
+  it('keeps only the last extension when that leaves a few letters of the start', () => {
+    expect(fitName('Chats.spec.tsx', upTo(10))).toBe('Chats….tsx');
+    expect(fitName('Chats.spec.tsx', upTo(8))).toBe('Cha….tsx');
+  });
+
+  it('keeps the extension whole when even that leaves no room for the start', () => {
+    expect(fitName('Chats.spec.tsx', upTo(7))).toBe('….spec.tsx');
     expect(fitName('Chats.spec.tsx', upTo(3))).toBe('….spec.tsx');
   });
 });

@@ -191,6 +191,14 @@ function sumMarks(
   };
 }
 
+/** A Viewed file's tick in its kind's hue: green for a file added, red for one deleted, quiet for any other change. */
+function viewedTickTone(status: GitChange['status']): string {
+  if (status === 'added' || status === 'untracked') {
+    return 'text-success';
+  }
+  return status === 'deleted' ? 'text-destructive' : 'text-muted-foreground';
+}
+
 const PULL_REQUEST_PLACE = 'pull-request:';
 
 const FILES_PANE_DEFAULT = 248;
@@ -1637,7 +1645,7 @@ function FilteredTree({
                 role="img"
                 aria-label={`Viewed · ${status.label}`}
                 title={`Viewed · ${status.label}`}
-                className="flex text-success">
+                className={cn('flex', viewedTickTone(file.change.status))}>
                 <Check className="size-[14px]" aria-hidden />
               </span>
             ) : (

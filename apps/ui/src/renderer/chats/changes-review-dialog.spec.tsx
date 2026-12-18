@@ -2906,22 +2906,25 @@ describe('splitName', () => {
     expect(splitName('a.ts')).toEqual(['a.ts', '']);
   });
 
-  it('keeps the end from the separator nearest the middle, so names sharing a start still differ', () => {
+  it('keeps the extension whole, from the first dot', () => {
     expect(splitName('agents-panel.spec.tsx')).toEqual([
       'agents-panel',
       '.spec.tsx',
     ]);
-    expect(splitName('pull-request-row.spec.tsx')).toEqual([
-      'pull-request',
-      '-row.spec.tsx',
-    ]);
-    expect(splitName('pull-request-row.tsx')).toEqual([
-      'pull-request',
-      '-row.tsx',
+    expect(splitName('use-thread-pull-requests.ts')).toEqual([
+      'use-thread-pull-requests',
+      '.ts',
     ]);
   });
 
-  it('cuts a name with no separator in its middle', () => {
-    expect(splitName('abcdefghijklmnop')).toEqual(['abcdefgh', 'ijklmnop']);
+  it('keeps only the last extension when the dotted end is long', () => {
+    expect(splitName('a.very.long.dotted.name.config.ts')).toEqual([
+      'a.very.long.dotted.name.config',
+      '.ts',
+    ]);
+  });
+
+  it('keeps the last six characters of a long name with no extension', () => {
+    expect(splitName('abcdefghijklmnop')).toEqual(['abcdefghij', 'klmnop']);
   });
 });

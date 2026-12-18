@@ -36,24 +36,21 @@ export function TreeMarkSlot({
   );
 }
 
-const SEPARATORS = new Set(['-', '.', '_', '/', ' ']);
+const KEPT_END = 12;
 
-/** Where a name gives way: its end from the separator nearest its middle is kept whole, so two names that share a start still differ. */
+/** Where a name gives way: its extension, from its first dot, is kept whole (a name with none keeps its last six characters), and its start is cut. */
 export function splitName(name: string): [string, string] {
-  if (name.length <= 12) {
+  if (name.length <= KEPT_END) {
     return [name, ''];
   }
-  const middle = name.length / 2;
-  let cut = -1;
-  for (let index = 1; index < name.length - 1; index += 1) {
-    if (
-      SEPARATORS.has(name[index]!) &&
-      (cut === -1 || Math.abs(index - middle) < Math.abs(cut - middle))
-    ) {
-      cut = index;
-    }
-  }
-  const at = cut === -1 ? Math.ceil(middle) : cut;
+  const first = name.indexOf('.', 1);
+  const last = name.lastIndexOf('.');
+  const at =
+    first > 0 && name.length - first <= KEPT_END
+      ? first
+      : last > 0 && name.length - last <= KEPT_END
+        ? last
+        : name.length - 6;
   return [name.slice(0, at), name.slice(at)];
 }
 
@@ -72,7 +69,7 @@ export function TreeLine({
       className="flex h-[18px] min-w-0 flex-1 flex-wrap content-start items-center gap-x-[6px] overflow-hidden leading-[18px]">
       <span
         data-slot="tree-name"
-        className="flex max-w-full min-w-0 whitespace-nowrap">
+        className="flex max-w-full min-w-0 overflow-hidden whitespace-nowrap">
         <span
           className={cn(
             'truncate',
@@ -80,9 +77,7 @@ export function TreeLine({
           )}>
           {head}
         </span>
-        {tail === '' ? null : (
-          <span className="min-w-0 shrink-[0.05] truncate">{tail}</span>
-        )}
+        {tail === '' ? null : <span className="shrink-0">{tail}</span>}
       </span>
       {trailing === null ? null : (
         <span

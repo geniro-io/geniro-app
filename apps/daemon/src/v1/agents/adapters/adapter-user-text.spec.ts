@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import { freshVocabularyStore } from './__tests__/fresh-vocabulary-store';
@@ -27,6 +28,29 @@ function adapterSources(dir: string): string[] {
       ? [path]
       : [];
   });
+}
+
+function stringsOf(path: string): string[] {
+  const source = ts.createSourceFile(
+    path,
+    readFileSync(path, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const found: string[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      found.push(node.text);
+    } else if (ts.isTemplateExpression(node)) {
+      found.push(
+        node.head.text,
+        ...node.templateSpans.map((s) => s.literal.text),
+      );
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
 }
 
 function sentencesOf(value: unknown, key = ''): string[] {
@@ -94,6 +118,18 @@ describe('the words every adapter publishes about its CLI', () => {
         .filter(([, opening]) => LOWERCASE_CLI_NAME.test(opening ?? ''))
         .map(([opening]) => `${relative(__dirname, path)}: ${opening.trim()}`),
     );
+    expect(lowercase).toEqual([]);
+  });
+
+  it('names the CLI with a capital anywhere in a sentence a constants file declares', () => {
+    const lowercase = adapterSources(__dirname)
+      .filter((path) => path.endsWith('.const.ts'))
+      .flatMap((path) =>
+        stringsOf(path)
+          .filter((text) => /\s\S+\s/.test(text))
+          .flatMap(lowercaseNames)
+          .map((sentence) => `${relative(__dirname, path)}: ${sentence}`),
+      );
     expect(lowercase).toEqual([]);
   });
 });

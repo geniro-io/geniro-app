@@ -488,11 +488,11 @@ export const CODEX_BUILTIN_TOGGLE_REASON =
 
 /** Why `codex_apps` has no switch when a project's `.codex/config.toml` sets `features.apps`. */
 export const CODEX_APPS_PROJECT_TOGGLE_REASON =
-  "switched by `features.apps` in this project's .codex/config.toml, which outranks the codex config.toml geniro writes";
+  "switched by `features.apps` in this project's .codex/config.toml, which outranks the Codex config.toml geniro writes";
 
 /** Why `codex_apps` has no switch when a layer geniro cannot write sets `features.apps`. */
 export const CODEX_APPS_LOCKED_TOGGLE_REASON =
-  'switched by `features.apps` in a codex config layer above its own config.toml (a profile, a managed or a system setting), which geniro cannot write';
+  'switched by `features.apps` in a Codex config layer above its own config.toml (a profile, a managed or a system setting), which geniro cannot write';
 
 /** Why a plugin's server has no switch here; `%s` is the plugin. */
 export const CODEX_PLUGIN_TOGGLE_REASON =
@@ -610,7 +610,7 @@ export const CODEX_BUILTIN_TURN_TOGGLE_REASON =
 
 /** Why a member cannot switch off a server whose name is no single config key. */
 export const CODEX_UNSAFE_NAME_TURN_TOGGLE_REASON =
-  'its name cannot be written as one codex config key, so a turn cannot switch it off';
+  'its name cannot be written as one Codex config key, so a turn cannot switch it off';
 
 /** Why a server outside codex's config cannot be signed in to from here. */
 export const CODEX_BUILTIN_SIGN_IN_REASON =

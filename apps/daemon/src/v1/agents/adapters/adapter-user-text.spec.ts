@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest';
+
+import { freshVocabularyStore } from './__tests__/fresh-vocabulary-store';
+import { ClaudeAdapter } from './claude/claude.adapter';
+import { CodexAdapter } from './codex/codex.adapter';
+import { CursorAcpAdapter } from './cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from './grok/grok.adapter';
+
+const LOWERCASE_CLI_NAME =
+  /(?<![\w./~-])(grok|codex|claude|cursor-agent|cursor)(?![\w/-]|\.\w)(?! (?:app-server|exec|resume|mcp|login|auth|agent|usage|update|acp|models|status))/;
+
+const NOT_PROSE_KEYS = new Set(['expiredMarkers']);
+
+function sentencesOf(value: unknown, key = ''): string[] {
+  if (typeof value === 'string') {
+    return /\s\S+\s/.test(value) ? [value] : [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((entry) => sentencesOf(entry, key));
+  }
+  if (
+    value !== null &&
+    typeof value === 'object' &&
+    !(value instanceof RegExp)
+  ) {
+    return Object.entries(value).flatMap(([name, entry]) =>
+      NOT_PROSE_KEYS.has(name) ? [] : sentencesOf(entry, name),
+    );
+  }
+  return [];
+}
+
+function lowercaseNames(sentence: string): string[] {
+  return sentence
+    .split(/`[^`]*`/)
+    .filter((part) => LOWERCASE_CLI_NAME.test(part))
+    .map(() => sentence);
+}
+
+const ADAPTERS = {
+  claude: new ClaudeAdapter(),
+  codex: new CodexAdapter(),
+  grok: new GrokAdapter({ vocabularyStore: freshVocabularyStore() }),
+  'cursor-agent': new CursorAcpAdapter({
+    vocabularyStore: freshVocabularyStore(),
+  }),
+};
+
+describe('the words every adapter publishes about its CLI', () => {
+  it.each(Object.entries(ADAPTERS))(
+    'names %s by its short name, never by its lowercase binary name',
+    (_kind, adapter) => {
+      const config = adapter.getConfig();
+      expect(sentencesOf(config).flatMap(lowercaseNames)).toEqual([]);
+    },
+  );
+
+  it.each(Object.entries(ADAPTERS))(
+    'writes no (legacy) or Build suffix of %s into a sentence that is not its heading',
+    (_kind, adapter) => {
+      const config = adapter.getConfig();
+      const { displayName } = config.identity;
+      expect(
+        sentencesOf({ ...config, identity: undefined }).filter(
+          (sentence) =>
+            /\(legacy\)/.test(sentence) ||
+            sentence.includes(`use ${displayName}`),
+        ),
+      ).toEqual([]);
+    },
+  );
+});

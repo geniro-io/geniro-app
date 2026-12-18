@@ -14,7 +14,7 @@ import {
   type SignedOutAccount,
 } from '../../shared/cli-sign-ins';
 import type { CliDetection, ConfigProfile } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorText } from '../components/error-text';
 import { SignInAction } from '../components/sign-in-action';
@@ -436,7 +436,7 @@ export function SettingsNoticeCard({
     return null;
   }
   const onDismiss = (): void => store.dismiss(row.noticeId);
-  const nameOf = (kind: string): string => agentDisplayName(identities, kind);
+  const nameOf = (kind: string): string => agentShortName(identities, kind);
   switch (view.kind) {
     case 'agent-updates':
       return (

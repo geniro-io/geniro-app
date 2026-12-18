@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { agentDisplayName } from '../agent-identity';
+import { agentShortName } from '../agent-identity';
 import type {
   ChangeChatSummary,
   RunDto,
@@ -214,7 +214,7 @@ export function useChangeChat({
           createdAt: chat.createdAt,
           archived: chat.archivedAt !== null,
           working: chat.status === 'running',
-          detail: `${chat.agentKind === null ? 'Agent' : agentDisplayName(agents, chat.agentKind)} · ${chat.model ?? 'default model'}`,
+          detail: `${chat.agentKind === null ? 'Agent' : agentShortName(agents, chat.agentKind)} · ${chat.model ?? 'default model'}`,
         }));
   return {
     open,

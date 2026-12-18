@@ -551,7 +551,7 @@ export const CURSOR_SESSION_LOAD_TIMEOUT_MS = 30_000;
  * did not choose the layout of.
  */
 export const CURSOR_SESSION_MISSING_MESSAGE =
-  'that cursor-agent session is no longer in this profile — it may have been deleted since the list was taken';
+  'that Cursor session is no longer in this profile — it may have been deleted since the list was taken';
 
 // ── `cursor-agent mcp list` ───────────────────────────────────────────────
 //
@@ -939,7 +939,7 @@ export const CURSOR_MCP_TOOLS_TIMEOUT_MS = 15_000;
  * the off direction cannot refuse, and this sentence is about turning one ON.
  */
 export const CURSOR_MCP_TOGGLE_FAILED_MESSAGE =
-  'cursor-agent refused to switch that server — it may no longer be in .cursor/mcp.json or ~/.cursor/mcp.json';
+  'Cursor refused to switch that server — it may no longer be in .cursor/mcp.json or ~/.cursor/mcp.json';
 
 /**
  * Why a cursor row's switch is never locked OFF the way a claude row's can be.
@@ -953,7 +953,7 @@ export const CURSOR_MCP_TOGGLE_FAILED_MESSAGE =
  * and it says what it would mean if one were ever found.
  */
 export const CURSOR_MCP_USER_DISABLED_REASON =
-  'switched off in cursor-agent’s own configuration, which geniro cannot undo';
+  'switched off in Cursor’s own configuration, which geniro cannot undo';
 
 /**
  * Shown to the user when the listing command could not be run at all — a
@@ -961,11 +961,11 @@ export const CURSOR_MCP_USER_DISABLED_REASON =
  * an empty listing: only one of the two is a fact about their configuration.
  */
 export const CURSOR_MCP_LIST_FAILED_MESSAGE =
-  'could not read MCP servers — cursor-agent did not answer';
+  'could not read MCP servers — Cursor did not answer';
 
 /** Shown when the CLI answered but nothing in its output looked like a row. */
 export const CURSOR_MCP_LIST_UNREADABLE_MESSAGE =
-  'could not read MCP servers — the cursor-agent output format may have changed';
+  'could not read MCP servers — the Cursor output format may have changed';
 
 // ── Asking the user a question (`cursor/ask_question`) ────────────────────
 //
@@ -1278,7 +1278,7 @@ export const CURSOR_SUBAGENT_TYPE_UNSPECIFIED: readonly string[] = [
 
 /** Why a cursor delegate's block opens onto no conversation. See §3 above. */
 export const CURSOR_SUBAGENT_STEPS_UNAVAILABLE_REASON =
-  'cursor-agent reports the delegation but not the work inside it — the ' +
+  'Cursor reports the delegation but not the work inside it — the ' +
   'sub-agent runs as its own conversation and none of its steps reach this ' +
   'client, so there is nothing to show but what it was asked';
 
@@ -1651,4 +1651,4 @@ export const CURSOR_KEYCHAIN_ITEM_NOT_FOUND_EXIT = 44;
 
 /** The failure a Cursor (legacy) turn ends with when its binary has been switched to Grok Build. */
 export const CURSOR_SWITCHED_TO_GROK_MESSAGE =
-  'This cursor-agent has been switched to Grok Build. Use Grok Build, or switch back with `cursor-agent update --channel cursor`.';
+  'This Cursor install has been switched to Grok. Use Grok, or switch back with `cursor-agent update --channel cursor`.';

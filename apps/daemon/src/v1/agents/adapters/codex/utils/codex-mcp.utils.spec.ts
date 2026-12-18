@@ -370,7 +370,7 @@ describe('a member’s per-turn switch (codexTurnMcpOverrides / codexTurnToggleR
       ),
     ).toContain('unified-computer-use@openai-bundled');
     expect(codexTurnToggleReason('other_builtin', null, null)).toContain(
-      'built into codex',
+      'built into Codex',
     );
   });
 
@@ -432,7 +432,7 @@ describe('codexMcpToggleTarget', () => {
     );
     const unknown = codexMcpToggleTarget(CONFIG_RESULT, 'other_builtin');
     expect(unknown.ok === false && unknown.reason).toContain(
-      'is not defined in codex',
+      'is not defined in Codex',
     );
   });
 });

@@ -1,6 +1,6 @@
 import { memo, useContext, useState } from 'react';
 
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   McpDiscoveredServer,
   McpRegistryServer,
@@ -112,7 +112,7 @@ export const McpRegistryRow = memo(function McpRegistryRow(
   if (signing && api !== null && need === 'sign_in') {
     return <SigningRow {...props} api={api} onStop={() => setSigning(false)} />;
   }
-  const agentOf = (cli: string): string => agentDisplayName(identities, cli);
+  const agentOf = (cli: string): string => agentShortName(identities, cli);
   const words =
     need === null ? null : needWords(server, need, Date.now(), agentOf);
   const status = registryStatus(server);

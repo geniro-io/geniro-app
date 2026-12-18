@@ -405,9 +405,9 @@ export class CursorAcpAdapter extends AgentAdapter {
         displayName: 'Cursor (legacy)',
         // The binary is `cursor-agent`; a row of chrome has room for one word.
         shortName: 'Cursor',
-        summary: 'cursor-agent CLI — honours per-member tool approvals.',
+        summary: 'Cursor CLI — honours per-member tool approvals.',
         details: [
-          'Runs one turn per member, headlessly through the cursor-agent CLI.',
+          'Runs one turn per member, headlessly through the Cursor CLI.',
           'Tool approvals are per member — set the member to auto, ask, or accept edits.',
           'Model is chosen per member (empty = the CLI default).',
           'Signs itself in — Settings offers the sign-in; no API key to enter.',
@@ -431,7 +431,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       autoCompact: {
         kind: 'unavailable',
         reason:
-          'cursor-agent offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-12-16)',
+          'Cursor offers no auto-compaction window control — neither a CLI flag nor an ACP session field (measured 2026-12-16)',
       },
       /**
        * Baseline ACP has permission requests and no question channel, but
@@ -448,12 +448,12 @@ export class CursorAcpAdapter extends AgentAdapter {
       shells: {
         // .claude/rules/daemon-cursor-acp.md has the measurements.
         unreportedDetachReason:
-          'cursor-agent reports a backgrounded command as finished, so whether ' +
+          'Cursor reports a backgrounded command as finished, so whether ' +
           'it is still running is read from its terminal records and the process table instead',
         silentWaitReason:
-          'cursor-agent presents no tool_call for its AwaitShell tool (its ACP layer drops a call it has no title for), so a wait of up to 119 minutes sends no frame at all',
+          'Cursor presents no tool_call for its AwaitShell tool (its ACP layer drops a call it has no title for), so a wait of up to 119 minutes sends no frame at all',
         lateEndWakeReason:
-          'cursor-agent hands a finished background command to the model only at the end of a session/prompt and sends nothing between prompts (2026.11.05-86047df, background-completion-drain)',
+          'Cursor hands a finished background command to the model only at the end of a session/prompt and sends nothing between prompts (2026.11.05-86047df, background-completion-drain)',
       },
       questionToolName: CURSOR_ASK_QUESTION_METHOD,
       /**
@@ -479,7 +479,7 @@ export class CursorAcpAdapter extends AgentAdapter {
        * nothing this side can advertise to earn it.
        */
       hostQuestionToolReason:
-        'cursor-agent offers its model no tool for asking the user — its own ask-question call is raised by the vendor server, and no ACP client capability requests it',
+        'Cursor offers its model no tool for asking the user — its own ask-question call is raised by the vendor server, and no ACP client capability requests it',
       /**
        * Measured on 2026.09.10-fd3934a; the contract field carries the full
        * account of what was checked. The short of it: `client.callTool({name,
@@ -489,7 +489,7 @@ export class CursorAcpAdapter extends AgentAdapter {
        * environment carries a timeout geniro could raise.
        */
       hostQuestionDeferredReason:
-        'cursor-agent gives every MCP tool call a fixed 60-second deadline it offers no way to raise, so a question left open on screen is abandoned before most people have finished reading it',
+        'Cursor gives every MCP tool call a fixed 60-second deadline it offers no way to raise, so a question left open on screen is abandoned before most people have finished reading it',
       // The ACP driver re-sends the composed block whenever its text differs
       // from the one the conversation holds (`composePrompt`).
       resumeKeepsInstructionsReason: null,
@@ -606,7 +606,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       /** Null: the list above is non-empty, so there is nothing to explain. */
       effortsUnavailableReason: null,
       oneShotAskUnavailableReason:
-        'geniro drives cursor-agent through ACP sessions only and keeps no one-off print-mode turn for it, as it asks cursor for no chat titles either.',
+        'geniro drives Cursor through ACP sessions only and keeps no one-off print-mode turn for it, as it asks Cursor for no chat titles either.',
       options: [
         {
           id: CURSOR_MAX_MODE_OPTION,
@@ -619,7 +619,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       // prompt away and settles the turn from the `session/load` reply.
       resumeOnlyUnavailableReason: null,
       promptCacheWarmupUnavailableReason:
-        'cursor reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of',
+        'Cursor reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of',
       /**
        * FALSE: the list above is a union of what SOME models offer, and it
        * cannot be complete — `gpt-5.2` enumerates `extra-high` on its own
@@ -1059,7 +1059,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * terminal, which is the handoff button and not this picker.
          */
         listingPartialReason:
-          'only the conversations started in geniro are listed — cursor-agent keeps the ones you started in your terminal separately, and cannot reopen those from here',
+          'only the conversations started in geniro are listed — Cursor keeps the ones you started in your terminal separately, and cannot reopen those from here',
         // `session/load` streams the whole prior conversation back before the
         // turn's prompt can be sent, so the history arrives on the first turn
         // via `AgentTurnInput.importSessionHistory` rather than off disk.
@@ -1073,7 +1073,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * process: searching a hundred of them means a hundred spawns.
          */
         contentSearchUnavailableReason:
-          'cursor-agent searches conversation titles and folders only — it does not offer what was said inside them.',
+          'Cursor searches conversation titles and folders only — it does not offer what was said inside them.',
       },
       configDir: {
         // No single variable carries the account; `configDirEnv` and
@@ -1081,7 +1081,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         envVar: null,
         unavailableReason: null,
         sessionCarryUnavailableReason:
-          'cursor-agent has not been measured continuing a conversation under a second account, so the chat starts a fresh one',
+          'Cursor has not been measured continuing a conversation under a second account, so the chat starts a fresh one',
       },
       userInstructions: {
         kind: 'unavailable',
@@ -1089,12 +1089,12 @@ export class CursorAcpAdapter extends AgentAdapter {
         // to the workspace (`.cursor/rules/**/*.mdc`, `AGENTS.md`, `CLAUDE.md`),
         // and `user_rules` appears only as the name of a prompt section.
         reason:
-          "cursor-agent's user rules are a Cursor account setting with no local file — edit them in Cursor's settings",
+          "Cursor's user rules are a Cursor account setting with no local file — edit them in Cursor's settings",
       },
       repoInstructions: {
         kind: 'unavailable',
         reason:
-          "cursor-agent picks its rules per request by their globs, so which of a repository's files a session starts with is not known",
+          "Cursor picks its rules per request by their globs, so which of a repository's files a session starts with is not known",
       },
       followUp: {
         /**
@@ -1204,7 +1204,7 @@ export class CursorAcpAdapter extends AgentAdapter {
          * three pixels away was showing one.
          */
         unavailableReason:
-          'cursor-agent does not report what a conversation costs, so no cost can be shown for this chat',
+          'Cursor does not report what a conversation costs, so no cost can be shown for this chat',
         // Its real bill is READ from the account (`polledSpend` below), and it
         // carries discounts and fees no list price knows — a catalog figure
         // would be a second, disagreeing answer. Its model ids are also
@@ -1213,7 +1213,7 @@ export class CursorAcpAdapter extends AgentAdapter {
         listPrice: {
           kind: 'unavailable',
           reason:
-            'cursor-agent is billed through your Cursor account, which this app reads directly — a public list price would disagree with it',
+            'Cursor is billed through your Cursor account, which this app reads directly — a public list price would disagree with it',
         },
         /**
          * No breakdown either — RE-MEASURED 2026-08-15 on 2026.08.11-e8db854,
@@ -1345,7 +1345,7 @@ export class CursorAcpAdapter extends AgentAdapter {
       handoff: {
         kind: 'unavailable',
         reason:
-          'cursor-agent cannot reopen a geniro conversation in your terminal — it keeps those separately from its own chats, and would open an empty one instead',
+          'Cursor cannot reopen a geniro conversation in your terminal — it keeps those separately from its own chats, and would open an empty one instead',
       },
     };
   }
@@ -1606,7 +1606,7 @@ export class CursorAcpAdapter extends AgentAdapter {
     if (stdout === null || !acpProbeEnumeratedConfigOptions(stdout)) {
       return {
         parameters: [],
-        unavailableReason: `cursor-agent could not be asked which settings ${model} offers`,
+        unavailableReason: `Cursor could not be asked which settings ${model} offers`,
         exact: false,
       };
     }
@@ -1852,7 +1852,7 @@ export class CursorAcpAdapter extends AgentAdapter {
     return {
       windows: [],
       unavailableReason:
-        'cursor-agent could not be asked which context windows this model offers',
+        'Cursor could not be asked which context windows this model offers',
       unavailableKind: 'unreadable',
       exact: false,
     };

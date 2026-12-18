@@ -5426,7 +5426,7 @@ describe('ClaudeAdapter — editing the profile’s MCP servers', () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      reason: 'claude did not add the server: Invalid transport type: weird',
+      reason: 'Claude did not add the server: Invalid transport type: weird',
     });
   });
 

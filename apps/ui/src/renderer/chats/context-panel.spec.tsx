@@ -415,7 +415,7 @@ describe('the plan limits', () => {
 
   const ACCOUNT_DIR = '/Users/x/workspace/.claude-price-field';
 
-  it('names whose limits these are: the CLI by its display name and the profile folder', () => {
+  it('names whose limits these are: the CLI by its short name and the profile folder', () => {
     // REPORTED as "Plan limits ⟳ … TEAM": a team plan read as Geniro's own.
     render(
       <ContextPanel
@@ -431,11 +431,9 @@ describe('the plan limits', () => {
     );
 
     const section = container.querySelector('[data-slot="plan-limits"]');
-    expect(section?.textContent).toContain('Claude (long name) plan limits');
+    expect(section?.textContent).toContain('Claude plan limits');
     const line = container.querySelector('[data-slot="plan-limits-account"]');
-    expect(line?.textContent).toBe(
-      'Your Claude (long name) account · .claude-price-field',
-    );
+    expect(line?.textContent).toBe('Your Claude account · .claude-price-field');
     expect(line?.getAttribute('title')).toBe(ACCOUNT_DIR);
     // The words before the profile keep their edge space inside the flex row.
     const edges = line!.querySelectorAll(':scope > span.shrink-0');
@@ -459,9 +457,7 @@ describe('the plan limits', () => {
     );
 
     const line = container.querySelector('[data-slot="plan-limits-account"]');
-    expect(line?.textContent).toBe(
-      'Your Claude (long name) account · Default profile',
-    );
+    expect(line?.textContent).toBe('Your Claude account · Default profile');
     expect(line?.hasAttribute('title')).toBe(false);
   });
 
@@ -500,17 +496,17 @@ describe('the plan limits', () => {
     );
 
     const reason = container.querySelector('[data-slot="plan-limits-reason"]');
-    expect(reason?.textContent).toContain('Claude (long name) plan limits');
+    expect(reason?.textContent).toContain('Claude plan limits');
     expect(reason?.textContent).toContain(
       'This account reports no plan limits.',
     );
     expect(
       reason?.querySelector('[data-slot="plan-limits-account"]')?.textContent,
-    ).toBe('Your Claude (long name) account · .claude-price-field');
+    ).toBe('Your Claude account · .claude-price-field');
     expect(reason?.querySelector('.uppercase')).toBeNull();
   });
 
-  it('names a codex account by codex’s own display name', () => {
+  it('names a codex account by codex’s own short name', () => {
     render(
       <ContextPanel
         metrics={{
@@ -526,10 +522,10 @@ describe('the plan limits', () => {
 
     expect(
       container.querySelector('[data-slot="plan-limits"]')?.textContent,
-    ).toContain('Codex (long name) plan limits');
+    ).toContain('Codex plan limits');
     expect(
       container.querySelector('[data-slot="plan-limits-account"]')?.textContent,
-    ).toBe('Your Codex (long name) account · .codex-work');
+    ).toBe('Your Codex account · .codex-work');
   });
 
   it('keeps the plain heading and no account line where no account is named', () => {

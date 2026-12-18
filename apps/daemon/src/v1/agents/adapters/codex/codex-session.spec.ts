@@ -309,7 +309,7 @@ describe('opening a conversation', () => {
       {
         type: 'error',
         message:
-          'codex could not reopen this conversation: its reply was 9677834 characters, too long to read as one line',
+          'Codex could not reopen this conversation: its reply was 9677834 characters, too long to read as one line',
       },
     ]);
     expect(frames().some((frame) => frame.method === 'turn/start')).toBe(false);
@@ -446,7 +446,7 @@ describe('a thread another codex process holds', () => {
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ type: 'error' });
     expect((events[0] as { message: string }).message).toContain(
-      'another codex process has it open',
+      'another Codex process has it open',
     );
     // A fresh thread's id would replace the run's session for good.
     expect(frames().some((frame) => frame.method === 'thread/start')).toBe(
@@ -684,7 +684,7 @@ describe('a turn', () => {
         type: 'notice',
         severity: 'info',
         message:
-          'codex ran this turn on gpt-5.4-mini instead of gpt-5.5 (safety).',
+          'Codex ran this turn on gpt-5.4-mini instead of gpt-5.5 (safety).',
       },
       { type: 'turn_model', model: 'gpt-5.4-mini' },
     ]);
@@ -788,7 +788,7 @@ describe('a turn', () => {
     const [unnamed] = failedWith(openSession());
     expect(unnamed).toMatchObject({ type: 'error' });
     expect(unnamed && 'message' in unnamed ? unnamed.message : '').toBe(
-      `${refused.message} This chat runs on codex's default model, which the \`model\` line of codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`,
+      `${refused.message} This chat runs on Codex's default model, which the \`model\` line of Codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`,
     );
     expect(
       failedWith(openSession(turnInput({ model: 'gpt-6.1-sol' }))),
@@ -845,7 +845,7 @@ describe('a turn', () => {
       {
         type: 'notice',
         severity: 'warning',
-        message: 'codex: stream disconnected — retrying',
+        message: 'Codex: stream disconnected — retrying',
       },
     ]);
   });
@@ -2495,7 +2495,7 @@ describe('later turns on the kept process', () => {
             id: frameFor('thread/backgroundTerminals/list').id,
             result: listed(['dev', '9']),
           }),
-        'codex did not list it as running',
+        'Codex did not list it as running',
       ],
       [
         'codex refuses the listing',
@@ -2504,7 +2504,7 @@ describe('later turns on the kept process', () => {
             id: frameFor('thread/backgroundTerminals/list').id,
             error: { code: -32600, message: 'experimental api required' },
           }),
-        'codex refused to list its running commands (experimental api required)',
+        'Codex refused to list its running commands (experimental api required)',
       ],
       [
         'codex cannot end it',
@@ -2518,7 +2518,7 @@ describe('later turns on the kept process', () => {
             result: { terminated: false },
           });
         },
-        'codex reported it could not end it',
+        'Codex reported it could not end it',
       ],
     ])(
       'says the command may still be running when %s',
@@ -3126,7 +3126,7 @@ describe('reopening only', () => {
     ).toEqual([
       {
         type: 'error',
-        message: 'codex could not reopen this conversation: thread not found',
+        message: 'Codex could not reopen this conversation: thread not found',
       },
     ]);
     expect(frames().some((frame) => frame.method === 'thread/start')).toBe(

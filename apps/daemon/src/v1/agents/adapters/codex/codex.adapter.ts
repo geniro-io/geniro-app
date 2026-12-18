@@ -222,7 +222,7 @@ export class CodexAdapter extends AgentAdapter {
         summary:
           'OpenAI Codex CLI, driven headlessly through codex app-server.',
         details: [
-          'Runs each member as a codex conversation over its app-server protocol.',
+          'Runs each member as a Codex conversation over its app-server protocol.',
           'Tool approvals are per member — auto, ask, accept edits, or plan.',
           'Model and reasoning effort are chosen per member (empty = the CLI default).',
           'Signs itself in with your ChatGPT account or an API key — no key to enter here.',
@@ -248,12 +248,12 @@ export class CodexAdapter extends AgentAdapter {
       // A question arrives as a server request whatever the approval policy.
       questionsCostAskPosture: false,
       hostQuestionToolReason:
-        'geniro switches codex’s own question tools off in every thread (CODEX_USER_INPUT_TOOLS_KEY): request_user_input exists only in plan mode, and request_user_input_async (0.169.0) takes no answer but a later user message (measured on 0.169.0)',
+        'geniro switches Codex’s own question tools off in every thread (CODEX_USER_INPUT_TOOLS_KEY): request_user_input exists only in plan mode, and request_user_input_async (0.169.0) takes no answer but a later user message (measured on 0.169.0)',
       // geniro sets the tool timeout on its own server entry to a day, so a
       // question can wait on screen until it is answered.
       hostQuestionDeferredReason: null,
       resumeKeepsInstructionsReason:
-        'a resumed codex thread keeps the developer instructions its rollout recorded when it started and records nothing of new developer_instructions (measured on 0.172.0 through codex exec resume)',
+        'a resumed Codex thread keeps the developer instructions its rollout recorded when it started and records nothing of new developer_instructions (measured on 0.172.0 through codex exec resume)',
       // Every MCP call outside approval policy `never` arrives as an
       // `mcp_tool_call` elicitation (`CODEX_MCP_TOOL_APPROVAL_KIND`).
       hostToolCallUngatedReason: null,
@@ -303,7 +303,7 @@ export class CodexAdapter extends AgentAdapter {
       options: [],
       resumeOnlyUnavailableReason: null,
       promptCacheWarmupUnavailableReason:
-        'codex reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of',
+        'Codex reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of',
       effortsAreExhaustive: false,
       // Unread: `listModelContextWindows` answers per model from codex's own
       // catalog, with a reason of its own for each empty case.
@@ -326,7 +326,7 @@ export class CodexAdapter extends AgentAdapter {
         {
           name: 'compact',
           description:
-            'Compact the conversation so far — codex summarises it and carries on in the same thread',
+            'Compact the conversation so far — Codex summarises it and carries on in the same thread',
           prompt: CODEX_COMPACT_PROMPT,
           replacesSession: false,
         },
@@ -341,11 +341,11 @@ export class CodexAdapter extends AgentAdapter {
         // and for the rows it cannot reach (a plugin's server).
         turnToggleUnavailableReason: null,
         allowListUnavailableReason:
-          'codex’s account apps cannot be limited per member yet',
+          'Codex’s account apps cannot be limited per member yet',
         accountConnectorPrefix: null,
         interactiveOnlyNote: null,
         userDisabledReason:
-          'switched off in codex’s own config (`enabled = false` under its entry)',
+          'switched off in Codex’s own config (`enabled = false` under its entry)',
         // `codex mcp login <name>` — the CLI's own route. It finds a server of
         // codex's config or of a plugin (measured on 0.161.0), and a row it
         // cannot address says so itself (see `codexMcpRow`).
@@ -359,7 +359,7 @@ export class CodexAdapter extends AgentAdapter {
           signIn: { where: 'everywhere', perProfile: true },
         },
         approveUnavailableReason:
-          'codex loads every configured MCP server without asking for approval first',
+          'Codex loads every configured MCP server without asking for approval first',
         /**
          * The figure geniro SETS rather than one it measured: the thread config
          * carries a day-long `tool_timeout_sec` on geniro's entry alone
@@ -401,7 +401,7 @@ export class CodexAdapter extends AgentAdapter {
         listingPartialReason: null,
         historyUnavailableReason: null,
         contentSearchUnavailableReason:
-          'codex conversations are matched by title and folder — its own search reads at most the opening message, never what was said after it (measured on 0.157.1).',
+          'Codex conversations are matched by title and folder — its own search reads at most the opening message, never what was said after it (measured on 0.157.1).',
       },
       configDir: {
         envVar: CODEX_HOME_ENV,
@@ -419,7 +419,7 @@ export class CodexAdapter extends AgentAdapter {
       repoInstructions: {
         kind: 'unavailable',
         reason:
-          "codex names the files a thread loaded only in that thread's start, which geniro does not keep",
+          "Codex names the files a thread loaded only in that thread's start, which geniro does not keep",
       },
       followUp: {
         unavailableReason: null,
@@ -1167,7 +1167,7 @@ export class CodexAdapter extends AgentAdapter {
   ): Promise<void> {
     if (CODEX_UNSAFE_SERVER_NAME.test(server)) {
       throw new Error(
-        `codex cannot address the MCP server "${server}" by name — its config key would be ambiguous`,
+        `Codex cannot address the MCP server "${server}" by name — its config key would be ambiguous`,
       );
     }
     const config = await this.oneshotReply(
@@ -1197,12 +1197,12 @@ export class CodexAdapter extends AgentAdapter {
     );
     if (reply === null) {
       throw new Error(
-        'codex did not answer the request to change its MCP servers',
+        'Codex did not answer the request to change its MCP servers',
       );
     }
     if (!reply.ok) {
       throw new Error(
-        `codex refused to change its MCP servers: ${reply.message}`,
+        `Codex refused to change its MCP servers: ${reply.message}`,
       );
     }
   }
@@ -1230,10 +1230,10 @@ export class CodexAdapter extends AgentAdapter {
       unavailableReason: reason,
     });
     if (reply === null) {
-      return unavailable('codex could not be asked for its config');
+      return unavailable('Codex could not be asked for its config');
     }
     if (!reply.ok) {
-      return unavailable(`codex refused to read its config: ${reply.message}`);
+      return unavailable(`Codex refused to read its config: ${reply.message}`);
     }
     const layer = readCodexUserMcpLayer(reply.result);
     return layer.ok
@@ -1264,7 +1264,7 @@ export class CodexAdapter extends AgentAdapter {
     if (user === null) {
       return {
         sources: [],
-        unavailableReason: 'codex could not be asked for its config',
+        unavailableReason: 'Codex could not be asked for its config',
         unreadable: [],
       };
     }
@@ -1278,7 +1278,7 @@ export class CodexAdapter extends AgentAdapter {
               input.configDir ?? this.defaultHome(),
               CODEX_CONFIG_FILE_NAME,
             ),
-            reason: `codex refused to read it (${user.message})`,
+            reason: `Codex refused to read it (${user.message})`,
           },
         ],
       };
@@ -1296,7 +1296,7 @@ export class CodexAdapter extends AgentAdapter {
       if (!reply.ok) {
         unreadable.push({
           file: null,
-          reason: `codex refused to read its config in ${folder} (${reply.message})`,
+          reason: `Codex refused to read its config in ${folder} (${reply.message})`,
         });
         continue;
       }
@@ -1330,7 +1330,7 @@ export class CodexAdapter extends AgentAdapter {
     if (current.servers === null) {
       return {
         ok: false,
-        reason: current.unavailableReason ?? 'codex did not show its config',
+        reason: current.unavailableReason ?? 'Codex did not show its config',
       };
     }
     if (current.version !== input.expectedVersion) {
@@ -1369,7 +1369,7 @@ export class CodexAdapter extends AgentAdapter {
     if (CODEX_UNSAFE_SERVER_NAME.test(server.name)) {
       return {
         ok: false,
-        reason: `codex cannot address an MCP server named "${server.name}" — its config key would be ambiguous; use letters, digits, - and _`,
+        reason: `Codex cannot address an MCP server named "${server.name}" — its config key would be ambiguous; use letters, digits, - and _`,
       };
     }
     const current = await this.readMcpConfigDocument(
@@ -1379,7 +1379,7 @@ export class CodexAdapter extends AgentAdapter {
     if (current.servers === null) {
       return {
         ok: false,
-        reason: current.unavailableReason ?? 'codex did not show its config',
+        reason: current.unavailableReason ?? 'Codex did not show its config',
       };
     }
     if (Object.hasOwn(current.servers, server.name)) {
@@ -1435,8 +1435,8 @@ export class CodexAdapter extends AgentAdapter {
       ok: false,
       reason:
         said === ''
-          ? 'codex did not add the server and said nothing about why'
-          : `codex did not add the server: ${said.slice(-500)}`,
+          ? 'Codex did not add the server and said nothing about why'
+          : `Codex did not add the server: ${said.slice(-500)}`,
     };
   }
 
@@ -1463,7 +1463,7 @@ export class CodexAdapter extends AgentAdapter {
     }
     return reply.ok
       ? { ok: true, changed: true }
-      : { ok: false, reason: `codex refused the change: ${reply.message}` };
+      : { ok: false, reason: `Codex refused the change: ${reply.message}` };
   }
 
   // ── Conversations ─────────────────────────────────────────────────────────
@@ -1489,7 +1489,7 @@ export class CodexAdapter extends AgentAdapter {
     if (result === null) {
       return {
         sessions: [],
-        unavailableReason: 'codex could not be asked for its conversations',
+        unavailableReason: 'Codex could not be asked for its conversations',
         partialReason: null,
       };
     }
@@ -1589,7 +1589,7 @@ export class CodexAdapter extends AgentAdapter {
     } catch (error) {
       return {
         carried: false,
-        reason: `codex could not carry this thread: ${error instanceof Error ? error.message : String(error)}`,
+        reason: `Codex could not carry this thread: ${error instanceof Error ? error.message : String(error)}`,
       };
     }
   }
@@ -1679,14 +1679,14 @@ export class CodexAdapter extends AgentAdapter {
     if (createdAt === null) {
       return {
         deleted: false,
-        reason: 'codex did not say when the thread began, so it was kept',
+        reason: 'Codex did not say when the thread began, so it was kept',
       };
     }
     if (createdAt * 1000 + 1000 <= input.runCreatedAt.getTime()) {
       return {
         deleted: false,
         reason:
-          'the thread began before this chat — it was imported from codex, so it was kept',
+          'the thread began before this chat — it was imported from Codex, so it was kept',
       };
     }
     let reply: ReturnType<typeof codexOneshotReply>;
@@ -1700,11 +1700,11 @@ export class CodexAdapter extends AgentAdapter {
       reply = null;
     }
     if (reply === null) {
-      return { deleted: false, reason: 'codex did not answer the delete' };
+      return { deleted: false, reason: 'Codex did not answer the delete' };
     }
     return reply.ok
       ? { deleted: true }
-      : { deleted: false, reason: `codex refused: ${reply.message}` };
+      : { deleted: false, reason: `Codex refused: ${reply.message}` };
   }
 
   /**

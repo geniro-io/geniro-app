@@ -121,7 +121,7 @@ export const CODEX_DESCRIPTOR: CliAgentDescriptor = {
     // codex re-checks once its record is older than 20 hours (`updates.rs`).
     freshForMs: 20 * 60 * 60 * 1000,
     unansweredReason:
-      'codex checks for a new version when its interactive session starts — run `codex` in a terminal to check again.',
+      'Codex checks for a new version when its interactive session starts — run `codex` in a terminal to check again.',
   },
   updateArgs: ['update'],
   // The standalone build (read 2026-10-09), the route codex's own README leads

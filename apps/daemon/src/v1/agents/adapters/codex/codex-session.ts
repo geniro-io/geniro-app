@@ -584,7 +584,7 @@ export class CodexSession implements TurnDriver {
     if (id === null) {
       events.push({
         type: 'error',
-        message: `codex: failed to send ${method}${this.writeFailure()}`,
+        message: `Codex: failed to send ${method}${this.writeFailure()}`,
       });
       return false;
     }

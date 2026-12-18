@@ -6,7 +6,7 @@ import type {
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   ChatApprovalMode,
   ProjectDto,
@@ -183,7 +183,7 @@ export function ProjectRunConfig({
   const identities = useContext(AgentIdentityContext);
   const label =
     target !== null && teamSlug === null
-      ? agentDisplayName(identities, target)
+      ? agentShortName(identities, target)
       : targetLabel(target, teams, identities);
   const teamPortrait =
     teamSlug === null

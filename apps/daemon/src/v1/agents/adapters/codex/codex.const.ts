@@ -484,7 +484,7 @@ export const CODEX_CONTEXT_READ_TIMEOUT_MS = 10_000;
  * with a switch of its own is `codex_apps` (see {@link CODEX_APPS_SERVER_NAME}).
  */
 export const CODEX_BUILTIN_TOGGLE_REASON =
-  'built into codex rather than defined in its config.toml — the switch geniro writes (`mcp_servers.<name>.enabled`) cannot reach it';
+  'built into Codex rather than defined in its config.toml — the switch geniro writes (`mcp_servers.<name>.enabled`) cannot reach it';
 
 /** Why `codex_apps` has no switch when a project's `.codex/config.toml` sets `features.apps`. */
 export const CODEX_APPS_PROJECT_TOGGLE_REASON =
@@ -496,11 +496,11 @@ export const CODEX_APPS_LOCKED_TOGGLE_REASON =
 
 /** Why a plugin's server has no switch here; `%s` is the plugin. */
 export const CODEX_PLUGIN_TOGGLE_REASON =
-  'comes with the codex plugin %s, not from config.toml — codex has no per-server switch for it here; turn the plugin off in codex itself';
+  'comes with the Codex plugin %s, not from config.toml — Codex has no per-server switch for it here; turn the plugin off in Codex itself';
 
 /** Why a server defined in a project's own `.codex/config.toml` has no switch here. */
 export const CODEX_PROJECT_TOGGLE_REASON =
-  "defined in this project's .codex/config.toml — geniro switches servers only in codex's own config.toml";
+  "defined in this project's .codex/config.toml — geniro switches servers only in Codex's own config.toml";
 
 // ── A team member's switched-off servers (one turn) ──────────────────────
 
@@ -602,11 +602,11 @@ export const CODEX_MEMORY_ENTRY_HEADING = /^#\s+Task Group:\s*(.*\S)\s*$/;
  * a plugin switch rather than a server one. `%s` is the plugin.
  */
 export const CODEX_PLUGIN_TURN_TOGGLE_REASON =
-  'comes with the codex plugin %s — codex can leave it out of a turn only by turning the whole plugin off, so it is not switched here';
+  'comes with the Codex plugin %s — Codex can leave it out of a turn only by turning the whole plugin off, so it is not switched here';
 
 /** Why a member cannot switch off a server codex builds in, other than Apps. */
 export const CODEX_BUILTIN_TURN_TOGGLE_REASON =
-  'built into codex rather than defined in its config.toml, and codex has no per-turn switch for it';
+  'built into Codex rather than defined in its config.toml, and Codex has no per-turn switch for it';
 
 /** Why a member cannot switch off a server whose name is no single config key. */
 export const CODEX_UNSAFE_NAME_TURN_TOGGLE_REASON =
@@ -614,7 +614,7 @@ export const CODEX_UNSAFE_NAME_TURN_TOGGLE_REASON =
 
 /** Why a server outside codex's config cannot be signed in to from here. */
 export const CODEX_BUILTIN_SIGN_IN_REASON =
-  'signs in with the account codex itself is signed in to — `codex mcp login` does not know it by name';
+  'signs in with the account Codex itself is signed in to — `codex mcp login` does not know it by name';
 
 /**
  * What `codex mcp login` prints when it did NOT sign in, read out of 0.161.0:
@@ -695,8 +695,8 @@ export const CODEX_MODEL_NOT_FOUND_ERROR = 'modelNotFound';
  * list (codexTurnPolicy, utils/codex-policy.utils.ts).
  */
 export const CODEX_SCRIPT_PERMISSION_RULES_REASON =
-  'Geniro reads no permission rules of codex: the turn sends codex only its approval policy and sandbox for the mode (codexTurnPolicy, utils/codex-policy.utils.ts), so codex keeps its own rules.';
+  'Geniro reads no permission rules of Codex: the turn sends Codex only its approval policy and sandbox for the mode (codexTurnPolicy, utils/codex-policy.utils.ts), so Codex keeps its own rules.';
 
 /** Why a script may not run a shell command under codex outside auto (codexTurnPolicy). */
 export const CODEX_SCRIPT_SHELL_REFUSAL =
-  "outside auto, codex runs commands in its own sandbox, which Geniro cannot reproduce for a script's command: run it with your own shell tool";
+  "outside auto, Codex runs commands in its own sandbox, which Geniro cannot reproduce for a script's command: run it with your own shell tool";

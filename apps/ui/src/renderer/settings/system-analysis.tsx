@@ -390,7 +390,12 @@ export function SystemAnalysisPage({
       </SettingsGroup>
 
       <ToolUsageGroup api={statsApi} client={client} remote={remote} />
-      <ScriptTurnsGroup api={statsApi} client={client} days={days} />
+      <ScriptTurnsGroup
+        api={statsApi}
+        agentsApi={agentsApi}
+        client={client}
+        days={days}
+      />
 
       <SettingsGroup
         title="Past analyses"

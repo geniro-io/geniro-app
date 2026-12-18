@@ -1,6 +1,6 @@
 import { KeyRound, MessageCircleQuestion } from 'lucide-react';
 import type React from 'react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   tabId,
@@ -9,6 +9,7 @@ import {
   type TabStripTab,
 } from '../components/tab-strip';
 import { CardLayoutProvider } from '../components/transcript-card';
+import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
@@ -104,6 +105,90 @@ export function waitingOnYouLabel(cards: readonly DockCard[]): string {
     : cards.length;
   const noun = questions ? 'question' : 'request';
   return `Waiting on you · ${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** Whether the page has lost focus: it sits on the body or nowhere. */
+function focusLost(): boolean {
+  const active = document.activeElement;
+  return active === null || active === document.body;
+}
+
+/**
+ * Where focus goes once the docked card that held it has gone: the dock's
+ * card now shown, else the chat's composer. On a touch screen the composer is
+ * left alone, since focusing it raises the keyboard nobody asked for.
+ */
+function focusAfterCardLeft(
+  dock: HTMLElement | null,
+  around: HTMLElement | null,
+): void {
+  const shownCard = dock?.querySelector<HTMLElement>(
+    '[data-dock-card]:not([hidden])',
+  );
+  const next = shownCard?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR);
+  if (next !== null && next !== undefined) {
+    next.focus({ preventScroll: true });
+    return;
+  }
+  if (window.matchMedia?.('(pointer: coarse)').matches === true) {
+    return;
+  }
+  for (let node = around; node !== null; node = node.parentElement) {
+    const field = node.querySelector<HTMLElement>(
+      '[data-slot="composer-field"]',
+    );
+    if (field !== null) {
+      field.focus({ preventScroll: true });
+      return;
+    }
+  }
+}
+
+/**
+ * Keeps the keyboard's place when an answered card leaves the dock, or the
+ * dock goes with its last card: focus it held would otherwise fall to the
+ * page, and the next Tab would start from the window's top.
+ */
+function useFocusAfterCardLeaves(
+  dockRef: React.RefObject<HTMLDivElement | null>,
+  cards: string,
+): {
+  onFocus: () => void;
+  onBlur: (event: React.FocusEvent) => void;
+} {
+  const held = useRef(false);
+  const aroundRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    aroundRef.current = dockRef.current?.parentElement ?? null;
+    return () => {
+      const around = aroundRef.current;
+      queueMicrotask(() => {
+        if (held.current && focusLost()) {
+          focusAfterCardLeft(null, around);
+        }
+      });
+    };
+  }, [dockRef]);
+  useLayoutEffect(() => {
+    if (held.current && focusLost()) {
+      focusAfterCardLeft(dockRef.current, aroundRef.current);
+    }
+  }, [cards, dockRef]);
+  return {
+    onFocus: () => {
+      held.current = true;
+    },
+    onBlur: (event) => {
+      const target = event.target;
+      const to = event.relatedTarget;
+      if (to instanceof Node && dockRef.current?.contains(to) === true) {
+        return;
+      }
+      queueMicrotask(() => {
+        held.current = !target.isConnected;
+      });
+    },
+  };
 }
 
 const TAB_LINE_LENGTH = 40;
@@ -254,6 +339,10 @@ export function PinnedRequests<T extends DockCard>({
   const idPrefix = useId();
   const dockRef = useRef<HTMLDivElement>(null);
   useDraftRoom(dockRef, `${folded}:${shownId}:${requests.length}`);
+  const keepFocus = useFocusAfterCardLeaves(
+    dockRef,
+    requests.map((request) => request.id).join(' '),
+  );
   const keepFieldInView = useKeepFieldInView();
   const tabbed = requests.length > 1;
   const action = folded
@@ -280,6 +369,8 @@ export function PinnedRequests<T extends DockCard>({
             : 'Request waiting on your answer'
       }
       style={DOCK_COLUMN_GUTTER}
+      onFocus={keepFocus.onFocus}
+      onBlur={keepFocus.onBlur}
       className="flex min-h-0 shrink flex-col">
       <div
         ref={keepFieldInView}
@@ -331,6 +422,7 @@ export function PinnedRequests<T extends DockCard>({
               {requests.map((request) => (
                 <div
                   key={request.id}
+                  data-dock-card={request.id}
                   hidden={request.id !== shownId}
                   role={tabbed ? 'tabpanel' : undefined}
                   id={tabbed ? tabPanelId(idPrefix, request.id) : undefined}

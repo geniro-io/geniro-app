@@ -165,6 +165,8 @@ export function AlertStrip({
   wrap?: boolean;
   className?: string;
 }): React.JSX.Element | null {
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  useReturnFocus(connection !== null, undefined, () => stripRef.current);
   const lines: AlertLine[] = alerts.map((alert) => ({
     alert,
     ...resourceAlertParts(alert, agentName),
@@ -185,6 +187,7 @@ export function AlertStrip({
   return (
     <StripEntrance>
       <div
+        ref={stripRef}
         role="status"
         data-slot="alert-strip"
         className={cn('flex flex-col', className)}>
@@ -254,12 +257,9 @@ function ConnectionRow({
           variant="secondary"
           size="sm"
           className={cn(controlClass(actions.wrap), ON_TINT_FILL)}
-          disabled={connection.retrying}
+          busy={connection.retrying}
           onClick={() => connection.onRetry()}>
-          <RefreshCw
-            aria-hidden="true"
-            className={cn(connection.retrying && 'animate-spin')}
-          />
+          <RefreshCw aria-hidden="true" />
           Retry
         </Button>
       }
@@ -402,10 +402,14 @@ function AlertActions({
           variant="destructive"
           size="sm"
           className={control}
-          disabled={actions.stoppingId !== null}
+          busy={actions.stoppingId === alert.id}
+          busyLabel="Stopping…"
+          disabled={
+            actions.stoppingId !== null && actions.stoppingId !== alert.id
+          }
           onClick={() => actions.onStop(alert.id)}>
           <Square aria-hidden="true" className="size-[12px]" />
-          {actions.stoppingId === alert.id ? 'Stopping…' : 'Stop command'}
+          Stop command
         </Button>
       ) : null}
       {alert.kind === 'low-disk' && openStorage !== undefined ? (

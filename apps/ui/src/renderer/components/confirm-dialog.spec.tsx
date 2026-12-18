@@ -107,7 +107,7 @@ describe('ConfirmDialog', () => {
     const onCancel = vi.fn();
     render({ busy: true, onConfirm, onCancel });
 
-    expect(button('Deleting…').disabled).toBe(true);
+    expect(button('Deleting…').getAttribute('aria-disabled')).toBe('true');
     expect(button('Cancel').disabled).toBe(true);
     click(button('Deleting…'));
     click(button('Cancel'));

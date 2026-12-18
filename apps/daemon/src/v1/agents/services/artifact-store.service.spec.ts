@@ -1031,7 +1031,7 @@ describe('ArtifactStoreService', () => {
       const song = imageFile('song.mp3', MP3);
       await publish({
         id: 'tour',
-        html: `<audio src="${song}"></audio><p>one</p>`,
+        html: `<audio src="${song}"></audio><p>Opening line</p>`,
       });
       rmSync(song);
       rmSync(join(root, RUN, 'tour', 'media', `${sha256(MP3)}.mp3`));
@@ -1041,7 +1041,13 @@ describe('ArtifactStoreService', () => {
         title: 'Plan',
         patch: {
           baseVersion: 1,
-          edits: [{ oldString: 'one', newString: 'two', replaceAll: false }],
+          edits: [
+            {
+              oldString: 'Opening line',
+              newString: 'Closing line',
+              replaceAll: false,
+            },
+          ],
         },
       });
 

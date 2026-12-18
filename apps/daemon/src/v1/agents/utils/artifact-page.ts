@@ -211,8 +211,8 @@ export function withMediaRoute(
  *
  * TWIN PARSER: apps/ui/src/renderer/chats/artifact-frame.tsx — the host half of
  * the same channel. The frame sends `ready`, `height`, `link`, `picture`,
- * `escape`, `open-path`, `answer` and `gesture` (`touch-start`, `touch-end`,
- * `wheel-up`); the host sends `theme` and `answers`.
+ * `escape`, `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`,
+ * `wheel-up`) and `traversed`; the host sends `theme` and `answers`.
  * There is no generated type for a
  * `postMessage` payload, so these two files are the whole contract; a message or
  * field added to one must be added to the other.
@@ -239,6 +239,21 @@ export const ARTIFACT_ESCAPE_SETTLE_MS = 50;
 
 /** The shortest gap between two `wheel-up` gestures the frame relays. */
 export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
+
+/**
+ * How long a step the page takes through its own history (`history.back`,
+ * `forward`, `go`) is waited for: a step that lands within it is the page's,
+ * and is not relayed as `traversed`.
+ */
+export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
+
+/**
+ * The `history.state` field holding the key the wrapper gives each entry the
+ * page stands on, unique to one load of the page. A step onto an entry with
+ * another key is a step back or forward; a hash step makes an entry with no
+ * state, and one to the hash already shown keeps the entry and its key.
+ */
+export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
 
 /**
  * geniro's own script inside the page — the only code here the agent did not
@@ -511,6 +526,82 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   function gesture(name) {
     post({ type: 'gesture', gesture: name });
   }
+  // A hash or pushState step of the page joins the app's own history, so the
+  // platform's Back steps the page before it reaches the app. Every entry the
+  // page stands on gets a key of its own in its state (unique to this load),
+  // and the key of the entry it stands on is kept: a popstate onto another
+  // key is a step back or forward the page did not take, which the host is
+  // told of. A hash step lands on an entry with no state (a new key), and one
+  // to the hash already shown keeps the entry and its key.
+  var historyKeys = 0;
+  var loadKey = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  var ownTraversal = 0;
+  var markEntry = history.replaceState.bind(history);
+  function keyOf(state) {
+    if (state === null || state === undefined) return null;
+    if (typeof state === 'object' && typeof state[${JSON.stringify(ARTIFACT_HISTORY_MARK)}] === 'string') {
+      return state[${JSON.stringify(ARTIFACT_HISTORY_MARK)}];
+    }
+    try {
+      return 'page:' + JSON.stringify(state);
+    } catch (err) {
+      return 'page:' + String(state);
+    }
+  }
+  function newKey() {
+    return loadKey + ':' + ++historyKeys;
+  }
+  function keyThisEntry() {
+    var key = keyOf(history.state);
+    if (key !== null) return key;
+    key = newKey();
+    try {
+      markEntry({ ${JSON.stringify(ARTIFACT_HISTORY_MARK)}: key }, '');
+    } catch (err) {
+      /* an entry that cannot be marked is told apart by this key alone */
+    }
+    return key;
+  }
+  var entryKey = keyThisEntry();
+  ['back', 'forward', 'go'].forEach(function (name) {
+    var step = history[name];
+    if (typeof step !== 'function') return;
+    history[name] = function () {
+      var mark = ++ownTraversal;
+      setTimeout(function () {
+        if (ownTraversal === mark) ownTraversal = 0;
+      }, ${ARTIFACT_OWN_TRAVERSAL_MS});
+      return step.apply(history, arguments);
+    };
+  });
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var write = history[name];
+    if (typeof write !== 'function') return;
+    history[name] = function () {
+      var result = write.apply(history, arguments);
+      entryKey = keyOf(history.state) || newKey();
+      return result;
+    };
+  });
+  window.addEventListener('load', function () {
+    entryKey = keyThisEntry();
+  });
+  window.addEventListener('hashchange', function () {
+    entryKey = keyThisEntry();
+  });
+  window.addEventListener('popstate', function () {
+    var landed = keyOf(history.state);
+    var before = entryKey;
+    entryKey = keyThisEntry();
+    if (ownTraversal) {
+      ownTraversal = 0;
+      return;
+    }
+    if (landed === null || landed === before || document.readyState !== 'complete') {
+      return;
+    }
+    post({ type: 'traversed' });
+  });
   var gestureOptions = { passive: true, capture: true };
   window.addEventListener('touchstart', function () { gesture('touch-start'); }, gestureOptions);
   window.addEventListener('touchend', function () { gesture('touch-end'); }, gestureOptions);

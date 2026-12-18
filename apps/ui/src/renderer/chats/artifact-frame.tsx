@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react';
 
 import { EXTERNAL_LINK_SCHEMES } from '../../shared/link-schemes';
 import { ErrorBanner } from '../components/error-banner';
+import { ViewerCloseContext } from '../components/ui/dialog';
 import { closeTopEscapeLayer } from '../components/ui/escape-layers';
 import { ImageViewer } from '../components/ui/image-viewer';
 import { cn } from '../components/ui/utils';
@@ -28,7 +29,8 @@ import { pathToOpen, useShowInFinder } from './use-show-in-finder';
  *
  * TWIN PARSER: apps/daemon/src/v1/agents/utils/artifact-page.ts — the page half of
  * this channel. The frame sends `ready`, `height`, `link`, `picture`, `escape`,
- * `open-path`, `answer` and `gesture` (`touch-start`, `touch-end`, `wheel-up`);
+ * `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`, `wheel-up`)
+ * and `traversed`;
  * the host sends `theme` and `answers`. There is no
  * generated type for a `postMessage` payload, so the two files are the whole
  * contract.
@@ -151,7 +153,10 @@ export const MAX_INLINE_HEIGHT = 520;
  *
  * An Escape pressed inside the frame never reaches this document, so the page
  * posts the ones it did not act on as `escape`, which closes the overlay on top —
- * the full-screen view the frame sits in, when it does.
+ * the full-screen view the frame sits in, when it does. A step back through
+ * the page's own hash or pushState history, which the platform's Back takes
+ * before the app's, arrives as `traversed` and closes the full-screen view the
+ * same way: Back leaves the page at once rather than turning its slides back.
  *
  * It is a `src` rather than an `srcdoc` because a srcdoc document inherits the
  * embedder's CSP — see {@link ARTIFACT_PAGE_CSP} in the daemon's
@@ -186,6 +191,7 @@ export function ArtifactFrame({
   clippedAction?: React.ReactNode;
 }): React.JSX.Element {
   const urlFor = useContext(ArtifactUrlContext);
+  const closeViewer = useContext(ViewerCloseContext);
   const answersStore = useContext(ArtifactAnswersContext);
   const frame = useRef<HTMLIFrameElement>(null);
   const pendingAnswers = useRef<PendingAnswers | null>(null);
@@ -376,6 +382,12 @@ export function ArtifactFrame({
         }
         return;
       }
+      if (message.type === 'traversed') {
+        if (fill) {
+          closeViewer?.();
+        }
+        return;
+      }
       const userIsInFrame = document.activeElement === frame.current;
       if (message.type === 'picture') {
         if (!userIsInFrame) {
@@ -416,7 +428,15 @@ export function ArtifactFrame({
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [postTheme, openLink, restoreAnswers, keepAnswer, finder.show]);
+  }, [
+    postTheme,
+    openLink,
+    restoreAnswers,
+    keepAnswer,
+    finder.show,
+    fill,
+    closeViewer,
+  ]);
 
   // Answers still settling when the frame goes are kept, not dropped.
   useEffect(() => saveAnswers, [saveAnswers]);

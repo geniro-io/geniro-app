@@ -70,6 +70,28 @@ describe('plainMarkdownText — code fences', () => {
     );
   });
 
+  it('reads three backticks around words on one line as inline code, not as a fence', () => {
+    expect(plainMarkdownText('Run ```npm test``` first')).toBe(
+      'Run npm test first',
+    );
+    expect(plainMarkdownText('```npm test```')).toBe('npm test');
+    expect(plainMarkdownText('`` a `b` c ``')).toBe('a `b` c');
+  });
+
+  it('opens and closes no fence indented four spaces', () => {
+    expect(plainMarkdownText('Text\n    ```\n    code\n    ```')).toBe(
+      'Text\n    ```\n    code\n    ```',
+    );
+    expect(plainMarkdownText('```\na\n    ```\nb\n```')).toBe(
+      'a\n    ```\nb',
+    );
+  });
+
+  it('opens no backtick fence whose info string holds a backtick, while a tilde fence may', () => {
+    expect(plainMarkdownText('```js`x\n**foo**')).toBe('```js`x\nfoo');
+    expect(plainMarkdownText('~~~ js`x\n**a**\n~~~')).toBe('**a**');
+  });
+
   it('keeps what follows a fence that was never closed as code', () => {
     expect(plainMarkdownText('```sh\nnpm i\n**not bold**')).toBe(
       'npm i\n**not bold**',

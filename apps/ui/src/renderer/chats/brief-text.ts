@@ -62,35 +62,74 @@ function unwrapLinks(line: string): string {
   );
 }
 
+/**
+ * A line cut into text and code spans: a run of backticks opens a span that
+ * the next run of the same length closes, and a run nothing closes is text.
+ */
+function codeSpans(line: string): { code: boolean; text: string }[] {
+  const parts: { code: boolean; text: string }[] = [];
+  const runs = [...line.matchAll(/`+/g)];
+  let from = 0;
+  for (let at = 0; at < runs.length; at += 1) {
+    const opening = runs[at]!;
+    const closing = runs.findIndex(
+      (run, index) => index > at && run[0].length === opening[0].length,
+    );
+    if (closing === -1) {
+      continue;
+    }
+    const start = opening.index;
+    const end = runs[closing]!.index;
+    const inner = line.slice(start + opening[0].length, end);
+    parts.push({ code: false, text: line.slice(from, start) });
+    parts.push({
+      code: true,
+      text: /^ .*[^ ].* $/.test(inner) ? inner.slice(1, -1) : inner,
+    });
+    from = end + opening[0].length;
+    at = closing;
+  }
+  parts.push({ code: false, text: line.slice(from) });
+  return parts;
+}
+
 /** One line's markers removed, with inline code left exactly as written. */
 function plainLine(line: string): string {
-  return unwrapLinks(
-    line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s{0,3}>\s?/, ''),
+  return codeSpans(
+    unwrapLinks(
+      line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s{0,3}>\s?/, ''),
+    ),
   )
-    .split(/(`[^`\n]+`)/)
-    .map((part) =>
-      part.startsWith('`') && part.endsWith('`') && part.length > 1
-        ? part.slice(1, -1)
+    .map(({ code, text }) =>
+      code
+        ? text
         : PAIRED_EMPHASIS.reduce(
-            (text, pattern) => text.replace(pattern, unwrap),
-            part.replace(BARE_ADDRESS, '$1'),
+            (plain, pattern) => plain.replace(pattern, unwrap),
+            text.replace(BARE_ADDRESS, '$1'),
           ),
     )
     .join('');
 }
 
-const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 
-/** The marker of a line that opens a fence, or closes the `open` one; null for any other line. */
+/**
+ * The marker of a line that opens a fence, or closes the `open` one; null for
+ * any other line. As in CommonMark: indented at most three spaces, a backtick
+ * fence's info string holds no backtick, and a closing fence is at least as
+ * long as its opening one with nothing after it.
+ */
 function fenceMarker(line: string, open: string | null): string | null {
   const [, marker = '', rest = ''] = FENCE.exec(line) ?? [];
   if (marker === '') {
     return null;
   }
-  return open === null ||
-    (marker[0] === open[0] &&
-      marker.length >= open.length &&
-      rest.trim() === '')
+  if (open === null) {
+    return marker[0] === '`' && rest.includes('`') ? null : marker;
+  }
+  return marker[0] === open[0] &&
+    marker.length >= open.length &&
+    rest.trim() === ''
     ? marker
     : null;
 }

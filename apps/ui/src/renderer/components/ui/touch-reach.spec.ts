@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   PHONE_TEXT_REACH_CLASS,
   PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_LIST_CLASS,
   PHONE_TOUCH_REACH_ROW_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
   PHONE_TOUCH_REACH_TIGHT_CLASS,
@@ -64,12 +65,19 @@ describe('the phone press-target helpers', () => {
     }
   });
 
-  it('grows a tile, a row and a scrolling row only below sm', () => {
-    expect(PHONE_TOUCH_TILE_CLASS).toBe('max-sm:size-touch');
+  it('grows a tile, a row, a scrolling row and a scrolling list only below sm, the tile drawing its focus ring inside it', () => {
+    expect(PHONE_TOUCH_TILE_CLASS.split(' ')).toEqual([
+      'max-sm:size-touch',
+      'max-sm:focus-visible:outline-offset-[-2px]',
+    ]);
     expect(PHONE_TOUCH_ROW_CLASS).toBe('max-sm:min-h-touch');
     expect(PHONE_TOUCH_REACH_ROW_CLASS.split(' ')).toEqual([
       'max-sm:-my-[6px]',
       'max-sm:py-[6px]',
+    ]);
+    expect(PHONE_TOUCH_REACH_LIST_CLASS.split(' ')).toEqual([
+      'max-sm:-m-[12px]',
+      'max-sm:p-[12px]',
     ]);
   });
 

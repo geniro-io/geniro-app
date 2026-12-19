@@ -67,7 +67,7 @@ export function FastActionBar({
       // BELOW the card, where growing downward costs the user nothing — while a
       // row above it pushes the textarea up the pane, which is the defect that
       // shelf was rebuilt around. A user with nine actions gets two lines.
-      className="flex flex-wrap items-center justify-center gap-[6px] max-sm:justify-start">
+      className="flex flex-wrap items-center justify-center gap-[6px] max-sm:justify-start max-sm:gap-y-[8px]">
       <span className="hidden w-full text-[12px]/[16px] text-hint max-sm:block">
         Fast actions
       </span>

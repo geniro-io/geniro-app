@@ -34,7 +34,7 @@ export function SectionToggle({
       aria-expanded={open}
       onClick={onToggle}
       className={cn(
-        'flex w-full cursor-pointer items-center gap-[8px] text-left text-[12px] text-muted-foreground focus-outline',
+        'flex w-full cursor-pointer items-center gap-[8px] text-left text-[12px] text-muted-foreground focus-outline max-sm:mb-[2px]',
         PHONE_TOUCH_ROW_CLASS,
         className,
       )}>

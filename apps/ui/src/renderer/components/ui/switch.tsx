@@ -1,6 +1,7 @@
 import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
+import { PHONE_TOUCH_REACH_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -14,7 +15,7 @@ import { cn } from './utils';
  * from outside would leave the knob travelling the old distance.
  */
 const switchVariants = cva(
-  'inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed disabled:opacity-45',
+  `inline-flex shrink-0 cursor-pointer items-center rounded-full transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed disabled:opacity-45 ${PHONE_TOUCH_REACH_CLASS}`,
   {
     variants: {
       size: {

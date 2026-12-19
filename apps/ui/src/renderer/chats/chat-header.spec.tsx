@@ -1721,6 +1721,15 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     vi.unstubAllGlobals();
   });
 
+  it("spreads the phone header's waiting pill, faces and ⋯ 12px apart, so their 40px press boxes meet without overlapping", () => {
+    stubPhoneViewport();
+    const el = render(<ChatHeader {...baseProps} agentKind="claude" />);
+    const cluster = el.querySelector(
+      '[data-slot="chat-header-phone-actions"]',
+    )!;
+    expect(cluster.className.split(/\s+/)).toContain('gap-[12px]');
+  });
+
   it('lists Timeline in the phone sheet, with its summary, and no Context row', () => {
     stubPhoneViewport();
     const el = render(

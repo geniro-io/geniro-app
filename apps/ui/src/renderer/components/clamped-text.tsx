@@ -101,18 +101,23 @@ export function ClampedText({
               aria-expanded={onOpen === undefined ? expanded : undefined}
               onClick={onOpen ?? toggle}
               className={cn(
-                'inline-flex items-center gap-[3px] self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground',
+                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
                 PHONE_TOUCH_REACH_CLASS,
                 toggleClassName,
               )}>
-              {onOpen !== undefined
-                ? openLabel
-                : (toggleLabel?.(expanded) ?? (
-                    <>
-                      <FoldChevron open={expanded} className="size-[12px]" />
-                      {expanded ? 'Show less' : 'Show more'}
-                    </>
-                  ))}
+              {onOpen !== undefined ? (
+                openLabel
+              ) : toggleLabel !== undefined ? (
+                toggleLabel(expanded)
+              ) : (
+                <>
+                  <FoldChevron
+                    open={expanded}
+                    className="size-[12px] sm:hidden"
+                  />
+                  {expanded ? 'Show less' : 'Show more'}
+                </>
+              )}
             </button>
           ) : null}
           {actions}

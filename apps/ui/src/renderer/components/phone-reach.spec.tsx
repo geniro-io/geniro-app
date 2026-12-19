@@ -90,6 +90,7 @@ describe('the 40px phone press box of a dense toolbar', () => {
       .querySelector('button[aria-label="New chat"]')!
       .className.split(/\s+/);
     expect(newChat).toContain('max-sm:size-touch');
+    expect(newChat).toContain('max-sm:focus-visible:outline-offset-[-2px]');
     const saved = el
       .querySelector('button[aria-label="Saved configurations"]')!
       .className.split(/\s+/);

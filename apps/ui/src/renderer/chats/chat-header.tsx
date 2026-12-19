@@ -1494,7 +1494,9 @@ export function ChatHeader({
       )}
 
       {phone ? (
-        <div className="flex shrink-0 items-center gap-[6px]">
+        <div
+          data-slot="chat-header-phone-actions"
+          className="flex shrink-0 items-center gap-[12px]">
           {waiting}
           {surface ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />

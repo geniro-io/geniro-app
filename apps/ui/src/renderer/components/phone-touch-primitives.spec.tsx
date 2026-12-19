@@ -87,6 +87,7 @@ describe('the phone press reach of the shared primitives', () => {
       expect.arrayContaining(['size-control', 'max-sm:size-touch']),
     );
     expect(tile).not.toContain('max-sm:after:h-touch');
+    expect(tile).toContain('max-sm:focus-visible:outline-offset-[-2px]');
     const label = names(el.querySelector('[data-testid="label"]'));
     expect(label).toEqual(
       expect.arrayContaining(['h-control', 'max-sm:h-touch']),
@@ -150,6 +151,25 @@ describe('the phone press reach of the shared primitives', () => {
     expect(names(toggle)).toEqual(expect.arrayContaining(REACH));
   });
 
+  it('draws Show more as it was from sm up: the chevron and its gap only on a phone', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
+    const el = render(<ClampedText text="long" lines={2} slot="body" />);
+    const toggle = el.querySelector('button')!;
+    expect(
+      toggle
+        .querySelector('[data-slot="fold-chevron"]')!
+        .getAttribute('class')!
+        .split(/\s+/),
+    ).toContain('sm:hidden');
+    const own = names(toggle);
+    expect(own).not.toContain('inline-flex');
+    expect(own).not.toContain('gap-[3px]');
+    expect(own).toEqual(
+      expect.arrayContaining(['max-sm:inline-flex', 'max-sm:gap-[3px]']),
+    );
+  });
+
   it('gives a text action the press box', () => {
     expect(TEXT_ACTION_CLASS.split(' ')).toEqual(expect.arrayContaining(REACH));
   });
@@ -184,8 +204,8 @@ describe('the phone press reach of the shared primitives', () => {
     expect(
       el.querySelector('[data-slot="section-fold"] [data-slot="fold-chevron"]'),
     ).toBeTruthy();
-    expect(names(el.querySelector('[data-slot="ungrouped-label"]'))).toContain(
-      'max-sm:min-h-touch',
+    expect(names(el.querySelector('[data-slot="ungrouped-label"]'))).toEqual(
+      expect.arrayContaining(['max-sm:min-h-touch', 'max-sm:mb-[2px]']),
     );
   });
 });

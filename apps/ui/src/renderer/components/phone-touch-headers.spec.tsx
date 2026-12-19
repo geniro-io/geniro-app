@@ -82,6 +82,9 @@ describe('the phone header actions', () => {
     );
     const row = el.querySelector('button[aria-label="More"]')!.parentElement!;
     expect(row.className.split(/\s+/)).toEqual(expect.arrayContaining(BAR));
+    expect(row.className.split(/\s+/)).toContain(
+      'max-sm:[&_[data-slot=button]:focus-visible]:outline-offset-[-2px]',
+    );
   });
 
   it('lists the saved configurations in the chat list ⋯ sheet on a phone and runs the pick', () => {

@@ -34,6 +34,24 @@ const buttonNamed = (el: HTMLElement, text: string): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find((b) => b.textContent === text)!;
 
 describe('GroupHeader options menu', () => {
+  it("leaves 2px under the header on a phone, so the first row's ⋯ press box fits above that row without reaching the header's own presses", () => {
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={() => {}}
+        teams={[]}
+      />,
+    );
+    const header = el
+      .querySelector('[data-slot="group-header"]')!
+      .className.split(/\s+/);
+    expect(header).toContain('max-sm:mb-[2px]');
+    expect(header).not.toContain('max-sm:z-[1]');
+  });
+
   it('sizes its raw <button> rows explicitly, never leaving them to the base rule', () => {
     // `OPTION_ROW` (the shared class string behind "Rename group" and "Delete
     // group") is a genuine ancestor of a plain `<button>` — but it carries its

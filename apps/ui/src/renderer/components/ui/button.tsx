@@ -42,8 +42,9 @@ const buttonVariants = cva(
         lg: 'h-field rounded-control px-[16px]',
         icon: 'size-control rounded-control text-muted-foreground',
         touch: 'h-touch w-full rounded-[11px] px-[16px] text-[15px]',
-        bar: 'size-control rounded-control text-muted-foreground max-sm:size-touch',
-        'bar-label': 'h-control rounded-control px-[8px] max-sm:h-touch',
+        bar: 'size-control rounded-control text-muted-foreground max-sm:size-touch max-sm:focus-visible:outline-offset-[-2px]',
+        'bar-label':
+          'h-control rounded-control px-[8px] max-sm:h-touch max-sm:focus-visible:outline-offset-[-2px]',
       },
     },
     compoundVariants: [

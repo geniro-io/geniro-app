@@ -19,7 +19,10 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Skeleton } from '../components/ui/skeleton';
 import { Tag } from '../components/ui/tag';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { useTouchDevice } from '../components/use-touch-device';
@@ -355,7 +358,10 @@ function PreviewArtifactCard({
         aside={
           <span
             data-slot="artifact-actions"
-            className="flex shrink-0 items-center gap-[4px]">
+            className={cn(
+              'flex shrink-0 items-center gap-[4px]',
+              PHONE_TOUCH_CLUSTER_CLASS,
+            )}>
             {phone ? null : (
               <ArtifactSaveButton artifact={artifact} saver={saver} />
             )}

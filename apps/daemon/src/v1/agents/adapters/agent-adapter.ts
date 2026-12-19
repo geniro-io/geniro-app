@@ -1883,6 +1883,16 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * Whether a skill or command of this name is shadowed by one of
+   * {@link listGeniroCommands} — never offered by the `/` list. Exact by
+   * default; an adapter that matches names more loosely when it runs them
+   * answers with that same rule, so the list offers only what can run.
+   */
+  reservesCommandName(name: string): boolean {
+    return this.listGeniroCommands().some((command) => command.name === name);
+  }
+
+  /**
    * The geniro command a composer message INVOKES, or null when it is ordinary
    * prose.
    *

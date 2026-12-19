@@ -157,7 +157,7 @@ export class SkillsService {
       });
     }
     for (const skill of scanned) {
-      if (!byName.has(skill.name)) {
+      if (!byName.has(skill.name) && !adapter.reservesCommandName(skill.name)) {
         byName.set(skill.name, skill);
       }
     }
@@ -168,6 +168,9 @@ export class SkillsService {
       ...(await this.reportedCommands(agent, configDir)),
     ];
     for (const command of reported) {
+      if (adapter.reservesCommandName(command.name)) {
+        continue;
+      }
       const known = byName.get(command.name);
       if (known === undefined) {
         byName.set(command.name, {

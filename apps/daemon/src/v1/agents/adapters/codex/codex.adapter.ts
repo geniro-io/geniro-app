@@ -133,6 +133,7 @@ import {
   readCodexModelWindows,
 } from './utils/codex-context-windows.utils';
 import {
+  codexReservesCommandName,
   codexToolCallMetric,
   readCodexSkills,
 } from './utils/codex-items.utils';
@@ -1041,6 +1042,11 @@ export class CodexAdapter extends AgentAdapter {
    */
   override forgetAccountCaches(): number {
     return this.modelsCache.forget(this.getConfig().kind);
+  }
+
+  /** The rule a turn's skill lookup also follows — any case, `:` and `-` alike. */
+  override reservesCommandName(name: string): boolean {
+    return codexReservesCommandName(name);
   }
 
   /**

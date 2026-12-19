@@ -26,7 +26,6 @@ import {
   CODEX_COMPACT_PROMPT,
   CODEX_DELEGATE_LABEL_MAX_CHARS,
   CODEX_FAILED_TOOL_RESULT,
-  CODEX_GENIRO_COMMANDS,
   CODEX_METHODS,
   CODEX_MODEL_MISMATCH_MESSAGE,
   CODEX_MODEL_SUBSTITUTED_MESSAGE,
@@ -382,10 +381,7 @@ export class CodexTurnDriver {
     }
     if (this.skill === undefined) {
       this.skill = null;
-      const name = skillCommandName(
-        this.input.prompt,
-        CODEX_GENIRO_COMMANDS.map((command) => command.name),
-      );
+      const name = skillCommandName(this.input.prompt);
       if (name !== null) {
         if (
           this.session.request(

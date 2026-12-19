@@ -11,7 +11,11 @@ import type {
   ToolCallMetric,
   TurnImage,
 } from '../../adapter.types';
-import { CODEX_MCP_TOOL_PREFIX, CODEX_TOOL_NAMES } from '../codex.const';
+import {
+  CODEX_GENIRO_COMMANDS,
+  CODEX_MCP_TOOL_PREFIX,
+  CODEX_TOOL_NAMES,
+} from '../codex.const';
 import type { CodexItem } from '../codex.types';
 
 /** A `ThreadItem` off a notification's `item`, or null when it is not one. */
@@ -191,20 +195,32 @@ export function slashCommandName(prompt: string): string | null {
 }
 
 /**
- * The skill a prompt may invoke as `/name [arguments]`, or null — never for a
- * reserved name, matched in any case and with `:` and `-` alike, so no
- * spelling of a reserved command reaches a skill of the same name.
+ * Whether `name` is one of `reserved` matched in any case and with `:` and
+ * `-` alike, so no spelling of a reserved command passes for another name.
  */
-export function skillCommandName(
-  prompt: string,
+export function foldsToReserved(
+  name: string,
   reserved: readonly string[],
-): string | null {
-  const name = slashCommandName(prompt);
+): boolean {
   const folded = (value: string) => value.toLowerCase().replace(/:/g, '-');
-  return name === null ||
-    reserved.some((command) => folded(command) === folded(name))
-    ? null
-    : name;
+  return reserved.some((command) => folded(command) === folded(name));
+}
+
+/**
+ * Whether codex keeps `name` for one of geniro's own commands — the one rule
+ * both the `/` list and a turn's skill lookup follow.
+ */
+export function codexReservesCommandName(name: string): boolean {
+  return foldsToReserved(
+    name,
+    CODEX_GENIRO_COMMANDS.map((command) => command.name),
+  );
+}
+
+/** The skill a prompt may invoke as `/name [arguments]`, or null. */
+export function skillCommandName(prompt: string): string | null {
+  const name = slashCommandName(prompt);
+  return name === null || codexReservesCommandName(name) ? null : name;
 }
 
 /**

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  codexReservesCommandName,
   codexToolCallMetric,
   codexUserInput,
   fileChangeDiffs,
   finishedAgentsOf,
   firstLine,
+  foldsToReserved,
   itemCompletedEvents,
   itemStartedEvents,
   readCodexItem,
@@ -63,15 +65,34 @@ describe('slashCommandName', () => {
   });
 });
 
+describe('foldsToReserved', () => {
+  it.each([
+    ['compact', ['compact'], true],
+    ['Compact', ['compact'], true],
+    ['COMPACT', ['compact'], true],
+    ['geniro-review', ['geniro:review'], true],
+    ['compact-x', ['compact'], false],
+    ['compact:x', ['compact'], false],
+    ['review', ['compact'], false],
+  ])('reads %j against %j as %j', (name, reserved, expected) => {
+    expect(foldsToReserved(name, reserved)).toBe(expected);
+  });
+
+  it('is what codex reserves its own commands by', () => {
+    expect(codexReservesCommandName('Compact')).toBe(true);
+    expect(codexReservesCommandName('proj-probe')).toBe(false);
+  });
+});
+
 describe('skillCommandName', () => {
   it.each([
-    ['/review the diff', ['compact'], 'review'],
-    ['/compact do it', ['compact'], null],
-    ['/COMPACT', ['compact'], null],
-    ['/geniro-review', ['geniro:review'], null],
-    ['/etc/hosts', ['compact'], null],
-  ])('reads %j with %j reserved as %j', (prompt, reserved, name) => {
-    expect(skillCommandName(prompt, reserved)).toBe(name);
+    ['/review the diff', 'review'],
+    ['/compact do it', null],
+    ['/COMPACT', null],
+    ['/compact:x', 'compact:x'],
+    ['/etc/hosts', null],
+  ])('reads %j as %j', (prompt, name) => {
+    expect(skillCommandName(prompt)).toBe(name);
   });
 });
 

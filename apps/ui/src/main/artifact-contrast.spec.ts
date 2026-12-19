@@ -114,7 +114,45 @@ describe('scanContrast', () => {
 
     const [finding] = scanContrast(document, DARK_GROUND, 3, 40).findings;
 
-    expect(finding?.ground).toBe('#868686');
+    expect(finding).toMatchObject({ color: '#868686', ground: '#868686' });
+  });
+
+  // Measured on the preview's own PNG of this page: the panel's pixels #737373,
+  // the strokes' centres #ffffff, 4.74:1.
+  const RENDERED_GROUPED_PANEL = {
+    ground: '#737373',
+    text: '#ffffff',
+    ratio: 4.74,
+  };
+
+  it('blends a translucent panel and the text on it as one group, as the frame paints them', () => {
+    page(
+      '<div style="background: #ffffff"><div style="background: #000000; opacity: 0.55; color: #ffffff"><p>Readable on the faded panel</p></div></div>',
+      'color: #111111',
+    );
+
+    expect(scanContrast(document, LIGHT_GROUND, 3, 40).findings).toEqual([]);
+    const [measured] = scanContrast(document, LIGHT_GROUND, 21, 40).findings;
+    expect(measured).toMatchObject({
+      text: 'Readable on the faded panel',
+      color: RENDERED_GROUPED_PANEL.text,
+      ground: RENDERED_GROUPED_PANEL.ground,
+    });
+    expect(
+      Math.abs((measured?.ratio ?? 0) - RENDERED_GROUPED_PANEL.ratio),
+    ).toBeLessThanOrEqual(0.3);
+  });
+
+  it('nests translucent groups inside each other', () => {
+    page(
+      '<div style="background: #000000; opacity: 0.5"><div style="background: #ffffff; opacity: 0.5; color: #000000"><span>Nested</span></div></div>',
+      'color: #111111',
+    );
+
+    const [finding] = scanContrast(document, LIGHT_GROUND, 3, 40).findings;
+
+    expect(finding).toMatchObject({ color: '#808080', ground: '#bfbfbf' });
+    expect(finding?.ratio).toBeCloseTo(2.15, 1);
   });
 
   it('leaves out text at opacity 0, which nobody is meant to read', () => {

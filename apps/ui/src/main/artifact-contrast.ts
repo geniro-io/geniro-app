@@ -14,8 +14,11 @@ export interface ContrastScan {
  * self-contained function: everything it calls is declared in its own body.
  * The ground behind a text is every background colour from its element up,
  * laid over `hostGround` — what the app paints behind the frame, since the
- * frame's own ground is transparent — each faded by its own and its
- * ancestors' CSS opacity, as is the text. A text over a background image or a
+ * frame's own ground is transparent. CSS opacity is composited as the browser
+ * does it: an element below 1 paints its own background and everything inside
+ * it, the text included, as one group, which is then blended at that opacity
+ * over what lies behind it; the text and the ground beside it are both read off
+ * that result. A text over a background image or a
  * gradient is left out: no one colour is behind it. So is a text nobody is
  * meant to see: transparent, or at opacity 0.
  */
@@ -86,15 +89,6 @@ export function scanContrast(
     const pixel = canvas.getImageData(0, 0, 1, 1).data;
     return [pixel[0] ?? 0, pixel[1] ?? 0, pixel[2] ?? 0, (pixel[3] ?? 0) / 255];
   };
-  const over = (top: Rgba, under: Rgba): Rgba => {
-    const alpha = top[3];
-    return [
-      top[0] * alpha + under[0] * (1 - alpha),
-      top[1] * alpha + under[1] * (1 - alpha),
-      top[2] * alpha + under[2] * (1 - alpha),
-      1,
-    ];
-  };
   const luminance = (colour: Rgba): number => {
     const linear = (byte: number): number => {
       const unit = byte / 255;
@@ -122,8 +116,36 @@ export function scanContrast(
     const value = parseFloat(style.opacity);
     return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
   };
-  const seenOf = (element: Element): { ground: Rgba; fade: number } | null => {
-    const chain: { fill: Rgba | null; fade: number }[] = [];
+  type Premultiplied = [number, number, number, number];
+  const premultiplied = (colour: Rgba): Premultiplied => [
+    colour[0] * colour[3],
+    colour[1] * colour[3],
+    colour[2] * colour[3],
+    colour[3],
+  ];
+  const overPremultiplied = (
+    top: Premultiplied,
+    under: Premultiplied,
+  ): Premultiplied => [
+    top[0] + under[0] * (1 - top[3]),
+    top[1] + under[1] * (1 - top[3]),
+    top[2] + under[2] * (1 - top[3]),
+    top[3] + under[3] * (1 - top[3]),
+  ];
+  const straight = (colour: Premultiplied): Rgba =>
+    colour[3] === 0
+      ? [0, 0, 0, 0]
+      : [
+          colour[0] / colour[3],
+          colour[1] / colour[3],
+          colour[2] / colour[3],
+          colour[3],
+        ];
+  const paintOf = (
+    element: Element,
+    ink: Rgba,
+  ): { ground: Rgba; text: Rgba } | null => {
+    const chain: { fill: Rgba | null; opacity: number }[] = [];
     for (
       let node: Element | null = element;
       node !== null;
@@ -134,31 +156,63 @@ export function scanContrast(
         style.backgroundImage !== '' && style.backgroundImage !== 'none';
       chain.push({
         fill: image ? null : colourOf(style.backgroundColor || 'transparent'),
-        fade: opacityOf(style),
+        opacity: opacityOf(style),
       });
     }
-    for (let index = chain.length - 2; index >= 0; index -= 1) {
+    if (chain.some((entry) => entry.opacity === 0)) {
+      return null;
+    }
+    let cover = -1;
+    let faded = false;
+    for (let index = chain.length - 1; index >= 0; index -= 1) {
       const entry = chain[index];
-      const above = chain[index + 1];
-      if (entry !== undefined && above !== undefined) {
-        entry.fade *= above.fade;
+      if (entry === undefined) {
+        continue;
+      }
+      faded = faded || entry.opacity < 1;
+      if (!faded && entry.fill !== null && entry.fill[3] >= 1) {
+        cover = index;
       }
     }
-    const solid = chain.findIndex(
-      (entry) => entry.fill !== null && entry.fill[3] >= 1 && entry.fade >= 1,
-    );
-    const layers = solid === -1 ? chain : chain.slice(0, solid + 1);
+    const layers = cover === -1 ? chain : chain.slice(0, cover + 1);
     if (layers.some((entry) => entry.fill === null)) {
       return null;
     }
-    const ground = layers.reduceRight<Rgba>(
-      (under, { fill, fade }) =>
-        fill === null || fill[3] === 0
-          ? under
-          : over([fill[0], fill[1], fill[2], fill[3] * fade], under),
-      host,
-    );
-    return { ground, fade: chain[0]?.fade ?? 1 };
+    const paint = (withInk: boolean): Rgba => {
+      const groups: { backdrop: Premultiplied; opacity: number }[] = [];
+      let current = premultiplied(host);
+      for (let index = layers.length - 1; index >= 0; index -= 1) {
+        const entry = layers[index];
+        if (entry === undefined) {
+          continue;
+        }
+        if (entry.opacity < 1) {
+          groups.push({ backdrop: current, opacity: entry.opacity });
+          current = [0, 0, 0, 0];
+        }
+        if (entry.fill !== null && entry.fill[3] > 0) {
+          current = overPremultiplied(premultiplied(entry.fill), current);
+        }
+      }
+      if (withInk) {
+        current = overPremultiplied(premultiplied(ink), current);
+      }
+      for (
+        let group = groups.pop();
+        group !== undefined;
+        group = groups.pop()
+      ) {
+        const faded: Premultiplied = [
+          current[0] * group.opacity,
+          current[1] * group.opacity,
+          current[2] * group.opacity,
+          current[3] * group.opacity,
+        ];
+        current = overPremultiplied(faded, group.backdrop);
+      }
+      return straight(current);
+    };
+    return { ground: paint(false), text: paint(true) };
   };
   const placeOf = (element: Element): string => {
     const tag = element.tagName.toLowerCase();
@@ -202,15 +256,17 @@ export function scanContrast(
       continue;
     }
     const style = view.getComputedStyle(element);
-    const shown = seenOf(element);
     const ink = colourOf(
       style.getPropertyValue('-webkit-text-fill-color') || style.color,
     );
-    if (shown === null || ink === null || ink[3] * shown.fade === 0) {
+    if (ink === null || ink[3] === 0) {
       continue;
     }
-    const { ground } = shown;
-    const seenInk = over([ink[0], ink[1], ink[2], ink[3] * shown.fade], ground);
+    const painted = paintOf(element, ink);
+    if (painted === null) {
+      continue;
+    }
+    const { ground, text: seenInk } = painted;
     const ratio = contrast(seenInk, ground);
     if (ratio >= limit) {
       continue;

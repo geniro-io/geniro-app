@@ -6407,9 +6407,15 @@ function richFlagRows(): SeedItem[] {
       },
       receipt: 'Flag F-3fa9c1 recorded.',
     },
+    {
+      input: { cost: 'disagreement', category: 'user_instructions' },
+      receipt:
+        'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "summary"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+      refused: true,
+    },
   ];
   return flags
-    .flatMap(({ input, receipt }, at): SeedItem[] => {
+    .flatMap(({ input, receipt, refused }, at): SeedItem[] => {
       const id = `rich-flag-${at + 1}`;
       return [
         {
@@ -6421,8 +6427,9 @@ function richFlagRows(): SeedItem[] {
           payload: {
             id,
             name: null,
-            result: `${receipt}${RICH_FLAG_RECEIPT}`,
-            isError: false,
+            result:
+              refused === true ? receipt : `${receipt}${RICH_FLAG_RECEIPT}`,
+            isError: refused === true,
           },
         },
       ];

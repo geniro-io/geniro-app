@@ -237,6 +237,63 @@ describe('flagToolEntryOf', () => {
   });
 });
 
+describe('a flag refused for its arguments', () => {
+  const MISSING_SUMMARY =
+    'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "summary"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]';
+
+  it('gives the argument and what is wrong with it, not the bracket the list opens with', () => {
+    const refused = pair(
+      { cost: 'disagreement', category: 'agent' },
+      { text: MISSING_SUMMARY, isError: true },
+    );
+    expect(flagToolEntryOf(refused)?.refusal).toBe(
+      'summary: Invalid input: expected string, received undefined',
+    );
+    draw(refused, 'error');
+    expect(line()).toBe(
+      'Flag not recorded · user disagreed · Agent mistake · summary: Invalid input: expected string, received undefined',
+    );
+  });
+
+  it('lists every problem, a numbered step of the path included', () => {
+    const text = `INVALID_ARGS: ${JSON.stringify(
+      [
+        { code: 'invalid_type', path: ['summary'], message: 'Required' },
+        { code: 'too_small', path: ['items', 2, 'text'], message: 'Too short' },
+        { code: 'custom', path: [], message: 'Nothing to record' },
+      ],
+      null,
+      2,
+    )}`;
+    expect(
+      flagToolEntryOf(pair(WORK_INPUT, { text, isError: true }))?.refusal,
+    ).toBe('summary: Required; items.2.text: Too short; Nothing to record');
+  });
+
+  it('reads a list it cannot parse as one line instead of its first character', () => {
+    const text = 'INVALID_ARGS: [\n  not json\n  at all';
+    expect(
+      flagToolEntryOf(pair(WORK_INPUT, { text, isError: true }))?.refusal,
+    ).toBe('[ not json at all');
+  });
+
+  it('keeps the first line of any other refusal', () => {
+    const text =
+      'DUPLICATE_FLAG: this thread already has a flag with the same summary.';
+    expect(
+      flagToolEntryOf(pair(WORK_INPUT, { text, isError: true }))?.refusal,
+    ).toBe('this thread already has a flag with the same summary.');
+    expect(
+      flagToolEntryOf(
+        pair(WORK_INPUT, {
+          text: 'TOO_LONG: summary is over 300 characters\nsecond line',
+          isError: true,
+        }),
+      )?.refusal,
+    ).toBe('summary is over 300 characters');
+  });
+});
+
 describe('the dots between the parts of a flag line', () => {
   it('belong to the part they lead, inside a box that clips the one at the start of a wrapped line', () => {
     draw(

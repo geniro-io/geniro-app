@@ -557,6 +557,51 @@ describe('a paired device’s event stream against a real gateway', () => {
     expect(foreign.text()).not.toContain('daemon-starting');
   });
 
+  it('meets every Origin exactly as the gateway’s other own routes do', async () => {
+    const { port } = await startGateway();
+    const status = (path: string, origin?: string): Promise<number> =>
+      new Promise((resolve, reject) => {
+        const req = request(
+          {
+            host: '127.0.0.1',
+            port,
+            path,
+            headers: {
+              host: `127.0.0.1:${port}`,
+              cookie: 'geniro_remote=phone',
+              ...(origin === undefined ? {} : { origin }),
+            },
+          },
+          (res) => {
+            resolve(res.statusCode ?? 0);
+            res.destroy();
+          },
+        );
+        req.on('error', reject);
+        req.end();
+      });
+    const origins = [
+      undefined,
+      `http://127.0.0.1:${port}`,
+      `http://localhost:${port}`,
+      `http://${HOST_NAME}:${port}`,
+      'http://127.0.0.1:1',
+      'http://evil.example',
+      'null',
+    ];
+
+    const events = await Promise.all(
+      origins.map((origin) => status('/__geniro/events', origin)),
+    );
+    const session = await Promise.all(
+      origins.map((origin) => status('/__geniro/session', origin)),
+    );
+
+    expect(events).toEqual(session);
+    expect(events.slice(-3)).toEqual([403, 403, 403]);
+    expect(events[0]).toBe(200);
+  });
+
   it('ends the revoked device’s stream and keeps telling another device', async () => {
     const { remoteAccess, port, phoneId } = await startGateway();
     const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });

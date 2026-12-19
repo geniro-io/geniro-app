@@ -254,8 +254,12 @@ describe('installRemoteBridge', () => {
 });
 
 class FakeEventSource {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 2;
   static opened: FakeEventSource[] = [];
   closed = false;
+  readyState = FakeEventSource.OPEN;
   private readonly listeners = new Map<
     string,
     ((event: MessageEvent) => void)[]
@@ -276,6 +280,15 @@ class FakeEventSource {
     this.closed = true;
   }
 
+  fail(refused: boolean): void {
+    this.readyState = refused
+      ? FakeEventSource.CLOSED
+      : FakeEventSource.CONNECTING;
+    for (const listener of this.listeners.get('error') ?? []) {
+      listener(new MessageEvent('error'));
+    }
+  }
+
   send(type: string, data: string): void {
     for (const listener of this.listeners.get(type) ?? []) {
       listener(new MessageEvent(type, { data }));
@@ -290,11 +303,29 @@ describe('installRemoteBridge onDaemonStarting', () => {
     FakeEventSource.opened = [];
   });
 
-  async function freshBridge(): Promise<void> {
+  async function freshBridge(
+    session: { paired: boolean } = { paired: true },
+  ): Promise<{ pairingLost: () => number }> {
     vi.resetModules();
     vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve(
+          jsonResponse(200, {
+            ...session,
+            deviceId: session.paired ? 'phone' : null,
+          }),
+        ),
+      ),
+    );
     const bridge = await import('./install-remote-bridge');
     bridge.installRemoteBridge();
+    let lost = 0;
+    bridge.onRemotePairingLost(() => {
+      lost += 1;
+    });
+    return { pairingLost: () => lost };
   }
 
   const phase = (value: unknown): string => JSON.stringify({ phase: value });
@@ -340,6 +371,63 @@ describe('installRemoteBridge onDaemonStarting', () => {
     stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
 
     expect(heard).toEqual(['starting']);
+  });
+
+  it('tells the page a start failed when its stream drops mid-start, and shows it again once the reopened stream says it still runs', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.fail(false);
+    expect(heard).toEqual(['starting', 'failed']);
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+    expect(heard).toEqual(['starting', 'failed', 'starting', 'started']);
+  });
+
+  it('passes on the end a reopened stream reports for a start the page saw begin before the drop', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.fail(false);
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+
+    expect(heard).toEqual(['starting', 'failed', 'started']);
+  });
+
+  it('ends the start and reports the lost pairing when a revoke refuses the stream mid-start, so no started is waited for', async () => {
+    const { pairingLost } = await freshBridge({ paired: false });
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.fail(true);
+
+    expect(heard).toEqual(['starting', 'failed']);
+    await vi.waitFor(() => expect(pairingLost()).toBe(1));
+  });
+
+  it('reports no lost pairing for a refused stream while the page is still paired, nor a start that never began', async () => {
+    const { pairingLost } = await freshBridge({ paired: true });
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.fail(true);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+
+    expect(heard).toEqual([]);
+    expect(pairingLost()).toBe(0);
   });
 
   it('opens one stream for every listener and closes it with the last one', async () => {

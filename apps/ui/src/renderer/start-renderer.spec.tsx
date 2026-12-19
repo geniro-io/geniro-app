@@ -1,7 +1,17 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import { DEFAULT_THEME_PREFERENCE } from '../shared/themes';
+import { PairingScreen } from './components/pairing-screen';
+import type * as remoteSessionModule from './remote/remote-session';
 import { startRenderer } from './start-renderer';
 import { setThemePreference } from './theme/apply-theme';
 
@@ -19,6 +29,8 @@ const mocks = vi.hoisted(() => {
       return null;
     },
     createRoot: vi.fn(() => ({ render: vi.fn(), unmount: vi.fn() })),
+    remote: false,
+    pairingLost: null as (() => void) | null,
   };
 });
 
@@ -32,6 +44,18 @@ vi.mock('./components/error-boundary', () => ({
   ErrorBoundary: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock('./styles/global.css', () => ({}));
+vi.mock('./remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isRemoteRuntime: () => mocks.remote,
+  readSession: () => Promise.resolve({ paired: true, deviceId: 'phone' }),
+}));
+vi.mock('./remote/install-remote-bridge', () => ({
+  installRemoteBridge: () => undefined,
+  onRemotePairingLost: (listener: () => void) => {
+    mocks.pairingLost = listener;
+    return () => undefined;
+  },
+}));
 
 function containsType(node: unknown, type: unknown): boolean {
   if (Array.isArray(node)) {
@@ -194,5 +218,28 @@ describe('startRenderer', () => {
     await vi.waitFor(() => expect(rendered).toBeDefined());
     expect(mocks.browserWindowApp).not.toHaveBeenCalled();
     expect(containsType(rendered, mocks.App)).toBe(true);
+  });
+
+  it('on a paired device, puts the pairing screen back when the Mac revokes the pairing', async () => {
+    mocks.remote = true;
+    mocks.pairingLost = null;
+    mocks.getSettings.mockReturnValue(new Promise(() => {}));
+    const render = vi.fn();
+    mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));
+    onTestFinished(() => {
+      mocks.remote = false;
+    });
+
+    startRenderer();
+    await vi.waitFor(() => expect(render).toHaveBeenCalled());
+    expect(containsType(render.mock.calls.at(-1)?.[0], PairingScreen)).toBe(
+      false,
+    );
+
+    mocks.pairingLost?.();
+
+    expect(containsType(render.mock.calls.at(-1)?.[0], PairingScreen)).toBe(
+      true,
+    );
   });
 });

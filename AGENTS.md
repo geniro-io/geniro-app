@@ -103,7 +103,8 @@ pnpm --filter @geniro/ui test:unit src/shared/themes.spec.ts   # one spec, path 
 pnpm test:cov                                    # coverage, vendored packages only (common, http-server, metrics); the apps define no `test:cov`
 ```
 
-- `apps/ui/turbo.json` drops `^build` from the UI's `check-types` and test tasks, so a daemon-only edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces, and while every file outside `apps/ui` that a UI spec reads from disk (the daemon sources its twin checks read) is listed in the `inputs` of the UI test tasks there; a change that needs an import restores `^build` there and lifts the rule, and a spec that reads a new daemon file adds it to those `inputs`.
+- `apps/ui/turbo.json` drops `^build` from the UI's `build`, `check-types`, `lint` and test tasks, so a daemon or package edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces; a change that needs an import restores `^build` there and lifts the rule.
+- A cached task is only as honest as its `inputs`: every file outside a workspace's `src/` that one of its tasks reads must be listed there. The root `turbo.json` lists the eslint, prettier and vitest files, `apps/ui/turbo.json` the daemon sources the UI specs read, `apps/daemon/turbo.json` the `site/` and UI files the daemon specs read. A spec that reads a new file outside its workspace adds it to those `inputs`; `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
 
 ### Seeding a throwaway profile
 

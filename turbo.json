@@ -18,25 +18,53 @@
       "inputs": ["src/**", "tsconfig*.json", "package.json"],
       "outputs": []
     },
+    // The typed rules read their dependencies' sources through the root
+    // tsconfig's `paths`, so `^build` puts those sources in the hash. The
+    // config files are inputs because a changed rule or prettier option makes
+    // an unchanged file fail.
     "lint": {
+      "dependsOn": ["^build"],
       "outputs": [],
-      "inputs": ["src/**"]
+      "inputs": [
+        "src/**",
+        "$TURBO_ROOT$/eslint.config.mjs",
+        "$TURBO_ROOT$/.prettierrc",
+        "$TURBO_ROOT$/.prettierignore",
+        "$TURBO_ROOT$/.editorconfig"
+      ]
     },
+    // Rewrites the tree it hashes, so a replay would skip the rewrite.
     "lint:fix": {
-      "outputs": [],
-      "inputs": ["src/**"]
+      "cache": false
     },
+    // `vitest.base.ts` pins the timezone and the transform every suite runs
+    // under, and `vitest.tmpdir.ts` its temp directory.
     "test": {
       "dependsOn": ["^build"],
-      "inputs": ["src/**"]
+      "inputs": [
+        "src/**",
+        "vitest.config.ts",
+        "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.tmpdir.ts"
+      ]
     },
     "test:unit": {
       "dependsOn": ["^build"],
-      "inputs": ["src/**"]
+      "inputs": [
+        "src/**",
+        "vitest.config.ts",
+        "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.tmpdir.ts"
+      ]
     },
     "test:cov": {
       "dependsOn": ["^build"],
-      "inputs": ["src/**"]
+      "inputs": [
+        "src/**",
+        "vitest.config.ts",
+        "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.tmpdir.ts"
+      ]
     },
     "build:tests": {
       "dependsOn": ["^build"],

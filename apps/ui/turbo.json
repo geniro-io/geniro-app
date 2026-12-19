@@ -2,11 +2,15 @@
   "$schema": "https://turborepo.org/schema.json",
   "extends": ["//"],
   // No `^build`: the UI imports no workspace package (eslint's
-  // no-restricted-imports holds that). `build` keeps it for packaging.
+  // no-restricted-imports holds that), so a daemon or package edit leaves its
+  // build, type-check, lint and tests as they were. The `@geniro/daemon`
+  // dependency in package.json orders `dev` alone. Packaging builds every
+  // workspace itself (`turbo run build` in scripts/build-mac.mjs).
   // The daemon files below are read from disk by UI specs, so they are
   // inputs of every UI test task.
   "tasks": {
     "build": {
+      "dependsOn": [],
       "inputs": [
         "$TURBO_EXTENDS$",
         "scripts/changelog.ts",
@@ -16,7 +20,18 @@
     },
     "check-types": {
       "dependsOn": [],
-      "inputs": ["$TURBO_EXTENDS$", "scripts/**"]
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "scripts/**",
+        ".storybook/**",
+        "electron.vite.config.ts"
+      ]
+    },
+    // `eslint src .storybook`, so the story setup is an input, and no `^build`
+    // for the reason above: the UI reads no workspace package's source.
+    "lint": {
+      "dependsOn": [],
+      "inputs": ["$TURBO_EXTENDS$", ".storybook/**"]
     },
     "test": {
       "dependsOn": [],

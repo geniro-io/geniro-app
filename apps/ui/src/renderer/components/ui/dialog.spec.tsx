@@ -9,7 +9,7 @@ import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredConnection } from '../alert-strip';
 import { watchHardwareKeyboard } from '../hardware-keyboard';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
-import { Dialog } from './dialog';
+import { Dialog, DOUBLE_TAP_MS } from './dialog';
 import { Popover } from './popover';
 import { Select } from './select';
 
@@ -142,6 +142,58 @@ describe('Dialog — the corner ✕ on a phone', () => {
 
     expect(closeOf()).toContain('size-[44px]');
     expect(closeOf()).not.toContain('max-sm:size-touch');
+  });
+});
+
+describe('Dialog — a double tap on a full-screen view’s ✕', () => {
+  it('swallows the second tap, which would land on what the view covered, and lets the next press through', async () => {
+    const topLayer = stubTopLayer();
+    const under = vi.fn();
+    function Covered(): React.JSX.Element {
+      const [open, setOpen] = React.useState(true);
+      return (
+        <>
+          <button type="button" id="under" onClick={under}>
+            Thread actions
+          </button>
+          <Dialog open={open} fullScreen onClose={() => setOpen(false)} title="Page">
+            <p>Agent page</p>
+          </Dialog>
+        </>
+      );
+    }
+    act(() => {
+      root.render(<Covered />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await afterPopstate(() => {
+      const tap = new MouseEvent('click', { bubbles: true, cancelable: true });
+      Object.defineProperty(tap, 'pointerType', { value: 'touch' });
+      document
+        .querySelector<HTMLButtonElement>(
+          '[role="dialog"] button[aria-label="Close"]',
+        )!
+        .dispatchEvent(tap);
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    act(() => {
+      document.querySelector<HTMLButtonElement>('#under')!.click();
+    });
+    expect(under).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, DOUBLE_TAP_MS + 20);
+      });
+    });
+    act(() => {
+      document.querySelector<HTMLButtonElement>('#under')!.click();
+    });
+    expect(under).toHaveBeenCalledTimes(1);
+    topLayer.restore();
   });
 });
 

@@ -66,13 +66,13 @@ export const FRAME_STEP_MS = 120;
 
 /**
  * The fewest entries a browser keeps for one tab (Chrome's). A history this
- * long may have dropped its oldest entries, the page's own among them, so no
- * step may land.
+ * long has stopped growing and drops its oldest entries, so its growth since
+ * the page took its entry undercounts what a frame added: a close there steps
+ * until it lands, at most a whole history. Dropped from the bottom, the
+ * entries under the page go before the page's own, so no step can leave the
+ * app while the page's entry is still kept.
  */
 export const HISTORY_CAP = 50;
-
-/** The most steps one close takes over a frame's entries in a history at {@link HISTORY_CAP}. */
-export const MAX_FRAME_STEPS = 20;
 
 /**
  * The page whose close is stepping back over a frame's entries one at a time:
@@ -82,23 +82,48 @@ export const MAX_FRAME_STEPS = 20;
 let settling: { token: string; timer: ReturnType<typeof setTimeout> } | null =
   null;
 
+/** What waits for the close under way to land, in the order it asked. */
+let afterSettled: (() => void)[] = [];
+
+function endSettling(): void {
+  settling = null;
+  const waiting = afterSettled;
+  afterSettled = [];
+  for (const run of waiting) {
+    run();
+  }
+}
+
 function settleFor(token: string, ms: number): void {
   if (settling !== null) {
     clearTimeout(settling.timer);
   }
-  settling = {
-    token,
-    timer: setTimeout(() => {
-      settling = null;
-    }, ms),
-  };
+  settling = { token, timer: setTimeout(endSettling, ms) };
 }
 
 function settled(token: string | null): void {
   if (settling !== null && settling.token === token) {
     clearTimeout(settling.timer);
-    settling = null;
+    endSettling();
   }
+}
+
+/** Whether a page's close is stepping back over a frame's entries right now. */
+export function phoneBackSettling(): boolean {
+  return settling !== null;
+}
+
+/**
+ * Runs `run` once the close stepping back over a frame's entries has landed,
+ * or at once when none is under way: a navigation taken meanwhile (a tab
+ * pressed) would cut the steps short and leave the frame's entries behind.
+ */
+export function afterPhoneBackSettles(run: () => void): void {
+  if (settling === null) {
+    run();
+    return;
+  }
+  afterSettled.push(run);
 }
 
 function entryState(): EntryState {
@@ -378,10 +403,7 @@ export function usePhoneBackEntry(
       ) {
         const grown = Math.max(0, history.length - heldLengthRef.current);
         const steps =
-          depth +
-          (history.length >= HISTORY_CAP
-            ? Math.min(MAX_FRAME_STEPS, grown)
-            : grown);
+          depth + (history.length >= HISTORY_CAP ? HISTORY_CAP : grown);
         settleFor(tokenRef.current, FRAME_STEP_MS * (steps + 2));
         stepsRef.current = { left: steps, timer: null };
         if (steps > depth) {

@@ -21,6 +21,24 @@ const ARGS = {
 };
 
 describe('recordOutcomeSchema', () => {
+  it('lists main_page as optional beside the outcome, not as a field to fill in', () => {
+    const properties = recordOutcomeSchema().properties as Record<
+      string,
+      { description: string }
+    >;
+
+    expect(properties.outcome?.description).toContain(
+      'With outcome, include summary and needs_you. Omit main_page unless this thread published an artifact to open first.',
+    );
+    expect(properties.outcome?.description).not.toContain(
+      '`needs_you` and `main_page`',
+    );
+    expect(properties.main_page?.description).toContain('Omit');
+    expect(recordOutcomeInstructions()).toContain(
+      'leave `main_page` out unless you published a page',
+    );
+  });
+
   it('tells the agent pr_url may be a GitHub pull request or a GitLab merge request', () => {
     const properties = recordOutcomeSchema().properties as Record<
       string,
@@ -183,19 +201,47 @@ describe('readThreadOutcomeCall', () => {
     ).toMatchObject({ needsYou: '' });
   });
 
-  it('refuses a needs_you past one sentence and an empty main_page', () => {
+  it('refuses a needs_you past one sentence', () => {
     const long = readThreadOutcomeCall({
       outcome: 'success',
       summary: 'Ready.',
       needs_you: 'x'.repeat(301),
     });
     expect('error' in long && long.error).toContain('needs_you is over 300');
-    const blank = readThreadOutcomeCall({
+  });
+
+  it.each(['', '  ', '\n'])(
+    'reads an empty main_page (%j) as no page, like one left out',
+    (blank) => {
+      const withBlank = readThreadOutcomeCall({
+        outcome: 'success',
+        summary: 'Ready.',
+        needs_you: '',
+        main_page: blank,
+      });
+      expect(withBlank).toEqual({
+        kind: 'success',
+        summary: 'Ready.',
+        needsYou: '',
+        mainPage: null,
+      });
+      expect(withBlank).toEqual(
+        readThreadOutcomeCall({
+          outcome: 'success',
+          summary: 'Ready.',
+          needs_you: '',
+        }),
+      );
+    },
+  );
+
+  it('still refuses a main_page that is not text', () => {
+    const number = readThreadOutcomeCall({
       outcome: 'success',
       summary: 'Ready.',
-      main_page: '  ',
+      main_page: 7,
     });
-    expect('error' in blank && blank.error).toContain('main_page is empty');
+    expect('error' in number && number.error).toContain('main_page');
   });
 
   it('needs a summary and refuses pull request fields beside it', () => {

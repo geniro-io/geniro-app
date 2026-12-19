@@ -1317,6 +1317,75 @@ describe('TeamNoteBroker', () => {
       expect(found).toMatchObject({ matched: 'every-word', nextBefore: null });
     });
 
+    it('finds a note on an older page beside every filter, never one of another run, and leaves the notes it did not show unread', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      register(broker, items, 'run-b', ['manager', 'engineer']);
+      const old = written(
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'decision',
+          text: 'the agentic-qa stand moves to opus',
+        }),
+      ).seq;
+      for (let n = 1; n <= 55; n += 1) {
+        await broker.write('run-a', 'engineer', 'engineer', {
+          kind: 'fact',
+          text: `filler note ${n}`,
+        });
+      }
+      await broker.write('run-b', 'engineer', 'engineer', {
+        kind: 'decision',
+        text: 'the agentic-qa stand is another thread’s',
+      });
+      const find = async (extra: Partial<TeamNotesQuery> = {}) =>
+        read(
+          await broker.read('run-a', 'manager', 'manager', {
+            ...QUERY,
+            query: 'AGENTIC-QA',
+            ...extra,
+          }),
+        );
+
+      const firstPage = read(
+        await broker.read('run-a', 'manager', 'manager', {
+          ...QUERY,
+          limit: 10,
+        }),
+      );
+      expect(firstPage.notes.map((note) => note.seq)).not.toContain(old);
+      expect(firstPage.unread).toBe(46);
+
+      expect((await find()).notes.map((note) => note.seq)).toEqual([old]);
+      expect(
+        (await find({ kinds: ['decision'] })).notes.map((note) => note.seq),
+      ).toEqual([old]);
+      expect(
+        (await find({ author: 'Engineer' })).notes.map((note) => note.seq),
+      ).toEqual([old]);
+      expect(
+        (await find({ since: old - 1, before: old + 1 })).notes.map(
+          (note) => note.seq,
+        ),
+      ).toEqual([old]);
+      for (const apart of [
+        { kinds: ['pitfall' as const] },
+        { author: 'manager' },
+        { since: old },
+        { before: old },
+      ]) {
+        expect((await find(apart)).notes).toEqual([]);
+      }
+
+      const left = read(
+        await broker.read('run-a', 'manager', 'manager', {
+          ...UNREAD,
+          limit: 100,
+        }),
+      );
+      expect(left.notes.map((note) => note.seq)).not.toContain(old);
+      expect(left.notes).toHaveLength(45);
+    });
+
     it('adds the notes near it in meaning when search by meaning answers, and asks only about this run', async () => {
       const fake = new FakeEmbeddingIndex();
       const { seqs, search } = await searchable({

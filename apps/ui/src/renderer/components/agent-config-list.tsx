@@ -545,8 +545,6 @@ function AgentRowGroup({
       variant="outline"
       size="sm"
       busy={isInstalling}
-      busyLabel="Installing…"
-      disabled={isInstalling}
       title="Downloads and runs this agent's own installer on this Mac, the one its maker publishes. Nothing else is installed."
       onClick={() => onInstall?.(kind)}>
       {installFailed ? 'Retry' : 'Install'}
@@ -557,7 +555,7 @@ function AgentRowGroup({
       type="button"
       variant={variant}
       size="sm"
-      disabled={isUpdating}
+      busy={isUpdating}
       title="Runs this agent's own updater on this Mac and replaces the installed program with its newest version."
       onClick={() => onUpdate?.(kind)}>
       Update
@@ -669,7 +667,7 @@ function AgentRowGroup({
       type="button"
       variant="ghost"
       size="sm"
-      disabled={isUpdating}
+      busy={isUpdating}
       title="Runs this agent's own updater on this Mac, which looks for a newer version and installs it if there is one."
       onClick={() => onUpdate?.(kind)}>
       Check for updates

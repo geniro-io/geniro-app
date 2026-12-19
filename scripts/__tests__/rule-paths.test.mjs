@@ -38,13 +38,26 @@ const pathsOf = (rule) =>
     ),
   ].map((match) => match[1]);
 
+const ruleFiles = () =>
+  readdirSync(RULES).filter(
+    (rule) => rule.endsWith('.md') && rule !== 'INDEX.md',
+  );
+
 describe('the rules under .claude/rules', () => {
+  it('writes every path pattern as a quoted list item, the one form this test reads', () => {
+    for (const rule of ruleFiles()) {
+      const frontmatter =
+        readFileSync(join(RULES, rule), 'utf8').split('---')[1] ?? '';
+      const items = frontmatter
+        .split('\n')
+        .filter((line) => /^\s+-\s/.test(line));
+      assert.equal(items.length, pathsOf(rule).length, rule);
+    }
+  });
+
   it('each path pattern of each rule matches a file of the repository', () => {
     const dead = [];
-    for (const rule of readdirSync(RULES)) {
-      if (!rule.endsWith('.md') || rule === 'INDEX.md') {
-        continue;
-      }
+    for (const rule of ruleFiles()) {
       for (const pattern of pathsOf(rule)) {
         const matches = matcher(pattern);
         if (!tracked.some((file) => matches.test(file))) {

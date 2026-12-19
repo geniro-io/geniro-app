@@ -6,8 +6,8 @@
   // build, type-check, lint and tests as they were. The `@geniro/daemon`
   // dependency in package.json orders `dev` alone. Packaging builds every
   // workspace itself (`turbo run build` in scripts/build-mac.mjs).
-  // The daemon files below are read from disk by UI specs, so they are
-  // inputs of every UI test task.
+  // The daemon files below and the Storybook setup are read from disk by UI
+  // specs, so they are inputs of every UI test task.
   "tasks": {
     "build": {
       "dependsOn": [],
@@ -38,6 +38,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "scripts/**",
+        ".storybook/**",
         "$TURBO_ROOT$/CHANGELOG.md",
         "$TURBO_ROOT$/changelog/**",
         "$TURBO_ROOT$/apps/daemon/src/utils/handshake.ts",
@@ -62,30 +63,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "scripts/**",
-        "$TURBO_ROOT$/CHANGELOG.md",
-        "$TURBO_ROOT$/changelog/**",
-        "$TURBO_ROOT$/apps/daemon/src/utils/handshake.ts",
-        "$TURBO_ROOT$/apps/daemon/src/utils/stop-cause.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/chat.types.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/services/local-image.service.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/hidden-text.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/own-work-folders.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/pull-request-ref.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/agent-instructions.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-page.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-runtime.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/child-locale.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/mcp-registry/utils/secret-like.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/migrations/migrations.types.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/tasks/utils/task-worktree.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/teams/utils/prompt-cache-standing.ts"
-      ]
-    },
-    "test:cov": {
-      "dependsOn": [],
-      "inputs": [
-        "$TURBO_EXTENDS$",
-        "scripts/**",
+        ".storybook/**",
         "$TURBO_ROOT$/CHANGELOG.md",
         "$TURBO_ROOT$/changelog/**",
         "$TURBO_ROOT$/apps/daemon/src/utils/handshake.ts",

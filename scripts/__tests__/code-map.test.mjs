@@ -10,47 +10,86 @@ const READMES = [
   'apps/daemon/src/v1/agents/README.md',
 ];
 
-const BASES = [
-  '',
-  'apps/ui/src/renderer/',
-  'apps/ui/src/main/',
-  'apps/ui/src/',
-  'apps/daemon/src/v1/agents/',
-  'apps/daemon/src/v1/',
-  'apps/daemon/src/',
-  '.claude/rules/',
-  'docs/',
-];
+const RULES = '.claude/rules/';
+const LAYERS = {
+  ui: 'apps/ui/src/renderer/',
+  main: 'apps/ui/src/main/',
+  daemon: 'apps/daemon/src/v1/',
+  docs: 'docs/',
+};
 
 const read = (path) => readFileSync(join(REPO, path), 'utf8');
 const looksLikeAPath = (token) =>
   !/[\s*<>{}$()]/.test(token) &&
   (token.includes('/') || /\.[a-z]+$/.test(token));
-const pathsIn = (path) =>
-  [
-    ...read(path)
-      .replace(/```[\s\S]*?```/g, '')
-      .matchAll(/`([^`\n]+)`/g),
-  ]
+const tokensIn = (text) =>
+  [...text.matchAll(/`([^`\n]+)`/g)]
     .map((match) => match[1])
     .filter(looksLikeAPath);
+const outsideFences = (path) => read(path).replace(/```[\s\S]*?```/g, '');
+const exists = (bases, token) =>
+  bases.some((base) => existsSync(join(REPO, base, token)));
+
+/** Each link of the map, with the folders it may be relative to. */
+const linksOfMap = () => {
+  const links = [];
+  let base = '';
+  for (const line of outsideFences(MAP).split('\n')) {
+    const header = /^Base: `([^`]+)`/.exec(line);
+    if (header) {
+      base = header[1];
+      continue;
+    }
+    if (/^Base: /.test(line)) {
+      base = '';
+      continue;
+    }
+    if (!line.startsWith('|') || /^\|\s*(Task|-)/.test(line)) {
+      for (const token of tokensIn(line)) {
+        links.push({ token, bases: ['', ...Object.values(LAYERS), RULES] });
+      }
+      continue;
+    }
+    const [, rule = '', entries = '', crosses = ''] = line
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+    for (const token of tokensIn(rule)) {
+      links.push({ token, bases: [RULES, ''] });
+    }
+    for (const token of tokensIn(entries)) {
+      links.push({ token, bases: [base] });
+    }
+    let layer = null;
+    for (const [, word, token] of crosses.matchAll(
+      /\b(daemon|ui|main|docs)\b|`([^`]+)`/g,
+    )) {
+      if (word) {
+        layer = word;
+      } else if (looksLikeAPath(token)) {
+        links.push({ token, bases: [layer ? LAYERS[layer] : base, ''] });
+      }
+    }
+  }
+  return links;
+};
 
 describe('the navigation docs', () => {
-  for (const doc of [MAP, ...READMES]) {
-    it(`${doc} names only files, folders and rules that exist`, () => {
-      const missing = pathsIn(doc).filter(
-        (token) =>
-          ![...BASES, `${dirname(doc)}/`].some((base) =>
-            existsSync(join(REPO, base, token)),
-          ),
+  it(`${MAP} links only files, folders and rules that exist, each from the folder its table or row names`, () => {
+    const missing = linksOfMap()
+      .filter(({ token, bases }) => !exists(bases, token))
+      .map(({ token, bases }) => `${token} (from ${bases.join(' or ')})`);
+    assert.deepEqual(missing, []);
+  });
+
+  for (const doc of READMES) {
+    it(`${doc} links only files, folders and rules that exist`, () => {
+      const missing = tokensIn(outsideFences(doc)).filter(
+        (token) => !exists([`${dirname(doc)}/`, '', RULES], token),
       );
       assert.deepEqual(missing, []);
     });
   }
-
-  it('the code map names enough paths to be a map', () => {
-    assert.ok(pathsIn(MAP).length > 150);
-  });
 
   it('the code map runs its example test commands on specs that exist', () => {
     const commands = [

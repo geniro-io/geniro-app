@@ -13,12 +13,22 @@ describe('stepsOf', () => {
 });
 
 describe('cpuSecondsOf', () => {
-  it('adds the user and system seconds time -p printed last', () => {
+  it('adds the user and system seconds of the timing the step ends with', () => {
     const output = 'task output\nreal 12.50\nuser 30.25\nsys 4.10\n';
     assert.equal(cpuSecondsOf(output), 34.4);
   });
 
-  it('reads zero from output that carries no timing', () => {
-    assert.equal(cpuSecondsOf('no timing here'), 0);
+  it('ignores user and sys lines the step itself printed before its timing', () => {
+    const output =
+      'user 12\nsys 20\nuser 7\nreal 12.50\nuser 30.25\nsys 4.10\n';
+    assert.equal(cpuSecondsOf(output), 34.4);
+  });
+
+  it('reads no time, not zero, from output that carries no timing', () => {
+    assert.equal(cpuSecondsOf('no timing here'), null);
+    assert.equal(
+      cpuSecondsOf('real 1.00\nuser 2.00\nsys 3.00\nand then more'),
+      null,
+    );
   });
 });

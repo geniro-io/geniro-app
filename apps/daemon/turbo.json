@@ -3,28 +3,24 @@
   "extends": ["//"],
   // A daemon spec reads Geniro's OAuth client metadata document from site/ (it
   // must name the address the daemon signs in with), and another the UI's
-  // artifact theme (every token the tool description names must be sent). Both
+  // artifact theme and the light palette it falls back to (every token the tool
+  // description names must be sent, with the light value as its fallback). All
   // are inputs of every daemon test task.
   "tasks": {
     "test": {
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/site/oauth/client-metadata.json",
-        "$TURBO_ROOT$/apps/ui/src/renderer/chats/artifact-theme.ts"
+        "$TURBO_ROOT$/apps/ui/src/renderer/chats/artifact-theme.ts",
+        "$TURBO_ROOT$/apps/ui/src/renderer/styles/themes/light.css"
       ]
     },
     "test:unit": {
       "inputs": [
         "$TURBO_EXTENDS$",
         "$TURBO_ROOT$/site/oauth/client-metadata.json",
-        "$TURBO_ROOT$/apps/ui/src/renderer/chats/artifact-theme.ts"
-      ]
-    },
-    "test:cov": {
-      "inputs": [
-        "$TURBO_EXTENDS$",
-        "$TURBO_ROOT$/site/oauth/client-metadata.json",
-        "$TURBO_ROOT$/apps/ui/src/renderer/chats/artifact-theme.ts"
+        "$TURBO_ROOT$/apps/ui/src/renderer/chats/artifact-theme.ts",
+        "$TURBO_ROOT$/apps/ui/src/renderer/styles/themes/light.css"
       ]
     }
   }

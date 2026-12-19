@@ -27,10 +27,13 @@ export function stepsOf(script) {
   return script.split('&&').map((step) => step.trim());
 }
 
-export function cpuSecondsOf(timeOutput) {
-  const seconds = (name) =>
-    Number(timeOutput.match(new RegExp(`^${name} ([0-9.]+)`, 'm'))?.[1] ?? 0);
-  return Number((seconds('user') + seconds('sys')).toFixed(1));
+const TIMING = /^real [0-9.]+\nuser ([0-9.]+)\nsys ([0-9.]+)$/;
+
+export function cpuSecondsOf(output) {
+  const timing = TIMING.exec(output.trimEnd().split('\n').slice(-3).join('\n'));
+  return timing
+    ? Number((Number(timing[1]) + Number(timing[2])).toFixed(1))
+    : null;
 }
 
 function flag(args, name, fallback) {
@@ -73,19 +76,19 @@ function main(args) {
     at: new Date().toISOString(),
     loadAtStart: load,
     wallSeconds: Number(((Date.now() - started) / 1000).toFixed(1)),
-    cpuSeconds: Number(
-      steps.reduce((sum, step) => sum + step.cpuSeconds, 0).toFixed(1),
-    ),
+    cpuSeconds: steps.every((step) => step.cpuSeconds !== null)
+      ? Number(steps.reduce((sum, step) => sum + step.cpuSeconds, 0).toFixed(1))
+      : null,
     steps,
   };
   appendFileSync(join(out, 'timings.jsonl'), `${JSON.stringify(run)}\n`);
   for (const step of steps) {
     console.log(
-      `${String(step.wallSeconds).padStart(7)}s wall ${String(step.cpuSeconds).padStart(7)}s cpu  exit ${step.exit}  ${step.command}`,
+      `${String(step.wallSeconds).padStart(7)}s wall ${String(step.cpuSeconds ?? 'n/a').padStart(7)}s cpu  exit ${step.exit}  ${step.command}`,
     );
   }
   console.log(
-    `${String(run.wallSeconds).padStart(7)}s wall ${String(run.cpuSeconds).padStart(7)}s cpu  (load ${load} at start)  logs: ${out}`,
+    `${String(run.wallSeconds).padStart(7)}s wall ${String(run.cpuSeconds ?? 'n/a').padStart(7)}s cpu  (load ${load} at start)  logs: ${out}`,
   );
   return exit;
 }

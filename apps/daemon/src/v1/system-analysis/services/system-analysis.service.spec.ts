@@ -290,6 +290,16 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     expect(frozenDigest()).toContain('build-1-7d');
   });
 
+  it('joins a scope read of the same period and limit that is still being answered, reading the store once', async () => {
+    const [first, second] = await Promise.all([
+      service.scope(7),
+      service.scope(7),
+    ]);
+
+    expect(gather).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+  });
+
   it('reads the store again for the same thread limit, so a second read of a period is fresh', async () => {
     await service.scope(7);
 

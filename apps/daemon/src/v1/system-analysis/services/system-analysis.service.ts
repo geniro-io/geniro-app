@@ -41,6 +41,8 @@ interface KeptBuild {
   at: number;
   gathered: Promise<DigestGathering>;
   scope: Promise<SystemAnalysisScope>;
+  /** The scope is still being read, so the same read joins it. */
+  answering: boolean;
   build: Promise<DigestBuild>;
 }
 
@@ -73,6 +75,14 @@ export class SystemAnalysisService {
   scope(days: number, maxThreads?: number): Promise<SystemAnalysisScope> {
     const limit = maxThreads ?? DEFAULT_ANALYSED_RUNS;
     const kept = this.kept;
+    if (
+      kept !== null &&
+      kept.days === days &&
+      kept.maxThreads === limit &&
+      kept.answering
+    ) {
+      return kept.scope;
+    }
     const regathered =
       kept !== null &&
       kept.days === days &&
@@ -141,8 +151,13 @@ export class SystemAnalysisService {
       at: regathered?.at ?? Date.now(),
       gathered,
       scope,
+      answering: true,
       build: folded.then((digest) => this.digests.complete(digest)),
     };
+    const answered = () => {
+      entry.answering = false;
+    };
+    scope.then(answered, answered);
     this.kept = entry;
     entry.build.catch(() => {
       if (this.kept === entry) {

@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import mikroOrmConfig from '../../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../../db/sqlite.driver';
+import { AgentFlagWireSchema } from '../../../agents/chat.types';
 import { AgentFlagDao } from '../../../agents/dao/agent-flag.dao';
 import { ItemDao } from '../../../agents/dao/item.dao';
 import { RunDao } from '../../../agents/dao/run.dao';
@@ -15,6 +16,7 @@ import {
   FlagBroker,
   type FlagRaiser,
 } from '../../../agents/services/flag.broker';
+import { agentFlagWire } from '../../../agents/utils/agent-flags';
 import { GENIRO_UI_PREAMBLE } from '../../../agents/utils/agent-instructions';
 import { FLAG_ISSUE_MOMENTS } from '../../../agents/utils/host-flag-issue';
 import {
@@ -29,6 +31,9 @@ import { gatedForHiddenLessons } from '../hidden-lessons-gate';
 import { FlagIssueTool } from './flag-issue.tool';
 
 const usageBus = new AgentEventBus();
+
+const CLAIM_NOTE =
+  'The source and its reference are your claim: Geniro does not verify them, and a recorded flag is not amended (a second flag with the same summary is refused)';
 
 describe('flag_issue', () => {
   let orm: MikroORM;
@@ -325,6 +330,168 @@ describe('flag_issue', () => {
     expect(row?.detail).not.toContain('sk-live-0123456789abcdef');
     expect(row?.runTitle).toMatch(/^Deploy with /);
     expect(row?.runTitle).not.toContain('sk-live-0123456789abcdef');
+  });
+
+  it('keeps a team’s and a project’s rule as theirs, never the user’s file, and tells the agent what was recorded', async () => {
+    await seedRun('run-1');
+    install('run-1', 'agent');
+    const about = (summary: string, extra: Record<string, unknown>) =>
+      call('run-1', 'agent', {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary,
+        ...extra,
+      });
+
+    const team = await about('The team rule demanded fresh confirmation', {
+      instructionSource: 'team',
+      sourceRef: 'dev-team',
+    });
+    await about('The project rule files larger defects as cards', {
+      instructionSource: 'project',
+      sourceRef: 'Geniro',
+    });
+    const claimed = await about('A rule I cannot place', {
+      instructionSource: 'user_file',
+    });
+    await call('run-1', 'agent', work('The board tool lost my card'));
+
+    expect(
+      (await flags.forRun('run-1', 100)).map((row) => [
+        row.summary,
+        row.instructionSource,
+        row.sourceRef,
+      ]),
+    ).toEqual([
+      ['The team rule demanded fresh confirmation', 'team', 'dev-team'],
+      ['The project rule files larger defects as cards', 'project', 'Geniro'],
+      ['A rule I cannot place', 'unknown', null],
+      ['The board tool lost my card', null, null],
+    ]);
+    expect(team.content[0]?.text).toContain(
+      `Its instruction source is recorded as team. ${CLAIM_NOTE}.`,
+    );
+    expect(claimed.content[0]?.text).toContain(
+      `Its instruction source is recorded as unknown (a source counts only with a sourceRef). ${CLAIM_NOTE}.`,
+    );
+    expect(claimed.content[0]?.text).not.toContain('say where');
+  });
+
+  it('says on every receipt of an instruction flag that the source is not verified and a recorded flag is not amended, and blames a missing reference only when there was none', async () => {
+    await seedRun('run-1');
+    install('run-1', 'agent');
+    const receipt = async (summary: string, extra: Record<string, unknown>) =>
+      (
+        await call('run-1', 'agent', {
+          cost: 'disagreement',
+          category: 'user_instructions',
+          summary,
+          ...extra,
+        })
+      ).content[0]?.text;
+
+    const named = await receipt('A named rule', {
+      instructionSource: 'project',
+      sourceRef: 'qa-project',
+    });
+    const unknownWithRef = await receipt('A rule I only half place', {
+      instructionSource: 'unknown',
+      sourceRef: 'unknown-origin.md',
+    });
+    const refOnly = await receipt('A reference with no source', {
+      sourceRef: 'AGENTS.md',
+    });
+    const none = await receipt('Nothing said about it', {});
+
+    expect(named).toContain(
+      `Its instruction source is recorded as project. ${CLAIM_NOTE}.`,
+    );
+    expect(unknownWithRef).toContain(
+      `Its instruction source is recorded as unknown. ${CLAIM_NOTE}.`,
+    );
+    expect(refOnly).toContain(
+      `Its instruction source is recorded as unknown. ${CLAIM_NOTE}.`,
+    );
+    expect(none).toContain(
+      `Its instruction source is recorded as unknown (a source counts only with a sourceRef). ${CLAIM_NOTE}.`,
+    );
+    for (const text of [unknownWithRef, refOnly]) {
+      expect(text).not.toContain('counts only with a sourceRef');
+    }
+
+    const duplicate = await call('run-1', 'agent', {
+      cost: 'disagreement',
+      category: 'user_instructions',
+      summary: 'A named rule',
+      instructionSource: 'team',
+      sourceRef: 'dev-team',
+    });
+    expect(duplicate.isError).toBe(true);
+    expect(duplicate.content[0]?.text).toMatch(/^DUPLICATE_FLAG:/);
+    expect(
+      (await flags.forRun('run-1', 100)).map((row) => [
+        row.summary,
+        row.instructionSource,
+        row.sourceRef,
+      ])[0],
+    ).toEqual(['A named rule', 'project', 'qa-project']);
+  });
+
+  it('leaves the claim note off the receipt of a flag that is not about instructions', async () => {
+    await seedRun('run-1');
+    install('run-1', 'agent');
+    const text = (
+      await call('run-1', 'agent', work('The board tool lost my card'))
+    ).content[0]?.text;
+    expect(text).not.toContain(CLAIM_NOTE);
+  });
+
+  it('words the claim once for the description and the receipt', () => {
+    install('run-1', 'agent');
+    expect(
+      tool.list({ runId: 'run-1', memberId: 'agent', conversationId: null })[0]
+        ?.description,
+    ).toContain(`${CLAIM_NOTE}, so name them in the flag itself.`);
+  });
+
+  it('masks a registered secret in the source reference before the write', async () => {
+    await seedRun('run-1');
+    install('run-1', 'agent');
+    registerSecret('sk-live-0123456789abcdef', 'launch token');
+    await call('run-1', 'agent', {
+      cost: 'disagreement',
+      category: 'user_instructions',
+      summary: 'A rule named by its key',
+      instructionSource: 'knowledge',
+      sourceRef: 'doc-sk-live-0123456789abcdef',
+    });
+    const [row] = await flags.forRun('run-1', 100);
+    expect(row?.sourceRef).not.toContain('sk-live-0123456789abcdef');
+  });
+
+  it('reads a flag recorded before the source as having none, in the wire every analysis parses', async () => {
+    await seedRun('run-1');
+    const em = orm.em.fork();
+    em.persist(
+      Object.assign(new AgentFlag(), {
+        handle: 'F-0ld000',
+        runId: 'run-1',
+        seq: 0,
+        occurredAt: new Date(0),
+        runKind: 'chat',
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'Recorded before the field existed',
+      }),
+    );
+    await em.flush();
+
+    const [row] = await flags.forRun('run-1', 100);
+    const wire = agentFlagWire(row!);
+
+    expect(wire).toMatchObject({ sourceClaim: null });
+    const { sourceClaim: _claim, ...stored } = wire;
+    expect(AgentFlagWireSchema.parse(stored)).toEqual(stored);
   });
 
   it('answers that nothing was recorded when no turn holds a sink', async () => {

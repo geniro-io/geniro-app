@@ -269,16 +269,20 @@ export function CardAge({
 /**
  * An event in the transcript — a milestone, a memory write, a team note, a
  * goal: one quiet line, icon, what happened, the time. Never a card.
+ * `wrapOnPhone` lets the line wrap below `sm` instead of being cut, for an
+ * event whose words a phone must be able to read (a refusal's reason).
  */
 export function EventRow({
   icon,
   children,
   time,
+  wrapOnPhone = false,
   className,
   ...props
 }: {
   icon: React.ReactNode;
   time?: React.ReactNode;
+  wrapOnPhone?: boolean;
 } & Omit<React.ComponentProps<'div'>, 'children'> & {
     children: React.ReactNode;
   }): React.JSX.Element {
@@ -294,7 +298,7 @@ export function EventRow({
       <span className="flex shrink-0 items-center text-hint [&_svg]:size-[14px]">
         {icon}
       </span>
-      <RowText>{children}</RowText>
+      <RowText wrapOnPhone={wrapOnPhone}>{children}</RowText>
       {time === undefined || time === null ? null : (
         <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
           {time}

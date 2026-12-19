@@ -591,6 +591,50 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     expect(answer.next).toContain('marked automatic, one geniro recorded');
   });
 
+  it('names whose instructions a flag is about as the agent’s claim, and leaves the key out for a flag recorded before it', async () => {
+    await insert(0, 'message', { text: 'go' }, 0);
+    await flag('source', 0, 'The team rule demanded fresh confirmation', {
+      cost: 'disagreement',
+      category: 'user_instructions',
+      minutesLost: null,
+      instructionSource: 'team',
+      sourceRef: 'dev-team',
+    });
+    await flag('source', 1, 'An instruction conflicted', {
+      cost: 'disagreement',
+      category: 'user_instructions',
+      minutesLost: null,
+      instructionSource: 'unknown',
+    });
+    await flag('source', 2, 'Recorded before the source existed', {
+      cost: 'disagreement',
+      category: 'user_instructions',
+      minutesLost: null,
+    });
+
+    const answer = await reader.read(
+      { sourceRunId: 'source', snapshotSeq: 2, sourceWorking: false },
+      { view: 'overview' },
+    );
+
+    expect(
+      (answer.flags as Record<string, unknown>[]).map((row) => [
+        row.summary,
+        row.sourceClaim,
+      ]),
+    ).toEqual([
+      [
+        'The team rule demanded fresh confirmation',
+        { source: 'team', ref: 'dev-team' },
+      ],
+      ['An instruction conflicted', { source: 'unknown', ref: null }],
+      ['Recorded before the source existed', undefined],
+    ]);
+    expect(
+      Object.keys((answer.flags as Record<string, unknown>[])[2]!),
+    ).not.toContain('sourceClaim');
+  });
+
   it('never cuts the flags to fit the overview’s budget', async () => {
     await insert(0, 'message', { text: 'go' }, 0);
     for (let i = 0; i < 60; i += 1) {

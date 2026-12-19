@@ -13,6 +13,7 @@ import { TimestampsEntity } from '@packages/mikroorm';
 import type {
   AgentFlagCategory,
   AgentFlagCost,
+  AgentFlagInstructionSource,
   AgentFlagRunKind,
 } from '../../agents/chat.types';
 
@@ -90,6 +91,14 @@ export class AgentFlag extends TimestampsEntity {
 
   @Property({ type: 'text', nullable: true })
   detail: string | null = null;
+
+  /** Whose instruction text a flag about instructions concerns; null on a flag that is not about instructions and on one recorded before the field. */
+  @Property({ type: 'string', nullable: true })
+  instructionSource: AgentFlagInstructionSource | null = null;
+
+  /** Where that instruction lives (a path, a slug, a name), never its text. */
+  @Property({ type: 'text', nullable: true })
+  sourceRef: string | null = null;
 
   @Property({ type: 'boolean', default: false })
   automatic: boolean = false;

@@ -1152,6 +1152,8 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
     op: z.literal('update'),
     memberId: z.string(),
     name: z.string(),
+    /** The profile it runs on once the change applies (null: the CLI's default one); absent on a card raised before the field. */
+    profile: z.string().nullable().optional(),
     /** Each changed field as it reads now and as the change writes it. */
     fields: z.array(
       z.object({
@@ -2103,6 +2105,17 @@ export type CallEnvelope =
       interrupted?: 'user_message';
       /** What the callee is doing, or what to do about `interrupted`. */
       note?: string;
+    }
+  | {
+      /**
+       * `await_agent` named a call this caller already collected, with no
+       * report newer than the one it took. Not a failure and never the old
+       * report again: the callee may still go back to work by itself, and its
+       * report then comes back as a new result of the same call.
+       */
+      status: 'already_collected';
+      call_id: string;
+      can_receive_new: true;
     }
   | {
       /** The callee's turn is open and has produced nothing for too long. */

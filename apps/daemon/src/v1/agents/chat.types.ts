@@ -6389,6 +6389,43 @@ export const AgentFlagCategorySchema = z
   .meta({ id: 'AgentFlagCategory' });
 export type AgentFlagCategory = z.infer<typeof AgentFlagCategorySchema>;
 
+/**
+ * Whose instruction text a flag about instructions concerns, as the agent named
+ * it: the user's own file, the team, the project, the repository's own guide,
+ * geniro's system instructions or the knowledge store. `unknown` when it could
+ * not name where the text lives.
+ */
+export const AgentFlagInstructionSourceSchema = z
+  .enum([
+    'user_file',
+    'team',
+    'project',
+    'repo',
+    'host',
+    'knowledge',
+    'unknown',
+  ])
+  .meta({ id: 'AgentFlagInstructionSource' });
+export type AgentFlagInstructionSource = z.infer<
+  typeof AgentFlagInstructionSourceSchema
+>;
+
+/**
+ * What the raising agent said of whose instruction text a flag concerns, and where it
+ * lives. A claim kept as written: geniro checks its shape, never where it points.
+ */
+export const AgentFlagSourceClaimSchema = z.object({
+  source: AgentFlagInstructionSourceSchema,
+  ref: z.string().nullable(),
+});
+export type AgentFlagSourceClaim = z.infer<typeof AgentFlagSourceClaimSchema>;
+
+/** The categories whose flag says whose instructions it concerns. */
+export const AGENT_FLAG_INSTRUCTION_CATEGORIES: readonly AgentFlagCategory[] = [
+  'user_instructions',
+  'geniro_instructions',
+];
+
 /** What kind of thread a flag was raised in, stamped at the write so it outlives the run. */
 export const AgentFlagRunKindSchema = z
   .enum([
@@ -6421,6 +6458,7 @@ export type SystemChatKind = z.infer<typeof SystemChatKindSchema>;
 export const AGENT_FLAG_SUMMARY_MAX = 300;
 export const AGENT_FLAG_DETAIL_MAX = 2000;
 export const AGENT_FLAG_MINUTES_MAX = 600;
+export const AGENT_FLAG_SOURCE_REF_MAX = 200;
 /** Flags one conversation may raise; the eleventh is refused. */
 export const AGENT_FLAGS_PER_CONVERSATION = 10;
 
@@ -6445,6 +6483,8 @@ export const AgentFlagWireSchema = z
     summary: z.string(),
     detail: z.string().nullable(),
     automatic: z.boolean(),
+    /** Optional so a flag recorded, or a digest frozen, before it still reads. */
+    sourceClaim: AgentFlagSourceClaimSchema.nullable().optional(),
   })
   .meta({ id: 'AgentFlag' });
 export type AgentFlagWire = z.infer<typeof AgentFlagWireSchema>;
@@ -6456,12 +6496,21 @@ export interface FlagIssueInput {
   summary: string;
   detail: string | null;
   minutesLost: number | null;
+  /** Null for a flag that is not about instructions and names none. */
+  instructionSource: AgentFlagInstructionSource | null;
+  /** Where the instruction lives (never its text); null when none was named. */
+  sourceRef: string | null;
 }
 
 export type FlagIssueRefusal = 'DUPLICATE_FLAG' | 'FLAG_LIMIT';
 
 export type FlagIssueOutcome =
-  | { status: 'recorded'; handle: string; flagsLeft: number }
+  | {
+      status: 'recorded';
+      handle: string;
+      flagsLeft: number;
+      instructionSource: AgentFlagInstructionSource | null;
+    }
   | { status: 'refused'; code: FlagIssueRefusal; reason: string };
 
 /** Consecutive error answers of one geniro tool in one conversation that raise an automatic flag. */

@@ -52,11 +52,11 @@ export function profileWords(
     : `Profile ${profiles[configDir] ?? configDir}`;
 }
 
-function agentLine(
+function agentParts(
   identities: readonly AgentIdentityCapability[],
   fields: Partial<Pick<TeamMember, 'agent' | 'model' | 'effort' | 'configDir'>>,
   profiles: ProfileNames = {},
-): string {
+): string[] {
   return [
     fields.agent === undefined
       ? undefined
@@ -64,9 +64,15 @@ function agentLine(
     fields.model,
     fields.effort,
     profileWords(fields.configDir, profiles),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter((part): part is string => Boolean(part));
+}
+
+function agentLine(
+  identities: readonly AgentIdentityCapability[],
+  fields: Partial<Pick<TeamMember, 'agent' | 'model' | 'effort' | 'configDir'>>,
+  profiles: ProfileNames = {},
+): string {
+  return agentParts(identities, fields, profiles).join(' · ');
 }
 
 export function ApprovalText({
@@ -510,7 +516,7 @@ function LibraryMemberRow({
           <ChangeLines lines={lines} longInside />
         </>
       }
-      run={agentLine(identities, member, profiles)}
+      run={agentParts(identities, member, profiles)}
       approval={<ApprovalText mode={member.approval} />}
       open={open}
       onToggle={onToggle}>
@@ -554,7 +560,7 @@ function RemovedMemberRow({
   flash: boolean;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const run = agentLine(identities, {
+  const run = agentParts(identities, {
     ...(member.agent === null
       ? {}
       : { agent: member.agent as TeamMember['agent'] }),
@@ -571,7 +577,7 @@ function RemovedMemberRow({
       name={member.name}
       marks={<ChangeTag kind="removed" />}
       role={member.role ?? undefined}
-      {...(run === '' ? {} : { run })}
+      {...(run.length === 0 ? {} : { run })}
       {...(member.approval === null
         ? {}
         : { approval: <ApprovalText mode={member.approval} /> })}

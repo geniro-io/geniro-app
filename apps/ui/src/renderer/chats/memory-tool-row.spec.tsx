@@ -365,6 +365,48 @@ describe('memory_save', () => {
     );
   });
 
+  it('says which argument a validation refusal found wrong, not the bracket its list opens with', () => {
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Key' },
+        {
+          text: 'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "body"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(line()).toBe(
+      'Memory not saved — Key · body: Invalid input: expected string, received undefined',
+    );
+  });
+
+  it('lets a refused save wrap on a phone, so its reason can be read, and leaves a saved one cut to a line', () => {
+    const rowText = () =>
+      container.querySelector('[data-slot="row-text"]')?.className ?? '';
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Key', body: 'b' },
+        {
+          text: 'CONTAINS_SECRET: the body looks like it holds a credential.',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(rowText()).toContain('max-sm:whitespace-normal');
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Use pnpm', body: 'b' },
+        { text: 'Saved m7 (rev 1, this project, project).' },
+      ),
+    );
+    expect(rowText()).not.toContain('max-sm:whitespace-normal');
+  });
+
   it('says a stale update was refused', () => {
     draw(
       pair(

@@ -2456,7 +2456,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // than duplicating the await_collected row.
     return (
       this.collect(state, caller, callId, envelope) ??
-      this.ownCancelledAnswer(state, caller, callId) ?? {
+      this.ownCancelledAnswer(state, caller, callId) ??
+      this.alreadyCollected(state, caller, callId) ?? {
         status: 'error',
         error: `UNKNOWN_CALL: no un-collected async call '${callId}' started by you`,
       }
@@ -2602,10 +2603,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (!state.collectedCalls.has(callId) || thread?.owner !== caller) {
       return null;
     }
-    const agent = this.calleeName(state, caller, thread.calleeId);
     return {
-      status: 'error',
-      error: `ALREADY_COLLECTED: you already collected '${callId}' — await_agent hands each result over once, and nothing newer is waiting. If ${agent} goes on working by itself, its report comes back as a new result of '${callId}'.`,
+      status: 'already_collected',
+      call_id: callId,
+      can_receive_new: true,
     };
   }
 

@@ -115,15 +115,18 @@ const EFFORTS = [
   { id: 'low', label: 'low' },
   { id: 'high', label: 'high' },
 ];
-const agents = withVocabulary({
-  listAgentModels: vi.fn(async (question: { agent: string }) =>
-    question.agent === 'claude' ? MODELS : [],
-  ),
-  listAgentEfforts: vi.fn(async () => ({
-    efforts: EFFORTS,
-    unavailableReason: null,
-  })),
-});
+/** A client of its own per test: an answer the vocabulary request holds belongs to the client that asked. */
+const freshAgents = () =>
+  withVocabulary({
+    listAgentModels: vi.fn(async (question: { agent: string }) =>
+      question.agent === 'claude' ? MODELS : [],
+    ),
+    listAgentEfforts: vi.fn(async () => ({
+      efforts: EFFORTS,
+      unavailableReason: null,
+    })),
+  });
+let agents = freshAgents();
 
 const CAPABILITIES = {
   configDirs: [],
@@ -160,13 +163,7 @@ const DETECTIONS: CliDetection[] = CLI_KINDS.map((kind) => ({
   },
 }));
 
-const apis = {
-  schedules: api,
-  projects: projectsApi,
-  teams: teamsApi,
-  agents,
-  capabilities: capabilitiesApi,
-} as unknown as DaemonApis;
+let apis: DaemonApis;
 
 const client = {
   onSchedulesChanged: () => () => undefined,
@@ -215,6 +212,14 @@ async function mount(): Promise<HTMLDivElement> {
 }
 
 beforeEach(() => {
+  agents = freshAgents();
+  apis = {
+    schedules: api,
+    projects: projectsApi,
+    teams: teamsApi,
+    agents,
+    capabilities: capabilitiesApi,
+  } as unknown as DaemonApis;
   window.geniro = createPreloadStub({
     detectClis: () => Promise.resolve(DETECTIONS),
   });

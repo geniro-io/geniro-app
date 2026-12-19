@@ -5898,6 +5898,7 @@ function richThreadItems(
     ...richToolRows(),
     ...richDelegateRows(),
     ...richScriptRows(),
+    ...richFlagRows(),
     ...richWorkflowRows(),
     ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
     ...detached(
@@ -6356,6 +6357,77 @@ function richScriptRows(): SeedItem[] {
     },
   ];
   return rows.map(leadOf);
+}
+
+const RICH_FLAG_RECEIPT =
+  ' Every analysis of this thread reads it first. This conversation may raise 6 more.';
+
+/** Flags about instructions, one per way the row names its source. */
+function richFlagRows(): SeedItem[] {
+  const flags = [
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'The team rule demanded a fresh confirmation',
+        instructionSource: 'team',
+        sourceRef: 'stand-working-team',
+      },
+      receipt: 'Flag F-8d60c7 recorded.',
+    },
+    {
+      input: {
+        cost: 'work',
+        minutesLost: 12,
+        category: 'user_instructions',
+        summary: 'The project says to file every larger or unrelated defect',
+        detail: 'Three cards were filed that nobody asked for.',
+        instructionSource: 'project',
+        sourceRef:
+          '/Users/someone/Projects/a-project-with-a-very-long-name/.claude/rules/filing-larger-or-unrelated-defects-as-board-cards.md',
+      },
+      receipt: 'Flag F-7e4a22 recorded.',
+    },
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'Used npm after the instructions said pnpm',
+      },
+      receipt:
+        'Flag F-0a1b2c recorded. Its instruction source is recorded as unknown: a source counts only with a sourceRef.',
+    },
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'The reply language line was ignored',
+        instructionSource: 'user_file',
+        sourceRef: '~/.claude/CLAUDE.md',
+      },
+      receipt: 'Flag F-3fa9c1 recorded.',
+    },
+  ];
+  return flags
+    .flatMap(({ input, receipt }, at): SeedItem[] => {
+      const id = `rich-flag-${at + 1}`;
+      return [
+        {
+          kind: 'tool_call',
+          payload: { id, name: 'mcp__geniro__flag_issue', input },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id,
+            name: null,
+            result: `${receipt}${RICH_FLAG_RECEIPT}`,
+            isError: false,
+          },
+        },
+      ];
+    })
+    .map(leadOf);
 }
 
 /** A dynamic workflow with three agents, one of them failed. */

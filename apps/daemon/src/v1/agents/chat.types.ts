@@ -1693,6 +1693,12 @@ export const RecommendationsPayloadSchema = RecommendationsReportSchema.extend({
   sourceKind: z.enum(['team', 'chat', 'system']),
   timing: RecommendationsTimingSchema.nullable(),
   teamStats: RecommendationsTeamStatsSchema.nullable().optional().catch(null),
+  /**
+   * How many analysed runs the card's time ran out before: `teamStats` is
+   * over `teamStats.runs` of `that + notFolded`, or absent when none was
+   * folded. Absent when every run was folded.
+   */
+  notFolded: countSchema.optional().catch(undefined),
   instructionReview: InstructionReviewSchema.extend({
     scope: InstructionReviewScopeSchema.optional().catch(undefined),
   })
@@ -2302,7 +2308,7 @@ export type AnalysisFiled =
       members?: number;
       /** A mark: every item the Apply selected now has one. */
       allMarked?: boolean;
-      /** A patch: what it named that was not on the card. */
+      /** What the receipt tells the agent beside the card: what a patch named that was not on it, and the runs the card had no time to read. */
       notes?: string[];
     }
   | { status: 'refused'; reason: string };

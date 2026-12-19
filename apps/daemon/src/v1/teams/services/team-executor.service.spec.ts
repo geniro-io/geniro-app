@@ -25571,6 +25571,11 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     );
     // …and the transcript says what did, so the user is not left guessing.
     expect(rows.some((row) => row.includes('did not take'))).toBe(true);
+    expect(
+      systemRows(itemDao, run.id).find((row) =>
+        String(row.message).includes('did not take'),
+      )?.compactionTurn,
+    ).toBeUndefined();
 
     // STILL ARMED: the failure costs one turn, not the rest of the run.
     await service.sendMessage(run.id, 'next');
@@ -25891,11 +25896,48 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
         message: 'we agreed on plan B',
         severity: 'info',
         compaction: { preTokens: 180_000, postTokens: null, trigger: 'auto' },
+        compactionTurn: true,
         conversationReplaced: true,
         nodeId: 'a',
       },
     ]);
     const rows = systemRows(itemDao, run.id);
+    expect(
+      rows.find(
+        (row) =>
+          typeof row.message === 'string' &&
+          row.message.includes('auto-compact'),
+      )?.compactionTurn,
+    ).toBe(true);
+    const order = itemDao.items
+      .filter((item) => item.runId === run.id)
+      .map((item) => ({
+        kind: item.kind,
+        payload: JSON.parse(item.payload) as Record<string, unknown>,
+      }));
+    const replyAt = order.findIndex(
+      (row) => row.kind === 'message' && row.payload.text === 'A1',
+    );
+    const noticeAt = order.findIndex(
+      (row) =>
+        typeof row.payload.message === 'string' &&
+        row.payload.message.includes('auto-compact'),
+    );
+    const summaryAt = order.findIndex(
+      (row) => row.payload.compaction !== undefined,
+    );
+    expect(replyAt).toBeGreaterThanOrEqual(0);
+    expect(order[replyAt]!.payload.compactionTurn).toBeUndefined();
+    expect([replyAt < noticeAt, noticeAt < summaryAt]).toEqual([true, true]);
+    expect(
+      order
+        .slice(replyAt + 1, summaryAt + 1)
+        .filter(
+          (row) =>
+            row.kind !== 'turn_complete' && row.payload.compactionTurn !== true,
+        )
+        .map((row) => row.kind),
+    ).toEqual([]);
     const notice = rows.findIndex(
       (row) =>
         typeof row.message === 'string' && row.message.includes('auto-compact'),
@@ -26004,7 +26046,8 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
       systemRows(itemDao, run.id).some(
         (row) =>
           String(row.message).includes('produced no summary') &&
-          row.severity === 'warning',
+          row.severity === 'warning' &&
+          row.compactionTurn === undefined,
       ),
     ).toBe(true);
     await service.sendMessage(run.id, 'now do it');

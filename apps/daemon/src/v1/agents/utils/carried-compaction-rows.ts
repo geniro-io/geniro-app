@@ -9,6 +9,50 @@ const NEWS_KINDS = new Set([
   'error',
 ]);
 
+function reportsFailure(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null) {
+    return false;
+  }
+  const { severity, status } = payload as {
+    severity?: unknown;
+    status?: unknown;
+  };
+  return (
+    severity === 'warning' ||
+    severity === 'error' ||
+    status === 'failed' ||
+    status === 'cancelled'
+  );
+}
+
+/**
+ * `payload` as written while a `/compact` turn geniro started runs: every row
+ * of it — the agent's steps, a script's calls, the threshold notice, the
+ * summary — carries `compactionTurn`, housekeeping and never news to the
+ * reader, but the user's own message, its ending, a card that waits on the
+ * user and a row reporting a failure.
+ *
+ * TWIN PARSER: `apps/ui/src/renderer/chats/compaction-payload.ts`'s
+ * `writtenByCompaction`.
+ */
+export function withCompactionTurnMark(
+  kind: string,
+  role: string | null,
+  payload: unknown,
+): unknown {
+  if (
+    typeof payload !== 'object' ||
+    payload === null ||
+    Array.isArray(payload) ||
+    role === 'user' ||
+    NEWS_KINDS.has(kind) ||
+    reportsFailure(payload)
+  ) {
+    return payload;
+  }
+  return { ...payload, compactionTurn: true };
+}
+
 /**
  * The rows of a compaction geniro performs ITSELF (`replacesSession`: the
  * agent is asked for a summary, and its next turn opens a fresh session
@@ -24,18 +68,6 @@ const NEWS_KINDS = new Set([
  * compaction row that also carries `conversationReplaced` as a turn that did
  * nothing but compact (`compactionOnlyTurnEnds`), whatever else it holds.
  */
-/**
- * The mark on a row of `kind` a `/compact` turn geniro started writes — the
- * agent's own steps and a script's calls alike — but its ending and a card
- * that waits on the user: housekeeping, never news to the reader.
- *
- * TWIN PARSER: `apps/ui/src/renderer/chats/compaction-payload.ts`'s
- * `writtenByCompaction`.
- */
-export function compactionTurnMark(kind: string): { compactionTurn?: true } {
-  return NEWS_KINDS.has(kind) ? {} : { compactionTurn: true };
-}
-
 export class CarriedCompactionRows {
   private readonly held: MappedItem[] = [];
 

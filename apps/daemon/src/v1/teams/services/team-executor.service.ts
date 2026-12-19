@@ -211,7 +211,7 @@ import {
 } from '../../agents/utils/card-questions';
 import {
   CarriedCompactionRows,
-  compactionTurnMark,
+  withCompactionTurnMark,
 } from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
@@ -1550,6 +1550,35 @@ export class TeamExecutorService
 
   /** Per run, the callers whose conversation a carried compaction is summarising. */
   private readonly compactingCallers = new Map<string, Set<string>>();
+
+  /** Per run, the conversations (member, call) whose `/compact` turn is still writing rows. */
+  private readonly compactingRowOwners = new Map<string, Set<string>>();
+
+  private compactingRowsKey(payload: unknown): string | null {
+    if (typeof payload !== 'object' || payload === null) {
+      return null;
+    }
+    const { nodeId, callId } = payload as {
+      nodeId?: unknown;
+      callId?: unknown;
+    };
+    return typeof nodeId === 'string'
+      ? JSON.stringify([nodeId, typeof callId === 'string' ? callId : null])
+      : null;
+  }
+
+  private noteCompactingRows(runId: string, key: string, on: boolean): void {
+    const owners = this.compactingRowOwners.get(runId) ?? new Set<string>();
+    if (on) {
+      owners.add(key);
+      this.compactingRowOwners.set(runId, owners);
+      return;
+    }
+    owners.delete(key);
+    if (owners.size === 0) {
+      this.compactingRowOwners.delete(runId);
+    }
+  }
 
   private noteCompacting(runId: string, caller: string, on: boolean): void {
     const callers = this.compactingCallers.get(runId) ?? new Set<string>();
@@ -3963,6 +3992,7 @@ export class TeamExecutorService
     this.teamNotes?.forgetRun(runId);
     this.runOutcomes?.forgetRun(runId);
     this.compactingCallers.delete(runId);
+    this.compactingRowOwners.delete(runId);
     this.flags?.forgetRun(runId);
     this.milestones?.forgetRun(runId);
     this.stages?.forget(runId);
@@ -4853,9 +4883,6 @@ export class TeamExecutorService
               ...payload,
               nodeId: node.id,
               ...(callId === null ? {} : { callId }),
-              ...(this.compactingCallers.get(runId)?.has(caller) === true
-                ? compactionTurnMark(kind)
-                : {}),
             });
             return row.seq;
           },
@@ -9122,9 +9149,6 @@ export class TeamExecutorService
                 ...(callContext ? { callId: callContext.callId } : {}),
                 ...usageOwner(mapped.kind),
                 ...turnStamp(mapped.kind, callContext?.callId ?? null),
-                ...(extras.compaction === true
-                  ? compactionTurnMark(mapped.kind)
-                  : {}),
                 ...(mapped.kind === 'turn_complete'
                   ? {
                       sessionId: capturedSessionId,
@@ -10124,6 +10148,7 @@ export class TeamExecutorService
         | undefined,
       onStart: () => void,
     ): Promise<void> => {
+      let compactingRows: string | null = null;
       try {
         const percent = node.autoCompactPercent ?? null;
         const command = this.adapterFor(node.agent).geniroCommandFor(
@@ -10204,6 +10229,10 @@ export class TeamExecutorService
           callContext?.conversationId ?? null,
         );
         this.noteCompacting(runId, compactingCaller, true);
+        compactingRows = this.compactingRowsKey(owner);
+        if (compactingRows !== null) {
+          this.noteCompactingRows(runId, compactingRows, true);
+        }
         let result: NodeTurnResult;
         try {
           const compaction = await beginAgentTurn(
@@ -10312,6 +10341,13 @@ export class TeamExecutorService
         this.logger.warn(
           `team run ${runId} member ${node.id} auto-compaction failed: ${err instanceof Error ? err.message : String(err)}`,
         );
+      } finally {
+        const written = compactingRows;
+        if (written !== null) {
+          enqueue(async () => {
+            this.noteCompactingRows(runId, written, false);
+          });
+        }
       }
     };
 
@@ -12904,9 +12940,18 @@ export class TeamExecutorService
         seq,
         kind,
         role,
-        payload,
+        payload: this.writesCompaction(runId, payload)
+          ? withCompactionTurnMark(kind, role, payload)
+          : payload,
         createdAt,
       },
+    );
+  }
+
+  private writesCompaction(runId: string, payload: unknown): boolean {
+    const key = this.compactingRowsKey(payload);
+    return (
+      key !== null && this.compactingRowOwners.get(runId)?.has(key) === true
     );
   }
 }

@@ -6386,7 +6386,8 @@ describe('ChatService', () => {
           (item) =>
             item.kind === 'system' &&
             item.payload.includes('80% auto-compact threshold') &&
-            item.payload.includes('"severity":"info"'),
+            item.payload.includes('"severity":"info"') &&
+            item.payload.includes('"compactionTurn":true'),
         ),
       ).toBe(true);
 
@@ -6991,6 +6992,7 @@ describe('ChatService', () => {
             postTokens: null,
             trigger: 'manual',
           },
+          compactionTurn: true,
           conversationReplaced: true,
         },
       ]);
@@ -7247,6 +7249,7 @@ describe('ChatService', () => {
               postTokens: null,
               trigger: 'manual',
             },
+            compactionTurn: true,
             conversationReplaced: true,
           },
         ]);

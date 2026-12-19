@@ -331,6 +331,67 @@ describe('the New messages line over a compaction geniro performs', () => {
   });
 });
 
+describe('the New messages line over a team member’s automatic compaction', () => {
+  const member = (seq: number, item: Partial<ChatItem>): ChatItem => ({
+    ...row(seq, 'assistant'),
+    memberId: 'a',
+    ...item,
+  });
+  const rows = (stamp: boolean): ChatItem[] => {
+    const mark = stamp ? { compactionTurn: true } : {};
+    return [
+      member(8, { role: 'user', memberId: null, payload: { text: 'go' } }),
+      member(9, { payload: { text: 'A1', nodeId: 'a' } }),
+      member(10, {
+        kind: 'turn_complete',
+        role: null,
+        payload: { usage: null, nodeId: 'a' },
+      }),
+      member(11, {
+        kind: 'system',
+        role: null,
+        payload: {
+          message:
+            'Context reached the 10% auto-compact threshold — compacting the conversation.',
+          severity: 'info',
+          nodeId: 'a',
+          ...mark,
+        },
+      }),
+      member(12, {
+        kind: 'system',
+        role: null,
+        payload: {
+          message: 'plan B',
+          severity: 'info',
+          compaction: { preTokens: 34_000, postTokens: null, trigger: 'auto' },
+          conversationReplaced: true,
+          nodeId: 'a',
+          ...mark,
+        },
+      }),
+    ];
+  };
+  const fold = (items: ChatItem[]): TranscriptEntry[] =>
+    foldDurableTranscript({
+      items,
+      foldItems: items,
+      anchorIds: new Set(),
+      runId: 'r1',
+      taskList: [],
+      collapseToolSteps: true,
+    });
+
+  it('is none once the reader saw the reply, as the notice and then the summary land', () => {
+    expect(firstNewEntry(fold(rows(true).slice(0, 4)), 10, false)).toBeNull();
+    expect(firstNewEntry(fold(rows(true)), 10, false)).toBeNull();
+  });
+
+  it('stands over a notice written without the mark', () => {
+    expect(firstNewEntry(fold(rows(false)), 10, false)).not.toBeNull();
+  });
+});
+
 describe('where "new" starts within one opening', () => {
   it('moves forward with what is found, and never back when a window lets rows go', () => {
     expect(laterReadFrom(null, 12)).toBe(12);

@@ -1735,9 +1735,9 @@ describe('McpGatewayService.tools — a command server in several folders', () =
     const { h, start, stop } = await withStdioServer();
     const folder = tempDir('mcp-gateway-folder-a-');
     await turnIn(h, 'run-a', folder);
-    const now = Date.now.bind(Date);
+    const frozen = Date.now();
     let skewMs = 0;
-    vi.spyOn(Date, 'now').mockImplementation(() => now() + skewMs);
+    vi.spyOn(Date, 'now').mockImplementation(() => frozen + skewMs);
 
     await listIn(h, 'run-a');
     await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
@@ -1753,6 +1753,7 @@ describe('McpGatewayService.tools — a command server in several folders', () =
 
   it('lists again through a client already open in the folder', async () => {
     const { h, start } = await withStdioServer();
+    h.pool.listLingerMs = h.pool.idleWindowMs;
     const folder = tempDir('mcp-gateway-folder-a-');
     await turnIn(h, 'run-a', folder);
     await listIn(h, 'run-a');

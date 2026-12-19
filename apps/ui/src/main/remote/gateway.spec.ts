@@ -844,6 +844,40 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
     expect(daemonRequests()).toBe(0);
   });
 
+  it('refuses /v1 from a page another LAN machine serves on the gateway’s port, without reaching the daemon', async () => {
+    const { port, daemonRequests } = await pairedGatewayWithDaemon();
+
+    for (const [host, origin] of [
+      [`${ALLOWED_HOST_NAME}:${port}`, `http://192.168.1.99:${port}`],
+      [`${ALLOWED_HOST_NAME}:${port}`, `http://other-mac.local:${port}`],
+      [`192.168.1.5:${port}`, `http://192.168.1.99:${port}`],
+      [`192.168.1.5:${port}`, `http://${ALLOWED_HOST_NAME}:${port}`],
+    ]) {
+      const refused = await requestWithCookie(port, {
+        path: '/v1/chats',
+        host,
+        cookie: 'geniro_remote=origin-session',
+        origin,
+      });
+      expect(refused.status, `${host} ← ${origin}`).toBe(403);
+    }
+    expect(daemonRequests()).toBe(0);
+  });
+
+  it('admits /v1 from the page the gateway served at its own LAN address', async () => {
+    const { port, daemonRequests } = await pairedGatewayWithDaemon();
+
+    const own = await requestWithCookie(port, {
+      path: '/v1/chats',
+      host: `192.168.1.5:${port}`,
+      cookie: 'geniro_remote=origin-session',
+      origin: `http://192.168.1.5:${port}`,
+    });
+
+    expect(own.status).toBe(200);
+    expect(daemonRequests()).toBe(1);
+  });
+
   it('admits /v1 from the gateway’s own origin, from an open tunnel’s public origin, and with no Origin at all', async () => {
     const { port, daemonRequests } = await pairedGatewayWithDaemon({
       extraAllowedHosts: () => ['*.trycloudflare.com'],
@@ -934,6 +968,9 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       });
 
     await upgrade(`http://${ALLOWED_HOST_NAME}`);
+    expect(daemonConnections).toBe(0);
+
+    await upgrade(`http://192.168.1.99:${port}`);
     expect(daemonConnections).toBe(0);
 
     await upgrade(`http://${ALLOWED_HOST_NAME}:${port}`);

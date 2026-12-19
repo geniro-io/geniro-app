@@ -321,13 +321,30 @@ function notReadPullRequests(
 }
 
 /** Which runs view=runs could not fold in its time, and how to go on. */
-const RUN_OUT_OF_TIME = Symbol('run out of time');
+const RUN_OUT_OF_TIME: unique symbol = Symbol('run out of time');
 
-/** What `work` settles with, or RUN_OUT_OF_TIME once `deadline` passes first. */
+function pastDeadline(deadline: number | undefined): boolean {
+  return deadline !== undefined && Date.now() >= deadline;
+}
+
+/**
+ * What `work` settles with, or RUN_OUT_OF_TIME: `work` is not started once
+ * `deadline` has passed, a wait on it ends at `deadline`, and a value that
+ * arrives after `deadline` (a step that held the event loop past it) is
+ * dropped. Without a deadline, `work` simply runs.
+ */
 async function beforeDeadline<T>(
-  work: Promise<T>,
-  deadline: number,
+  work: () => Promise<T>,
+  deadline: number | undefined,
 ): Promise<T | typeof RUN_OUT_OF_TIME> {
+  if (deadline === undefined) {
+    return work();
+  }
+  if (pastDeadline(deadline)) {
+    return RUN_OUT_OF_TIME;
+  }
+  const started = work();
+  started.catch(() => undefined);
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<typeof RUN_OUT_OF_TIME>((resolve) => {
     timer = setTimeout(
@@ -335,9 +352,9 @@ async function beforeDeadline<T>(
       Math.max(0, deadline - Date.now()),
     );
   });
-  work.catch(() => undefined);
   try {
-    return await Promise.race([work, late]);
+    const value = await Promise.race([started, late]);
+    return pastDeadline(deadline) ? RUN_OUT_OF_TIME : value;
   } finally {
     clearTimeout(timer);
   }
@@ -825,60 +842,82 @@ export class ThreadReaderService {
     });
   }
 
-  /** Each analysed run's row, null for one that is gone. */
+  /**
+   * Each analysed run's row, null for one that is gone. Past `deadline` the
+   * rest are not read and come back late, with no row.
+   */
   async analysedRows(
     analysedRuns: readonly AnalysedRun[],
-  ): Promise<Pick<RunFold, 'analysed' | 'run'>[]> {
+    deadline?: number,
+  ): Promise<Pick<RunFold, 'analysed' | 'run' | 'late'>[]> {
     const em = this.em.fork();
-    const rows: Pick<RunFold, 'analysed' | 'run'>[] = [];
+    const rows: Pick<RunFold, 'analysed' | 'run' | 'late'>[] = [];
+    let spent = false;
     for (const analysed of analysedRuns) {
-      rows.push({
-        analysed,
-        run: await this.runDao.getById(analysed.runId, em),
-      });
+      const run: Run | null | typeof RUN_OUT_OF_TIME = spent
+        ? RUN_OUT_OF_TIME
+        : await beforeDeadline(
+            () => this.runDao.getById(analysed.runId, em),
+            deadline,
+          );
+      spent = run === RUN_OUT_OF_TIME;
+      rows.push(
+        run === RUN_OUT_OF_TIME
+          ? { analysed, run: null, late: true }
+          : { analysed, run },
+      );
     }
     return rows;
   }
 
   /**
    * Each analysed run folded at its snapshot; `rows`, when given, are the runs
-   * already read. The answer comes by `deadline`: a run still folding then and
-   * every run after it are left unfolded and marked late, and the one cut off
-   * starts no further read.
+   * already read. With a `deadline`, the clock is read before every step and
+   * no step starts past it; a wait ends at it, and a value that comes after it
+   * is dropped. The run then being read and every run after it come back
+   * late (`run` null when its row was not read either). A step that holds
+   * the event loop (a synchronous database read) cannot be cut short, so the
+   * answer can come one such step after `deadline`, never with its value.
    */
   async foldRuns(
     analysedRuns: readonly AnalysedRun[],
-    rows?: readonly Pick<RunFold, 'analysed' | 'run'>[],
+    rows?: readonly Pick<RunFold, 'analysed' | 'run' | 'late'>[],
     deadline?: number,
   ): Promise<RunFold[]> {
     const em = this.em.fork();
     const folds: RunFold[] = [];
     let spent = false;
     for (const [at, analysed] of analysedRuns.entries()) {
-      const run =
-        rows?.[at]?.analysed.runId === analysed.runId
-          ? rows[at].run
-          : await this.runDao.getById(analysed.runId, em);
+      const given =
+        rows?.[at]?.analysed.runId === analysed.runId ? rows[at] : undefined;
+      const run: Run | null | typeof RUN_OUT_OF_TIME =
+        spent || given?.late === true
+          ? RUN_OUT_OF_TIME
+          : given !== undefined
+            ? given.run
+            : await beforeDeadline(
+                () => this.runDao.getById(analysed.runId, em),
+                deadline,
+              );
       if (run === null) {
         folds.push({ analysed, run: null, folded: null });
         continue;
       }
-      spent ||= deadline !== undefined && Date.now() >= deadline;
-      if (!spent) {
-        const cutOff = { value: false };
-        const folding = this.foldRun(analysed, run, em, cutOff);
-        const folded =
-          deadline === undefined
-            ? await folding
-            : await beforeDeadline(folding, deadline);
-        if (folded !== RUN_OUT_OF_TIME) {
-          folds.push({ analysed, run, folded });
-          continue;
-        }
-        cutOff.value = true;
+      if (run === RUN_OUT_OF_TIME) {
         spent = true;
+        folds.push({ analysed, run: null, folded: null, late: true });
+        continue;
       }
-      folds.push({ analysed, run, folded: null, late: true });
+      const folded = await beforeDeadline(
+        () => this.foldRun(analysed, run, em, deadline),
+        deadline,
+      );
+      if (folded === RUN_OUT_OF_TIME) {
+        spent = true;
+        folds.push({ analysed, run, folded: null, late: true });
+        continue;
+      }
+      folds.push({ analysed, run, folded });
     }
     return folds;
   }
@@ -887,23 +926,26 @@ export class ThreadReaderService {
     analysed: AnalysedRun,
     run: Run,
     em: EntityManager,
-    cutOff: { readonly value: boolean },
-  ): Promise<FoldedRun | null> {
+    deadline: number | undefined,
+  ): Promise<FoldedRun | null | typeof RUN_OUT_OF_TIME> {
     const reading = await this.timelines.read(
       analysed.runId,
       analysed.snapshotSeq,
       analysed.working,
     );
-    if (reading === null || cutOff.value) {
+    if (reading === null) {
       return null;
+    }
+    if (pastDeadline(deadline)) {
+      return RUN_OUT_OF_TIME;
     }
     const wallWorkedMs = await this.wallTurns.nodeSums(
       analysed.runId,
       em,
       analysed.snapshotSeq,
     );
-    if (cutOff.value) {
-      return null;
+    if (pastDeadline(deadline)) {
+      return RUN_OUT_OF_TIME;
     }
     return {
       runId: run.id,
@@ -1045,7 +1087,11 @@ export class ThreadReaderService {
     });
   }
 
-  /** Each run's recorded outcomes, and its pull requests with their done marks and GitHub life. */
+  /**
+   * Each run's recorded outcomes, and its pull requests with their done marks
+   * and GitHub life. Past `deadline` no more outcomes are read: a run left
+   * without them has none in `recorded`.
+   */
   private async outcomesAndLives(
     folds: readonly Pick<RunFold, 'analysed' | 'run'>[],
     em: EntityManager,
@@ -1060,11 +1106,13 @@ export class ThreadReaderService {
       if (run === null) {
         continue;
       }
-      const history = await this.outcomes.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        em,
+      const history = await beforeDeadline(
+        () => this.outcomes.read(analysed.runId, analysed.snapshotSeq, em),
+        deadline,
       );
+      if (history === RUN_OUT_OF_TIME) {
+        break;
+      }
       recorded.set(analysed.runId, history);
       runs.push({
         run,
@@ -1136,7 +1184,7 @@ export class ThreadReaderService {
     const em = this.em.fork();
     const folded: FoldedRun[] = [];
     const runs: Answer[] = [];
-    const rows = await this.analysedRows(analysedRuns);
+    const rows = await this.analysedRows(analysedRuns, deadline);
     const [sampled, { recorded, lives }] = await Promise.all([
       this.foldRuns(analysedRuns, rows, deadline),
       this.outcomesAndLives(rows, em, deadline),
@@ -1148,17 +1196,19 @@ export class ThreadReaderService {
         em,
       )) ?? new Map<string, number>();
     const late: string[] = [];
-    for (const { analysed, run, folded: entry, late: notFolded } of sampled) {
+    for (const { analysed, run, folded: entry, late: cutShort } of sampled) {
       const flags = flagCounts.get(analysed.runId) ?? 0;
+      if (cutShort === true && run === null) {
+        late.push(analysed.runId);
+        runs.push({ runId: analysed.runId, notFolded: true, flags });
+        continue;
+      }
       if (run === null) {
         runs.push({ runId: analysed.runId, gone: true, flags });
         continue;
       }
-      const outcomes = recorded.get(analysed.runId)!;
-      const pullRequests = pullRequestEntries(
-        outcomes.pullRequests,
-        lives.get(analysed.runId) ?? null,
-      );
+      const outcomes = recorded.get(analysed.runId);
+      const notFolded = cutShort === true || outcomes === undefined;
       const header = {
         runId: run.id,
         title: run.title,
@@ -1172,14 +1222,20 @@ export class ThreadReaderService {
         ),
         snapshotSeq: analysed.snapshotSeq,
         workingAtSnapshot: analysed.working,
-        questionsAsked: outcomes.questionsAsked,
+        ...(outcomes === undefined
+          ? {}
+          : { questionsAsked: outcomes.questionsAsked }),
         flags,
       };
-      if (notFolded === true) {
+      if (notFolded) {
         late.push(run.id);
         runs.push({ ...header, notFolded: true });
         continue;
       }
+      const pullRequests = pullRequestEntries(
+        outcomes.pullRequests,
+        lives.get(analysed.runId) ?? null,
+      );
       if (entry === null) {
         runs.push({ ...header, note: 'The run has no rows yet.' });
         continue;

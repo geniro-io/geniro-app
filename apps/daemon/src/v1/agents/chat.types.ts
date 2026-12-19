@@ -2121,7 +2121,7 @@ export interface RunFold {
   analysed: AnalysedRun;
   run: Run | null;
   folded: FoldedRun | null;
-  /** Not folded: the read's time ran out before this run. */
+  /** Not folded: the read's time ran out before this run; `run` is null when its row was not read either. */
   late?: true;
 }
 

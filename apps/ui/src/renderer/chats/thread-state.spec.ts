@@ -134,7 +134,10 @@ function hueOfClass(className: string): string {
 }
 
 function chatsSurface(card: CommandCenterCard) {
-  return threadStateOf({ status: runRowStatus(card.run) });
+  return threadStateOf({
+    status: runRowStatus(card.run),
+    awaitingReply: card.contact.awaitingReply,
+  });
 }
 
 function headerSurface(card: CommandCenterCard) {
@@ -170,6 +173,9 @@ describe('a thread’s state on Chats, its header, the command center and Thread
 
       expect(view.attention).toBe(band);
       expect(chatsSurface(card).working).toBe(working);
+      expect(chatsSurface(card).kind === 'awaiting-reply').toBe(
+        word === 'Awaiting reply',
+      );
       expect(workingPanelStatusOf(card, view) === 'working').toBe(working);
     },
   );

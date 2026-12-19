@@ -13333,6 +13333,9 @@ export function Chats({
                                             ? 'continue'
                                             : null)
                                         }
+                                        awaitingReply={awaitingReplyRunIds.has(
+                                          run.id,
+                                        )}
                                         {...threadWaitsOf(run)}
                                         systemKind={systemKindLabelOf(run)}
                                         agentKind={run.agentKind}

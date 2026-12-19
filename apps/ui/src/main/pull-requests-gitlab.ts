@@ -276,9 +276,13 @@ async function readHost(
         return;
       }
       const project = objectOf(answer.data[`m${index}`]);
-      const entry = project?.mergeRequest;
-      if (project === null || entry === null || entry === undefined) {
+      if (project === null) {
         answers.push({ pullRequest: null, access: noAccess(host, target) });
+        return;
+      }
+      const entry = project.mergeRequest;
+      if (entry === null || entry === undefined) {
+        answers.push({ pullRequest: null, unread: 'not-found' });
         return;
       }
       answers.push({ pullRequest: readMergeRequestRow(entry, target.path) });

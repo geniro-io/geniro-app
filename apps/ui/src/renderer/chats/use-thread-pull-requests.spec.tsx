@@ -394,6 +394,72 @@ describe('GitLab merge requests', () => {
       ]);
     });
 
+    it('keeps no state for a pull request the host says does not exist', async () => {
+      const answered = {
+        number: 5,
+        title: 'Gone',
+        state: 'open' as const,
+        isDraft: false,
+        headRefName: 'feat/5',
+        isCrossRepository: false,
+        headRepositoryOwner: 'acme',
+        author: 'someone',
+        url: 'https://github.com/acme/platform/pull/5',
+        updatedAt: '2026-11-06T00:00:00Z',
+        added: null,
+        removed: null,
+        changedFiles: null,
+      };
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: answered,
+          })),
+        ),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+        store: null,
+      };
+      const runs = [{ pullRequests: [row('platform', 5, 1)] }];
+      const Probe = (): null => {
+        seen.store = useThreadPullRequests(runs);
+        return null;
+      };
+      ({ root, container } = openRoot());
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      asked.mockImplementation((refs) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: null,
+            unread: 'not-found',
+          })),
+        ),
+      );
+      await act(async () => {
+        seen.store!.refresh();
+        await Promise.resolve();
+      });
+
+      expect([...seen.store!.byKey.values()]).toEqual([
+        {
+          ref: expect.objectContaining({ number: 5 }),
+          pullRequest: null,
+          unread: 'not-found',
+        },
+      ]);
+    });
+
     it('marks a pull request not answered yet as being read', () => {
       expect(
         threadPullRequestsOf(
@@ -834,6 +900,25 @@ describe('useThreadPullRequests refresh triggers', () => {
       Promise.resolve(refs.map((ref) => ({ ref, pullRequest: null }))),
     );
     await remount();
+
+    await advance(OPEN_REFRESH_MS * 3);
+
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('does not poll a ref the host says does not exist', async () => {
+    asked.mockImplementation((refs) =>
+      Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          pullRequest: null,
+          unread: 'not-found' as const,
+        })),
+      ),
+    );
+    await remount();
+    await advance(1);
+    asked.mockClear();
 
     await advance(OPEN_REFRESH_MS * 3);
 

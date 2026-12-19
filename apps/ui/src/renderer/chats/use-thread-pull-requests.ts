@@ -211,7 +211,7 @@ export function useThreadPullRequests(
     const answered = byKey.get(keyOf(ref));
     return (
       answered === undefined ||
-      answered.unread !== undefined ||
+      (answered.unread !== undefined && answered.unread !== 'not-found') ||
       answered.pullRequest?.state === 'open'
     );
   });
@@ -253,7 +253,8 @@ export function useThreadPullRequests(
 /**
  * A read the host could not answer keeps the state an earlier read found,
  * marked as not refreshed, so a spent request limit never turns a merged pull
- * request back into a bare number.
+ * request back into a bare number. A host that answers there is no such pull
+ * request keeps nothing: what it showed before is gone.
  */
 function keptOver(
   held: PullRequestRefResult | undefined,
@@ -262,6 +263,7 @@ function keptOver(
   if (
     incoming.pullRequest !== null ||
     incoming.unread === undefined ||
+    incoming.unread === 'not-found' ||
     held?.pullRequest === null ||
     held === undefined
   ) {

@@ -6,6 +6,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import {
   AGENT_FLAG_MINUTES_MAX,
   type AgentFlagRunKind,
+  type AgentFlagSourceClaim,
   type AgentFlagWire,
 } from '../chat.types';
 
@@ -74,9 +75,17 @@ export function agentFlagWire(flag: AgentFlag): AgentFlagWire {
     summary: flag.summary,
     detail: flag.detail,
     automatic: flag.automatic,
-    instructionSource: flag.instructionSource,
-    sourceRef: flag.sourceRef,
+    sourceClaim: agentFlagSourceClaim(flag),
   };
+}
+
+/** The source the raising agent claimed, or null for a flag that names none. */
+export function agentFlagSourceClaim(
+  flag: Pick<AgentFlag, 'instructionSource' | 'sourceRef'>,
+): AgentFlagSourceClaim | null {
+  return flag.instructionSource === null
+    ? null
+    : { source: flag.instructionSource, ref: flag.sourceRef };
 }
 
 export const autoFlagCause = {

@@ -116,7 +116,7 @@ export function flagIssueResultText(
     outcome.instructionSource === null
       ? ''
       : outcome.instructionSource === 'unknown'
-        ? ' Its instruction source is unknown: say where the instruction lives in sourceRef (a file path, a team slug, a project name or a knowledge handle, never its text) so an analysis can tell whose it was.'
-        : ` Its instruction source is ${outcome.instructionSource}.`;
+        ? ' Its instruction source is recorded as unknown: a source counts only with a sourceRef. A recorded flag is not edited, so nothing can be added to it later.'
+        : ` Its instruction source is recorded as ${outcome.instructionSource}, as you claimed it: geniro does not check it.`;
   return `Flag ${outcome.handle} recorded.${source} Every analysis of this thread reads it first. This conversation may raise ${outcome.flagsLeft} more.`;
 }

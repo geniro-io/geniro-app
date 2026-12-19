@@ -43,6 +43,7 @@ import { GoalDao } from '../dao/goal.dao';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
+import { agentFlagSourceClaim } from '../utils/agent-flags';
 import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
 import { callWorkedMsByStart } from '../utils/call-worked';
@@ -418,25 +419,25 @@ export class ThreadReaderService {
       source.sourceRunId,
       source.snapshotSeq,
     );
-    return flags.map((flag) => ({
-      handle: flag.handle,
-      seq: flag.seq,
-      at: flag.occurredAt.toISOString(),
-      ...(flag.automatic && flag.memberId === null
-        ? {}
-        : { node: laneOf(flag.memberId) }),
-      ...(flag.callId === null ? {} : { callId: flag.callId }),
-      cost: flag.cost,
-      category: flag.category,
-      ...(flag.minutesLost === null ? {} : { minutesLost: flag.minutesLost }),
-      summary: flag.summary,
-      ...(flag.detail === null ? {} : { detail: flag.detail }),
-      automatic: flag.automatic,
-      ...(flag.instructionSource === null
-        ? {}
-        : { instructionSource: flag.instructionSource }),
-      ...(flag.sourceRef === null ? {} : { sourceRef: flag.sourceRef }),
-    }));
+    return flags.map((flag) => {
+      const claim = agentFlagSourceClaim(flag);
+      return {
+        handle: flag.handle,
+        seq: flag.seq,
+        at: flag.occurredAt.toISOString(),
+        ...(flag.automatic && flag.memberId === null
+          ? {}
+          : { node: laneOf(flag.memberId) }),
+        ...(flag.callId === null ? {} : { callId: flag.callId }),
+        cost: flag.cost,
+        category: flag.category,
+        ...(flag.minutesLost === null ? {} : { minutesLost: flag.minutesLost }),
+        summary: flag.summary,
+        ...(flag.detail === null ? {} : { detail: flag.detail }),
+        automatic: flag.automatic,
+        ...(claim === null ? {} : { sourceClaim: claim }),
+      };
+    });
   }
 
   /**

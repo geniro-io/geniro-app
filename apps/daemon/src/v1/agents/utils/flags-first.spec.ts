@@ -30,4 +30,12 @@ describe('flagsFirstSection', () => {
       expect(text).toContain(`\`${source}\``);
     }
   });
+
+  it('says the source and its reference are the raising agent’s own claim, never checked', () => {
+    const text = flagsFirstSection('period');
+
+    expect(text).toContain('`sourceClaim`');
+    expect(text).toContain("the agent's own claim, never checked by geniro");
+    expect(text).toContain('look the place up before relying on it');
+  });
 });

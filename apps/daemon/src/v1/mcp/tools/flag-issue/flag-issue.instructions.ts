@@ -15,7 +15,7 @@ export function flagIssueInstructions(): string {
     "`repo` (the repository's own guide), `host` (geniro's system instructions), `knowledge` or `unknown` — and " +
     'where they live with `sourceRef`: a file path, a team slug, a project name or a knowledge handle, never the ' +
     "instruction's text. The category does not say it: a team's or a project's rule is not the user's file, and a source " +
-    'sent without a `sourceRef` is recorded as `unknown`. `detail` may add what you tried and what worked — for a corrected ' +
+    'sent without a `sourceRef` is recorded as `unknown`. Both are your claim, kept as written and never checked, and a recorded flag is not edited, so give them in the flag itself. `detail` may add what you tried and what worked — for a corrected ' +
     'fact: what was said, what is true and what confirms it. For work that stood still, record it and ' +
     'act at once: continue that conversation or ask for the report it owes. Never flag an ordinary ' +
     'error you fixed in one step, an expected failure (a test you were fixing, a missing file you then ' +

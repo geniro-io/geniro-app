@@ -6410,6 +6410,16 @@ export type AgentFlagInstructionSource = z.infer<
   typeof AgentFlagInstructionSourceSchema
 >;
 
+/**
+ * What the raising agent said of whose instruction text a flag concerns, and where it
+ * lives. A claim kept as written: geniro checks its shape, never where it points.
+ */
+export const AgentFlagSourceClaimSchema = z.object({
+  source: AgentFlagInstructionSourceSchema,
+  ref: z.string().nullable(),
+});
+export type AgentFlagSourceClaim = z.infer<typeof AgentFlagSourceClaimSchema>;
+
 /** The categories whose flag says whose instructions it concerns. */
 export const AGENT_FLAG_INSTRUCTION_CATEGORIES: readonly AgentFlagCategory[] = [
   'user_instructions',
@@ -6474,8 +6484,7 @@ export const AgentFlagWireSchema = z
     detail: z.string().nullable(),
     automatic: z.boolean(),
     /** Optional so a flag recorded, or a digest frozen, before it still reads. */
-    instructionSource: AgentFlagInstructionSourceSchema.nullable().optional(),
-    sourceRef: z.string().nullable().optional(),
+    sourceClaim: AgentFlagSourceClaimSchema.nullable().optional(),
   })
   .meta({ id: 'AgentFlag' });
 export type AgentFlagWire = z.infer<typeof AgentFlagWireSchema>;

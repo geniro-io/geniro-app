@@ -365,10 +365,13 @@ describe('flag_issue', () => {
       ['A rule I cannot place', 'unknown', null],
       ['The board tool lost my card', null, null],
     ]);
-    expect(team.content[0]?.text).toContain('Its instruction source is team.');
-    expect(claimed.content[0]?.text).toContain(
-      'Its instruction source is unknown: say where the instruction lives in sourceRef',
+    expect(team.content[0]?.text).toContain(
+      'Its instruction source is recorded as team, as you claimed it: geniro does not check it.',
     );
+    expect(claimed.content[0]?.text).toContain(
+      'Its instruction source is recorded as unknown: a source counts only with a sourceRef. A recorded flag is not edited, so nothing can be added to it later.',
+    );
+    expect(claimed.content[0]?.text).not.toContain('say where');
   });
 
   it('masks a registered secret in the source reference before the write', async () => {
@@ -406,8 +409,8 @@ describe('flag_issue', () => {
     const [row] = await flags.forRun('run-1', 100);
     const wire = agentFlagWire(row!);
 
-    expect(wire).toMatchObject({ instructionSource: null, sourceRef: null });
-    const { instructionSource: _a, sourceRef: _b, ...stored } = wire;
+    expect(wire).toMatchObject({ sourceClaim: null });
+    const { sourceClaim: _claim, ...stored } = wire;
     expect(AgentFlagWireSchema.parse(stored)).toEqual(stored);
   });
 

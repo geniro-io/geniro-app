@@ -165,6 +165,7 @@ export function GoalsList({
   const busy = request !== null;
   const running = (kind: GoalRequest['kind'], goalId: string | null): boolean =>
     request?.kind === kind && request.goalId === goalId;
+  const adding = running('add', null);
 
   const run = async (
     kind: GoalRequest['kind'],
@@ -237,6 +238,7 @@ export function GoalsList({
                           type="button"
                           size="sm"
                           variant="ghost"
+                          disabled={running('edit', goal.id)}
                           onClick={() => setEditing(null)}>
                           Cancel
                         </Button>
@@ -361,9 +363,9 @@ export function GoalsList({
           <Button
             type="submit"
             size="sm"
-            variant={draftEmpty ? 'ghost' : 'default'}
-            busy={running('add', null)}
-            disabled={(busy && !running('add', null)) || draftEmpty}>
+            variant={draftEmpty && !adding ? 'ghost' : 'default'}
+            busy={adding}
+            disabled={!adding && (busy || draftEmpty)}>
             Add
           </Button>
         </form>
@@ -416,7 +418,7 @@ function CloseGoalDialog({
   return (
     <Dialog
       open={goal !== null}
-      onClose={onClose}
+      onClose={busy ? () => undefined : onClose}
       title={goal === null ? 'Close goal' : `Close ${goal.id}`}
       className="max-w-md">
       <form
@@ -442,10 +444,14 @@ function CloseGoalDialog({
           rows={3}
         />
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="ghost" onClick={onClose}>
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" busy={busy} disabled={!hasEvidence}>
+          <Button type="submit" busy={busy} disabled={!busy && !hasEvidence}>
             Close goal
           </Button>
         </div>

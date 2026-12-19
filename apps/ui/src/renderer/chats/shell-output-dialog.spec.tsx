@@ -126,6 +126,107 @@ describe('ShellOutputDialog', () => {
     await act(async () => pending.settle(undefined));
   });
 
+  it('keeps a Stop in flight with its own command: the next command opened has an idle Stop that works', async () => {
+    const stopA = unsettled();
+    const stopB = unsettled();
+    const onStop = vi.fn((callId: string) =>
+      callId === 'cA' ? stopA.promise : stopB.promise,
+    );
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const commandA = shell({ id: 'cA', command: 'pnpm dev' });
+    const commandB = shell({ id: 'cB', command: 'pnpm test --watch' });
+    const draw = (open: ShellRun | null) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    const stopButton = (): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      )!;
+    await render(
+      <ShellOutputDialog
+        shell={commandA}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+
+    await act(async () => stopButton().click());
+    expect(isBusyButton(stopButton())).toBe(true);
+
+    await draw(null);
+    await draw(commandB);
+    expect(stopButton().getAttribute('aria-busy')).toBeNull();
+    expect(stopButton().hasAttribute('aria-disabled')).toBe(false);
+    await act(async () => stopButton().click());
+    expect(onStop).toHaveBeenLastCalledWith('cB');
+    expect(isBusyButton(stopButton())).toBe(true);
+
+    await draw(commandA);
+    expect(isBusyButton(stopButton())).toBe(true);
+
+    await act(async () => stopA.settle(undefined));
+    expect(isBusyButton(stopButton())).toBe(false);
+    await draw(commandB);
+    expect(isBusyButton(stopButton())).toBe(true);
+    await act(async () => stopB.settle(undefined));
+    expect(isBusyButton(stopButton())).toBe(false);
+    expect(onStop).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a failed Stop on the command it was for, not on the one opened since', async () => {
+    let failA!: (reason: Error) => void;
+    const onStop = vi.fn(
+      () =>
+        new Promise<void>((_, reject) => {
+          failA = reject;
+        }),
+    );
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const commandA = shell({ id: 'cA', command: 'pnpm dev' });
+    const commandB = shell({ id: 'cB', command: 'pnpm test --watch' });
+    const draw = (open: ShellRun | null) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={commandA}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    const stopA = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stop',
+    )!;
+    await act(async () => stopA.click());
+    await draw(commandB);
+
+    await act(async () => failA(new Error('daemon POST failed (503)')));
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+
+    await draw(commandA);
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('daemon POST failed (503)');
+  });
+
   it('POLLS while the command is running', async () => {
     // A detached command is still writing, so the view has to follow it — this
     // is the difference from the context panel next door, which is one

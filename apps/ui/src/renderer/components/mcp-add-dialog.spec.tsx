@@ -153,6 +153,31 @@ describe('McpAddDialog — Add a server', () => {
     await act(async () => pending.settle(DOC));
   });
 
+  it('keeps Add server busy when a required field is cleared while the server is being added', async () => {
+    const pending = unsettled<AgentMcpConfigDto>();
+    const act$ = actions({ add: vi.fn(() => pending.promise) });
+    render(
+      <McpAddDialog
+        open
+        onClose={() => undefined}
+        title="t"
+        actions={act$}
+        onChanged={() => undefined}
+      />,
+    );
+    type(byLabel<HTMLInputElement>('Name'), 'acme');
+    type(byLabel<HTMLInputElement>('Command'), 'npx');
+    const add = button('Add server');
+    add.focus();
+
+    click(add);
+    type(byLabel<HTMLInputElement>('Name'), '');
+
+    expect(isBusyButton(add)).toBe(true);
+    expect(document.activeElement).toBe(add);
+    await act(async () => pending.settle(DOC));
+  });
+
   it('shows the daemon’s refusal and stays open', async () => {
     const onClose = vi.fn();
     render(
@@ -271,6 +296,33 @@ describe('McpAddDialog — Edit JSON', () => {
 
     expect(isBusyButton(save)).toBe(true);
     expect(save.textContent).toBe('Save');
+    expect(document.activeElement).toBe(save);
+    await act(async () => pending.settle(DOC));
+  });
+
+  it('keeps Save busy when the text stops being valid JSON while it is being written', async () => {
+    const pending = unsettled<AgentMcpConfigDto>();
+    const act$ = actions({ write: vi.fn(() => pending.promise) });
+    render(
+      <McpAddDialog
+        open
+        onClose={() => undefined}
+        title="t"
+        actions={act$}
+        onChanged={() => undefined}
+        initialMode="json"
+      />,
+    );
+    await settle();
+    const editor = byLabel<HTMLTextAreaElement>('MCP servers');
+    type(editor, '{ "other": { "command": "true" } }');
+    const save = button('Save');
+    save.focus();
+
+    click(save);
+    type(editor, '{ "other": ');
+
+    expect(isBusyButton(save)).toBe(true);
     expect(document.activeElement).toBe(save);
     await act(async () => pending.settle(DOC));
   });

@@ -344,7 +344,9 @@ export function RemoteAccess({
   // worked, New code reads as a button that does nothing — which is how it
   // was reported.
   const [regeneratedHere, setRegeneratedHere] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revokingIds, setRevokingIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   // The switch flips at once, before the round trip answers — a toggle that
   // waited for `updateSettings` to resolve before moving would read as an
   // unresponsive control on a slow launch.
@@ -554,7 +556,7 @@ export function RemoteAccess({
   const onRevoke = useLatestCallback((deviceId: string): void => {
     pressEpochRef.current += 1;
     setError(null);
-    setRevokingId(deviceId);
+    setRevokingIds((held) => new Set(held).add(deviceId));
     void window.geniro
       .revokeRemoteDevice(deviceId)
       .then((next) => {
@@ -569,7 +571,11 @@ export function RemoteAccess({
       })
       .finally(() => {
         if (mountedRef.current) {
-          setRevokingId(null);
+          setRevokingIds((held) => {
+            const next = new Set(held);
+            next.delete(deviceId);
+            return next;
+          });
         }
       });
   }, []);
@@ -755,7 +761,7 @@ export function RemoteAccess({
                           key={device.id}
                           device={device}
                           onRevoke={onRevoke}
-                          revoking={revokingId === device.id}
+                          revoking={revokingIds.has(device.id)}
                         />
                       ))}
                     </SettingsList>

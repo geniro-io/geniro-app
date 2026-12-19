@@ -990,9 +990,7 @@ export function Tasks({
             setRunTaskId(openTask.id);
           }}
           {...(onOpenThread === undefined ? {} : { onOpenThread })}
-          onAttachFiles={(paths) => {
-            void board.attachFiles(openTask.id, paths);
-          }}
+          onAttachFiles={(paths) => board.attachFiles(openTask.id, paths)}
           // Returned, so the Files row can list what is still going up.
           onUploadFiles={(files) => board.uploadFiles(openTask.id, files)}
           onDetachFile={(attachmentId) => {

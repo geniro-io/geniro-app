@@ -188,7 +188,7 @@ export function LabelInstructionsDialog({
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={saving ? () => undefined : onClose}
       title="Label instructions"
       className="max-w-[540px]">
       <div className="flex flex-col gap-3">
@@ -249,6 +249,7 @@ export function LabelInstructionsDialog({
                       </span>
                       <RowActions
                         label={row.label}
+                        disabled={saving}
                         onEdit={() => {
                           editRow(row);
                         }}
@@ -317,7 +318,7 @@ export function LabelInstructionsDialog({
             variant="ghost"
             size="sm"
             className="gap-[4px] px-[8px] text-muted-foreground"
-            disabled={api === null}
+            disabled={api === null || saving}
             onClick={() => {
               labelText.set('');
               instructionsText.set('');
@@ -343,10 +344,12 @@ export function LabelInstructionsDialog({
 /** A row's ⋯ menu: edit or delete its instructions. */
 function RowActions({
   label,
+  disabled,
   onEdit,
   onDelete,
 }: {
   label: string;
+  disabled: boolean;
   onEdit: () => void;
   onDelete: () => void;
 }): React.JSX.Element {
@@ -362,6 +365,7 @@ function RowActions({
         aria-label={`Actions for ${label}`}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={disabled}
         onClick={() => {
           setOpen((current) => !current);
         }}>

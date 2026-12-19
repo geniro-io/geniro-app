@@ -192,7 +192,7 @@ export function TaskDetail({
   /** Follow this card's own conversation — the run its agent is working in. */
   onOpenThread?: (runId: string) => void;
   /** Bind files to this card, by absolute path — geniro copies nothing. */
-  onAttachFiles?: (paths: readonly string[]) => void;
+  onAttachFiles?: (paths: readonly string[]) => void | Promise<void>;
   /** Attach files by their bytes — a phone's way in (`TaskAttachments`). */
   onUploadFiles?: (files: readonly File[]) => Promise<void>;
   /** Drop one reference. The FILE is left where it is. */

@@ -312,6 +312,37 @@ describe('RemoteAccess', () => {
     await act(async () => pending.settle({ ...LISTENING, devices: [] }));
   });
 
+  it('keeps each Revoke busy until its own device answers, whichever answers first', async () => {
+    const first = unsettled<typeof LISTENING>();
+    const second = unsettled<typeof LISTENING>();
+    const [phone, tablet] = [LISTENING.devices[0]!, LISTENING.devices[0]!].map(
+      (device, index) => ({
+        ...device,
+        id: `device-${index}`,
+        label: index === 0 ? 'iPhone — Safari' : 'iPad — Safari',
+      }),
+    );
+    const both = { ...LISTENING, devices: [phone!, tablet!] };
+    geniro.getRemoteAccess.mockResolvedValue(both);
+    geniro.revokeRemoteDevice.mockImplementation((id: string) =>
+      id === 'device-0' ? first.promise : second.promise,
+    );
+    await mount();
+    const revoke = (label: string): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="Revoke ${label}"]`,
+      )!;
+
+    await act(async () => revoke('iPhone — Safari').click());
+    await act(async () => revoke('iPad — Safari').click());
+    expect(isBusyButton(revoke('iPhone — Safari'))).toBe(true);
+    expect(isBusyButton(revoke('iPad — Safari'))).toBe(true);
+
+    await act(async () => first.settle({ ...both, devices: [tablet!] }));
+    expect(isBusyButton(revoke('iPad — Safari'))).toBe(true);
+    await act(async () => second.settle({ ...both, devices: [] }));
+  });
+
   // A paired device is never sent the code (`redactRemoteAccessForRemote`),
   // so its reply to Regenerate is indistinguishable from the state before the
   // press. Reported from a phone as "nothing happens".

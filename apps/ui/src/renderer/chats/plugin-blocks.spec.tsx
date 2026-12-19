@@ -3,7 +3,11 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   PluginBlock,
@@ -312,6 +316,47 @@ describe('PluginBlockSection', () => {
     expect(isBusyButton(retry)).toBe(true);
     expect(retry.textContent).toBe('Try again');
     expect(document.activeElement).toBe(retry);
+    await act(async () => pending.settle(FAILED));
+  });
+
+  it('keeps Try again on screen as the busy button while a failed request is repeated, and drops it once the run answers', async () => {
+    const pending = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockRejectedValueOnce(new Error('daemon down'))
+      .mockReturnValueOnce(pending.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+    expect(container.textContent).toContain('daemon down');
+    const retry = buttonNamed('Try again');
+    retry.focus();
+
+    click(retry);
+
+    expect(buttonNamed('Try again')).toBe(retry);
+    expect(isBusyButton(retry)).toBe(true);
+    expect(retry.textContent).toBe('Try again');
+    expect(document.activeElement).toBe(retry);
+    expect(container.textContent).toContain('daemon down');
+
+    await act(async () => pending.settle(resultOf({ title: 'Rain at noon' })));
+    expect(container.textContent).not.toContain('The command failed');
+    expect(container.textContent).toContain('Rain at noon');
+  });
+
+  it('holds Try again, without spinning it, while a run it did not start is on its way', async () => {
+    const pending = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockResolvedValueOnce(FAILED)
+      .mockReturnValueOnce(pending.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+
+    click(buttonLabelled('Refresh Weather'));
+
+    const retry = buttonNamed('Try again');
+    expect(isHeldButton(retry)).toBe(true);
     await act(async () => pending.settle(FAILED));
   });
 

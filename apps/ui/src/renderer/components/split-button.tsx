@@ -17,7 +17,7 @@ export function SplitButton({
   menuLabel,
   disabled = false,
   busy = false,
-  menuDisabled = disabled || busy,
+  menuDisabled = disabled,
   onClick,
   onSelect,
   onMenuOpen,
@@ -50,6 +50,7 @@ export function SplitButton({
 }): React.JSX.Element {
   const [open, setOpen] = React.useState(false);
   const triggerRef = React.useRef<HTMLButtonElement | null>(null);
+  const menuHeld = busy || menuDisabled;
 
   return (
     <span
@@ -82,7 +83,7 @@ export function SplitButton({
             ? 'before:bg-foreground/8'
             : 'before:bg-primary-foreground/25',
         )}
-        disabled={menuDisabled}
+        disabled={menuHeld}
         onPointerDown={onMenuOpen}
         onFocus={onMenuOpen}
         onClick={() => {
@@ -92,7 +93,7 @@ export function SplitButton({
         <ChevronDown aria-hidden="true" className="size-[12px]" />
       </Button>
       <Menu
-        open={open && !menuDisabled}
+        open={open && !menuHeld}
         groups={groups}
         value={value}
         side="bottom"

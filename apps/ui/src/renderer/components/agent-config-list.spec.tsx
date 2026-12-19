@@ -1284,9 +1284,8 @@ describe('AgentConfigList — the install band', () => {
     );
 
     const [button] = installButtons(el);
-    expect(
-      button?.querySelector('[data-slot="button-busy-label"]')?.textContent,
-    ).toBe('Installing…');
+    expect(button?.querySelector('[data-slot="button-busy-label"]')).toBeNull();
+    expect(button?.textContent).toBe('Install');
     expect(isBusyButton(button)).toBe(true);
   });
 

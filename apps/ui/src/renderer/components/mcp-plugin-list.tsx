@@ -215,10 +215,15 @@ function PluginVariablesForm({
         />
       ))}
       <div className="flex justify-end gap-1.5">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" busy={busy} disabled={missing}>
+        <Button type="submit" size="sm" busy={busy} disabled={!busy && missing}>
           Add
         </Button>
       </div>

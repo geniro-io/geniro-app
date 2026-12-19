@@ -9,6 +9,7 @@ import type {
   ConfigProfile,
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { isBusyButton } from '../__tests__/busy-button';
 import {
   memoryRowActions,
   pressMemoryRowAction,
@@ -681,6 +682,10 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       byLabel(el, label).querySelector('[data-slot="spinner"]') !== null;
     expect(spins('Sign in to Personal')).toBe(true);
     expect(spins('Sign in to Work')).toBe(false);
+    expect(isBusyButton(byLabel(el, 'Sign in to Personal'))).toBe(true);
+    expect((byLabel(el, 'Sign in to Work') as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });
 

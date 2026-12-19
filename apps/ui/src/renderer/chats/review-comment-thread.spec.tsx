@@ -3,7 +3,11 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { ReviewCommentEditor } from './review-comment-thread';
 
@@ -57,6 +61,45 @@ describe('ReviewCommentEditor', () => {
     expect(document.activeElement).toBe(add);
     await act(async () => add.click());
     expect(onSubmit).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('keeps Add to review busy when the comment is cleared meanwhile, and holds Cancel and Escape', async () => {
+    const pending = unsettled();
+    const onCancel = vi.fn();
+    ({ root } = openRoot());
+    await act(async () => {
+      root!.render(
+        <ReviewCommentEditor
+          heading="Line 4"
+          onSubmit={vi.fn(() => pending.promise)}
+          onCancel={onCancel}
+        />,
+      );
+    });
+    const field = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Review comment"]',
+    )!;
+    typeInto(field, 'Rename this.');
+    const named = (name: string): HTMLButtonElement =>
+      [...document.querySelectorAll('button')].find(
+        (button) => button.textContent === name,
+      )!;
+    const add = named('Add to review');
+    add.focus();
+
+    await act(async () => add.click());
+    typeInto(field, '');
+
+    expect(isBusyButton(add)).toBe(true);
+    expect(document.activeElement).toBe(add);
+    expect(isHeldButton(named('Cancel'))).toBe(true);
+    act(() => {
+      field.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(onCancel).not.toHaveBeenCalled();
     await act(async () => pending.settle(undefined));
   });
 });

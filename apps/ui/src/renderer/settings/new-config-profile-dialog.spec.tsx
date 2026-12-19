@@ -189,6 +189,28 @@ describe('NewConfigProfileDialog', () => {
     await act(async () => pending.settle(undefined));
   });
 
+  it('keeps Create and sign in busy when the name is cleared while the configuration is made', async () => {
+    const pending = unsettled();
+    await render(
+      () =>
+        Promise.resolve({ path: '/p', servers: {}, unavailableReason: null }),
+      vi.fn(() => pending.promise),
+    );
+    const name = document.querySelector<HTMLInputElement>(
+      '#new-config-profile-name',
+    )!;
+    type(name, 'Work');
+    const create = button('Create and sign in');
+    create.focus();
+
+    await click(create);
+    type(name, '');
+
+    expect(isBusyButton(create)).toBe(true);
+    expect(document.activeElement).toBe(create);
+    await act(async () => pending.settle(undefined));
+  });
+
   it('keeps the dialog open with the reason when creating fails', async () => {
     await render(
       () =>

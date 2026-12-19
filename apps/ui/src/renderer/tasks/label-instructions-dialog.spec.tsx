@@ -309,6 +309,42 @@ describe('LabelInstructionsDialog', () => {
   });
 });
 
+describe('LabelInstructionsDialog — beside Done while it saves', () => {
+  it('holds Add instructions, the rows’ ⋯ and Escape, so the draft being saved is not reset', async () => {
+    const { api, update } = stubApi([row()]);
+    const pending = unsettled<LabelInstructionDto>();
+    update.mockReturnValueOnce(pending.promise);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
+    await act(async () => {
+      setValue(
+        document.body.querySelector(
+          '#label-instructions-text',
+        ) as HTMLTextAreaElement,
+        'Write a failing test, then fix it.',
+      );
+    });
+    const done = button('Done');
+
+    await act(async () => {
+      done.click();
+    });
+
+    expect(isBusyButton(done)).toBe(true);
+    expect(button('Add instructions').disabled).toBe(true);
+    expect(button('Actions for bug').disabled).toBe(true);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => pending.settle(row()));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('LabelInstructionsDialog — before the first answer', () => {
   it('names what loads and says nothing is empty until the list answers', async () => {
     const { api, list } = stubApi([]);

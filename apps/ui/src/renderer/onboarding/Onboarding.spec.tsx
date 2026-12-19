@@ -1214,9 +1214,7 @@ describe('Onboarding', () => {
 
       expect(buttonByText('Continue').disabled).toBe(true);
       const install = [...container.querySelectorAll('button')].find(
-        (b) =>
-          b.querySelector('[data-slot="button-busy-label"]')?.textContent ===
-          'Installing…',
+        (b) => b.textContent === 'Install' && b.hasAttribute('aria-busy'),
       );
       expect(isBusyButton(install)).toBe(true);
     });

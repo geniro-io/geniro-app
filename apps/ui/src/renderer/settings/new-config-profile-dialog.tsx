@@ -231,7 +231,7 @@ function CreateButton({
     <Button
       type="submit"
       busy={creating}
-      disabled={empty}
+      disabled={!creating && empty}
       title={`Makes the folder, copies the ticked MCP servers into it, then opens the ${agentName} sign-in there in your browser.`}>
       <LogIn aria-hidden="true" className="size-3.5" />
       Create and sign in

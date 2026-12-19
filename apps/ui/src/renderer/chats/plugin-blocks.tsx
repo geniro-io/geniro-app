@@ -118,6 +118,7 @@ export function PluginBlockSection({
   const [ownResult, setOwnResult] = useState<PluginRunResult | null>(null);
   const result = newer(ownResult, block.result);
   const [loading, setLoading] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [phase, setPhase] = useState<SurfacePressPhase>({ kind: 'idle' });
   const [pressNote, setPressNote] = useState<PressNote | null>(null);
@@ -137,9 +138,9 @@ export function PluginBlockSection({
   }, [onNeedChange, block.slug, need]);
 
   const run = useLatestCallback(
-    async (force: boolean): Promise<void> => {
+    async (force: boolean, byRetry = false): Promise<void> => {
       setLoading(true);
-      setRequestError(null);
+      setRetrying(byRetry);
       try {
         setOwnResult(
           await api.runPlugin(
@@ -147,10 +148,12 @@ export function PluginBlockSection({
             { signal: AbortSignal.timeout(PLUGIN_RUN_TIMEOUT_MS) },
           ),
         );
+        setRequestError(null);
       } catch (err) {
         setRequestError(describeDaemonError(err));
       } finally {
         setLoading(false);
+        setRetrying(false);
       }
     },
     [api, block.slug, runId],
@@ -365,8 +368,9 @@ export function PluginBlockSection({
                   size="sm"
                   variant="outline"
                   className="self-start px-2 text-xs"
-                  busy={loading}
-                  onClick={() => void run(true)}>
+                  busy={retrying}
+                  disabled={loading && !retrying}
+                  onClick={() => void run(true, true)}>
                   Try again
                 </Button>
               ) : null}

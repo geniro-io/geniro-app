@@ -3,7 +3,11 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   MoveTeamRunStageDto,
@@ -268,6 +272,29 @@ describe('StageActionDialog', () => {
     expect(document.activeElement).toBe(send);
     await submit(el);
     expect(onMove).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
+    );
+  });
+
+  it('holds Cancel beside the submit while the move is on its way', async () => {
+    const pending = unsettled<StageMoveResultDto>();
+    const onClose = vi.fn();
+    const { el } = mount({
+      request: { action: 'skip', stageId: 'review', rev: 7 },
+      progress: WALKED,
+      onMove: vi.fn(() => pending.promise),
+      onClose,
+    });
+    type(el, 'Covered by CI');
+    await submit(el);
+
+    const cancel = [...el.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Cancel',
+    )!;
+    expect(isHeldButton(cancel)).toBe(true);
+    await act(async () => cancel.click());
+    expect(onClose).not.toHaveBeenCalled();
     await act(async () =>
       pending.settle({ progress: WALKED, woke: false, hasLead: true }),
     );

@@ -19,7 +19,7 @@ export interface ArtifactSaver {
   save: (artifact: PublishedArtifact) => void;
   /** True while the document is being fetched or the panel is open. */
   saving: boolean;
-  /** The last failure in words, or null. A CANCEL is not one. */
+  /** The last failure in words, or null; it stays on screen until the next save answers. A CANCEL is not one. */
   failure: StripFailure | null;
   /** Puts the failure away. */
   dismiss: () => void;
@@ -51,7 +51,6 @@ export function useArtifactSaver(): ArtifactSaver {
         return;
       }
       setSaving(true);
-      setFailure(null);
       // The RAW reading: what the agent wrote, without this app's frame
       // wrapper — see `artifact-export.ts`.
       void buildArtifactFile(urlFor(artifact, { raw: true }))
@@ -62,12 +61,13 @@ export function useArtifactSaver(): ArtifactSaver {
               html,
               'text/html',
             );
-            return;
+          } else {
+            await window.geniro.saveArtifact({
+              suggestedName: artifactFileName(artifact),
+              html,
+            });
           }
-          await window.geniro.saveArtifact({
-            suggestedName: artifactFileName(artifact),
-            html,
-          });
+          setFailure(null);
         })
         .catch((err: unknown) => {
           setFailure(

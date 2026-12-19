@@ -51,12 +51,19 @@ export function ShellOutputDialog({
   const [reason, setReason] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [stopping, setStopping] = useState(false);
+  const [stoppingIds, setStoppingIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const [stopErrors, setStopErrors] = useState<ReadonlyMap<string, string>>(
+    new Map(),
+  );
+  const shownRef = useRef<string | null>(null);
   const boxRef = useRef<HTMLPreElement | null>(null);
   // A reader who scrolled up is reading something; a poll must not pull them
   // back to the bottom every two seconds.
   const [pinned, setPinned] = useState(true);
   const callId = shell?.id ?? null;
+  const stopping = callId !== null && stoppingIds.has(callId);
   const live = shell?.status === 'running';
   const now = useSecondNow(shell !== null);
 
@@ -106,6 +113,10 @@ export function ShellOutputDialog({
   }, [callId, live, load]);
 
   useEffect(() => {
+    shownRef.current = callId;
+  }, [callId]);
+
+  useEffect(() => {
     const box = boxRef.current;
     if (box !== null && pinned) {
       box.scrollTop = box.scrollHeight;
@@ -130,19 +141,25 @@ export function ShellOutputDialog({
       ];
 
   const stop = async (): Promise<void> => {
-    if (onStop === undefined || callId === null) {
+    if (onStop === undefined || callId === null || stoppingIds.has(callId)) {
       return;
     }
-    setStopping(true);
+    const stopped = callId;
+    setStoppingIds((held) => new Set(held).add(stopped));
+    setStopErrors((held) => withoutError(held, stopped));
     try {
-      await onStop(callId);
-      setError(null);
+      await onStop(stopped);
+      if (shownRef.current === stopped) {
+        setError(null);
+      }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      const message = cause instanceof Error ? cause.message : String(cause);
+      setStopErrors((held) => new Map(held).set(stopped, message));
     } finally {
-      setStopping(false);
+      setStoppingIds((held) => withoutId(held, stopped));
     }
   };
+  const shownError = error ?? (callId === null ? null : stopErrors.get(callId));
 
   return (
     <Dialog
@@ -220,12 +237,27 @@ export function ShellOutputDialog({
             <Spinner className="size-[12px]" />
           </span>
         ) : null}
-        {error === null ? null : (
-          <ErrorText className="text-xs">{error}</ErrorText>
+        {shownError === null || shownError === undefined ? null : (
+          <ErrorText className="text-xs">{shownError}</ErrorText>
         )}
       </div>
     </Dialog>
   );
+}
+
+function withoutId(held: ReadonlySet<string>, id: string): ReadonlySet<string> {
+  const next = new Set(held);
+  next.delete(id);
+  return next;
+}
+
+function withoutError(
+  held: ReadonlyMap<string, string>,
+  id: string,
+): ReadonlyMap<string, string> {
+  const next = new Map(held);
+  next.delete(id);
+  return next;
 }
 
 /** `started 2m 10s ago`, or `start time unknown`. */

@@ -84,7 +84,10 @@ export function ReviewCommentEditor({
     <div
       data-slot="review-comment-editor"
       className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 font-sans"
-      onKeyDown={reviewFieldKeys(() => void submit(), onCancel)}>
+      onKeyDown={reviewFieldKeys(
+        () => void submit(),
+        busy ? () => undefined : onCancel,
+      )}>
       <p className="text-xs text-muted-foreground">{heading}</p>
       <LiveExpandableTextarea
         ariaLabel="Review comment"
@@ -99,14 +102,19 @@ export function ReviewCommentEditor({
         <p className="text-xs text-destructive">{failed}</p>
       )}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={onCancel}>
           Cancel
         </Button>
         <Button
           type="button"
           size="sm"
           busy={busy}
-          disabled={bodyEmpty}
+          disabled={!busy && bodyEmpty}
           onClick={() => void submit()}>
           Add to review
         </Button>

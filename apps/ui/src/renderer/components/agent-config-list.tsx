@@ -545,7 +545,6 @@ function AgentRowGroup({
       variant="outline"
       size="sm"
       busy={isInstalling}
-      busyLabel="Installing…"
       title="Downloads and runs this agent's own installer on this Mac, the one its maker publishes. Nothing else is installed."
       onClick={() => onInstall?.(kind)}>
       {installFailed ? 'Retry' : 'Install'}

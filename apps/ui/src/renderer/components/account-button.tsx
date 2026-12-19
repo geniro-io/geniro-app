@@ -98,7 +98,7 @@ export function AccountButton({
                 : `Sign in to ${account} — runs here and opens your browser`,
           })}
       busy={signingIn}
-      disabled={busy}
+      disabled={busy && !signingIn}
       onClick={onSignIn}>
       <LogIn aria-hidden="true" className="size-3.5 shrink-0" />
       Sign in

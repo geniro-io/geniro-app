@@ -218,7 +218,11 @@ function StageActionForm({
       )}
       {error === null ? null : <ErrorText>{error}</ErrorText>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={onClose}>
           Cancel
         </Button>
         <Button type="submit" busy={busy} disabled={!ready}>

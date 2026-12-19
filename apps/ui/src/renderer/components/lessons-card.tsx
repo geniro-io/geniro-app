@@ -866,7 +866,7 @@ export function DecidedRow({
     outcome.status !== 'pending' &&
     outcome.status !== 'checking';
   const statusText = decidedStatusText(outcome, edited, places, lesson);
-  const undoHeld = (busy && request !== 'undo') || onUndo === undefined;
+  const undoHeld = request !== 'undo' && (busy || onUndo === undefined);
 
   const decisionButtons =
     outcome.status === 'saved' && canUndo ? (
@@ -1354,7 +1354,7 @@ export function LessonRow({
       : null);
   const busy = request !== null;
   const rejectDisabled = onReject === undefined || busy;
-  const rejectHeld = onReject === undefined || (busy && request !== 'reject');
+  const rejectHeld = request !== 'reject' && (onReject === undefined || busy);
   const draftValid = titleFilled && ruleFilled;
   const draftEdits = (): { title?: string; rule?: string } =>
     editing
@@ -1465,10 +1465,11 @@ export function LessonRow({
         : onSave;
   const primaryBusy = request === action;
   const primaryDisabled =
-    (busy && !primaryBusy) ||
-    primaryHandler === undefined ||
-    (action === 'save' && selected === undefined) ||
-    (editing && !draftValid);
+    !primaryBusy &&
+    (busy ||
+      primaryHandler === undefined ||
+      (action === 'save' && selected === undefined) ||
+      (editing && !draftValid));
   const menuDisabled =
     busy || (onSave === undefined && !refines && moveUp === null);
 

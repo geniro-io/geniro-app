@@ -380,7 +380,7 @@ export function SystemAnalysisPage({
               size="sm"
               title="Start the analysis of the threads in this period, with the agent and model picked above."
               busy={starting}
-              disabled={!canStart}
+              disabled={!starting && !canStart}
               onClick={() => void start()}>
               Start analysis
             </Button>

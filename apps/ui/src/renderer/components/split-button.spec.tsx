@@ -116,4 +116,27 @@ describe('SplitButton', () => {
     await press(labelled!);
     expect(onClick).not.toHaveBeenCalled();
   });
+
+  it('withholds the menu half while busy even when the caller says it is free', async () => {
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <SplitButton
+          groups={GROUPS}
+          value="a"
+          menuLabel="Choose"
+          busy
+          menuDisabled={false}
+          onClick={vi.fn()}
+          onSelect={vi.fn()}>
+          Run alpha
+        </SplitButton>,
+      );
+    });
+
+    expect(
+      container.querySelector<HTMLButtonElement>('[data-menu-trigger]')!
+        .disabled,
+    ).toBe(true);
+  });
 });

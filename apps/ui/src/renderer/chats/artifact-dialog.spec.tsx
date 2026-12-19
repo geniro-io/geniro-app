@@ -4,9 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
-import { isBusyButton } from '../__tests__/busy-button';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import { downloadInBrowser } from '../browser-download';
 import { ArtifactDialog } from './artifact-dialog';
-import type { ArtifactSaver } from './artifact-save';
+import type * as artifactExportModule from './artifact-export';
+import { buildArtifactFile } from './artifact-export';
+import { type ArtifactSaver, useArtifactSaver } from './artifact-save';
 import { ArtifactShareContext } from './artifact-share';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
@@ -16,6 +19,13 @@ import {
   type PublishedArtifact,
 } from './published-artifact';
 import type { ArtifactSharing } from './use-artifact-sharing';
+
+vi.mock('../browser-download', () => ({ downloadInBrowser: vi.fn() }));
+
+vi.mock('./artifact-export', async (importOriginal) => ({
+  ...(await importOriginal<typeof artifactExportModule>()),
+  buildArtifactFile: vi.fn(),
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -287,5 +297,59 @@ describe('ArtifactDialog — the header', () => {
     expect(isBusyButton(retry)).toBe(true);
     await act(async () => retry.click());
     expect(saver.save).not.toHaveBeenCalled();
+  });
+
+  it('keeps Try again on screen as the busy button while the real saver repeats a failed save, and clears the failure once the file is read', async () => {
+    const read = unsettled<string>();
+    vi.mocked(buildArtifactFile)
+      .mockRejectedValueOnce(new Error('the page could not be read'))
+      .mockReturnValueOnce(read.promise);
+    function SavingDialog(): React.JSX.Element {
+      const saver = useArtifactSaver();
+      return (
+        <ArtifactDialog
+          artifact={ARTIFACT}
+          open
+          onClose={vi.fn()}
+          saver={saver}
+        />
+      );
+    }
+    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactShareContext.Provider value={sharing}>
+            <SavingDialog />
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    const named = (name: string): HTMLButtonElement | undefined =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === name,
+      );
+    await act(async () =>
+      document.body
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Save Migration plan as an HTML file"]',
+        )!
+        .click(),
+    );
+    const retry = named('Try again')!;
+    expect(retry).toBeDefined();
+    retry.focus();
+
+    await act(async () => retry.click());
+
+    expect(named('Try again')).toBe(retry);
+    expect(isBusyButton(retry)).toBe(true);
+    expect(retry.textContent).toBe('Try again');
+    expect(document.activeElement).toBe(retry);
+    expect(buildArtifactFile).toHaveBeenCalledTimes(2);
+
+    await act(async () => read.settle('<html></html>'));
+    expect(downloadInBrowser).toHaveBeenCalledTimes(1);
+    expect(named('Try again')).toBeUndefined();
   });
 });

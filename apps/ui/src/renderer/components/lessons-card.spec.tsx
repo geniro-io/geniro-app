@@ -1235,4 +1235,28 @@ describe('LessonsCard — a press still on its way', () => {
     expect(isHeldButton(buttonNamed(el, 'Cancel'))).toBe(true);
     await act(async () => pending.settle(undefined));
   });
+
+  it('keeps the Save of an edited row busy when its rule is cleared while it is saved', async () => {
+    const pending = unsettled();
+    const el = await renderRow(() => pending.promise);
+    await press(
+      el.querySelector<HTMLButtonElement>(
+        `button[aria-label="Edit ${LESSON_CORRECTION.title}"]`,
+      )!,
+    );
+    const save = buttonContaining(el, 'Save to');
+    save.focus();
+
+    await press(save);
+    typeInto(
+      el.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Lesson rule"]',
+      )!,
+      '',
+    );
+
+    expect(isBusyButton(save)).toBe(true);
+    expect(document.activeElement).toBe(save);
+    await act(async () => pending.settle(undefined));
+  });
 });

@@ -58,6 +58,11 @@ describe('AccountButton', () => {
     expect(onSignIn).not.toHaveBeenCalled();
   });
 
+  it('stays busy and focusable on its own sign-in when the whole list is marked busy', () => {
+    const button = render({ signingIn: true, busy: true })!;
+    expect(isBusyButton(button)).toBe(true);
+  });
+
   it('withholds both verbs while ANOTHER sign-in owns the browser', () => {
     expect(render({ busy: true })!.disabled).toBe(true);
     act(() => root?.unmount());

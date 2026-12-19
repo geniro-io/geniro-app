@@ -329,6 +329,112 @@ describe('GoalsList while a request is on its way', () => {
   });
 });
 
+describe('GoalsList — what stays active beside a request in flight', () => {
+  const escape = (): void =>
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+  it('keeps Add busy, and the same size, when the field is cleared while the goal is being added', async () => {
+    const hand = actions();
+    const pending = unsettled();
+    hand.add.mockReturnValueOnce(pending.promise);
+    act(() => root.render(<GoalsList goals={[]} actions={hand} />));
+    const field = container.querySelector<HTMLInputElement>(
+      'input[aria-label="New goal"]',
+    )!;
+    act(() => typeInto(field, 'ship it'));
+    const add = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Add',
+    )!;
+    add.focus();
+
+    await act(async () => {
+      container
+        .querySelector('[data-slot="goal-add"]')!
+        .dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+    });
+    const busyClass = add.className;
+    act(() => typeInto(field, ''));
+
+    expect(isBusyButton(add)).toBe(true);
+    expect(add.className).toBe(busyClass);
+    expect(document.activeElement).toBe(add);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('holds Cancel beside Save of an edit while it is saved', async () => {
+    const hand = actions();
+    const pending = unsettled();
+    hand.edit.mockReturnValueOnce(pending.promise);
+    act(() => root.render(<GoalsList goals={[goal({})]} actions={hand} />));
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Edit g1"]')!
+        .click(),
+    );
+    const cancel = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Cancel',
+    )!;
+    const save = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Save',
+    )!;
+
+    await act(async () => {
+      save
+        .closest('form')!
+        .dispatchEvent(
+          new Event('submit', { bubbles: true, cancelable: true }),
+        );
+    });
+
+    expect(isHeldButton(cancel)).toBe(true);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('holds Cancel, Escape and a cleared evidence field beside Close goal while the goal is being closed', async () => {
+    const hand = actions();
+    const pending = unsettled();
+    hand.close.mockReturnValueOnce(pending.promise);
+    act(() => root.render(<GoalsList goals={[goal({})]} actions={hand} />));
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="Close g1…"]')!
+        .click(),
+    );
+    const evidence = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Evidence"]',
+    )!;
+    act(() => typeInto(evidence, 'the spec passes'));
+    const buttonNamed = (name: string): HTMLButtonElement =>
+      [...document.querySelectorAll('button')].find(
+        (button) => button.textContent === name,
+      )!;
+    const close = buttonNamed('Close goal');
+    close.focus();
+
+    await act(async () => close.click());
+    act(() => typeInto(evidence, ''));
+
+    expect(isBusyButton(close)).toBe(true);
+    expect(document.activeElement).toBe(close);
+    expect(isHeldButton(buttonNamed('Cancel'))).toBe(true);
+    escape();
+    expect(
+      document.querySelector('textarea[aria-label="Evidence"]'),
+    ).not.toBeNull();
+
+    await act(async () => pending.settle(undefined));
+    expect(
+      document.querySelector('textarea[aria-label="Evidence"]'),
+    ).toBeNull();
+  });
+});
+
 describe('goalCounts', () => {
   it('leaves dropped goals out of both figures', () => {
     expect(

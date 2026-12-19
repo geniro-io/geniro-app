@@ -1,9 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
+import { readOffThread } from '../../../db/off-thread-read';
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
 
 type Db = Awaited<ReturnType<typeof metricLedgerDb>>;
+
+vi.mock('../../../db/off-thread-read', async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import('../../../db/off-thread-read')>();
+  return { ...original, readOffThread: vi.fn(original.readOffThread) };
+});
 
 describe('MetricLedgerDao — the reads that compare turns with and without scripts', () => {
   let db: Db;
@@ -44,6 +51,17 @@ describe('MetricLedgerDao — the reads that compare turns with and without scri
     );
     expect(plans[1]).toMatch(
       /^SEARCH usage_events USING INDEX \S+ \(run_id=\?/,
+    );
+  });
+
+  it("reads a window of runs' journal off the event loop, the rest of the page's reads waiting on none of it", async () => {
+    vi.mocked(readOffThread).mockClear();
+
+    await db.ledger.turnCalls(['r1', 'r2']);
+
+    expect(readOffThread).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(readOffThread).mock.calls[0]![1].compile().sql).toMatch(
+      /from "tool_call_events"/,
     );
   });
 

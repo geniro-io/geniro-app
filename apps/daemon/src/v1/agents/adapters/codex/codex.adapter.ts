@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { AgentKind } from '../../../runs/runs.types';
 import type { ChatApprovalMode } from '../../chat.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
-import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
+import { asNumber, asRecord, asString } from '../../utils/json-util';
 import {
   ModelVocabularyCache,
   volatile,
@@ -132,7 +132,10 @@ import {
   codexWindowTokens,
   readCodexModelWindows,
 } from './utils/codex-context-windows.utils';
-import { codexToolCallMetric } from './utils/codex-items.utils';
+import {
+  codexToolCallMetric,
+  readCodexSkills,
+} from './utils/codex-items.utils';
 import {
   CodexMcpListing,
   codexMcpServerKey,
@@ -1064,17 +1067,10 @@ export class CodexAdapter extends AgentAdapter {
         { cwds: [cwd] },
         { ...options, cwd },
       );
-      const commands: AgentReportedCommand[] = [];
-      for (const group of asArray(asRecord(result)?.data)) {
-        for (const skill of asArray(asRecord(group)?.skills)) {
-          const record = asRecord(skill);
-          const name = record ? asString(record.name) : null;
-          if (record && name && record.enabled !== false) {
-            commands.push({ name, description: asString(record.description) });
-          }
-        }
-      }
-      return commands;
+      return readCodexSkills(result).map(({ name, description }) => ({
+        name,
+        description,
+      }));
     } catch {
       return [];
     } finally {

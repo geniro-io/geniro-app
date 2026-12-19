@@ -34,6 +34,7 @@ import {
   CODEX_OPENAI_PROVIDER,
   CODEX_REASONING_SUMMARY,
   CODEX_SERVER_REQUESTS,
+  CODEX_SKILL_LOOKUP_TIMEOUT_MS,
   CODEX_STEER_ANSWER_GRACE_MS,
   CODEX_STEER_PREVIEW_MAX_CHARS,
   CODEX_STOP_CLOSE_GRACE_MS,
@@ -56,13 +57,16 @@ import {
 } from './utils/codex-approval.utils';
 import { codexPermissionHookOverrides } from './utils/codex-hooks.utils';
 import {
+  type CodexSkill,
   codexUserInput,
   finishedAgentsOf,
   firstLine,
   itemCompletedEvents,
   itemStartedEvents,
   readCodexItem,
+  readCodexSkills,
   receiverThreadsOf,
+  slashCommandName,
   spawnsSubagent,
   subAgentActivityOf,
   subagentOutcomeOf,
@@ -93,6 +97,7 @@ export type CodexPendingKind =
   | 'initialize'
   | 'config_read'
   | 'hooks_list'
+  | 'skills_list'
   | 'thread_start'
   | 'thread_resume'
   | 'account_read'
@@ -251,6 +256,13 @@ export class CodexTurnDriver {
    * hooks, once codex has listed its hooks — null until then.
    */
   private hookOverrides: Record<string, unknown> | null = null;
+  /**
+   * The skill this turn's `/name` prompt invokes, once `skills/list` has
+   * been asked — null for none, undefined until the prompt has been read.
+   */
+  private skill: CodexSkill | null | undefined = undefined;
+  /** The name `skills/list` is being asked about, until it answers or times out. */
+  private skillLookup: string | null = null;
 
   constructor(
     private readonly session: CodexSession,
@@ -367,6 +379,26 @@ export class CodexTurnDriver {
       );
       return;
     }
+    if (this.skill === undefined) {
+      this.skill = null;
+      const name = slashCommandName(this.input.prompt);
+      if (name !== null) {
+        if (
+          this.session.request(
+            CODEX_METHODS.skillsList,
+            { cwds: [this.input.cwd] },
+            'skills_list',
+            events,
+          )
+        ) {
+          this.skillLookup = name;
+          this.session.schedule(this, CODEX_SKILL_LOOKUP_TIMEOUT_MS, (later) =>
+            this.useSkill(null, later),
+          );
+        }
+        return;
+      }
+    }
     const { policy } = this.options;
     const model = this.input.model
       ? (ollamaModelName(this.input.model) ?? this.input.model)
@@ -382,7 +414,7 @@ export class CodexTurnDriver {
       CODEX_METHODS.turnStart,
       {
         threadId,
-        input: codexUserInput(this.input.prompt, this.input.images),
+        input: codexUserInput(this.input.prompt, this.input.images, this.skill),
         cwd: this.input.cwd,
         approvalPolicy: policy.approvalPolicy,
         sandboxPolicy: policy.sandboxPolicy,
@@ -439,6 +471,16 @@ export class CodexTurnDriver {
         this.hookOverrides = codexPermissionHookOverrides(result);
         this.openThread(events);
         break;
+      case 'skills_list': {
+        const name = this.skillLookup;
+        this.useSkill(
+          readCodexSkills(result).find(
+            (skill) => skill.name === name && skill.path !== null,
+          ) ?? null,
+          events,
+        );
+        break;
+      }
       case 'thread_start':
       case 'thread_resume': {
         const record = asRecord(result);
@@ -686,6 +728,12 @@ export class CodexTurnDriver {
         this.openThread(events);
         return events;
       }
+      case 'skills_list': {
+        this.session.log(`codex: skills/list was refused (${message})`);
+        const events: AgentEvent[] = [];
+        this.useSkill(null, events);
+        return events;
+      }
       case 'hooks_list': {
         this.hookOverrides = {};
         const events: AgentEvent[] = [
@@ -807,6 +855,19 @@ export class CodexTurnDriver {
     this.session.request(CODEX_METHODS.accountRead, {}, 'account_read', events);
   }
 
+  /**
+   * Send the turn with the skill `skills/list` found, or as plain text — once,
+   * whichever of the reply and the timeout comes first.
+   */
+  private useSkill(skill: CodexSkill | null, events: AgentEvent[]): void {
+    if (this.skillLookup === null || this.settled) {
+      return;
+    }
+    this.skillLookup = null;
+    this.skill = skill;
+    this.beginTurn(events);
+  }
+
   /** What `thread/start` and `thread/resume` both carry about this turn. */
   private threadParams(): Record<string, unknown> {
     const { policy, config, developerInstructions } = this.options;
@@ -840,6 +901,8 @@ export class CodexTurnDriver {
         return 'reading its config';
       case 'hooks_list':
         return 'listing its hooks';
+      case 'skills_list':
+        return 'listing its skills';
       case 'thread_start':
         return 'starting the conversation';
       case 'thread_resume':

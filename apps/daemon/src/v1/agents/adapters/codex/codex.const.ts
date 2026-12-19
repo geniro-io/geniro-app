@@ -297,6 +297,12 @@ export const CODEX_STEER_PREVIEW_MAX_CHARS = 60;
 export const CODEX_STEER_ANSWER_GRACE_MS = 5000;
 
 /**
+ * How long a `/name` turn waits on `skills/list` before it is sent as plain
+ * text, as every turn was before codex was handed the skill itself.
+ */
+export const CODEX_SKILL_LOOKUP_TIMEOUT_MS = 5000;
+
+/**
  * How long a turn stays announced held after its last `wait` on sub-agents
  * returns — the gap in which the agent reads what it got and waits again
  * (its note tells it to, on a timeout). A message typed in that gap goes

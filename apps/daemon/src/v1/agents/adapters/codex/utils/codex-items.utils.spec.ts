@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   codexToolCallMetric,
+  codexUserInput,
   fileChangeDiffs,
   finishedAgentsOf,
   firstLine,
   itemCompletedEvents,
   itemStartedEvents,
   readCodexItem,
+  readCodexSkills,
   receiverThreadsOf,
+  slashCommandName,
   spawnsSubagent,
 } from './codex-items.utils';
 
@@ -24,6 +27,61 @@ describe('firstLine', () => {
       'Review the…',
     );
     expect(firstLine('short', 80)).toBe('short');
+  });
+});
+
+describe('codexUserInput', () => {
+  it('puts the pictures first, then the skill, then the words untouched', () => {
+    expect(
+      codexUserInput('/proj-probe look', [{ path: '/tmp/a.png' } as never], {
+        name: 'proj-probe',
+        description: null,
+        path: '/tmp/repo/.codex/skills/proj-probe/SKILL.md',
+      }),
+    ).toEqual([
+      { type: 'localImage', path: '/tmp/a.png' },
+      {
+        type: 'skill',
+        name: 'proj-probe',
+        path: '/tmp/repo/.codex/skills/proj-probe/SKILL.md',
+      },
+      { type: 'text', text: '/proj-probe look', text_elements: [] },
+    ]);
+  });
+});
+
+describe('slashCommandName', () => {
+  it.each([
+    ['/proj-probe', 'proj-probe'],
+    ['  /geniro:review the diff', 'geniro:review'],
+    ['/etc/hosts what is it', null],
+    ['run /proj-probe', null],
+    ['/', null],
+  ])('reads %j as %j', (prompt, name) => {
+    expect(slashCommandName(prompt)).toBe(name);
+  });
+});
+
+describe('readCodexSkills', () => {
+  it('lists every enabled skill of every folder, with its path', () => {
+    expect(
+      readCodexSkills({
+        data: [
+          {
+            cwd: '/repo',
+            skills: [
+              { name: 'a', path: '/repo/a/SKILL.md', enabled: true },
+              { name: 'b', path: '/repo/b/SKILL.md', enabled: false },
+              { description: 'no name' },
+            ],
+          },
+          { cwd: '/other', skills: [{ name: 'c', description: 'C' }] },
+        ],
+      }),
+    ).toEqual([
+      { name: 'a', description: null, path: '/repo/a/SKILL.md' },
+      { name: 'c', description: 'C', path: null },
+    ]);
   });
 });
 

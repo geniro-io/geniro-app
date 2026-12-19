@@ -154,16 +154,60 @@ export function firstLine(text: string, maxChars?: number): string {
     : line;
 }
 
-/** One user message as `UserInput` items: its pictures, then its words. */
+/** A skill as codex lists it in `skills/list`. */
+export interface CodexSkill {
+  name: string;
+  description: string | null;
+  path: string | null;
+}
+
+/** Every enabled skill a `skills/list` reply lists, in its own order. */
+export function readCodexSkills(result: unknown): CodexSkill[] {
+  return asArray(asRecord(result)?.data).flatMap((group) =>
+    asArray(asRecord(group)?.skills).flatMap((skill) => {
+      const record = asRecord(skill);
+      const name = record ? asString(record.name) : null;
+      return record && name && record.enabled !== false
+        ? [
+            {
+              name,
+              description: asString(record.description),
+              path: asString(record.path),
+            },
+          ]
+        : [];
+    }),
+  );
+}
+
+/**
+ * The command a prompt opens with as `/name [arguments]`, or null — the
+ * composer's own rule, whose name excludes `/` so an absolute path is no command.
+ */
+export function slashCommandName(prompt: string): string | null {
+  return (
+    /^\/([A-Za-z0-9][\w:.-]*)(?:\s[\s\S]*)?$/.exec(prompt.trim())?.[1] ?? null
+  );
+}
+
+/**
+ * One user message as `UserInput` items: its pictures, the skill it invokes,
+ * then its words. codex loads a skill's body only from a `skill` item whose
+ * path is the one `skills/list` reported.
+ */
 export function codexUserInput(
   text: string,
   images: readonly TurnImage[] | undefined,
+  skill: CodexSkill | null = null,
 ): unknown[] {
   return [
     ...(images ?? []).map((image) => ({
       type: 'localImage',
       path: image.path,
     })),
+    ...(skill?.path
+      ? [{ type: 'skill', name: skill.name, path: skill.path }]
+      : []),
     { type: 'text', text, text_elements: [] },
   ];
 }

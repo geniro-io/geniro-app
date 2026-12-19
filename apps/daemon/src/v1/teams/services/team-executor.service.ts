@@ -7642,6 +7642,8 @@ export class TeamExecutorService
         images?: TurnImage[];
         poolMember?: number;
         compaction?: boolean;
+        /** Written ahead of a carried compaction's summary row, once it has one. */
+        compactionNotice?: string;
         trustedFolder?: string;
       } = {},
     ): Promise<{
@@ -8648,7 +8650,10 @@ export class TeamExecutorService
           // arms. Ephemeral: the durable row retires the tail below, and a
           // delegate's stream never reaches the member's tail.
           if (isLiveWordsEvent(event)) {
-            if (event.parentToolUseId === undefined) {
+            if (
+              event.parentToolUseId === undefined &&
+              !(carriedRows !== null && event.type === 'text_delta')
+            ) {
               this.partials.feed(runId, ownerKey, node.id, event);
             }
             return;
@@ -9061,6 +9066,13 @@ export class TeamExecutorService
               finalText,
               { preTokens: lastContextTokens, trigger: 'auto' },
             )) {
+              if (row.kind === 'system' && extras.compactionNotice) {
+                await persistItem(node.id, 'system', null, {
+                  message: extras.compactionNotice,
+                  severity: 'info',
+                  ...rowOwner,
+                });
+              }
               await persistItem(node.id, row.kind, row.role, {
                 ...row.payload,
                 ...rowOwner,
@@ -10194,6 +10206,7 @@ export class TeamExecutorService
             {
               ...(callContext ? {} : { resumeSessionId: turn.sessionId }),
               compaction: true,
+              compactionNotice: autoCompactNotice(percent, turn.reading),
             },
           );
           compactionHandles.add(compaction.handle);
@@ -10229,7 +10242,6 @@ export class TeamExecutorService
             turn.sessionKey,
             'its conversation was compacted',
           );
-          sayCompacted();
           enqueue(async () => {
             // The CONVERSATION's figure: a call's own row for a callee, the
             // member's for its own conversation — never the other one.

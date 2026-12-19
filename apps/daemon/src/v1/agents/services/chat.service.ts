@@ -8680,7 +8680,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // nothing durable: the completed `text` event still becomes a row,
               // marked as that sub-agent's. Only the live PREVIEW is reserved
               // for the agent the user is addressing.
-              if (event.parentToolUseId === undefined) {
+              if (
+                event.parentToolUseId === undefined &&
+                !(carriedRows !== null && event.type === 'text_delta')
+              ) {
                 this.partials.feed(runId, SINGLE_AGENT_NODE, null, event);
               }
               return;

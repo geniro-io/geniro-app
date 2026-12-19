@@ -126,6 +126,27 @@ describe('the entry the New messages line stands above', () => {
     expect(firstNewEntry([entries[0]!, live], 1, false)).toBeNull();
   });
 
+  it('is none while only the reader’s /compact and its compaction came, and the reply after them', () => {
+    const compaction = entry({
+      ...row(4, 'assistant'),
+      kind: 'system',
+      role: null,
+      payload: {
+        message: 'plan B',
+        compaction: { preTokens: 20_000, postTokens: null, trigger: 'manual' },
+        conversationReplaced: true,
+      },
+    });
+    const asked = entry(row(3, 'user'));
+    expect(
+      firstNewEntry([entries[0]!, asked, compaction], 1, false),
+    ).toBeNull();
+    const reply = entry(row(5, 'assistant'));
+    expect(
+      firstNewEntry([entries[0]!, asked, compaction, reply], 1, false),
+    ).toBe(reply);
+  });
+
   it('is none while new rows may stand above the loaded window', () => {
     expect(firstNewEntry(entries, 1, true)).toBeNull();
   });

@@ -7264,6 +7264,34 @@ describe('ChatService', () => {
         });
       });
 
+      it('streams none of the summary as live reply text while it is written', async () => {
+        const { service, cursor, partials } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact');
+        cursor.emit({ type: 'text_delta', text: 'Передача работы' });
+        await drain();
+        expect(
+          partials.snapshot(run.id).some((part) => (part.text ?? '') !== ''),
+        ).toBe(false);
+        await turn(cursor, 'Передача работы: plan B');
+      });
+
+      it('streams an ordinary turn of the same CLI as it is written', async () => {
+        const { service, cursor, partials } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact do it thoroughly');
+        cursor.emit({ type: 'text_delta', text: 'Here is' });
+        await drain();
+        expect(partials.snapshot(run.id)[0]?.text).toBe('Here is');
+        await turn(cursor, 'Here is a summary.');
+      });
+
       it("marks the automatic rule's compaction as automatic", async () => {
         const { service, cursor, itemDao } = setup();
         const run = await service.createChat({

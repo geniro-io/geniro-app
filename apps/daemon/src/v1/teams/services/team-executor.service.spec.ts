@@ -25839,7 +25839,7 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
   });
 
   it('records a cursor member’s summary as its compaction row, and refuses an answer mark while it compacts', async () => {
-    const { service, cursor, itemDao, runOutcomes } = setup();
+    const { service, cursor, itemDao, runOutcomes, partials } = setup();
     const run = await service.startRun({
       slug: 'cursor',
       team: CURSOR_LEAD,
@@ -25853,6 +25853,11 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(
       await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
     ).toEqual({ status: 'compacting' });
+    compaction.emit({ type: 'text_delta', text: 'we agreed' });
+    await drain();
+    expect(
+      partials.snapshot(run.id).some((part) => (part.text ?? '') !== ''),
+    ).toBe(false);
     compaction.emit({
       type: 'context_progress',
       contextTokens: 180_000,
@@ -25880,6 +25885,22 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
         nodeId: 'a',
       },
     ]);
+    const rows = systemRows(itemDao, run.id);
+    const notice = rows.findIndex(
+      (row) =>
+        typeof row.message === 'string' && row.message.includes('auto-compact'),
+    );
+    expect(notice).toBeGreaterThanOrEqual(0);
+    expect(notice).toBeLessThan(
+      rows.findIndex((row) => row.compaction !== undefined),
+    );
+    expect(
+      rows.filter(
+        (row) =>
+          typeof row.message === 'string' &&
+          row.message.includes('auto-compact'),
+      ),
+    ).toHaveLength(1);
     expect(
       await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
     ).toMatchObject({ status: 'recorded' });

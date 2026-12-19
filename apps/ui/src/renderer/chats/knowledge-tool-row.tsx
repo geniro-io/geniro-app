@@ -770,6 +770,7 @@ export function KnowledgeToolRow({
   const rowProps = {
     'data-role': 'knowledge-tool',
     'data-knowledge-tool': entry.tool,
+    wrapOnPhone: status === 'error',
   };
   const time = entry.at ?? null;
   if (documents.length === 0 && !searchesItself) {
@@ -785,7 +786,16 @@ export function KnowledgeToolRow({
     <EventRow icon={<Icon aria-hidden="true" />} time={time} {...rowProps}>
       <HoverPopover
         slot="knowledge-tool-peek"
-        trigger={<span className="min-w-0 truncate">{words}</span>}
+        trigger={
+          <span
+            className={cn(
+              'min-w-0 truncate',
+              status === 'error' &&
+                'max-sm:break-words max-sm:whitespace-normal',
+            )}>
+            {words}
+          </span>
+        }
         label={`${labelOf(entry, running)}${named}`}
         panelLabel={`Knowledge documents${named}`}
         align="start"

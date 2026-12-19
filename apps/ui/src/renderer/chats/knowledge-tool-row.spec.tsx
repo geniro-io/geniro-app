@@ -452,6 +452,43 @@ describe('knowledge_save', () => {
     );
   });
 
+  it('lets a refused save wrap on a phone, so its reason can be read, and leaves a saved one cut to a line', () => {
+    const rowText = () =>
+      container.querySelector('[data-slot="row-text"]')?.className ?? '';
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Deploy key',
+          whenToRead: 'Deploying.',
+          body: 'b',
+          reason: 'r',
+        },
+        {
+          text: 'KNOWLEDGE_READ_ONLY: agents may only read knowledge here.',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(rowText()).toContain('max-sm:whitespace-normal');
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Commit format',
+          whenToRead: 'Writing a commit.',
+          body: 'b',
+          reason: 'r',
+        },
+        {
+          text: 'Saved `commit-format` at rev 1. Agents read it now, marked unreviewed.',
+        },
+      ),
+    );
+    expect(rowText()).not.toContain('max-sm:whitespace-normal');
+  });
+
   it('shows a save still running under its title', () => {
     draw(
       pair('knowledge_save', {

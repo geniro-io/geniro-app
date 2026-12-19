@@ -5899,7 +5899,7 @@ function richThreadItems(
     ...richDelegateRows(),
     ...richScriptRows(),
     ...richFlagRows(),
-    ...richMemoryRefusalRows(),
+    ...richSaveRows(),
     ...richWorkflowRows(),
     ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
     ...detached(
@@ -6438,29 +6438,67 @@ function richFlagRows(): SeedItem[] {
     .map(leadOf);
 }
 
-/** A memory save the daemon refused for its arguments, as its validation words it. */
-function richMemoryRefusalRows(): SeedItem[] {
-  const id = 'rich-memory-save';
-  const rows: SeedItem[] = [
+const RICH_ARGUMENT_REFUSAL = (path: string): string =>
+  `INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "${path}"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]`;
+
+/** Memory and knowledge saves, refused for their arguments with a short and a long title, and one saved. */
+function richSaveRows(): SeedItem[] {
+  const saves = [
     {
-      kind: 'tool_call',
-      payload: {
-        id,
-        name: 'mcp__geniro__memory_save',
-        input: { title: 'Use pnpm for installs' },
-      },
+      tool: 'memory_save',
+      input: { title: 'Use pnpm for installs' },
+      result: RICH_ARGUMENT_REFUSAL('body'),
+      isError: true,
     },
     {
-      kind: 'tool_result',
-      payload: {
-        id,
-        name: null,
-        result:
-          'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "body"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
-        isError: true,
+      tool: 'memory_save',
+      input: {
+        title:
+          'Run the payment tests against the gateway fake and keep retries off in tests',
       },
+      result: RICH_ARGUMENT_REFUSAL('body'),
+      isError: true,
+    },
+    {
+      tool: 'memory_save',
+      input: {
+        title: 'Use pnpm for installs',
+        body: 'Installs go through pnpm.',
+      },
+      result: 'Saved m7 (rev 1, this project, project) — Use pnpm for installs',
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: { title: 'Commit format' },
+      result: RICH_ARGUMENT_REFUSAL('whenToRead'),
+      isError: true,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title:
+          'How a release is cut, checked and rolled back on the staging cluster',
+      },
+      result: RICH_ARGUMENT_REFUSAL('whenToRead'),
+      isError: true,
     },
   ];
+  const rows: SeedItem[] = saves.flatMap(
+    ({ tool, input, result, isError }, at): SeedItem[] => {
+      const id = `rich-save-${at + 1}`;
+      return [
+        {
+          kind: 'tool_call',
+          payload: { id, name: `mcp__geniro__${tool}`, input },
+        },
+        {
+          kind: 'tool_result',
+          payload: { id, name: null, result, isError },
+        },
+      ];
+    },
+  );
   return rows.map(leadOf);
 }
 

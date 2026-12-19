@@ -634,6 +634,7 @@ export function MemoryToolRow({
   const rowProps = {
     'data-role': 'memory-tool',
     'data-memory-tool': entry.tool,
+    wrapOnPhone: status === 'error',
   };
   if (handles.length === 0) {
     return (
@@ -646,7 +647,17 @@ export function MemoryToolRow({
     <EventRow icon={<Icon aria-hidden="true" />} time={time} {...rowProps}>
       <HoverPopover
         slot="memory-tool-peek"
-        trigger={<span className="min-w-0 whitespace-nowrap">{words}</span>}
+        trigger={
+          <span
+            className={cn(
+              'min-w-0',
+              status === 'error'
+                ? 'whitespace-nowrap max-sm:break-words max-sm:whitespace-normal'
+                : 'whitespace-nowrap',
+            )}>
+            {words}
+          </span>
+        }
         label={`${labelOf(entry, running)}: ${handles.join(', ')}`}
         panelLabel={`Memory entries: ${handles.join(', ')}`}
         align="start"

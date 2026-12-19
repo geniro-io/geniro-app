@@ -365,6 +365,23 @@ describe('memory_save', () => {
     );
   });
 
+  it('says which argument a validation refusal found wrong, not the bracket its list opens with', () => {
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Key' },
+        {
+          text: 'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "body"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(line()).toBe(
+      'Memory not saved — Key · body: Invalid input: expected string, received undefined',
+    );
+  });
+
   it('says a stale update was refused', () => {
     draw(
       pair(

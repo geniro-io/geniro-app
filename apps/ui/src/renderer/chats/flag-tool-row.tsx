@@ -133,52 +133,8 @@ function sourceClaimOf(
   };
 }
 
-const CODE_PREFIX = /^[A-Z][A-Z_]+: /;
-
-/**
- * The problems of a validation refusal, which the daemon words as the JSON
- * list zod made of them under its `INVALID_ARGS: ` prefix: each as the
- * argument it names and what is wrong with it.
- */
-function validationReasonOf(text: string): string | null {
-  let issues: unknown;
-  try {
-    issues = JSON.parse(text.replace(CODE_PREFIX, ''));
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(issues)) {
-    return null;
-  }
-  const problems = issues.flatMap((issue): string[] => {
-    const record = recordOf(issue);
-    if (typeof record?.message !== 'string') {
-      return [];
-    }
-    const path = Array.isArray(record.path)
-      ? record.path
-          .filter(
-            (step) => typeof step === 'string' || typeof step === 'number',
-          )
-          .join('.')
-      : '';
-    return [path === '' ? record.message : `${path}: ${record.message}`];
-  });
-  return problems.length > 0 ? problems.join('; ') : null;
-}
-
-/**
- * The reason a refused call gives. `refusalReason` reads a refusal's first
- * line, which for a validation refusal is only the opening bracket of its
- * list, so that one is read whole instead.
- */
 function refusalOf(text: string): string {
-  const reason = refusalReason(text);
-  const whole = /^[[{]$/.test(reason)
-    ? (validationReasonOf(text) ??
-      text.replace(CODE_PREFIX, '').replace(/\s+/g, ' ').trim())
-    : reason;
-  return whole.replace(NOT_RECORDED_PREFIX, '');
+  return refusalReason(text).replace(NOT_RECORDED_PREFIX, '');
 }
 
 /**

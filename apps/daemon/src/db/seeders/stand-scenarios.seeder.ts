@@ -5899,6 +5899,7 @@ function richThreadItems(
     ...richDelegateRows(),
     ...richScriptRows(),
     ...richFlagRows(),
+    ...richMemoryRefusalRows(),
     ...richWorkflowRows(),
     ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
     ...detached(
@@ -6435,6 +6436,32 @@ function richFlagRows(): SeedItem[] {
       ];
     })
     .map(leadOf);
+}
+
+/** A memory save the daemon refused for its arguments, as its validation words it. */
+function richMemoryRefusalRows(): SeedItem[] {
+  const id = 'rich-memory-save';
+  const rows: SeedItem[] = [
+    {
+      kind: 'tool_call',
+      payload: {
+        id,
+        name: 'mcp__geniro__memory_save',
+        input: { title: 'Run the payment tests against the gateway fake' },
+      },
+    },
+    {
+      kind: 'tool_result',
+      payload: {
+        id,
+        name: null,
+        result:
+          'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "body"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+        isError: true,
+      },
+    },
+  ];
+  return rows.map(leadOf);
 }
 
 /** A dynamic workflow with three agents, one of them failed. */

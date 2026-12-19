@@ -37,6 +37,7 @@ import {
   teamNotesSheetText,
 } from '../utils/team-note-sheet';
 import {
+  needsSubject,
   readTeamNoteSubject,
   replacesSubject,
   subjectsOfNote,
@@ -461,7 +462,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
       return { status: 'refused', reason: named.error };
     }
     const subject = named?.subject ?? null;
-    if (input.kind === 'pointer' && subject === null) {
+    if (needsSubject(input.kind) && subject === null) {
       return {
         status: 'refused',
         reason:

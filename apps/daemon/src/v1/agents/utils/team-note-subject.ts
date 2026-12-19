@@ -1,3 +1,4 @@
+import type { TeamNoteKind } from '../chat.types';
 import type { PullRequestIdentity } from './pull-request-ref';
 import { pullRequestRefOf } from './pull-request-ref';
 
@@ -11,6 +12,18 @@ import { pullRequestRefOf } from './pull-request-ref';
  */
 
 export const TEAM_NOTE_SUBJECT_MAX_CHARS = 200;
+
+/** One subject of each form a note may name, each read back as itself by {@link readTeamNoteSubject}. */
+export const TEAM_NOTE_SUBJECT_EXAMPLES = {
+  pullRequest: 'pr:971',
+  ticket: 'ticket:ABC-12',
+  typed: 'stand:checkout-fix',
+} as const;
+
+/** Whether a note of this kind must name its subject: a newer pointer replaces the same member's earlier one by it. */
+export function needsSubject(kind: TeamNoteKind): boolean {
+  return kind === 'pointer';
+}
 
 const SUBJECT_FORMS =
   '"pr:971" (or a pull request URL), "ticket:ABC-12", or "type:name" for anything else, like "stand:checkout-fix" or "file:docs/api.md"';

@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { IPC } from '../../shared/contracts';
-import { REMOTE_ROUTE_BRIDGE } from '../../shared/remote';
+import {
+  REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_ROUTE_BRIDGE,
+  REMOTE_ROUTE_EVENTS,
+} from '../../shared/remote';
 import { SEND_UNREACHABLE, sendFailureOf } from '../chats/send-failure';
 import { daemonBaseUrl } from '../daemon-api';
 import {
@@ -246,5 +250,101 @@ describe('installRemoteBridge', () => {
 
     const file = new File(['x'], 'note.txt');
     expect(window.geniro.filePath(file)).toBeNull();
+  });
+});
+
+class FakeEventSource {
+  static opened: FakeEventSource[] = [];
+  closed = false;
+  private readonly listeners = new Map<string, ((event: MessageEvent) => void)[]>();
+
+  constructor(readonly url: string) {
+    FakeEventSource.opened.push(this);
+  }
+
+  addEventListener(type: string, listener: (event: MessageEvent) => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  send(type: string, data: string): void {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(new MessageEvent(type, { data }));
+    }
+  }
+}
+
+describe('installRemoteBridge onDaemonStarting', () => {
+  afterEach(() => {
+    delete (window as { geniro?: unknown }).geniro;
+    vi.unstubAllGlobals();
+    FakeEventSource.opened = [];
+  });
+
+  async function freshBridge(): Promise<void> {
+    vi.resetModules();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const bridge = await import('./install-remote-bridge');
+    bridge.installRemoteBridge();
+  }
+
+  const phase = (value: unknown): string => JSON.stringify({ phase: value });
+
+  it('hears the Mac’s start phases over the gateway’s event stream', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const [stream] = FakeEventSource.opened;
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+
+    expect(stream.url).toBe(REMOTE_ROUTE_EVENTS);
+    expect(heard).toEqual(['starting', 'started']);
+  });
+
+  it('passes on the end of a start only to a page that saw it begin, once', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const [stream] = FakeEventSource.opened;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('failed'));
+    expect(heard).toEqual([]);
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('failed'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('failed'));
+    expect(heard).toEqual(['starting', 'failed']);
+  });
+
+  it('ignores a frame that names no start phase', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const [stream] = FakeEventSource.opened;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, 'not json');
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('stopping'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+
+    expect(heard).toEqual(['starting']);
+  });
+
+  it('opens one stream for every listener and closes it with the last one', async () => {
+    await freshBridge();
+    const first = window.geniro.onDaemonStarting(() => undefined);
+    const second = window.geniro.onDaemonStarting(() => undefined);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    first();
+    expect(FakeEventSource.opened[0].closed).toBe(false);
+    second();
+    expect(FakeEventSource.opened[0].closed).toBe(true);
   });
 });

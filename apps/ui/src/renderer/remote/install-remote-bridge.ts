@@ -1,8 +1,10 @@
-import type { DaemonHandle } from '../../shared/contracts';
+import type { DaemonHandle, DaemonStartPhase } from '../../shared/contracts';
 import { type GeniroApi, IPC } from '../../shared/contracts';
 import {
   REMOTE_CSRF_HEADER,
+  REMOTE_EVENT_DAEMON_STARTING,
   REMOTE_ROUTE_BRIDGE,
+  REMOTE_ROUTE_EVENTS,
   type RemoteBridgeRequest,
   type RemoteBridgeResponse,
   type RemoteRefusal,
@@ -130,17 +132,72 @@ async function remoteDaemonHandle(): Promise<DaemonHandle | null> {
 }
 
 /**
- * A subscription with nothing to subscribe TO, for this slice.
+ * A subscription with nothing to subscribe TO.
  *
  * The `on*` members of {@link GeniroApi} are a PUSH from main over Electron
- * IPC — there is no request/response call that could stand in for one. A real
- * push channel over the gateway (SSE on `REMOTE_ROUTE_EVENTS`, or a second
- * WebSocket) is a later slice; until then a no-op that unsubscribes cleanly
- * is strictly better than a throw that would break the first render of every
- * screen that mounts one of these listeners (several do, unconditionally).
+ * IPC — there is no request/response call that could stand in for one. Those
+ * the gateway's event stream does not carry get a no-op that unsubscribes
+ * cleanly, strictly better than a throw that would break the first render of
+ * every screen that mounts one of these listeners (several do, unconditionally).
  */
 function noSubscription(): () => void {
   return () => undefined;
+}
+
+const startListeners = new Set<(phase: DaemonStartPhase) => void>();
+let startStream: EventSource | null = null;
+let lastStartPhase: DaemonStartPhase | null = null;
+
+function startPhaseOf(data: unknown): DaemonStartPhase | null {
+  if (typeof data !== 'string') {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(data) as { phase?: unknown };
+    return parsed.phase === 'starting' ||
+      parsed.phase === 'started' ||
+      parsed.phase === 'failed'
+      ? parsed.phase
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The Mac's `onDaemonStarting`, heard over the gateway's event stream. A
+ * stream that opens is told the latest phase; an ending is passed on only to
+ * a page that saw its start begin, so a phone opened long after a Retry is not
+ * told the service just started.
+ */
+function onRemoteDaemonStarting(
+  listener: (phase: DaemonStartPhase) => void,
+): () => void {
+  startListeners.add(listener);
+  if (startStream === null) {
+    startStream = new EventSource(REMOTE_ROUTE_EVENTS);
+    startStream.addEventListener(REMOTE_EVENT_DAEMON_STARTING, (event) => {
+      const phase = startPhaseOf((event as MessageEvent).data);
+      if (
+        phase === null ||
+        phase === lastStartPhase ||
+        (phase !== 'starting' && lastStartPhase !== 'starting')
+      ) {
+        return;
+      }
+      lastStartPhase = phase;
+      for (const each of startListeners) {
+        each(phase);
+      }
+    });
+  }
+  return () => {
+    startListeners.delete(listener);
+    if (startListeners.size === 0) {
+      startStream?.close();
+      startStream = null;
+    }
+  };
 }
 
 const settingsListeners = new Set<() => void>();
@@ -218,7 +275,7 @@ export function installRemoteBridge(): void {
       gatewayHandle((await invoke(IPC.ensureDaemon)) as DaemonHandle),
     onDaemonRestarted: () => noSubscription(),
     onDaemonMigrating: () => noSubscription(),
-    onDaemonStarting: () => noSubscription(),
+    onDaemonStarting: onRemoteDaemonStarting,
     onClearAgentCaches: () => noSubscription(),
     onOpenGuide: () => noSubscription(),
     onOpenPractice: () => noSubscription(),

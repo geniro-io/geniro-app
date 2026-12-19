@@ -417,6 +417,157 @@ describe('RemoteAccess.revokeDevice against a real gateway', () => {
   });
 });
 
+describe('a paired device’s event stream against a real gateway', () => {
+  const HOST_NAME = 'remote-events-test-host';
+  const cleanups: (() => Promise<void> | void)[] = [];
+
+  afterEach(async () => {
+    for (const cleanup of cleanups.splice(0).reverse()) {
+      await cleanup();
+    }
+  });
+
+  interface OpenedStream {
+    status: number;
+    text: () => string;
+    received: (needle: string) => Promise<boolean>;
+    closed: Promise<void>;
+  }
+
+  function openEvents(
+    port: number,
+    headers: Record<string, string>,
+  ): Promise<OpenedStream> {
+    return new Promise((resolve, reject) => {
+      const req = request(
+        {
+          host: '127.0.0.1',
+          port,
+          path: '/__geniro/events',
+          headers: { host: `${HOST_NAME}:${port}`, ...headers },
+        },
+        (res) => {
+          let body = '';
+          const waiters: (() => void)[] = [];
+          res.on('data', (chunk: Buffer) => {
+            body += chunk.toString('utf8');
+            for (const wake of waiters.splice(0)) {
+              wake();
+            }
+          });
+          res.on('error', () => undefined);
+          const closed = new Promise<void>((resolveClosed) => {
+            res.once('close', () => resolveClosed());
+          });
+          const received = (needle: string): Promise<boolean> =>
+            new Promise((resolveReceived) => {
+              const timer = setTimeout(() => resolveReceived(false), 1_000);
+              const check = (): void => {
+                if (body.includes(needle)) {
+                  clearTimeout(timer);
+                  resolveReceived(true);
+                  return;
+                }
+                waiters.push(check);
+              };
+              check();
+            });
+          resolve({
+            status: res.statusCode ?? 0,
+            text: () => body,
+            received,
+            closed,
+          });
+        },
+      );
+      req.on('error', reject);
+      cleanups.push(() => {
+        req.destroy();
+      });
+      req.end();
+    });
+  }
+
+  async function startGateway(): Promise<{
+    remoteAccess: RemoteAccess;
+    port: number;
+    phoneId: string;
+  }> {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-remote-events-'));
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(dir, 'remote-devices.json'),
+    });
+    const phone = deviceRegistry.add({ token: 'phone', label: 'phone' });
+    deviceRegistry.add({ token: 'tablet', label: 'tablet' });
+    const remoteAccess = new RemoteAccess({
+      ipcRegistry: new IpcRegistry(),
+      daemonHandle: () => null,
+      pairing: new Pairing(),
+      deviceRegistry,
+      tunnel: new RemoteTunnel({ resolveBin: () => null }),
+      readSettings: () => ({ remoteAccessEnabled: true }),
+      staticRoot: mkdtempSync(join(tmpdir(), 'geniro-remote-events-static-')),
+      gatewayOverrides: { preferredPort: 0, allowedHostNames: [HOST_NAME] },
+    });
+    await remoteAccess.sync();
+    cleanups.push(() => remoteAccess.stop());
+    return { remoteAccess, port: remoteAccess.state().port!, phoneId: phone.id };
+  }
+
+  const STARTING =
+    'event: daemon-starting\ndata: {"phase":"starting"}\n\n';
+  const STARTED = 'event: daemon-starting\ndata: {"phase":"started"}\n\n';
+
+  it('tells an open stream each phase of a start the Mac runs, and a stream opened mid-start that it is starting', async () => {
+    const { remoteAccess, port } = await startGateway();
+    const early = await openEvents(port, {
+      cookie: 'geniro_remote=phone',
+    });
+    expect(early.status).toBe(200);
+
+    remoteAccess.daemonStarting('starting');
+    expect(await early.received(STARTING)).toBe(true);
+    const late = await openEvents(port, {
+      cookie: 'geniro_remote=tablet',
+    });
+    expect(await late.received(STARTING)).toBe(true);
+
+    remoteAccess.daemonStarting('started');
+    expect(await early.received(STARTED)).toBe(true);
+    expect(await late.received(STARTED)).toBe(true);
+  });
+
+  it('opens no stream for an unpaired device or a foreign page, and tells them nothing', async () => {
+    const { remoteAccess, port } = await startGateway();
+    remoteAccess.daemonStarting('starting');
+
+    const unpaired = await openEvents(port, {});
+    const foreign = await openEvents(port, {
+      cookie: 'geniro_remote=phone',
+      origin: 'http://evil.example',
+    });
+    await Promise.all([unpaired.closed, foreign.closed]);
+
+    expect(unpaired.status).toBe(401);
+    expect(foreign.status).toBe(403);
+    expect(unpaired.text()).not.toContain('daemon-starting');
+    expect(foreign.text()).not.toContain('daemon-starting');
+  });
+
+  it('ends the revoked device’s stream and keeps telling another device', async () => {
+    const { remoteAccess, port, phoneId } = await startGateway();
+    const phone = await openEvents(port, { cookie: 'geniro_remote=phone' });
+    const tablet = await openEvents(port, { cookie: 'geniro_remote=tablet' });
+
+    remoteAccess.revokeDevice(phoneId);
+    remoteAccess.daemonStarting('starting');
+
+    await phone.closed;
+    expect(phone.text()).not.toContain('daemon-starting');
+    expect(await tablet.received(STARTING)).toBe(true);
+  });
+});
+
 describe('a tunnel that is still starting', () => {
   const stops: (() => Promise<void>)[] = [];
   afterEach(async () => {

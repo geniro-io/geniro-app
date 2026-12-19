@@ -98,7 +98,7 @@ Smaller rules:
 - The root `dev` script must stay `turbo run dev --filter=@geniro/ui`. Turbo's `^build` edge, plus the otherwise-unused `@geniro/daemon` dependency in `apps/ui/package.json`, is what rebuilds `dist/` before launch.
 - Every spawned daemon gets `GENIRO_IDLE_EXIT_MS`, so a daemon the app no longer owns can stop itself, and `GENIRO_SYSTEM_LOCALE` (`app.getSystemLocale()`), which the daemon turns into the `LANG` of a child that has no locale.
 - `ensureDaemon()` is the one path that both launch and `activate` take.
-- The `ensureDaemon` channel (a window's Retry, or a paired device's open or Retry) tells every window `starting`, then `started` or `failed` (`onDaemonStarting`), so the Mac's connection line says the service is starting whoever asked.
+- The `ensureDaemon` channel (a window's Retry, or a paired device's open or Retry) tells every window `starting`, then `started` or `failed` (`onDaemonStarting`), and every paired device the same over the gateway's event stream (`RemoteAccess.daemonStarting`), so every connection line says the service is starting whoever asked.
 - On darwin, closing the window (⇧⌘W, or ⌘W with no thread open) hides it rather than destroying it, because notification decisions live in the renderer. `activate` re-shows that window.
 - An owned daemon that exits unexpectedly is respawned with a capped backoff (1s → 30s, then Retry). Exits the app asked for are left alone: stop, restart, quit, and idle.
 - A crash leaves its pid in `<userData>/daemon-crashed` (`consumeCrashMark`).
@@ -136,7 +136,7 @@ Smaller rules:
 - `pairing.ts` is a constant-time compare.
 - `device-registry.ts` stores only a token hash, written atomically with mode 0600.
 - Revoking a device, or stopping the gateway, destroys that device's upgraded sockets.
-- `remote-routes.ts` answers bridge calls through the same `ipc-registry.ts` table as IPC. `on*` push channels are no-ops remotely, except `onSettingsChanged`, which the page feeds from the daemon's `app_settings_changed` (`announceRemoteSettingsChanged`), and `filePath` answers `null`.
+- `remote-routes.ts` answers bridge calls through the same `ipc-registry.ts` table as IPC. `on*` push channels are no-ops remotely, except `onSettingsChanged`, which the page feeds from the daemon's `app_settings_changed` (`announceRemoteSettingsChanged`), and `onDaemonStarting`, which the page hears on `GET /__geniro/events` (`remote-events.ts`: a paired cookie and the Origin check like every own route; a stream that opens is told the latest phase, and the page passes an ending on only after it saw the start begin; a revoke ends the device's streams); `filePath` answers `null`.
 - `serveStatic` 404s a missing file. Only a navigation (no extension, not under `/assets/`) falls back to `index.html`.
 - Cache headers: the page is `no-store`, `/assets/*` are `immutable`, and everything else is `no-cache`.
 - Proxied answers and bundle files are compressed for a client that accepts it (`compression.ts`: brotli, else gzip). Only text types and SVG; never an event stream, an already-encoded body or one under `MIN_COMPRESSIBLE_BYTES`. A daemon answer and a bundle file go out through `stream.pipeline`, never `pipe`: a daemon or file failing after the headers went out cuts the answer instead of leaving it open, and nothing is appended to it.

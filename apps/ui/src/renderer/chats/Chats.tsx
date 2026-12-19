@@ -12231,7 +12231,8 @@ export function Chats({
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
   // Waiting reads the same readings as the title bar and the tab bar's
-  // badge, system chats included, so the three counts are one number.
+  // badge, system chats included, so the three counts are one number;
+  // Working counts every section the filter shows, System included.
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean =>
     filter === 'waiting'
       ? owedRuns.has(run.id)
@@ -12242,7 +12243,7 @@ export function Chats({
       if (listFilterMatches(run, 'waiting')) {
         listCounts.waiting += 1;
       }
-      if (!section.system && listFilterMatches(run, 'working')) {
+      if (listFilterMatches(run, 'working')) {
         listCounts.working += 1;
       }
     }
@@ -12283,9 +12284,9 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
-    // Waiting opens the System section, whose owed chats it counts.
+    // A filter opens the System section, whose chats it counts.
     const sectionCollapsed = section.system
-      ? !systemOpen && listFilter !== 'waiting'
+      ? !systemOpen && listFilter === 'all'
       : ungroupedLabel && !ungroupedOpen;
     return {
       ...section,

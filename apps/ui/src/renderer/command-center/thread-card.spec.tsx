@@ -12,6 +12,7 @@ import {
 import type { ThreadAttention } from '../components/thread-labels';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import {
+  INACTIVE_CARD_CLASS,
   ThreadCard,
   threadCardHeight,
   type ThreadCardProps,
@@ -176,7 +177,7 @@ describe('ThreadCard — the head', () => {
     const el = render({
       status: 'monitoring',
       statusText: 'On a monitor',
-      attention: 'monitoring',
+      attention: 'working',
       flag: 'beside',
     });
     const labels = el.querySelector('[data-slot="thread-card-labels"]')!;
@@ -204,7 +205,7 @@ describe('ThreadCard — the head', () => {
         render({
           status: 'monitoring',
           statusText: 'On a monitor',
-          attention: 'monitoring',
+          attention: 'working',
           flag: 'beside',
         }),
       ),
@@ -306,18 +307,18 @@ describe('ThreadCard — content', () => {
     ).toBeNull();
   });
 
-  it('fades only a card idle for over a day, leaving a done card at full strength', () => {
+  it('dims only a card idle for over a day, never by fading the card and its chips, leaving a done card at full strength', () => {
     const cardOf = (el: HTMLElement): HTMLElement =>
       el.closest<HTMLElement>('[data-slot="thread-card"]') ??
       el.querySelector<HTMLElement>('[data-slot="thread-card"]')!;
+    const inactive = cardOf(render({ attention: 'inactive' }));
     expect(
-      cardOf(render({ attention: 'inactive' })).classList.contains(
-        'opacity-[.55]',
-      ),
-    ).toBe(true);
-    expect(
-      cardOf(render({ attention: 'done' })).classList.contains('opacity-[.55]'),
-    ).toBe(false);
+      [...inactive.classList].filter((name) => name.startsWith('opacity-')),
+    ).toEqual([]);
+    expect(inactive.className).toContain(INACTIVE_CARD_CLASS);
+    expect(cardOf(render({ attention: 'done' })).className).not.toContain(
+      INACTIVE_CARD_CLASS,
+    );
     expect(
       render({ attention: 'done' })
         .querySelector('[data-slot="thread-card-title"]')!
@@ -346,7 +347,7 @@ describe('ThreadCard — content', () => {
   );
 
   it.each<[ThreadAttention, string, RunStatusKind, boolean]>([
-    ['monitoring', 'On a monitor', 'monitoring', false],
+    ['working', 'On a monitor', 'monitoring', false],
     ['working', 'Working', 'held', false],
     ['working', 'Working', 'running', true],
   ])(

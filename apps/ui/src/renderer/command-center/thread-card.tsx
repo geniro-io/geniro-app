@@ -16,6 +16,7 @@ import {
   type RunStatusKind,
   threadStatusPhrase,
 } from '../chats/run-status';
+import { AWAITING_REPLY_TEXT } from '../chats/thread-state';
 import { AttentionBar } from '../components/attention-bar';
 import { CARD_HOVER_CLASS } from '../components/card-hover';
 import { textWidth } from '../components/text-width';
@@ -33,7 +34,6 @@ import {
 } from '../components/thread-head';
 import {
   BoardCardLabel,
-  DECIDING_CHIP_TONE,
   DecisionLabel,
   PullRequestLabel,
   type ThreadAttention,
@@ -167,18 +167,22 @@ export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
   done: threadStatusPhrase({ status: 'completed' }),
 };
 
-/** The chip of a thread the manager awaits a reply from — a state only the board knows. */
-export const AWAITING_REPLY_TEXT = 'Awaiting reply';
-
 export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
   blocked: 'Blocked',
   working: 'Working',
-  monitoring: THREAD_STATUS_TEXT.monitoring,
   question: 'Question',
   quiet: 'Quiet',
   inactive: 'Inactive a day+',
   done: 'Done',
 };
+
+/**
+ * A card idle for over a day reads as gone still without fading its words:
+ * its title takes the hint ink and its face greys, while its status chip and
+ * labels keep their full contrast.
+ */
+export const INACTIVE_CARD_CLASS =
+  '[&_[data-slot=thread-card-title]]:text-muted-foreground [&_[data-slot=thread-card-face]]:opacity-[.55] [&_[data-slot=thread-card-face]]:grayscale';
 
 /** A card's ground by where its thread stands, always opaque: a blocked thread's red tint lies over the card colour, and nothing sits on any edge. */
 export const attentionGroundVariants = cva('bg-card', {
@@ -187,7 +191,6 @@ export const attentionGroundVariants = cva('bg-card', {
       blocked:
         'bg-[image:linear-gradient(var(--destructive-soft),var(--destructive-soft))]',
       working: '',
-      monitoring: '',
       question: '',
       quiet: '',
       inactive: '',
@@ -270,14 +273,6 @@ export function OpenInChatsIcon({
   );
 }
 
-const CHIP_TONE: Partial<Record<ThreadAttention, string>> = {
-  blocked: 'bg-destructive-soft text-destructive',
-  working: 'bg-info-soft text-info',
-  monitoring: 'bg-info-soft text-info',
-  question: 'bg-attention-soft text-attention',
-  done: 'bg-success-soft text-success',
-};
-
 function glyphStatusOf(
   attention: ThreadAttention,
   statusText: string,
@@ -285,9 +280,6 @@ function glyphStatusOf(
 ): RunStatusKind | null {
   if (glyph !== null) {
     return glyph;
-  }
-  if (attention === 'monitoring') {
-    return 'monitoring';
   }
   if (attention === 'blocked') {
     return statusText === THREAD_STATUS_TEXT.failed ? 'failed' : 'needs-input';
@@ -325,7 +317,7 @@ function ThreadGlyph({
       />
     );
   }
-  if (attention === 'working' && statusText === AWAITING_REPLY_TEXT) {
+  if (statusText === AWAITING_REPLY_TEXT) {
     return (
       <Pause
         aria-hidden="true"
@@ -442,11 +434,7 @@ export function ThreadCardHead({
           <ThreadStatusChip
             attention={attention}
             slot={`${slot}-status`}
-            className={
-              status.flag === 'alone'
-                ? DECIDING_CHIP_TONE
-                : CHIP_TONE[attention]
-            }>
+            flagAlone={status.flag === 'alone'}>
             {status.text}
           </ThreadStatusChip>
         )}
@@ -547,7 +535,7 @@ export function ThreadCard({
         'group relative flex flex-col overflow-hidden rounded-card text-left',
         CARD_HOVER_CLASS,
         attentionGroundVariants({ attention }),
-        attention === 'inactive' && 'opacity-[.55]',
+        attention === 'inactive' && INACTIVE_CARD_CLASS,
       )}
       style={{
         width: THREAD_CARD_WIDTH,

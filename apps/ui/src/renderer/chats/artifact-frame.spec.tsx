@@ -2,19 +2,18 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { BottomTabBar } from '../components/bottom-tab-bar';
+import type { AppView } from '../components/nav-rail';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
-import {
-  FRAME_STEP_MS,
-  HISTORY_CAP,
-  MAX_FRAME_STEPS,
-} from '../components/use-phone-back-entry';
+import { FRAME_STEP_MS, HISTORY_CAP } from '../components/use-phone-back-entry';
 import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,
@@ -609,7 +608,10 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  async function openFullScreen(onClose: () => void = () => {}): Promise<{
+  async function openFullScreen(
+    onClose: () => void = () => {},
+    beside: React.ReactNode = null,
+  ): Promise<{
     fromFrame: (data: Record<string, unknown>) => Promise<void>;
     close: () => void;
   }> {
@@ -621,6 +623,7 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
           <Dialog open fullScreen onClose={onClose} title="Migration plan">
             <ArtifactFrame artifact={ARTIFACT} fill />
           </Dialog>
+          {beside}
         </ArtifactUrlContext.Provider>,
       );
     });
@@ -710,6 +713,10 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     )!;
     expect(card.hasAttribute('inert')).toBe(true);
     expect(card.classList.contains('pointer-events-none')).toBe(true);
+    expect(
+      hidden!.querySelector('[role="status"][data-slot="dialog-leaving"]')
+        ?.textContent,
+    ).toBe('Closing the page…');
     await until(() => onClose.mock.calls.length > 0);
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(backs()).toBe(4);
@@ -739,6 +746,32 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
       expect(landedUnderTheView()).toBe(true);
     },
   );
+
+  it('lets a tab pressed while the close steps over a page’s entries wait for it to land, so none is left behind', async () => {
+    const onClose = vi.fn<() => void>();
+    const navigate = vi.fn<(view: AppView) => void>();
+    const { close } = await openFullScreen(
+      onClose,
+      <BottomTabBar view="chats" onNavigate={navigate} />,
+    );
+    const backs = frameEntries(3);
+    close();
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>(
+          'nav[aria-label="Main"] button[data-tab="tasks"]',
+        )!
+        .click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+
+    await until(() => navigate.mock.calls.length > 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('tasks');
+    expect(backs()).toBe(4);
+    expect(landedUnderTheView()).toBe(true);
+  });
 
   it('takes the next step once a step over a frame’s entry raised no popstate here, the frame telling of its steps', async () => {
     const onClose = vi.fn<() => void>();
@@ -772,7 +805,7 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
   it('steps over every entry a page added while the history is under the browser’s cap', async () => {
     const onClose = vi.fn<() => void>();
     const { close } = await openFullScreen(onClose);
-    const entries = MAX_FRAME_STEPS + 5;
+    const entries = 25;
     const backs = frameEntries(entries);
     expect(history.length).toBeLessThan(HISTORY_CAP);
     close();
@@ -785,24 +818,34 @@ describe('ArtifactFrame — a Back that stepped the page’s own history', () =>
     expect(landedUnderTheView()).toBe(true);
   }, 15_000);
 
-  it('takes no more than its most steps in a history at the browser’s cap, then closes', async () => {
+  it('steps over all a page added in a history at the browser’s cap, which stopped growing as it dropped its oldest entries', async () => {
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
     const onClose = vi.fn<() => void>();
     const { close } = await openFullScreen(onClose);
-    for (
-      let pushed = 0;
-      pushed <= MAX_FRAME_STEPS || history.length < HISTORY_CAP;
-      pushed += 1
-    ) {
-      history.pushState(history.state, '');
-    }
+    const entries = 46;
+    const backs = frameEntries(entries);
+    close();
+    await until(
+      () => onClose.mock.calls.length > 0,
+      FRAME_STEP_MS * (entries + 6),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(entries + 1);
+    expect(landedUnderTheView()).toBe(true);
+  }, 15_000);
+
+  it('takes no more than a whole history’s steps at the browser’s cap when none lands, then closes', async () => {
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
     const back = vi.spyOn(history, 'back').mockImplementation(() => {});
     close();
     await until(
       () => onClose.mock.calls.length > 0,
-      FRAME_STEP_MS * (MAX_FRAME_STEPS + 6),
+      FRAME_STEP_MS * (HISTORY_CAP + 6),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
-    expect(back).toHaveBeenCalledTimes(MAX_FRAME_STEPS + 1);
+    expect(back).toHaveBeenCalledTimes(HISTORY_CAP + 1);
   }, 15_000);
 
   it('closes when no step lands, as in a history at the browser’s cap', async () => {

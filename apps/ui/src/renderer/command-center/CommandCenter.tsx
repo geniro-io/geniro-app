@@ -123,6 +123,7 @@ import {
   threadCardViewOf,
   threadIdentitiesOf,
   threadReportsOf,
+  workingPanelStatusOf,
 } from './card-view';
 import {
   type CommandCenterSharedStore,
@@ -931,21 +932,9 @@ export function CommandCenter({
   });
 
   const workingThreads = (board.cards ?? []).flatMap((card) => {
-    if (card.column !== 'working' && card.column !== 'waiting') {
-      return [];
-    }
     const view = viewOf(card);
-    return [
-      workingThreadOf(
-        card,
-        view,
-        card.column === 'waiting'
-          ? 'waiting'
-          : view.status === 'monitoring'
-            ? 'monitoring'
-            : 'working',
-      ),
-    ];
+    const status = workingPanelStatusOf(card, view);
+    return status === null ? [] : [workingThreadOf(card, view, status)];
   });
 
   const builtGraphThreads = useMemo(
@@ -1048,13 +1037,7 @@ export function CommandCenter({
     const card = cardOfRun.get(thread.id);
     return card === undefined
       ? []
-      : [
-          workingThreadOf(
-            card,
-            thread.view,
-            thread.view.status === 'monitoring' ? 'monitoring' : 'working',
-          ),
-        ];
+      : [workingThreadOf(card, thread.view, 'working')];
   });
   const contacts = Object.fromEntries(
     shown.map((card) => [

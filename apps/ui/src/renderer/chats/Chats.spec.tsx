@@ -3101,6 +3101,101 @@ describe('Chats transcript auto-scroll', () => {
     }
   });
 
+  it('puts the line at the first row that came while a reader above the tail was on another view, and moves nothing under them', async () => {
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'hi'),
+      msg(2, 'assistant', 'read before'),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'hi'),
+      msg(2, 'assistant', 'read before'),
+      msg(3, 'assistant', 'came while away'),
+      msg(4, 'assistant', 'and more'),
+    ]);
+    const tops = new WeakMap<Element, number>();
+    const isScroller = (el: Element): boolean =>
+      (el.getAttribute('class') ?? '').includes('overflow-y-auto');
+    const spies = [
+      vi
+        .spyOn(Element.prototype, 'scrollHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 6000 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'clientHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 400 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'get')
+        .mockImplementation(function (this: Element) {
+          return tops.get(this) ?? 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'set')
+        .mockImplementation(function (this: Element, value: number) {
+          tops.set(this, value);
+        }),
+      vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const seq = Number(this.getAttribute('data-transcript-seq'));
+          const at = isScroller(this)
+            ? 0
+            : this.getAttribute('data-slot') === 'new-messages-divider'
+              ? 2400
+              : seq >= 5
+                ? 900
+                : 100;
+          return {
+            top: at,
+            bottom: isScroller(this) ? 400 : at,
+            left: 0,
+            right: 0,
+            width: 0,
+            height: 0,
+          } as DOMRect;
+        }),
+    ];
+    const setActive = async (active: boolean): Promise<void> => {
+      await act(async () => {
+        roots
+          .at(-1)!
+          .render(<Chats client={client} handle={handle} active={active} />);
+      });
+    };
+    try {
+      await clickRun(container, 'My chat');
+      const scroller = [...container.querySelectorAll('div')].find(isScroller)!;
+      expect(rowAfterLine(container)).toContain('came while away');
+      const readingAt = scroller.scrollTop;
+      expect(readingAt).toBe(2400 - 8);
+
+      await setActive(false);
+      await act(async () => {
+        emitItem(msg(5, 'assistant', 'came while on the command center'));
+      });
+      await setActive(true);
+
+      expect(rowAfterLine(container)).toContain(
+        'came while on the command center',
+      );
+      expect(scroller.scrollTop).toBe(readingAt);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  });
+
   it('keeps the mark’s leave when the page is hidden or closed while another view is shown, so a return still counts another device’s reading', async () => {
     api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read here')]);
     const { client, emitItem, emitRunStatus } = makeClient();
@@ -3656,7 +3751,7 @@ describe('Chats transcript auto-scroll', () => {
       });
     });
 
-    it('brings a reader who was at the tail to the first row that came meanwhile, not past it', async () => {
+    it('keeps a reader who was at the tail at the tail, with the line at the first row that came meanwhile', async () => {
       api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
       const { client, emitItem } = makeClient();
       const container = await mount(client);
@@ -3709,13 +3804,18 @@ describe('Chats transcript auto-scroll', () => {
       await showPage('visible');
 
       expect(rowAfterLine(container)).toContain('came while hidden');
-      expect(scroller.scrollTop).toBe(3600 + 400 - 8);
-      expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
+      expect(scroller.scrollTop).toBe(3600);
+      expect(Element.prototype.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 6000 }),
+      );
       rects.mockRestore();
+      (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
       await act(async () => {
         emitItem(msg(3, 'assistant', 'streamed after the return'));
       });
-      expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
+      expect(Element.prototype.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 6000 }),
+      );
     });
 
     it('keeps a reader who was above the tail where they were', async () => {
@@ -3746,6 +3846,71 @@ describe('Chats transcript auto-scroll', () => {
 
       expect(scroller.scrollTop).toBe(1000);
       expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
+      expect(rowAfterLine(container)).toContain('came while hidden');
+    });
+
+    it('puts the line in above the reader’s view without moving the text they are reading', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(1, 'assistant', 'read before'),
+        msg(2, 'assistant', 'read earlier'),
+        msg(3, 'assistant', 'reading this'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const scroller = [...container.querySelectorAll('div')].find((el) =>
+        el.className.includes('overflow-y-auto'),
+      )!;
+      let top = 3600;
+      Object.defineProperty(scroller, 'scrollHeight', {
+        value: 4000,
+        configurable: true,
+      });
+      Object.defineProperty(scroller, 'clientHeight', {
+        value: 400,
+        configurable: true,
+      });
+      Object.defineProperty(scroller, 'scrollTop', {
+        get: () => top,
+        set: (value: number) => {
+          top = value;
+        },
+        configurable: true,
+      });
+      scroller.dispatchEvent(new Event('scroll'));
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -2600 }));
+      top = 1000;
+      scroller.dispatchEvent(new Event('scroll'));
+      const lineTop = 500;
+      const lineHeight = 34;
+      const rects = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const isLine =
+            this.getAttribute('data-slot') === 'new-messages-divider';
+          const at = isLine ? lineTop - top : 0;
+          return {
+            top: at,
+            bottom: at + (isLine ? lineHeight : 0),
+            left: 0,
+            right: 0,
+            width: 0,
+            height: isLine ? lineHeight : 0,
+          } as DOMRect;
+        });
+      try {
+        await showPage('hidden');
+        localStorage.setItem(
+          'geniro.readMark.r1',
+          JSON.stringify({ seq: 1, at: Date.now() - 1_000 }),
+        );
+        await showPage('visible');
+
+        expect(rowAfterLine(container)).toContain('read earlier');
+        expect(top).toBe(1000 + lineHeight);
+      } finally {
+        rects.mockRestore();
+      }
     });
   });
 
@@ -29661,6 +29826,7 @@ describe('Chats — system chats', () => {
       '[data-slot="system-source-chip"]',
     )!;
     expect(chip.getAttribute('aria-label')).toContain('Team:');
+    expect(chip.textContent).toBe('Open the team');
     await act(async () => {
       chip.click();
     });
@@ -29707,10 +29873,12 @@ describe('Chats — system chats', () => {
     await clickRun(container, 'Project change');
 
     expect(headerKind(container)).toBe('System · Project chat');
+    const chip = container.querySelector<HTMLButtonElement>(
+      '[data-slot="system-source-chip"]',
+    )!;
+    expect(chip.textContent).toBe('Open the project');
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="system-source-chip"]')!
-        .click();
+      chip.click();
     });
     expect(onOpenProject).toHaveBeenCalledWith('p1');
   });
@@ -29772,6 +29940,7 @@ describe('Chats — system chats', () => {
       '[data-slot="system-source-chip"]',
     )!;
     expect(chip.getAttribute('aria-label')).toContain('Analyzing:');
+    expect(chip.textContent).toBe('Open the thread');
     await act(async () => {
       chip.click();
     });
@@ -30402,7 +30571,7 @@ describe('Chats — reporting what waits on the user', () => {
     expect(barOn('Busy')).toBe(true);
   });
 
-  it('keeps the System section folded under the Working filter, which does not count it', async () => {
+  it('counts working system chats under Working and opens the System section to show them', async () => {
     api.listChats.mockResolvedValue([
       { ...run1, id: 'busy', title: 'Busy', status: 'running' },
       {
@@ -30424,13 +30593,13 @@ describe('Chats — reporting what waits on the user', () => {
 
     expect(
       working.querySelector('[data-slot="quick-filter-count"]')?.textContent,
-    ).toBe('1');
+    ).toBe('2');
     await clickEl(working);
 
     const titles = [
       ...container.querySelectorAll('[data-slot="chat-row-label"]'),
     ].map((label) => label.textContent);
-    expect(titles).toEqual(['Busy']);
+    expect(titles).toEqual(['Busy', 'Analysis: Planning notes']);
   });
 
   it('reports nothing waiting once it unmounts, so the shell holds no stale count', async () => {

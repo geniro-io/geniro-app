@@ -342,8 +342,10 @@ import { NewChatButton } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
 import {
   NEW_MESSAGES_DIVIDER_SLOT,
+  NEW_MESSAGES_ROW_CLASS,
   NewMessagesDivider,
 } from './new-messages-divider';
+import { type LineBox, lineBoxOf, placeShift } from './new-messages-place';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
@@ -553,6 +555,7 @@ import {
 import { threadContextReaderOf } from './thread-question-context';
 import { runLabel } from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
+import { threadStateOf } from './thread-state';
 import {
   forgetThread,
   readThreadFlag,
@@ -1197,6 +1200,7 @@ const NO_PARAMETER_VALUES: Record<string, string> = {};
  */
 const EMPTY_RECENT_CONFIG_DIRS: readonly string[] = [];
 const NO_HELD_RUNS: ReadonlySet<string> = new Set();
+const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 const NO_WAIT_READINGS: readonly WaitReading[] = [];
 
 /** How long a link's ask to open a call card waits for the card to be drawn. */
@@ -1251,6 +1255,7 @@ export function Chats({
   onJumpToWaiting,
   heldRunIds = NO_HELD_RUNS,
   boardWaits,
+  awaitingReplyRunIds = NO_AWAITING_REPLY,
   onDismissDecision,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
@@ -1380,6 +1385,8 @@ export function Chats({
    * until it arrives, so the shell's counts never show a number short of it.
    */
   boardWaits?: ReadonlyMap<string, BoardWait> | null;
+  /** The threads whose reply the command center manager awaits, read by the shell from its board. */
+  awaitingReplyRunIds?: ReadonlySet<string>;
   /** Sets aside a finished thread's decision as the Inbox's Dismiss does; absent where nothing can. */
   onDismissDecision?: (runId: string) => void;
   /**
@@ -3294,6 +3301,7 @@ export function Chats({
           const source = runsRef.current.find((r) => r.id === sourceId);
           return {
             prefix: 'Analyzing',
+            action: 'Open the thread',
             label: source
               ? runLabel(source, teamNames, identities)
               : 'the analysed thread',
@@ -3306,6 +3314,7 @@ export function Chats({
             ? null
             : {
                 prefix: 'Team',
+                action: 'Open the team',
                 label: teamNames.get(teamSlug) ?? teamSlug,
                 onOpen: () => onOpenTeam?.(teamSlug),
               };
@@ -3315,6 +3324,7 @@ export function Chats({
             ? null
             : {
                 prefix: 'Project',
+                action: 'Open the project',
                 label:
                   projects.find((project) => project.id === projectId)?.name ??
                   'the project',
@@ -3324,6 +3334,7 @@ export function Chats({
         case 'system_analysis':
           return {
             prefix: 'Settings',
+            action: 'Open Settings',
             label: 'System analysis',
             onOpen: () => onOpenSettings?.('system-analysis'),
           };
@@ -8739,9 +8750,9 @@ export function Chats({
     landOnNewAtRef.current = Date.now();
     setLandOnNewTick((tick) => tick + 1);
   }, []);
-  const returnToThread = useLatestCallback((): boolean => {
-    if (activeRunId === null || threadOpening || !followingRef.current) {
-      return false;
+  const returnToThread = useLatestCallback((): void => {
+    if (activeRunId === null || threadOpening) {
+      return;
     }
     const seq = newFromOf(
       readReadMark(activeRunId),
@@ -8749,7 +8760,7 @@ export function Chats({
       activeRun?.seenAt ?? null,
     );
     if (seq === null || newestSeqRef.current <= seq) {
-      return false;
+      return;
     }
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
@@ -8758,8 +8769,6 @@ export function Chats({
         seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
       };
     });
-    armLandOnNew();
-    return true;
   }, []);
   useEffect(() => {
     if (activeRunId !== null) {
@@ -8807,6 +8816,7 @@ export function Chats({
       if (document.visibilityState === 'hidden') {
         keepSeen();
         shownRef.current = false;
+        landOnNewAtRef.current = null;
       } else if (active) {
         shownRef.current = true;
         returnToThread();
@@ -8856,6 +8866,35 @@ export function Chats({
       landOnNewAtRef.current = null;
     }
   }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
+  const lineBoxRef = useRef<{ runId: string | null; box: LineBox | null }>({
+    runId: null,
+    box: null,
+  });
+  useLayoutEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (!scroller || !active) {
+      return;
+    }
+    const after = lineBoxOf(scroller);
+    const held = lineBoxRef.current;
+    const before = held.runId === activeRunId ? held.box : null;
+    lineBoxRef.current = { runId: activeRunId, box: after };
+    if (
+      pendingScrollRef.current ||
+      landingHeldRef.current !== null ||
+      touchGuardRef.current.active(Date.now())
+    ) {
+      return;
+    }
+    if (followingRef.current) {
+      followTail(scroller);
+      return;
+    }
+    const shift = placeShift(scroller.scrollTop, before, after);
+    if (shift !== 0) {
+      scroller.scrollTop += shift;
+    }
+  }, [active, activeRunId, newMessagesKey, newMessages.inside, newFrom]);
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
@@ -9044,14 +9083,15 @@ export function Chats({
     if (!active) {
       keepSeen();
       shownRef.current = false;
+      landOnNewAtRef.current = null;
       return;
     }
     shownRef.current = document.visibilityState === 'visible';
+    returnToThread();
     const scroller = transcriptEndRef.current?.parentElement;
-    if (!scroller || !followingRef.current || returnToThread()) {
-      return;
+    if (scroller && followingRef.current) {
+      followTail(scroller);
     }
-    followTail(scroller);
   }, [active, keepSeen, returnToThread]);
   /**
    * Keep paging while what is loaded does not FILL the pane.
@@ -12231,18 +12271,19 @@ export function Chats({
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
   // Waiting reads the same readings as the title bar and the tab bar's
-  // badge, system chats included, so the three counts are one number.
+  // badge, system chats included, so the three counts are one number;
+  // Working counts every section the filter shows, System included.
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean =>
     filter === 'waiting'
       ? owedRuns.has(run.id)
-      : isWorkingFilterStatus(sidebarRunStatus(run));
+      : threadStateOf({ status: sidebarRunStatus(run) }).working;
   const listCounts = { waiting: 0, working: 0 };
   for (const section of sections) {
     for (const run of section.runs) {
       if (listFilterMatches(run, 'waiting')) {
         listCounts.waiting += 1;
       }
-      if (!section.system && listFilterMatches(run, 'working')) {
+      if (listFilterMatches(run, 'working')) {
         listCounts.working += 1;
       }
     }
@@ -12283,9 +12324,9 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
-    // Waiting opens the System section, whose owed chats it counts.
+    // A filter opens the System section, whose chats it counts.
     const sectionCollapsed = section.system
-      ? !systemOpen && listFilter !== 'waiting'
+      ? !systemOpen && listFilter === 'all'
       : ungroupedLabel && !ungroupedOpen;
     return {
       ...section,
@@ -13292,6 +13333,9 @@ export function Chats({
                                             ? 'continue'
                                             : null)
                                         }
+                                        awaitingReply={awaitingReplyRunIds.has(
+                                          run.id,
+                                        )}
                                         {...threadWaitsOf(run)}
                                         systemKind={systemKindLabelOf(run)}
                                         agentKind={run.agentKind}
@@ -14051,6 +14095,9 @@ export function Chats({
                               activity={activeActivity}
                               archived={activeRunArchived}
                               deciding={decidingRuns.has(activeRun.id)}
+                              awaitingReply={awaitingReplyRunIds.has(
+                                activeRun.id,
+                              )}
                               onUnarchive={() =>
                                 handleUnarchiveOpenRun(activeRun.id)
                               }
@@ -14319,23 +14366,25 @@ export function Chats({
                                       const callSeq = entryStartSeq(
                                         unit.blocks[0]!,
                                       );
+                                      const holdsLine = unit.blocks.some(
+                                        (block) =>
+                                          transcriptEntryKey(block) ===
+                                          newMessagesKey,
+                                      );
                                       return (
                                         <TranscriptRow
                                           key={unit.key}
                                           className={cn(
                                             mark?.key === `entry:${callSeq}` &&
                                               JUMP_MARK_CLASS,
+                                            holdsLine && NEW_MESSAGES_ROW_CLASS,
                                           )}
                                           {...jumpAnchorProps(
                                             'transcript',
                                             callSeq,
                                             `entry:${callSeq}`,
                                           )}>
-                                          {unit.blocks.some(
-                                            (block) =>
-                                              transcriptEntryKey(block) ===
-                                              newMessagesKey,
-                                          ) ? (
+                                          {holdsLine ? (
                                             <NewMessagesDivider />
                                           ) : null}
                                           <CallActivityUnit
@@ -14366,6 +14415,9 @@ export function Chats({
                                     // `revealSeq`'s `:not(:empty)` filters on, so
                                     // what is skipped and what is invisible cannot
                                     // drift apart.
+                                    const holdsLine =
+                                      key === newMessagesKey &&
+                                      !newMessages.inside;
                                     const wrap = (
                                       children: React.ReactNode,
                                     ): React.JSX.Element => (
@@ -14418,14 +14470,14 @@ export function Chats({
                                         className={cn(
                                           mark?.key === `entry:${startSeq}` &&
                                             JUMP_MARK_CLASS,
+                                          holdsLine && NEW_MESSAGES_ROW_CLASS,
                                         )}
                                         {...jumpAnchorProps(
                                           'transcript',
                                           startSeq,
                                           `entry:${startSeq}`,
                                         )}>
-                                        {key === newMessagesKey &&
-                                        !newMessages.inside ? (
+                                        {holdsLine ? (
                                           <NewMessagesDivider />
                                         ) : null}
                                         {children}

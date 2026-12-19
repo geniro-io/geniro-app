@@ -49,7 +49,7 @@ function MemberRowLead({
           </span>
           <span
             className={cn(
-              'flex min-w-0 shrink items-center gap-[6px] overflow-hidden',
+              'flex min-w-0 shrink items-center gap-[6px] overflow-hidden max-sm:overflow-x-clip max-sm:overflow-y-visible',
               wraps && 'flex-wrap',
             )}>
             {marks}

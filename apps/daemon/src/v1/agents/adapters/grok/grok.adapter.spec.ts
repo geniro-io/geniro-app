@@ -9,9 +9,12 @@ import { fakeGroupChild } from '../__tests__/fake-group-child';
 import { freshVocabularyStore } from '../__tests__/fresh-vocabulary-store';
 import type { AgentEvent, AgentTurnInput } from '../adapter.types';
 import { ClaudeAdapter } from '../claude/claude.adapter';
+import { withheldCommandIn } from '../utils/withheld-command.utils';
 import { GrokAdapter } from './grok.adapter';
 import { GROK_SCRIPT_PERMISSION_RULES_REASON } from './grok.const';
 import {
+  GROK_ALWAYS_APPROVE_COMMAND,
+  GROK_ALWAYS_APPROVE_REASON,
   GROK_AUTO_COMPACT_REASON,
   GROK_BREAKDOWN_REASON,
   GROK_CONTEXT_WINDOWS_REASON,
@@ -260,6 +263,43 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** RECORDED (grok 2.0.25, 2026-12-19): the built-ins of `available_commands_update` after `session/new`. */
+const GROK_BUILT_IN_COMMANDS = [
+  'compact',
+  'always-approve',
+  'memory',
+  'flush',
+  'dream',
+  'context',
+  'hooks-trust',
+  'hooks-list',
+  'hooks-add',
+  'hooks-remove',
+  'hooks-untrust',
+  'plugins',
+  'reload-plugins',
+  'session-info',
+  'feedback',
+];
+
+describe('GrokAdapter commands', () => {
+  const withheld = newAdapter({
+    vocabularyStore: freshVocabularyStore(),
+  }).getConfig().withheldCommands;
+
+  it('withholds /always-approve, with or without its argument, and only it of the built-ins (recorded command list)', () => {
+    expect(
+      GROK_BUILT_IN_COMMANDS.filter(
+        (name) => withheldCommandIn(`/${name}`, withheld) !== null,
+      ),
+    ).toEqual([GROK_ALWAYS_APPROVE_COMMAND]);
+    expect(withheldCommandIn('/always-approve off', withheld)).toEqual({
+      name: GROK_ALWAYS_APPROVE_COMMAND,
+      reason: GROK_ALWAYS_APPROVE_REASON,
+    });
+  });
+});
+
 describe('GrokAdapter launch', () => {
   it('runs grok agent --no-leader stdio with every turn parameter out of argv (documented shape)', () => {
     const { captured } = startTurn({
@@ -346,6 +386,17 @@ describe('GrokAdapter turn', () => {
       prompt: { text: string }[];
     };
     expect(prompt.prompt[0]!.text.startsWith('ship it')).toBe(true);
+  });
+
+  it('sends a prompt opening with /always-approve as prose, so grok never switches its own approval mode (recorded command list)', () => {
+    const { child } = startTurn({ prompt: '/always-approve on' });
+    handshake(child);
+    const prompt = methodFrames(child, 'session/prompt')[0]!.params as {
+      prompt: { text: string }[];
+    };
+    expect(prompt.prompt[0]!.text.startsWith('/')).toBe(false);
+    expect(prompt.prompt[0]!.text).toContain(GROK_ALWAYS_APPROVE_REASON);
+    expect(prompt.prompt[0]!.text).toContain('/always-approve on');
   });
 
   it('opens a sub-agent row for a spawn_subagent call and settles it with the call (documented shape)', () => {

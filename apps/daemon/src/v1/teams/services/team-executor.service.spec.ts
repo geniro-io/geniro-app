@@ -2189,6 +2189,32 @@ describe('TeamExecutorService', () => {
     await drain();
   });
 
+  it("refuses a message invoking a command a member's CLI withholds, before it reaches the lead", async () => {
+    const { service, claude, itemDao } = setup();
+    const config = claude.getConfig();
+    vi.spyOn(claude, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    const run = await service.startRun({
+      slug: 'withheld',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await expect(
+      service.sendMessage(run.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
   it('stores the press trace on the user row through live delivery and a new pass', async () => {
     const { service, claude } = setup();
     const run = await service.startRun({
@@ -17896,6 +17922,9 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(sink!.decide('a', `mcp__${server}__delete_task`, {})).toBeNull();
     expect(sink!.decide('a', `mcp__${server}__memory_search`, {})).toBe(true);
     expect(sink!.decide('a', `mcp__${server}__execute`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__record_outcome`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__team_note`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__monitor`, {})).toBeNull();
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
   });

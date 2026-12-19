@@ -163,10 +163,13 @@ export class SkillsService {
     }
     // This cwd's own harvest leads the catalog, being the authoritative report
     // for THIS folder; the catalog is the cwd-independent floor beneath it.
+    const withheld = new Set(
+      adapter.getConfig().withheldCommands.map((command) => command.name),
+    );
     const reported = [
       ...(this.harvest.get(agent, projectDir, configDir) ?? []),
       ...(await this.reportedCommands(agent, configDir)),
-    ];
+    ].filter((command) => !withheld.has(command.name.toLowerCase()));
     for (const command of reported) {
       const known = byName.get(command.name);
       if (known === undefined) {

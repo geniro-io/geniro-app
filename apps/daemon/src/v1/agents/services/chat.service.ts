@@ -50,6 +50,7 @@ import {
   type TurnAutoCompact,
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
+import { withheldCommandIn } from '../adapters/utils/withheld-command.utils';
 import {
   type AnalysedRun,
   type AnalysedTeam,
@@ -220,6 +221,7 @@ import {
   resourceVerdict,
 } from '../utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../utils/host-review-comments';
+import { isHostRunRecordCall } from '../utils/host-run-records';
 import { isHostScheduleCall } from '../utils/host-schedules';
 import { isHostTaskLinkCall } from '../utils/host-task-link';
 import {
@@ -7004,6 +7006,13 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // the claim must stay the first thing that can be raced. A pure lookup
     // against this CLI's own static list — no probe, no await.
     const geniroCommand = this.adapterFor(run.agentKind).geniroCommandFor(text);
+    const withheld = withheldCommandIn(
+      text,
+      this.adapterFor(run.agentKind).getConfig().withheldCommands,
+    );
+    if (withheld !== null) {
+      throw new BadRequestException('COMMAND_WITHHELD', withheld.reason);
+    }
     // Nor is a message handed to — or started behind — a geniro compaction. On
     // a CLI whose compaction replaces the session, a follow-up interrupts the
     // summary prompt and the reply to it is what gets committed as the summary;
@@ -7230,6 +7239,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         (this.mcpGrants?.allows(runId, toolName) ?? false) ||
         // A step writes one line into this run's own history: `isHostMilestoneCall`.
         isHostMilestoneCall(hostServerName, toolName) ||
+        // The run's own outcome, goals and team notes: `isHostRunRecordCall`.
+        isHostRunRecordCall(hostServerName, toolName) ||
         // Called only on the user's own words; the link service refuses what
         // this chat's mode may not do: `isHostTaskLinkCall`.
         isHostTaskLinkCall(hostServerName, toolName) ||

@@ -86,9 +86,11 @@ import {
   HOST_BROWSER_TOOLS,
   HOST_COMPARISON_TOOL,
   HOST_GALLERY_TOOL,
+  HOST_GOALS_TOOL,
   HOST_MEMORY_TOOLS,
   HOST_METRICS_TOOL,
   HOST_MILESTONE_TOOL,
+  HOST_MONITOR_TOOL,
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
@@ -97,6 +99,7 @@ import {
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_TEAMS_TOOL,
+  HOST_RECORD_OUTCOME_TOOL,
   HOST_REMOVE_ACTION_TOOL,
   HOST_SAVE_PROJECT_TOOL,
   HOST_SEARCH_CHATS_TOOL,
@@ -15684,6 +15687,73 @@ describe('ChatService — approval modes (parity M1)', () => {
         .sinkFor(unattended.id, SINGLE_AGENT_NODE)!
         .decide('agent', named('delete_task'), {}),
     ).toBe(true);
+  });
+
+  it("runs a cursor chat's record calls from a script in 'ask' without a card, and still asks for delete_task", async () => {
+    const codeModeSinks = new CodeModeBroker();
+    const { service, cursor, itemDao } = setup({ codeModeSinks });
+    const asked = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(asked.id, 'hi');
+    await drain();
+    const named = (tool: string): string =>
+      `mcp__${HOST_MCP_SERVER_NAME}__${tool}`;
+    const sink = codeModeSinks.sinkFor(asked.id, SINGLE_AGENT_NODE)!;
+    expect(
+      sink.decide('agent', named(HOST_RECORD_OUTCOME_TOOL), {
+        answer: 'final',
+      }),
+    ).toBe(true);
+    expect(sink.decide('agent', named(HOST_GOALS_TOOL), {})).toBe(true);
+    expect(sink.decide('agent', named('delete_task'), {})).toBeNull();
+    expect(sink.decide('agent', named(HOST_MONITOR_TOOL), {})).toBeNull();
+
+    const title = `${HOST_MCP_SERVER_NAME}-${HOST_RECORD_OUTCOME_TOOL}: ${HOST_RECORD_OUTCOME_TOOL}`;
+    cursor.emit({
+      type: 'approval_request',
+      id: 'p-outcome',
+      toolName: title,
+      input: { answer: 'final' },
+    });
+    await drain();
+    expect(cursor.handles[0]!.respondApproval).toHaveBeenCalledWith(
+      'p-outcome',
+      true,
+      { answer: 'final' },
+    );
+    expect(
+      itemDao.items.some(
+        (i) => i.runId === asked.id && i.kind === 'approval_request',
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a message invoking a command the chat's CLI withholds, writing nothing and starting no turn", async () => {
+    const { service, cursor, itemDao } = setup();
+    const config = cursor.adapter.getConfig();
+    vi.spyOn(cursor.adapter, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    const chat = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await expect(
+      service.sendMessage(chat.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(cursor.start).not.toHaveBeenCalled();
+    expect(itemDao.items.filter((i) => i.runId === chat.id)).toEqual([]);
+    await service.sendMessage(chat.id, 'please explain /always-approve');
+    await drain();
+    expect(cursor.start).toHaveBeenCalledTimes(1);
   });
 
   describe('a script result that arrives after execute stopped waiting', () => {

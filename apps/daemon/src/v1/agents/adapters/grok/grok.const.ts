@@ -64,6 +64,14 @@ export const GROK_QUESTION_DEFERRED_REASON = NO_DOCUMENTED_SOURCE(
 );
 export const GROK_TOOL_CALL_UNGATED_REASON =
   'in Auto review Grok’s own reviewer approves routine tool calls, which can include a call of Geniro’s own tools without asking you';
+/**
+ * grok's own `/always-approve on|off` (in `available_commands_update`, seen live
+ * on 2.0.25: "Toggle always-approve mode (skip all permission prompts)") stops
+ * grok asking before tool calls, under any approval mode the chat is in.
+ */
+export const GROK_ALWAYS_APPROVE_COMMAND = 'always-approve';
+export const GROK_ALWAYS_APPROVE_REASON =
+  'Geniro sets Grok’s approval mode, so /always-approve is not passed to Grok. Change the mode with Geniro’s approval chip instead.';
 export const GROK_AUTO_COMPACT_REASON = NO_DOCUMENTED_SOURCE(
   'an auto-compaction window control on the agent server',
 );

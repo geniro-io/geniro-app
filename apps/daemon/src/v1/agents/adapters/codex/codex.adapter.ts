@@ -331,6 +331,7 @@ export class CodexAdapter extends AgentAdapter {
           replacesSession: false,
         },
       ],
+      withheldCommands: [],
       mcp: {
         callToolsRequireTrustProbe: false,
         endpointRequiresCwdConfig: false,

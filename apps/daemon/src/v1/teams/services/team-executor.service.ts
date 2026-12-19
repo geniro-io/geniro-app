@@ -42,6 +42,7 @@ import {
   type UntrustedFolder,
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
+import { withheldCommandIn } from '../../agents/adapters/utils/withheld-command.utils';
 import {
   type AttachmentWire,
   type BrowserHostCardInput,
@@ -331,6 +332,7 @@ import {
 } from '../../agents/utils/session-replacement-notes';
 import { createSessionIdSaver } from '../../agents/utils/session-saver';
 import {
+  snapshotAgentKinds,
   snapshotNodePoolProfiles,
   snapshotPoolKinds,
 } from '../../agents/utils/snapshot-config-dirs';
@@ -3642,6 +3644,15 @@ export class TeamExecutorService
         'RUN_ARCHIVED',
         'this run is archived — unarchive it to send a message',
       );
+    }
+    for (const kind of snapshotAgentKinds(run.teamSnapshot)) {
+      const withheld = withheldCommandIn(
+        text,
+        this.adapterFor(kind).getConfig().withheldCommands,
+      );
+      if (withheld !== null) {
+        throw new BadRequestException('COMMAND_WITHHELD', withheld.reason);
+      }
     }
     return run;
   }

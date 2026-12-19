@@ -1,6 +1,7 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import type { ModelsService } from '../../agents/services/models.service';
 import { ResourceCardService } from '../../agents/services/resource-card.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
 import type { AgentKind } from '../../runs/runs.types';
@@ -18,10 +19,13 @@ export function knownCliProfiles({
   named = [],
   projects = [],
   unsupported = null,
+  models = {},
 }: {
   named?: { name: string; configDir: string; agentKind: AgentKind }[];
   projects?: { agentKind: AgentKind | null; configDir: string | null }[];
   unsupported?: string | null;
+  /** The model ids each profile folder lists (`''` the default profile); a folder with no entry lists none. */
+  models?: Record<string, string[]>;
 } = {}): CliProfilesService {
   const em = { fork: () => em } as unknown as EntityManager;
   const resources = new ResourceCardService();
@@ -38,5 +42,13 @@ export function knownCliProfiles({
         }),
       }),
     } as unknown as AgentAdapterRegistry,
+    {
+      list: async (_kind: AgentKind, configDir: string | null = null) =>
+        (models[configDir ?? ''] ?? []).map((id) => ({
+          id,
+          label: id,
+          source: 'cli' as const,
+        })),
+    } as unknown as ModelsService,
   );
 }

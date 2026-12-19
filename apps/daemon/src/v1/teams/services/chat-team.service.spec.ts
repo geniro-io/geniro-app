@@ -47,6 +47,12 @@ const MANIFEST = {
   name: 'Manifest',
 };
 
+const WORK = {
+  agentKind: 'codex' as const,
+  configDir: '/profiles/work',
+  name: 'Work',
+};
+
 const reviewer = {
   ...dev,
   id: 'reviewer',
@@ -213,19 +219,38 @@ function build() {
   };
 
   const worked = new Set<string>();
+  const unfit = new Set<string>();
+  const known = [MANIFEST, WORK];
   const profiles = {
     cardNameOf: (configDir: string) =>
-      configDir === MANIFEST.configDir ? MANIFEST.name : 'folder',
-    find: vi.fn(async (agent: string, value: string) =>
-      value === MANIFEST.configDir && agent === MANIFEST.agentKind
-        ? { ok: true, profile: MANIFEST }
-        : {
+      known.find((profile) => profile.configDir === configDir)?.name ??
+      'folder',
+    find: vi.fn(async (agent: string, value: string) => {
+      const profile = known.find(
+        (candidate) =>
+          candidate.configDir === value && candidate.agentKind === agent,
+      );
+      return profile === undefined
+        ? {
             ok: false,
             code: 'CONFIG_DIR_UNKNOWN',
             message: `no profile ${value}`,
-          },
+          }
+        : { ok: true, profile };
+    }),
+    modelFit: vi.fn(
+      async (_agent: string, model: string, configDir: string | null) =>
+        unfit.has(`${configDir ?? ''}\n${model}`)
+          ? {
+              ok: false,
+              code: 'model_unavailable_for_profile',
+              message: `the model "${model}" is not offered by this profile`,
+            }
+          : { ok: true },
     ),
-  } as unknown as CliProfilesService;
+  } as unknown as CliProfilesService & {
+    modelFit: ReturnType<typeof vi.fn>;
+  };
   const nodeStates = {
     getByRunNode: vi.fn(async (_runId: string, memberId: string) => ({
       agentSessionId: null,
@@ -247,6 +272,8 @@ function build() {
   return {
     service,
     worked,
+    unfit,
+    profiles,
     runs,
     rows,
     held,
@@ -1129,6 +1156,109 @@ describe('ChatTeamService — the CLI profile of an agent', () => {
         await t.service.prepareChange('run-1', change(edit)),
       ).toMatchObject({ ok: false, code: 'CONFIG_DIR_UNKNOWN' });
     }
+  });
+
+  it('turns a model away from the profile it would run on, in a start, an add and an update, with no card', async () => {
+    const t = build();
+    t.runs.set('run-1', chatRun());
+    t.unfit.add(`${MANIFEST.configDir}\n${reviewer.model}`);
+
+    expect(
+      await t.service.prepareStart('run-1', {
+        ...startRequest,
+        team: { name: 'Builders', members: [reviewer] },
+      }),
+    ).toEqual({
+      ok: false,
+      code: 'model_unavailable_for_profile',
+      message: `Reviewer: the model "${reviewer.model}" is not offered by this profile`,
+    });
+
+    t.setTeam(teamWithCodex());
+    t.runs.set('run-1', teamRunOf('run-1', teamWithCodex()));
+    for (const edit of [
+      { op: 'add' as const, member: { ...reviewer, id: 'second' } },
+      {
+        op: 'update' as const,
+        memberId: 'reviewer',
+        model: reviewer.model,
+        configDir: MANIFEST.configDir,
+      },
+    ]) {
+      expect(
+        await t.service.prepareChange('run-1', change(edit)),
+      ).toMatchObject({ ok: false, code: 'model_unavailable_for_profile' });
+    }
+  });
+
+  it('puts the same model on the other profile when the agent names it, and starts the team with each agent on the profile it chose', async () => {
+    const t = build();
+    t.runs.set('run-1', chatRun());
+    t.unfit.add(`${MANIFEST.configDir}\n${reviewer.model}`);
+    const onWork = {
+      ...reviewer,
+      id: 'second',
+      name: 'Second',
+      configDir: WORK.configDir,
+    };
+
+    const result = await t.service.prepareStart('run-1', {
+      ...startRequest,
+      team: { name: 'Builders', members: [onWork] },
+    });
+
+    if (!result.ok || result.proposal.mode !== 'run-start') {
+      throw new Error('no start card');
+    }
+    expect(t.profiles.modelFit).toHaveBeenCalledWith(
+      'codex',
+      reviewer.model,
+      WORK.configDir,
+      true,
+    );
+    expect(result.proposal.members[0]!.member).toMatchObject({
+      model: reviewer.model,
+      profile: 'Work',
+    });
+    await t.service.carryOutVerdict(
+      'run-1',
+      'card-1',
+      result.proposal,
+      true,
+      undefined,
+      t.cards,
+    );
+    await t.held[0]!();
+    const started = t.executor.promoteChat!.mock.calls[0]![1] as Team;
+    expect(started.members.at(-1)).toMatchObject({
+      id: 'second',
+      model: reviewer.model,
+      configDir: WORK.configDir,
+    });
+  });
+
+  it("asks about the chat's own profile for an agent that takes it over, and about the default one otherwise", async () => {
+    const t = build();
+    t.runs.set(
+      'run-1',
+      chatRun({ agentKind: 'codex', configDir: MANIFEST.configDir }),
+    );
+    const { configDir: _unnamed, ...plain } = reviewer;
+
+    await t.service.prepareStart('run-1', {
+      ...startRequest,
+      team: { name: 'Builders', members: [plain] },
+    });
+    t.runs.set('run-1', chatRun());
+    await t.service.prepareStart('run-1', {
+      ...startRequest,
+      team: { name: 'Builders', members: [plain] },
+    });
+
+    expect(t.profiles.modelFit.mock.calls).toEqual([
+      ['codex', reviewer.model, MANIFEST.configDir, false],
+      ['codex', reviewer.model, null, true],
+    ]);
   });
 
   it('puts an added agent and one that has not worked yet on the profile, each named on the card', async () => {

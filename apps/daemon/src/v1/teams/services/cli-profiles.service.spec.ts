@@ -328,4 +328,97 @@ describe('CliProfilesService', () => {
       }
     });
   });
+
+  describe('modelFit', () => {
+    const listings = (): Record<string, string[]> => ({
+      '': ['gpt-5.6-sol', 'gpt-5.5'],
+      [dirOf('manifest')]: ['gpt-5.5'],
+      [dirOf('project')]: ['gpt-5.6-sol', 'gpt-5.5'],
+    });
+    const twoProfiles = () =>
+      build({
+        projects: [{ agentKind: 'codex', configDir: dirOf('project') }],
+        models: listings(),
+      });
+
+    it('turns a model away from a profile that lacks it while others list it, naming the profiles that do', async () => {
+      const profiles = twoProfiles();
+
+      const fit = await profiles.modelFit(
+        'codex',
+        'gpt-5.6-sol',
+        dirOf('manifest'),
+        true,
+      );
+
+      expect(fit).toEqual({
+        ok: false,
+        code: 'model_unavailable_for_profile',
+        message: `the model "gpt-5.6-sol" is not offered by the profile "Manifest"; Codex profiles that offer it: the CLI's default profile — leave configDir out; "project" — configDir ${configDirToken(dirOf('project'))}. Name one of them as configDir, or pick another model`,
+      });
+    });
+
+    it('lets the profile that lists the model, and a model every profile lists, through', async () => {
+      const profiles = twoProfiles();
+
+      expect(
+        await profiles.modelFit('codex', 'gpt-5.6-sol', dirOf('project'), true),
+      ).toEqual({ ok: true });
+      expect(
+        await profiles.modelFit('codex', 'gpt-5.5', dirOf('manifest'), true),
+      ).toEqual({ ok: true });
+    });
+
+    it('offers the default profile only where leaving configDir out lands on it', async () => {
+      const profiles = twoProfiles();
+
+      const fit = await profiles.modelFit(
+        'codex',
+        'gpt-5.6-sol',
+        dirOf('manifest'),
+        false,
+      );
+
+      expect(fit).toMatchObject({ ok: false });
+      expect((fit as { message: string }).message).not.toContain(
+        'default profile',
+      );
+      expect((fit as { message: string }).message).toContain(
+        configDirToken(dirOf('project')),
+      );
+    });
+
+    it('turns the default profile away too, when only a named one lists the model', async () => {
+      const profiles = build({
+        projects: [{ agentKind: 'codex', configDir: dirOf('project') }],
+        models: {
+          '': ['gpt-5.5'],
+          [dirOf('manifest')]: ['gpt-5.5'],
+          [dirOf('project')]: ['gpt-5.6-sol'],
+        },
+      });
+
+      const fit = await profiles.modelFit('codex', 'gpt-5.6-sol', null, true);
+
+      expect(fit).toMatchObject({
+        ok: false,
+        code: 'model_unavailable_for_profile',
+        message: expect.stringContaining('the default Codex profile') as string,
+      });
+    });
+
+    it('turns nothing away that no listing contradicts: a model nobody lists, a profile that lists nothing, an ollama model', async () => {
+      const profiles = twoProfiles();
+
+      expect(
+        await profiles.modelFit('codex', 'a-new-model', dirOf('manifest'), true),
+      ).toEqual({ ok: true });
+      expect(
+        await profiles.modelFit('codex', 'gpt-5.5', dirOf('stranger'), true),
+      ).toEqual({ ok: true });
+      expect(
+        await profiles.modelFit('codex', 'ollama/llama3', dirOf('manifest'), true),
+      ).toEqual({ ok: true });
+    });
+  });
 });

@@ -274,6 +274,20 @@ export class ChatTeamService {
           target.configDir = found.profile.configDir;
         }
       }
+      if (
+        target.model !== undefined &&
+        (edit.model !== undefined || edit.configDir !== undefined)
+      ) {
+        const fit = await this.profiles.modelFit(
+          target.agent,
+          target.model,
+          target.configDir ?? null,
+          target.configDir === undefined,
+        );
+        if (!fit.ok) {
+          return refused(fit.code, `${target.name}: ${fit.message}`);
+        }
+      }
       if (fields.length === 0 && edit.task === undefined) {
         return refused(
           'NOTHING_TO_CHANGE',
@@ -572,6 +586,17 @@ export class ChatTeamService {
         return refused(found.code, `${request.name}: ${found.message}`);
       }
       configDir = found.profile.configDir;
+    }
+    if (request.model !== undefined) {
+      const fit = await this.profiles.modelFit(
+        request.agent,
+        request.model,
+        configDir ?? null,
+        request.agent !== run.agentKind || run.configDir === null,
+      );
+      if (!fit.ok) {
+        return refused(fit.code, `${request.name}: ${fit.message}`);
+      }
     }
     return {
       id: request.id,

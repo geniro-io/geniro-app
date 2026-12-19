@@ -1521,7 +1521,7 @@ export function Settings({
                 title="Back to Settings"
                 aria-label="Back to Settings"
                 onClick={() => onSectionOpenChange?.(false)}
-                className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline">
+                className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline max-sm:size-touch">
                 <ChevronLeft aria-hidden="true" className="size-[20px]" />
               </button>
             </TitleLine>

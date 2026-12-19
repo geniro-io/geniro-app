@@ -105,16 +105,14 @@ export function ClampedText({
                 PHONE_TOUCH_REACH_CLASS,
                 toggleClassName,
               )}>
-              {onOpen !== undefined ? (
-                openLabel
-              ) : (
-                toggleLabel?.(expanded) ?? (
-                  <>
-                    <FoldChevron open={expanded} className="size-[12px]" />
-                    {expanded ? 'Show less' : 'Show more'}
-                  </>
-                )
-              )}
+              {onOpen !== undefined
+                ? openLabel
+                : (toggleLabel?.(expanded) ?? (
+                    <>
+                      <FoldChevron open={expanded} className="size-[12px]" />
+                      {expanded ? 'Show less' : 'Show more'}
+                    </>
+                  ))}
             </button>
           ) : null}
           {actions}

@@ -7,6 +7,7 @@ import { Button } from './ui/button';
 import { pushEscapeLayer } from './ui/escape-layers';
 import { focusOnNothing } from './ui/return-focus';
 import { TitleLine } from './ui/title-line';
+import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
 import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
@@ -209,7 +210,9 @@ export function SideSheet({
                 </span>
               )}
             </div>
-            {asPage ? <TitleLine>{actions}</TitleLine> : null}
+            {asPage ? (
+              <TitleLine className={PHONE_TOUCH_BAR_CLASS}>{actions}</TitleLine>
+            ) : null}
           </div>
         ) : null}
         {asPage ? <CoveredConnectionStrip /> : null}
@@ -223,7 +226,11 @@ export function SideSheet({
             <div className="flex min-w-0 flex-1 items-center gap-[8px]">
               {topBar}
             </div>
-            <div className="flex shrink-0 items-center gap-[4px]">
+            <div
+              className={cn(
+                'flex shrink-0 items-center gap-[4px]',
+                PHONE_TOUCH_BAR_CLASS,
+              )}>
               {asPage ? null : actions}
               <Button
                 type="button"
@@ -261,6 +268,7 @@ export function SideSheet({
           <div
             className={cn(
               'flex shrink-0 items-center gap-[4px]',
+              PHONE_TOUCH_BAR_CLASS,
               page && 'max-sm:hidden',
               topBar !== undefined && 'hidden',
             )}>

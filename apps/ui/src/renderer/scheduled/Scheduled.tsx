@@ -14,6 +14,7 @@ import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -343,7 +344,10 @@ export function Scheduled({
   const newButton = (
     <Button
       type="button"
-      className="gap-[6px] rounded-control max-sm:size-[34px] max-sm:rounded-full max-sm:px-0"
+      className={cn(
+        'gap-[6px] rounded-control max-sm:rounded-full max-sm:px-0',
+        PHONE_TOUCH_TILE_CLASS,
+      )}
       aria-label="New schedule"
       onClick={startNew}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />

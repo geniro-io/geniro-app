@@ -10,6 +10,7 @@ import { QuickFilters } from './quick-filters';
 import { RowActionsMenu } from './row-actions-menu';
 import { ThreadActionButton, ThreadHeadIcon } from './thread-head';
 import {
+  PHONE_TOUCH_BAR_CLASS,
   PHONE_TOUCH_REACH_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
 } from './ui/touch-reach';
@@ -33,7 +34,7 @@ function wearsTallReach(el: Element | null | undefined, what: string): void {
 }
 
 describe('the 40px phone press box of a dense toolbar', () => {
-  it("stands under the chat list header's ⋯, filter, new chat and its saved configurations", () => {
+  it("draws the chat list header's ⋯ and new chat as 40px tiles on a phone, the saved configurations' arrow only from sm up", () => {
     const el = render(
       <ChatListHeader
         archived={false}
@@ -69,22 +70,29 @@ describe('the 40px phone press box of a dense toolbar', () => {
     const chipRow = el.querySelector('[data-slot="quick-filters"]')!;
     expect(chipRow.className).toContain('max-sm:pt-[7px]');
     expect(chipRow.className).toContain('max-sm:pb-[11px]');
-    wearsTallReach(
-      el.querySelector('button[aria-label="More list actions"]'),
-      'More list actions',
+    const bar = el.querySelector('button[aria-label="More list actions"]')!
+      .parentElement!;
+    expect(bar.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_BAR_CLASS.split(' ')),
     );
+    expect(
+      el
+        .querySelector('button[aria-label="More list actions"]')!
+        .getAttribute('data-size'),
+    ).toBe('icon');
     wearsTallReach(
       el.querySelector('button[aria-label="Filter chats"]'),
       'Filter chats',
     );
-    wearsTallReach(
-      el.querySelector('button[aria-label="New chat"]'),
-      'New chat',
-    );
-    wearsTallReach(
-      el.querySelector('button[aria-label="Saved configurations"]'),
-      'Saved configurations',
-    );
+    const newChat = el
+      .querySelector('button[aria-label="New chat"]')!
+      .className.split(/\s+/);
+    expect(newChat).toContain('max-sm:size-touch');
+    const saved = el
+      .querySelector('button[aria-label="Saved configurations"]')!
+      .className.split(/\s+/);
+    expect(saved).toContain('max-sm:hidden');
+    expect(saved).toEqual(expect.arrayContaining(TALL));
   });
 
   it("stands under the archive chip's ✕ with the tight box, so the chip's text keeps its press", () => {

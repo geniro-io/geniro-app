@@ -71,17 +71,26 @@ describe('the phone press reach of the shared primitives', () => {
   it('draws a header action as a 28px control that is a 40px tile on a phone', () => {
     const el = render(
       <>
-        <Button data-testid="tile" variant="ghost" size="bar" aria-label="Search" />
+        <Button
+          data-testid="tile"
+          variant="ghost"
+          size="bar"
+          aria-label="Search"
+        />
         <Button data-testid="label" variant="ghost" size="bar-label">
           Change with chat
         </Button>
       </>,
     );
     const tile = names(el.querySelector('[data-testid="tile"]'));
-    expect(tile).toEqual(expect.arrayContaining(['size-control', 'max-sm:size-touch']));
+    expect(tile).toEqual(
+      expect.arrayContaining(['size-control', 'max-sm:size-touch']),
+    );
     expect(tile).not.toContain('max-sm:after:h-touch');
     const label = names(el.querySelector('[data-testid="label"]'));
-    expect(label).toEqual(expect.arrayContaining(['h-control', 'max-sm:h-touch']));
+    expect(label).toEqual(
+      expect.arrayContaining(['h-control', 'max-sm:h-touch']),
+    );
   });
 
   it('gives an interactive chip the press box and leaves a static one alone', () => {
@@ -121,7 +130,11 @@ describe('the phone press reach of the shared primitives', () => {
     }
     const strip = names(el.querySelector('[data-slot="tab-strip"]'));
     expect(strip).toEqual(
-      expect.arrayContaining(['overflow-x-auto', 'max-sm:-mt-[4px]', 'max-sm:pt-[4px]']),
+      expect.arrayContaining([
+        'overflow-x-auto',
+        'max-sm:-mt-[4px]',
+        'max-sm:pt-[4px]',
+      ]),
     );
   });
 
@@ -132,7 +145,9 @@ describe('the phone press reach of the shared primitives', () => {
     const toggle = el.querySelector('button')!;
     expect(toggle.textContent).toBe('Show more');
     expect(
-      toggle.querySelector('[data-slot="fold-chevron"]')!.getAttribute('data-state'),
+      toggle
+        .querySelector('[data-slot="fold-chevron"]')!
+        .getAttribute('data-state'),
     ).toBe('closed');
     expect(names(toggle)).toEqual(expect.arrayContaining(REACH));
   });
@@ -164,7 +179,9 @@ describe('the phone press reach of the shared primitives', () => {
       </>,
     );
     const fold = names(el.querySelector('[data-slot="section-fold"]'));
-    expect(fold).toEqual(expect.arrayContaining(['w-full', 'max-sm:min-h-touch']));
+    expect(fold).toEqual(
+      expect.arrayContaining(['w-full', 'max-sm:min-h-touch']),
+    );
     expect(fold).not.toContain('max-sm:after:h-touch');
     expect(
       el.querySelector('[data-slot="section-fold"] [data-slot="fold-chevron"]'),

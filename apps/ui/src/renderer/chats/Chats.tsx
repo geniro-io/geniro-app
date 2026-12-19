@@ -85,8 +85,8 @@ import {
   PanelResizeHandle,
   usePanelWidth,
 } from '../components/panel-resize';
-import { SplitButton } from '../components/split-button';
 import { ShowAllButton } from '../components/show-all';
+import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
@@ -339,7 +339,12 @@ import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
 import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
-import { NewChatButton } from './new-chat-button';
+import {
+  NewChatButton,
+  pickSavedConfiguration,
+  type SavedConfigurationActions,
+  savedConfigurationGroups,
+} from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
 import {
   NEW_MESSAGES_DIVIDER_SLOT,
@@ -7920,6 +7925,21 @@ export function Chats({
     },
     [newChat, seedComposerTarget, chooseFolder, git, setError],
   );
+  const savedConfigurationActions: SavedConfigurationActions = {
+    onApply: (config) => void applyRunConfigToComposer(config),
+    onCreate: () => {
+      setRunConfigPickerMode('new');
+      setRunConfigPickerOpen(true);
+    },
+    onManage: () => {
+      if (onOpenProject) {
+        onOpenProject(composerProject.projectId);
+        return;
+      }
+      setRunConfigPickerMode('list');
+      setRunConfigPickerOpen(true);
+    },
+  };
 
   // What each composer's error strip shows. The screen-level `error` wins, then
   // the shared attachment reader, then that composer's own git read — and the
@@ -13167,6 +13187,18 @@ export function Chats({
                               setSessionAgent(agentKind);
                               setSessionPickerOpen(true);
                             }}
+                            savedConfigurations={{
+                              groups: savedConfigurationGroups(
+                                runConfigs,
+                                projects,
+                              ),
+                              onPick: (value) =>
+                                pickSavedConfiguration(
+                                  value,
+                                  runConfigs,
+                                  savedConfigurationActions,
+                                ),
+                            }}
                             filter={listFilter}
                             onFilter={setListFilter}
                             waitingCount={listCounts.waiting}
@@ -13179,21 +13211,7 @@ export function Chats({
                                   newChat();
                                   setMobileComposeOpen(true);
                                 }}
-                                onApply={(config) =>
-                                  void applyRunConfigToComposer(config)
-                                }
-                                onCreate={() => {
-                                  setRunConfigPickerMode('new');
-                                  setRunConfigPickerOpen(true);
-                                }}
-                                onManage={() => {
-                                  if (onOpenProject) {
-                                    onOpenProject(composerProject.projectId);
-                                    return;
-                                  }
-                                  setRunConfigPickerMode('list');
-                                  setRunConfigPickerOpen(true);
-                                }}
+                                {...savedConfigurationActions}
                               />
                             }
                           />

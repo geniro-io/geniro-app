@@ -93,6 +93,7 @@ import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import {
   useKeptEachWhileSame,
@@ -1346,7 +1347,7 @@ export function CommandCenter({
       size={narrow ? 'icon' : 'sm'}
       className={cn(
         sidebar === 'timeline' && 'bg-accent text-foreground',
-        narrow && 'size-[34px]',
+        narrow && PHONE_TOUCH_TILE_CLASS,
       )}
       data-slot="command-center-timeline-toggle"
       aria-pressed={sidebar === 'timeline'}

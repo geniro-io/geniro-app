@@ -36,6 +36,7 @@ import { Chip, ChipChevron } from '../components/ui/chip';
 import { Row } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
@@ -157,6 +158,7 @@ export function Stats({
               type="button"
               variant="ghost"
               size="icon"
+              className={PHONE_TOUCH_TILE_CLASS}
               aria-label="Back"
               onClick={back}>
               <ChevronLeft aria-hidden="true" />

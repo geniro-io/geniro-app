@@ -148,12 +148,70 @@ export function MemberRow({
 }
 
 /**
+ * The right column of a disclosure row: the agent's parts and its approval, a
+ * dot between neighbours. A dot belongs to the item beside it (after it from
+ * 481px, where the lines hang from the right edge; before it below, where
+ * they hang from the left) and the list is shifted a dot's width past that
+ * edge inside a clipping box, so the dot of the item that stands first or last
+ * on a wrapped line falls outside the box and never ends or starts a line.
+ * From 481px the approval stands on a line of its own.
+ */
+function RunLine({
+  parts,
+  approval,
+}: {
+  parts: readonly React.ReactNode[];
+  approval: React.ReactNode;
+}): React.JSX.Element {
+  const entries = [
+    ...parts.map((part, index) => ({
+      key: `part-${index}`,
+      node: part,
+      className: '',
+    })),
+    ...(approval === undefined
+      ? []
+      : [
+          {
+            key: 'approval',
+            node: approval,
+            className:
+              'block text-muted-foreground @max-[480px]:inline-block',
+          },
+        ]),
+  ];
+  return (
+    <span data-slot="member-run" className="block max-w-full overflow-hidden">
+      <span className="block -mr-[10px] @max-[480px]:mr-0 @max-[480px]:-ml-[10px]">
+        {entries.map((entry) => (
+          <span
+            key={entry.key}
+            data-slot="member-run-item"
+            className={cn(
+              'relative inline-block max-w-full pr-[10px] align-top @max-[480px]:pr-0 @max-[480px]:pl-[10px]',
+              entry.className,
+            )}>
+            {entry.node}
+            <span
+              aria-hidden="true"
+              className="absolute top-0 right-0 w-[10px] text-center @max-[480px]:right-auto @max-[480px]:left-0">
+              ·
+            </span>
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/**
  * One member as a row of a block that opens in place rather than navigating —
  * a team card's member: the avatar, the name with its marks, the role (which
  * wraps) and any `lines` under it (what a change sets, a task), and at the
- * right `run` (`claude · sonnet · high`, wrapping past 60% of the row) over
- * `approval`. Below a 480px
- * block the right column moves under the role, on one line. With `children`
+ * right `run` (its parts: `claude`, `sonnet`, `high`, wrapping past 60% of the
+ * row) over `approval`. Below a 480px block the right column moves under the
+ * role and the approval joins the run's line. A dot stands between neighbours
+ * and never ends or starts a wrapped line (`RunLine`). With `children`
  * the row is a disclosure: pressing it shows them under the row. `gone` dims
  * the row and strikes its name.
  */
@@ -177,7 +235,7 @@ export function MemberDisclosureRow({
   marks?: React.ReactNode;
   role?: React.ReactNode;
   lines?: React.ReactNode;
-  run?: React.ReactNode;
+  run?: readonly React.ReactNode[];
   approval?: React.ReactNode;
   open?: boolean;
   onToggle?: () => void;
@@ -199,16 +257,8 @@ export function MemberDisclosureRow({
         struck={gone}
       />
       {run === undefined && approval === undefined ? null : (
-        <span className="flex max-w-[60%] min-w-0 shrink-0 flex-col items-end gap-[1px] text-right [overflow-wrap:anywhere] text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:max-w-full @max-[480px]:basis-full @max-[480px]:flex-row @max-[480px]:flex-wrap @max-[480px]:items-center @max-[480px]:gap-x-[3px] @max-[480px]:pl-[36px] @max-[480px]:text-left">
-          {run === undefined ? null : <span>{run}</span>}
-          {run === undefined || approval === undefined ? null : (
-            <span aria-hidden="true" className="hidden @max-[480px]:inline">
-              ·
-            </span>
-          )}
-          {approval === undefined ? null : (
-            <span className="text-muted-foreground">{approval}</span>
-          )}
+        <span className="flex max-w-[60%] min-w-0 shrink-0 flex-col items-end text-right [overflow-wrap:anywhere] text-[12px] leading-[18px] text-hint tabular-nums @max-[480px]:max-w-full @max-[480px]:basis-full @max-[480px]:items-start @max-[480px]:pl-[36px] @max-[480px]:text-left">
+          <RunLine parts={run ?? []} approval={approval} />
         </span>
       )}
     </>

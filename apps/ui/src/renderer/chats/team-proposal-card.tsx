@@ -783,7 +783,7 @@ function RunMemberRow({
               ...(member.profile === undefined
                 ? []
                 : [`Profile ${member.profile ?? 'default'}`]),
-            ].join(' · '),
+            ],
           })}
       {...(member.approval === undefined
         ? {}

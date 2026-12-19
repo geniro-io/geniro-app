@@ -123,6 +123,11 @@ const memberRow = (el: HTMLElement, id: string): HTMLElement =>
     '[data-member="' + id + '"], [data-agent="' + id + '"]',
   )!;
 
+const runOf = (row: HTMLElement): string =>
+  [...row.querySelectorAll('[data-slot="member-run-item"]')]
+    .map((item) => item.textContent!.replace(/·$/, ''))
+    .join(' · ');
+
 const openMember = (el: HTMLElement, id: string): void => {
   const press = memberRow(el, id).querySelector<HTMLButtonElement>(
     'button[aria-expanded]',
@@ -221,7 +226,7 @@ describe('a card that sets a picture', () => {
     const created = await shown({ input: NEW_PICTURED_ON_PROFILE_PROPOSAL });
     const row = memberRow(created, 'reviewer');
     expect(portraitSrc(row)).toContain(PROPOSED_PICTURE_ID);
-    expect(row.textContent).toContain('· Profile Work account');
+    expect(runOf(row)).toContain('· Profile Work account');
   });
 
   it('sends the square before the approval, with the note typed', async () => {
@@ -401,9 +406,7 @@ describe('TeamProposalCard', () => {
     };
     const el = render(card({ input }));
 
-    expect(memberRow(el, 'coder').textContent).toContain(
-      '· Profile Work account',
-    );
+    expect(runOf(memberRow(el, 'coder'))).toContain('· Profile Work account');
     expect(
       others.map(({ id }) =>
         memberRow(el, id as string).textContent?.includes('Profile'),
@@ -1706,15 +1709,15 @@ describe('run_team cards', () => {
     expect(plan.querySelectorAll('li')).toHaveLength(3);
     expect(plan.textContent).toContain('This chat merges the two results');
     expect(memberRow(el, 'agent').textContent).toContain('This chat');
-    expect(memberRow(el, 'agent').textContent).toContain('claude · default');
+    expect(runOf(memberRow(el, 'agent'))).toContain('claude · default');
     expect(memberRow(el, 'agent').textContent).toContain(
       'Coordinates the team',
     );
     expect(memberRow(el, 'coder').textContent).toContain(
       'Task Change the parser and the card',
     );
-    expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
-    expect(memberRow(el, 'reviewer').textContent).toContain(
+    expect(runOf(memberRow(el, 'coder'))).toContain('claude · sonnet');
+    expect(runOf(memberRow(el, 'reviewer'))).toContain(
       'codex · default · Profile Manifest lab',
     );
     expect(memberRow(el, 'coder').textContent).not.toContain('Profile');
@@ -1747,13 +1750,13 @@ describe('run_team cards', () => {
       }),
     );
 
-    expect(memberRow(el, 'agent').textContent).toContain(
+    expect(runOf(memberRow(el, 'agent'))).toContain(
       'claude · default · Profile default',
     );
-    expect(memberRow(el, 'coder').textContent).toContain(
+    expect(runOf(memberRow(el, 'coder'))).toContain(
       'claude · sonnet · Profile default',
     );
-    expect(memberRow(el, 'reviewer').textContent).toContain(
+    expect(runOf(memberRow(el, 'reviewer'))).toContain(
       'codex · default · Profile Manifest lab',
     );
     expect(memberRow(render(startCard()), 'coder').textContent).not.toContain(
@@ -1938,7 +1941,7 @@ describe('run_team cards', () => {
     expect(el.querySelectorAll('[data-slot="run-team-plan"] li')).toHaveLength(
       3,
     );
-    expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
+    expect(runOf(memberRow(el, 'coder'))).toContain('claude · sonnet');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 

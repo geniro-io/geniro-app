@@ -345,6 +345,7 @@ import {
   NewMessagesDivider,
 } from './new-messages-divider';
 import { browserImageCodec } from './normalize-image';
+import { type LineBox, lineBoxOf, placeShift } from './new-messages-place';
 import {
   callTargetOf,
   notSentDeliveryIds,
@@ -8748,9 +8749,9 @@ export function Chats({
     landOnNewAtRef.current = Date.now();
     setLandOnNewTick((tick) => tick + 1);
   }, []);
-  const returnToThread = useLatestCallback((): boolean => {
-    if (activeRunId === null || threadOpening || !followingRef.current) {
-      return false;
+  const returnToThread = useLatestCallback((): void => {
+    if (activeRunId === null || threadOpening) {
+      return;
     }
     const seq = newFromOf(
       readReadMark(activeRunId),
@@ -8758,7 +8759,7 @@ export function Chats({
       activeRun?.seenAt ?? null,
     );
     if (seq === null || newestSeqRef.current <= seq) {
-      return false;
+      return;
     }
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
@@ -8767,8 +8768,6 @@ export function Chats({
         seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
       };
     });
-    armLandOnNew();
-    return true;
   }, []);
   useEffect(() => {
     if (activeRunId !== null) {
@@ -8817,6 +8816,7 @@ export function Chats({
         keepSeen();
         shownRef.current = false;
       } else if (active) {
+        landOnNewAtRef.current = null;
         shownRef.current = true;
         returnToThread();
       }
@@ -8866,6 +8866,35 @@ export function Chats({
     }
   }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
   /**
+  const lineBoxRef = useRef<{ runId: string | null; box: LineBox | null }>({
+    runId: null,
+    box: null,
+  });
+  useLayoutEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (!scroller || !active) {
+      return;
+    }
+    const after = lineBoxOf(scroller);
+    const held = lineBoxRef.current;
+    const before = held.runId === activeRunId ? held.box : null;
+    lineBoxRef.current = { runId: activeRunId, box: after };
+    if (
+      pendingScrollRef.current ||
+      landingHeldRef.current !== null ||
+      touchGuardRef.current.active(Date.now())
+    ) {
+      return;
+    }
+    if (followingRef.current) {
+      followTail(scroller);
+      return;
+    }
+    const shift = placeShift(scroller.scrollTop, before, after);
+    if (shift !== 0) {
+      scroller.scrollTop += shift;
+    }
+  }, [active, activeRunId, newMessagesKey, newMessages.inside, newFrom]);
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
    */
@@ -9054,13 +9083,14 @@ export function Chats({
       keepSeen();
       shownRef.current = false;
       return;
+      landOnNewAtRef.current = null;
     }
     shownRef.current = document.visibilityState === 'visible';
     const scroller = transcriptEndRef.current?.parentElement;
-    if (!scroller || !followingRef.current || returnToThread()) {
-      return;
+    returnToThread();
+    if (scroller && followingRef.current) {
+      followTail(scroller);
     }
-    followTail(scroller);
   }, [active, keepSeen, returnToThread]);
   /**
    * Keep paging while what is loaded does not FILL the pane.

@@ -3101,7 +3101,7 @@ describe('Chats transcript auto-scroll', () => {
     }
   });
 
-  it('keeps the line where it stood for a reader above the tail who comes back from another view, so nothing moves under them', async () => {
+  it('puts the line at the first row that came while a reader above the tail was on another view, and moves nothing under them', async () => {
     api.listChats.mockResolvedValue([
       run1,
       { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
@@ -3185,7 +3185,9 @@ describe('Chats transcript auto-scroll', () => {
       });
       await setActive(true);
 
-      expect(rowAfterLine(container)).toContain('came while away');
+      expect(rowAfterLine(container)).toContain(
+        'came while on the command center',
+      );
       expect(scroller.scrollTop).toBe(readingAt);
     } finally {
       for (const spy of spies) {
@@ -3749,7 +3751,7 @@ describe('Chats transcript auto-scroll', () => {
       });
     });
 
-    it('brings a reader who was at the tail to the first row that came meanwhile, not past it', async () => {
+    it('keeps a reader who was at the tail at the tail, with the line at the first row that came meanwhile', async () => {
       api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
       const { client, emitItem } = makeClient();
       const container = await mount(client);
@@ -3802,13 +3804,18 @@ describe('Chats transcript auto-scroll', () => {
       await showPage('visible');
 
       expect(rowAfterLine(container)).toContain('came while hidden');
-      expect(scroller.scrollTop).toBe(3600 + 400 - 8);
-      expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
+      expect(scroller.scrollTop).toBe(3600);
+      expect(Element.prototype.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 6000 }),
+      );
       rects.mockRestore();
+      (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
       await act(async () => {
         emitItem(msg(3, 'assistant', 'streamed after the return'));
       });
-      expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
+      expect(Element.prototype.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 6000 }),
+      );
     });
 
     it('keeps a reader who was above the tail where they were', async () => {
@@ -3839,6 +3846,71 @@ describe('Chats transcript auto-scroll', () => {
 
       expect(scroller.scrollTop).toBe(1000);
       expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
+      expect(rowAfterLine(container)).toContain('came while hidden');
+    });
+
+    it('puts the line in above the reader’s view without moving the text they are reading', async () => {
+      api.listRunItems.mockResolvedValue([
+        msg(1, 'assistant', 'read before'),
+        msg(2, 'assistant', 'read earlier'),
+        msg(3, 'assistant', 'reading this'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const scroller = [...container.querySelectorAll('div')].find((el) =>
+        el.className.includes('overflow-y-auto'),
+      )!;
+      let top = 3600;
+      Object.defineProperty(scroller, 'scrollHeight', {
+        value: 4000,
+        configurable: true,
+      });
+      Object.defineProperty(scroller, 'clientHeight', {
+        value: 400,
+        configurable: true,
+      });
+      Object.defineProperty(scroller, 'scrollTop', {
+        get: () => top,
+        set: (value: number) => {
+          top = value;
+        },
+        configurable: true,
+      });
+      scroller.dispatchEvent(new Event('scroll'));
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -2600 }));
+      top = 1000;
+      scroller.dispatchEvent(new Event('scroll'));
+      const lineTop = 500;
+      const lineHeight = 34;
+      const rects = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const isLine =
+            this.getAttribute('data-slot') === 'new-messages-divider';
+          const at = isLine ? lineTop - top : 0;
+          return {
+            top: at,
+            bottom: at + (isLine ? lineHeight : 0),
+            left: 0,
+            right: 0,
+            width: 0,
+            height: isLine ? lineHeight : 0,
+          } as DOMRect;
+        });
+      try {
+        await showPage('hidden');
+        localStorage.setItem(
+          'geniro.readMark.r1',
+          JSON.stringify({ seq: 1, at: Date.now() - 1_000 }),
+        );
+        await showPage('visible');
+
+        expect(rowAfterLine(container)).toContain('read earlier');
+        expect(top).toBe(1000 + lineHeight);
+      } finally {
+        rects.mockRestore();
+      }
     });
   });
 

@@ -222,7 +222,6 @@ describe('startRenderer', () => {
 
   it('on a paired device, puts the pairing screen back when the Mac revokes the pairing', async () => {
     mocks.remote = true;
-    mocks.pairingLost = null;
     mocks.getSettings.mockReturnValue(new Promise(() => {}));
     const render = vi.fn();
     mocks.createRoot.mockImplementation(() => ({ render, unmount: vi.fn() }));

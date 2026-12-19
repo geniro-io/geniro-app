@@ -186,6 +186,15 @@ export function useThreadPullRequests(
     void read(refs);
   }, [refs, read]);
 
+  const notFound = refs
+    .filter((ref) => byKey.get(keyOf(ref))?.unread === 'not-found')
+    .map(keyOf)
+    .join('\n');
+  const polled = useMemo(() => {
+    const skipped = new Set(notFound.split('\n'));
+    return refs.filter((ref) => !skipped.has(keyOf(ref)));
+  }, [refs, notFound]);
+
   useEffect(() => {
     // Returning to the window is when the answer may have changed: a pull
     // request is merged or closed on GitHub, which is somewhere else by
@@ -197,7 +206,7 @@ export function useThreadPullRequests(
       ) {
         return;
       }
-      void read(refs);
+      void read(polled);
     };
     window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onReturn);
@@ -205,13 +214,13 @@ export function useThreadPullRequests(
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [refs, read]);
+  }, [polled, read]);
 
-  const polling = refs.some((ref) => {
+  const polling = polled.some((ref) => {
     const answered = byKey.get(keyOf(ref));
     return (
       answered === undefined ||
-      (answered.unread !== undefined && answered.unread !== 'not-found') ||
+      answered.unread !== undefined ||
       answered.pullRequest?.state === 'open'
     );
   });
@@ -225,7 +234,7 @@ export function useThreadPullRequests(
       clearInterval(timer);
       timer = undefined;
       if (document.visibilityState === 'visible') {
-        timer = setInterval(() => void read(refs), OPEN_REFRESH_MS);
+        timer = setInterval(() => void read(polled), OPEN_REFRESH_MS);
       }
     };
     sync();
@@ -234,7 +243,7 @@ export function useThreadPullRequests(
       document.removeEventListener('visibilitychange', sync);
       clearInterval(timer);
     };
-  }, [polling, refs, read]);
+  }, [polling, polled, read]);
 
   const refresh = useLatestCallback(() => {
     readAt.current = 0;

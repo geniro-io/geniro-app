@@ -925,6 +925,54 @@ describe('useThreadPullRequests refresh triggers', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
+  it('leaves a ref the host says does not exist out of the timer’s reads while an open one and a failed one keep the timer on, and a pressed refresh still reads all three', async () => {
+    const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+      store: null,
+    };
+    const Mixed = (): null => {
+      seen.store = useThreadPullRequests([
+        {
+          pullRequests: [
+            row('platform', 5, 1),
+            row('platform', 6, 2),
+            row('private-repo', 7, 3),
+          ],
+        },
+      ]);
+      return null;
+    };
+    asked.mockImplementation(async (refs) =>
+      (await answer(refs)).map((result) =>
+        result.ref.number === 6
+          ? { ref: result.ref, pullRequest: null, unread: 'not-found' as const }
+          : result.ref.number === 7
+            ? { ref: result.ref, pullRequest: null, unread: 'failed' as const }
+            : result,
+      ),
+    );
+    act(() => root?.unmount());
+    root = openRoot(container).root;
+    await act(async () => {
+      root?.render(<Mixed />);
+    });
+    await advance(1);
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([5, 7]);
+
+    asked.mockClear();
+    await act(async () => {
+      seen.store!.refresh();
+    });
+
+    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([
+      5, 6, 7,
+    ]);
+  });
+
   it('keeps polling a ref the host could not answer this time', async () => {
     asked.mockImplementation((refs) =>
       Promise.resolve(

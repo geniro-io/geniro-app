@@ -22,11 +22,7 @@ import {
   type GeniroToolsMode,
   NO_CODE_MODE_BRIDGES,
 } from '../chat.types';
-import {
-  type AnswerLane,
-  answerLaneNote,
-  type LessonsLane,
-} from './answer-lane';
+import { type AnswerLane, answerLaneNote } from './answer-lane';
 import { goalClosingStatusesText } from './goal-closing-text';
 import { FLAG_ISSUE_MOMENTS } from './host-flag-issue';
 import {

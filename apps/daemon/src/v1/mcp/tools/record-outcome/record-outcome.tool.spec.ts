@@ -82,6 +82,8 @@ describe('record_outcome with an empty main_page', () => {
     expect(recordThread.mock.calls[0]?.[3]).toMatchObject({
       mainPage: 'nope',
     });
-    expect(answer.content[0]?.text).toContain('names no page this thread published');
+    expect(answer.content[0]?.text).toContain(
+      'names no page this thread published',
+    );
   });
 });

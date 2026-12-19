@@ -761,6 +761,28 @@ describe('ReportRecommendationsTool — a patch is refused in the words of a who
     );
   });
 
+  it('gives a patched confidence sent as a string such as "80%" the scale too, never coercing it', async () => {
+    const { report, written } = setup('dev-team');
+
+    const result = await report({
+      patch: {
+        items: [
+          {
+            id: 'W-1',
+            impact: { ...item('W-1').impact, confidence: '80%' },
+          },
+        ],
+      },
+    });
+
+    const text = result.content[0]!.text;
+    expect(result.isError).toBe(true);
+    expect(text).toContain('patch.items.0.impact.confidence: ');
+    expect(text).toContain('integer 1..5, not a percentage');
+    expect(text).not.toContain('expected number');
+    expect(written).toEqual([]);
+  });
+
   it('says every problem of a patch at once', async () => {
     const { report } = setup('dev-team');
 

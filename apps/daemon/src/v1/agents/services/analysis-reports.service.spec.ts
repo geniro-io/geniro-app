@@ -1579,6 +1579,41 @@ describe('AnalysisReportsService — a refusal names the limit of the field it i
     },
   );
 
+  it('answers a confidence sent as a string such as "80%" with the same scale, and records nothing', async () => {
+    const { report, written } = teamReporter();
+
+    const filed = await report(
+      {
+        whole: cardWith({
+          impact: { ...ITEM.impact, confidence: '80%' as unknown as number },
+        }),
+      },
+      index,
+      null,
+    );
+
+    expect(reasonOf(filed)).toContain('items.0.impact.confidence: ');
+    expect(reasonOf(filed)).toContain('integer 1..5, not a percentage');
+    expect(reasonOf(filed)).not.toContain('expected number');
+    expect(written).toEqual([]);
+  });
+
+  it('still says a confidence left out is missing, not that it is out of range', async () => {
+    const { report } = teamReporter();
+    const { confidence: _left, ...withoutConfidence } = ITEM.impact;
+
+    const filed = await report(
+      { whole: cardWith({ impact: withoutConfidence as typeof ITEM.impact }) },
+      index,
+      null,
+    );
+
+    expect(reasonOf(filed)).toContain(
+      'items.0.impact.confidence: Invalid input: expected number, received undefined',
+    );
+    expect(reasonOf(filed)).not.toContain('not a percentage');
+  });
+
   it.each([1, 5])('takes a confidence of %s', async (confidence) => {
     const { report } = teamReporter();
 

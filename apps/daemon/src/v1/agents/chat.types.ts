@@ -830,7 +830,10 @@ const RecommendationImpactSchema = z.object({
     .max(400)
     .describe('Which figures or spans the estimates are drawn from'),
   confidence: z
-    .number()
+    .number({
+      error: (issue) =>
+        issue.input === undefined ? undefined : CONFIDENCE_SCALE,
+    })
     .int({ error: CONFIDENCE_SCALE })
     .min(CONFIDENCE_MIN, { error: CONFIDENCE_SCALE })
     .max(CONFIDENCE_MAX, { error: CONFIDENCE_SCALE })

@@ -428,6 +428,7 @@ import {
   accountsWithErrors,
   rowLoginOf,
   runAccountsOf,
+  seatsOf,
   type SignInRow,
   signInRowsOf,
   withSignInUnderWay,
@@ -508,6 +509,7 @@ import {
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
+  withheldCommandsFor,
   withheldSlashCommand,
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
@@ -3506,10 +3508,12 @@ export function Chats({
     { id: string; name: string; agentKinds: CliKind[] }[]
   >([]);
   const [triggerId, setTriggerId] = useState('');
+  const [teamTargetMembers, setTeamTargetMembers] = useState<TeamMember[]>([]);
   useEffect(() => {
     if (!teamSlug) {
       setTriggers([]);
       setTriggerId('');
+      setTeamTargetMembers([]);
       return;
     }
     let stale = false;
@@ -3525,11 +3529,13 @@ export function Chats({
         }));
         setTriggers(entries);
         setTriggerId(entries[0]?.id ?? '');
+        setTeamTargetMembers(team.members);
       })
       .catch(() => {
         if (!stale) {
           setTriggers([]);
           setTriggerId('');
+          setTeamTargetMembers([]);
         }
       });
     return () => {
@@ -7547,12 +7553,31 @@ export function Chats({
   // it in a click handler, which cannot run before the render that produced
   // this list has committed.
   skillsRef.current = skills;
+  // A team message is refused for every CLI of the team, as the daemon refuses it, not only for the lead the `/` list asks.
   withheldCommandsRef.current = useMemo(() => {
-    const kinds = new Set(skillTargets.map((target) => target.kind));
-    return (capabilities?.withheldCommands ?? [])
-      .filter((row) => kinds.has(row.agent))
-      .flatMap((row) => row.commands);
-  }, [capabilities, skillTargets]);
+    const team =
+      activeRunId !== null
+        ? activeRun?.teamId
+          ? wfNodes.agents
+          : null
+        : teamSlug
+          ? teamTargetMembers
+          : null;
+    return withheldCommandsFor(
+      capabilities?.withheldCommands ?? [],
+      team === null
+        ? skillTargets.map((target) => target.kind)
+        : team.flatMap(seatsOf).map((seat) => seat.agent),
+    );
+  }, [
+    capabilities,
+    skillTargets,
+    activeRunId,
+    activeRun?.teamId,
+    wfNodes.agents,
+    teamSlug,
+    teamTargetMembers,
+  ]);
   // The model rows come from the CLI itself — never a list baked into the app.
   // Which CLI to ask follows whichever composer is on screen: an open chat's
   // own agent, or the agent the next run would start (none for a team,

@@ -3646,6 +3646,9 @@ export class TeamExecutorService
         'this run is archived — unarchive it to send a message',
       );
     }
+    if (run.teamSnapshot === null) {
+      await this.runTeams.teamOf(run, em);
+    }
     this.refuseWithheldCommandIn(run.teamSnapshot, text);
     return run;
   }

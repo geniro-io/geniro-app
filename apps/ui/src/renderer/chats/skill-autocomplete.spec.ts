@@ -8,6 +8,7 @@ import {
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
+  withheldCommandsFor,
   withheldSlashCommand,
 } from './skill-autocomplete';
 
@@ -203,5 +204,22 @@ describe('withheldSlashCommand', () => {
       withheldSlashCommand('/Users/me/always-approve', withheld),
     ).toBeNull();
     expect(withheldSlashCommand('/always-approve', [])).toBeNull();
+  });
+});
+
+describe('withheldCommandsFor', () => {
+  const grok = [{ name: 'always-approve', reason: 'Geniro decides.' }];
+  const capabilities = [
+    { agent: 'claude' as const, commands: [] },
+    { agent: 'grok' as const, commands: grok },
+  ];
+
+  it('takes the commands of every CLI given, a lead that withholds none beside it', () => {
+    expect(withheldCommandsFor(capabilities, ['claude', 'grok'])).toEqual(grok);
+  });
+
+  it('takes none for CLIs that withhold none or are not given', () => {
+    expect(withheldCommandsFor(capabilities, ['claude'])).toEqual([]);
+    expect(withheldCommandsFor(capabilities, [])).toEqual([]);
   });
 });

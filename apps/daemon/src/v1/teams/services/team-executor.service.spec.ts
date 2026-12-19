@@ -2215,6 +2215,43 @@ describe('TeamExecutorService', () => {
     await drain();
   });
 
+  it("refuses a message into a run kept with no team copy when its library team's member CLI withholds the command", async () => {
+    const { service, claude, cursor, itemDao, runDao, storeGet } = setup();
+    const run = await service.startRun({
+      slug: 'old-run',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const row = runDao.runs.get(run.id)!;
+    row.teamSnapshot = null;
+    row.teamBaseSnapshot = null;
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    storeGet.mockResolvedValue({
+      slug: 'old-run',
+      team: teamOf(
+        [member('a'), member('b', { agent: 'cursor-agent' as const })],
+        { name: 'one' },
+      ),
+    });
+
+    await expect(
+      service.sendMessage(run.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+  });
+
   it("refuses a new run whose first message invokes a command a member's pool CLI withholds, creating nothing", async () => {
     const { service, claude, cursor, itemDao, runDao } = setup();
     const config = cursor.getConfig();

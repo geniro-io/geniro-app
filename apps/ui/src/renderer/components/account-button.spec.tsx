@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AccountButton } from './account-button';
 
@@ -51,8 +52,8 @@ describe('AccountButton', () => {
   it('spins and refuses a second press while its sign-in is being asked for', () => {
     const onSignIn = vi.fn();
     const button = render({ signingIn: true, onSignIn })!;
-    expect(button.textContent).toBe('Signing in…');
-    expect(button.disabled).toBe(true);
+    expect(isBusyButton(button)).toBe(true);
+    expect(button.textContent).toContain('Sign in');
     act(() => button.click());
     expect(onSignIn).not.toHaveBeenCalled();
   });

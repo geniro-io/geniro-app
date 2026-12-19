@@ -111,7 +111,7 @@ export function ArtifactSaveButton({
       type="button"
       variant="ghost"
       size="icon"
-      disabled={saver.saving}
+      busy={saver.saving}
       className={cn(
         'shrink-0 text-muted-foreground',
         className ?? 'max-sm:size-touch',

@@ -86,6 +86,11 @@ const STATUS_ICON = {
 
 type GoalClosingStatus = CloseRunGoalDtoGoalClosingStatus;
 
+interface GoalRequest {
+  kind: 'edit' | 'add' | 'close' | 'reopen';
+  goalId: string | null;
+}
+
 const CLOSING_OPTIONS: { id: GoalClosingStatus; label: string }[] = [
   { id: 'achieved', label: 'Achieved' },
   { id: 'not_achieved', label: 'Not achieved' },
@@ -152,13 +157,21 @@ export function GoalsList({
     (text) => text.trim().length === 0,
   );
   const editText = useOwnLiveValue('');
-  const [busy, setBusy] = useState(false);
+  const [request, setRequest] = useState<GoalRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string } | null>(null);
   const [closing, setClosing] = useState<RunGoal | null>(null);
 
-  const run = async (work: () => Promise<unknown>): Promise<boolean> => {
-    setBusy(true);
+  const busy = request !== null;
+  const running = (kind: GoalRequest['kind'], goalId: string | null): boolean =>
+    request?.kind === kind && request.goalId === goalId;
+
+  const run = async (
+    kind: GoalRequest['kind'],
+    goalId: string | null,
+    work: () => Promise<unknown>,
+  ): Promise<boolean> => {
+    setRequest({ kind, goalId });
     setError(null);
     try {
       await work();
@@ -167,7 +180,7 @@ export function GoalsList({
       setError(daemonErrorDetail(err) ?? 'The goals could not be saved.');
       return false;
     } finally {
-      setBusy(false);
+      setRequest(null);
     }
   };
 
@@ -200,20 +213,24 @@ export function GoalsList({
                           if (text.length === 0 || actions === undefined) {
                             return;
                           }
-                          void run(() => actions.edit(goal.id, text)).then(
-                            (saved) => {
-                              if (saved) {
-                                setEditing(null);
-                              }
-                            },
-                          );
+                          void run('edit', goal.id, () =>
+                            actions.edit(goal.id, text),
+                          ).then((saved) => {
+                            if (saved) {
+                              setEditing(null);
+                            }
+                          });
                         }}>
                         <LiveInput
                           aria-label={`Edit ${goal.id}`}
                           text={editText}
                           autoFocus
                         />
-                        <Button type="submit" size="sm" disabled={busy}>
+                        <Button
+                          type="submit"
+                          size="sm"
+                          busy={running('edit', goal.id)}
+                          disabled={busy && !running('edit', goal.id)}>
                           Save
                         </Button>
                         <Button
@@ -297,9 +314,12 @@ export function GoalsList({
                           size="icon"
                           aria-label={`Reopen ${goal.id}`}
                           title="Reopen"
-                          disabled={busy}
+                          busy={running('reopen', goal.id)}
+                          disabled={busy && !running('reopen', goal.id)}
                           onClick={() =>
-                            void run(() => actions.reopen(goal.id))
+                            void run('reopen', goal.id, () =>
+                              actions.reopen(goal.id),
+                            )
                           }>
                           <RotateCcw aria-hidden="true" className="size-3.5" />
                         </Button>
@@ -322,7 +342,7 @@ export function GoalsList({
             if (text.length === 0) {
               return;
             }
-            void run(() => actions.add(text)).then((saved) => {
+            void run('add', null, () => actions.add(text)).then((saved) => {
               if (saved) {
                 draft.set('');
               }
@@ -342,7 +362,8 @@ export function GoalsList({
             type="submit"
             size="sm"
             variant={draftEmpty ? 'ghost' : 'default'}
-            disabled={busy || draftEmpty}>
+            busy={running('add', null)}
+            disabled={(busy && !running('add', null)) || draftEmpty}>
             Add
           </Button>
         </form>
@@ -355,19 +376,19 @@ export function GoalsList({
       {actions === undefined ? null : (
         <CloseGoalDialog
           goal={closing}
-          busy={busy}
+          busy={request?.kind === 'close'}
           onClose={() => setClosing(null)}
           onSubmit={(status, evidence) => {
             if (closing === null) {
               return;
             }
-            void run(() => actions.close(closing.id, status, evidence)).then(
-              (saved) => {
-                if (saved) {
-                  setClosing(null);
-                }
-              },
-            );
+            void run('close', closing.id, () =>
+              actions.close(closing.id, status, evidence),
+            ).then((saved) => {
+              if (saved) {
+                setClosing(null);
+              }
+            });
           }}
         />
       )}
@@ -424,7 +445,7 @@ function CloseGoalDialog({
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={busy || !hasEvidence}>
+          <Button type="submit" busy={busy} disabled={!hasEvidence}>
             Close goal
           </Button>
         </div>

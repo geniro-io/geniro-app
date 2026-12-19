@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   AgentMcpListingDto as AgentMcpListing,
@@ -465,7 +466,7 @@ describe('McpSection — sign-in and approval', () => {
       onSignIn,
       signingIn: 'notion',
     });
-    expect(buttonNamed(rowOf(busy, 'notion'), 'Signing in…')?.disabled).toBe(
+    expect(isBusyButton(buttonNamed(rowOf(busy, 'notion'), 'Sign in'))).toBe(
       true,
     );
     expect(buttonNamed(rowOf(busy, 'slack'), 'Sign in')?.disabled).toBe(false);
@@ -834,6 +835,30 @@ describe('McpSection — a Geniro server’s sign-in', () => {
     expect(slot.previousElementSibling?.getAttribute('data-mcp-server')).toBe(
       'github',
     );
+  });
+
+  it('keeps Sign in spinning, and focusable, while its sign-in panel is open under the row', () => {
+    const api = signInClient();
+    const el = render({
+      listing: listing(),
+      loading: false,
+      registry: {
+        servers: [needsSignIn],
+        disabled: [],
+        warning: null,
+        signIn: api,
+      },
+    });
+    const signIn = buttonNamed(geniroRowOf(el, 'github'), 'Sign in')!;
+    signIn.focus();
+
+    press(signIn);
+
+    expect(isBusyButton(signIn)).toBe(true);
+    expect(signIn.textContent).toBe('Sign in');
+    expect(document.activeElement).toBe(signIn);
+    press(signIn);
+    expect(api.signInMcpRegistryServer).toHaveBeenCalledTimes(1);
   });
 
   it('shows Sign in on your Mac on a phone, with no button', () => {

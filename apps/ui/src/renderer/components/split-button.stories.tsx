@@ -58,6 +58,11 @@ export const Playground: Story = {
   render: () => <SaveSplit />,
 };
 
+/** The labelled half while its press is on its way: the spinner stands over the label, the width stays, the menu half is held. */
+export const Busy: Story = {
+  args: { busy: true },
+};
+
 /** The secondary split button as the sheet draws it, and the default one, in both themes. */
 export const Sheet: Story = {
   render: () => (

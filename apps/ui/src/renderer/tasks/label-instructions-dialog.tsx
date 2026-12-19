@@ -328,7 +328,7 @@ export function LabelInstructionsDialog({
           </Button>
           <span className="flex-1" />
           <Button
-            disabled={saving}
+            busy={saving}
             onClick={() => {
               void done();
             }}>

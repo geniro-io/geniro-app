@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { expectGroupHelp } from '../__tests__/group-help';
 import {
   REMOTE_ACCESS_SETTINGS,
@@ -271,6 +272,44 @@ describe('RemoteAccess', () => {
     expect(geniro.regenerateRemotePairingCode).toHaveBeenCalled();
     expect(container.textContent).toContain('110 033');
     expect(container.textContent).not.toContain('482 917');
+  });
+
+  it('spins on New code, keeping its label, while the new code is being made', async () => {
+    const pending = unsettled<typeof LISTENING>();
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    geniro.regenerateRemotePairingCode.mockReturnValue(pending.promise);
+    await mount();
+    const regenerate = [...container.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('New code'),
+    )!;
+    regenerate.focus();
+
+    await act(async () => regenerate.click());
+
+    expect(isBusyButton(regenerate)).toBe(true);
+    expect(regenerate.textContent).toBe('New code');
+    expect(document.activeElement).toBe(regenerate);
+    await act(async () => regenerate.click());
+    expect(geniro.regenerateRemotePairingCode).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(LISTENING));
+  });
+
+  it('spins on the Revoke of the device being revoked, keeping its label', async () => {
+    const pending = unsettled<typeof LISTENING>();
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    geniro.revokeRemoteDevice.mockReturnValue(pending.promise);
+    await mount();
+    const revoke = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Revoke iPhone — Safari"]',
+    )!;
+    revoke.focus();
+
+    await act(async () => revoke.click());
+
+    expect(isBusyButton(revoke)).toBe(true);
+    expect(revoke.textContent).toBe('Revoke');
+    expect(document.activeElement).toBe(revoke);
+    await act(async () => pending.settle({ ...LISTENING, devices: [] }));
   });
 
   // A paired device is never sent the code (`redactRemoteAccessForRemote`),
@@ -556,7 +595,7 @@ describe('RemoteAccess — the public address', () => {
 
     expect(container.textContent).not.toContain('https://keyword-portsmouth');
     expect(container.textContent).not.toContain('Starting a tunnel…');
-    expect(tunnelButton().disabled).toBe(true);
+    expect(isBusyButton(tunnelButton())).toBe(true);
   });
 
   it('offers the cancel from the press itself, before any read says it is connecting', async () => {

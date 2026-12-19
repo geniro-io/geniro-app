@@ -138,10 +138,10 @@ function StageActionForm({
         )
       : [];
   const hasText = useLiveValueFact(text, (value) => value.trim() !== '');
-  const ready = hasText && (branches.length === 0 || next !== null) && !busy;
+  const ready = hasText && (branches.length === 0 || next !== null);
 
   const submit = async (): Promise<void> => {
-    if (!ready) {
+    if (!ready || busy) {
       return;
     }
     setBusy(true);
@@ -221,7 +221,7 @@ function StageActionForm({
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!ready}>
+        <Button type="submit" busy={busy} disabled={!ready}>
           {view.submit}
         </Button>
       </div>

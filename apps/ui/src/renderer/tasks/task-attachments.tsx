@@ -195,7 +195,7 @@ export function TaskAttachments({
             variant="ghost"
             size="sm"
             className="w-fit px-[6px] text-[12px] text-muted-foreground"
-            disabled={uploading !== null}
+            busy={uploading !== null}
             onClick={() => {
               if (remote) {
                 input.current?.click();
@@ -208,7 +208,7 @@ export function TaskAttachments({
               });
             }}>
             <Plus className="size-[12px]" aria-hidden />
-            {uploading !== null ? 'Uploading…' : 'Attach'}
+            Attach
           </Button>
         </>
       )}

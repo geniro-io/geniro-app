@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   MoveTeamRunStageDto,
@@ -245,6 +246,31 @@ describe('StageActionDialog', () => {
       text: 'Covered by CI',
       expectedRev: 7,
     });
+  });
+
+  it('spins on the submit button, keeping its label and its focus, while the move is on its way', async () => {
+    const pending = unsettled<StageMoveResultDto>();
+    const onMove = vi.fn(() => pending.promise);
+    const { el } = mount({
+      request: { action: 'skip', stageId: 'review', rev: 7 },
+      progress: WALKED,
+      onMove,
+    });
+    type(el, 'Covered by CI');
+    const send = submitButton(el);
+    const label = send.textContent;
+    send.focus();
+
+    await submit(el);
+
+    expect(isBusyButton(send)).toBe(true);
+    expect(send.textContent).toBe(label);
+    expect(document.activeElement).toBe(send);
+    await submit(el);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
+    );
   });
 
   it('keeps the dialog open when the stages moved meanwhile, and the retry quotes what is shown now', async () => {

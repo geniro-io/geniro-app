@@ -1,7 +1,6 @@
 import { LogIn, LogOut } from 'lucide-react';
 
 import { Button } from './ui/button';
-import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
 
 /**
@@ -76,9 +75,9 @@ export function AccountButton({
     // The press is answered HERE. The panel that follows appears only once the
     // daemon has replied, and that reply is held until the CLI prints its URL,
     // seconds later — a button that did not change would sit unchanged while a
-    // browser tab opens behind the window. Disabled as well as spinning: a
-    // second press starts a second browser challenge that invalidates the
-    // first.
+    // browser tab opens behind the window. A busy button takes no second
+    // press, which would start a second browser challenge that invalidates
+    // the first.
     <Button
       type="button"
       variant={compact ? 'ghost' : 'outline'}
@@ -98,14 +97,11 @@ export function AccountButton({
                 ? `${account} is not signed in — press to sign in (opens your browser)`
                 : `Sign in to ${account} — runs here and opens your browser`,
           })}
-      disabled={signingIn || busy}
+      busy={signingIn}
+      disabled={busy}
       onClick={onSignIn}>
-      {signingIn ? (
-        <Spinner className="size-3.5 text-current" />
-      ) : (
-        <LogIn aria-hidden="true" className="size-3.5 shrink-0" />
-      )}
-      {signingIn ? 'Signing in…' : 'Sign in'}
+      <LogIn aria-hidden="true" className="size-3.5 shrink-0" />
+      Sign in
     </Button>
   ) : null;
 }

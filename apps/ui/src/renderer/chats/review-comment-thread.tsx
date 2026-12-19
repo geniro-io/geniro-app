@@ -105,7 +105,8 @@ export function ReviewCommentEditor({
         <Button
           type="button"
           size="sm"
-          disabled={busy || bodyEmpty}
+          busy={busy}
+          disabled={bodyEmpty}
           onClick={() => void submit()}>
           Add to review
         </Button>

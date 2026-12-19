@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { WHOLE_SECOND } from '../__tests__/whole-second';
 import type { ShellRun } from './shell-activity';
@@ -97,6 +98,32 @@ describe('ShellOutputDialog', () => {
         'button[aria-label="Copy the output"]',
       ),
     ).not.toBeNull();
+  });
+
+  it('spins on Stop, keeping its label and its focus, while the command is being stopped', async () => {
+    const pending = unsettled();
+    const onStop = vi.fn(() => pending.promise);
+    const el = await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(output('Ready\n'))}
+        onStop={onStop}
+      />,
+    );
+    const stop = [...el.ownerDocument.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stop',
+    )!;
+    stop.focus();
+
+    await act(async () => stop.click());
+
+    expect(isBusyButton(stop)).toBe(true);
+    expect(stop.textContent).toBe('Stop');
+    expect(document.activeElement).toBe(stop);
+    await act(async () => stop.click());
+    expect(onStop).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(undefined));
   });
 
   it('POLLS while the command is running', async () => {

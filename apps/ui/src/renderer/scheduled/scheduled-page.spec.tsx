@@ -13,6 +13,7 @@ import {
 
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type Schedule,
@@ -431,6 +432,45 @@ describe('the Scheduled list', () => {
     expect(api.dismissMissedSchedule).toHaveBeenCalledWith({
       scheduleId: 's1',
     });
+  });
+
+  it('spins on Dismiss, keeping its label and its focus, while the dismissal is on its way, and holds Run now', async () => {
+    const pending = unsettled<ReturnType<typeof aSchedule>>();
+    api.dismissMissedSchedule.mockReturnValue(pending.promise);
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          missed: {
+            dueAt: '2026-03-02T09:00:00.000Z',
+            count: 1,
+            notifiedAt: '2026-03-02T09:05:00.000Z',
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+    const row = rowNamed(el, 'Dependency check');
+    const dismiss = byLabel(
+      'Dismiss missed run of Dependency check',
+      row,
+    ) as HTMLButtonElement;
+    dismiss.focus();
+
+    press(dismiss);
+    await settle();
+
+    expect(isBusyButton(dismiss)).toBe(true);
+    expect(dismiss.textContent).toBe('Dismiss');
+    expect(document.activeElement).toBe(dismiss);
+    expect(
+      (byLabel('Run missed Dependency check now', row) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    press(dismiss);
+    expect(api.dismissMissedSchedule).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(aSchedule()));
+    await settle();
+    expect(isBusyButton(dismiss)).toBe(false);
   });
 
   it('marks a schedule paused after failures and resumes it', async () => {

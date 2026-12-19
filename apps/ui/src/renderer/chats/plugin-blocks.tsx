@@ -365,7 +365,7 @@ export function PluginBlockSection({
                   size="sm"
                   variant="outline"
                   className="self-start px-2 text-xs"
-                  disabled={loading}
+                  busy={loading}
                   onClick={() => void run(true)}>
                   Try again
                 </Button>

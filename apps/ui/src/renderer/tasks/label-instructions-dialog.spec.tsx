@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   LabelInstructionDto,
@@ -181,6 +182,37 @@ describe('LabelInstructionsDialog', () => {
       },
     });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('spins on Done, keeping its label and its focus, while the draft is being saved', async () => {
+    const { api, update } = stubApi([row()]);
+    const pending = unsettled<LabelInstructionDto>();
+    update.mockReturnValueOnce(pending.promise);
+    await render(api);
+    await menuAction('bug', 'Edit instructions');
+    await act(async () => {
+      setValue(
+        document.body.querySelector(
+          '#label-instructions-text',
+        ) as HTMLTextAreaElement,
+        'Reproduce it first.',
+      );
+    });
+    const done = button('Done');
+    done.focus();
+
+    await act(async () => {
+      done.click();
+    });
+
+    expect(isBusyButton(done)).toBe(true);
+    expect(done.textContent).toBe('Done');
+    expect(document.activeElement).toBe(done);
+    await act(async () => {
+      done.click();
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(row()));
   });
 
   it('opens the first existing label, its instructions in the editor', async () => {

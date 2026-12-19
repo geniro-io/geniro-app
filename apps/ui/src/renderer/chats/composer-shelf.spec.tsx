@@ -4,6 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type LiveAction,
@@ -1952,6 +1953,28 @@ describe('WaitingMessagesChip', () => {
       remove!.click();
     });
     expect(onRemove).toHaveBeenCalledExactlyOnceWith('w1');
+  });
+
+  it('spins on Remove, keeping its label and its focus, while the removal is on its way', async () => {
+    const pending = unsettled();
+    const onRemove = mount(
+      [waiting('w1')],
+      vi.fn(() => pending.promise),
+    );
+    openPanel();
+    const remove = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Remove')!;
+    remove.focus();
+
+    await act(async () => remove.click());
+
+    expect(isBusyButton(remove)).toBe(true);
+    expect(remove.textContent).toBe('Remove');
+    expect(document.activeElement).toBe(remove);
+    await act(async () => remove.click());
+    expect(onRemove).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(undefined));
   });
 
   it('shows the daemon’s refusal on the row, and keeps the message listed', async () => {

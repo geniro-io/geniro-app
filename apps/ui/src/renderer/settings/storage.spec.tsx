@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppStorageUsage, WorktreeRemoval } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type StorageArchivedPeriod,
@@ -408,6 +409,31 @@ describe('Storage', () => {
       rowNamed('Task worktrees').closest('section')?.querySelector('h2')
         ?.textContent,
     ).toBe('Chats');
+  });
+
+  it('spins on Measure again, keeping its label and its focus, while the folders are measured', async () => {
+    const pending = unsettled<ReturnType<typeof usage>>();
+    const api = {
+      getStorageUsage: vi
+        .fn()
+        .mockResolvedValueOnce(usage())
+        .mockReturnValueOnce(pending.promise),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+    const measure = buttonNamed('Measure again');
+    measure.focus();
+
+    await act(async () => measure.click());
+
+    expect(isBusyButton(measure)).toBe(true);
+    expect(measure.textContent?.trim()).toBe('Measure again');
+    expect(document.activeElement).toBe(measure);
+    await act(async () => pending.settle(usage()));
+    await flush();
+    expect(isBusyButton(measure)).toBe(false);
   });
 
   it('lists the app group largest first', async () => {

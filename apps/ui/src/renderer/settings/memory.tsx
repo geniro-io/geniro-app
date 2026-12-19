@@ -1064,7 +1064,7 @@ export function Memory({
           variant="ghost"
           className="self-center rounded-control text-muted-foreground"
           title="Load the next page of entries."
-          disabled={loadingMore}
+          busy={loadingMore}
           onClick={loadMore}>
           Show more
         </Button>
@@ -1095,7 +1095,8 @@ export function Memory({
                 size="sm"
                 variant="ghost"
                 className="rounded-control"
-                disabled={api === null || approvingAll}
+                busy={approvingAll}
+                disabled={api === null}
                 title="Approve every note waiting here, so agents can use them all."
                 onClick={() => void approveAll()}>
                 Approve all
@@ -1464,17 +1465,12 @@ export function Memory({
                 )
               }
               startLabel={
-                cleanup.readingEvery
-                  ? 'Reading entries…'
-                  : sortedRows.length === 0
-                    ? `Ask AI about ${unsortedCount.toLocaleString('en-US')} ${unsortedCount === 1 ? 'entry' : 'entries'}`
-                    : `Ask AI about ${unsortedCount.toLocaleString('en-US')} more`
+                sortedRows.length === 0
+                  ? `Ask AI about ${unsortedCount.toLocaleString('en-US')} ${unsortedCount === 1 ? 'entry' : 'entries'}`
+                  : `Ask AI about ${unsortedCount.toLocaleString('en-US')} more`
               }
-              startDisabled={
-                checkChoice === null ||
-                unsortedCount === 0 ||
-                cleanup.readingEvery
-              }
+              startBusy={cleanup.readingEvery}
+              startDisabled={checkChoice === null || unsortedCount === 0}
               sorted={false}
               onStart={askAi}
             />

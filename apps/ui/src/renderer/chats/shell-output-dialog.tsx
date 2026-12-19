@@ -167,7 +167,7 @@ export function ShellOutputDialog({
               variant="ghost"
               size="sm"
               className="ml-auto shrink-0 text-destructive"
-              disabled={stopping}
+              busy={stopping}
               onClick={() => void stop()}>
               Stop
             </Button>

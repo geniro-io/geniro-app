@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   PluginBlock,
@@ -293,6 +294,25 @@ describe('PluginBlockSection', () => {
       expect.anything(),
     );
     expect(container.textContent).toContain('Rain at noon');
+  });
+
+  it('spins on Try again, keeping its label and its focus, while the forced run is on its way', async () => {
+    const pending = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockResolvedValueOnce(FAILED)
+      .mockReturnValueOnce(pending.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+    const retry = buttonNamed('Try again');
+    retry.focus();
+
+    click(retry);
+
+    expect(isBusyButton(retry)).toBe(true);
+    expect(retry.textContent).toBe('Try again');
+    expect(document.activeElement).toBe(retry);
+    await act(async () => pending.settle(FAILED));
   });
 
   it('draws "Nothing to show" for a command whose list is empty', async () => {

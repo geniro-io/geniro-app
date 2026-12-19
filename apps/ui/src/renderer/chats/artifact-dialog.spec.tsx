@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
+import { isBusyButton } from '../__tests__/busy-button';
 import { ArtifactDialog } from './artifact-dialog';
 import type { ArtifactSaver } from './artifact-save';
 import { ArtifactShareContext } from './artifact-share';
@@ -249,5 +250,42 @@ describe('ArtifactDialog — the header', () => {
         .querySelector('[role="dialog"] button[aria-label="Close"] svg')
         ?.getAttribute('class'),
     ).toContain('size-[20px]');
+  });
+
+  it('spins on Try again, keeping its label, while a failed save is being tried again', async () => {
+    const saver: ArtifactSaver = {
+      canSave: true,
+      save: vi.fn(),
+      saving: true,
+      failure: {
+        message: 'Couldn’t save the page.',
+        detail: null,
+        reason: 'the page could not be read',
+        source: null,
+      },
+      dismiss: vi.fn(),
+    };
+    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactShareContext.Provider value={sharing}>
+            <ArtifactDialog
+              artifact={ARTIFACT}
+              open
+              onClose={vi.fn()}
+              saver={saver}
+            />
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    const retry = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Try again',
+    )!;
+
+    expect(isBusyButton(retry)).toBe(true);
+    await act(async () => retry.click());
+    expect(saver.save).not.toHaveBeenCalled();
   });
 });

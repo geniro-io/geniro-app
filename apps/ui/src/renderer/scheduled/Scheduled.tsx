@@ -101,6 +101,7 @@ export function Scheduled({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
+  const [dismissing, setDismissing] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,
@@ -218,10 +219,16 @@ export function Scheduled({
       });
     });
 
-  const dismissMissed = (schedule: Schedule): Promise<void> =>
-    guarded(schedule.id, async (api) => {
-      await api.dismissMissedSchedule({ scheduleId: schedule.id });
-    });
+  const dismissMissed = async (schedule: Schedule): Promise<void> => {
+    marked(setDismissing, schedule.id, true);
+    try {
+      await guarded(schedule.id, async (api) => {
+        await api.dismissMissedSchedule({ scheduleId: schedule.id });
+      });
+    } finally {
+      marked(setDismissing, schedule.id, false);
+    }
+  };
 
   const startNew = (): void => {
     const projectId =
@@ -447,6 +454,7 @@ export function Scheduled({
                               selected={schedule.id === shownId}
                               pressed={pressed.has(schedule.id)}
                               pending={pending.has(schedule.id)}
+                              dismissing={dismissing.has(schedule.id)}
                               actions={actions}
                             />
                           ))}

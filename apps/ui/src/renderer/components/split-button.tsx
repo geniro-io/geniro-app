@@ -16,7 +16,8 @@ export function SplitButton({
   value,
   menuLabel,
   disabled = false,
-  menuDisabled = disabled,
+  busy = false,
+  menuDisabled = disabled || busy,
   onClick,
   onSelect,
   onMenuOpen,
@@ -32,6 +33,8 @@ export function SplitButton({
   /** Names the menu trigger for assistive technology and tests. */
   menuLabel: string;
   disabled?: boolean;
+  /** The labelled half is working on its press: it spins, keeping its width and its focus. */
+  busy?: boolean;
   menuDisabled?: boolean;
   onClick: () => void;
   onSelect: (value: string) => void;
@@ -57,6 +60,7 @@ export function SplitButton({
         size="sm"
         variant={variant}
         className="min-w-0 rounded-r-none pr-[10px]"
+        busy={busy}
         disabled={disabled}
         aria-label={label}
         title={title}

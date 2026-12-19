@@ -286,9 +286,8 @@ function AddServerForm({
         </p>
       ) : null}
       <div className="flex items-center justify-end gap-2">
-        <Button type="submit" size="sm" disabled={!valid || busy}>
-          {busy ? <Spinner className="size-3.5 text-current" /> : null}
-          {busy ? 'Adding…' : 'Add server'}
+        <Button type="submit" size="sm" busy={busy} disabled={!valid}>
+          Add server
         </Button>
       </div>
     </form>
@@ -415,10 +414,10 @@ function JsonEditor({
         <Button
           type="button"
           size="sm"
-          disabled={!checked.ok || unchanged || busy}
+          busy={busy}
+          disabled={!checked.ok || unchanged}
           onClick={() => void save()}>
-          {busy ? <Spinner className="size-3.5 text-current" /> : null}
-          {busy ? 'Saving…' : 'Save'}
+          Save
         </Button>
       </div>
     </div>

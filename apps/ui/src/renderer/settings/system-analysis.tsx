@@ -229,13 +229,12 @@ export function SystemAnalysisPage({
     api !== null &&
     config !== null &&
     scope !== null &&
-    scope.totals.threadsWithSignals > 0 &&
-    !starting;
+    scope.totals.threadsWithSignals > 0;
   const running =
     state.analyses?.find((row) => row.status === 'running') ?? null;
 
   const start = async (): Promise<void> => {
-    if (config === null) {
+    if (config === null || starting) {
       return;
     }
     setStarting(true);
@@ -380,9 +379,10 @@ export function SystemAnalysisPage({
               type="button"
               size="sm"
               title="Start the analysis of the threads in this period, with the agent and model picked above."
+              busy={starting}
               disabled={!canStart}
               onClick={() => void start()}>
-              {starting ? 'Starting…' : 'Start analysis'}
+              Start analysis
             </Button>
           </Row>
         </SettingsPanel>

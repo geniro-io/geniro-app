@@ -709,6 +709,79 @@ describe('ReportRecommendationsTool', () => {
   });
 });
 
+describe('ReportRecommendationsTool — a patch is refused in the words of a whole card', () => {
+  const rows = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      seq: index + 1,
+      quote: 'waited for the reviewer',
+    }));
+
+  it('names the path, the entries held and the limit of a field a patch overfills, in plain lines', async () => {
+    const { report, written } = setup('dev-team');
+
+    const result = await report({
+      patch: { items: [{ id: 'W-1', evidence: rows(7) }] },
+    });
+
+    const text = result.content[0]!.text;
+    expect(result.isError).toBe(true);
+    expect(text).toMatch(/^INVALID_ARGS/);
+    expect(text).toContain(
+      'patch.items.0.evidence: 7 entries, 1 over the 6 limit',
+    );
+    expect(text).not.toContain('"code"');
+    expect(written).toEqual([]);
+  });
+
+  it('gives a patched member the limit of a member, and a patched confidence its scale', async () => {
+    const { report } = setup('dev-team');
+
+    const member = await report({
+      patch: { members: [{ member: 'reviewer', evidence: rows(5) }] },
+    });
+    const confidence = await report({
+      patch: {
+        items: [
+          {
+            id: 'W-1',
+            impact: { ...item('W-1').impact, confidence: 80 },
+          },
+        ],
+      },
+    });
+
+    expect(member.content[0]!.text).toContain(
+      'patch.members.0.evidence: 5 entries, 1 over the 4 limit',
+    );
+    expect(confidence.content[0]!.text).toContain(
+      'patch.items.0.impact.confidence: ',
+    );
+    expect(confidence.content[0]!.text).toContain(
+      'integer 1..5, not a percentage',
+    );
+  });
+
+  it('says every problem of a patch at once', async () => {
+    const { report } = setup('dev-team');
+
+    const result = await report({
+      patch: {
+        items: [
+          {
+            id: 'W-1',
+            evidence: rows(7),
+            impact: { ...item('W-1').impact, confidence: 0.8 },
+          },
+        ],
+      },
+    });
+
+    const text = result.content[0]!.text;
+    expect(text).toContain('patch.items.0.evidence: 7 entries');
+    expect(text).toContain('patch.items.0.impact.confidence: ');
+  });
+});
+
 describe('recommendationsResultText', () => {
   it('says what a patch named that was not on the card when the card is recorded', () => {
     expect(

@@ -7,6 +7,7 @@ import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
 import {
   type AnalysedRun,
+  type AnalysisFiled,
   type AnalysisSink,
   type AnalysisTurn,
   type DigestToolUsage,
@@ -1500,6 +1501,142 @@ describe('AnalysisReportsService — a patched card', () => {
     expect(reason).toContain('evidence seq 7 does not exist');
     expect(reason).not.toContain('SECRET-CHANGE-TEXT');
     expect(reason).not.toContain('SECRET-QUOTE');
+  });
+});
+
+describe('AnalysisReportsService — a refusal names the limit of the field it is about', () => {
+  const rows = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      runId: 'r2',
+      seq: index + 1,
+      quote: `row ${index + 1}`,
+    }));
+  const reasonOf = (filed: AnalysisFiled) =>
+    filed.status === 'refused' ? filed.reason : '';
+  const cardWith = (
+    item: Partial<RecommendationItem>,
+    member: Partial<MemberAssessment> = {},
+  ) => ({
+    hotspots: [],
+    items: [{ ...ITEM, ...item }],
+    members: [{ ...REVIEWER_IN_R2, ...member }],
+  });
+
+  it("gives an item's evidence its path, how many entries it holds and this item's own limit", async () => {
+    const { report, written } = teamReporter();
+
+    const filed = await report(
+      { whole: cardWith({ evidence: rows(7) }) },
+      index,
+      null,
+    );
+
+    expect(reasonOf(filed)).toContain(
+      'items.0.evidence: 7 entries, 1 over the 6 limit',
+    );
+    expect(written).toEqual([]);
+  });
+
+  it("gives a member's evidence a member's limit, not an item's", async () => {
+    const { report } = teamReporter();
+
+    const over = await report(
+      { whole: cardWith({}, { evidence: rows(5) }) },
+      index,
+      null,
+    );
+    const none = await report(
+      { whole: cardWith({}, { evidence: [] }) },
+      index,
+      null,
+    );
+
+    expect(reasonOf(over)).toContain(
+      'members.0.evidence: 5 entries, 1 over the 4 limit',
+    );
+    expect(reasonOf(over)).not.toContain('the 6 limit');
+    expect(reasonOf(none)).toContain(
+      'members.0.evidence: 0 entries, at least 1 required',
+    );
+  });
+
+  it.each([0.8, 80, 0, 6])(
+    'answers a confidence of %s with the scale it takes, not a percentage',
+    async (confidence) => {
+      const { report, written } = teamReporter();
+
+      const filed = await report(
+        {
+          whole: cardWith({ impact: { ...ITEM.impact, confidence } }),
+        },
+        index,
+        null,
+      );
+
+      expect(reasonOf(filed)).toContain('items.0.impact.confidence: ');
+      expect(reasonOf(filed)).toContain('integer 1..5, not a percentage');
+      expect(written).toEqual([]);
+    },
+  );
+
+  it.each([1, 5])('takes a confidence of %s', async (confidence) => {
+    const { report } = teamReporter();
+
+    const filed = await report(
+      { whole: cardWith({ impact: { ...ITEM.impact, confidence } }) },
+      index,
+      null,
+    );
+
+    expect(filed.status).toBe('recorded');
+  });
+
+  it('rounds nothing and cuts no evidence: the kept card is the one sent, and a patch builds on it', async () => {
+    const { report, written } = teamReporter();
+    const sent = cardWith({
+      evidence: rows(7),
+      impact: { ...ITEM.impact, confidence: 0.8 },
+    });
+
+    const refused = await report({ whole: sent }, index, null);
+    const halfFixed = await report(
+      {
+        patch: {
+          items: [{ id: 'W-1', impact: { ...ITEM.impact, confidence: 4 } }],
+        },
+      },
+      index,
+      null,
+    );
+
+    expect(reasonOf(refused)).toContain('items.0.evidence: 7 entries');
+    expect(reasonOf(refused)).toContain('items.0.impact.confidence');
+    expect(reasonOf(halfFixed)).toContain(
+      'items.0.evidence: 7 entries, 1 over the 6 limit',
+    );
+    expect(reasonOf(halfFixed)).not.toContain('confidence');
+    expect(written).toEqual([]);
+
+    const filed = await report(
+      {
+        patch: {
+          items: [
+            {
+              id: 'W-1',
+              evidence: rows(6),
+              impact: { ...ITEM.impact, confidence: 4 },
+            },
+          ],
+        },
+      },
+      index,
+      null,
+    );
+
+    expect(filed.status).toBe('recorded');
+    const payload = written[0]?.payload as RecommendationsPayload;
+    expect(payload.items[0]?.evidence).toEqual(rows(6));
+    expect(payload.items[0]?.impact.confidence).toBe(4);
   });
 });
 

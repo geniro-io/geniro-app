@@ -4,9 +4,9 @@ import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
 import { closeOverlays, overlaysHoldInput } from './overlay-closers';
-import { afterPhoneBackSettles } from './use-phone-back-entry';
 import { focusOnNothing } from './ui/return-focus';
 import { cn } from './ui/utils';
+import { afterPhoneBackSettles } from './use-phone-back-entry';
 import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([

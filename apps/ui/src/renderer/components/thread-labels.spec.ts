@@ -7,7 +7,10 @@ import {
   THEMES,
   washed,
 } from '../__tests__/theme-contrast';
-import { type ThreadAttention, threadStatusChipVariants } from './thread-labels';
+import {
+  type ThreadAttention,
+  threadStatusChipVariants,
+} from './thread-labels';
 import { cn } from './ui/utils';
 
 const ATTENTIONS: readonly ThreadAttention[] = [
@@ -68,5 +71,4 @@ describe('threadStatusChipVariants', () => {
       expect(contrast(ink, fill)).toBeGreaterThanOrEqual(4.5);
     },
   );
-
 });

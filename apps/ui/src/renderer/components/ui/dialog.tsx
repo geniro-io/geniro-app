@@ -61,7 +61,6 @@ function isTypedInput(target: EventTarget): boolean {
   );
 }
 
-
 /**
  * How long after a press closes a full-screen view the presses that follow are
  * swallowed: the second tap of a double tap would otherwise land on what the

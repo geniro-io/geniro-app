@@ -271,9 +271,11 @@ function chipOf(state: CheckState | undefined): Chip {
 
 /** Every word a place's state can read, so its column keeps the widest one's width as a check runs. */
 const CHIP_WORDS: readonly string[] = [
-  ...new Set([NOT_CHECKED, CHECKING, ...Object.values(CHECK_CHIP)].map(
-    (chip) => chip.text,
-  )),
+  ...new Set(
+    [NOT_CHECKED, CHECKING, ...Object.values(CHECK_CHIP)].map(
+      (chip) => chip.text,
+    ),
+  ),
 ];
 
 function ChipGlyph({ icon }: { icon: Chip['icon'] }): React.JSX.Element {

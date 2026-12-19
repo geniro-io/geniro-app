@@ -13,10 +13,7 @@ import { BottomTabBar } from '../components/bottom-tab-bar';
 import type { AppView } from '../components/nav-rail';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
-import {
-  FRAME_STEP_MS,
-  HISTORY_CAP,
-} from '../components/use-phone-back-entry';
+import { FRAME_STEP_MS, HISTORY_CAP } from '../components/use-phone-back-entry';
 import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,

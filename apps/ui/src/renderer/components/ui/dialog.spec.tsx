@@ -156,7 +156,11 @@ describe('Dialog — a double tap on a full-screen view’s ✕', () => {
           <button type="button" id="under" onClick={under}>
             Thread actions
           </button>
-          <Dialog open={open} fullScreen onClose={() => setOpen(false)} title="Page">
+          <Dialog
+            open={open}
+            fullScreen
+            onClose={() => setOpen(false)}
+            title="Page">
             <p>Agent page</p>
           </Dialog>
         </>

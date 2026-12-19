@@ -755,12 +755,16 @@ describe('the cost decomposition of a team and a system analysis', () => {
   );
 
   it.each(guides)(
-    'the %s guide asks each claimed saving for the observed avoidable step, in the bar and in the decomposition',
+    'the %s guide asks a claimed saving for the observed avoidable step, in the bar and in the decomposition',
     (_kind, guide) => {
       const bar = guide.slice(guide.indexOf('- Counterfactual:'));
+      const counterfactual = bar.slice(0, bar.indexOf('- Generality'));
 
-      expect(bar.slice(0, bar.indexOf('- Generality'))).toContain(
-        'the observed avoidable step it removes',
+      expect(counterfactual).toContain(
+        'For a saving you claim, show the observed avoidable step it removes',
+      );
+      expect(counterfactual).not.toContain(
+        'and show the observed avoidable step',
       );
       expect(guide).toContain(
         'A saving you claim shows the observed avoidable step it removes',
@@ -768,22 +772,64 @@ describe('the cost decomposition of a team and a system analysis', () => {
     },
   );
 
+  it.each([
+    ['team', guides[0][1]],
+    ['builder chat', builderChatAnalysisGuide(true, 3)],
+  ])(
+    'the %s guide lets a finding the team’s own text alone shows keep its sources, with no run, no seq and no saving',
+    (_kind, guide) => {
+      const bar = guide.slice(guide.indexOf('- Evidence:'));
+
+      expect(bar.slice(0, bar.indexOf('- Generality'))).toContain(
+        'A finding in the team’s instruction text stands on its `sources` instead and needs no row',
+      );
+      expect(bar.slice(0, bar.indexOf('- Generality'))).toContain(
+        'a finding the team’s own text alone shows keeps its `sources`, cites no run or seq it did not read and claims no saving',
+      );
+    },
+  );
+
+  it('lets a defect only the flags name stand without a claimed saving in the system guide', () => {
+    const guide = guides[1][1];
+    const bar = guide.slice(guide.indexOf('- Evidence:'));
+
+    expect(bar.slice(0, bar.indexOf('- Generality'))).toContain(
+      'a defect only the flags name claims no saving and needs none',
+    );
+  });
+
+  it('leaves the guide of an ordinary thread analysis as it was', () => {
+    for (const guide of [
+      threadAnalysisGuide('chat', null, true),
+      threadAnalysisGuide('team', null, true),
+    ]) {
+      expect(guide).not.toContain('comparable units of work');
+      expect(guide).not.toContain('observed avoidable step');
+    }
+  });
+
   it('opens the team report with it, ahead of its first section', () => {
     const guide = guides[0][1];
 
-    expect(guide.indexOf(DECOMPOSITION)).toBeLessThan(
-      guide.indexOf('1. Versions and earlier changes'),
-    );
+    const formula = guide.indexOf(DECOMPOSITION);
+    const firstSection = guide.indexOf('1. Versions and earlier changes');
+
+    expect(formula).toBeGreaterThanOrEqual(0);
+    expect(firstSection).toBeGreaterThanOrEqual(0);
+    expect(formula).toBeLessThan(firstSection);
   });
 
   it('opens what the system analysis sends with it, ahead of the card', () => {
     const guide = guides[1][1];
     const send = guide.indexOf('## What to send');
 
-    expect(guide.indexOf(DECOMPOSITION)).toBeGreaterThan(send);
-    expect(guide.indexOf(DECOMPOSITION)).toBeLessThan(
-      guide.indexOf('2. Then call'),
-    );
+    const formula = guide.indexOf(DECOMPOSITION);
+    const card = guide.indexOf('2. Then call');
+
+    expect(send).toBeGreaterThanOrEqual(0);
+    expect(formula).toBeGreaterThan(send);
+    expect(card).toBeGreaterThanOrEqual(0);
+    expect(formula).toBeLessThan(card);
   });
 });
 
@@ -807,6 +853,13 @@ describe('systemAnalysisGuide — scripts and turns', () => {
     ]) {
       expect(step).toContain(part);
     }
+  });
+
+  it('says what a dearer script turn can mean only if the cohort shows more actions', () => {
+    expect(step).toContain(
+      'If script turns did more actions in this cohort, a dearer turn can reflect more work, not a worse turn',
+    );
+    expect(step).not.toContain('usually does far more actions');
   });
 
   it('calls a difference between unlike turns descriptive only', () => {

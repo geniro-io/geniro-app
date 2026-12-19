@@ -520,6 +520,10 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     );
     expect(goals).toContain('as soon as that holds');
     expect(goals).toContain('leave none open when you finish');
+    expect(goals).toContain(
+      '(an empty string when nothing is needed), and leave `main_page` out unless you published a page they should open first.',
+    );
+    expect(goals).not.toContain('name the page to open first');
 
     const list = lineStartingWith('- If your CLI has a task list');
     expect(list).toContain('runs in parallel');

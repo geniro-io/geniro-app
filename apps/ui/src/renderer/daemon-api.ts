@@ -466,7 +466,22 @@ function bodyLengthOf(response: Response): number | null {
   return Number.isFinite(declared) && declared > 0 ? declared : null;
 }
 
+let shared: { key: string; apis: DaemonApis } | null = null;
+
+/**
+ * The client of one daemon launch, the same object for every screen that asks,
+ * so what is held per client (a request in flight, an answer still fresh)
+ * serves them all; a new launch token builds a new one.
+ */
 export function createDaemonApis(handle: DaemonHandle): DaemonApis {
+  const key = `${daemonBaseUrl(handle)}\u0000${handle.token}`;
+  if (shared?.key !== key) {
+    shared = { key, apis: buildDaemonApis(handle) };
+  }
+  return shared.apis;
+}
+
+function buildDaemonApis(handle: DaemonHandle): DaemonApis {
   const config = new Configuration({
     basePath: daemonBaseUrl(handle),
     accessToken: handle.token,

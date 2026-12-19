@@ -68,10 +68,12 @@ describe('the 40px phone press box of a dense toolbar', () => {
     );
 
     const chipRow = el.querySelector('[data-slot="quick-filters"]')!;
-    expect(chipRow.className).toContain('max-sm:pt-[7px]');
+    expect(chipRow.className).toContain('max-sm:-mt-[3px]');
+    expect(chipRow.className).toContain('max-sm:pt-[5px]');
     expect(chipRow.className).toContain('max-sm:pb-[11px]');
-    const bar = el.querySelector('button[aria-label="More list actions"]')!
-      .parentElement!;
+    const bar = el.querySelector(
+      'button[aria-label="More list actions"]',
+    )!.parentElement!;
     expect(bar.className.split(/\s+/)).toEqual(
       expect.arrayContaining(PHONE_TOUCH_BAR_CLASS.split(' ')),
     );

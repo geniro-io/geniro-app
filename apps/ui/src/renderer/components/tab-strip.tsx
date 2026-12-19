@@ -38,7 +38,8 @@ export function tabId(idPrefix: string, tab: string): string {
  * A row of tonal page tabs: 28px, padding 0 9, radius 7, 12.5/500 in the
  * secondary text; the selected one takes the chips tone and ink; a count in
  * the hint colour; a hairline under the row. On a phone 32px at 14px, pressed
- * 40px tall through an invisible box the row's padding holds. Arrow keys move between tabs
+ * 40px tall through an invisible box the tab row's own padding holds,
+ * whatever padding a caller gives the strip. Arrow keys move between tabs
  * and Home/End jump to the ends, selecting as they go; the row scrolls
  * sideways when it is wider than its column. Given `onClose`, every tab draws
  * a × inside its own pill, so the selected tone holds the label and the × as
@@ -119,10 +120,13 @@ export function TabStrip<T extends string>({
       ref={stripRef}
       data-slot="tab-strip"
       className={cn(
-        'relative flex overflow-x-auto border-b border-border pb-[8px] [scrollbar-width:none] max-sm:-mt-[4px] max-sm:pt-[4px]',
+        'relative flex overflow-x-auto border-b border-border pb-[8px] [scrollbar-width:none]',
         className,
       )}>
-      <div role="tablist" aria-label={label} className="flex gap-[2px]">
+      <div
+        role="tablist"
+        aria-label={label}
+        className="flex gap-[2px] max-sm:py-[4px]">
         {tabs.map((tab, index) => {
           const selected = tab.id === value;
           const pill = onClose !== undefined;

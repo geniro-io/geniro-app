@@ -782,7 +782,7 @@ export function Tasks({
                 </div>
               ) : (
                 <>
-                  <div className="relative z-[1] -mb-[5px] flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[10px] pb-[5px] sm:hidden">
+                  <div className="-mb-[5px] flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[10px] pb-[5px] [scrollbar-width:none] sm:hidden">
                     {columns.map((status) => {
                       const count = board.tasks.filter(
                         (row) => row.status === status,

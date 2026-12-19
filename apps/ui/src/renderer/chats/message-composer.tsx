@@ -240,7 +240,7 @@ export function MessageComposer({
             />
             {field}
             {notice}
-            <div className="mt-[4px] flex items-center gap-[2px]">
+            <div className="mt-[4px] flex items-center gap-[2px] max-sm:mt-[5px]">
               <div className="-ml-[8px] flex min-w-0 flex-1 items-center gap-[2px] [&>*]:min-w-0">
                 {bar}
               </div>

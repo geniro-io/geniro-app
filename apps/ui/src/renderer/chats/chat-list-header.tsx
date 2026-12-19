@@ -162,7 +162,7 @@ export function ChatListHeader({
         filters={filters}
         value={filter}
         onSelect={onFilter}
-        className="pr-[10px] pb-[6px] pl-[12px] max-sm:px-[14px] max-sm:pt-[7px] max-sm:pb-[11px]"
+        className="pr-[10px] pb-[6px] pl-[12px] max-sm:-mt-[3px] max-sm:px-[14px] max-sm:pt-[5px] max-sm:pb-[11px]"
       />
     </div>
   );

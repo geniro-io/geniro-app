@@ -31,6 +31,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
@@ -1079,7 +1080,7 @@ function QuestionCard({
                 <div
                   role="tablist"
                   aria-label="Questions"
-                  className="flex flex-wrap gap-[4px] pb-[6px]">
+                  className="flex flex-wrap gap-[4px] pb-[6px] max-sm:gap-y-[16px] max-sm:pt-[8px]">
                   {questions.map((q, qi) => {
                     const selected = qi === activeIndex;
                     const answered = answerAt(qi).length > 0;
@@ -1116,6 +1117,7 @@ function QuestionCard({
                         onClick={() => setActiveTab(qi)}
                         className={cn(
                           'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline',
+                          PHONE_TOUCH_REACH_TALL_CLASS,
                           selected
                             ? 'bg-accent text-foreground'
                             : 'text-muted-foreground is-hover:text-foreground',

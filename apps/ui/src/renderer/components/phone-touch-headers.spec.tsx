@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { RunConfig } from '../../shared/contracts';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { ChatListHeader } from '../chats/chat-list-header';
@@ -11,7 +12,6 @@ import {
   savedConfigurationGroups,
 } from '../chats/new-chat-button';
 import { InboxToggle } from '../command-center/inbox-toggle';
-import type { RunConfig } from '../../shared/contracts';
 import { PageHeader } from './page-header';
 import { Button } from './ui/button';
 import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
@@ -93,7 +93,11 @@ describe('the phone header actions', () => {
         'button[aria-label="More list actions"]',
       )!.click();
     });
-    const rows = [...document.body.querySelectorAll('[role="option"], [role="menuitem"], button')];
+    const rows = [
+      ...document.body.querySelectorAll(
+        '[role="option"], [role="menuitem"], button',
+      ),
+    ];
     const row = rows.find((item) => textOf(item).startsWith('Review on main'));
     expect(row, 'the configuration row').toBeTruthy();
     expect(
@@ -112,7 +116,11 @@ describe('the phone header actions', () => {
         'button[aria-label="More list actions"]',
       )!.click();
     });
-    const rows = [...document.body.querySelectorAll('[role="option"], [role="menuitem"], button')];
+    const rows = [
+      ...document.body.querySelectorAll(
+        '[role="option"], [role="menuitem"], button',
+      ),
+    ];
     expect(rows.some((item) => textOf(item).startsWith('Review on main'))).toBe(
       false,
     );
@@ -132,7 +140,13 @@ describe('the phone header actions', () => {
 
   it('draws the Inbox on a phone 40px tall and at least 40px wide', () => {
     const el = render(
-      <InboxToggle count={3} split="3 questions" open={false} phone onOpen={() => {}} />,
+      <InboxToggle
+        count={3}
+        split="3 questions"
+        open={false}
+        phone
+        onOpen={() => {}}
+      />,
     );
     const names = el.querySelector('button')!.className.split(/\s+/);
     expect(names).toEqual(expect.arrayContaining(['h-touch', 'min-w-touch']));

@@ -24,9 +24,9 @@ export const PHONE_TOUCH_CLUSTER_WRAP_CLASS = `sm:contents max-sm:flex max-sm:it
 /** On a phone a header or toolbar action is a 40px tile: the glyph keeps its size and the tile grows round it. */
 export const PHONE_TOUCH_TILE_CLASS = 'max-sm:size-touch';
 
-/** A header's row of actions: on a phone each icon button in it is a 40px tile and each worded one 40px tall. */
+/** A header's row of actions: on a phone each icon button in it is a 40px tile and each worded one 40px tall and at least 40px wide. */
 export const PHONE_TOUCH_BAR_CLASS =
-  'max-sm:[&_[data-slot=button][data-size=icon]]:size-touch max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch';
+  'max-sm:[&_[data-slot=button][data-size=icon]]:size-touch max-sm:[&_[data-slot=button][data-size=default]]:h-touch max-sm:[&_[data-slot=button][data-size=default]]:min-w-touch max-sm:[&_[data-slot=button][data-size=sm]]:h-touch max-sm:[&_[data-slot=button][data-size=sm]]:min-w-touch';
 
 /** On a phone a full-width row (a list's section header, its fold) is at least 40px tall, its content centred as before. */
 export const PHONE_TOUCH_ROW_CLASS = 'max-sm:min-h-touch';

@@ -110,7 +110,7 @@ describe('the phone press reach of the shared primitives', () => {
     );
   });
 
-  it('stands a tall box under every tab and pads the scrolling strip so it is not cut', () => {
+  it('stands a tall box under every tab and pads the tab row inside the scrolling strip so it is not cut', () => {
     const el = render(
       <TabStrip
         tabs={[
@@ -128,13 +128,11 @@ describe('the phone press reach of the shared primitives', () => {
         expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
       );
     }
-    const strip = names(el.querySelector('[data-slot="tab-strip"]'));
-    expect(strip).toEqual(
-      expect.arrayContaining([
-        'overflow-x-auto',
-        'max-sm:-mt-[4px]',
-        'max-sm:pt-[4px]',
-      ]),
+    expect(names(el.querySelector('[data-slot="tab-strip"]'))).toContain(
+      'overflow-x-auto',
+    );
+    expect(names(el.querySelector('[role="tablist"]'))).toContain(
+      'max-sm:py-[4px]',
     );
   });
 

@@ -204,7 +204,7 @@ export const GroupHeader = memo(function GroupHeader({
         data-slot="group-header"
         data-group-id={group.id}
         className={cn(
-          'mt-[6px] flex h-[28px] w-full cursor-pointer items-center gap-[7px] pr-[10px] pl-[16px] text-left text-[12px] font-semibold text-muted-foreground select-none focus-outline max-sm:pr-[4px]',
+          'mt-[6px] flex h-[28px] w-full cursor-pointer items-center gap-[7px] pr-[10px] pl-[16px] text-left text-[12px] font-semibold text-muted-foreground select-none focus-outline max-sm:relative max-sm:z-[1] max-sm:pr-[4px]',
           PHONE_TOUCH_ROW_CLASS,
           dragging && 'opacity-40',
         )}

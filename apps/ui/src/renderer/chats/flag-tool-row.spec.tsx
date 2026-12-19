@@ -237,6 +237,52 @@ describe('flagToolEntryOf', () => {
   });
 });
 
+describe('the dots between the parts of a flag line', () => {
+  it('belong to the part they lead, inside a box that clips the one at the start of a wrapped line', () => {
+    draw(
+      pair(
+        {
+          cost: 'disagreement',
+          category: 'user_instructions',
+          summary: 'The team rule asked for a fresh confirmation',
+          instructionSource: 'team',
+          sourceRef: 'stand-working-team',
+        },
+        {
+          text: 'Flag F-8d60c7 recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.',
+        },
+      ),
+    );
+    const dots = [...container.querySelectorAll('[aria-hidden="true"]')].filter(
+      (el) => el.textContent === '·',
+    );
+    expect(dots).toHaveLength(4);
+    for (const dot of dots) {
+      const part = dot.parentElement;
+      expect(part?.className).toContain('relative');
+      expect(part?.className).toContain('pl-[14px]');
+      expect(dot.className).toContain('left-0');
+      expect(part?.textContent?.replace('·', '').trim()).not.toBe('');
+    }
+    const parts = [...(dots[0].parentElement?.parentElement?.children ?? [])];
+    expect(parts[0].querySelector('[aria-hidden="true"]:not(svg)')).toBeNull();
+    expect(parts[0].className).toContain('pl-[14px]');
+    const track = dots[0].parentElement?.parentElement;
+    expect(track?.className).toContain('-ml-[14px]');
+    expect(track?.parentElement?.className).toContain('overflow-hidden');
+  });
+
+  it('leave the handle with no dot before it', () => {
+    draw(pair(WORK_INPUT, { text: 'Flag F-3fa9c1 recorded.' }));
+    const handle = [...container.querySelectorAll('span')].find(
+      (el) => el.textContent === 'F-3fa9c1',
+    );
+    expect(
+      handle?.parentElement?.querySelector('[aria-hidden="true"]'),
+    ).toBeNull();
+  });
+});
+
 describe('the source of an instruction flag', () => {
   const INSTRUCTION_INPUT = {
     cost: 'disagreement',

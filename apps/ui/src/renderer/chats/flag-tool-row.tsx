@@ -12,7 +12,6 @@ import {
   textArg,
   toolCallArgsOf,
 } from './tool-result-text';
-import { Dot } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
 import { payloadString } from './transcript-payload';
 
@@ -166,13 +165,58 @@ export function flagToolEntryOf(pair: ToolPair): FlagToolEntry | null {
   };
 }
 
-const LINE_CLASS =
-  'flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 py-0.5 text-xs text-muted-foreground';
+const LINE_CLASS = 'block min-w-0 py-0.5 text-xs text-muted-foreground';
+
+interface LinePart {
+  key: string;
+  dot: boolean;
+  className?: string;
+  node: React.ReactNode;
+}
+
+/**
+ * The line's parts, a dot before every one that has it. The dot sits in the
+ * padding at the part's left edge and the row is shifted one padding past the
+ * box that clips it, so the part that stands first on a wrapped line never
+ * shows its dot, and no dot is left at the end of a line.
+ */
+function DottedLine({
+  parts,
+}: {
+  parts: readonly LinePart[];
+}): React.JSX.Element {
+  return (
+    <span className="block max-w-full min-w-0 overflow-hidden">
+      <span className="-ml-[14px] flex min-w-0 flex-wrap items-center gap-y-0.5">
+        {parts.map((part) => (
+          <span
+            key={part.key}
+            className={cn(
+              'relative flex max-w-full min-w-0 items-center pl-[14px]',
+              part.className,
+            )}>
+            {' '}
+            {part.dot ? (
+              <span
+                aria-hidden="true"
+                className="absolute inset-y-0 left-0 flex w-[14px] items-center justify-center text-muted-foreground/60">
+                ·
+              </span>
+            ) : null}{' '}
+            {part.node}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
 
 /**
  * One flag as a single compact line inside the transcript's tool run: what it
- * cost, its category, its summary and the handle it was recorded under. A flag
- * with a detail unfolds it on a press; the press is the only way it opens.
+ * cost, its category or, for a flag about instructions, the source the agent
+ * claimed with its reference, its summary and the handle it was recorded
+ * under. A flag with a detail unfolds it on a press; the press is the only way
+ * it opens.
  */
 export function FlagToolRow({
   entry,
@@ -193,88 +237,112 @@ export function FlagToolRow({
     : refused
       ? 'Flag not recorded'
       : 'Flagged a problem';
-  const line = (
-    <>
-      <Flag aria-hidden="true" className="size-3.5 shrink-0" />
-      <span
-        className={cn('font-medium', refused ? 'text-destructive' : undefined)}>
-        {label}
-      </span>
-      {entry.cost === null ? null : (
+  const parts: LinePart[] = [
+    {
+      key: 'label',
+      dot: false,
+      className: 'gap-1.5',
+      node: (
         <>
-          <Dot />
-          <span>{COST_WORDS[entry.cost]}</span>
-        </>
-      )}
-      {entry.cost === 'work' && entry.minutesLost !== null ? (
-        <>
-          <Dot />
-          <span>{`~${entry.minutesLost} min`}</span>
-        </>
-      ) : null}
-      {entry.category === null || replacedBySource ? null : (
-        <>
-          <Dot />
-          <span>{CATEGORY_WORDS[entry.category]}</span>
-        </>
-      )}
-      {entry.source === null ? null : (
-        <>
-          <Dot />
+          <Flag aria-hidden="true" className="size-3.5 shrink-0" />
           <span
-            data-role="flag-source"
-            title={
-              entry.source === 'unknown' ? UNKNOWN_SOURCE_TIP : SOURCE_TIP
-            }>
-            {SOURCE_WORDS[entry.source]}
+            className={cn(
+              'font-medium',
+              refused ? 'text-destructive' : undefined,
+            )}>
+            {label}
           </span>
         </>
-      )}
-      {entry.sourceRef === null ? null : (
-        <>
-          <Dot />
-          <span
-            data-role="flag-source-ref"
-            className="flex min-w-0 items-baseline gap-1"
-            title={`${entry.sourceRef} — ${SOURCE_TIP}`}>
-            <span className="min-w-0 truncate font-mono">
-              {entry.sourceRef}
-            </span>{' '}
-            <span className="shrink-0 text-hint">unverified</span>
-          </span>
-        </>
-      )}
-      {entry.summary === null ? null : (
-        <>
-          <Dot />
-          <span
-            className="min-w-0 truncate text-foreground"
-            title={entry.summary}>
-            {entry.summary}
-          </span>
-        </>
-      )}
-      {entry.handle === null ? null : (
-        <>
-          {' '}
-          <span className="font-mono text-primary">{entry.handle}</span>
-        </>
-      )}
-      {refused && entry.refusal !== null ? (
-        <>
-          <Dot />
-          <span className="text-destructive">{entry.refusal}</span>
-        </>
-      ) : null}
-      {running ? <Spinner /> : null}
-      {status === 'stopped' ? (
-        <>
-          <Dot />
-          <span className="text-muted-foreground/70">no result</span>
-        </>
-      ) : null}
-    </>
-  );
+      ),
+    },
+  ];
+  if (entry.cost !== null) {
+    parts.push({
+      key: 'cost',
+      dot: true,
+      node: <span>{COST_WORDS[entry.cost]}</span>,
+    });
+  }
+  if (entry.cost === 'work' && entry.minutesLost !== null) {
+    parts.push({
+      key: 'minutes',
+      dot: true,
+      node: <span>{`~${entry.minutesLost} min`}</span>,
+    });
+  }
+  if (entry.category !== null && !replacedBySource) {
+    parts.push({
+      key: 'category',
+      dot: true,
+      node: <span>{CATEGORY_WORDS[entry.category]}</span>,
+    });
+  }
+  if (entry.source !== null) {
+    parts.push({
+      key: 'source',
+      dot: true,
+      node: (
+        <span
+          data-role="flag-source"
+          title={entry.source === 'unknown' ? UNKNOWN_SOURCE_TIP : SOURCE_TIP}>
+          {SOURCE_WORDS[entry.source]}
+        </span>
+      ),
+    });
+  }
+  if (entry.sourceRef !== null) {
+    parts.push({
+      key: 'source-ref',
+      dot: true,
+      node: (
+        <span
+          data-role="flag-source-ref"
+          className="flex min-w-0 items-baseline gap-1"
+          title={`${entry.sourceRef} — ${SOURCE_TIP}`}>
+          <span className="min-w-0 truncate font-mono">{entry.sourceRef}</span>{' '}
+          <span className="shrink-0 text-hint">unverified</span>
+        </span>
+      ),
+    });
+  }
+  if (entry.summary !== null) {
+    parts.push({
+      key: 'summary',
+      dot: true,
+      node: (
+        <span
+          className="min-w-0 truncate text-foreground"
+          title={entry.summary}>
+          {entry.summary}
+        </span>
+      ),
+    });
+  }
+  if (entry.handle !== null) {
+    parts.push({
+      key: 'handle',
+      dot: false,
+      node: <span className="font-mono text-primary">{entry.handle}</span>,
+    });
+  }
+  if (refused && entry.refusal !== null) {
+    parts.push({
+      key: 'refusal',
+      dot: true,
+      node: <span className="text-destructive">{entry.refusal}</span>,
+    });
+  }
+  if (running) {
+    parts.push({ key: 'spinner', dot: false, node: <Spinner /> });
+  }
+  if (status === 'stopped') {
+    parts.push({
+      key: 'stopped',
+      dot: true,
+      node: <span className="text-muted-foreground/70">no result</span>,
+    });
+  }
+  const line = <DottedLine parts={parts} />;
   if (entry.detail === null) {
     return (
       <div data-role="flag-tool" className={LINE_CLASS}>

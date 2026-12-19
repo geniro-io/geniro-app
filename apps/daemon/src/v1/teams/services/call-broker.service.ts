@@ -548,6 +548,12 @@ interface RunCallState {
   /** Failed calls {@link CallBroker.callAgain} has repeated. */
   madeAgain: Set<string>;
   /**
+   * The callee and folder whose last call its CLI refused for an untrusted
+   * folder, keyed by {@link trustBlockKey}: a new call there would only be
+   * refused again, so it waits for the user's trust press or the next pass.
+   */
+  trustBlocked: Map<string, { callId: string; path: string }>;
+  /**
    * Each callee conversation's newest call, recorded when the call opens —
    * where a page or button its callee publishes after that call settled is
    * named from ({@link CallBroker.callToNoteOn}). Kept apart from `threads`
@@ -1114,6 +1120,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       activeCalls: new Map(),
       settledMadeIn: new Map(),
       madeAgain: new Set(),
+      trustBlocked: new Map(),
       newestCallOf: new Map(),
       // Carried like `resetWakes`: a call of the previous pass settles into
       // the map it captured. Only a daemon's first pass reads the transcript.
@@ -1893,6 +1900,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       preferredMember ??= thread.preferredMember;
       folder = thread.folder;
     }
+    const trustBlock =
+      args.again === undefined && args.resume === undefined
+        ? state.trustBlocked.get(trustBlockKey(callee.id, folder))
+        : undefined;
+    if (trustBlock !== undefined) {
+      return refuse(trustBlockedRefusal(callee.id, trustBlock));
+    }
     const selected = this.selectPoolMember(
       { cwd: state.capability.cwd ?? null, runId, memberId: callee.id },
       callee,
@@ -2044,6 +2058,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         threadCache = cache;
         threadSessionId = outcome.sessionId;
         untrustedFolder = outcome.untrustedFolder ?? null;
+        if (untrustedFolder !== null) {
+          state.trustBlocked.set(trustBlockKey(callee.id, folder), {
+            callId,
+            path: untrustedFolder.path,
+          });
+        } else if (outcome.status === 'completed') {
+          state.trustBlocked.delete(trustBlockKey(callee.id, folder));
+        }
         if (selected.plan !== null) {
           threadMember = member;
         }
@@ -6727,6 +6749,17 @@ function callEntryInConversation(
     }
   }
   return undefined;
+}
+
+function trustBlockKey(calleeId: string, folder: string | null): string {
+  return `${calleeId}\0${folder ?? ''}`;
+}
+
+function trustBlockedRefusal(
+  calleeId: string,
+  block: { callId: string; path: string },
+): string {
+  return `WORKSPACE_TRUST_REQUIRED: ${calleeId}'s CLI refused to start in ${JSON.stringify(block.path)} in '${block.callId}', because the user has not trusted that folder, and nothing has changed since — this call would only be refused again, so it was not started. Only the user can allow it, with the trust button on '${block.callId}' in the chat; geniro then makes that call again by itself, once. Tell the user what you need and go on with work that does not depend on it.`;
 }
 
 function folderTrustedNote(

@@ -6450,6 +6450,53 @@ describe('TeamExecutorService — a folder the user trusts from a failed row', (
     });
   });
 
+  it('tells the caller a folder refusal as blocked, and starts no second process for the same agent and folder until the user trusts it', async () => {
+    const ctx = await started();
+    const { service, run, claude, refuse, trusted } = ctx;
+    const first = ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form',
+    });
+    await drain();
+    await refuse(claude.starts[1]!);
+    const refused = await first;
+    expect(refused).toMatchObject({ status: 'error', call_id: 'call-1' });
+    expect((refused as { error: string }).error).toMatch(
+      /^CALLEE_BLOCKED\[workspace_trust_required\]: .*do not call again/,
+    );
+
+    const again = await ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form, please',
+    });
+    await drain();
+
+    expect(again).toMatchObject({ status: 'error' });
+    expect((again as { error: string }).error).toMatch(
+      /^WORKSPACE_TRUST_REQUIRED: .*'call-1'/,
+    );
+    expect(claude.starts).toHaveLength(2);
+
+    await service.trustCallFolder(run.id, 'b', 'call-1');
+    await drain();
+    expect(trusted()).toEqual([undefined, undefined, dir]);
+    completeTurn(claude.starts[2]!, 'fixed');
+    await drain();
+
+    void ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Check',
+      agent: 'b',
+      message: 'check the form',
+    });
+    await drain();
+    expect(claude.starts).toHaveLength(4);
+    completeTurn(claude.starts[3]!, 'checked');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
   it('makes a refused call again once its run has ended, and hands its result to the lead', async () => {
     const ctx = await started();
     const { service, run, claude, refuse } = ctx;

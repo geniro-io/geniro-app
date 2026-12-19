@@ -8401,10 +8401,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             )
           : null;
       const analysisPurpose = analysisTurn?.purpose ?? null;
-      const analysisDiesWithTurn = isHiddenLessonsPurpose(analysisPurpose);
       const lessonsLane = isHiddenLessonsPurpose(analysisPurpose)
         ? analysisPurpose
         : undefined;
+      const analysisDiesWithTurn = lessonsLane !== undefined;
       if (disposeAnalysis !== null && !analysisDiesWithTurn) {
         this.keptHostTools.get(runId)?.push(disposeAnalysis);
       }

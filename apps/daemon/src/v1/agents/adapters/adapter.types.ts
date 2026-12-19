@@ -3734,11 +3734,6 @@ export interface AgentTurnInput {
    * tools are not delivered, while this text names no tool.
    */
   answeringACallPrompt?: string | null;
-  /**
-   * Set on the turns of a hidden lessons chat — a reflection or its check —
-   * whose reply is its own short one, so its instructions never ask it to mark
-   * an answer for the user.
-   */
   lessonsLane?: LessonsLane;
   /**
    * Tool-approval mode. `ask` blocks each permission-gated tool call on a

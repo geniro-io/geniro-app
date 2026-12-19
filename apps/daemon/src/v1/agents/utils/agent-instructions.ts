@@ -23,7 +23,7 @@ import {
   NO_CODE_MODE_BRIDGES,
 } from '../chat.types';
 import { type AnswerLane, answerLaneNote } from './answer-lane';
-import { goalClosingStatusesText } from './goal-closing-text';
+import { GOAL_MEND_RULE, goalClosingStatusesText } from './goal-closing-text';
 import { FLAG_ISSUE_MOMENTS } from './host-flag-issue';
 import {
   HOST_MCP_SERVER_NAME,
@@ -34,15 +34,43 @@ import {
 const quotedOptions = (values: readonly string[]): string =>
   values.map((value) => `"${value}"`).join(' | ');
 
-const MARKING_HEADING = '## Marking your answer';
-const DISPLAY_HEADING = '## How your response is displayed';
+const ANSWER_RECIPE = `## Marking your answer
 
-/** The sentence of the `record_outcome` line that sends the agent to the recipe, which a lane without it drops. */
+The user reads your answer on the thread's card and in its notification, often without opening the thread, and both show the one message you mark. So mark it on EVERY turn that gives the user what they asked for — a finding, an explanation, a report, a change you made, a one-word yes — however small the question was and whatever else the turn did:
+
+1. Finish the work: every other tool call comes first, the thread's outcome and goals included.
+2. Make this your last tool call: \`record_outcome({answer: "final"})\`, in one call with the thread's outcome when you record that too.
+3. Write the whole answer in one message, and end your turn. Nothing comes after it.
+
+- A question you can answer without any tool still takes this one call before the answer. If the answer is already written, send \`record_outcome({answer: "previous"})\` and add nothing.
+- Never write "see above" or "done, the report is above" in place of an answer: the user would be shown that line.
+- Do not mark a message that answers nothing yet: that you are still working or waiting, or a line about a stage, a goal, a monitor or a background command. When one of those wakes you after you answered, the answer still stands: say at most one short line, unmarked, and mark again only when the news changes what the user was told.
+
+`;
+
+function markingSection(lane: AnswerLane): string {
+  if (lane === 'user') {
+    return ANSWER_RECIPE;
+  }
+  return lane === 'none'
+    ? ''
+    : `## Marking your answer\n\n${answerLaneNote(lane)}\n\n`;
+}
+
 const ALSO_MARKS_YOUR_ANSWER =
   ' It also marks your answer, on every turn that gives one (Marking your answer, above).';
 
+const RECORD_OUTCOME_CLAUSE = ` \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed), and leave \`main_page\` out unless you published a page they should open first.`;
+
+function recordOutcomeClause(lane: AnswerLane): string {
+  if (lane === 'user') {
+    return `${RECORD_OUTCOME_CLAUSE}${ALSO_MARKS_YOUR_ANSWER}`;
+  }
+  return lane === 'call' ? RECORD_OUTCOME_CLAUSE : '';
+}
+
 const goalCloseSentence = (call: string): string =>
-  `For each goal, use \`${call}({action:"complete",id,status,evidence})\`, where status is ${goalClosingStatusesText()} and evidence is non-empty. Do not batch untested shapes: on a schema error fix the call before applying it to the remaining goals.`;
+  `For each goal, use \`${call}({action:"complete",id,status,evidence})\`, where status is ${goalClosingStatusesText()} and evidence is non-empty. Do not batch untested shapes: ${GOAL_MEND_RULE}.`;
 
 /**
  * What geniro tells every agent about the surface its words land on, and about
@@ -140,7 +168,8 @@ const goalCloseSentence = (call: string): string =>
  * such field), so `acp-driver.ts` puts this in the prompt text — once per
  * session, where it then sits in the conversation's window for its whole life.
  */
-export const GENIRO_UI_PREAMBLE = `## Questions to the user
+function classicPreamble(lane: AnswerLane): string {
+  return `## Questions to the user
 
 Every question you put to the user goes through a question tool, never into your reply text: a choice between options, a confirmation before a step, a clarification of the task, a decision only they can make. Use \`ask_user_question\`, or your CLI's own question tool where it has one; a question about a page you published or about screenshots goes through \`ask_user_question\`. A question written as text leaves the thread looking finished: it is not marked as waiting on the user, never reaches their list of what needs them, and gives them no card to answer on.
 
@@ -150,20 +179,7 @@ Every question you put to the user goes through a question tool, never into your
 - Not covered: a rhetorical question inside an explanation, and a question you answer yourself. A question in a report whose answer blocks nothing is better left out.
 - When no question tool is offered on this turn, do not ask in text and wait either: take the reasonable default, say in your reply which one you took and why, and go on. If the step is hard to undo, do not take it on a default: stop before it and say what it needs.
 
-## Marking your answer
-
-The user reads your answer on the thread's card and in its notification, often without opening the thread, and both show the one message you mark. So mark it on EVERY turn that gives the user what they asked for — a finding, an explanation, a report, a change you made, a one-word yes — however small the question was and whatever else the turn did:
-
-1. Finish the work: every other tool call comes first, the thread's outcome and goals included.
-2. Make this your last tool call: \`record_outcome({answer: "final"})\`, in one call with the thread's outcome when you record that too.
-3. Write the whole answer in one message, and end your turn. Nothing comes after it.
-
-- A question you can answer without any tool still takes this one call before the answer. If the answer is already written, send \`record_outcome({answer: "previous"})\` and add nothing.
-- Never write "see above" or "done, the report is above" in place of an answer: the user would be shown that line.
-- Do not mark a message that answers nothing yet: that you are still working or waiting, or a line about a stage, a goal, a monitor or a background command. When one of those wakes you after you answered, the answer still stands: say at most one short line, unmarked, and mark again only when the news changes what the user was told.
-- When you answer another agent's call, mark nothing: your reply goes to your caller.
-
-## How your response is displayed
+${markingSection(lane)}## How your response is displayed
 
 You are running inside Geniro, a desktop app. Your replies are rendered in a chat transcript as rich GitHub-flavored markdown — they are not printed to a terminal. Disregard any earlier instruction saying your output is shown in a terminal or in a monospace font: that describes a different host and is not true here.
 
@@ -186,7 +202,7 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
 
 - \`monitor\`: waiting on something slow that reports as it goes — a CI run, a deploy, a long build or test run, a log line you need, or a condition you would otherwise re-check in a loop. Start it as a monitor and, with nothing else to do, end your turn: its output wakes you, so never poll it with sleep loops. Where your CLI's own instructions name a \`Monitor\` tool, this is the one to use.
 - \`publish_action\`: a BUTTON in this chat. A press sends the message you gave it — to you, or in a team to the agent the user's messages go to — stops a process you left running, or runs a command once the user has confirmed it. Use it when your next step waits on something only the user will see happen, such as a pull request being merged; whenever you leave a server or watcher running for the user, so they can stop it once they are done with it; and for a step only they should decide to run.
-- \`goals\`: a task with a clear end. At its start, record the few outcomes it must achieve, and add one the moment the user asks for a new outcome. Close each as soon as that holds, and leave none open when you finish. ${goalCloseSentence('goals')} In a team, only its lead writes them, in its own conversation; every other member may list them. \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed), and leave \`main_page\` out unless you published a page they should open first.${ALSO_MARKS_YOUR_ANSWER}
+- \`goals\`: a task with a clear end. At its start, record the few outcomes it must achieve, and add one the moment the user asks for a new outcome. Leave none open when you finish. ${goalCloseSentence('goals')} In a team, only its lead writes them, in its own conversation; every other member may list them.${recordOutcomeClause(lane)}
 - If your CLI has a task list, keep it current while work runs in parallel (several calls, background agents or commands, open pull requests): one item for each piece in flight and each decision waiting on the user. A piece in flight is in progress, as many at once as the list allows; a decision stays pending; complete an item once you have acted on its result and remove one that went stale. Update it on every wake that changed something, before you reply. After your context is compacted, read it and the goals before you ask the user or redo anything. It is your own working list; in a team, what another agent needs goes in a team note instead.
 - \`answer_review_comment\`: a review the user sent from the changes screen — a message that opens "Review of your changes" and numbers each comment. Deal with each comment, then answer every one with its number, what you did, and fixed or not fixed; the answer shows under that comment beside the code.
 - \`flag_issue\`: ${FLAG_ISSUE_MOMENTS}. Record it then, in the same turn, without waiting to be asked: \`flag_issue({cost: ${quotedOptions(AgentFlagCostSchema.options)}, category: ${quotedOptions(AgentFlagCategorySchema.options)}, summary: "<one sentence>", minutesLost: <number, required when cost is "work">})\`; analyses read these flags instead of the whole dialogue. Never for an ordinary error you fixed in one step.
@@ -211,6 +227,9 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
 - \`save_plugin\`: a Geniro Plugin the user asks for — a block in the right panel of this app's chats that runs a command in the chat's folder and shows what it prints, such as the last prod deploys; it is not a plugin of your own CLI.
 - \`read_mcp_servers\`, then \`save_mcp_server\`, \`switch_mcp_server\`, \`delete_mcp_server\`, \`move_mcp_servers\` and \`check_mcp_server\`: the user asks to see, add, change, turn on or off, delete, bring in from their CLIs or check this app's own MCP servers — the ones it gives every agent. Each change is a card the user presses; a key or a sign-in is theirs to give in Settings → MCP servers, never through the chat.
 - \`save_project\`, \`delete_project\`, \`save_label_instructions\`, \`delete_label_instructions\`, \`save_group\`, \`delete_group\`, \`delete_team\`, \`import_team\`, \`export_team\`, \`delete_plugin\`, and \`read_settings\` then \`save_settings\`: the user asks you to create, change or delete something of this app itself — a project, a board label's instructions, a sidebar group, a team or plugin to delete, a team's YAML to import or export, an app setting. Each change is a card the user presses. Never write this app's database or files yourself; when no tool covers it, tell the user where in the app to do it.`;
+}
+
+export const GENIRO_UI_PREAMBLE = classicPreamble('user');
 
 /**
  * How the code-mode text names `execute` in a tool list. claude lists an MCP
@@ -225,20 +244,26 @@ const CODE_MODE_TOOL_NAMES = `In your tool list \`execute\` and every other tool
  * and the `geniro.<name>` mapping instead of a listing. Every "when to use"
  * line is kept as it is — the functions carry the tools' own names.
  */
-export const GENIRO_UI_PREAMBLE_CODE_MODE = GENIRO_UI_PREAMBLE.replace(
-  goalCloseSentence('goals'),
-  goalCloseSentence('await geniro.goals'),
-)
-  .replace(
-    '2. Make this your last tool call: `record_outcome({answer: "final"})`, in one call',
-    '2. Make this your last tool call: this app\'s `execute` tool, by the name your tool list shows (see "Geniro\'s own tools" below), with the description "Mark the answer" and the code `return await geniro.record_outcome({answer: "final"})`, in one call',
-  )
-  .replace(
-    "Beside your CLI's tools, this app offers tools of its own, named below (in your tool list a name may carry a prefix naming this app's server). When a situation below comes up, use its tool rather than a workaround; the tool's own description says how. Where your CLI lists tools by name only, load the tool first. A tool missing from your list is not offered on this turn.",
-    "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. " +
-      CODE_MODE_TOOL_NAMES +
-      " A tool your list shows beside `execute` is called directly for a single call. Put several calls, and the logic between them, into one script rather than one call per step, and never run several `execute` at once, and give every script its `description`: one line saying what it does and why, which the user sees as its title. When a situation below comes up, use its tool or function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
-  );
+function codeModePreamble(classic: string): string {
+  return classic
+    .replace(
+      goalCloseSentence('goals'),
+      goalCloseSentence('await geniro.goals'),
+    )
+    .replace(
+      '2. Make this your last tool call: `record_outcome({answer: "final"})`, in one call',
+      '2. Make this your last tool call: this app\'s `execute` tool, by the name your tool list shows (see "Geniro\'s own tools" below), with the description "Mark the answer" and the code `return await geniro.record_outcome({answer: "final"})`, in one call',
+    )
+    .replace(
+      "Beside your CLI's tools, this app offers tools of its own, named below (in your tool list a name may carry a prefix naming this app's server). When a situation below comes up, use its tool rather than a workaround; the tool's own description says how. Where your CLI lists tools by name only, load the tool first. A tool missing from your list is not offered on this turn.",
+      "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. " +
+        CODE_MODE_TOOL_NAMES +
+        " A tool your list shows beside `execute` is called directly for a single call. Put several calls, and the logic between them, into one script rather than one call per step, and never run several `execute` at once, and give every script its `description`: one line saying what it does and why, which the user sees as its title. When a situation below comes up, use its tool or function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
+    );
+}
+
+export const GENIRO_UI_PREAMBLE_CODE_MODE =
+  codeModePreamble(GENIRO_UI_PREAMBLE);
 
 /** Where the code-mode tools paragraph ends — the `fs` and `sh` lines go after it. */
 const CODE_MODE_LAST_SENTENCE =
@@ -256,44 +281,25 @@ const CODE_MODE_EDITS_LINE =
 const CODE_MODE_SHELL_LINE =
   " A script also runs one-shot shell commands: `sh.run(command, {cwd?, timeoutMs?})` runs a command in the chat's folder and returns its exit code and output, held to this chat's approval mode, your CLI's own permission rules and its hooks; a long-running, background or interactive command still goes through your own shell tool or `geniro.monitor`; `sh.describe(name)` returns its input.";
 
-/**
- * The preamble for a turn whose reply goes somewhere other than to the user:
- * the closing block on marking the answer says where it goes instead of the
- * recipe, and the `record_outcome` line stops pointing at the recipe.
- */
-function withAnswerLane(
-  preamble: string,
-  lane: Exclude<AnswerLane, 'user'>,
-): string {
-  const start = preamble.indexOf(MARKING_HEADING);
-  const end = preamble.indexOf(DISPLAY_HEADING);
-  const section = `${MARKING_HEADING}\n\n${answerLaneNote(lane)}\n\n`;
-  return (preamble.slice(0, start) + section + preamble.slice(end)).replace(
-    ALSO_MARKS_YOUR_ANSWER,
-    '',
-  );
-}
-
-/** The preamble for a turn, by how its agent reaches geniro's tools, which script namespaces it gets and where its reply goes. */
+/** The preamble for a turn, by how its agent reaches geniro's tools and which script namespaces it gets. */
 export function geniroUiPreamble(
   mode: GeniroToolsMode | undefined,
   bridges: CodeModeBridges = NO_CODE_MODE_BRIDGES,
   lane: AnswerLane = 'user',
 ): string {
-  const lines =
-    mode === 'code'
-      ? `${bridges.files ? CODE_MODE_FILES_LINE : ''}${bridges.edits === true ? CODE_MODE_EDITS_LINE : ''}${bridges.shell ? CODE_MODE_SHELL_LINE : ''}`
-      : '';
-  const preamble =
-    mode !== 'code'
-      ? GENIRO_UI_PREAMBLE
-      : lines
-        ? GENIRO_UI_PREAMBLE_CODE_MODE.replace(
-            CODE_MODE_LAST_SENTENCE,
-            `${CODE_MODE_LAST_SENTENCE}${lines}`,
-          )
-        : GENIRO_UI_PREAMBLE_CODE_MODE;
-  return lane === 'user' ? preamble : withAnswerLane(preamble, lane);
+  const classic = lane === 'user' ? GENIRO_UI_PREAMBLE : classicPreamble(lane);
+  if (mode !== 'code') {
+    return classic;
+  }
+  const code =
+    lane === 'user' ? GENIRO_UI_PREAMBLE_CODE_MODE : codeModePreamble(classic);
+  const lines = `${bridges.files ? CODE_MODE_FILES_LINE : ''}${bridges.edits === true ? CODE_MODE_EDITS_LINE : ''}${bridges.shell ? CODE_MODE_SHELL_LINE : ''}`;
+  return lines
+    ? code.replace(
+        CODE_MODE_LAST_SENTENCE,
+        `${CODE_MODE_LAST_SENTENCE}${lines}`,
+      )
+    : code;
 }
 
 /**
@@ -319,7 +325,6 @@ export interface TurnInstructionParts {
   geniroTools?: GeniroToolsMode;
   /** Which script namespaces beside `geniro` the preamble names; absent reads none. */
   codeModeBridges?: CodeModeBridges;
-  /** Where this turn's reply goes, which decides what the preamble says of marking the answer; absent reads the user. */
   answerLane?: AnswerLane;
   /**
    * The CLI's own word on work left running when a turn ends

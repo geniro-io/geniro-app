@@ -22,7 +22,7 @@ function toolOver(recordThread: ReturnType<typeof vi.fn>): RecordOutcomeTool {
 }
 
 describe('record_outcome with an empty main_page', () => {
-  it('records the thread with no main page, then answers the repeat the same way', async () => {
+  it('hands the broker the same thread outcome, with no main page, on the first send and on its repeat', async () => {
     const recordThread = vi
       .fn()
       .mockResolvedValueOnce({ status: 'recorded', seq: 7 })
@@ -66,7 +66,7 @@ describe('record_outcome with an empty main_page', () => {
     );
   });
 
-  it('still hands a named page to the broker, which holds it to the pages this thread published', async () => {
+  it('hands a named page to the broker and words the receipt of one the broker ignored', async () => {
     const recordThread = vi.fn().mockResolvedValue({
       status: 'recorded',
       seq: 8,

@@ -36,7 +36,7 @@ import { FakeChild, fakeSpawn } from '../../__tests__/fake-child';
 import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import { AgentVersionService } from '../../services/agent-version.service';
 import { HostToolResultLedger } from '../../services/host-tool-result.ledger';
-import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
+import { geniroUiPreamble } from '../../utils/agent-instructions';
 import { HOST_CONTEXT_NOTE, HOST_CONTEXT_TAG } from '../../utils/host-context';
 import { hostEndpointPath } from '../../utils/host-endpoint';
 import { isHostToolCall } from '../../utils/host-tool';
@@ -126,7 +126,8 @@ function sessionUpdate(payload: Record<string, unknown>): string {
 }
 
 /** What every user-facing cursor turn leads with: the preamble, then its note. */
-const HOST_BLOCK = `${GENIRO_UI_PREAMBLE}\n\n${new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }).getConfig().backgroundWork.agentNote}`;
+/** What a turn handed no MCP endpoint reads: the preamble without the recipe for marking an answer through a tool it was not given. */
+const HOST_BLOCK = `${geniroUiPreamble('classic', undefined, 'none')}\n\n${new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }).getConfig().backgroundWork.agentNote}`;
 
 /** The two `*_once` options every ACP permission request must offer. */
 const ONCE_OPTIONS = [

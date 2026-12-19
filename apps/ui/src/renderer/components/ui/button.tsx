@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import * as React from 'react';
 
 import { Spinner } from './spinner';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -10,7 +11,12 @@ import { cn } from './utils';
  * only (opacity on primary, a ground on the rest), never size or position.
  * `destructive` is the sheet's danger kind: crimson text with no fill;
  * `solid-destructive` is the same danger filled, for an action that deletes.
- * `touch` is the phone's full-width 40px button.
+ * `touch` is the phone's full-width 40px button. `bar` is a page or toolbar
+ * header's icon action, 28px and a 40px tile on a phone; `bar-label` is a
+ * worded one, 28px tall and 40 on a phone. On a phone a `default`, `sm` or
+ * `lg` button presses 40px tall, as wide as it is, through an invisible box
+ * unless `reach` is false, where a neighbour stands closer than 6px above or
+ * below.
  */
 const buttonVariants = cva(
   "inline-flex shrink-0 cursor-pointer items-center justify-center gap-[6px] whitespace-nowrap text-[12.5px] leading-none font-medium transition-[background-color,color,opacity,box-shadow] duration-fast ease-standard focus-outline disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 is-active:opacity-72 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-[14px]",
@@ -36,6 +42,8 @@ const buttonVariants = cva(
         lg: 'h-field rounded-control px-[16px]',
         icon: 'size-control rounded-control text-muted-foreground',
         touch: 'h-touch w-full rounded-[11px] px-[16px] text-[15px]',
+        bar: 'size-control rounded-control text-muted-foreground max-sm:size-touch',
+        'bar-label': 'h-control rounded-control px-[8px] max-sm:h-touch',
       },
     },
     compoundVariants: [
@@ -44,11 +52,17 @@ const buttonVariants = cva(
         size: ['default', 'sm'],
         class: 'px-[8px]',
       },
-      { variant: 'ghost', size: 'icon', class: 'is-hover:text-foreground' },
+      {
+        variant: 'ghost',
+        size: ['icon', 'bar'],
+        class: 'is-hover:text-foreground',
+      },
     ],
     defaultVariants: { variant: 'default', size: 'default' },
   },
 );
+
+const REACHING_SIZES = new Set<string>(['default', 'sm', 'lg']);
 
 function Button({
   className,
@@ -61,6 +75,7 @@ function Button({
   children,
   onClick,
   'aria-disabled': ariaDisabled,
+  reach = true,
   ...props
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
@@ -78,6 +93,8 @@ function Button({
      * the two and never narrower than at rest.
      */
     busyLabel?: React.ReactNode;
+    /** False drops the phone's 40px press box of a `default`, `sm` or `lg` button. */
+    reach?: boolean;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';
   const spinning = busy && !asChild;
@@ -96,7 +113,11 @@ function Button({
           : onClick
       }
       className={cn(
-        buttonVariants({ variant, size, className }),
+        buttonVariants({ variant, size }),
+        reach &&
+          REACHING_SIZES.has(size ?? 'default') &&
+          PHONE_TOUCH_REACH_TALL_CLASS,
+        className,
         spinning && busyLabel === undefined && 'relative',
       )}
       {...props}>

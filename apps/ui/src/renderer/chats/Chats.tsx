@@ -86,6 +86,7 @@ import {
   usePanelWidth,
 } from '../components/panel-resize';
 import { SplitButton } from '../components/split-button';
+import { ShowAllButton } from '../components/show-all';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
@@ -13372,17 +13373,23 @@ export function Chats({
                                     const foldRow =
                                       folded.hidden > 0 ? (
                                         <li key="fold" className="list-none">
-                                          <button
-                                            type="button"
-                                            data-slot="section-fold"
-                                            className="w-full cursor-pointer py-[5px] pr-[16px] pl-[38px] text-left text-[12px] text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground"
-                                            onClick={() =>
+                                          <ShowAllButton
+                                            row
+                                            total={folded.hidden}
+                                            limit={0}
+                                            expanded={showingAll}
+                                            noun="chats"
+                                            label={
+                                              showingAll
+                                                ? 'Show fewer'
+                                                : `Show ${folded.hidden} more`
+                                            }
+                                            slot="section-fold"
+                                            className="pr-[16px] pl-[38px]"
+                                            onToggle={() =>
                                               handleToggleSectionAll(sectionKey)
-                                            }>
-                                            {showingAll
-                                              ? 'Show fewer'
-                                              : `Show ${folded.hidden} more`}
-                                          </button>
+                                            }
+                                          />
                                         </li>
                                       ) : null;
                                     return (

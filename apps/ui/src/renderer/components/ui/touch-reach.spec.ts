@@ -4,7 +4,10 @@ import {
   PHONE_TEXT_REACH_CLASS,
   PHONE_TOUCH_REACH_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
+  PHONE_TOUCH_REACH_ROW_CLASS,
   PHONE_TOUCH_REACH_TIGHT_CLASS,
+  PHONE_TOUCH_ROW_CLASS,
+  PHONE_TOUCH_TILE_CLASS,
   TOUCH_REACH_CLASS,
 } from './touch-reach';
 
@@ -59,6 +62,15 @@ describe('the phone press-target helpers', () => {
     for (const name of classes.filter((c) => c !== 'relative')) {
       expect(name.startsWith('max-sm:after:'), name).toBe(true);
     }
+  });
+
+  it('grows a tile, a row and a scrolling row only below sm', () => {
+    expect(PHONE_TOUCH_TILE_CLASS).toBe('max-sm:size-touch');
+    expect(PHONE_TOUCH_ROW_CLASS).toBe('max-sm:min-h-touch');
+    expect(PHONE_TOUCH_REACH_ROW_CLASS.split(' ')).toEqual([
+      'max-sm:-my-[6px]',
+      'max-sm:py-[6px]',
+    ]);
   });
 
   it('changes nothing at sm and above: every class of the text helper is below sm', () => {

@@ -16,7 +16,8 @@ import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import {
   PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TIGHT_CLASS,
+  PHONE_TOUCH_ROW_CLASS,
+  PHONE_TOUCH_TILE_CLASS,
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
@@ -203,7 +204,8 @@ export const GroupHeader = memo(function GroupHeader({
         data-slot="group-header"
         data-group-id={group.id}
         className={cn(
-          'mt-[6px] flex h-[28px] w-full cursor-pointer items-center gap-[7px] pr-[10px] pl-[16px] text-left text-[12px] font-semibold text-muted-foreground select-none focus-outline',
+          'mt-[6px] flex h-[28px] w-full cursor-pointer items-center gap-[7px] pr-[10px] pl-[16px] text-left text-[12px] font-semibold text-muted-foreground select-none focus-outline max-sm:pr-[4px]',
+          PHONE_TOUCH_ROW_CLASS,
           dragging && 'opacity-40',
         )}
         onDragStart={(event) => {
@@ -251,7 +253,7 @@ export const GroupHeader = memo(function GroupHeader({
             title="Group colour"
             className={cn(
               'flex size-[14px] cursor-pointer items-center justify-center rounded-full text-[12px] font-normal focus-outline',
-              PHONE_TOUCH_REACH_TIGHT_CLASS,
+              PHONE_TOUCH_REACH_CLASS,
             )}
             onClick={() => setColorMenuOpen((open) => !open)}>
             <span
@@ -361,7 +363,7 @@ export const GroupHeader = memo(function GroupHeader({
             aria-expanded={menuOpen}
             className={cn(
               'size-[22px] rounded-md text-muted-foreground opacity-0 group-hover/header:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100',
-              PHONE_TOUCH_REACH_CLASS,
+              PHONE_TOUCH_TILE_CLASS,
             )}
             aria-label={`Group options for ${group.name}`}
             title="Group options"

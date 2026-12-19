@@ -82,9 +82,7 @@ describe('plainMarkdownText — code fences', () => {
     expect(plainMarkdownText('Text\n    ```\n    code\n    ```')).toBe(
       'Text\n    ```\n    code\n    ```',
     );
-    expect(plainMarkdownText('```\na\n    ```\nb\n```')).toBe(
-      'a\n    ```\nb',
-    );
+    expect(plainMarkdownText('```\na\n    ```\nb\n```')).toBe('a\n    ```\nb');
   });
 
   it('opens no backtick fence whose info string holds a backtick, while a tilde fence may', () => {

@@ -102,9 +102,9 @@ export function Scheduled({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
-  const [toggling, setToggling] = useState<
-    ReadonlyMap<string, TogglePlace>
-  >(new Map());
+  const [toggling, setToggling] = useState<ReadonlyMap<string, TogglePlace>>(
+    new Map(),
+  );
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,

@@ -684,7 +684,6 @@ describe('Run now and Pause', () => {
       await settle();
     },
   );
-
 });
 
 describe('Run now while a run is at work', () => {

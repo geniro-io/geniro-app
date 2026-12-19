@@ -968,9 +968,7 @@ describe('useThreadPullRequests refresh triggers', () => {
       seen.store!.refresh();
     });
 
-    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([
-      5, 6, 7,
-    ]);
+    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([5, 6, 7]);
   });
 
   it('keeps polling a ref the host could not answer this time', async () => {

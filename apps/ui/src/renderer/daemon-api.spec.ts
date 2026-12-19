@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
+import { requestAgentVocabulary } from './chats/agent-vocabulary-request';
 import {
   createDaemonApis,
   daemonErrorCode,
@@ -14,7 +15,6 @@ import {
   REQUEST_TIMEOUT_MS,
   SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from './daemon-api';
-import { requestAgentVocabulary } from './chats/agent-vocabulary-request';
 import { daemonRequests } from './debug/ui-freeze-recorder';
 
 const handle: DaemonHandle = {
@@ -60,7 +60,12 @@ describe('createDaemonApis', () => {
     });
 
     await Promise.all([
-      requestAgentVocabulary(createDaemonApis(handle).agents, 'claude', null, null),
+      requestAgentVocabulary(
+        createDaemonApis(handle).agents,
+        'claude',
+        null,
+        null,
+      ),
       requestAgentVocabulary(
         createDaemonApis({ ...handle }).agents,
         'claude',

@@ -241,14 +241,16 @@ function readAnswer(stdout: string): Answer {
   }
   const body = objectOf(parsed);
   const data = objectOf(body?.data);
-  const errors = Array.isArray(body?.errors) ? body.errors : [];
+  const errors: unknown[] = Array.isArray(body?.errors) ? body.errors : [];
   if (data === null) {
     return errors.length > 0 ? 'no-data' : 'failed';
   }
   const errored = new Set<string>();
   for (const error of errors) {
-    const path = objectOf(error)?.path;
-    const alias = Array.isArray(path) ? path[0] : undefined;
+    const path: unknown = objectOf(error)?.path;
+    const alias: unknown = Array.isArray(path)
+      ? (path as unknown[])[0]
+      : undefined;
     if (typeof alias !== 'string') {
       return { data, errored: 'all' };
     }

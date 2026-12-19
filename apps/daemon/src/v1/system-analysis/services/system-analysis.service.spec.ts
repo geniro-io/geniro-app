@@ -267,14 +267,17 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     expect(createChat).not.toHaveBeenCalled();
   });
 
-  it('answers the scope once the period is ranked, while the threads are still being pinned', async () => {
-    complete.mockImplementationOnce(() => new Promise<DigestBuild>(() => {}));
-
+  it('answers the scope once the period is ranked, and pins its threads only for the start that takes it', async () => {
     await expect(service.scope(7)).resolves.toMatchObject({
       period: { from: 'build-1-7d' },
       maxThreads: 100,
     });
+    expect(complete).not.toHaveBeenCalled();
+
+    await service.start({ agentKind: 'claude', days: 7 });
+
     expect(complete).toHaveBeenCalledTimes(1);
+    expect(gather).toHaveBeenCalledTimes(1);
   });
 
   it('ranks the kept reading again for another thread limit of the same period, without reading the store again', async () => {

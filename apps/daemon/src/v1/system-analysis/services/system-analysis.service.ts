@@ -31,6 +31,7 @@ import { SystemAnalysisEventBus } from './system-analysis-events.bus';
 import {
   type DigestBuild,
   type DigestGathering,
+  type FoldedDigest,
   SystemDigestService,
   systemPeriodOf,
 } from './system-digest.service';
@@ -43,7 +44,8 @@ interface KeptBuild {
   scope: Promise<SystemAnalysisScope>;
   /** The scope is still being read, so the same read joins it. */
   answering: boolean;
-  build: Promise<DigestBuild>;
+  /** Ranked; a start pins its threads, so a read nobody starts from pins nothing. */
+  folded: Promise<FoldedDigest>;
 }
 
 /**
@@ -68,8 +70,8 @@ export class SystemAnalysisService {
 
   /**
    * The period's count and ranked threads, answered once they are ranked:
-   * the threads' snapshots and what only a start freezes are built after it,
-   * for the start to take. Another thread limit for the same period ranks the
+   * the threads' snapshots and what only a start freezes are built by the
+   * start that takes this reading, so the page's other reads never wait on them. Another thread limit for the same period ranks the
    * kept reading again instead of reading the store.
    */
   scope(days: number, maxThreads?: number): Promise<SystemAnalysisScope> {
@@ -152,14 +154,14 @@ export class SystemAnalysisService {
       gathered,
       scope,
       answering: true,
-      build: folded.then((digest) => this.digests.complete(digest)),
+      folded,
     };
     const answered = () => {
       entry.answering = false;
     };
     scope.then(answered, answered);
     this.kept = entry;
-    entry.build.catch(() => {
+    folded.catch(() => {
       if (this.kept === entry) {
         this.kept = null;
       }
@@ -176,7 +178,7 @@ export class SystemAnalysisService {
       kept.days === days &&
       kept.maxThreads === maxThreads &&
       Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS
-      ? kept.build.catch(fresh)
+      ? kept.folded.then((folded) => this.digests.complete(folded)).catch(fresh)
       : fresh();
   }
 

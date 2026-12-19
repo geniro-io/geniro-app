@@ -4992,6 +4992,37 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return true;
   }
 
+  /**
+   * The callee of `callId` ended a completed turn with its question to its
+   * caller still parked: keep the question and the call open, as a deferred
+   * question is kept, so the call is held rather than settled on the turn's
+   * words, and the caller's answer — or word that none came — continues the
+   * callee inside this call once. False when no blocking question is parked.
+   */
+  deferParked(runId: string, callId: string): boolean {
+    const state = this.runs.get(runId);
+    const call = state?.activeCalls.get(callId);
+    const parked = call?.parked;
+    if (
+      state === undefined ||
+      call === undefined ||
+      parked === null ||
+      parked === undefined ||
+      parked.deferred
+    ) {
+      return false;
+    }
+    parked.deferred = true;
+    parked.stopsTurn = false;
+    parked.deliver = (answer) =>
+      this.continueAsked(runId, callId, deferredQuestionPrompt(answer));
+    parked.fail = () => {
+      this.continueAsked(runId, callId, deferredQuestionPrompt(null));
+    };
+    this.unblockOwner(state, calleeKeyOf(call), parkBlocker(callId));
+    return true;
+  }
+
   /** A held callee's monitor ended unannounced: settle the call if nothing else is owed. */
   reviewHeldCallee(runId: string, caller: string): void {
     const state = this.runs.get(runId);

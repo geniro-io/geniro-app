@@ -7862,6 +7862,7 @@ export class TeamExecutorService
        * AskUserQuestion does: parked on its call and answered with
        * `answer_agent`.
        */
+      let parkedAsk: { key: string; callId: string } | null = null;
       const askCaller = async (
         callId: string,
         questions: HostQuestion[],
@@ -7893,6 +7894,7 @@ export class TeamExecutorService
         }
         const key = StandingQuestions.keyFor(title, questions);
         let parkedCard: StandingHostQuestion | null = null;
+        parkedAsk = { key, callId };
         return askThroughStanding(
           standingQuestions,
           key,
@@ -9753,10 +9755,32 @@ export class TeamExecutorService
             }
           });
       };
+      /**
+       * A completed callee turn whose question to its caller is still
+       * unanswered leaves the question standing and its call open: the call is
+       * held on it, and the answer continues the callee inside the same call.
+       * Its tool call, already handed back, is answered `posted`, so nothing
+       * tells it again to ask in its reply.
+       */
+      const keepAskedCaller = (): void => {
+        if (parkedAsk === null || outcome !== 'completed') {
+          return;
+        }
+        const { key, callId } = parkedAsk;
+        const card = standingQuestions.peek(key);
+        if (card === undefined || card.closed) {
+          return;
+        }
+        if (!this.callBroker.deferParked(runId, callId)) {
+          return;
+        }
+        standingQuestions.handOver(key)?.({ status: 'posted' });
+      };
       if (disposeQuestions !== null) {
         const endQuestions = (): void => {
           disposeQuestions();
           handOverQuestion();
+          keepAskedCaller();
           standingQuestions.sweep({
             status: 'unavailable',
             reason: TURN_ENDED_UNANSWERED,

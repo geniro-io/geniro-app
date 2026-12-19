@@ -28799,8 +28799,8 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     },
   );
 
-  it('on a CLI that holds the call open, never hands a callee’s parked question to the member’s own cards', async () => {
-    const { service, cursor, userQuestions, callBroker, deferred } =
+  it('on a CLI that holds the call open, keeps a callee’s question waiting through its turn’s end and continues the same call once with the answer', async () => {
+    const { service, cursor, userQuestions, callBroker, deferred, itemDao } =
       questionSetup();
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -28826,12 +28826,44 @@ describe("TeamExecutorService — geniro's own question tool", () => {
       null,
     );
     await drain();
+    const kinds = (kind: string) =>
+      itemDao.items.filter((i) => i.runId === run.id && i.kind === kind);
 
-    completeTurn(cursor.starts[0]!, 'Waiting on my question.');
+    cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+    completeTurn(cursor.starts[0]!, 'Asked my question and waiting.');
     await drain();
 
-    expect(await answer).toMatchObject({ status: 'unavailable' });
+    expect(await answer).toEqual({ status: 'posted' });
     expect(deferred).toEqual([]);
+    expect(kinds('call_result')).toEqual([]);
+    expect(kinds('call_question')).toHaveLength(1);
+    expect(cursor.starts).toHaveLength(1);
+
+    expect(
+      callBroker.answerAgent(run.id, 'a', {
+        call_id: 'call-1',
+        answer: 'Postgres',
+      }),
+    ).toMatchObject({ status: 'ok' });
+    await drain();
+
+    expect(cursor.starts).toHaveLength(2);
+    expect(cursor.starts[1]!.input.prompt).toContain('Postgres');
+    expect(cursor.starts[1]!.input.prompt).not.toMatch(/in your reply/);
+    completeTurn(cursor.starts[1]!, 'Done with Postgres.');
+    await drain();
+
+    expect(cursor.starts).toHaveLength(2);
+    expect(kinds('call_question')).toHaveLength(1);
+    const results = kinds('call_result').map(
+      (i) => JSON.parse(i.payload) as Record<string, unknown>,
+    );
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      callId: 'call-1',
+      status: 'ok',
+      result: { text: 'Done with Postgres.' },
+    });
   });
 
   it('keeps the card standing when the call is abandoned, and hands its answer to an identical re-ask instead of raising a second card', async () => {

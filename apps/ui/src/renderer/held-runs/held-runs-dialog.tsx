@@ -63,6 +63,17 @@ function HeldRunsChoice({
   onAnswer: (continueRunIds: string[], declineRunIds: string[]) => void;
 }): React.JSX.Element {
   const [choosing, setChoosing] = React.useState(false);
+  const [pressed, setPressed] = React.useState<
+    'all' | 'selected' | 'none' | null
+  >(null);
+  const answer = (
+    which: 'all' | 'selected' | 'none',
+    continueRunIds: string[],
+    declineRunIds: string[],
+  ): void => {
+    setPressed(which);
+    onAnswer(continueRunIds, declineRunIds);
+  };
   const leftChoosing = React.useRef(false);
   React.useEffect(() => {
     if (!choosing && leftChoosing.current) {
@@ -132,8 +143,12 @@ function HeldRunsChoice({
             </Button>
             <Button
               className="max-sm:h-touch"
-              disabled={answering || continueIds.length === 0}
-              onClick={() => onAnswer(continueIds, declineIds)}>
+              busy={answering && pressed === 'selected'}
+              disabled={
+                (answering && pressed !== 'selected') ||
+                continueIds.length === 0
+              }
+              onClick={() => answer('selected', continueIds, declineIds)}>
               Continue selected ({continueIds.length})
             </Button>
           </>
@@ -142,8 +157,9 @@ function HeldRunsChoice({
             <Button
               variant="outline"
               className="max-sm:h-touch"
-              disabled={answering}
-              onClick={() => onAnswer([], allIds)}>
+              busy={answering && pressed === 'none'}
+              disabled={answering && pressed !== 'none'}
+              onClick={() => answer('none', [], allIds)}>
               Don't continue
             </Button>
             <Button
@@ -156,8 +172,9 @@ function HeldRunsChoice({
             <Button
               ref={continueAllRef}
               className="max-sm:h-touch"
-              disabled={answering}
-              onClick={() => onAnswer(allIds, [])}>
+              busy={answering && pressed === 'all'}
+              disabled={answering && pressed !== 'all'}
+              onClick={() => answer('all', allIds, [])}>
               Continue all
             </Button>
           </>

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
+import { requestAgentVocabulary } from './chats/agent-vocabulary-request';
 import {
   createDaemonApis,
   daemonErrorCode,
@@ -46,6 +47,46 @@ afterEach(() => {
 });
 
 describe('createDaemonApis', () => {
+  it('asks the daemon once when two screens ask the same vocabulary question at the same moment', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          models: [],
+          efforts: [],
+          contextWindows: [],
+          modelParameters: [],
+        }),
+    });
+
+    await Promise.all([
+      requestAgentVocabulary(
+        createDaemonApis(handle).agents,
+        'claude',
+        null,
+        null,
+      ),
+      requestAgentVocabulary(
+        createDaemonApis({ ...handle }).agents,
+        'claude',
+        null,
+        null,
+      ),
+    ]);
+
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/v1/agents/vocabulary'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('builds a new client for a new launch token', () => {
+    expect(createDaemonApis({ ...handle, token: 'next' })).not.toBe(
+      createDaemonApis(handle),
+    );
+  });
+
   it('lists each request in the freeze recorder by path, without its query', async () => {
     stubFetch({
       ok: true,

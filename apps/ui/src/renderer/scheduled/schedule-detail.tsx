@@ -56,6 +56,7 @@ export function ScheduleDetail({
   history,
   pressed,
   pending,
+  toggling,
   onClose,
   onEdit,
   onRunNow,
@@ -68,6 +69,7 @@ export function ScheduleDetail({
   history: ScheduleFires;
   pressed: boolean;
   pending: boolean;
+  toggling: boolean;
   onClose: () => void;
   onEdit: (schedule: Schedule) => void;
   onRunNow: (schedule: Schedule) => void;
@@ -100,6 +102,7 @@ export function ScheduleDetail({
               schedule={schedule}
               pressed={pressed}
               pending={pending}
+              toggling={toggling}
               onRunNow={onRunNow}
               onToggle={onToggle}
             />

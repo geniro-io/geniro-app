@@ -7,6 +7,7 @@ import type {
   RunPullRequestOutcomes,
 } from '../chat.types';
 import { ChatSearchIndexDao } from '../dao/chat-search-index.dao';
+import { beforeDeadline, RUN_OUT_OF_TIME } from '../utils/before-deadline';
 import {
   pullRequestOutcomeKey,
   readRunPullRequests,
@@ -142,7 +143,13 @@ export class PullRequestAfterDoneService {
     };
   }
 
-  /** `only`, when given, asks GitHub about that pull request alone; the rest answer `read-budget-spent` unless cached, as does any not read by `deadline`. */
+  /**
+   * `only`, when given, asks GitHub about that pull request alone; the rest
+   * answer `read-budget-spent` unless cached, as does any not read by
+   * `deadline`. No run's done marks are looked up past `deadline`: its pull
+   * requests and every later run's answer `read-budget-spent`, never a life
+   * read against marks that were not all found.
+   */
   async forRuns(
     runs: readonly RunAtSnapshot[],
     deadline: number,
@@ -150,8 +157,10 @@ export class PullRequestAfterDoneService {
   ): Promise<Map<string, RunPullRequestLife[]>> {
     const perRun: {
       runId: string;
+      marksRead: boolean;
       entries: Omit<RunPullRequestLife, 'read'>[];
     }[] = [];
+    let spent = false;
     for (const { run, snapshotSeq, outcomes } of runs) {
       const refs = new Map<string, PullRequestIdentity & { url: string }>();
       for (const pullRequest of [
@@ -170,17 +179,28 @@ export class PullRequestAfterDoneService {
           refs.set(key, recorded);
         }
       }
-      const rows =
+      const found:
+        | Awaited<ReturnType<ChatSearchIndexDao['runRowsMatching']>>
+        | typeof RUN_OUT_OF_TIME =
         refs.size === 0
           ? []
-          : await this.search.runRowsMatching(
-              run.id,
-              DONE_MARK_QUERY,
-              snapshotSeq,
-              MAX_DONE_MARK_ROWS,
-            );
+          : spent
+            ? RUN_OUT_OF_TIME
+            : await beforeDeadline(
+                () =>
+                  this.search.runRowsMatching(
+                    run.id,
+                    DONE_MARK_QUERY,
+                    snapshotSeq,
+                    MAX_DONE_MARK_ROWS,
+                  ),
+                deadline,
+              );
+      spent ||= found === RUN_OUT_OF_TIME;
+      const rows = found === RUN_OUT_OF_TIME ? [] : found;
       perRun.push({
         runId: run.id,
+        marksRead: found !== RUN_OUT_OF_TIME,
         entries: [...refs].map(([key, ref]) => ({
           key,
           owner: ref.owner,
@@ -194,16 +214,19 @@ export class PullRequestAfterDoneService {
     }
     const reads = await this.lifecycles.readMany(
       perRun
+        .filter(({ marksRead }) => marksRead)
         .flatMap(({ entries }) => entries)
         .filter((entry) => only === undefined || only(entry.key)),
       deadline,
     );
     return new Map(
-      perRun.map(({ runId, entries }) => [
+      perRun.map(({ runId, marksRead, entries }) => [
         runId,
         entries.map((entry) => ({
           ...entry,
-          read: reads.get(entry.key) ?? { unavailable: 'read-budget-spent' },
+          read: (marksRead ? reads.get(entry.key) : undefined) ?? {
+            unavailable: 'read-budget-spent',
+          },
         })),
       ]),
     );

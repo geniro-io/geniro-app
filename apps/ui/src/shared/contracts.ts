@@ -2160,14 +2160,16 @@ export interface PullRequestRefResult {
   access?: PullRequestAccess;
   /**
    * Set when the host was asked and gave no answer: its request limit was spent
-   * (`rate-limit`) or the query failed (`failed`); `pending` is the renderer's
-   * own mark for one not asked about yet. Beside a `pullRequest` it is the last
-   * state read, which the latest read could not refresh.
+   * (`rate-limit`), the query failed (`failed`) or the host answered that no such
+   * pull request exists (`not-found`, never beside a `pullRequest`); `pending` is
+   * the renderer's own mark for one not asked about yet. Beside a `pullRequest`
+   * it is the last state read, which the latest read could not refresh.
    */
   unread?: PullRequestUnread;
 }
 
-export type PullRequestUnread = 'pending' | 'rate-limit' | 'failed';
+export type PullRequestUnread =
+  'pending' | 'rate-limit' | 'failed' | 'not-found';
 
 export const MAX_PULL_REQUEST_CHANGES = 20;
 

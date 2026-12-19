@@ -221,6 +221,43 @@ describe('HeldRunsDialog', () => {
     }
   });
 
+  it.each([
+    ['Continue all', 'Continue all', ["Don't continue", 'Choose…']],
+    ["Don't continue", "Don't continue", ['Continue all', 'Choose…']],
+  ])(
+    'spins on %s alone while its answer is being sent',
+    (_name, label, others) => {
+      const onAnswer = vi.fn();
+      renderDialog({ onAnswer });
+
+      act(() => button(label)!.click());
+      renderDialog({ onAnswer, answering: true });
+
+      const pressed = button(label)!;
+      expect(pressed.getAttribute('aria-busy')).toBe('true');
+      expect(pressed.querySelector('[data-slot="spinner"]')).not.toBeNull();
+      expect(pressed.disabled).toBe(false);
+      for (const other of others) {
+        expect(button(other)!.disabled).toBe(true);
+        expect(button(other)!.hasAttribute('aria-busy')).toBe(false);
+      }
+    },
+  );
+
+  it('spins on Continue selected alone while the chosen runs are being sent', () => {
+    const onAnswer = vi.fn();
+    renderDialog({ onAnswer });
+    act(() => button('Choose…')!.click());
+
+    act(() => button('Continue selected (3)')!.click());
+    renderDialog({ onAnswer, answering: true });
+
+    const pressed = button('Continue selected (3)')!;
+    expect(pressed.getAttribute('aria-busy')).toBe('true');
+    expect(pressed.disabled).toBe(false);
+    expect(button('Back')!.disabled).toBe(true);
+  });
+
   it('shows the error under the list', () => {
     renderDialog({ error: 'Could not reach Geniro — try again.' });
 

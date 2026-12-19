@@ -852,7 +852,7 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       [`${ALLOWED_HOST_NAME}:${port}`, `http://other-mac.local:${port}`],
       [`192.168.1.5:${port}`, `http://192.168.1.99:${port}`],
       [`192.168.1.5:${port}`, `http://${ALLOWED_HOST_NAME}:${port}`],
-    ]) {
+    ] as const) {
       const refused = await requestWithCookie(port, {
         path: '/v1/chats',
         host,

@@ -33,7 +33,6 @@ import {
 } from '../components/thread-head';
 import {
   BoardCardLabel,
-  DECIDING_CHIP_TONE,
   DecisionLabel,
   PullRequestLabel,
   type ThreadAttention,
@@ -270,14 +269,6 @@ export function OpenInChatsIcon({
   );
 }
 
-const CHIP_TONE: Partial<Record<ThreadAttention, string>> = {
-  blocked: 'bg-destructive-soft text-destructive',
-  working: 'bg-info-soft text-info',
-  monitoring: 'bg-info-soft text-info',
-  question: 'bg-attention-soft text-attention',
-  done: 'bg-success-soft text-success',
-};
-
 function glyphStatusOf(
   attention: ThreadAttention,
   statusText: string,
@@ -325,7 +316,7 @@ function ThreadGlyph({
       />
     );
   }
-  if (attention === 'working' && statusText === AWAITING_REPLY_TEXT) {
+  if (statusText === AWAITING_REPLY_TEXT) {
     return (
       <Pause
         aria-hidden="true"
@@ -442,11 +433,7 @@ export function ThreadCardHead({
           <ThreadStatusChip
             attention={attention}
             slot={`${slot}-status`}
-            className={
-              status.flag === 'alone'
-                ? DECIDING_CHIP_TONE
-                : CHIP_TONE[attention]
-            }>
+            flagAlone={status.flag === 'alone'}>
             {status.text}
           </ThreadStatusChip>
         )}

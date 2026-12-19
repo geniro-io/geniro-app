@@ -382,9 +382,42 @@ describe('the New messages line over a team member’s automatic compaction', ()
       collapseToolSteps: true,
     });
 
-  it('is none once the reader saw the reply, as the notice and then the summary land', () => {
+  const ending = (seq: number): ChatItem[] => [
+    member(seq, {
+      kind: 'turn_complete',
+      role: null,
+      payload: { usage: null, nodeId: 'a' },
+    }),
+    member(seq + 1, {
+      kind: 'status',
+      role: null,
+      payload: { nodeId: 'a', status: 'completed' },
+    }),
+    member(seq + 2, {
+      kind: 'turn_complete',
+      role: null,
+      memberId: null,
+      payload: { usage: null, stopReason: 'team_completed' },
+    }),
+  ];
+
+  it('is none once the reader saw the reply, as the notice, the summary and the turn’s end land', () => {
     expect(firstNewEntry(fold(rows(true).slice(0, 4)), 10, false)).toBeNull();
     expect(firstNewEntry(fold(rows(true)), 10, false)).toBeNull();
+    expect(
+      firstNewEntry(fold([...rows(true), ...ending(13)]), 10, false),
+    ).toBeNull();
+  });
+
+  it('stands over a member that failed after the compaction', () => {
+    const failed = member(13, {
+      kind: 'status',
+      role: null,
+      payload: { nodeId: 'a', status: 'failed', reason: 'crashed' },
+    });
+    expect(
+      firstNewEntry(fold([...rows(true), failed]), 10, false),
+    ).not.toBeNull();
   });
 
   it('stands over a notice written without the mark', () => {

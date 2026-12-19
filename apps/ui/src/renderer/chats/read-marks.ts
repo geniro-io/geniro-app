@@ -7,6 +7,7 @@ import {
   type ToolPair,
   type TranscriptEntry,
 } from './transcript-groups';
+import { payloadString } from './transcript-payload';
 
 const KEY_PREFIX = 'geniro.readMark.';
 const INDEX_KEY = `${KEY_PREFIX}index`;
@@ -151,11 +152,21 @@ function isOwnMessage(entry: TranscriptEntry): boolean {
   );
 }
 
-/** A compaction's row, or a step taken on the way to its summary: housekeeping on the conversation, never a message to the reader. */
+const STANDING_STATUSES = new Set(['running', 'completed']);
+
+/**
+ * Housekeeping, never a message to the reader: a compaction's row or a step
+ * taken on the way to its summary, and a row that only records where a turn or
+ * a member stands — a completed turn's end, a member's status that is no
+ * failure.
+ */
 function isHousekeeping(item: ChatItem): boolean {
   return (
     (item.kind === 'system' && compactionFacts(item.payload) !== null) ||
-    writtenByCompaction(item.payload)
+    writtenByCompaction(item.payload) ||
+    item.kind === 'turn_complete' ||
+    (item.kind === 'status' &&
+      STANDING_STATUSES.has(payloadString(item.payload, 'status') ?? ''))
   );
 }
 

@@ -8,6 +8,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  Fragment,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -342,10 +343,8 @@ import { NewChatButton } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
 import {
   NEW_MESSAGES_DIVIDER_SLOT,
-  NEW_MESSAGES_ROW_CLASS,
   NewMessagesDivider,
 } from './new-messages-divider';
-import { type LineBox, lineBoxOf, placeShift } from './new-messages-place';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
@@ -391,7 +390,12 @@ import {
 } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
-import { holdReadingPlace } from './reading-anchor';
+import {
+  holdReadingPlace,
+  type ReadingPlace,
+  readReadingPlace,
+  restoreReadingPlace,
+} from './reading-anchor';
 import type {
   RecommendationsApplier,
   RecommendationsKeeper,
@@ -762,6 +766,8 @@ const SEEN_SETTLE_MS = 200;
 const NEW_MESSAGES_MARGIN_PX = 8;
 
 const LAND_ON_NEW_WINDOW_MS = 3_000;
+
+const RETURN_GRACE_MS = 2_000;
 
 const noRosterRefresh = (): void => {};
 
@@ -1769,6 +1775,8 @@ export function Chats({
    * should, and none of its readers need to re-render when it flips.
    */
   const followingRef = useRef(true);
+  /** Whether this screen shows the open thread to the reader right now: shown and the page visible. */
+  const shownRef = useRef(active && document.visibilityState === 'visible');
   /**
    * A landing on the New messages line that still owns the scroll position:
    * from the landing until `LAND_ON_NEW_WINDOW_MS` later, the reader's own
@@ -1829,6 +1837,7 @@ export function Chats({
   const onLiveUnsentRef = useRef<
     (runId: string, deliveryIds: string[], rowId: string) => void
   >(() => {});
+  const onRowRef = useRef<(row: ChatItem, live: boolean) => void>(() => {});
   /** A turn's ending already reported to the hosting surface, since the turn started. */
   const turnEndReportedRef = useRef(false);
   const onTurnEndRef = useRef<(runId: string) => void>(() => {
@@ -2077,6 +2086,7 @@ export function Chats({
     queueOwedAfterStop,
     drainQueueRef,
     onLiveUnsentRef,
+    onRowRef,
     onTurnEndRef,
     pinned: hosted === null ? null : { open: hosted.open },
   });
@@ -3837,7 +3847,11 @@ export function Chats({
     if (!scroller || pendingScrollRef.current) {
       return;
     }
-    if (!followingRef.current || touchGuardRef.current.active(Date.now())) {
+    if (
+      !shownRef.current ||
+      !followingRef.current ||
+      touchGuardRef.current.active(Date.now())
+    ) {
       return;
     }
     followTail(scroller);
@@ -3878,6 +3892,7 @@ export function Chats({
         if (
           !scroller ||
           pendingScrollRef.current ||
+          !shownRef.current ||
           !followingRef.current ||
           touchGuardRef.current.active(Date.now())
         ) {
@@ -4220,6 +4235,7 @@ export function Chats({
               return;
             }
             if (
+              !shownRef.current ||
               !followingRef.current ||
               touchGuardRef.current.active(Date.now())
             ) {
@@ -8707,8 +8723,6 @@ export function Chats({
         : null,
     [newMessages.inside, newMessagesKey, newFrom],
   );
-  /** Whether this screen shows the open thread to the reader right now: shown and the page visible. */
-  const shownRef = useRef(false);
   const seenThroughRef = useRef<{ runId: string | null; seq: number }>({
     runId: null,
     seq: 0,
@@ -8750,18 +8764,28 @@ export function Chats({
     landOnNewAtRef.current = Date.now();
     setLandOnNewTick((tick) => tick + 1);
   }, []);
-  const returnToThread = useLatestCallback((): void => {
-    if (activeRunId === null || threadOpening) {
-      return;
+  /** When the reader left this thread's screen, and the newest row the thread held then. */
+  const awayRef = useRef<{ runId: string; seq: number; at: number } | null>(
+    null,
+  );
+  /** Until when a row read back, not heard live, still counts as one that came while the reader was away. */
+  const graceUntilRef = useRef(0);
+  /** Where "new" starts once the first row that came while the reader was away is read back after their return. */
+  const pendingFromRef = useRef<{ runId: string; seq: number } | null>(null);
+  /** The row the reader looks at, kept across the commit that moves the line. */
+  const placeRef = useRef<ReadingPlace | null>(null);
+  const newMessagesKeyRef = useRef<string | null>(null);
+  newMessagesKeyRef.current = newMessagesKey;
+  const threadOpeningRef = useRef(threadOpening);
+  threadOpeningRef.current = threadOpening;
+  useEffect(() => {
+    if (!threadOpening) {
+      graceUntilRef.current = Date.now() + RETURN_GRACE_MS;
     }
-    const seq = newFromOf(
-      readReadMark(activeRunId),
-      items,
-      activeRun?.seenAt ?? null,
-    );
-    if (seq === null || newestSeqRef.current <= seq) {
-      return;
-    }
+  }, [threadOpening, activeRunId]);
+  const moveNewFrom = useLatestCallback((seq: number): void => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    placeRef.current = scroller ? readReadingPlace(scroller) : null;
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
       return {
@@ -8769,6 +8793,98 @@ export function Chats({
         seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
       };
     });
+  }, []);
+  onRowRef.current = (row, live) => {
+    if (!shownRef.current || threadOpeningRef.current) {
+      return;
+    }
+    const inGrace = Date.now() < graceUntilRef.current;
+    const pending = pendingFromRef.current;
+    if (pending !== null && !live && inGrace && row.seq > pending.seq) {
+      pendingFromRef.current = null;
+      moveNewFrom(pending.seq);
+      return;
+    }
+    if (live) {
+      pendingFromRef.current = null;
+    }
+    if (newMessagesKeyRef.current !== null || (!live && inGrace)) {
+      return;
+    }
+    setReadFrom((held) => {
+      const opening = readOpeningRef.current.opening;
+      return held?.opening === opening && held.seq !== null
+        ? { opening, seq: Math.max(held.seq, row.seq) }
+        : held;
+    });
+  };
+  /**
+   * The reader is back on this thread: the line goes above the first row that
+   * came while they were away, and nothing else moves — they are where they
+   * were, so what they are following is read off where they stand. A line that
+   * stood stays unless something came meanwhile.
+   */
+  const returnToThread = useLatestCallback(
+    (away: { runId: string; seq: number; at: number } | null): void => {
+      const scroller = transcriptEndRef.current?.parentElement;
+      if (scroller) {
+        const atTail = isScrolledToBottom(scroller);
+        followingRef.current = atTail;
+        setAboveTail(!atTail);
+      }
+      pendingFromRef.current = null;
+      if (
+        activeRunId === null ||
+        threadOpening ||
+        away === null ||
+        away.runId !== activeRunId ||
+        away.seq <= 0
+      ) {
+        return;
+      }
+      graceUntilRef.current = Date.now() + RETURN_GRACE_MS;
+      const seq = newFromOf(
+        { seq: away.seq, at: away.at },
+        items,
+        activeRun?.seenAt ?? null,
+      );
+      if (seq === null) {
+        return;
+      }
+      if (newestSeqRef.current > away.seq) {
+        moveNewFrom(seq);
+      } else {
+        pendingFromRef.current = { runId: activeRunId, seq };
+      }
+    },
+    [],
+  );
+  /**
+   * The one place that tells being on the thread from being away from it: the
+   * screen shown and the page visible. Leaving records what the thread held and
+   * lets any landing go; coming back is `returnToThread`. While away nothing
+   * scrolls the transcript.
+   */
+  const syncShown = useLatestCallback((): void => {
+    const shown = active && document.visibilityState === 'visible';
+    if (shown === shownRef.current) {
+      return;
+    }
+    if (!shown) {
+      keepSeen();
+      shownRef.current = false;
+      landOnNewAtRef.current = null;
+      letGoOfLanding(false);
+      awayRef.current =
+        activeRunId === null
+          ? null
+          : { runId: activeRunId, seq: newestSeqRef.current, at: Date.now() };
+      return;
+    }
+    shownRef.current = true;
+    const away = awayRef.current;
+    awayRef.current = null;
+    returnToThread(away);
   }, []);
   useEffect(() => {
     if (activeRunId !== null) {
@@ -8812,23 +8928,20 @@ export function Chats({
     return () => keepSeen();
   }, [activeRunId, keepSeen]);
   useEffect(() => {
-    const onVisibility = (): void => {
-      if (document.visibilityState === 'hidden') {
-        keepSeen();
-        shownRef.current = false;
-        landOnNewAtRef.current = null;
-      } else if (active) {
-        shownRef.current = true;
-        returnToThread();
-      }
-    };
+    const onVisibility = (): void => syncShown();
     document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('resume', onVisibility);
+    window.addEventListener('pageshow', onVisibility);
+    window.addEventListener('focus', onVisibility);
     window.addEventListener('pagehide', keepSeen);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('resume', onVisibility);
+      window.removeEventListener('pageshow', onVisibility);
+      window.removeEventListener('focus', onVisibility);
       window.removeEventListener('pagehide', keepSeen);
     };
-  }, [active, keepSeen, returnToThread]);
+  }, [syncShown, keepSeen]);
   const landOnNewMessages = useLatestCallback(
     (scroller: HTMLElement): boolean => {
       const offset = newMessagesLineOffset(scroller);
@@ -8866,35 +8979,17 @@ export function Chats({
       landOnNewAtRef.current = null;
     }
   }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
-  const lineBoxRef = useRef<{ runId: string | null; box: LineBox | null }>({
-    runId: null,
-    box: null,
-  });
   useLayoutEffect(() => {
+    const place = placeRef.current;
+    if (place === null) {
+      return;
+    }
+    placeRef.current = null;
     const scroller = transcriptEndRef.current?.parentElement;
-    if (!scroller || !active) {
-      return;
+    if (scroller) {
+      restoreReadingPlace(scroller, place);
     }
-    const after = lineBoxOf(scroller);
-    const held = lineBoxRef.current;
-    const before = held.runId === activeRunId ? held.box : null;
-    lineBoxRef.current = { runId: activeRunId, box: after };
-    if (
-      pendingScrollRef.current ||
-      landingHeldRef.current !== null ||
-      touchGuardRef.current.active(Date.now())
-    ) {
-      return;
-    }
-    if (followingRef.current) {
-      followTail(scroller);
-      return;
-    }
-    const shift = placeShift(scroller.scrollTop, before, after);
-    if (shift !== 0) {
-      scroller.scrollTop += shift;
-    }
-  }, [active, activeRunId, newMessagesKey, newMessages.inside, newFrom]);
+  }, [readFrom]);
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
@@ -9080,19 +9175,8 @@ export function Chats({
     followTail(scroller);
   }, [transcriptEntries, active, landOnNewMessages]);
   useLayoutEffect(() => {
-    if (!active) {
-      keepSeen();
-      shownRef.current = false;
-      landOnNewAtRef.current = null;
-      return;
-    }
-    shownRef.current = document.visibilityState === 'visible';
-    returnToThread();
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (scroller && followingRef.current) {
-      followTail(scroller);
-    }
-  }, [active, keepSeen, returnToThread]);
+    syncShown();
+  }, [active, syncShown]);
   /**
    * Keep paging while what is loaded does not FILL the pane.
    *
@@ -14372,27 +14456,28 @@ export function Chats({
                                           newMessagesKey,
                                       );
                                       return (
-                                        <TranscriptRow
-                                          key={unit.key}
-                                          className={cn(
-                                            mark?.key === `entry:${callSeq}` &&
-                                              JUMP_MARK_CLASS,
-                                            holdsLine && NEW_MESSAGES_ROW_CLASS,
-                                          )}
-                                          {...jumpAnchorProps(
-                                            'transcript',
-                                            callSeq,
-                                            `entry:${callSeq}`,
-                                          )}>
+                                        <Fragment key={unit.key}>
                                           {holdsLine ? (
                                             <NewMessagesDivider />
                                           ) : null}
-                                          <CallActivityUnit
-                                            blocks={unit.blocks}
-                                            nodes={nodeMeta}
-                                            chatAgentName={chatAgentName}
-                                          />
-                                        </TranscriptRow>
+                                          <TranscriptRow
+                                            className={cn(
+                                              mark?.key ===
+                                                `entry:${callSeq}` &&
+                                                JUMP_MARK_CLASS,
+                                            )}
+                                            {...jumpAnchorProps(
+                                              'transcript',
+                                              callSeq,
+                                              `entry:${callSeq}`,
+                                            )}>
+                                            <CallActivityUnit
+                                              blocks={unit.blocks}
+                                              nodes={nodeMeta}
+                                              chatAgentName={chatAgentName}
+                                            />
+                                          </TranscriptRow>
+                                        </Fragment>
                                       );
                                     }
                                     const entry = unit.entry;
@@ -14421,67 +14506,67 @@ export function Chats({
                                     const wrap = (
                                       children: React.ReactNode,
                                     ): React.JSX.Element => (
-                                      <TranscriptRow
-                                        key={key}
-                                        // `flex flex-col` is LOAD-BEARING, not
-                                        // decoration: `align-self` resolves only
-                                        // against a flex parent, and a bare
-                                        // `MessageBubble` relies on it — the
-                                        // `note` variant is `self-center`, which
-                                        // is how the `✓ done · 21s` row at the
-                                        // end of every turn is centred. As a plain
-                                        // block wrapper this displaced every one
-                                        // of them left; a one-child flex column
-                                        // hands the alignment back untouched.
-                                        // `display: contents` would too, and is
-                                        // wrong — it generates no box, so the mark
-                                        // below would not paint and `revealSeq`
-                                        // would have nothing to measure.
-                                        //
-                                        // The landing mark is a WASH, and it was a
-                                        // ring first — reported as not liked, and
-                                        // the reason is visible the moment a user
-                                        // message is the hit: this wrapper spans
-                                        // the transcript's whole width while a
-                                        // bubble is `self-end`, so an OUTLINE
-                                        // draws a box around the empty half and
-                                        // reads as a stray rectangle rather than
-                                        // as "this row". A fill reads as the row
-                                        // either way, which is also why the mark
-                                        // stays on the wrapper rather than moving
-                                        // onto the bubble: a tool group, a card
-                                        // and a `note` are not bubbles and have no
-                                        // one element to tint.
-                                        //
-                                        // The ring was chosen because it is a
-                                        // box-shadow and costs no layout, and that
-                                        // reasoning was right about padding and
-                                        // wrong about the conclusion: `-my-1 py-1`
-                                        // is net ZERO — the padding grows the
-                                        // painted box, the negative margin takes
-                                        // the same amount back off the margin box
-                                        // flex actually lays out — so the wash
-                                        // breathes without moving a single
-                                        // neighbouring row. Both are in the marked
-                                        // arm, so an unmarked row is untouched.
-                                        // Only the colour transitions; the
-                                        // geometry is instant, which is the right
-                                        // way round for a flash.
-                                        className={cn(
-                                          mark?.key === `entry:${startSeq}` &&
-                                            JUMP_MARK_CLASS,
-                                          holdsLine && NEW_MESSAGES_ROW_CLASS,
-                                        )}
-                                        {...jumpAnchorProps(
-                                          'transcript',
-                                          startSeq,
-                                          `entry:${startSeq}`,
-                                        )}>
+                                      <Fragment key={key}>
                                         {holdsLine ? (
                                           <NewMessagesDivider />
                                         ) : null}
-                                        {children}
-                                      </TranscriptRow>
+                                        <TranscriptRow
+                                          // `flex flex-col` is LOAD-BEARING, not
+                                          // decoration: `align-self` resolves only
+                                          // against a flex parent, and a bare
+                                          // `MessageBubble` relies on it — the
+                                          // `note` variant is `self-center`, which
+                                          // is how the `✓ done · 21s` row at the
+                                          // end of every turn is centred. As a plain
+                                          // block wrapper this displaced every one
+                                          // of them left; a one-child flex column
+                                          // hands the alignment back untouched.
+                                          // `display: contents` would too, and is
+                                          // wrong — it generates no box, so the mark
+                                          // below would not paint and `revealSeq`
+                                          // would have nothing to measure.
+                                          //
+                                          // The landing mark is a WASH, and it was a
+                                          // ring first — reported as not liked, and
+                                          // the reason is visible the moment a user
+                                          // message is the hit: this wrapper spans
+                                          // the transcript's whole width while a
+                                          // bubble is `self-end`, so an OUTLINE
+                                          // draws a box around the empty half and
+                                          // reads as a stray rectangle rather than
+                                          // as "this row". A fill reads as the row
+                                          // either way, which is also why the mark
+                                          // stays on the wrapper rather than moving
+                                          // onto the bubble: a tool group, a card
+                                          // and a `note` are not bubbles and have no
+                                          // one element to tint.
+                                          //
+                                          // The ring was chosen because it is a
+                                          // box-shadow and costs no layout, and that
+                                          // reasoning was right about padding and
+                                          // wrong about the conclusion: `-my-1 py-1`
+                                          // is net ZERO — the padding grows the
+                                          // painted box, the negative margin takes
+                                          // the same amount back off the margin box
+                                          // flex actually lays out — so the wash
+                                          // breathes without moving a single
+                                          // neighbouring row. Both are in the marked
+                                          // arm, so an unmarked row is untouched.
+                                          // Only the colour transitions; the
+                                          // geometry is instant, which is the right
+                                          // way round for a flash.
+                                          className={cn(
+                                            mark?.key === `entry:${startSeq}` &&
+                                              JUMP_MARK_CLASS,
+                                          )}
+                                          {...jumpAnchorProps(
+                                            'transcript',
+                                            startSeq,
+                                            `entry:${startSeq}`,
+                                          )}>
+                                          {children}
+                                        </TranscriptRow>
+                                      </Fragment>
                                     );
                                     if (
                                       entry.type !== 'item' ||

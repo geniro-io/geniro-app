@@ -3744,6 +3744,18 @@ describe('Chats transcript auto-scroll', () => {
         document.dispatchEvent(new Event('visibilitychange'));
       });
     };
+    const leavePage = async (): Promise<void> => {
+      await showPage('hidden');
+      await act(async () => {
+        window.dispatchEvent(new Event('pagehide'));
+      });
+    };
+    const returnToPage = async (): Promise<void> => {
+      await act(async () => {
+        window.dispatchEvent(new Event('pageshow'));
+      });
+      await showPage('visible');
+    };
     afterEach(() => {
       Object.defineProperty(document, 'visibilityState', {
         value: 'visible',
@@ -3751,166 +3763,411 @@ describe('Chats transcript auto-scroll', () => {
       });
     });
 
-    it('keeps a reader who was at the tail at the tail, with the line at the first row that came meanwhile', async () => {
+    const scrollerOf = (container: HTMLElement): HTMLElement =>
+      [...container.querySelectorAll('div')].find((el) =>
+        el.className.includes('overflow-y-auto'),
+      )!;
+
+    const wireScroller = (
+      scroller: HTMLElement,
+      state: { top: number; height: number; view: number },
+    ): void => {
+      Object.defineProperty(scroller, 'scrollTop', {
+        get: () => state.top,
+        set: (value: number) => {
+          state.top = value;
+        },
+        configurable: true,
+      });
+      Object.defineProperty(scroller, 'scrollHeight', {
+        get: () => state.height,
+        configurable: true,
+      });
+      Object.defineProperty(scroller, 'clientHeight', {
+        get: () => state.view,
+        configurable: true,
+      });
+    };
+
+    const readerGoesTo = (
+      scroller: HTMLElement,
+      state: { top: number },
+      to: number,
+    ): void => {
+      scroller.dispatchEvent(new Event('scroll'));
+      scroller.dispatchEvent(
+        new WheelEvent('wheel', { deltaY: to - state.top }),
+      );
+      state.top = to;
+      scroller.dispatchEvent(new Event('scroll'));
+    };
+
+    const scrollToCalls = (): ReturnType<typeof vi.fn> =>
+      Element.prototype.scrollTo as ReturnType<typeof vi.fn>;
+
+    it('keeps a reader who was at the tail exactly where they were, whatever came while they were away', async () => {
       api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
       const { client, emitItem } = makeClient();
       const container = await mount(client);
       await clickRun(container, 'My chat');
-      const scroller = [...container.querySelectorAll('div')].find((el) =>
-        el.className.includes('overflow-y-auto'),
-      )!;
-      let top = 3600;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        value: 4000,
-        configurable: true,
-      });
-      Object.defineProperty(scroller, 'clientHeight', {
-        value: 400,
-        configurable: true,
-      });
-      Object.defineProperty(scroller, 'scrollTop', {
-        get: () => top,
-        set: (value: number) => {
-          top = value;
-        },
-        configurable: true,
-      });
+      const scroller = scrollerOf(container);
+      const state = { top: 3600, height: 4000, view: 400 };
+      wireScroller(scroller, state);
 
       await showPage('hidden');
       await act(async () => {
         emitItem(msg(2, 'assistant', 'came while hidden'));
       });
-      Object.defineProperty(scroller, 'scrollHeight', {
-        value: 6000,
-        configurable: true,
-      });
-      const rect = (top: number): DOMRect =>
-        ({
-          top,
-          bottom: top,
-          left: 0,
-          right: 0,
-          width: 0,
-          height: 0,
-        }) as DOMRect;
-      const rects = vi
-        .spyOn(Element.prototype, 'getBoundingClientRect')
-        .mockImplementation(function (this: Element) {
-          return rect(
-            this.getAttribute('data-slot') === 'new-messages-divider' ? 400 : 0,
-          );
-        });
-      (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
+      state.height = 6000;
+      scrollToCalls().mockClear();
       await showPage('visible');
 
+      expect(state.top).toBe(3600);
+      expect(scrollToCalls()).not.toHaveBeenCalled();
       expect(rowAfterLine(container)).toContain('came while hidden');
-      expect(scroller.scrollTop).toBe(3600);
-      expect(Element.prototype.scrollTo).toHaveBeenCalledWith(
-        expect.objectContaining({ top: 6000 }),
-      );
-      rects.mockRestore();
-      (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
+
       await act(async () => {
         emitItem(msg(3, 'assistant', 'streamed after the return'));
       });
-      expect(Element.prototype.scrollTo).toHaveBeenCalledWith(
-        expect.objectContaining({ top: 6000 }),
-      );
+      expect(state.top).toBe(3600);
+      expect(scrollToCalls()).not.toHaveBeenCalled();
+      expect(rowAfterLine(container)).toContain('came while hidden');
     });
 
-    it('keeps a reader who was above the tail where they were', async () => {
+    it('takes a focus on a visible page as the return when no visibilitychange followed the lifecycle resume', async () => {
       api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
       const { client, emitItem } = makeClient();
       const container = await mount(client);
       await clickRun(container, 'My chat');
-      setScrollPosition(container, {
-        scrollTop: 3600,
-        scrollHeight: 4000,
-        clientHeight: 400,
-      });
-      setScrollPosition(container, {
-        scrollTop: 1000,
-        scrollHeight: 4000,
-        clientHeight: 400,
-      });
-      const scroller = [...container.querySelectorAll('div')].find((el) =>
-        el.className.includes('overflow-y-auto'),
-      )!;
 
       await showPage('hidden');
       await act(async () => {
         emitItem(msg(2, 'assistant', 'came while hidden'));
       });
-      (Element.prototype.scrollTo as ReturnType<typeof vi.fn>).mockClear();
-      await showPage('visible');
+      Object.defineProperty(document, 'visibilityState', {
+        value: 'visible',
+        configurable: true,
+      });
+      expect(newMessagesLine(container)).toBeNull();
+      await act(async () => {
+        document.dispatchEvent(new Event('resume'));
+      });
 
-      expect(scroller.scrollTop).toBe(1000);
-      expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
       expect(rowAfterLine(container)).toContain('came while hidden');
     });
 
-    it('puts the line in above the reader’s view without moving the text they are reading', async () => {
-      api.listRunItems.mockResolvedValue([
-        msg(1, 'assistant', 'read before'),
-        msg(2, 'assistant', 'read earlier'),
-        msg(3, 'assistant', 'reading this'),
-      ]);
-      const { client } = makeClient();
+    it('keeps following the tail after a return when nothing came meanwhile, and a reply the reader is there for gets no line', async () => {
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+      const { client, emitItem } = makeClient();
       const container = await mount(client);
       await clickRun(container, 'My chat');
-      const scroller = [...container.querySelectorAll('div')].find((el) =>
-        el.className.includes('overflow-y-auto'),
-      )!;
-      let top = 3600;
-      Object.defineProperty(scroller, 'scrollHeight', {
-        value: 4000,
-        configurable: true,
+      const scroller = scrollerOf(container);
+      const state = { top: 3600, height: 4000, view: 400 };
+      wireScroller(scroller, state);
+
+      await showPage('hidden');
+      scrollToCalls().mockClear();
+      await showPage('visible');
+      expect(scrollToCalls()).not.toHaveBeenCalled();
+      expect(newMessagesLine(container)).toBeNull();
+
+      state.height = 4400;
+      await act(async () => {
+        emitItem(msg(2, 'assistant', 'came while the reader looked'));
       });
-      Object.defineProperty(scroller, 'clientHeight', {
-        value: 400,
-        configurable: true,
+      expect(scrollToCalls()).toHaveBeenCalledWith(
+        expect.objectContaining({ top: 4400 }),
+      );
+      expect(newMessagesLine(container)).toBeNull();
+    });
+
+    it('draws no line for a reply that comes while the reader has the thread open, with a mark from an earlier opening', async () => {
+      localStorage.setItem(
+        'geniro.readMark.r1',
+        JSON.stringify({ seq: 1, at: Date.now() - 5_000 }),
+      );
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(newMessagesLine(container)).toBeNull();
+
+      await act(async () => {
+        emitItem(msg(2, 'assistant', 'came while open'));
       });
-      Object.defineProperty(scroller, 'scrollTop', {
-        get: () => top,
-        set: (value: number) => {
-          top = value;
-        },
-        configurable: true,
+      expect(newMessagesLine(container)).toBeNull();
+
+      await showPage('hidden');
+      await showPage('visible');
+      await act(async () => {
+        emitItem(msg(3, 'assistant', 'came after the return'));
       });
+      expect(newMessagesLine(container)).toBeNull();
+    });
+
+    it('keeps a reader who was above the tail where they were, with the line over the first row that came meanwhile', async () => {
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const scroller = scrollerOf(container);
+      const state = { top: 3600, height: 4000, view: 400 };
+      wireScroller(scroller, state);
+      readerGoesTo(scroller, state, 1000);
+
+      await showPage('hidden');
+      await act(async () => {
+        emitItem(msg(2, 'assistant', 'came while hidden'));
+      });
+      scrollToCalls().mockClear();
+      await showPage('visible');
+
+      expect(state.top).toBe(1000);
+      expect(scrollToCalls()).not.toHaveBeenCalled();
+      expect(rowAfterLine(container)).toContain('came while hidden');
+    });
+
+    it('does not take a reader who is off the tail, however they got there, back to it while they are away or when they return', async () => {
+      api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read before')]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const scroller = scrollerOf(container);
+      const state = { top: 3600, height: 4000, view: 400 };
+      wireScroller(scroller, state);
       scroller.dispatchEvent(new Event('scroll'));
-      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -2600 }));
-      top = 1000;
+      state.top = 1000;
       scroller.dispatchEvent(new Event('scroll'));
-      const lineTop = 500;
-      const lineHeight = 34;
-      const rects = vi
+      scrollToCalls().mockClear();
+
+      await showPage('hidden');
+      await act(async () => {
+        emitItem(msg(2, 'assistant', 'came while hidden'));
+      });
+      state.height = 6000;
+      await showPage('visible');
+      await act(async () => {
+        emitItem(msg(3, 'assistant', 'came after the return'));
+      });
+
+      expect(state.top).toBe(1000);
+      expect(scrollToCalls()).not.toHaveBeenCalled();
+    });
+
+    it('moves nothing through pagehide, a hidden page that measures nothing, pageshow and a resize of the scroller', async () => {
+      const globals = globalThis as { ResizeObserver?: unknown };
+      const previousObserver = globals.ResizeObserver;
+      const resized: ((entries: unknown[]) => void)[] = [];
+      globals.ResizeObserver = class {
+        constructor(callback: (entries: unknown[]) => void) {
+          resized.push(callback);
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      };
+      const resize = async (): Promise<void> => {
+        await act(async () => {
+          for (const callback of resized) {
+            callback([]);
+          }
+        });
+      };
+      try {
+        api.listRunItems.mockResolvedValue([
+          msg(1, 'assistant', 'read before'),
+        ]);
+        const { client, emitItem } = makeClient();
+        const container = await mount(client);
+        await clickRun(container, 'My chat');
+        const scroller = scrollerOf(container);
+        const state = { top: 3600, height: 4000, view: 400 };
+        wireScroller(scroller, state);
+        scrollToCalls().mockClear();
+
+        await leavePage();
+        state.view = 0;
+        state.height = 0;
+        await resize();
+        expect(scrollToCalls()).not.toHaveBeenCalled();
+
+        await act(async () => {
+          emitItem(msg(2, 'assistant', 'came while hidden'));
+        });
+        state.view = 400;
+        state.height = 6000;
+        await returnToPage();
+        await resize();
+
+        expect(state.top).toBe(3600);
+        expect(scrollToCalls()).not.toHaveBeenCalled();
+        expect(rowAfterLine(container)).toContain('came while hidden');
+      } finally {
+        globals.ResizeObserver = previousObserver;
+      }
+    });
+
+    const withLayoutModel = async (
+      container: HTMLElement,
+      scroller: HTMLElement,
+      state: { top: number; height: number; view: number },
+      body: (viewTop: (seq: number) => number) => Promise<void>,
+    ): Promise<void> => {
+      const SCROLLER_TOP = 100;
+      const ROW = 100;
+      const FOOTPRINT = 44;
+      const rect = (top: number, height: number): DOMRect =>
+        ({
+          top,
+          bottom: top + height,
+          left: 0,
+          right: 0,
+          width: 0,
+          height,
+        }) as DOMRect;
+      const firstUnder = (): number => {
+        const line = scroller.querySelector(
+          '[data-slot="new-messages-divider"]',
+        );
+        return line === null
+          ? Number.POSITIVE_INFINITY
+          : Number(line.nextElementSibling?.getAttribute('data-row-seq'));
+      };
+      const rows = vi
         .spyOn(Element.prototype, 'getBoundingClientRect')
         .mockImplementation(function (this: Element) {
-          const isLine =
-            this.getAttribute('data-slot') === 'new-messages-divider';
-          const at = isLine ? lineTop - top : 0;
-          return {
-            top: at,
-            bottom: at + (isLine ? lineHeight : 0),
-            left: 0,
-            right: 0,
-            width: 0,
-            height: isLine ? lineHeight : 0,
-          } as DOMRect;
+          if (this === scroller) {
+            return rect(SCROLLER_TOP, state.view);
+          }
+          const first = firstUnder();
+          if (this.getAttribute('data-slot') === 'new-messages-divider') {
+            return rect(SCROLLER_TOP + (first - 1) * ROW - state.top, 34);
+          }
+          if (this.hasAttribute('data-transcript-seq')) {
+            return rect(SCROLLER_TOP - state.top, 10 * ROW);
+          }
+          const seq = Number(this.getAttribute('data-row-seq'));
+          if (Number.isNaN(seq)) {
+            return rect(0, 0);
+          }
+          const offset = (seq - 1) * ROW + (seq >= first ? FOOTPRINT : 0);
+          return rect(SCROLLER_TOP + offset - state.top, ROW);
         });
       try {
-        await showPage('hidden');
-        localStorage.setItem(
-          'geniro.readMark.r1',
-          JSON.stringify({ seq: 1, at: Date.now() - 1_000 }),
+        await body(
+          (seq) =>
+            container
+              .querySelector(`[data-row-seq="${seq}"]`)!
+              .getBoundingClientRect().top,
         );
+      } finally {
+        rows.mockRestore();
+      }
+    };
+
+    const openWithStoredMark = async (
+      count: number,
+    ): Promise<{
+      container: HTMLElement;
+      scroller: HTMLElement;
+      emitItem: (item: ChatItem) => void;
+      fireDisconnect: () => void;
+      fireReconnect: () => void;
+    }> => {
+      localStorage.setItem(
+        'geniro.readMark.r1',
+        JSON.stringify({ seq: 2, at: Date.now() - 5_000 }),
+      );
+      api.listRunItems.mockImplementation(
+        ({ afterSeq }: { afterSeq?: number }) =>
+          Promise.resolve(
+            Array.from({ length: count }, (_, at) => at + 1)
+              .filter((seq) => afterSeq === undefined || seq > afterSeq)
+              .map((seq) => msg(seq, 'assistant', `row ${seq}`)),
+          ),
+      );
+      const { client, emitItem, fireDisconnect, fireReconnect } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      expect(rowAfterLine(container)).toContain('row 3');
+      const scroller = scrollerOf(container);
+      scroller.dispatchEvent(new Event('pointerdown'));
+      return { container, scroller, emitItem, fireDisconnect, fireReconnect };
+    };
+
+    it('takes back a line that stood above the view, when something came while away, without moving the text the reader is reading', async () => {
+      const { container, scroller, emitItem } = await openWithStoredMark(6);
+      const state = { top: 0, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async (viewTop) => {
+        readerGoesTo(scroller, state, 400);
+        const before = viewTop(5);
+
+        await showPage('hidden');
+        await act(async () => {
+          emitItem(msg(7, 'assistant', 'row 7'));
+        });
         await showPage('visible');
 
-        expect(rowAfterLine(container)).toContain('read earlier');
-        expect(top).toBe(1000 + lineHeight);
-      } finally {
-        rects.mockRestore();
-      }
+        expect(rowAfterLine(container)).toContain('row 7');
+        expect(viewTop(5)).toBe(before);
+        expect(state.top).toBe(400 - 44);
+      });
+    });
+
+    it('leaves a line that stood where it is when nothing came while the reader was away, and a reply while they look does not move it', async () => {
+      const { container, scroller, emitItem } = await openWithStoredMark(6);
+      const state = { top: 0, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async (viewTop) => {
+        readerGoesTo(scroller, state, 400);
+        const before = viewTop(5);
+
+        await showPage('hidden');
+        await showPage('visible');
+        expect(rowAfterLine(container)).toContain('row 3');
+        expect(viewTop(5)).toBe(before);
+        expect(state.top).toBe(400);
+
+        await act(async () => {
+          emitItem(msg(7, 'assistant', 'row 7'));
+        });
+        expect(rowAfterLine(container)).toContain('row 3');
+        expect(viewTop(5)).toBe(before);
+        expect(state.top).toBe(400);
+      });
+    });
+
+    it('moves the line over the first row a reconnect reads back for the time the reader was away, in one commit with it', async () => {
+      const { container, scroller, fireDisconnect, fireReconnect } =
+        await openWithStoredMark(6);
+      const state = { top: 0, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async (viewTop) => {
+        readerGoesTo(scroller, state, 400);
+        const before = viewTop(5);
+
+        await showPage('hidden');
+        api.listRunItems.mockImplementation(
+          ({ afterSeq }: { afterSeq?: number }) =>
+            Promise.resolve(
+              (afterSeq === undefined
+                ? [1, 2, 3, 4, 5, 6, 7]
+                : [7].filter((seq) => seq > afterSeq)
+              ).map((seq) => msg(seq, 'assistant', `row ${seq}`)),
+            ),
+        );
+        await showPage('visible');
+        expect(rowAfterLine(container)).toContain('row 3');
+
+        await act(async () => {
+          fireDisconnect();
+          fireReconnect();
+        });
+
+        expect(rowAfterLine(container)).toContain('row 7');
+        expect(viewTop(5)).toBe(before);
+      });
     });
   });
 
@@ -31304,9 +31561,9 @@ describe('Chats — one hosted conversation', () => {
     expect(scrollTo.mock.contexts).toContain(scroller);
   });
 
-  it('follows the tail again as a hidden thread that was following is shown', async () => {
+  it('keeps a hidden thread that was following exactly where it was when it is shown again, with the line over what came meanwhile', async () => {
     api.listRunItems.mockResolvedValue([
-      hostedRow(msg(0, 'user', 'what changed?')),
+      hostedRow(msg(1, 'user', 'what changed?')),
     ]);
     const { client, emitItem } = makeClient();
     const scrollTo = Element.prototype.scrollTo as ReturnType<typeof vi.fn>;
@@ -31328,7 +31585,7 @@ describe('Chats — one hosted conversation', () => {
         );
     });
     await act(async () => {
-      emitItem(hostedRow(msg(1, 'assistant', 'one waits on you')));
+      emitItem(hostedRow(msg(2, 'assistant', 'one waits on you')));
     });
     Object.defineProperty(scroller, 'scrollHeight', {
       configurable: true,
@@ -31343,7 +31600,11 @@ describe('Chats — one hosted conversation', () => {
           <Chats client={client} handle={handle} hosted={hosted} active />,
         );
     });
-    expect(scrollTo).toHaveBeenCalledWith({ top: 1800, behavior: 'auto' });
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="new-messages-divider"]')
+        ?.nextElementSibling?.textContent,
+    ).toContain('one waits on you');
   });
 
   it('after the first character, typing redraws no feed row and not the screen, while other threads announce', async () => {

@@ -68,6 +68,13 @@ describe('NewMessagesDivider', () => {
     ).toBeGreaterThan(1);
   });
 
+  it('is a flex item of fixed height that the list cannot squeeze, so its footprint stays 44px with the list gap', async () => {
+    const classes = (await drawn()).className.split(/\s+/);
+
+    expect(classes).toContain('h-[calc(44px-0.625rem)]');
+    expect(classes).toContain('shrink-0');
+  });
+
   const grounds = ['--background', '--card'] as const;
   const cases = THEMES.flatMap((theme) =>
     grounds.map((ground) => [theme, ground] as const),

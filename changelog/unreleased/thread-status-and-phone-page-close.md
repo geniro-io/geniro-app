@@ -9,7 +9,7 @@
 
 ### Fixed
 
-- **Chats:** coming back to a thread from another screen, window or tab no longer jumps to the New messages line: at the end you keep following the newest message, further up you keep your place, and the line marks the first message that came while you were away
+- **Chats:** coming back to a thread from another screen, window or tab no longer moves it: you are exactly where you were, at the end or further up, and the New messages line marks the first message that came while you were away, never one that came while you were looking
 - **Command center:** a thread whose background command is still running after it finished no longer reads Done
 - **Phone:** closing an agent page, however many steps it took, leaves one Back to the chat list
 - **Phone:** a double tap on an agent page's × no longer opens Thread actions underneath it

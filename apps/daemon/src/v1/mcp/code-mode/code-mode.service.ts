@@ -61,6 +61,11 @@ import type {
 import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { serveToolCall } from '../utils/serve-tool-call';
 import {
+  READ_ANALYZED_VALUE,
+  READ_ANALYZED_VALUE_DESCRIBE,
+  readAnalyzedValueSetup,
+} from './analyzed-value';
+import {
   type ApiFunction,
   describeFunction,
   offeredFunctions,
@@ -1402,16 +1407,24 @@ export class CodeModeService {
 
 /** The script's globals: `geniro`, then each namespace beside it. */
 function namespacesOf(script: ScriptCall): ScriptNamespace[] {
+  const functions = [...script.functions.keys()];
+  const setup = readAnalyzedValueSetup(functions);
   return [
     {
       name: GENIRO_NAMESPACE,
-      functions: [...script.functions.keys()],
-      describes: Object.fromEntries(
-        [...script.functions].map(([name, fn]) => [
-          name,
-          describeFunction(name, fn),
-        ]),
-      ),
+      functions,
+      describes: {
+        ...Object.fromEntries(
+          [...script.functions].map(([name, fn]) => [
+            name,
+            describeFunction(name, fn),
+          ]),
+        ),
+        ...(setup === undefined
+          ? {}
+          : { [READ_ANALYZED_VALUE]: READ_ANALYZED_VALUE_DESCRIBE }),
+      },
+      ...(setup === undefined ? {} : { setup }),
     },
     ...[...script.capabilities].map(([namespace, view]) => ({
       name: namespace,

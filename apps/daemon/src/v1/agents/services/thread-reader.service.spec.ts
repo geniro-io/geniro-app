@@ -1574,6 +1574,51 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     expect(joined.length).toBeGreaterThan(PAGE_BYTES);
   });
 
+  it('marks a message row as plain-text parts and a tool row as JSON parts, the last part of each marked', async () => {
+    await insert(0, 'message', { text: 'no, that is wrong' }, 0);
+    await insert(
+      1,
+      'tool_call',
+      {
+        id: 't1',
+        name: 'Bash',
+        input: { command: 'x'.repeat(PAGE_BYTES * 2) },
+      },
+      0,
+    );
+    const scope = {
+      sourceRunId: 'source',
+      snapshotSeq: 1,
+      sourceWorking: false,
+    };
+
+    const message = await reader.read(scope, { view: 'item', seq: 0 });
+    expect(message).toMatchObject({
+      pageKind: 'textChunk',
+      text: 'no, that is wrong',
+      lastPart: true,
+      next: null,
+    });
+
+    const parts = [await reader.read(scope, { view: 'item', seq: 1 })];
+    while (parts.at(-1)!.lastPart !== true && parts.length < 20) {
+      parts.push(
+        await reader.read(scope, {
+          view: 'item',
+          seq: 1,
+          offset: (parts.at(-1)!.next as { offset: number }).offset,
+        }),
+      );
+    }
+    expect(parts.length).toBeGreaterThan(1);
+    expect(new Set(parts.map((page) => page.pageKind))).toEqual(
+      new Set(['jsonChunk']),
+    );
+    expect(
+      JSON.parse(parts.map((page) => page.text as string).join('')),
+    ).toMatchObject({ id: 't1', name: 'Bash' });
+  });
+
   it('pages slow tools as spans and continues from the cursor', async () => {
     await insert(0, 'message', { text: 'go' }, 0);
     let seq = 1;
@@ -3414,7 +3459,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(answer.error).toBeUndefined();
     });
 
-    it('puts the period totals and geniro tool errors on the first page however many flags follow', async () => {
+    it('puts the period totals and geniro tool errors on the first page however many flags follow, and its JSON parts join into the digest', async () => {
       const geniroToolErrors = Array.from({ length: 15 }, (_, index) => ({
         tool: `mcp__geniro__tool_${index}`,
         signature: `TIMEOUT: tool ${index} gave up`,
@@ -3460,6 +3505,22 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect((first.text as string).indexOf('"totals"')).toBeLessThan(
         (first.text as string).indexOf('"flags":['),
       );
+
+      const parts = [first];
+      while (parts.at(-1)!.lastPart !== true && parts.length < 100) {
+        parts.push(
+          await reader.read(TURN(), {
+            view: 'digest',
+            offset: (parts.at(-1)!.next as { offset: number }).offset,
+          }),
+        );
+      }
+      expect(new Set(parts.map((page) => page.pageKind))).toEqual(
+        new Set(['jsonChunk']),
+      );
+      expect(
+        JSON.parse(parts.map((page) => page.text as string).join('')),
+      ).toMatchObject({ totals, geniroToolErrors });
     });
 
     it('reads a pinned hidden lessons run only up to the snapshot its digest pinned', async () => {

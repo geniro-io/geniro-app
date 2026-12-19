@@ -187,7 +187,7 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     } else if (error.name === 'SyntaxError') {
       kind = compiling ? 'syntax' : 'runtime';
       if (!compiling && /at parse \\(native\\)/.test(stack)) {
-        text = 'JSON.parse: ' + message + ' — JSON.parse was given something that is not JSON text; geniro.<tool>() already resolves with parsed data, so its result needs no JSON.parse';
+        text = 'JSON.parse: ' + message + ' — JSON.parse was given something that is not whole JSON text. geniro.<tool>() already resolves with parsed data; only the joined text of every part of one document (pageKind "jsonChunk", read by its next until lastPart) is JSON, and a "textChunk" is plain text; in an analysis, geniro.readAnalyzedValue(input) joins and parses them';
       }
     } else if (['tool', 'denied', 'calls'].includes(error.kind)) {
       kind = error.kind;

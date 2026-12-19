@@ -184,19 +184,28 @@ function iso(ms: number): string {
  * recognises), a message reduced to what it said.
  */
 function payloadText(payload: string): string {
+  return payloadPage(payload).text;
+}
+
+/** {@link payloadText}, and whether that text is JSON or what a message said. */
+function payloadPage(payload: string): {
+  text: string;
+  pageKind: AnalysisChunkKind;
+} {
   let parsed: unknown;
   try {
     parsed = JSON.parse(payload);
   } catch {
-    return redactSecrets(payload);
+    return { text: redactSecrets(payload), pageKind: 'textChunk' };
   }
   const collapsed = collapseImageBlocks(parsed);
   const record = asRecord(collapsed);
-  const text =
-    record !== null && typeof record.text === 'string'
-      ? record.text
-      : JSON.stringify(collapsed);
-  return redactSecrets(text);
+  return record !== null && typeof record.text === 'string'
+    ? { text: redactSecrets(record.text), pageKind: 'textChunk' }
+    : {
+        text: redactSecrets(JSON.stringify(collapsed)),
+        pageKind: 'jsonChunk',
+      };
 }
 
 /** A JSON answer with every registered secret masked in its values. */
@@ -1714,6 +1723,7 @@ export class ThreadReaderService {
       used += size;
     }
     return {
+      pageKind: 'records',
       total: filtered.length,
       from: start,
       spans: page,
@@ -2001,6 +2011,7 @@ export class ThreadReaderService {
       (page.length < rows.length ||
         (rows.length === ITEMS_READ_LIMIT && last < source.snapshotSeq));
     return {
+      pageKind: 'records',
       snapshotSeq: source.snapshotSeq,
       items: page,
       next: more ? { afterSeq: last } : null,
@@ -2025,6 +2036,7 @@ export class ThreadReaderService {
     if (row === null) {
       return { error: 'NOT_FOUND', message: `no row at seq ${args.seq}.` };
     }
+    const { text, pageKind } = payloadPage(row.payload);
     return chunkOf(
       {
         seq: row.seq,
@@ -2033,19 +2045,34 @@ export class ThreadReaderService {
         node: laneOf(row.memberId),
         at: row.createdAt.toISOString(),
       },
-      payloadText(row.payload),
+      text,
       args.offset ?? 0,
+      pageKind,
     );
   }
 }
+
+/**
+ * What a page of `read_analyzed_thread` holds: a whole answer (`value`), a
+ * page of records whose `next` reads the following records (`records`), or
+ * one part of one document whose `text` parts join, following `next` until
+ * `lastPart`, into JSON (`jsonChunk`) or plain text (`textChunk`).
+ */
+export type AnalysisPageKind = 'value' | 'records' | AnalysisChunkKind;
+export type AnalysisChunkKind = 'jsonChunk' | 'textChunk';
 
 /**
  * One page-sized chunk of a long text from `offset`, under `header`. JSON
  * escaping can grow text past its length in characters, so the chunk shrinks
  * until the encoded answer fits a page.
  */
-export function chunkOf(header: Answer, text: string, offset: number): Answer {
-  const head = { ...header, total: text.length, offset };
+export function chunkOf(
+  header: Answer,
+  text: string,
+  offset: number,
+  pageKind: AnalysisChunkKind,
+): Answer {
+  const head = { pageKind, ...header, total: text.length, offset };
   let size = PAGE_BYTES - bytes(head) - ENVELOPE_BYTES;
   for (;;) {
     const chunk = text.slice(offset, offset + size);
@@ -2053,6 +2080,7 @@ export function chunkOf(header: Answer, text: string, offset: number): Answer {
     const answer = {
       ...head,
       text: chunk,
+      lastPart: end >= text.length,
       next: end < text.length ? { offset: end } : null,
     };
     if (bytes(answer) <= PAGE_BYTES || size <= 1_000) {
@@ -2073,6 +2101,7 @@ export function pagedAnswer(answer: Answer, offset: number): Answer {
     },
     JSON.stringify(answer),
     offset,
+    'jsonChunk',
   );
 }
 
@@ -2097,6 +2126,7 @@ function recordsPage(answer: Answer, listKey: string, cursor: number): Answer {
     used += size;
   }
   return {
+    pageKind: 'records',
     ...(cursor === 0 ? header : {}),
     from: cursor,
     total: records.length,

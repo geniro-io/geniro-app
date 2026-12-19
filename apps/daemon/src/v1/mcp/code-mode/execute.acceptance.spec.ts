@@ -6,10 +6,12 @@ import type {
 } from '../../agents/chat.types';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import { pagedAnswer } from '../../agents/services/thread-reader.service';
 import type { McpToolResult } from '../mcp.types';
 import type { McpServerService } from '../services/mcp-server.service';
 import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
+import { analyzedThreadResultText } from '../tools/read-analyzed-thread/read-analyzed-thread.reader';
 import {
   buildExecuteServer,
   contentOf,
@@ -73,6 +75,56 @@ function build(
   modes.set(mode);
   return buildExecuteServer(sandbox, modes, extra);
 }
+
+describe('execute — geniro.readAnalyzedValue', () => {
+  it('reads every part of one long analysed-thread answer through the real tool text and answers it parsed', async () => {
+    const digest = {
+      totals: { flags: 3 },
+      threads: Array.from({ length: 400 }, (_, index) => ({
+        runId: `run-${index}`,
+        note: 'n'.repeat(200),
+      })),
+    };
+    const asked: Record<string, unknown>[] = [];
+    const reader = new FakeTool(
+      'read_analyzed_thread',
+      'Reads the analysed thread.',
+      (args) => {
+        asked.push(args);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: analyzedThreadResultText(
+                pagedAnswer(
+                  digest,
+                  typeof args.offset === 'number' ? args.offset : 0,
+                ),
+              ),
+            },
+          ],
+          isError: false,
+        };
+      },
+    );
+    const { server, codeMode } = build('code', [reader]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      `
+        const whole = await geniro.readAnalyzedValue({ view: 'digest' });
+        return { flags: whole.totals.flags, threads: whole.threads.length };
+      `,
+    );
+
+    expect(executeAnswerOf(reply)).toMatchObject({
+      result: { flags: 3, threads: 400 },
+    });
+    expect(asked.length).toBeGreaterThan(2);
+    expect(asked[0]).toEqual({ view: 'digest' });
+  });
+});
 
 describe('execute — a script of Geniro calls', () => {
   it('runs every call a script makes and answers its result, logs, call count and picture, each call resolving with its data', async () => {

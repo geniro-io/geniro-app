@@ -25839,7 +25839,8 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
   });
 
   it('records a cursor member’s summary as its compaction row, and refuses an answer mark while it compacts', async () => {
-    const { service, cursor, itemDao, runOutcomes, partials } = setup();
+    const { service, cursor, itemDao, runOutcomes, partials, codeModeSinks } =
+      setup();
     const run = await service.startRun({
       slug: 'cursor',
       team: CURSOR_LEAD,
@@ -25855,6 +25856,14 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     ).toEqual({ status: 'compacting' });
     compaction.emit({ type: 'text_delta', text: 'we agreed' });
     compaction.emit({ type: 'tool_call', id: 'c1', name: 'Read', input: {} });
+    await codeModeSinks
+      .sinkFor(run.id, 'a')!
+      .persist(callerKey('a', null), 'tool_call', null, {
+        id: 'exec#1',
+        name: 'mcp__geniro__record_outcome',
+        input: { answer: 'final' },
+        parentCallId: 'exec',
+      });
     await drain();
     expect(
       partials.snapshot(run.id).some((part) => (part.text ?? '') !== ''),
@@ -25913,6 +25922,12 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
         (JSON.parse(item.payload) as Record<string, unknown>).compactionTurn,
       ]),
     ).toContainEqual(['tool_call', true]);
+    expect(
+      turnRows.filter(
+        (item) =>
+          item.kind === 'tool_call' && item.payload.includes('compactionTurn'),
+      ),
+    ).toHaveLength(2);
     expect(
       turnRows
         .filter((item) => item.kind === 'turn_complete')

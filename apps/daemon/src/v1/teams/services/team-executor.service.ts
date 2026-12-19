@@ -209,7 +209,10 @@ import {
   adapterQuestionOf,
   asksForSecret,
 } from '../../agents/utils/card-questions';
-import { CarriedCompactionRows } from '../../agents/utils/carried-compaction-rows';
+import {
+  CarriedCompactionRows,
+  compactionTurnMark,
+} from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
@@ -4850,6 +4853,9 @@ export class TeamExecutorService
               ...payload,
               nodeId: node.id,
               ...(callId === null ? {} : { callId }),
+              ...(this.compactingCallers.get(runId)?.has(caller) === true
+                ? compactionTurnMark(kind)
+                : {}),
             });
             return row.seq;
           },
@@ -9116,7 +9122,9 @@ export class TeamExecutorService
                 ...(callContext ? { callId: callContext.callId } : {}),
                 ...usageOwner(mapped.kind),
                 ...turnStamp(mapped.kind, callContext?.callId ?? null),
-                ...carriedRows?.mark(mapped.kind),
+                ...(extras.compaction === true
+                  ? compactionTurnMark(mapped.kind)
+                  : {}),
                 ...(mapped.kind === 'turn_complete'
                   ? {
                       sessionId: capturedSessionId,

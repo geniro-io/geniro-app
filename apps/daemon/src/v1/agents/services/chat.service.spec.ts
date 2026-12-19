@@ -7265,12 +7265,22 @@ describe('ChatService', () => {
       });
 
       it('marks the steps taken on the way to the summary as the compaction’s own, and nothing else', async () => {
-        const { service, cursor, itemDao } = setup();
+        const codeModeSinks = new CodeModeBroker();
+        const { service, cursor, itemDao } = setup({ codeModeSinks });
         const run = await service.createChat({
           agentKind: 'cursor-agent',
           cwd: dir,
         });
         await service.sendMessage(run.id, '/compact');
+        await drain();
+        await codeModeSinks
+          .sinkFor(run.id, SINGLE_AGENT_NODE)!
+          .persist('agent', 'tool_call', null, {
+            id: 'exec#1',
+            name: 'mcp__geniro__record_outcome',
+            input: { answer: 'final' },
+            parentCallId: 'exec',
+          });
         cursor.emit({
           type: 'tool_call',
           id: 'mark',
@@ -7294,19 +7304,29 @@ describe('ChatService', () => {
                 (JSON.parse(item.payload) as Record<string, unknown>)
                   .compactionTurn,
             );
-        expect(marked('tool_call')).toEqual([true]);
+        expect(marked('tool_call')).toEqual([true, true]);
         expect(marked('tool_result')).toEqual([true]);
         expect(marked('turn_complete')).toEqual([undefined]);
         expect(marked('message')).toEqual([undefined]);
       });
 
       it('leaves the steps of an ordinary turn of the same CLI unmarked', async () => {
-        const { service, cursor, itemDao } = setup();
+        const codeModeSinks = new CodeModeBroker();
+        const { service, cursor, itemDao } = setup({ codeModeSinks });
         const run = await service.createChat({
           agentKind: 'cursor-agent',
           cwd: dir,
         });
         await service.sendMessage(run.id, '/compact do it thoroughly');
+        await drain();
+        await codeModeSinks
+          .sinkFor(run.id, SINGLE_AGENT_NODE)!
+          .persist('agent', 'tool_call', null, {
+            id: 'exec#1',
+            name: 'mcp__geniro__memory_search',
+            input: {},
+            parentCallId: 'exec',
+          });
         cursor.emit({ type: 'tool_call', id: 't1', name: 'Read', input: {} });
         await turn(cursor, 'Here is a thorough summary.');
 

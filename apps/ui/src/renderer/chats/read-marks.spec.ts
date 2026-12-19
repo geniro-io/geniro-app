@@ -176,6 +176,8 @@ describe('the entry the New messages line stands above', () => {
 
 describe('the New messages line over a compaction geniro performs', () => {
   const EXECUTE_ID = 'call_exec';
+  const REFUSED =
+    'INVALID_ARGS: this turn compacts the conversation, so it records no outcome and marks no answer';
   const at = (seq: number, item: Partial<ChatItem>): ChatItem => ({
     ...row(seq, 'assistant'),
     ...item,
@@ -190,7 +192,10 @@ describe('the New messages line over a compaction geniro performs', () => {
         payload: {
           id: EXECUTE_ID,
           name: 'mcp__geniro__execute',
-          input: { description: 'Mark the answer', code: 'return 1' },
+          input: {
+            description: 'Mark the answer',
+            code: 'return await geniro.record_outcome({answer: "final"})',
+          },
           ...mark,
         },
       }),
@@ -202,6 +207,7 @@ describe('the New messages line over a compaction geniro performs', () => {
           name: 'mcp__geniro__record_outcome',
           input: { answer: 'final' },
           parentCallId: EXECUTE_ID,
+          ...mark,
         },
       }),
       at(11, {
@@ -210,9 +216,10 @@ describe('the New messages line over a compaction geniro performs', () => {
         payload: {
           id: `${EXECUTE_ID}#1`,
           name: 'mcp__geniro__record_outcome',
-          result: 'INVALID_ARGS: this turn compacts the conversation',
+          result: REFUSED,
           isError: true,
           parentCallId: EXECUTE_ID,
+          ...mark,
         },
       }),
       at(12, {
@@ -221,8 +228,30 @@ describe('the New messages line over a compaction geniro performs', () => {
         payload: {
           id: EXECUTE_ID,
           name: 'mcp__geniro__execute',
-          result: { content: [{ type: 'text', text: '{}' }], isError: false },
-          isError: false,
+          result: {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  logs: [],
+                  calls: 1,
+                  error: { kind: 'tool', message: REFUSED, line: 1 },
+                  started: {
+                    note: 'These calls started before the script failed.',
+                    calls: [
+                      {
+                        call: 'geniro.record_outcome({"answer":"final"})',
+                        state: 'failed',
+                        answer: REFUSED,
+                      },
+                    ],
+                  },
+                }),
+              },
+            ],
+            isError: true,
+          },
+          isError: true,
           ...mark,
         },
       }),
@@ -252,7 +281,18 @@ describe('the New messages line over a compaction geniro performs', () => {
     });
 
   it('is none over the steps the agent took on its way to the summary, before and after it lands', () => {
-    expect(firstNewEntry(fold(compactionTurn(true)), 8, false)).toBeNull();
+    const drawn = fold(compactionTurn(true));
+    const block = drawn.find((entry) => entry.type === 'turn-block');
+    expect(
+      block !== undefined && 'entries' in block
+        ? block.entries.map((inner) =>
+            inner.type === 'tools'
+              ? inner.pairs.map((pair) => pair.call.seq)
+              : inner.type,
+          )
+        : null,
+    ).toEqual([[10]]);
+    expect(firstNewEntry(drawn, 8, false)).toBeNull();
     expect(
       firstNewEntry(
         fold([...compactionTurn(true), summary(13), ended(14)]),

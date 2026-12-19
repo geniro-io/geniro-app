@@ -147,7 +147,10 @@ import {
   callConversation,
   readCallSeed,
 } from '../utils/call-seed';
-import { CarriedCompactionRows } from '../utils/carried-compaction-rows';
+import {
+  CarriedCompactionRows,
+  compactionTurnMark,
+} from '../utils/carried-compaction-rows';
 import { withCarriedContext } from '../utils/carried-context';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
@@ -9353,7 +9356,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     mapped.kind,
                     endsReasoningStretch(event),
                   ),
-                  ...carriedRows?.mark(mapped.kind),
+                  ...(geniroCommand ? compactionTurnMark(mapped.kind) : {}),
                 },
               );
             }
@@ -10277,7 +10280,12 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             await this.seqs.reserve(runId),
             kind,
             role,
-            payload,
+            {
+              ...payload,
+              ...(this.compactingRuns.has(runId)
+                ? compactionTurnMark(kind)
+                : {}),
+            },
           )
         ).seq,
       announceAwaiting: () => this.announceAwaiting(runId),

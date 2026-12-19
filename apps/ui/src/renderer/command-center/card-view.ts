@@ -44,7 +44,7 @@ export const IDLE_AFTER_DAYS = 3;
 /** A quiet thread untouched this long is greyed out and sinks to the bottom. */
 export const INACTIVE_AFTER_MS = DAY_MS;
 
-/** Top to bottom: what is blocked, what waits on a question, what works, what is quiet, what has gone still, what has finished. */
+/** Top to bottom: what failed, what waits on the user's answer or approval, what works, what is quiet, what has gone still, what has finished. */
 export const ATTENTION_ORDER: readonly ThreadAttention[] = [
   'blocked',
   'question',
@@ -78,32 +78,40 @@ export function idleDaysOf(lastAt: string, now: number): number | null {
 }
 
 /**
- * Where a thread stands for the user: blocked on a press (a failure, an
- * approval), waiting on the user's answer to its question, working, finished
- * (kept until it is archived), working again when the manager awaits its
- * reply, quiet, or untouched for a day and more.
+ * Where a thread stands for the user: blocked on a failure, waiting on the
+ * user's answer or approval, working, finished (kept until it is archived),
+ * quiet (a thread whose reply the manager awaits included: it does not work),
+ * or untouched for a day and more.
  */
 export function attentionOf(
   card: Pick<CommandCenterCard, 'run' | 'column' | 'contact'>,
   now: number,
 ): ThreadAttention {
-  if (card.run.status === 'failed' || card.run.awaiting === 'approval') {
+  if (card.run.status === 'failed') {
     return 'blocked';
   }
   if (card.column === 'working') {
     return liveStatusOf(card) === 'monitoring' ? 'monitoring' : 'working';
   }
-  if (card.run.awaiting === 'question') {
+  if (card.run.awaiting !== null) {
     return 'question';
   }
   if (card.column === 'done') {
     return 'done';
   }
   if (card.contact.awaitingReply) {
-    return 'working';
+    return 'quiet';
   }
   const lastAt = Date.parse(card.run.lastActivityAt ?? card.run.createdAt);
   return now - lastAt >= INACTIVE_AFTER_MS ? 'inactive' : 'quiet';
+}
+
+/** A quiet thread whose reply the manager awaits: its chip says so rather than its own state. */
+function awaitsReply(
+  card: Pick<CommandCenterCard, 'contact'>,
+  attention: ThreadAttention,
+): boolean {
+  return attention === 'quiet' && card.contact.awaitingReply;
 }
 
 /**
@@ -117,7 +125,7 @@ export function cardRunStatusOf(
   attention: ThreadAttention,
 ): RunStatusKind | null {
   if (attention === 'blocked') {
-    return card.run.status === 'failed' ? 'failed' : 'needs-input';
+    return 'failed';
   }
   if (attention === 'question') {
     return 'needs-input';
@@ -125,7 +133,7 @@ export function cardRunStatusOf(
   if (status === 'working' || status === 'monitoring') {
     return runRowStatus(card.run);
   }
-  if (attention === 'working' && card.contact.awaitingReply) {
+  if (awaitsReply(card, attention)) {
     return null;
   }
   if (status === 'waiting') {
@@ -150,7 +158,7 @@ export function statusTextOf(
       activity: card.run.activity,
     });
   }
-  return attention === 'working' && card.contact.awaitingReply
+  return awaitsReply(card, attention)
     ? AWAITING_REPLY_TEXT
     : THREAD_STATUS_TEXT.waiting;
 }

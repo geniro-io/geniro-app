@@ -75,14 +75,14 @@ function cardOf(
 }
 
 describe('attentionOf', () => {
-  it('puts a failed thread or one held at an approval among the blocked', () => {
+  it('puts a failed thread among the blocked and one held at an approval among those waiting on the user', () => {
     expect(attentionOf(cardOf({ status: 'failed' }), NOW)).toBe('blocked');
     expect(
       attentionOf(
         cardOf({ awaiting: 'approval', column: 'waiting', status: 'running' }),
         NOW,
       ),
-    ).toBe('blocked');
+    ).toBe('question');
   });
 
   it('puts a running thread among the working', () => {
@@ -125,13 +125,13 @@ describe('attentionOf', () => {
     ).toBe('question');
   });
 
-  it('puts a still thread the manager awaits a reply from among the working', () => {
+  it('puts a still thread the manager awaits a reply from among the quiet, never the working', () => {
     expect(
       attentionOf(
         cardOf({ awaitingReply: true, lastAt: NOW - 25 * HOUR }),
         NOW,
       ),
-    ).toBe('working');
+    ).toBe('quiet');
   });
 
   it('calls a still thread quiet within a day and inactive after', () => {
@@ -286,12 +286,12 @@ describe('statusTextOf', () => {
       'Failed',
     );
     expect(
-      statusTextOf(card({ awaiting: 'approval' }), 'waiting', 'blocked'),
+      statusTextOf(card({ awaiting: 'approval' }), 'waiting', 'question'),
     ).toBe('Needs your approval');
     expect(
       statusTextOf(card({ awaiting: 'question' }), 'waiting', 'question'),
     ).toBe('Needs your answer');
-    expect(statusTextOf(card({ awaitingReply: true }), 'idle', 'working')).toBe(
+    expect(statusTextOf(card({ awaitingReply: true }), 'idle', 'quiet')).toBe(
       'Awaiting reply',
     );
     expect(

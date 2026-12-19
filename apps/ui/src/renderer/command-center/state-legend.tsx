@@ -20,7 +20,7 @@ const SHOWN_WHEN_ANY: ReadonlySet<LegendState> = new Set(['monitoring']);
 
 const LEGEND_TEXT: Record<LegendState, string> = {
   blocked: 'Blocked',
-  question: 'Question',
+  question: 'Needs you',
   working: 'Working',
   monitoring: threadStatusPhrase({ status: 'monitoring' }),
   quiet: 'Quiet',

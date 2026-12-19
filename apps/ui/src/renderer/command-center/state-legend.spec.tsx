@@ -65,7 +65,7 @@ describe('StateLegend', () => {
 
     expect(items().map((item) => item.textContent)).toEqual([
       'Blocked0',
-      'Question0',
+      'Needs you0',
       'Working1',
       'Quiet1',
     ]);

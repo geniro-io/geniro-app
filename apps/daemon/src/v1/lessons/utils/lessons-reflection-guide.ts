@@ -64,7 +64,7 @@ Call \`${HOST_LESSONS_TOOL}\` exactly once with the lessons you keep — an empt
 await geniro.${HOST_LESSONS_TOOL}(${JSON.stringify(PROPOSE_LESSONS_EXAMPLE)})
 \`\`\`
 
-The values are a shape, never defaults: \`target\` and \`dedup\` are your own verdict for each lesson — a target your brief lists, and for the verdict \`refines\` or \`broken_again\` the memory entry’s handle instead of null. \`signalKind\` is one of: ${LessonSignalKindSchema.options.join(', ')}. For any other shape (another target, \`effects\`), run \`await geniro.describe("${HOST_LESSONS_TOOL}")\` in a script before drafting. When the call refuses with a code, correct what it names and call it again. Then reply in one or two sentences: how many lessons you proposed and why, or why none passed.
+The values are a shape, never defaults: \`target\` and \`dedup\` are your own verdict for each lesson — a target your brief lists, and for the verdict \`refines\` or \`broken_again\` the memory entry’s handle instead of null. \`signalKind\` is one of: ${LessonSignalKindSchema.options.join(', ')}. For any other shape (another target, \`effects\`): where your tools go through \`execute\`, run \`await geniro.describe("${HOST_LESSONS_TOOL}")\` in a script before drafting; otherwise read the schema of the \`${HOST_LESSONS_TOOL}\` tool you were given, which states every field. When the call refuses with a code, correct what it names and call it again. Then reply in one or two sentences: how many lessons you proposed and why, or why none passed.
 
 Write every lesson in English. Never edit a file, write memory or instructions, or call any tool that changes anything: geniro files your lessons itself.`,
   ].join('\n\n');

@@ -193,8 +193,17 @@ describe('lessonsReflectionGuide — the propose_lessons template', () => {
     expect(guide).toContain('the memory entry’s handle instead of null');
   });
 
-  it('sends the other shapes to describe inside a script, and says neither function is a tool of its own', () => {
-    expect(guide).toContain('await geniro.describe("propose_lessons")');
+  it('sends the other shapes to describe inside a script only where tools go through execute, and to the declared schema otherwise', () => {
+    const conditional =
+      'where your tools go through `execute`, run `await geniro.describe("propose_lessons")` in a script before drafting';
+
+    expect(guide).toContain(conditional);
+    expect(guide).toContain(
+      'otherwise read the schema of the `propose_lessons` tool you were given, which states every field',
+    );
+    expect(
+      guide.split('await geniro.describe("propose_lessons")'),
+    ).toHaveLength(2);
     expect(guide).toContain(
       '`propose_lessons` and `describe` are functions of `geniro` inside a script, not tools of their own',
     );

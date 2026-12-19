@@ -144,8 +144,8 @@ export interface RunCardMember {
   agent: AgentKind;
   /** null: the CLI's default model. */
   model: string | null;
-  /** The CLI profile it runs on, by name; null: the CLI's default one. */
-  profile: string | null;
+  /** The CLI profile it runs on, by name; null: the CLI's default one; absent: a card raised before the field existed. */
+  profile?: string | null;
   approval: ApprovalMode;
 }
 
@@ -635,14 +635,14 @@ function readRunMember(raw: unknown): RunCardMember | null {
     return null;
   }
   const { agent, approval, model } = member;
-  const profile = member.profile ?? null;
+  const { profile } = member;
   if (
     !isString(member.memberId) ||
     !isString(member.name) ||
     !isString(member.role) ||
     !oneOf(AgentKind, agent) ||
     !nullableString(model) ||
-    !nullableString(profile) ||
+    (profile !== undefined && !nullableString(profile)) ||
     !oneOf(ApprovalMode, approval)
   ) {
     return null;
@@ -653,7 +653,7 @@ function readRunMember(raw: unknown): RunCardMember | null {
     role: member.role,
     agent,
     model,
-    profile,
+    ...(profile === undefined ? {} : { profile }),
     approval,
   };
 }

@@ -780,7 +780,9 @@ function RunMemberRow({
             run: [
               agentShortName(identities, member.agent),
               member.model ?? 'default',
-              ...(member.profile ? [`Profile ${member.profile}`] : []),
+              ...(member.profile === undefined
+                ? []
+                : [`Profile ${member.profile ?? 'default'}`]),
             ].join(' · '),
           })}
       {...(member.approval === undefined

@@ -1725,6 +1725,42 @@ describe('run_team cards', () => {
     expect(buttonNamed(el, 'Decline')).toBeDefined();
   });
 
+  it('names the default profile on an agent the card says runs there, and none on a card raised before profiles', () => {
+    const start = RUN_START_PROPOSAL as {
+      lead: object;
+      members: { member: object; task: string }[];
+    };
+    const el = render(
+      card({
+        toolName: RUN_TEAM,
+        input: {
+          ...start,
+          lead: { ...start.lead, profile: null },
+          members: [
+            {
+              ...start.members[0]!,
+              member: { ...start.members[0]!.member, profile: null },
+            },
+            start.members[1]!,
+          ],
+        },
+      }),
+    );
+
+    expect(memberRow(el, 'agent').textContent).toContain(
+      'claude · default · Profile default',
+    );
+    expect(memberRow(el, 'coder').textContent).toContain(
+      'claude · sonnet · Profile default',
+    );
+    expect(memberRow(el, 'reviewer').textContent).toContain(
+      'codex · default · Profile Manifest lab',
+    );
+    expect(memberRow(render(startCard()), 'coder').textContent).not.toContain(
+      'Profile',
+    );
+  });
+
   it('sends Start, and Decline with its note', () => {
     const onRespond = vi.fn();
     const el = render(startCard({ onRespond }));

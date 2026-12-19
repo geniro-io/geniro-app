@@ -1016,13 +1016,27 @@ describe('run_team cards', () => {
       throw new Error('expected a start card');
     }
     expect(proposal.members.map(({ member }) => member.profile)).toEqual([
-      null,
+      undefined,
       'Manifest lab',
     ]);
     const start = RUN_START_PROPOSAL as { lead: object };
     expect(
       readTeamProposal({ ...start, lead: { ...start.lead, profile: 7 } }),
     ).toBeNull();
+  });
+
+  it('reads a profile the daemon states as the default one as null, apart from a card that states none', () => {
+    const start = RUN_START_PROPOSAL as { lead: object };
+    const proposal = readTeamProposal({
+      ...start,
+      lead: { ...start.lead, profile: null },
+    });
+    if (proposal === null || proposal.mode !== 'run-start') {
+      throw new Error('expected a start card');
+    }
+    expect(proposal.lead.profile).toBeNull();
+    expect(proposal.lead).toHaveProperty('profile');
+    expect(proposal.members[0]?.member).not.toHaveProperty('profile');
   });
 
   it('reads a change card: each add, removal and update line', () => {

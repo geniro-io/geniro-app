@@ -6447,7 +6447,7 @@ function richMemoryRefusalRows(): SeedItem[] {
       payload: {
         id,
         name: 'mcp__geniro__memory_save',
-        input: { title: 'Run the payment tests against the gateway fake' },
+        input: { title: 'Use pnpm for installs' },
       },
     },
     {

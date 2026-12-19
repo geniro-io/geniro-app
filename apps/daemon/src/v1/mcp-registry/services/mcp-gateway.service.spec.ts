@@ -27,6 +27,7 @@ import {
 } from '../__tests__/mcp-registry-fixtures';
 import {
   STDIO_SERVER_ENV,
+  writeCountedListServerScript,
   writeCwdToolServerScript,
   writeStdioServerScript,
 } from '../__tests__/stdio-mcp-server';
@@ -1752,17 +1753,15 @@ describe('McpGatewayService.tools — a command server in several folders', () =
   });
 
   it('lists again through a client already open in the folder', async () => {
-    const { h, start } = await withStdioServer();
+    const { h, start } = await withStdioServer(writeCountedListServerScript);
     h.pool.listLingerMs = h.pool.idleWindowMs;
     const folder = tempDir('mcp-gateway-folder-a-');
     await turnIn(h, 'run-a', folder);
-    await listIn(h, 'run-a');
-    await h.gateway.use('run-a', 'member-1', 'stdio', (client) =>
-      client.callTool({ name: 'ping', arguments: {} }),
-    );
+    expect((await listIn(h, 'run-a'))?.value).toEqual(['list_1']);
+    await h.gateway.use('run-a', 'member-1', 'stdio', async () => undefined);
     const uses = vi.spyOn(McpClientPool.prototype, 'use');
 
-    await listIn(h, 'run-a');
+    expect((await listIn(h, 'run-a'))?.value).toEqual(['list_2']);
 
     await vi.waitFor(() => expect(uses).toHaveBeenCalledTimes(1));
     expect(start).toHaveBeenCalledTimes(1);

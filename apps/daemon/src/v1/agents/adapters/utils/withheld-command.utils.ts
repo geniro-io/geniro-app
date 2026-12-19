@@ -28,5 +28,5 @@ export function withWithheldCommandDefused(
   const command = withheldCommandIn(text, withheld);
   return command === null
     ? text
-    : `[geniro] Not run as a command: /${command.name}. ${command.reason}\n\n${text}`;
+    : `Geniro did not run /${command.name} as a command. ${command.reason}\n\n${text}`;
 }

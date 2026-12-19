@@ -4,7 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { downloadInBrowser } from '../browser-download';
 import { ArtifactDialog } from './artifact-dialog';
 import type * as artifactExportModule from './artifact-export';
@@ -221,7 +225,7 @@ describe('ArtifactDialog — the header', () => {
     const saver: ArtifactSaver = {
       canSave: true,
       save: vi.fn(),
-      saving: false,
+      savingFrom: null,
       failure: null,
       dismiss: vi.fn(),
     };
@@ -266,7 +270,7 @@ describe('ArtifactDialog — the header', () => {
     const saver: ArtifactSaver = {
       canSave: true,
       save: vi.fn(),
-      saving: true,
+      savingFrom: 'retry',
       failure: {
         message: 'Couldn’t save the page.',
         detail: null,
@@ -295,6 +299,43 @@ describe('ArtifactDialog — the header', () => {
     )!;
 
     expect(isBusyButton(retry)).toBe(true);
+    await act(async () => retry.click());
+    expect(saver.save).not.toHaveBeenCalled();
+  });
+
+  it('holds Try again, without spinning it, while the header Save is saving', async () => {
+    const saver: ArtifactSaver = {
+      canSave: true,
+      save: vi.fn(),
+      savingFrom: 'save',
+      failure: {
+        message: 'Couldn’t save the page.',
+        detail: null,
+        reason: 'the page could not be read',
+        source: null,
+      },
+      dismiss: vi.fn(),
+    };
+    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => PAGE_URL}>
+          <ArtifactShareContext.Provider value={sharing}>
+            <ArtifactDialog
+              artifact={ARTIFACT}
+              open
+              onClose={vi.fn()}
+              saver={saver}
+            />
+          </ArtifactShareContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    const retry = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Try again',
+    )!;
+
+    expect(isHeldButton(retry)).toBe(true);
     await act(async () => retry.click());
     expect(saver.save).not.toHaveBeenCalled();
   });
@@ -347,6 +388,11 @@ describe('ArtifactDialog — the header', () => {
     expect(retry.textContent).toBe('Try again');
     expect(document.activeElement).toBe(retry);
     expect(buildArtifactFile).toHaveBeenCalledTimes(2);
+    const headerSave = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Save Migration plan as an HTML file"]',
+    )!;
+    expect(headerSave.hasAttribute('aria-busy')).toBe(false);
+    expect(isHeldButton(headerSave)).toBe(true);
 
     await act(async () => read.settle('<html></html>'));
     expect(downloadInBrowser).toHaveBeenCalledTimes(1);

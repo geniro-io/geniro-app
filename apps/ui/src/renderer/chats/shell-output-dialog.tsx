@@ -43,8 +43,8 @@ export function ShellOutputDialog({
     truncated: boolean;
     unavailableReason: string | null;
   }>;
-  /** Stop the command; absent, the dialog offers no Stop. */
-  onStop?: (callId: string) => Promise<void>;
+  /** Stop the command and answer why it did not stop, or null; absent, the dialog offers no Stop. */
+  onStop?: (callId: string) => Promise<string | null>;
 }): React.JSX.Element | null {
   const [text, setText] = useState('');
   const [truncated, setTruncated] = useState(false);
@@ -148,9 +148,13 @@ export function ShellOutputDialog({
     setStoppingIds((held) => new Set(held).add(stopped));
     setStopErrors((held) => withoutError(held, stopped));
     try {
-      await onStop(stopped);
-      if (shownRef.current === stopped) {
-        setError(null);
+      const failure = await onStop(stopped);
+      if (failure === null) {
+        if (shownRef.current === stopped) {
+          setError(null);
+        }
+      } else {
+        setStopErrors((held) => new Map(held).set(stopped, failure));
       }
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);

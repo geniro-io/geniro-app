@@ -75,13 +75,22 @@ function mount({
   onMove?: (dto: MoveTeamRunStageDto) => Promise<StageMoveResultDto>;
   onMoved?: (result: StageMoveResultDto) => void;
   onClose?: () => void;
-}): { el: HTMLElement; rerender: (progress: StageProgress) => void } {
+}): {
+  el: HTMLElement;
+  rerender: (progress: StageProgress) => void;
+  show: (request: StageActionRequest | null) => void;
+} {
   ({ root, container } = openRoot());
-  const draw = (next: StageProgress): void => {
+  let shown = request;
+  const drawFor = (
+    next: StageProgress,
+    nextRequest: StageActionRequest | null,
+  ): void => {
+    shown = nextRequest;
     act(() => {
       root!.render(
         <StageActionDialog
-          request={request}
+          request={nextRequest}
           progress={next}
           onMove={onMove}
           onClose={onClose}
@@ -90,8 +99,12 @@ function mount({
       );
     });
   };
-  draw(progress);
-  return { el: document.body, rerender: draw };
+  drawFor(progress, request);
+  return {
+    el: document.body,
+    rerender: (next) => drawFor(next, shown),
+    show: (nextRequest) => drawFor(progress, nextRequest),
+  };
 }
 
 function type(el: HTMLElement, text: string): void {
@@ -295,6 +308,67 @@ describe('StageActionDialog', () => {
     expect(isHeldButton(cancel)).toBe(true);
     await act(async () => cancel.click());
     expect(onClose).not.toHaveBeenCalled();
+    await act(async () =>
+      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
+    );
+  });
+
+  it('stays open on Escape, the ✕ and a click beside it while the move is on its way, so it cannot be sent twice', async () => {
+    const pending = unsettled<StageMoveResultDto>();
+    const onMove = vi.fn(() => pending.promise);
+    const onClose = vi.fn();
+    const { el } = mount({
+      request: { action: 'skip', stageId: 'review', rev: 7 },
+      progress: WALKED,
+      onMove,
+      onClose,
+    });
+    type(el, 'Covered by CI');
+    await submit(el);
+
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    await act(async () =>
+      el
+        .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+        .click(),
+    );
+    await act(async () =>
+      el.querySelector<HTMLElement>('[role="dialog"]')!.click(),
+    );
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(isBusyButton(submitButton(el))).toBe(true);
+    await submit(el);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    await act(async () =>
+      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
+    );
+  });
+
+  it('keeps the busy submit when the dialog is reopened while the first move is still on its way', async () => {
+    const pending = unsettled<StageMoveResultDto>();
+    const onMove = vi.fn(() => pending.promise);
+    const request: StageActionRequest = {
+      action: 'skip',
+      stageId: 'review',
+      rev: 7,
+    };
+    const { el, show } = mount({ request, progress: WALKED, onMove });
+    type(el, 'Covered by CI');
+    await submit(el);
+
+    show(null);
+    show(request);
+    type(el, 'Covered by CI again');
+
+    expect(isBusyButton(submitButton(el))).toBe(true);
+    await submit(el);
+    expect(onMove).toHaveBeenCalledTimes(1);
     await act(async () =>
       pending.settle({ progress: WALKED, woke: false, hasLead: true }),
     );

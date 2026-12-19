@@ -88,6 +88,7 @@ export function McpAddDialog({
   initialMode?: McpChangeMode;
 }): React.JSX.Element | null {
   const [mode, setMode] = useState<McpChangeMode>(initialMode);
+  const [writing, setWriting] = useState(false);
   // A fresh dialog every time it opens: a half-typed form from an earlier
   // open belongs to a press the user abandoned.
   useEffect(() => {
@@ -96,18 +97,25 @@ export function McpAddDialog({
     }
   }, [open, initialMode]);
   return (
-    <Dialog open={open} onClose={onClose} title={title} className="max-w-xl">
+    <Dialog
+      open={open}
+      onClose={writing ? () => undefined : onClose}
+      title={title}
+      className="max-w-xl">
       <div className="flex flex-col gap-3">
         <SegmentedControl
           ariaLabel="How to change the MCP servers"
           size="sm"
           options={MODES}
           value={mode}
+          disabled={writing}
           onSelect={setMode}
         />
         {!open ? null : mode === 'add' ? (
           <AddServerForm
             actions={actions}
+            busy={writing}
+            onBusyChange={setWriting}
             onDone={() => {
               onChanged();
               onClose();
@@ -116,6 +124,8 @@ export function McpAddDialog({
         ) : (
           <JsonEditor
             actions={actions}
+            busy={writing}
+            onBusyChange={setWriting}
             onDone={() => {
               onChanged();
               onClose();
@@ -129,14 +139,17 @@ export function McpAddDialog({
 
 function AddServerForm({
   actions,
+  busy,
+  onBusyChange,
   onDone,
 }: {
   actions: McpConfigActions;
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
   onDone: () => void;
 }): React.JSX.Element {
   const id = useId();
   const values = useOwnLiveValue<McpServerFormValues>(EMPTY_MCP_SERVER_FORM);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const valid = useLiveValueFact(
     values,
@@ -168,7 +181,7 @@ function AddServerForm({
     if (!checked.ok || busy) {
       return;
     }
-    setBusy(true);
+    onBusyChange(true);
     setError(null);
     try {
       await actions.add(checked.server);
@@ -176,7 +189,7 @@ function AddServerForm({
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      onBusyChange(false);
     }
   };
   return (
@@ -296,16 +309,19 @@ function AddServerForm({
 
 function JsonEditor({
   actions,
+  busy,
+  onBusyChange,
   onDone,
 }: {
   actions: McpConfigActions;
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
   onDone: () => void;
 }): React.JSX.Element {
   const id = useId();
   const [doc, setDoc] = useState<AgentMcpConfigDto | null>(null);
   const [readError, setReadError] = useState<string | null>(null);
   const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   // Read through a ref: callers bind the actions inline, so the object is
   // new on every render, and an effect keyed on it would re-read — and reset
@@ -365,7 +381,7 @@ function JsonEditor({
     if (!checked.ok || busy) {
       return;
     }
-    setBusy(true);
+    onBusyChange(true);
     setSaveError(null);
     try {
       await actions.write(checked.servers, doc.version);
@@ -373,7 +389,7 @@ function JsonEditor({
     } catch (err: unknown) {
       setSaveError(err instanceof Error ? err.message : String(err));
     } finally {
-      setBusy(false);
+      onBusyChange(false);
     }
   };
   return (

@@ -3,7 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton } from '../__tests__/busy-button';
+import { isBusyButton, isHeldButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { ArtifactSaveButton, type ArtifactSaver } from './artifact-save';
 import type { PublishedArtifact } from './published-artifact';
@@ -26,7 +26,7 @@ function saverOf(over: Partial<ArtifactSaver>): ArtifactSaver {
   return {
     canSave: true,
     save: vi.fn(),
-    saving: false,
+    savingFrom: null,
     failure: null,
     dismiss: vi.fn(),
     ...over,
@@ -43,13 +43,22 @@ async function render(saver: ArtifactSaver): Promise<HTMLButtonElement> {
 
 describe('ArtifactSaveButton', () => {
   it('spins, and takes no second press, while the page is being saved', async () => {
-    const saver = saverOf({ saving: true });
+    const saver = saverOf({ savingFrom: 'save' });
     const button = await render(saver);
 
     expect(isBusyButton(button)).toBe(true);
     expect(button.getAttribute('aria-label')).toBe(
       'Save Weekly report as an HTML file',
     );
+    await act(async () => button.click());
+    expect(saver.save).not.toHaveBeenCalled();
+  });
+
+  it('holds, without spinning, while a Try again is saving the same page', async () => {
+    const saver = saverOf({ savingFrom: 'retry' });
+    const button = await render(saver);
+
+    expect(isHeldButton(button)).toBe(true);
     await act(async () => button.click());
     expect(saver.save).not.toHaveBeenCalled();
   });

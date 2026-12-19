@@ -360,6 +360,62 @@ describe('PluginBlockSection', () => {
     await act(async () => pending.settle(FAILED));
   });
 
+  it('spins only the button that was pressed: Try again leaves Refresh held, not spinning, and the other way round', async () => {
+    const retryRun = unsettled<PluginRunResult>();
+    const refreshRun = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockResolvedValueOnce(FAILED)
+      .mockReturnValueOnce(retryRun.promise)
+      .mockReturnValueOnce(refreshRun.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+    const refresh = buttonLabelled('Refresh Weather');
+
+    click(buttonNamed('Try again'));
+
+    expect(isBusyButton(buttonNamed('Try again'))).toBe(true);
+    expect(isHeldButton(refresh)).toBe(true);
+    await act(async () => retryRun.settle(FAILED));
+    expect(refresh.hasAttribute('aria-busy')).toBe(false);
+    expect(refresh.disabled).toBe(false);
+
+    click(refresh);
+
+    expect(isBusyButton(refresh)).toBe(true);
+    expect(isHeldButton(buttonNamed('Try again'))).toBe(true);
+    await act(async () => refreshRun.settle(FAILED));
+  });
+
+  it('keeps Try again spinning when a scheduled refresh answers before the repeat does', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const retryRun = unsettled<PluginRunResult>();
+      const api = fakeApi();
+      api.runPlugin
+        .mockResolvedValueOnce(FAILED)
+        .mockReturnValueOnce(retryRun.promise)
+        .mockResolvedValueOnce(FAILED);
+      renderBlock(blockOf({ view: TITLE_VIEW, refreshMinutes: 5 }), api);
+      await flush();
+      const retry = buttonNamed('Try again');
+      click(retry);
+      expect(isBusyButton(retry)).toBe(true);
+
+      await act(async () => {
+        vi.advanceTimersByTime(5 * 60_000);
+      });
+      await flush();
+
+      expect(api.runPlugin).toHaveBeenCalledTimes(3);
+      expect(isBusyButton(buttonNamed('Try again'))).toBe(true);
+      await act(async () => retryRun.settle(FAILED));
+      expect(buttonNamed('Try again').hasAttribute('aria-busy')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('draws "Nothing to show" for a command whose list is empty', async () => {
     const api = fakeApi();
     api.runPlugin.mockResolvedValueOnce(resultOf([]));

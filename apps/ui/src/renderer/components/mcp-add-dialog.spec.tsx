@@ -63,6 +63,16 @@ function click(el: Element): void {
   });
 }
 
+function tryToDismiss(): void {
+  act(() => {
+    document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+    );
+  });
+  click(document.querySelector('button[aria-label="Close"]')!);
+  click(document.querySelector('[role="dialog"]')!);
+}
+
 const byLabel = <T extends HTMLElement>(label: string): T => {
   const node = [...document.querySelectorAll('label')].find(
     (candidate) => candidate.textContent === label,
@@ -175,6 +185,63 @@ describe('McpAddDialog — Add a server', () => {
 
     expect(isBusyButton(add)).toBe(true);
     expect(document.activeElement).toBe(add);
+    await act(async () => pending.settle(DOC));
+  });
+
+  it('stays open on Escape, the ✕ and a click beside it, and keeps the draft past the mode switch, while the server is being added', async () => {
+    const pending = unsettled<AgentMcpConfigDto>();
+    const onClose = vi.fn();
+    const onChanged = vi.fn();
+    const act$ = actions({ add: vi.fn(() => pending.promise) });
+    render(
+      <McpAddDialog
+        open
+        onClose={onClose}
+        title="t"
+        actions={act$}
+        onChanged={onChanged}
+      />,
+    );
+    type(byLabel<HTMLInputElement>('Name'), 'acme');
+    type(byLabel<HTMLInputElement>('Command'), 'npx');
+    click(button('Add server'));
+
+    tryToDismiss();
+    click(button('Edit JSON'));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(button('Edit JSON').disabled).toBe(true);
+    expect(byLabel<HTMLInputElement>('Name').value).toBe('acme');
+    expect(isBusyButton(button('Add server'))).toBe(true);
+    await act(async () => pending.settle(DOC));
+    expect(act$.add).toHaveBeenCalledTimes(1);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Add server busy, and adds nothing twice, when the dialog is reopened while the first add is on its way', async () => {
+    const pending = unsettled<AgentMcpConfigDto>();
+    const act$ = actions({ add: vi.fn(() => pending.promise) });
+    const element = (open: boolean): React.ReactElement => (
+      <McpAddDialog
+        open={open}
+        onClose={() => undefined}
+        title="t"
+        actions={act$}
+        onChanged={() => undefined}
+      />
+    );
+    render(element(true));
+    type(byLabel<HTMLInputElement>('Name'), 'acme');
+    type(byLabel<HTMLInputElement>('Command'), 'npx');
+    click(button('Add server'));
+
+    act(() => root!.render(element(false)));
+    act(() => root!.render(element(true)));
+
+    expect(isBusyButton(button('Add server'))).toBe(true);
+    click(button('Add server'));
+    expect(act$.add).toHaveBeenCalledTimes(1);
     await act(async () => pending.settle(DOC));
   });
 
@@ -298,6 +365,37 @@ describe('McpAddDialog — Edit JSON', () => {
     expect(save.textContent).toBe('Save');
     expect(document.activeElement).toBe(save);
     await act(async () => pending.settle(DOC));
+  });
+
+  it('stays open on Escape, the ✕ and a click beside it, and keeps the edit past the mode switch, while the servers are being written', async () => {
+    const pending = unsettled<AgentMcpConfigDto>();
+    const onClose = vi.fn();
+    const act$ = actions({ write: vi.fn(() => pending.promise) });
+    render(
+      <McpAddDialog
+        open
+        onClose={onClose}
+        title="t"
+        actions={act$}
+        onChanged={() => undefined}
+        initialMode="json"
+      />,
+    );
+    await settle();
+    const edit = '{ "other": { "command": "true" } }';
+    type(byLabel<HTMLTextAreaElement>('MCP servers'), edit);
+    click(button('Save'));
+
+    tryToDismiss();
+    click(button('Add a server'));
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(button('Add a server').disabled).toBe(true);
+    expect(byLabel<HTMLTextAreaElement>('MCP servers').value).toBe(edit);
+    expect(isBusyButton(button('Save'))).toBe(true);
+    await act(async () => pending.settle(DOC));
+    expect(act$.write).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('keeps Save busy when the text stops being valid JSON while it is being written', async () => {

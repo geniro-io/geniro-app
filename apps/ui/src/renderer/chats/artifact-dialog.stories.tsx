@@ -26,7 +26,7 @@ const ANSWERS: ArtifactAnswersStore = {
 const SAVER: ArtifactSaver = {
   canSave: true,
   save: () => undefined,
-  saving: false,
+  savingFrom: null,
   failure: null,
   dismiss: () => undefined,
 };

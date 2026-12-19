@@ -101,7 +101,7 @@ describe('ShellOutputDialog', () => {
   });
 
   it('spins on Stop, keeping its label and its focus, while the command is being stopped', async () => {
-    const pending = unsettled();
+    const pending = unsettled<string | null>();
     const onStop = vi.fn(() => pending.promise);
     const el = await render(
       <ShellOutputDialog
@@ -123,12 +123,12 @@ describe('ShellOutputDialog', () => {
     expect(document.activeElement).toBe(stop);
     await act(async () => stop.click());
     expect(onStop).toHaveBeenCalledTimes(1);
-    await act(async () => pending.settle(undefined));
+    await act(async () => pending.settle(null));
   });
 
   it('keeps a Stop in flight with its own command: the next command opened has an idle Stop that works', async () => {
-    const stopA = unsettled();
-    const stopB = unsettled();
+    const stopA = unsettled<string | null>();
+    const stopB = unsettled<string | null>();
     const onStop = vi.fn((callId: string) =>
       callId === 'cA' ? stopA.promise : stopB.promise,
     );
@@ -173,20 +173,93 @@ describe('ShellOutputDialog', () => {
     await draw(commandA);
     expect(isBusyButton(stopButton())).toBe(true);
 
-    await act(async () => stopA.settle(undefined));
+    await act(async () => stopA.settle(null));
     expect(isBusyButton(stopButton())).toBe(false);
     await draw(commandB);
     expect(isBusyButton(stopButton())).toBe(true);
-    await act(async () => stopB.settle(undefined));
+    await act(async () => stopB.settle(null));
     expect(isBusyButton(stopButton())).toBe(false);
     expect(onStop).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the failure a Stop answers on the command it was for only, and again when that command is reopened', async () => {
+    const stopA = unsettled<string | null>();
+    const onStop = vi.fn(() => stopA.promise);
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const commandA = shell({ id: 'cA', command: 'pnpm dev' });
+    const commandB = shell({ id: 'cB', command: 'pnpm test --watch' });
+    const draw = (open: ShellRun | null) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={commandA}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    const stopButton = (): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      )!;
+    await act(async () => stopButton().click());
+    await draw(null);
+    await draw(commandB);
+
+    await act(async () =>
+      stopA.settle('pnpm dev: the process refused to stop'),
+    );
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('refused to stop');
+
+    await draw(commandA);
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('pnpm dev: the process refused to stop');
+  });
+
+  it('clears a shown failure when a repeated Stop answers none', async () => {
+    const answers = [
+      Promise.resolve<string | null>('pnpm dev: not yet'),
+      Promise.resolve<string | null>(null),
+    ];
+    const onStop = vi.fn(() => answers.shift()!);
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(output('Ready\n'))}
+        onStop={onStop}
+      />,
+    );
+    const stopButton = (): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      )!;
+
+    await act(async () => stopButton().click());
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('pnpm dev: not yet');
+
+    await act(async () => stopButton().click());
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('reports a failed Stop on the command it was for, not on the one opened since', async () => {
     let failA!: (reason: Error) => void;
     const onStop = vi.fn(
       () =>
-        new Promise<void>((_, reject) => {
+        new Promise<string | null>((_, reject) => {
           failA = reject;
         }),
     );

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { LessonPlaces } from '../lessons.types';
+import { proposeLessonsInstructions } from '../../mcp/tools/propose-lessons/propose-lessons.instructions';
+import { readProposeLessons } from '../../mcp/tools/propose-lessons/propose-lessons.reader';
+import { type LessonPlaces, ProposeLessonsCallSchema } from '../lessons.types';
 import {
   lessonsReflectionBrief,
   lessonsReflectionGuide,
@@ -150,5 +152,54 @@ describe('lessonsReflectionGuide', () => {
       'report it in `effects`: `followed` when the agents relied on it and it helped, `misled` when following it caused a mistake, `broken` when they had it and acted against it.',
     );
     expect(guide).toContain('an entry nobody visibly used gets no effect');
+  });
+});
+
+describe('lessonsReflectionGuide — the propose_lessons template', () => {
+  const guide = lessonsReflectionGuide(true);
+  const templateIn = (text: string): unknown => {
+    const found = /await geniro\.propose_lessons\((\{.*\})\)/.exec(text);
+    expect(found).not.toBeNull();
+    return JSON.parse(found![1]!);
+  };
+
+  it('shows a call the tool reads without a refusal, the way its reader reads it', () => {
+    const read = readProposeLessons(
+      templateIn(guide) as Record<string, unknown>,
+    );
+
+    expect(read).toMatchObject({ ok: true });
+  });
+
+  it('is the example the tool itself shows, so the two never drift apart', () => {
+    const example = /^Example: (\{.*\})$/m.exec(proposeLessonsInstructions());
+
+    expect(templateIn(guide)).toEqual(JSON.parse(example![1]!));
+  });
+
+  it('names exactly the signal kinds the schema offers, read from it', () => {
+    const listed = /`signalKind` is one of: ([a-z_, ]+)\./.exec(guide);
+    const offered = ProposeLessonsCallSchema.shape.lessons.element.shape
+      .signalKind.options as readonly string[];
+
+    expect(listed).not.toBeNull();
+    expect(listed![1]!.split(', ')).toEqual([...offered]);
+  });
+
+  it('says target and dedup are the reflection’s own verdict, never the template’s defaults', () => {
+    expect(guide).toContain(
+      'The values are a shape, never defaults: `target` and `dedup` are your own verdict for each lesson',
+    );
+    expect(guide).toContain('the memory entry’s handle instead of null');
+  });
+
+  it('sends the other shapes to describe inside a script, and says neither function is a tool of its own', () => {
+    expect(guide).toContain('await geniro.describe("propose_lessons")');
+    expect(guide).toContain(
+      '`propose_lessons` and `describe` are functions of `geniro` inside a script, not tools of their own',
+    );
+    expect(guide).toContain(
+      'otherwise call `propose_lessons` directly with the same object as its arguments',
+    );
   });
 });

@@ -792,6 +792,59 @@ describe('execute — a script that fails partway', () => {
     ]);
   });
 
+  it.each([
+    {
+      name: 'a navigate, then an executor that returns a value',
+      code: "await geniro.browser_navigate({ url: 'https://geniro.io' });\nawait new Promise((r) => 0);",
+      line: 2,
+      calls: ['geniro.browser_navigate({"url":"https://geniro.io"})'],
+      clicks: 0,
+    },
+    {
+      name: 'two clicks, then an executor that never calls its resolve',
+      code: "await geniro.browser_click({ ref: 'e33' });\nawait geniro.browser_click({ ref: 'e34' });\nawait new Promise((r) => r);",
+      line: 3,
+      calls: [
+        'geniro.browser_click({"ref":"e33"})',
+        'geniro.browser_click({"ref":"e34"})',
+      ],
+      clicks: 2,
+    },
+  ])(
+    'ends a script left waiting on nothing after $name as unsettled, naming the line and the calls that ran, each made once',
+    async ({ code, line, calls, clicks }) => {
+      const made: string[] = [];
+      const browser = (name: string) =>
+        new FakeTool(name, `Drives the browser: ${name}.`, (args) => {
+          made.push(name);
+          return {
+            content: [{ type: 'text', text: JSON.stringify({ done: args }) }],
+            isError: false,
+          };
+        });
+      const { server, codeMode } = build('code', [
+        browser('browser_navigate'),
+        browser('browser_click'),
+      ]);
+      lendSink(codeMode);
+
+      const answer = executeAnswerOf(await executeCall(server, code));
+
+      expect(answer.error).toMatchObject({ kind: 'unsettled', line });
+      expect(answer.error?.message).toMatch(/^SCRIPT_UNSETTLED: /);
+      expect(answer.error?.message).toContain(
+        `line ${line}: await new Promise`,
+      );
+      expect(
+        answer.started?.calls.map((started) => [started.call, started.state]),
+      ).toEqual(calls.map((call) => [call, 'done']));
+      expect(made.filter((name) => name === 'browser_click')).toHaveLength(
+        clicks,
+      );
+      expect(made).toHaveLength(calls.length);
+    },
+  );
+
   it('adds no list to a script that succeeds or fails before starting any call', async () => {
     const { server, codeMode } = build();
     lendSink(codeMode);

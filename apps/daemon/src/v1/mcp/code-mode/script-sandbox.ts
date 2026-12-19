@@ -34,7 +34,8 @@ export type ScriptErrorKind =
   | 'memory'
   | 'calls'
   | 'cancelled'
-  | 'waiting';
+  | 'waiting'
+  | 'unsettled';
 
 export interface ScriptError {
   kind: ScriptErrorKind;
@@ -90,9 +91,67 @@ type WorkerMessage =
   | { t: 'done'; value: unknown }
   | { t: 'fail'; error: ScriptError };
 
-/** The realm has no timers or events, so with no call out an unsettled promise never settles. */
-export const STUCK_SCRIPT_MESSAGE =
-  'the script waits on a promise nothing can settle: none of its calls is still running and the sandbox has no timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out';
+const STUCK_AT = '{at}';
+
+/**
+ * Why a script ended `unsettled`, with the line it waits at when known. The
+ * realm has no timers or events, so with no call out an unsettled promise
+ * never settles.
+ */
+export function stuckScriptMessage(at = ''): string {
+  return `SCRIPT_UNSETTLED: the script waits on a promise nothing can settle${at}: none of its calls is still running and the sandbox has no timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out`;
+}
+
+/**
+ * Wraps the realm's `Promise` so the worker can name the line of the newest
+ * promise whose executor has not yet called resolve or reject: the await a
+ * stuck script sits on. A Proxy, not a subclass, so `instanceof`, the
+ * constructor's statics and the promises host calls return stay as they were.
+ */
+const PROMISE_WATCH_SOURCE = `(() => {
+  const Base = Promise;
+  const open = new Map();
+  let next = 0;
+  const lineHere = () => {
+    const match = /script\\.js:(\\d+)/.exec(String(new Error().stack || ''));
+    return match ? Number(match[1]) : undefined;
+  };
+  globalThis.Promise = new Proxy(Base, {
+    construct(target, args, newTarget) {
+      const executor = args[0];
+      if (typeof executor !== 'function') {
+        return Reflect.construct(target, args, newTarget);
+      }
+      const id = ++next;
+      let called = false;
+      const line = lineHere();
+      const settleOnce = (settle) => (value) => {
+        called = true;
+        open.delete(id);
+        settle(value);
+      };
+      const promise = Reflect.construct(target, [(resolve, reject) => {
+        try {
+          executor(settleOnce(resolve), settleOnce(reject));
+        } catch (error) {
+          called = true;
+          throw error;
+        }
+      }], newTarget);
+      if (!called && line !== undefined) {
+        open.set(id, line);
+      }
+      return promise;
+    },
+  });
+  return () => {
+    let newest;
+    for (const line of open.values()) {
+      newest = line;
+    }
+    return newest;
+  };
+})()`;
 
 /**
  * The worker's own source, run with `eval` like `vacuum-database.ts`'s: it
@@ -196,11 +255,15 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     const full = quoted ? text + lineNote(line) : text;
     finish({ t: 'fail', error: line === undefined ? { kind, message: full } : { kind, message: full, line } });
   };
+  let waitingLine = () => undefined;
   const failIfStuck = () => {
     if (finished || pending.size > 0) {
       return;
     }
-    finish({ t: 'fail', error: { kind: 'runtime', message: ${JSON.stringify(STUCK_SCRIPT_MESSAGE)} } });
+    const line = waitingLine();
+    const at = line === undefined ? '' : lineNote(line);
+    const message = ${JSON.stringify(stuckScriptMessage(STUCK_AT))}.replace(${JSON.stringify(STUCK_AT)}, () => at);
+    finish({ t: 'fail', error: line === undefined ? { kind: 'unsettled', message } : { kind: 'unsettled', message, line } });
   };
   const pump = () => {
     if (finished) {
@@ -311,6 +374,23 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     } else {
       guarded.value.dispose();
     }
+  }
+
+  const watch = vm.evalCode(${JSON.stringify(PROMISE_WATCH_SOURCE)}, 'promise-watch.js');
+  if (watch.error) {
+    watch.error.dispose();
+  } else {
+    const newestOpen = watch.value;
+    waitingLine = () => {
+      const read = vm.callFunction(newestOpen, vm.undefined);
+      if (read.error) {
+        read.error.dispose();
+        return undefined;
+      }
+      const line = dump(read.value);
+      read.value.dispose();
+      return typeof line === 'number' ? line : undefined;
+    };
   }
 
   settle = ({ id, ok, value, error }) => {

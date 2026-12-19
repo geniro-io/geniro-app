@@ -1,3 +1,5 @@
+import type { ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
@@ -1784,6 +1786,34 @@ describe('McpGatewayService.tools — a command server in several folders', () =
     expect((await listIn(after, 'run-b'))?.value).toEqual(NAMES);
 
     await vi.waitFor(() => expect(first.start).toHaveBeenCalledTimes(1));
+  });
+
+  it('names the connection each call was served by, and marks only the first call of each agent after the process was started again', async () => {
+    const { h, start } = await withStdioServer();
+    const folder = tempDir('mcp-gateway-folder-a-');
+    await turnIn(h, 'run-a', folder);
+    await h.gateway.forTurn(
+      turnOf({ runId: 'run-a', memberId: 'member-2', cwd: folder }),
+    );
+    const ping = (memberId = 'member-1') =>
+      h.gateway.use('run-a', memberId, 'stdio', (client) =>
+        client.callTool({ name: 'ping', arguments: {} }),
+      );
+
+    expect((await ping())?.session).toEqual({ generation: 1, changed: false });
+    expect((await ping())?.session).toEqual({ generation: 1, changed: false });
+    const child = start.mock.results.at(-1)?.value as ChildProcess;
+    const exited = once(child, 'exit');
+    child.kill('SIGKILL');
+    await exited;
+    await expect(ping()).rejects.toThrow();
+
+    expect((await ping())?.session).toEqual({ generation: 2, changed: true });
+    expect((await ping())?.session).toEqual({ generation: 2, changed: false });
+    expect((await ping('member-2'))?.session).toEqual({
+      generation: 2,
+      changed: false,
+    });
   });
 
   it('reads the list again when the last connection to the server failed', async () => {

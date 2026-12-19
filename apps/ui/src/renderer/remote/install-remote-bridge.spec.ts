@@ -298,7 +298,7 @@ describe('installRemoteBridge onDaemonStarting', () => {
     const heard: string[] = [];
 
     window.geniro.onDaemonStarting((value) => heard.push(value));
-    const [stream] = FakeEventSource.opened;
+    const stream = FakeEventSource.opened[0]!;
     stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
     stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
 
@@ -310,7 +310,7 @@ describe('installRemoteBridge onDaemonStarting', () => {
     await freshBridge();
     const heard: string[] = [];
     window.geniro.onDaemonStarting((value) => heard.push(value));
-    const [stream] = FakeEventSource.opened;
+    const stream = FakeEventSource.opened[0]!;
 
     stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
     stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('failed'));
@@ -327,7 +327,7 @@ describe('installRemoteBridge onDaemonStarting', () => {
     await freshBridge();
     const heard: string[] = [];
     window.geniro.onDaemonStarting((value) => heard.push(value));
-    const [stream] = FakeEventSource.opened;
+    const stream = FakeEventSource.opened[0]!;
 
     stream.send(REMOTE_EVENT_DAEMON_STARTING, 'not json');
     stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('stopping'));
@@ -343,8 +343,8 @@ describe('installRemoteBridge onDaemonStarting', () => {
     expect(FakeEventSource.opened).toHaveLength(1);
 
     first();
-    expect(FakeEventSource.opened[0].closed).toBe(false);
+    expect(FakeEventSource.opened[0]?.closed).toBe(false);
     second();
-    expect(FakeEventSource.opened[0].closed).toBe(true);
+    expect(FakeEventSource.opened[0]?.closed).toBe(true);
   });
 });

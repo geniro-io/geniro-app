@@ -214,6 +214,7 @@ const RUN_CHANGE = {
       name: 'Reviewer',
       fields: [{ field: 'model', before: null, after: 'opus' }],
       task: null,
+      profile: 'Work account',
     },
   ],
 };

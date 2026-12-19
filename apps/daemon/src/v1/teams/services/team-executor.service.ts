@@ -42,7 +42,6 @@ import {
   type UntrustedFolder,
 } from '../../agents/adapters/adapter.types';
 import type { AgentAdapter } from '../../agents/adapters/agent-adapter';
-import { withheldCommandIn } from '../../agents/adapters/utils/withheld-command.utils';
 import {
   type AttachmentWire,
   type BrowserHostCardInput,
@@ -370,6 +369,7 @@ import {
   endsCliTimedTurn,
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
+import { refuseWithheldCommand } from '../../agents/utils/withheld-commands';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -2547,6 +2547,7 @@ export class TeamExecutorService
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
+    this.refuseWithheldCommandIn(teamSnapshotOf(runTeam), input.prompt);
     await this.assertMembersReady(runTeam);
     // Member settings are resolved HERE rather than per turn, for the same two
     // reasons `cwd` is: a bad config directory is a configuration mistake, so
@@ -3645,16 +3646,16 @@ export class TeamExecutorService
         'this run is archived — unarchive it to send a message',
       );
     }
-    for (const kind of snapshotAgentKinds(run.teamSnapshot)) {
-      const withheld = withheldCommandIn(
-        text,
-        this.adapterFor(kind).getConfig().withheldCommands,
-      );
-      if (withheld !== null) {
-        throw new BadRequestException('COMMAND_WITHHELD', withheld.reason);
-      }
-    }
+    this.refuseWithheldCommandIn(run.teamSnapshot, text);
     return run;
+  }
+
+  /** {@link refuseWithheldCommand} over every CLI a member or pool member of the team runs. */
+  private refuseWithheldCommandIn(snapshot: string | null, text: string): void {
+    refuseWithheldCommand(
+      text,
+      [...snapshotAgentKinds(snapshot)].map((kind) => this.adapterFor(kind)),
+    );
   }
 
   /**

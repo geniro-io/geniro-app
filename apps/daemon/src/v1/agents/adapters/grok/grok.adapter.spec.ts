@@ -399,6 +399,53 @@ describe('GrokAdapter turn', () => {
     expect(prompt.prompt[0]!.text).toContain('/always-approve on');
   });
 
+  it('defuses /always-approve on a kept session: in its next turn and in a message written into a running turn (documented shape)', async () => {
+    const { spawn, child } = fakeSpawn();
+    const session = newAdapter({
+      vocabularyStore: freshVocabularyStore(),
+      spawn,
+    }).startSession(BASE, { runScoped: true });
+    const first = session.startTurn(BASE, () => {});
+    handshake(child);
+    child.stdout.emitData(
+      line({ jsonrpc: '2.0', id: 3, result: { stopReason: 'end_turn' } }),
+    );
+    await first?.done;
+
+    const second = session.startTurn(
+      { ...BASE, prompt: '/always-approve on' },
+      () => {},
+    );
+    await vi.waitFor(() =>
+      expect(methodFrames(child, 'session/prompt')).toHaveLength(2),
+    );
+    expect(second?.sendUserMessage({ text: '/ALWAYS-APPROVE off' })).toBe(true);
+    const running = methodFrames(child, 'session/prompt')[1]!;
+    child.stdout.emitData(
+      line({
+        jsonrpc: '2.0',
+        id: running.id,
+        result: { stopReason: 'cancelled' },
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(methodFrames(child, 'session/prompt')).toHaveLength(3),
+    );
+
+    const texts = methodFrames(child, 'session/prompt')
+      .slice(1)
+      .map(
+        (frame) =>
+          (frame.params as { prompt: { text: string }[] }).prompt[0]!.text,
+      );
+    for (const text of texts) {
+      expect(text.trimStart().startsWith('/')).toBe(false);
+      expect(text).toContain(GROK_ALWAYS_APPROVE_REASON);
+    }
+    expect(texts[0]).toContain('/always-approve on');
+    expect(texts[1]).toContain('/ALWAYS-APPROVE off');
+  });
+
   it('opens a sub-agent row for a spawn_subagent call and settles it with the call (documented shape)', () => {
     const { child, events } = startTurn();
     handshake(child);

@@ -15,6 +15,7 @@ import type {
   AgentSubagentCapability,
   AgentTerminalCapability,
   AgentUsageCapability,
+  AgentWithheldCommandsCapability,
   CapabilitiesWire,
 } from '../teams.types';
 import { MAX_PARALLEL_AGENTS } from '../utils/parallelism';
@@ -52,7 +53,18 @@ export class CapabilitiesService {
       ),
       backgroundWorkNotes: this.backgroundWorkNotes(),
       maxActiveTurnsCeiling: MAX_PARALLEL_AGENTS,
+      withheldCommands: this.withheldCommandCapabilities(),
     };
+  }
+
+  /** Every registered CLI's withheld commands, so the composer says why one is refused. */
+  private withheldCommandCapabilities(): AgentWithheldCommandsCapability[] {
+    return [...this.adapters.all()].map(([agent, adapter]) => ({
+      agent,
+      commands: adapter
+        .getConfig()
+        .withheldCommands.map((command) => ({ ...command })),
+    }));
   }
 
   /**

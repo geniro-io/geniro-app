@@ -15756,6 +15756,33 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(cursor.start).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses the withheld command written into a running turn too, delivering nothing to the CLI', async () => {
+    const { service, cursor, itemDao } = setup();
+    const config = cursor.adapter.getConfig();
+    vi.spyOn(cursor.adapter, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    const chat = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(chat.id, 'start');
+    await drain();
+    expect(cursor.start).toHaveBeenCalledTimes(1);
+
+    await expect(
+      service.sendMessage(chat.id, '/always-approve on'),
+    ).rejects.toMatchObject({ errorCode: 'COMMAND_WITHHELD' });
+    expect(cursor.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
+    expect(
+      itemDao.items.filter(
+        (i) => i.runId === chat.id && i.kind === 'message' && i.role === 'user',
+      ),
+    ).toHaveLength(1);
+  });
+
   describe('a script result that arrives after execute stopped waiting', () => {
     async function lateResultHarness() {
       const codeModeSinks = new CodeModeBroker();

@@ -2215,6 +2215,36 @@ describe('TeamExecutorService', () => {
     await drain();
   });
 
+  it("refuses a new run whose first message invokes a command a member's pool CLI withholds, creating nothing", async () => {
+    const { service, claude, cursor, itemDao, runDao } = setup();
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    await expect(
+      service.startRun({
+        slug: 'withheld-start',
+        team: teamOf(
+          [
+            member('a', {
+              pool: [{ agent: 'cursor-agent' as const }],
+            }),
+          ],
+          { name: 'one' },
+        ),
+        cwd: dir,
+        prompt: '/always-approve on',
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect([...runDao.runs.values()]).toEqual([]);
+    expect(itemDao.items).toEqual([]);
+    expect(claude.starts).toEqual([]);
+  });
+
   it('stores the press trace on the user row through live delivery and a new pass', async () => {
     const { service, claude } = setup();
     const run = await service.startRun({

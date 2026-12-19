@@ -50,7 +50,6 @@ import {
   type TurnAutoCompact,
 } from '../adapters/adapter.types';
 import type { AgentAdapter } from '../adapters/agent-adapter';
-import { withheldCommandIn } from '../adapters/utils/withheld-command.utils';
 import {
   type AnalysedRun,
   type AnalysedTeam,
@@ -317,6 +316,7 @@ import {
   unansweredRequests,
 } from '../utils/unanswerable';
 import { cliTurnDurationMs, endsCliTimedTurn } from '../utils/wall-worked';
+import { refuseWithheldCommand } from '../utils/withheld-commands';
 import { AccountSignIns, awaitsSignIn } from './account-sign-ins.service';
 import { ActionBroker } from './action.broker';
 import { ActionPublishService } from './action-publish.service';
@@ -7006,13 +7006,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // the claim must stay the first thing that can be raced. A pure lookup
     // against this CLI's own static list — no probe, no await.
     const geniroCommand = this.adapterFor(run.agentKind).geniroCommandFor(text);
-    const withheld = withheldCommandIn(
-      text,
-      this.adapterFor(run.agentKind).getConfig().withheldCommands,
-    );
-    if (withheld !== null) {
-      throw new BadRequestException('COMMAND_WITHHELD', withheld.reason);
-    }
+    refuseWithheldCommand(text, [this.adapterFor(run.agentKind)]);
     // Nor is a message handed to — or started behind — a geniro compaction. On
     // a CLI whose compaction replaces the session, a follow-up interrupts the
     // summary prompt and the reply to it is what gets committed as the summary;

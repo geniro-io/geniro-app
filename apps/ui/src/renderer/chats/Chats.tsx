@@ -45,6 +45,7 @@ import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentSkillDto as AgentSkill,
+  AgentWithheldCommand,
   ArchiveChatLessonsEnum,
   CallStartReading,
   ChatApprovalMode,
@@ -507,6 +508,7 @@ import {
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
+  withheldSlashCommand,
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
 import { startFailuresOf } from './start-failures';
@@ -5758,6 +5760,7 @@ export function Chats({
    * callback for one lookup.
    */
   const skillsRef = useRef<readonly AgentSkill[]>([]);
+  const withheldCommandsRef = useRef<readonly AgentWithheldCommand[]>([]);
 
   /**
    * Refuse a slash command this agent does not have, rather than letting it
@@ -5766,6 +5769,11 @@ export function Chats({
    * showing why, with the text still in the box to be corrected.
    */
   const refuseUnknownCommand = useLatestCallback((text: string): boolean => {
+    const withheld = withheldSlashCommand(text, withheldCommandsRef.current);
+    if (withheld !== null) {
+      setError(withheld.reason);
+      return true;
+    }
     const unknown = unknownSlashCommand(text, skillsRef.current);
     if (unknown === null) {
       return false;
@@ -7539,6 +7547,12 @@ export function Chats({
   // it in a click handler, which cannot run before the render that produced
   // this list has committed.
   skillsRef.current = skills;
+  withheldCommandsRef.current = useMemo(() => {
+    const kinds = new Set(skillTargets.map((target) => target.kind));
+    return (capabilities?.withheldCommands ?? [])
+      .filter((row) => kinds.has(row.agent))
+      .flatMap((row) => row.commands);
+  }, [capabilities, skillTargets]);
   // The model rows come from the CLI itself — never a list baked into the app.
   // Which CLI to ask follows whichever composer is on screen: an open chat's
   // own agent, or the agent the next run would start (none for a team,

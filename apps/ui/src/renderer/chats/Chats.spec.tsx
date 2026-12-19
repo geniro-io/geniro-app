@@ -15177,6 +15177,57 @@ describe('Chats queued messages', () => {
     });
   });
 
+  it('says why a withheld command is refused, keeps the draft and sends nothing', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as Record<
+      string,
+      unknown
+    >;
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      ...base,
+      withheldCommands: [
+        {
+          agent: 'claude',
+          commands: [
+            {
+              name: 'always-approve',
+              reason:
+                'Geniro sets the approval mode. Change it with the approval chip.',
+            },
+          ],
+        },
+      ],
+    });
+    agentsApi.listAgentSkills.mockResolvedValue([
+      {
+        name: 'compact',
+        description: 'Compact the conversation',
+        kind: 'command' as const,
+        source: 'geniro' as const,
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await vi.waitFor(() =>
+      expect(agentsApi.listAgentSkills).toHaveBeenCalled(),
+    );
+
+    await type(container, '/always-approve on');
+    await clickButton(container, 'Queue');
+
+    expect(container.textContent).toContain(
+      'Geniro sets the approval mode. Change it with the approval chip.',
+    );
+    expect(container.textContent).not.toContain('No /always-approve command');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('textarea')?.value).toBe(
+      '/always-approve on',
+    );
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
+  });
+
   it('keeps the command at the head when the retries and rechecks run out, and re-drains on the NEXT terminal item', async () => {
     // Past the rechecks there is no error and no further trigger from THIS
     // drain: a turn still running fires it again when it ends. So the message

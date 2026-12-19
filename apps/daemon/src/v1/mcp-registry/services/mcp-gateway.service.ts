@@ -502,7 +502,10 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     rememberBounded(this.sessionsSeen, seenKey, generation);
     return {
       value,
-      session: { generation, changed: seen !== undefined && seen !== generation },
+      session: {
+        generation,
+        changed: seen !== undefined && seen !== generation,
+      },
     };
   }
 

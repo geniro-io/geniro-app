@@ -11006,10 +11006,12 @@ describe('a call made again in a folder the user trusted', () => {
   const refused = (
     options: NonNullable<Parameters<typeof harness>[0]> = {},
   ): ReturnType<typeof harness> =>
-    harness(Object.assign(options, {
-      tellLiveNode: () => true,
-      instantOutcome: REFUSAL,
-    }));
+    harness(
+      Object.assign(options, {
+        tellLiveNode: () => true,
+        instantOutcome: REFUSAL,
+      }),
+    );
   const AGAIN = {
     callId: 'call-1',
     caller: 'orch',

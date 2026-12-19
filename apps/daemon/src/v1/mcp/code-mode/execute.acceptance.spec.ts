@@ -831,11 +831,15 @@ describe('execute — a script that fails partway', () => {
       const answer = executeAnswerOf(await executeCall(server, code));
 
       expect(answer.error).toMatchObject({ kind: 'unsettled', line });
-      expect(answer.error?.message).toContain(`line ${line}: await new Promise`);
-      expect(answer.started?.calls.map((started) => [started.call, started.state])).toEqual(
-        calls.map((call) => [call, 'done']),
+      expect(answer.error?.message).toContain(
+        `line ${line}: await new Promise`,
       );
-      expect(made.filter((name) => name === 'browser_click')).toHaveLength(clicks);
+      expect(
+        answer.started?.calls.map((started) => [started.call, started.state]),
+      ).toEqual(calls.map((call) => [call, 'done']));
+      expect(made.filter((name) => name === 'browser_click')).toHaveLength(
+        clicks,
+      );
       expect(made).toHaveLength(calls.length);
     },
   );

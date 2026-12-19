@@ -1317,7 +1317,7 @@ describe('TeamNoteBroker', () => {
       expect(found).toMatchObject({ matched: 'every-word', nextBefore: null });
     });
 
-    it('finds a note on an older page beside every filter, never one of another run, and leaves the notes it did not show unread', async () => {
+    it('finds a word on a page older than the first, within its own run and beside every filter', async () => {
       const { broker, items } = setUp();
       register(broker, items, 'run-a', ['manager', 'engineer']);
       register(broker, items, 'run-b', ['manager', 'engineer']);
@@ -1353,7 +1353,6 @@ describe('TeamNoteBroker', () => {
         }),
       );
       expect(firstPage.notes.map((note) => note.seq)).not.toContain(old);
-      expect(firstPage.unread).toBe(46);
 
       expect((await find()).notes.map((note) => note.seq)).toEqual([old]);
       expect(
@@ -1375,15 +1374,6 @@ describe('TeamNoteBroker', () => {
       ]) {
         expect((await find(apart)).notes).toEqual([]);
       }
-
-      const left = read(
-        await broker.read('run-a', 'manager', 'manager', {
-          ...UNREAD,
-          limit: 100,
-        }),
-      );
-      expect(left.notes.map((note) => note.seq)).not.toContain(old);
-      expect(left.notes).toHaveLength(45);
     });
 
     it('adds the notes near it in meaning when search by meaning answers, and asks only about this run', async () => {

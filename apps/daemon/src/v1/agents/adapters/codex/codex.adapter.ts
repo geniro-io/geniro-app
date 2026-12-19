@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { AgentKind } from '../../../runs/runs.types';
 import type { ChatApprovalMode } from '../../chat.types';
 import { adapterQuestionOf } from '../../utils/card-questions';
-import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
+import { asNumber, asRecord, asString } from '../../utils/json-util';
 import {
   ModelVocabularyCache,
   volatile,
@@ -71,7 +71,6 @@ import {
   CODEX_APP_SERVER_ARGS,
   CODEX_ASK_TIMEOUT_MS,
   CODEX_AUTO_COMPACT_KEY,
-  CODEX_COMPACT_PROMPT,
   CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
   CODEX_CONTEXT_READ_TIMEOUT_MS,
@@ -80,6 +79,7 @@ import {
   CODEX_DEFAULT_HOME_DIR_NAME,
   CODEX_EXEC_ONCE_ARGS,
   CODEX_EXEC_ONCE_EFFORT,
+  CODEX_GENIRO_COMMANDS,
   CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC,
   CODEX_HOME_ENV,
   CODEX_LIGHT_MODEL,
@@ -132,7 +132,11 @@ import {
   codexWindowTokens,
   readCodexModelWindows,
 } from './utils/codex-context-windows.utils';
-import { codexToolCallMetric } from './utils/codex-items.utils';
+import {
+  codexReservesCommandName,
+  codexToolCallMetric,
+  readCodexSkills,
+} from './utils/codex-items.utils';
 import {
   CodexMcpListing,
   codexMcpServerKey,
@@ -322,15 +326,7 @@ export class CodexAdapter extends AgentAdapter {
       // Answered by `skills/list` instead of a probe turn — see
       // `listReportedCommands`.
       reportedCommands: null,
-      geniroCommands: [
-        {
-          name: 'compact',
-          description:
-            'Compact the conversation so far — Codex summarises it and carries on in the same thread',
-          prompt: CODEX_COMPACT_PROMPT,
-          replacesSession: false,
-        },
-      ],
+      geniroCommands: CODEX_GENIRO_COMMANDS,
       withheldCommands: [],
       mcp: {
         callToolsRequireTrustProbe: false,
@@ -1049,6 +1045,11 @@ export class CodexAdapter extends AgentAdapter {
     return this.modelsCache.forget(this.getConfig().kind);
   }
 
+  /** The rule a turn's skill lookup also follows — any case, `:` and `-` alike. */
+  override reservesCommandName(name: string): boolean {
+    return codexReservesCommandName(name) || super.reservesCommandName(name);
+  }
+
   /**
    * codex's skills, from its own `skills/list` — the ones only the binary
    * knows (plugin skills included), read in a throwaway folder so no project
@@ -1065,17 +1066,10 @@ export class CodexAdapter extends AgentAdapter {
         { cwds: [cwd] },
         { ...options, cwd },
       );
-      const commands: AgentReportedCommand[] = [];
-      for (const group of asArray(asRecord(result)?.data)) {
-        for (const skill of asArray(asRecord(group)?.skills)) {
-          const record = asRecord(skill);
-          const name = record ? asString(record.name) : null;
-          if (record && name && record.enabled !== false) {
-            commands.push({ name, description: asString(record.description) });
-          }
-        }
-      }
-      return commands;
+      return readCodexSkills(result).map(({ name, description }) => ({
+        name,
+        description,
+      }));
     } catch {
       return [];
     } finally {

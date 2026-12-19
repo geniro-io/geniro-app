@@ -17,6 +17,7 @@ import {
   turnInstructionParts,
 } from '../utils/agent-instructions';
 import { spawnAgentVersion } from '../utils/agent-version';
+import { answerLaneOf } from '../utils/answer-lane';
 import { buildChildEnv, registerIsolatedEnvKeys } from '../utils/child-env';
 import { childProcessHandle } from '../utils/child-handle';
 import { trackDetachedChild } from '../utils/child-journal';
@@ -1884,6 +1885,23 @@ export abstract class AgentAdapter {
   }
 
   /**
+   * Whether the `/` list must never offer a skill or command of this name:
+   * one {@link listGeniroCommands} shadows (exact by default; an adapter that
+   * matches names more loosely when it runs them answers with that same rule,
+   * so the list offers only what can run), or one Geniro withholds
+   * (`withheldCommands`, any letter case). An override keeps this answer.
+   */
+  reservesCommandName(name: string): boolean {
+    const lower = name.toLowerCase();
+    return (
+      this.listGeniroCommands().some((command) => command.name === name) ||
+      this.getConfig().withheldCommands.some(
+        (command) => command.name === lower,
+      )
+    );
+  }
+
+  /**
    * The geniro command a composer message INVOKES, or null when it is ordinary
    * prose.
    *
@@ -2534,6 +2552,13 @@ export abstract class AgentAdapter {
       systemPrompt: input.systemPrompt,
       characterPrompt: input.characterPrompt,
       answeringACallPrompt: input.answeringACallPrompt,
+      answerLane: answerLaneOf(
+        {
+          answeringACall: Boolean(input.answeringACallPrompt?.trim()),
+          lessons: input.lessonsLane,
+        },
+        granted,
+      ),
       callSurfacePrompt: granted ? input.callSurfacePrompt : null,
     });
   }

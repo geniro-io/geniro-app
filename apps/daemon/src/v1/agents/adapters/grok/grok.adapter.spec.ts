@@ -298,6 +298,16 @@ describe('GrokAdapter commands', () => {
       reason: GROK_ALWAYS_APPROVE_REASON,
     });
   });
+
+  it('keeps the withheld /always-approve, in any letter case, out of the / list beside Geniro’s own /compact, and no other built-in (recorded command list)', () => {
+    const adapter = newAdapter({ vocabularyStore: freshVocabularyStore() });
+    expect(
+      GROK_BUILT_IN_COMMANDS.filter((name) =>
+        adapter.reservesCommandName(name),
+      ),
+    ).toEqual(['compact', GROK_ALWAYS_APPROVE_COMMAND]);
+    expect(adapter.reservesCommandName('Always-Approve')).toBe(true);
+  });
 });
 
 describe('GrokAdapter launch', () => {

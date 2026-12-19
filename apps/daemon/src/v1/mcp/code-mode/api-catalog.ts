@@ -87,16 +87,18 @@ function indexInput(inputSchema: Record<string, unknown>): string {
 }
 
 /**
- * One line per function, as `execute`'s description lists them: its name and
- * the keys its input needs, short enough that the whole index stays inside
- * the part of the description every CLI passes on.
+ * One line per function of `geniro`, as `execute`'s description lists them:
+ * its bare name and the keys its input needs, short enough that the whole
+ * index stays inside the part of the description every CLI passes on. A
+ * tool's own hint (`McpTool.indexHint`) widens its line.
  */
 export function apiIndex(functions: ReadonlyMap<string, ApiFunction>): string {
   return [...functions.entries()]
-    .map(
-      ([name, { listing }]) =>
-        `geniro.${name}(${indexInput(listing.inputSchema)})`,
-    )
+    .map(([name, { tool, listing }]) => {
+      const hint = tool.indexHint?.(name) ?? null;
+      const input = hint?.input ?? indexInput(listing.inputSchema);
+      return `${name}(${input})${hint?.note === undefined ? '' : ` — ${hint.note}`}`;
+    })
     .join('\n');
 }
 

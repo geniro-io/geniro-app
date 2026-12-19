@@ -15177,6 +15177,36 @@ describe('ChatService — approval modes (parity M1)', () => {
     );
   });
 
+  it.each([
+    ['lessons', 'lessons'],
+    ['lessons_check', 'lessons_check'],
+    [undefined, undefined],
+  ] as const)(
+    'tells a turn of a %s analysis chat which lane its reply takes',
+    async (purpose, lane) => {
+      const { service, claude } = setup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        approval: 'ask',
+        ...(purpose === undefined
+          ? {}
+          : {
+              analysisSource: {
+                runId: 'source',
+                seq: 5,
+                working: false,
+                purpose,
+              },
+            }),
+      });
+      await service.sendMessage(run.id, 'hi');
+
+      const turn = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+      expect(turn.lessonsLane).toBe(lane);
+    },
+  );
+
   it('starts a turn with the registry servers it is offered and the CLI copies it switches off', async () => {
     const gateway = new McpGatewayDirectory();
     gateway.use({

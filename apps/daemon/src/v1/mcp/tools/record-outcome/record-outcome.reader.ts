@@ -107,14 +107,11 @@ const ThreadOutcomeArgsSchema = z
         'needs_you holds a control or format character',
       )
       .optional(),
-    main_page: z
-      .string()
-      .trim()
-      .min(
-        1,
-        'main_page is empty: name the artifact_id of a page you published, or leave it out',
-      )
-      .optional(),
+    main_page: z.preprocess(
+      (page) =>
+        typeof page === 'string' && page.trim() === '' ? undefined : page,
+      z.string().trim().optional(),
+    ),
   })
   .strict();
 

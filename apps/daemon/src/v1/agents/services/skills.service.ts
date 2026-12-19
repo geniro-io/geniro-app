@@ -157,20 +157,20 @@ export class SkillsService {
       });
     }
     for (const skill of scanned) {
-      if (!byName.has(skill.name)) {
+      if (!byName.has(skill.name) && !adapter.reservesCommandName(skill.name)) {
         byName.set(skill.name, skill);
       }
     }
     // This cwd's own harvest leads the catalog, being the authoritative report
     // for THIS folder; the catalog is the cwd-independent floor beneath it.
-    const withheld = new Set(
-      adapter.getConfig().withheldCommands.map((command) => command.name),
-    );
     const reported = [
       ...(this.harvest.get(agent, projectDir, configDir) ?? []),
       ...(await this.reportedCommands(agent, configDir)),
-    ].filter((command) => !withheld.has(command.name.toLowerCase()));
+    ];
     for (const command of reported) {
+      if (adapter.reservesCommandName(command.name)) {
+        continue;
+      }
       const known = byName.get(command.name);
       if (known === undefined) {
         byName.set(command.name, {

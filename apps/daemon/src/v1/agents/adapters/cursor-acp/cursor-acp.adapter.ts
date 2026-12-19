@@ -799,6 +799,7 @@ export class CursorAcpAdapter extends AgentAdapter {
           replacesSession: true,
         },
       ],
+      withheldCommands: [],
       mcp: {
         /**
          * No trust probe: the endpoint travels in `session/new` as a

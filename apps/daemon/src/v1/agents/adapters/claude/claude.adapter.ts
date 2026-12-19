@@ -705,6 +705,7 @@ export class ClaudeAdapter extends AgentAdapter {
           replacesSession: false,
         },
       ],
+      withheldCommands: [],
       mcp: {
         /**
          * The endpoint is handed to claude per turn, so nothing about the

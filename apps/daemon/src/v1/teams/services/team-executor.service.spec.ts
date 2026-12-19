@@ -28866,6 +28866,55 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     });
   });
 
+  it('on a callee turn with no session to continue, ends the call as an error naming the unanswered question, never ok, and promises the callee no answer', async () => {
+    const { service, cursor, userQuestions, callBroker, itemDao } =
+      questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee', { agent: 'cursor-agent' })], {
+        name: 'q',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const answer = userQuestions.ask(
+      run.id,
+      callerKey('callee', 'call-1'),
+      QUESTIONS,
+      null,
+    );
+    await drain();
+
+    completeTurn(cursor.starts[0]!, 'Asked my question and waiting.');
+    await drain();
+
+    expect(await answer).toMatchObject({
+      status: 'unavailable',
+      reason: expect.stringMatching(/cannot be continued/),
+    });
+    const results = itemDao.items
+      .filter((i) => i.runId === run.id && i.kind === 'call_result')
+      .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ callId: 'call-1', status: 'error' });
+    expect(results[0]!.error).toMatch(
+      /^CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: ".+"/,
+    );
+    expect(
+      callBroker.answerAgent(run.id, 'a', { call_id: 'call-1', answer: 'CSV' }),
+    ).toMatchObject({ status: 'error' });
+    expect(cursor.starts).toHaveLength(1);
+  });
+
   it('keeps the card standing when the call is abandoned, and hands its answer to an identical re-ask instead of raising a second card', async () => {
     const { service, cursor, userQuestions, approvals, itemDao } =
       questionSetup();

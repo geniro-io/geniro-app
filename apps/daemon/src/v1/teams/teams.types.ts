@@ -1804,6 +1804,8 @@ export interface CalleeTurnOutcome {
   resetsAt: string | null;
   /** The folder the callee's CLI refused until the user trusts it. */
   untrustedFolder?: UntrustedFolder;
+  /** The question to its caller the callee ended its turn with, unanswered, in a call that cannot be continued. */
+  unansweredQuestion?: string;
   /**
    * The callee's CLI session id captured during this turn — the resume handle
    * a follow-up call passes as `thread` to CONTINUE the conversation. Null

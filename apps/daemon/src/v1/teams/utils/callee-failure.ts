@@ -128,6 +128,15 @@ function trustRequiredEnvelopeError(folder: UntrustedFolder): string {
 }
 
 /**
+ * A callee that ended its turn with its question to the caller unanswered, in
+ * a call geniro cannot continue with an answer: never an `ok` report, and no
+ * promise that an answer will still reach it.
+ */
+function endedAskingEnvelopeError(question: string): string {
+  return `CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: ${JSON.stringify(question)}. geniro cannot continue this call with an answer (its CLI saved no session to resume, or the call has used its continuations), so the call ends here and the question is closed. If the work needs the answer, call the agent again with the answer in the brief.`;
+}
+
+/**
  * The `error` envelope a caller receives for a failed call.
  *
  * The CLASS is named before the sentence and inside the machine-readable prefix
@@ -160,6 +169,9 @@ export function calleeFailedEnvelopeError(
 ): string {
   if (outcome.untrustedFolder !== undefined) {
     return trustRequiredEnvelopeError(outcome.untrustedFolder);
+  }
+  if (outcome.unansweredQuestion !== undefined) {
+    return endedAskingEnvelopeError(outcome.unansweredQuestion);
   }
   const reason = outcome.error ?? NO_MESSAGE;
   const cls = outcome.failureClass ?? 'crashed';

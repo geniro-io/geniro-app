@@ -831,6 +831,7 @@ describe('execute — a script that fails partway', () => {
       const answer = executeAnswerOf(await executeCall(server, code));
 
       expect(answer.error).toMatchObject({ kind: 'unsettled', line });
+      expect(answer.error?.message).toMatch(/^SCRIPT_UNSETTLED: /);
       expect(answer.error?.message).toContain(
         `line ${line}: await new Promise`,
       );

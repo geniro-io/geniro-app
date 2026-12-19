@@ -5023,6 +5023,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     return true;
   }
 
+  /** The question `callId`'s callee asked its caller and nobody has answered yet, or null. */
+  unansweredQuestionOf(runId: string, callId: string): string | null {
+    return (
+      this.runs.get(runId)?.activeCalls.get(callId)?.parked?.question ?? null
+    );
+  }
+
   /** A held callee's monitor ended unannounced: settle the call if nothing else is owed. */
   reviewHeldCallee(runId: string, caller: string): void {
     const state = this.runs.get(runId);

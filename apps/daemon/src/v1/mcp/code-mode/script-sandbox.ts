@@ -99,7 +99,7 @@ const STUCK_AT = '{at}';
  * never settles.
  */
 export function stuckScriptMessage(at = ''): string {
-  return `the script waits on a promise nothing can settle${at}: none of its calls is still running and the sandbox has no timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out`;
+  return `SCRIPT_UNSETTLED: the script waits on a promise nothing can settle${at}: none of its calls is still running and the sandbox has no timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out`;
 }
 
 /**

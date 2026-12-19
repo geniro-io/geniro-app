@@ -1079,6 +1079,10 @@ function resolveMemberSettings<T extends TeamAgentPoolMember>(
  * completed / failed / cancelled once the pass's turns and calls settle.
  */
 
+/** Why a callee's question to its caller is closed when its call cannot be held open for the answer. */
+const CALL_ENDS_UNANSWERED =
+  'your turn ended before the agent that called you answered, and this call cannot be continued with an answer (no saved session to resume, or its continuations are used up), so the call ends here with the question unanswered';
+
 @Injectable()
 export class TeamExecutorService
   implements OnModuleInit, BeforeApplicationShutdown
@@ -7611,6 +7615,8 @@ export class TeamExecutorService
         /** What the call's own opening attempts carry after its brief — never a wake's. */
         opening?: CallOpeningContext;
         trustedFolder?: string;
+        /** False once the call has used its wakes, so a completed turn cannot hold it. */
+        mayHold?: boolean;
       },
       /**
        * What a member's OWN turn carries beyond its prompt: the session to resume
@@ -9771,6 +9777,16 @@ export class TeamExecutorService
         if (card === undefined || card.closed) {
           return;
         }
+        const continuable =
+          callContext?.mayHold !== false &&
+          (capturedSessionId ?? callContext?.resumeSessionId ?? null) !== null;
+        if (!continuable) {
+          standingQuestions.handOver(key)?.({
+            status: 'unavailable',
+            reason: CALL_ENDS_UNANSWERED,
+          });
+          return;
+        }
         if (!this.callBroker.deferParked(runId, callId)) {
           return;
         }
@@ -10963,6 +10979,7 @@ export class TeamExecutorService
               ...(folder !== undefined ? { folder } : {}),
               ...(opening !== null ? { opening } : {}),
               ...(trusted !== undefined ? { trustedFolder: trusted } : {}),
+              mayHold,
             },
           ));
         } catch (err) {
@@ -11210,6 +11227,20 @@ export class TeamExecutorService
               ) {
                 result = stoppedOutcome(sessionId);
                 ending = 'cancelled';
+              }
+              const unanswered =
+                ending === 'completed'
+                  ? this.callBroker.unansweredQuestionOf(runId, callId)
+                  : null;
+              if (unanswered !== null) {
+                result = {
+                  ...result,
+                  status: 'failed',
+                  error: null,
+                  failureClass: null,
+                  resetsAt: null,
+                  unansweredQuestion: unanswered,
+                };
               }
               if (ending === 'completed') {
                 const callsStillOut = this.callBroker.openSubCallCount(

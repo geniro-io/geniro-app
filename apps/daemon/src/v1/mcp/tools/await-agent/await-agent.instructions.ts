@@ -11,6 +11,7 @@ export function awaitAgentInstructions(): string {
     'check the envelope\'s call_id: when it names a different call, "still_running" names the call you were waiting on. ' +
     'Every call stays collectable after you answer via answer_agent. ' +
     'Each result is handed over once: asking again for a call you already collected answers {"status":"already_collected","call_id":…,"can_receive_new":true} — not a failure, and not the old report again. Nothing newer is waiting, so skip that call; if its callee goes back to work by itself, its report comes back as a new result of the same call_id. ' +
+    '"can_receive_new":true only says that a result with this id is not necessarily its last — never poll the call on it, and never await it again to see whether more came. ' +
     'Pass timeout_ms to check in WITHOUT committing to the whole wait: a callee still working answers ' +
     '{"status":"pending"}, which is not a failure — the call is untouched, so go do something else and await it again. ' +
     'Its "callee" says what that agent is doing: "state" is working, waiting (its turn is over and "waits_for" names the monitor, call or answer it goes on from — it is not stuck, so never cancel it for that) or queued, with "since" and "last_output_at". ' +

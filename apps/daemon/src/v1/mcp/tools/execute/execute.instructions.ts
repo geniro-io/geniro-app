@@ -3,7 +3,10 @@ import {
   HOST_LESSONS_TOOL,
   HOST_RECORD_OUTCOME_TOOL,
 } from '../../../agents/chat.types';
-import { answerLaneNote } from '../../../agents/utils/answer-lane';
+import {
+  type AnswerLane,
+  answerLaneNote,
+} from '../../../agents/utils/answer-lane';
 import {
   quotedList,
   type ScriptCapability,
@@ -15,31 +18,30 @@ import { SCRIPT_LIMITS } from '../../code-mode/script-sandbox';
 /** Claude Code cuts an MCP tool's description after this many characters. */
 export const EXECUTE_INDEX_BUDGET_CHARS = 4096;
 
-/** How many characters of a description its index takes: everything before the first blank line. */
-export function indexEnd(description: string): number {
-  const end = description.indexOf('\n\n');
-  return end < 0 ? description.length : end;
+/** Read off the functions the asker is offered, by name, never by a substring of the index. */
+export function answerLaneOfListing(
+  functions: ReadonlyMap<string, unknown>,
+  answeringACall: boolean,
+): AnswerLane {
+  if (answeringACall) {
+    return 'call';
+  }
+  if (functions.has(HOST_RECORD_OUTCOME_TOOL)) {
+    return 'user';
+  }
+  if (functions.has(HOST_LESSONS_TOOL)) {
+    return 'lessons';
+  }
+  return functions.has(HOST_CHECK_LESSONS_TOOL) ? 'lessons_check' : 'none';
 }
 
-/**
- * What the opening line says of marking the answer, by where the reply goes:
- * to the agent that called, to a lessons run's own short reply (it lists a
- * lessons tool and no `record_outcome`), or to the user, where
- * `record_outcome` is offered. Nothing where it is not.
- */
-function answerMarking(index: string, answeringACall: boolean): string {
-  if (answeringACall) {
-    return ` ${answerLaneNote('call')}`;
+function answerMarking(lane: AnswerLane): string {
+  if (lane === 'none') {
+    return '';
   }
-  if (index.includes(HOST_RECORD_OUTCOME_TOOL)) {
-    return ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`;
-  }
-  if (index.includes(HOST_LESSONS_TOOL)) {
-    return ` ${answerLaneNote('lessons')}`;
-  }
-  return index.includes(HOST_CHECK_LESSONS_TOOL)
-    ? ` ${answerLaneNote('lessons_check')}`
-    : '';
+  return lane === 'user'
+    ? ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`
+    : ` ${answerLaneNote(lane)}`;
 }
 
 /**
@@ -49,9 +51,9 @@ function answerMarking(index: string, answeringACall: boolean): string {
  */
 export function executeInstructions(
   index: string,
-  capabilities: readonly ScriptCapability[] = [],
-  caller?: ScriptCapabilityCaller,
-  answeringACall = false,
+  capabilities: readonly ScriptCapability[],
+  caller: ScriptCapabilityCaller | undefined,
+  lane: AnswerLane,
 ): string {
   const globals = quotedList([
     'geniro',
@@ -72,9 +74,9 @@ export function executeInstructions(
     describers.length === 1
       ? '`geniro.describe(name)` gives full input and rules'
       : `\`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
-  const marking = answerMarking(index, answeringACall);
+  const marking = answerMarking(lane);
   return [
-    `Run a script against Geniro's API.${marking} Functions and the keys they need (${describe}):`,
+    `Run a script against Geniro's API.${marking} Functions and the keys they need, a bare name being a function of \`geniro\` (${describe}):`,
     index,
     '',
     `Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call. Unsure of a call's input? Read its \`describe\` first.`,

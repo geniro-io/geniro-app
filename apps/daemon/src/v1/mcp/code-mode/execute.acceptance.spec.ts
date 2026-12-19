@@ -135,7 +135,7 @@ describe('execute — a script of Geniro calls', () => {
     expect(tools[0]?.description).toContain(SCRIPT_RESULT_FORMAT);
     for (const name of ['list_tasks', 'update_task', 'show_chart']) {
       expect(tools[0]?.description).toMatch(
-        new RegExp(`^geniro\\.${name}\\(input\\)$`, 'm'),
+        new RegExp(`^${name}\\(input\\)$`, 'm'),
       );
     }
   });
@@ -178,7 +178,7 @@ describe('execute — a script of Geniro calls', () => {
 
     for (const name of ['call_agent', 'await_agent', 'message_agent']) {
       expect(execute?.description).toMatch(
-        new RegExp(`^geniro\\.${name}\\(input\\)$`, 'm'),
+        new RegExp(`^${name}\\(input\\)$`, 'm'),
       );
     }
   });

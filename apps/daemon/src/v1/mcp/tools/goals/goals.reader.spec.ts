@@ -12,7 +12,7 @@ import { GoalsTool } from './goals.tool';
 describe('goals in the execute catalog', () => {
   it('shows the call that closes a goal beside the goals line, with its statuses and the evidence it needs', () => {
     expect(goalsIndexHint()).toEqual({
-      note: 'close each goal with {action:"complete",id,status,evidence}: status "achieved", "not_achieved" or "dropped", evidence non-empty',
+      note: 'close each goal with goals({action:"complete",id,status,evidence}): status "achieved", "not_achieved" or "dropped", evidence non-empty; on a schema error fix the call before applying it to the remaining goals',
     });
   });
 

@@ -11,7 +11,6 @@ export function memorySaveSchema(): Record<string, unknown> {
   return toolInputSchema(MemorySaveArgsSchema);
 }
 
-/** The limits `MemoryService` holds a save to, shown in `execute`'s catalog before the call rather than after a refusal. */
 export function memorySaveIndexHint(): McpToolIndexHint {
   return {
     input: `{title: string /* one line, ≤${MEMORY_TITLE_MAX_CHARS} characters; put details in body */, body: string /* ≤${MEMORY_BODY_MAX_BYTES} UTF-8 bytes */}`,

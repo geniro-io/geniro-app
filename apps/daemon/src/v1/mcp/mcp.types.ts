@@ -18,16 +18,8 @@ export type McpToolListing = {
   _meta?: Record<string, unknown>;
 };
 
-/**
- * What a tool adds to its own line of `execute`'s catalog, which lists each
- * function by the keys its schema cannot do without.
- */
-export type McpToolIndexHint = {
-  /** In place of those keys: the call's shape, with what each key takes. */
-  input?: string;
-  /** After the line: what the keys alone leave out. */
-  note?: string;
-};
+/** What a tool adds to its line of `execute`'s catalog: `input` stands in for the keys its schema needs, `note` follows the line. */
+export type McpToolIndexHint = { input?: string; note?: string };
 
 /** One picture a tool hands back beside its text: base64 png, as the MCP `image` part carries it. */
 export type McpToolImage = { data: string; mimeType: 'image/png' };
@@ -123,7 +115,6 @@ export interface McpTool {
   handles(name: string): boolean;
   /** What this entry offers one asker right now — empty when nothing. */
   list(context: McpListContext): McpToolListing[];
-  /** How `execute`'s catalog words one of this entry's functions beyond its required keys; null leaves the keys alone. */
   indexHint?(name: string): McpToolIndexHint | null;
   /** Answer one call. Never throws: a refusal is an answer the agent reads. */
   call(

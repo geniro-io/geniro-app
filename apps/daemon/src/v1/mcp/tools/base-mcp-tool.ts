@@ -53,7 +53,6 @@ export abstract class BaseMcpTool implements McpTool {
     context: McpCallContext,
   ): Promise<McpToolResult>;
 
-  /** What `execute`'s catalog says of this tool beyond its required keys — `<tool>.schema.ts`; none by default. */
   protected catalogHint(): McpToolIndexHint | null {
     return null;
   }

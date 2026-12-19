@@ -12,9 +12,8 @@ import type {
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
 import {
-  EXECUTE_INDEX_BUDGET_CHARS,
+  answerLaneOfListing,
   executeInstructions,
-  indexEnd,
 } from './execute.instructions';
 import { readExecute } from './execute.reader';
 import { executeSchema } from './execute.schema';
@@ -50,22 +49,20 @@ export class ExecuteTool extends BaseMcpTool {
   protected instructions(context: McpListContext): string {
     const capabilities = this.codeMode.offeredCapabilities(context);
     const functions = offeredFunctions(this.api(), context);
-    const describe = (room: number): string =>
-      executeInstructions(
-        [
-          apiIndex(functions, room),
-          ...capabilities.flatMap((capability) =>
-            [...capability.functions.values()].map(capabilityIndexLine),
-          ),
-        ]
-          .filter((lines) => lines !== '')
-          .join('\n'),
-        capabilities,
-        context,
-        context.conversationId !== null,
-      );
-    const plain = describe(0);
-    return describe(EXECUTE_INDEX_BUDGET_CHARS - indexEnd(plain));
+    const index = [
+      apiIndex(functions),
+      ...capabilities.flatMap((capability) =>
+        [...capability.functions.values()].map(capabilityIndexLine),
+      ),
+    ]
+      .filter((lines) => lines !== '')
+      .join('\n');
+    return executeInstructions(
+      index,
+      capabilities,
+      context,
+      answerLaneOfListing(functions, context.conversationId !== null),
+    );
   }
 
   protected inputSchema(): Record<string, unknown> {

@@ -1,5 +1,8 @@
 import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
-import { goalClosingStatusesText } from '../../../agents/utils/goal-closing-text';
+import {
+  GOAL_MEND_RULE,
+  goalClosingStatusesText,
+} from '../../../agents/utils/goal-closing-text';
 import type { McpToolIndexHint } from '../../mcp.types';
 import { toolInputSchema } from '../tool-args';
 import {
@@ -8,13 +11,9 @@ import {
   GoalsArgsSchema,
 } from './goals.reader';
 
-/**
- * The call that closes a goal, for `execute`'s catalog: an agent that guessed
- * it wrong once repeated the wrong shape across every goal it had.
- */
 export function goalsIndexHint(): McpToolIndexHint {
   return {
-    note: `close each goal with {action:"complete",id,status,evidence}: status ${goalClosingStatusesText()}, evidence non-empty`,
+    note: `close each goal with goals({action:"complete",id,status,evidence}): status ${goalClosingStatusesText()}, evidence non-empty; ${GOAL_MEND_RULE}`,
   };
 }
 

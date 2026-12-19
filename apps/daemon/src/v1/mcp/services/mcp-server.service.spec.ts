@@ -9514,6 +9514,7 @@ describe('show_ui description', () => {
 
 describe("execute's function index", () => {
   const ON_OFF = [false, true] as const;
+  const HINTED_TOOLS = ['goals', 'memory_save', 'team_note'] as const;
 
   /** The call tools a member with callees is listed, as this endpoint lists them. */
   async function callTools(): Promise<ToolListing[]> {
@@ -9547,7 +9548,7 @@ describe("execute's function index", () => {
     } as unknown as McpGatewayService;
   }
 
-  it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered', async () => {
+  it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered, and still shows the hints of goals, memory_save and team_note', async () => {
     const { listings: hostTools, indexHint } = await everyHostEntries();
     const teamTools = await callTools();
     expect(teamTools.map((tool) => tool.name).sort()).toEqual(
@@ -9602,7 +9603,7 @@ describe("execute's function index", () => {
         EXECUTE_INDEX_BUDGET_CHARS,
       );
       const lines = [
-        ...api.map((tool) => `geniro.${tool.name}(`),
+        ...api.map((tool) => `${tool.name}(`),
         ...capabilities.flatMap((capability) =>
           [...capability.functions.keys()].map(
             (name) => `${capability.namespace}.${name}(`,
@@ -9612,56 +9613,15 @@ describe("execute's function index", () => {
       for (const line of lines) {
         expect(index, combo).toContain(`\n${line}`);
       }
+      for (const name of HINTED_TOOLS) {
+        const hint = indexHint(name);
+        expect(hint, name).not.toBeNull();
+        expect(index, `${name} in ${combo}`).toContain(
+          `\n${name}(${hint?.input ?? '{'}`,
+        );
+        expect(index, `${name} in ${combo}`).toContain(hint?.note ?? '');
+      }
     }
-  });
-
-  it("words the real tools' own hints while the index has room, and keeps their plain lines rather than overflow once every tool is offered", async () => {
-    const { listings, indexHint } = await everyHostEntries();
-    const context = { runId: 'run-1', memberId: 'agent', conversationId: null };
-    const indexOf = (
-      bridges: { files: boolean; shell: boolean; edits: boolean },
-      extra: readonly ToolListing[],
-    ): string => {
-      const modes = {
-        mode: 'code',
-        bridges,
-      } as unknown as GeniroToolsModeService;
-      const processes = new ProcessRegistry();
-      const capabilities = [
-        new FilesCapability(modes, processes),
-        new McpCapability(gateway(['linear', 'notion', 'sentry'])),
-        new ShellCapability(modes, processes),
-      ].filter((capability) => capability.offered(context));
-      const execute = new ExecuteTool(
-        {
-          offeredCapabilities: () => capabilities,
-        } as unknown as CodeModeService,
-        modes,
-        () => [listedAs([...listings, ...extra], indexHint)],
-      );
-      const description = execute.list(context)[0]?.description ?? '';
-      return description.slice(0, description.indexOf('\n\n'));
-    };
-
-    const roomy = indexOf({ files: false, shell: false, edits: false }, []);
-    expect(roomy).toContain(
-      '\ngeniro.memory_save({title: string /* one line, ≤120 characters; put details in body */, body: string /* ≤8192 UTF-8 bytes */})',
-    );
-    expect(roomy).toContain(
-      '\ngeniro.goals({action, goals?: [{text, source}]}) — close each goal with {action:"complete",id,status,evidence}: status "achieved", "not_achieved" or "dropped", evidence non-empty',
-    );
-    expect(roomy).toContain(
-      '\ngeniro.team_note({kind, text}) — kind "pointer" needs subject (pr:971, ticket:ABC-12 or type:name): {kind:"pointer",subject:"stand:checkout-fix",text:"…"}',
-    );
-    expect(roomy.length).toBeLessThanOrEqual(EXECUTE_INDEX_BUDGET_CHARS);
-
-    const crowded = indexOf(
-      { files: true, shell: true, edits: true },
-      await callTools(),
-    );
-    expect(crowded).toContain('\ngeniro.memory_save({title, body})');
-    expect(crowded).toContain('\ngeniro.team_note({kind, text})\n');
-    expect(crowded.length).toBeLessThanOrEqual(EXECUTE_INDEX_BUDGET_CHARS);
   });
 
   it('tells a conversation answering a call to report to its caller instead of marking an answer', async () => {
@@ -9688,7 +9648,7 @@ describe("execute's function index", () => {
       'Return your report to the caller. Do not mark a user answer.',
     );
     expect(execute.list(inCall)[0]?.description).toContain(
-      `geniro.${HOST_RECORD_OUTCOME_TOOL}(`,
+      `\n${HOST_RECORD_OUTCOME_TOOL}(`,
     );
   });
 

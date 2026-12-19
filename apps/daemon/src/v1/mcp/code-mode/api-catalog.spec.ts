@@ -45,7 +45,7 @@ describe('api catalog', () => {
 
   it('indexes each function by its name alone, leaving its description to describe', () => {
     const functions = offeredFunctions([tool([listTasks])], context);
-    expect(apiIndex(functions)).toBe('geniro.list_tasks(input)');
+    expect(apiIndex(functions)).toBe('list_tasks(input)');
   });
 
   it('names the keys a function cannot do without, a key a synonym may stand in for included', () => {
@@ -67,8 +67,8 @@ describe('api catalog', () => {
     };
     const functions = offeredFunctions([tool([callAgent, listTasks])], context);
     expect(apiIndex(functions).split('\n')).toEqual([
-      'geniro.call_agent({agent, message})',
-      'geniro.list_tasks(input)',
+      'call_agent({agent, message})',
+      'list_tasks(input)',
     ]);
   });
 
@@ -101,7 +101,7 @@ describe('api catalog', () => {
     };
     const functions = offeredFunctions([tool([goals])], context);
     expect(apiIndex(functions)).toBe(
-      'geniro.goals({action, goals?: [{text, source}]})',
+      'goals({action, goals?: [{text, source}]})',
     );
   });
 
@@ -131,7 +131,7 @@ describe('api catalog', () => {
     };
     const functions = offeredFunctions([tool([report])], context);
     expect(apiIndex(functions)).toBe(
-      'geniro.report({items: [{id, title, change, evidence, …}]})',
+      'report({items: [{id, title, change, evidence, …}]})',
     );
   });
 
@@ -157,8 +157,8 @@ describe('api catalog', () => {
     };
     const functions = offeredFunctions([entry], context);
     expect(apiIndex(functions).split('\n')).toEqual([
-      'geniro.memory_save({title: string /* one line */, body: string}) — details go in body',
-      'geniro.list_tasks(input)',
+      'memory_save({title: string /* one line */, body: string}) — details go in body',
+      'list_tasks(input)',
     ]);
   });
 
@@ -168,42 +168,8 @@ describe('api catalog', () => {
       indexHint: () => ({ note: 'filter by project_id' }),
     };
     expect(apiIndex(offeredFunctions([entry], context))).toBe(
-      'geniro.list_tasks(input) — filter by project_id',
+      'list_tasks(input) — filter by project_id',
     );
-  });
-
-  it('words a hint only while the room it is given holds it, in listing order, and never cuts a plain line', () => {
-    const entry: McpTool = {
-      ...tool([
-        listTasks,
-        { ...listTasks, name: 'second' },
-        { ...listTasks, name: 'third' },
-      ]),
-      indexHint: (name) => ({ note: `about ${name}` }),
-    };
-    const functions = offeredFunctions([entry], context);
-    const note = (name: string) => ' — about ' + name;
-
-    expect(apiIndex(functions, 0).split('\n')).toEqual([
-      'geniro.list_tasks(input)',
-      'geniro.second(input)',
-      'geniro.third(input)',
-    ]);
-    expect(
-      apiIndex(
-        functions,
-        note('list_tasks').length + note('second').length,
-      ).split('\n'),
-    ).toEqual([
-      'geniro.list_tasks(input) — about list_tasks',
-      'geniro.second(input) — about second',
-      'geniro.third(input)',
-    ]);
-    expect(apiIndex(functions).split('\n')).toEqual([
-      'geniro.list_tasks(input) — about list_tasks',
-      'geniro.second(input) — about second',
-      'geniro.third(input) — about third',
-    ]);
   });
 
   it('describes a function by its input type, what it resolves with and the whole description', () => {

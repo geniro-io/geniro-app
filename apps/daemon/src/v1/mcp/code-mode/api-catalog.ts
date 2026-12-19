@@ -87,32 +87,17 @@ function indexInput(inputSchema: Record<string, unknown>): string {
 }
 
 /**
- * One line per function, as `execute`'s description lists them: its name and
- * the keys its input needs, short enough that the whole index stays inside
- * the part of the description every CLI passes on. A tool's own hint
- * (`McpTool.indexHint`) widens its line only while `room` characters remain
- * for it, in listing order: a line cut off by the CLI loses the contract
- * after it, so a hint never costs the index its fit.
+ * One line per function of `geniro`, as `execute`'s description lists them:
+ * its bare name and the keys its input needs, short enough that the whole
+ * index stays inside the part of the description every CLI passes on. A
+ * tool's own hint (`McpTool.indexHint`) widens its line.
  */
-export function apiIndex(
-  functions: ReadonlyMap<string, ApiFunction>,
-  room = Number.POSITIVE_INFINITY,
-): string {
-  let left = room;
+export function apiIndex(functions: ReadonlyMap<string, ApiFunction>): string {
   return [...functions.entries()]
     .map(([name, { tool, listing }]) => {
-      const plain = `geniro.${name}(${indexInput(listing.inputSchema)})`;
       const hint = tool.indexHint?.(name) ?? null;
-      if (hint === null) {
-        return plain;
-      }
-      const hinted = `geniro.${name}(${hint.input ?? indexInput(listing.inputSchema)})${hint.note === undefined ? '' : ` — ${hint.note}`}`;
-      const extra = hinted.length - plain.length;
-      if (extra > left) {
-        return plain;
-      }
-      left -= extra;
-      return hinted;
+      const input = hint?.input ?? indexInput(listing.inputSchema);
+      return `${name}(${input})${hint?.note === undefined ? '' : ` — ${hint.note}`}`;
     })
     .join('\n');
 }

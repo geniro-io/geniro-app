@@ -29661,6 +29661,7 @@ describe('Chats — system chats', () => {
       '[data-slot="system-source-chip"]',
     )!;
     expect(chip.getAttribute('aria-label')).toContain('Team:');
+    expect(chip.textContent).toBe('Open the team');
     await act(async () => {
       chip.click();
     });
@@ -29707,10 +29708,12 @@ describe('Chats — system chats', () => {
     await clickRun(container, 'Project change');
 
     expect(headerKind(container)).toBe('System · Project chat');
+    const chip = container.querySelector<HTMLButtonElement>(
+      '[data-slot="system-source-chip"]',
+    )!;
+    expect(chip.textContent).toBe('Open the project');
     await act(async () => {
-      container
-        .querySelector<HTMLButtonElement>('[data-slot="system-source-chip"]')!
-        .click();
+      chip.click();
     });
     expect(onOpenProject).toHaveBeenCalledWith('p1');
   });
@@ -29772,6 +29775,7 @@ describe('Chats — system chats', () => {
       '[data-slot="system-source-chip"]',
     )!;
     expect(chip.getAttribute('aria-label')).toContain('Analyzing:');
+    expect(chip.textContent).toBe('Open the thread');
     await act(async () => {
       chip.click();
     });

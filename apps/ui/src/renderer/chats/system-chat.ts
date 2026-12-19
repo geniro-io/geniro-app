@@ -12,6 +12,8 @@ type SystemFields = Partial<
 export interface SystemChatSource {
   prefix: string;
   label: string;
+  /** The chip's words: where a press goes (the thread, the team, the project, Settings). */
+  action: string;
   onOpen: () => void;
 }
 

@@ -3294,6 +3294,7 @@ export function Chats({
           const source = runsRef.current.find((r) => r.id === sourceId);
           return {
             prefix: 'Analyzing',
+            action: 'Open the thread',
             label: source
               ? runLabel(source, teamNames, identities)
               : 'the analysed thread',
@@ -3306,6 +3307,7 @@ export function Chats({
             ? null
             : {
                 prefix: 'Team',
+                action: 'Open the team',
                 label: teamNames.get(teamSlug) ?? teamSlug,
                 onOpen: () => onOpenTeam?.(teamSlug),
               };
@@ -3315,6 +3317,7 @@ export function Chats({
             ? null
             : {
                 prefix: 'Project',
+                action: 'Open the project',
                 label:
                   projects.find((project) => project.id === projectId)?.name ??
                   'the project',
@@ -3324,6 +3327,7 @@ export function Chats({
         case 'system_analysis':
           return {
             prefix: 'Settings',
+            action: 'Open Settings',
             label: 'System analysis',
             onOpen: () => onOpenSettings?.('system-analysis'),
           };

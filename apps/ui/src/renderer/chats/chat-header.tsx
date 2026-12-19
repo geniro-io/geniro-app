@@ -1517,7 +1517,7 @@ export function ChatHeader({
               aria-label={`${systemSource.prefix}: ${systemSource.label}`}
               onClick={systemSource.onOpen}>
               <Undo2 aria-hidden="true" />
-              Open the thread
+              {systemSource.action}
             </Button>
           )}
           {whereShown ? (

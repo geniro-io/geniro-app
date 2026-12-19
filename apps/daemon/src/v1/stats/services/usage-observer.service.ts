@@ -31,6 +31,10 @@ import {
   isCompactionRow,
   skillOf,
 } from '../utils/usage-observation';
+import {
+  isReconciledCapability,
+  UsageAnalysisReconcileService,
+} from './usage-analysis-reconcile.service';
 import { UsageCounterService } from './usage-counter.service';
 import { UsageRegistryService } from './usage-registry.service';
 import {
@@ -114,6 +118,7 @@ export class UsageObserverService implements OnModuleInit {
     private readonly facts: UsageRunFactsService,
     private readonly counters: UsageCounterService,
     private readonly registry: UsageRegistryService,
+    private readonly analyses: UsageAnalysisReconcileService,
   ) {}
 
   onModuleInit(): void {
@@ -150,11 +155,15 @@ export class UsageObserverService implements OnModuleInit {
       if (run === null || capability === undefined) {
         return;
       }
-      this.count(
-        capabilityKey(capability, run.agentKind, run.projectId),
-        Date.now(),
-        true,
-      );
+      const key = capabilityKey(capability, run.agentKind, run.projectId);
+      const at = Date.now();
+      if (
+        isReconciledCapability(capability) &&
+        this.analyses.deferLiveUse(runId, key, at)
+      ) {
+        return;
+      }
+      this.count(key, at, true);
     });
   }
 

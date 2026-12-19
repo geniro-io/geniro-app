@@ -35,12 +35,14 @@ import { UsageSubject } from '../entity/usage-subject.entity';
 import { ThreadMetricsLedgerService } from '../services/thread-metrics-ledger.service';
 import { ToolCallLogRetentionService } from '../services/tool-call-log-retention.service';
 import { ToolUsageService } from '../services/tool-usage.service';
+import { UsageAnalysisReconcileService } from '../services/usage-analysis-reconcile.service';
 import { UsageCounterService } from '../services/usage-counter.service';
 import { UsageCounterBackfillService } from '../services/usage-counter-backfill.service';
 import { UsageObserverService } from '../services/usage-observer.service';
 import { UsageOriginRecountService } from '../services/usage-origin-recount.service';
 import { UsageRegistryService } from '../services/usage-registry.service';
 import { UsageRunFactsService } from '../services/usage-run-facts.service';
+import { USAGE_JOURNAL_PASSES } from '../stats.types';
 
 /** Each CLI's own tool-name reading, as its adapter answers `toolCallMetric`. */
 const METRICS: Record<
@@ -59,8 +61,14 @@ const CODE_MODE_ADAPTERS = {
   codex: new CodexAdapter(),
 } as const;
 
-/** The ledger service over an in-memory database, with helpers to feed it rows. */
-export async function metricLedgerDb() {
+/**
+ * The ledger service over an in-memory database, with helpers to feed it rows.
+ * `analysisPass: 'pending'` leaves the analysis counter reconciliation to the
+ * spec; by default it is done, so the observer counts analyses live.
+ */
+export async function metricLedgerDb(
+  options: { analysisPass?: 'done' | 'pending' } = {},
+) {
   const orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -129,6 +137,23 @@ export async function metricLedgerDb() {
     counters,
     backfill,
   );
+  if ((options.analysisPass ?? 'done') === 'done') {
+    await counterDao.ensureBackfill(
+      USAGE_JOURNAL_PASSES.analysisRuns,
+      Date.now(),
+    );
+    await counterDao.finishBackfill(
+      USAGE_JOURNAL_PASSES.analysisRuns,
+      Date.now(),
+    );
+  }
+  const reconcile = new UsageAnalysisReconcileService(
+    em,
+    counterDao,
+    runDao,
+    counters,
+  );
+  await reconcile.onModuleInit();
   const observer = new UsageObserverService(
     em,
     bus,
@@ -136,6 +161,7 @@ export async function metricLedgerDb() {
     facts,
     counters,
     registry,
+    reconcile,
   );
   const toolUsage = new ToolUsageService(
     em,
@@ -241,6 +267,7 @@ export async function metricLedgerDb() {
     backfill,
     recount,
     observer,
+    reconcile,
     toolUsage,
     retention,
     runDao,

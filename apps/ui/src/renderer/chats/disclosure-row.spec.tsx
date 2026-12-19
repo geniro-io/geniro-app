@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { DisclosureRow } from './disclosure-row';
 
 (
@@ -277,6 +278,30 @@ describe('DisclosureRow', () => {
           .dispatchEvent(new MouseEvent('click', { bubbles: true }));
       });
       expect(container.textContent).toContain('full stderr line 2');
+    });
+
+    it('keeps the figure whole on one line, lets the caption give way, and reaches 40px on a phone', () => {
+      act(() =>
+        root.render(
+          <DisclosureRow
+            tone="muted"
+            caption="conversation compacted automatically"
+            detail="29.4k tokens summarised"
+            message={MESSAGE}
+          />,
+        ),
+      );
+      const toggle = container.querySelector('button[aria-expanded]')!;
+      const [caption, figure] = [...toggle.querySelectorAll(':scope > span')];
+
+      expect(caption!.className.split(' ')).toEqual(
+        expect.arrayContaining(['min-w-0', 'truncate']),
+      );
+      expect(caption!.className.split(' ')).not.toContain('shrink-0');
+      expect(figure!.className.split(' ')).toEqual(
+        expect.arrayContaining(['shrink-0', 'whitespace-nowrap']),
+      );
+      expect(toggle.className).toContain(PHONE_TOUCH_REACH_TALL_CLASS);
     });
   });
 

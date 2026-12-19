@@ -16,6 +16,7 @@ import {
   type TeamNoteWriteOutcome,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
+import { TEAM_NOTE_SUBJECT_EXAMPLES } from '../utils/team-note-subject';
 import type { HostSinkUnavailable } from './host-sink.broker';
 import { PullRequestStandings } from './pull-request-standings';
 import type { TeamNoteBroker } from './team-note.broker';
@@ -953,6 +954,34 @@ describe('TeamNoteBroker', () => {
       read(await broker.read('run-a', 'manager', 'manager', QUERY)).notes.map(
         (note) => note.seq,
       );
+
+    it('takes the pointer the catalog shows, and a newer one about that subject replaces it alone', async () => {
+      const { broker, items } = setUp();
+      register(broker, items, 'run-a', ['manager', 'engineer']);
+      const [subject] = TEAM_NOTE_SUBJECT_EXAMPLES.typed;
+      const other = written(
+        await pointer(broker, 'manager', 'manager', 'ticket:ABC-12'),
+      );
+      const fact = written(
+        await broker.write('run-a', 'manager', 'manager', {
+          kind: 'fact',
+          text: 'a fact needs no subject',
+        }),
+      );
+      const first = written(
+        await pointer(broker, 'manager', 'manager', subject),
+      );
+      const second = await pointer(broker, 'manager', 'manager', subject);
+
+      expect(second).toMatchObject({
+        status: 'written',
+        subject,
+        replaced: first.seq,
+      });
+      expect(await standing(broker)).toEqual(
+        [other.seq, fact.seq, written(second).seq].toReversed(),
+      );
+    });
 
     it('refuses a pointer that names none, and one whose number is in two repositories', async () => {
       const { broker, items } = setUp();

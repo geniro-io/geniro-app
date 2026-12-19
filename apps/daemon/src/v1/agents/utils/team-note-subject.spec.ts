@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
+import { TeamNoteKindSchema } from '../chat.types';
 import {
+  needsSubject,
   pullRequestOfSubject,
   readTeamNoteSubject,
   sameTeamNoteSubject,
   subjectsNamedIn,
   taskSubjects,
+  TEAM_NOTE_SUBJECT_EXAMPLES,
 } from './team-note-subject';
 
 const RUN = [
@@ -13,6 +16,23 @@ const RUN = [
   { owner: 'acme', repo: 'web', number: 12 },
   { owner: 'acme', repo: 'api', number: 12 },
 ];
+
+describe('needsSubject', () => {
+  it('asks a subject of a pointer alone, the one kind a newer note replaces by it', () => {
+    expect(TeamNoteKindSchema.options.filter(needsSubject)).toEqual([
+      'pointer',
+    ]);
+  });
+});
+
+describe('the subject forms the catalog shows', () => {
+  it.each(Object.values(TEAM_NOTE_SUBJECT_EXAMPLES).flat())(
+    'reads %s as itself',
+    (example) => {
+      expect(readTeamNoteSubject(example, [])).toEqual({ subject: example });
+    },
+  );
+});
 
 describe('readTeamNoteSubject', () => {
   it.each([

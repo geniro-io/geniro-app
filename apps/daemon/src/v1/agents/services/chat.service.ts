@@ -147,6 +147,10 @@ import {
   callConversation,
   readCallSeed,
 } from '../utils/call-seed';
+import {
+  CarriedCompactionRows,
+  withCompactionTurnMark,
+} from '../utils/carried-compaction-rows';
 import { withCarriedContext } from '../utils/carried-context';
 import { quotedCommand } from '../utils/command-text';
 import { CompactionRows } from '../utils/compaction-rows';
@@ -6867,6 +6871,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        * for the user, so it never retires a question they have not seen.
        */
       waitForAnswer?: boolean;
+      /** Sent by the auto-compaction rule rather than typed by the user. */
+      autoCompaction?: boolean;
       pressTrace?: PressTrace;
       /**
        * The turn is geniro's, not the user's: `text` is still the prompt, but
@@ -6965,6 +6971,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       ownTurn?: boolean;
       backgroundWork?: FollowUpBackgroundWork;
       waitForAnswer?: boolean;
+      autoCompaction?: boolean;
       hostRow?: HostRowWire;
       onHostRowWritten?: () => void;
       joinOnly?: boolean;
@@ -7592,6 +7599,35 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
        */
       let compactionRows = 0;
       let workRows = 0;
+      const carriedRows =
+        geniroCommand?.replacesSession === true
+          ? new CarriedCompactionRows()
+          : null;
+      let carriedCompacted = false;
+      const writeCarriedRows = async (completed: boolean): Promise<void> => {
+        if (carriedRows === null) {
+          return;
+        }
+        const preTokens =
+          this.contexts.read(runId)?.tokens ?? run.contextTokens ?? null;
+        for (const row of carriedRows.endingRows(completed, lastAgentText, {
+          preTokens,
+          trigger: options.autoCompaction === true ? 'auto' : 'manual',
+        })) {
+          await this.persist(
+            em,
+            runId,
+            await this.seqs.reserve(runId),
+            row.kind,
+            row.role,
+            row.payload,
+          );
+          if (row.kind === 'system') {
+            compactionRows += 1;
+            carriedCompacted = true;
+          }
+        }
+      };
       let eventHandlingFailed = false;
       /**
        * The compaction this turn finished, until the row that records it is
@@ -8400,9 +8436,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               ),
             )
           : null;
-      const analysisDiesWithTurn = isHiddenLessonsPurpose(
-        analysisTurn?.purpose ?? null,
-      );
+      const analysisPurpose = analysisTurn?.purpose ?? null;
+      const lessonsLane = isHiddenLessonsPurpose(analysisPurpose)
+        ? analysisPurpose
+        : undefined;
+      const analysisDiesWithTurn = lessonsLane !== undefined;
       if (disposeAnalysis !== null && !analysisDiesWithTurn) {
         this.keptHostTools.get(runId)?.push(disposeAnalysis);
       }
@@ -8591,6 +8629,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           agentOptions,
           geniroTools: this.geniroToolsMode?.mode ?? 'classic',
           codeModeBridges: this.geniroToolsMode?.bridges,
+          ...(lessonsLane === undefined ? {} : { lessonsLane }),
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing
           // without one, since a resume-only turn on a fresh session opens a
@@ -8647,7 +8686,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               // nothing durable: the completed `text` event still becomes a row,
               // marked as that sub-agent's. Only the live PREVIEW is reserved
               // for the agent the user is addressing.
-              if (event.parentToolUseId === undefined) {
+              if (
+                event.parentToolUseId === undefined &&
+                !(carriedRows !== null && event.type === 'text_delta')
+              ) {
                 this.partials.feed(runId, SINGLE_AGENT_NODE, null, event);
               }
               return;
@@ -9255,6 +9297,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               return;
             }
             const ending = terminalStatus(event);
+            if (ending !== null) {
+              await writeCarriedRows(ending === 'completed');
+            }
             if (ending !== null && ending !== 'completed') {
               // Ahead of the ending's own row: the words came first.
               await this.fileUnfinishedMessage(em, runId);
@@ -9298,22 +9343,25 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 return;
               }
             }
-            await this.persist(
-              em,
-              runId,
-              await this.seqs.reserve(runId),
-              mapped.kind,
-              mapped.role,
-              {
-                ...mapped.payload,
-                ...this.partials.thoughtFields(
-                  runId,
-                  SINGLE_AGENT_NODE,
-                  mapped.kind,
-                  endsReasoningStretch(event),
-                ),
-              },
-            );
+            const heldForSummary = carriedRows?.holds(event, mapped) === true;
+            if (!heldForSummary) {
+              await this.persist(
+                em,
+                runId,
+                await this.seqs.reserve(runId),
+                mapped.kind,
+                mapped.role,
+                {
+                  ...mapped.payload,
+                  ...this.partials.thoughtFields(
+                    runId,
+                    SINGLE_AGENT_NODE,
+                    mapped.kind,
+                    endsReasoningStretch(event),
+                  ),
+                },
+              );
+            }
             // ONLY a message retires the tail: it is the durable copy of the
             // very words being streamed. Retiring on any item would let a
             // terminal one (turn_cancelled/error) erase the tail a moment
@@ -9358,7 +9406,10 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                 undefined
               ) {
                 compactionRows += 1;
-              } else if (mapped.kind !== 'message' || mapped.role !== 'user') {
+              } else if (
+                !heldForSummary &&
+                (mapped.kind !== 'message' || mapped.role !== 'user')
+              ) {
                 // The prompt that ASKED for the compaction is not work — it is
                 // the user talking. Everything else the agent produced is.
                 workRows += 1;
@@ -9390,13 +9441,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                   ? await this.threadAnswers?.endingOf(runId)
                   : undefined;
               const said =
-                status === 'cancelled' || lastAgentText === null
+                status === 'cancelled' ||
+                lastAgentText === null ||
+                carriedCompacted
                   ? null
                   : (ending?.text ?? lastAgentText);
               await this.setRunStatus(em, runId, status, {
                 summary: event.type === 'error' ? event.message : said,
                 housekeeping:
                   ending?.quiet === true ||
+                  carriedCompacted ||
                   (compactionRows > 0 && workRows === 0),
                 answered: ending?.answered === true,
                 hostTurn:
@@ -9686,6 +9740,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           }
           this.heldRuns.delete(runId);
           if (eventHandlingFailed) {
+            await writeCarriedRows(false).catch((err: unknown) => {
+              this.logger.error(
+                `run ${runId} held compaction messages write failed: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            });
             const message = 'run event persistence failed';
             await this.setRunStatus(em, runId, 'failed').catch(
               (err: unknown) => {
@@ -9713,6 +9772,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
             // The turn ended with no terminal event (e.g. a clean exit with no
             // result line). Persist+emit a synthetic turn_complete so the client
             // always receives a terminal item and never wedges waiting for one.
+            await writeCarriedRows(true);
             await this.persist(
               em,
               runId,
@@ -9721,13 +9781,16 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               null,
               { usage: null, stopReason: null },
             );
-            await this.setRunStatus(em, runId, 'completed').catch(
-              (err: unknown) => {
-                this.logger.error(
-                  `run ${runId} synthetic-completion status write failed: ${err instanceof Error ? err.message : String(err)}`,
-                );
-              },
-            );
+            await this.setRunStatus(
+              em,
+              runId,
+              'completed',
+              carriedCompacted ? { housekeeping: true } : undefined,
+            ).catch((err: unknown) => {
+              this.logger.error(
+                `run ${runId} synthetic-completion status write failed: ${err instanceof Error ? err.message : String(err)}`,
+              );
+            });
             // A turn end no CLI timed, measured like any other — AFTER the
             // status write, which a cancel landing in between must not lose.
             await this.catchUpWallWork(runId);
@@ -9977,7 +10040,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
       // Sent FIRST: a message the user sent a moment earlier can still win the
       // claim, and a note written ahead of that refusal would announce a
       // compaction that never ran.
-      await this.sendMessage(runId, AUTO_COMPACT_COMMAND);
+      await this.sendMessage(runId, AUTO_COMPACT_COMMAND, [], {
+        autoCompaction: true,
+      });
       // Its own catch: the compaction is already running by now, so a failed
       // note must not be reported as a compaction that never started.
       const notice = autoCompactNotice(run.autoCompactPercent, reading);
@@ -10017,7 +10082,8 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
    * buys the user nothing and costs them everything they were working on — so
    * the compaction is ABANDONED, in a transcript row rather than silently,
    * because the user asked for something and is entitled to know it did not
-   * happen.
+   * happen. A compaction that commits is told by the summary's own row, written
+   * as its turn ended (`CarriedCompactionRows`).
    */
   private async commitCarriedCompaction(
     em: EntityManager,
@@ -10069,38 +10135,6 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
     // later. The CLI path (`forgetContext` above) clears both for the same reason.
     this.contexts.forgetTokens(runId);
     await this.runDao.forgetContext(runId, em);
-    await this.persist(
-      em,
-      runId,
-      await this.seqs.reserve(runId),
-      'system',
-      null,
-      {
-        // INFO, not the failure chrome every other daemon notice wears: this
-        // row reports the thing the user just ASKED for having worked, and
-        // rendered as a warning it reads as the compaction having gone wrong.
-        message:
-          'Conversation compacted. The agent starts fresh from the summary ' +
-          'above; everything before it is no longer in its context.',
-        severity: 'info',
-        // The marker that says the CLI's conversation was REPLACED here, so a
-        // client can stop reading context figures from above this row — the
-        // transcript is the only place those survive once the run row has been
-        // cleared. Its own key rather than the `compaction` one a relayed CLI
-        // summary carries: that one identifies a wall of prose to collapse, and
-        // this row is a sentence geniro wrote.
-        //
-        // TWIN PARSER: `apps/ui/src/renderer/chats/compaction-payload.ts`'s
-        // `conversationReplaced`.
-        conversationReplaced: true,
-      },
-    ).catch((err: unknown) => {
-      // The compaction ITSELF has already happened — this row only explains
-      // it, and losing the explanation must not look like losing the work.
-      this.logger.error(
-        `run ${runId} compaction note failed: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    });
   }
 
   /**
@@ -10530,6 +10564,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         conversationId: null,
         callId: null,
       }),
+      compacting: () => this.compactingRuns.has(runId),
     };
     const surfaces = this.surfaces;
     const drawUi: SurfaceDrawer | null =
@@ -10755,7 +10790,9 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
         seq,
         kind,
         role,
-        payload,
+        payload: this.compactingRuns.has(runId)
+          ? withCompactionTurnMark(kind, role, payload)
+          : payload,
       },
     );
   }

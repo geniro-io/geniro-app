@@ -4,12 +4,13 @@ import { rowOriginOf } from '../../../agents/utils/row-origin';
 import type {
   McpCallContext,
   McpListContext,
+  McpToolIndexHint,
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
 import { teamNoteInstructions } from './team-note.instructions';
 import { readTeamNote, teamNoteResultText } from './team-note.reader';
-import { teamNoteSchema } from './team-note.schema';
+import { teamNoteIndexHint, teamNoteSchema } from './team-note.schema';
 
 /** `team_note` — write a note every agent of this team run can read. */
 export class TeamNoteTool extends BaseMcpTool {
@@ -29,6 +30,10 @@ export class TeamNoteTool extends BaseMcpTool {
 
   protected inputSchema(): Record<string, unknown> {
     return teamNoteSchema();
+  }
+
+  protected catalogHint(): McpToolIndexHint {
+    return teamNoteIndexHint();
   }
 
   protected async run(

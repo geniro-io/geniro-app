@@ -101,6 +101,14 @@ export function displayValue(
   }
 }
 
+/** The agent whose model list names a project's model, or null when it runs a team or no model. */
+function modelAgentOf(agentKind: unknown, model: unknown): string | null {
+  return typeof agentKind === 'string' && agentKind !== '' && model !== null &&
+    model !== undefined && model !== ''
+    ? agentKind
+    : null;
+}
+
 /** The rows of a create card: every field a project is created with, an unset one as its default. */
 export function createRows(
   values: Partial<Record<CardField, unknown>>,
@@ -108,6 +116,7 @@ export function createRows(
 ): ResourceCardRow[] {
   const shown = (field: CardField): string | null =>
     displayValue(field, values[field], names);
+  const modelAgent = modelAgentOf(values.agentKind, values.model);
   const rows: ResourceCardRow[] = [
     { label: CARD_FIELD_LABELS.name, value: shown('name') ?? '' },
     {
@@ -124,7 +133,11 @@ export function createRows(
       value: shown('approval') ?? 'default',
       ...(shown('approval') === null ? {} : markOf('approval')),
     },
-    { label: CARD_FIELD_LABELS.model, value: shown('model') ?? 'default' },
+    {
+      label: CARD_FIELD_LABELS.model,
+      value: shown('model') ?? 'default',
+      ...(modelAgent === null ? {} : { modelAgent }),
+    },
     {
       label: CARD_FIELD_LABELS.configDir,
       value: shown('configDir') ?? 'default',
@@ -147,20 +160,32 @@ export function createRows(
   return rows;
 }
 
-/** The was → becomes rows of a change card, one per changed field. */
+/** The was → becomes rows of a change card, one per changed field; `agents` are the project's agent before and after. */
 export function changeRows(
   changes: readonly { field: CardField; was: unknown; becomes: unknown }[],
   names: CardNames,
+  agents: { was: unknown; becomes: unknown } = { was: null, becomes: null },
 ): ResourceCardChange[] {
   return changes.map(({ field, was, becomes }) => {
     const before = displayValue(field, was, names);
     const after = displayValue(field, becomes, names);
+    const modelAgents =
+      field === 'model'
+        ? {
+            was: modelAgentOf(agents.was, was),
+            becomes: modelAgentOf(agents.becomes, becomes),
+          }
+        : null;
     return {
       label: CARD_FIELD_LABELS[field],
       was: before,
       becomes: after,
       tag: before === null ? 'added' : after === null ? 'removed' : 'changed',
       ...markOf(field),
+      ...(modelAgents === null ||
+      (modelAgents.was === null && modelAgents.becomes === null)
+        ? {}
+        : { modelAgents }),
     };
   });
 }

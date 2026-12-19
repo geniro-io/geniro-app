@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recordSentStatements } from '../../../db/__tests__/sent-statements';
+import type * as OffThreadRead from '../../../db/off-thread-read';
 import { readOffThread } from '../../../db/off-thread-read';
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
 
 type Db = Awaited<ReturnType<typeof metricLedgerDb>>;
 
 vi.mock('../../../db/off-thread-read', async (importOriginal) => {
-  const original =
-    await importOriginal<typeof import('../../../db/off-thread-read')>();
+  const original = await importOriginal<typeof OffThreadRead>();
   return { ...original, readOffThread: vi.fn(original.readOffThread) };
 });
 

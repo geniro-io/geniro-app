@@ -368,6 +368,58 @@ describe('readPullRequestsByRef for GitLab', () => {
     ]);
   });
 
+  it('says a merge request was not read, not that it was not found, when an error names its path or its field is missing', async () => {
+    installGlabShim(
+      authStatus([{ host: HOST, state: 'success' }]),
+      JSON.stringify({
+        data: {
+          m0: { mergeRequest: null },
+          m1: null,
+          m2: {},
+          m3: { mergeRequest: null },
+        },
+        errors: [
+          { message: 'Forbidden', path: ['m0', 'mergeRequest'] },
+          { message: 'Internal error', path: ['m1'] },
+        ],
+      }),
+    );
+
+    const results = await readPullRequestsByRef([
+      ref('group/web', 1),
+      ref('group/api', 2),
+      ref('group/docs', 3),
+      ref('group/site', 4),
+    ]);
+
+    expect(
+      results.map(({ pullRequest, unread, access }) => ({
+        pullRequest,
+        unread,
+        access: access?.reason,
+      })),
+    ).toEqual([
+      { pullRequest: null, unread: 'failed', access: undefined },
+      { pullRequest: null, unread: 'failed', access: undefined },
+      { pullRequest: null, unread: 'failed', access: undefined },
+      { pullRequest: null, unread: 'not-found', access: undefined },
+    ]);
+  });
+
+  it('reads every merge request as not read when an error names no path', async () => {
+    installGlabShim(
+      authStatus([{ host: HOST, state: 'success' }]),
+      JSON.stringify({
+        data: { m0: { mergeRequest: null } },
+        errors: [{ message: 'Timeout' }],
+      }),
+    );
+
+    const results = await readPullRequestsByRef([ref('group/web', 1)]);
+
+    expect(results.map((row) => row.unread)).toEqual(['failed']);
+  });
+
   it('retries without pipeline and size when an older GitLab refuses those fields', async () => {
     writeFileSync(join(binDir, 'count'), '0');
     installGlabShim(authStatus([{ host: HOST, state: 'success' }]), '');

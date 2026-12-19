@@ -821,13 +821,16 @@ export class CodeModeService {
         );
       if (!ran) {
         const kind = state === 'refused' ? 'denied' : 'tool';
-        return { ok: false, error: { kind, message: text } };
+        return { ok: false, error: { kind, message: text, callId: rowId } };
       }
       if (result !== null && result.images !== undefined) {
         script.images.push(...result.images);
       }
       if (result !== null && result.isError) {
-        return { ok: false, error: { kind: 'tool', message: text } };
+        return {
+          ok: false,
+          error: { kind: 'tool', message: text, callId: rowId },
+        };
       }
       const { value, note } = readScriptResult(text);
       if (note !== null) {

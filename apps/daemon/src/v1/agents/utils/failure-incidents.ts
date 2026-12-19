@@ -14,6 +14,8 @@ import { asRecord } from './json-util';
 export interface ScriptFailure {
   kind: string;
   message: string;
+  /** The row id of the call whose error the script handed on; absent from an answer written before it was recorded. */
+  callId?: string;
 }
 
 /** The error kinds a script reports when it hands on the error answer of a call it made. */
@@ -42,7 +44,9 @@ export function scriptFailureOf(text: string): ScriptFailure | null {
   ) {
     return null;
   }
-  return { kind: error.kind, message: error.message };
+  return typeof error.callId === 'string'
+    ? { kind: error.kind, message: error.message, callId: error.callId }
+    : { kind: error.kind, message: error.message };
 }
 
 /** One failed call with what links it to the `execute` call that made or carried it. */
@@ -81,11 +85,12 @@ interface Root {
 
 /**
  * The calls that began an incident. An `execute` that ended by handing on the
- * error answer of a call it made — its kind `tool` or `denied`, its message
- * that call's error — is that call's wrapper: matched by the call's
- * `parentCallId` and the message, in the same run, to the first such call by
- * seq. A script's own error (any other kind) is a root of its own, whatever its
- * message says.
+ * error answer of a call it made — its kind `tool` or `denied` — is that
+ * call's wrapper: the call of its own `parentCallId` whose row id the answer
+ * names. An answer written before it named one is matched by its message, and
+ * only when exactly one of its calls failed with that message; two alike link
+ * to neither. A script's own error (any other kind) is a root of its own,
+ * whatever its message says.
  */
 function rootsOf(calls: readonly IncidentCall[]): Root[] {
   const byRun = new Map<string, IncidentCall[]>();
@@ -115,9 +120,15 @@ function rootsOf(calls: readonly IncidentCall[]): Root[] {
       ) {
         continue;
       }
-      const child = children
-        .get(wrapper.callId)
-        ?.find((call) => call.error === failure.message);
+      const own = children.get(wrapper.callId) ?? [];
+      const named = failure.callId;
+      const sameText = own.filter((call) => call.error === failure.message);
+      const child =
+        named === undefined
+          ? sameText.length === 1
+            ? sameText[0]
+            : undefined
+          : own.find((call) => call.callId === named);
       if (child !== undefined) {
         carriedBy.set(child, wrapper);
       }

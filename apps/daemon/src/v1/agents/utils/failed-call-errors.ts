@@ -72,7 +72,7 @@ export async function failedCallReadings(
           failure === null
             ? null
             : {
-                kind: failure.kind,
+                ...failure,
                 message: failure.message.slice(0, FAILURE_TEXT_READ_CHARS),
               },
       });

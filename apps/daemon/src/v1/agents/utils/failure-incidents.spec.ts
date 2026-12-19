@@ -45,6 +45,7 @@ function wrapper(
   kind: string,
   message: string,
   runId = 'run-1',
+  failedCallId?: string,
 ) {
   return call({
     tool: 'execute',
@@ -52,7 +53,10 @@ function wrapper(
     runId,
     error: message,
     callId: executeId,
-    scriptFailure: { kind, message },
+    scriptFailure:
+      failedCallId === undefined
+        ? { kind, message }
+        : { kind, message, callId: failedCallId },
   });
 }
 
@@ -70,6 +74,11 @@ describe('scriptFailureOf', () => {
         ),
       ),
     ).toEqual({ kind: 'tool', message: REFUSAL });
+    expect(
+      scriptFailureOf(
+        envelopeText({ kind: 'tool', message: REFUSAL, callId: 'toolu_a#2' }),
+      ),
+    ).toEqual({ kind: 'tool', message: REFUSAL, callId: 'toolu_a#2' });
   });
 
   it.each([
@@ -192,22 +201,50 @@ describe('groupIncidents', () => {
     ]);
   });
 
-  it('links a wrapper to the first child that failed with its message and leaves the others their own incidents', () => {
-    const [group] = groupIncidents(
+  it('links a wrapper to the call its answer names, not the first one that failed with the same words', () => {
+    const groups = groupIncidents(
       [
-        inner('pointer', 5, 'toolu_a', REFUSAL, 2),
-        inner('pointer', 4, 'toolu_a', REFUSAL, 1),
-        wrapper(6, 'toolu_a', 'tool', REFUSAL),
+        inner('firstTool', 4, 'toolu_a', REFUSAL, 1),
+        inner('secondTool', 5, 'toolu_a', REFUSAL, 2),
+        wrapper(6, 'toolu_a', 'tool', REFUSAL, 'run-1', 'toolu_a#2'),
       ],
       200,
     );
 
-    expect(group).toMatchObject({
-      incidents: 2,
-      calls: 3,
-      example: { runId: 'run-1', seq: 4 },
-      wrapperSeq: 6,
-    });
+    expect(
+      groups.map(({ rootTool, incidents, calls, wrapperSeq }) => ({
+        rootTool,
+        incidents,
+        calls,
+        wrapperSeq,
+      })),
+    ).toEqual([
+      { rootTool: 'secondTool', incidents: 1, calls: 2, wrapperSeq: 6 },
+      { rootTool: 'firstTool', incidents: 1, calls: 1, wrapperSeq: null },
+    ]);
+  });
+
+  it('links an answer that names no call only to the one child that failed with its message, and to none of two alike', () => {
+    const one = groupIncidents(
+      [inner('pointer', 1, 'toolu_a'), wrapper(2, 'toolu_a', 'tool', REFUSAL)],
+      200,
+    );
+    expect(one).toMatchObject([{ rootTool: 'pointer', wrapperSeq: 2 }]);
+
+    const alike = groupIncidents(
+      [
+        inner('firstTool', 4, 'toolu_a', REFUSAL, 1),
+        inner('secondTool', 5, 'toolu_a', REFUSAL, 2),
+        wrapper(6, 'toolu_a', 'tool', REFUSAL),
+      ],
+      200,
+    );
+    expect(alike.every((group) => group.wrapperSeq === null)).toBe(true);
+    expect(alike.map((group) => group.rootTool).sort()).toEqual([
+      'execute',
+      'firstTool',
+      'secondTool',
+    ]);
   });
 
   it('takes the error code from a JSON body or a leading code, else from the script error kind, else none', () => {

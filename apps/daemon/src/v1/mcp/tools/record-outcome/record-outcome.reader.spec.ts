@@ -280,6 +280,9 @@ describe('answerMarkResultText', () => {
         reason: 'no pass is running that could record it',
       }),
     ).toBe('Answer not marked: no pass is running that could record it.');
+    expect(answerMarkResultText('final', { status: 'compacting' })).toMatch(
+      /^Answer not marked: this turn compacts the conversation.*end it with the summary alone\.$/,
+    );
   });
 });
 

@@ -25838,6 +25838,53 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
   });
 
+  it('records a cursor member’s summary as its compaction row, and refuses an answer mark while it compacts', async () => {
+    const { service, cursor, itemDao, runOutcomes } = setup();
+    const run = await service.startRun({
+      slug: 'cursor',
+      team: CURSOR_LEAD,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    fillAndComplete(turnsOf(cursor, 'role-a')[0]!, 170_000, 'A1');
+    await drain();
+    const compaction = turnsOf(cursor, 'role-a')[1]!;
+    expect(
+      await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
+    ).toEqual({ status: 'compacting' });
+    compaction.emit({
+      type: 'context_progress',
+      contextTokens: 180_000,
+      contextWindowTokens: 200_000,
+    });
+    completeTurn(compaction, 'we agreed on plan B');
+    await drain();
+
+    expect(
+      itemDao.items.filter(
+        (item) =>
+          item.runId === run.id &&
+          item.kind === 'message' &&
+          item.payload.includes('we agreed on plan B'),
+      ),
+    ).toEqual([]);
+    expect(
+      systemRows(itemDao, run.id).filter((row) => row.compaction !== undefined),
+    ).toEqual([
+      {
+        message: 'we agreed on plan B',
+        severity: 'info',
+        compaction: { preTokens: 180_000, postTokens: null, trigger: 'auto' },
+        conversationReplaced: true,
+        nodeId: 'a',
+      },
+    ]);
+    expect(
+      await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
+    ).toMatchObject({ status: 'recorded' });
+  });
+
   it('carries a cursor member’s summary into its next turn — once, on a new process, resuming nothing', async () => {
     const { service, cursor, itemDao, nodeDao } = setup();
     const run = await service.startRun({

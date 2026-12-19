@@ -71,10 +71,12 @@ export function compactionFacts(payload: unknown): CompactionFacts | null {
  * geniro's own compaction, performed for a CLI that has none of its own.
  *
  * TWIN PARSER: `apps/daemon/src/v1/agents/services/chat.service.ts` stamps
- * `conversationReplaced` in `commitCarriedCompaction`. A separate key from
+ * `conversationReplaced` on the summary row of a compaction it performed
+ * (`carried-compaction-rows.ts`, beside the `compaction` marker); rows written
+ * before carry it on a sentence of their own. A separate key from
  * {@link compactionFacts}, because they answer different questions: that one
- * identifies a relayed wall of prose to collapse, this one says the readings
- * above it stopped describing this conversation.
+ * identifies a wall of prose to collapse, this one says the readings above it
+ * stopped describing this conversation.
  */
 export function conversationReplaced(payload: unknown): boolean {
   return (
@@ -166,6 +168,11 @@ export function compactionDetail(
  * ending, because then it is reporting on work rather than on housekeeping.
  * The user's own message is not work: it is the instruction that asked for it.
  *
+ * A compaction geniro performed itself (a row carrying the marker and
+ * `conversationReplaced`, `carried-compaction-rows.ts` in the daemon) is the
+ * whole turn's purpose: whatever else that turn holds — a tool the agent
+ * called on its way to the summary — it still ends as housekeeping.
+ *
  * Only the ROW goes. The item is untouched, so the turn still counts toward
  * the header's worked/turns totals and its usage still reaches the ledger.
  *
@@ -187,20 +194,27 @@ export function compactionOnlyTurnEnds(
   const ends = new Set<string>();
   let compactions = 0;
   let work = 0;
+  let replaced = false;
   for (const item of items) {
     if (item.memberId !== null) {
       continue;
     }
     if (TERMINAL_KINDS.has(item.kind)) {
-      if (item.kind === 'turn_complete' && compactions > 0 && work === 0) {
+      if (
+        item.kind === 'turn_complete' &&
+        compactions > 0 &&
+        (work === 0 || replaced)
+      ) {
         ends.add(item.id);
       }
       compactions = 0;
       work = 0;
+      replaced = false;
       continue;
     }
     if (item.kind === 'system' && compactionFacts(item.payload) !== null) {
       compactions += 1;
+      replaced ||= conversationReplaced(item.payload);
       continue;
     }
     // The prompt that ASKED for the compaction — including a follow-up steered

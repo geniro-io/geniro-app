@@ -209,6 +209,7 @@ import {
   adapterQuestionOf,
   asksForSecret,
 } from '../../agents/utils/card-questions';
+import { CarriedCompactionRows } from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
@@ -1543,6 +1544,22 @@ export class TeamExecutorService
    * old session, which is intact — the conversation is merely not compacted.
    */
   private readonly carriedSummaries = new Map<string, string>();
+
+  /** Per run, the callers whose conversation a carried compaction is summarising. */
+  private readonly compactingCallers = new Map<string, Set<string>>();
+
+  private noteCompacting(runId: string, caller: string, on: boolean): void {
+    const callers = this.compactingCallers.get(runId) ?? new Set<string>();
+    if (on) {
+      callers.add(caller);
+      this.compactingCallers.set(runId, callers);
+      return;
+    }
+    callers.delete(caller);
+    if (callers.size === 0) {
+      this.compactingCallers.delete(runId);
+    }
+  }
 
   /**
    * Per session key, the context a conversation held when it was first
@@ -3942,6 +3959,7 @@ export class TeamExecutorService
     this.approvals.sweepDeferred(runId);
     this.teamNotes?.forgetRun(runId);
     this.runOutcomes?.forgetRun(runId);
+    this.compactingCallers.delete(runId);
     this.flags?.forgetRun(runId);
     this.milestones?.forgetRun(runId);
     this.stages?.forget(runId);
@@ -4760,6 +4778,8 @@ export class TeamExecutorService
         conversationId: callerConversationOf(caller),
         callId: this.callBroker.callAnsweredBy(runId, caller),
       }),
+      compacting: (caller: string) =>
+        this.compactingCallers.get(runId)?.has(caller) === true,
     };
     const brokers = [this.runOutcomes, this.milestones].filter(
       (broker) => broker !== undefined,
@@ -8304,6 +8324,11 @@ export class TeamExecutorService
       // This turn's compaction, until the row recording it is written — the
       // chat path's `compactions`, for a member's or a callee's own window.
       const compactions = new CompactionRows();
+      const carriedRows =
+        extras.compaction === true &&
+        adapter.geniroCommandFor(AUTO_COMPACT_COMMAND)?.replacesSession === true
+          ? new CarriedCompactionRows()
+          : null;
       let compactingAnnounced = false;
       const announceCompacting = (on: boolean): void => {
         if (compactingAnnounced === on) {
@@ -9026,7 +9051,25 @@ export class TeamExecutorService
               ...(callContext ? { callId: callContext.callId } : {}),
             });
           }
-          if (mapped) {
+          const rowOwner = {
+            nodeId: node.id,
+            ...(callContext ? { callId: callContext.callId } : {}),
+          };
+          if (carriedRows !== null && ended) {
+            for (const row of carriedRows.endingRows(
+              arrived === 'completed',
+              finalText,
+              { preTokens: lastContextTokens, trigger: 'auto' },
+            )) {
+              await persistItem(node.id, row.kind, row.role, {
+                ...row.payload,
+                ...rowOwner,
+              });
+            }
+          }
+          if (carriedRows?.holds(event, mapped) === true) {
+            this.partials.retire(runId, ownerKey, node.id);
+          } else if (mapped) {
             // A callee sub-turn tags every streamed item with its callId so
             // the renderer can nest the whole sub-turn under its call block —
             // unambiguous even when parallel calls hit the SAME member.
@@ -10135,25 +10178,35 @@ export class TeamExecutorService
             }).catch(() => {});
           });
         };
-        const compaction = await beginAgentTurn(
-          node,
-          command.prompt,
-          callContext
-            ? { ...callContext, resumeSessionId: turn.sessionId }
-            : undefined,
-          {
-            ...(callContext ? {} : { resumeSessionId: turn.sessionId }),
-            compaction: true,
-          },
+        const compactingCaller = callerKey(
+          node.id,
+          callContext?.conversationId ?? null,
         );
-        compactionHandles.add(compaction.handle);
+        this.noteCompacting(runId, compactingCaller, true);
+        let result: NodeTurnResult;
         try {
-          await compaction.handle.done;
-          await drained();
+          const compaction = await beginAgentTurn(
+            node,
+            command.prompt,
+            callContext
+              ? { ...callContext, resumeSessionId: turn.sessionId }
+              : undefined,
+            {
+              ...(callContext ? {} : { resumeSessionId: turn.sessionId }),
+              compaction: true,
+            },
+          );
+          compactionHandles.add(compaction.handle);
+          try {
+            await compaction.handle.done;
+            await drained();
+          } finally {
+            compactionHandles.delete(compaction.handle);
+          }
+          result = compaction.finish();
         } finally {
-          compactionHandles.delete(compaction.handle);
+          this.noteCompacting(runId, compactingCaller, false);
         }
-        const result = compaction.finish();
         if (result.outcome !== 'completed') {
           // Stopped or failed: nothing shrank, so the rule stays armed.
           return;
@@ -10189,15 +10242,6 @@ export class TeamExecutorService
                   )
                 : this.nodeStateDao.forgetContext(runId, node.id, em)
             ).catch(() => {});
-            await persistItem(node.id, 'system', null, {
-              message:
-                'Conversation compacted. The agent starts fresh from the summary above; everything before it is no longer in its context.',
-              severity: 'info',
-              // TWIN PARSER: `apps/ui/src/renderer/chats/compaction-payload.ts`'s
-              // `conversationReplaced` — the chat twin is `commitCarriedCompaction`.
-              conversationReplaced: true,
-              ...owner,
-            }).catch(() => {});
           });
         } else {
           /**

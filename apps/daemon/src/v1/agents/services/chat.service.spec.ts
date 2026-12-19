@@ -6977,18 +6977,23 @@ describe('ChatService', () => {
       // runs, so a figure left standing here is the ring's newest source and
       // it describes a conversation that has been discarded.
       expect((await runDao.getById(run.id))?.contextTokens).toBeNull();
-      // `severity: 'info'` with it: this row reports the thing the user ASKED
-      // for having worked, and the renderer reads an absent severity as the
-      // loud failure chrome every other daemon notice wears — which drew a
-      // successful compaction as a red warning.
+      const compactionRows = itemDao.items.filter(
+        (item) => item.kind === 'system' && item.payload.includes('compaction'),
+      );
       expect(
-        itemDao.items.some(
-          (item) =>
-            item.kind === 'system' &&
-            item.payload.includes('Conversation compacted') &&
-            item.payload.includes('"severity":"info"'),
-        ),
-      ).toBe(true);
+        compactionRows.map((item) => JSON.parse(item.payload) as unknown),
+      ).toEqual([
+        {
+          message: 'we agreed on plan B',
+          severity: 'info',
+          compaction: {
+            preTokens: 101_500,
+            postTokens: null,
+            trigger: 'manual',
+          },
+          conversationReplaced: true,
+        },
+      ]);
 
       // The NEXT turn opens on a fresh session carrying the summary — once —
       // and on a NEW process: the kept one still holds the replaced session,
@@ -7131,6 +7136,20 @@ describe('ChatService', () => {
       await turn(cursor, 'half a par', { type: 'turn_cancelled' });
 
       expect(nodeDao.cleared).toEqual([]);
+      expect(
+        itemDao.items.filter(
+          (item) =>
+            item.kind === 'message' &&
+            item.role === 'assistant' &&
+            item.payload.includes('half a par'),
+        ),
+      ).toHaveLength(1);
+      expect(
+        itemDao.items.some(
+          (item) =>
+            item.kind === 'system' && item.payload.includes('"compaction"'),
+        ),
+      ).toBe(false);
       expect((await runDao.getById(run.id))?.pendingContext).toBeFalsy();
       // The conversation is intact, so its reading is too — the clear belongs
       // to the COMMIT, not to the word `/compact`.
@@ -7160,6 +7179,141 @@ describe('ChatService', () => {
             item.payload.includes('produced no summary'),
         ),
       ).toBe(true);
+    });
+
+    describe('the summary of a compaction geniro performs', () => {
+      const assistantMessages = (
+        items: { kind: string; role: string | null }[],
+      ) =>
+        items.filter(
+          (item) => item.kind === 'message' && item.role === 'assistant',
+        );
+      const settledEvent = (statuses: RunStatusEvent[], runId: string) =>
+        statuses
+          .filter((s) => s.runId === runId && s.status === 'completed')
+          .at(-1);
+
+      it('lands as one compaction row in a quiet turn, never as an answer the agent marked', async () => {
+        const { service, cursor, itemDao, runOutcomes, statuses } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact');
+        cursor.emit({ type: 'session', sessionId: 'sess-1' });
+        cursor.emit({
+          type: 'context_progress',
+          contextTokens: 422_000,
+          contextWindowTokens: 1_000_000,
+        });
+        await drain();
+        cursor.emit({ type: 'text', text: 'Let me write the handover.' });
+        await drain();
+        expect(
+          await runOutcomes.markAnswer(
+            run.id,
+            SINGLE_AGENT_NODE,
+            'agent',
+            'final',
+          ),
+        ).toEqual({ status: 'compacting' });
+        expect(
+          await runOutcomes.recordThread(run.id, SINGLE_AGENT_NODE, 'agent', {
+            kind: 'success',
+            summary: 'handed over',
+            needsYou: null,
+            mainPage: null,
+          }),
+        ).toMatchObject({ status: 'refused' });
+        await turn(cursor, 'Передача работы: plan B');
+
+        expect(assistantMessages(itemDao.items)).toEqual([]);
+        expect(itemDao.items.some((item) => item.kind === 'answer_mark')).toBe(
+          false,
+        );
+        expect(
+          itemDao.items.some((item) => item.kind === 'thread_outcome'),
+        ).toBe(false);
+        const compactions = itemDao.items
+          .filter((item) => item.kind === 'system')
+          .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
+          .filter((payload) => payload.compaction !== undefined);
+        expect(compactions).toEqual([
+          {
+            message: 'Передача работы: plan B',
+            severity: 'info',
+            compaction: {
+              preTokens: 422_000,
+              postTokens: null,
+              trigger: 'manual',
+            },
+            conversationReplaced: true,
+          },
+        ]);
+        const end = itemDao.items.findIndex(
+          (item) => item.kind === 'turn_complete',
+        );
+        const row = itemDao.items.findIndex(
+          (item) =>
+            item.kind === 'system' && item.payload.includes('"compaction"'),
+        );
+        expect(row).toBeLessThan(end);
+        expect(settledEvent(statuses, run.id)).toMatchObject({
+          housekeeping: true,
+          summary: null,
+        });
+      });
+
+      it("marks the automatic rule's compaction as automatic", async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact', [], {
+          autoCompaction: true,
+        });
+        await turn(cursor, 'the summary');
+
+        expect(
+          itemDao.items.some(
+            (item) =>
+              item.kind === 'system' &&
+              item.payload.includes('"trigger":"auto"'),
+          ),
+        ).toBe(true);
+      });
+
+      it('leaves "/compact" with words after it an ordinary answered turn', async () => {
+        const { service, cursor, itemDao, runOutcomes, statuses } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact do it thoroughly');
+        await drain();
+        expect(
+          await runOutcomes.markAnswer(
+            run.id,
+            SINGLE_AGENT_NODE,
+            'agent',
+            'final',
+          ),
+        ).toMatchObject({ status: 'recorded' });
+        await turn(cursor, 'Here is a thorough summary.');
+
+        expect(assistantMessages(itemDao.items)).toHaveLength(1);
+        expect(itemDao.items.some((item) => item.kind === 'answer_mark')).toBe(
+          true,
+        );
+        expect(
+          itemDao.items.some(
+            (item) =>
+              item.kind === 'system' && item.payload.includes('"compaction"'),
+          ),
+        ).toBe(false);
+        expect(settledEvent(statuses, run.id)?.housekeeping).not.toBe(true);
+      });
     });
 
     it('refuses a geniro command while a turn is running, rather than queueing it', async () => {

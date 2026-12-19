@@ -4,6 +4,7 @@ import {
   type AnswerMarkOutcome,
   type AnswerMessage,
   AnswerMessageSchema,
+  COMPACTION_RECORDS_NOTHING,
   RunOutcomeAcceptanceSchema,
   type RunOutcomeInput,
   type RunOutcomeWriteOutcome,
@@ -147,6 +148,9 @@ export function answerMarkResultText(
 ): string {
   if (outcome.status === 'unavailable') {
     return `Answer not marked: ${outcome.reason}.`;
+  }
+  if (outcome.status === 'compacting') {
+    return `Answer not marked: ${COMPACTION_RECORDS_NOTHING}.`;
   }
   if (outcome.status === 'in-call') {
     return "Nothing to mark: you are answering another agent's call, so your reply goes to your caller as its result. End your turn with your full answer.";

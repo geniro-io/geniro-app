@@ -11,6 +11,7 @@ import {
 
 import type { ProfileColor } from '../../shared/contracts';
 import { plainPreview } from '../chats/brief-text';
+import { AWAITING_REPLY_TEXT } from '../chats/thread-state';
 import {
   RunStatusIcon,
   type RunStatusKind,
@@ -166,18 +167,23 @@ export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
   done: threadStatusPhrase({ status: 'completed' }),
 };
 
-/** The chip of a thread the manager awaits a reply from — a state only the board knows. */
-export const AWAITING_REPLY_TEXT = 'Awaiting reply';
 
 export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
   blocked: 'Blocked',
   working: 'Working',
-  monitoring: THREAD_STATUS_TEXT.monitoring,
   question: 'Question',
   quiet: 'Quiet',
   inactive: 'Inactive a day+',
   done: 'Done',
 };
+
+/**
+ * A card idle for over a day reads as gone still without fading its words:
+ * its title takes the hint ink and its face greys, while its status chip and
+ * labels keep their full contrast.
+ */
+export const INACTIVE_CARD_CLASS =
+  '[&_[data-slot=thread-card-title]]:text-muted-foreground [&_[data-slot=thread-card-face]]:opacity-[.55] [&_[data-slot=thread-card-face]]:grayscale';
 
 /** A card's ground by where its thread stands, always opaque: a blocked thread's red tint lies over the card colour, and nothing sits on any edge. */
 export const attentionGroundVariants = cva('bg-card', {
@@ -186,7 +192,6 @@ export const attentionGroundVariants = cva('bg-card', {
       blocked:
         'bg-[image:linear-gradient(var(--destructive-soft),var(--destructive-soft))]',
       working: '',
-      monitoring: '',
       question: '',
       quiet: '',
       inactive: '',
@@ -276,9 +281,6 @@ function glyphStatusOf(
 ): RunStatusKind | null {
   if (glyph !== null) {
     return glyph;
-  }
-  if (attention === 'monitoring') {
-    return 'monitoring';
   }
   if (attention === 'blocked') {
     return statusText === THREAD_STATUS_TEXT.failed ? 'failed' : 'needs-input';
@@ -534,7 +536,7 @@ export function ThreadCard({
         'group relative flex flex-col overflow-hidden rounded-card text-left',
         CARD_HOVER_CLASS,
         attentionGroundVariants({ attention }),
-        attention === 'inactive' && 'opacity-[.55]',
+        attention === 'inactive' && INACTIVE_CARD_CLASS,
       )}
       style={{
         width: THREAD_CARD_WIDTH,

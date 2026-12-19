@@ -552,6 +552,7 @@ import {
 } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { runLabel } from './thread-row-parts';
+import { threadStateOf } from './thread-state';
 import type { ThreadStartReader } from './thread-start-card';
 import {
   forgetThread,
@@ -1197,6 +1198,7 @@ const NO_PARAMETER_VALUES: Record<string, string> = {};
  */
 const EMPTY_RECENT_CONFIG_DIRS: readonly string[] = [];
 const NO_HELD_RUNS: ReadonlySet<string> = new Set();
+const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 const NO_WAIT_READINGS: readonly WaitReading[] = [];
 
 /** How long a link's ask to open a call card waits for the card to be drawn. */
@@ -1251,6 +1253,7 @@ export function Chats({
   onJumpToWaiting,
   heldRunIds = NO_HELD_RUNS,
   boardWaits,
+  awaitingReplyRunIds = NO_AWAITING_REPLY,
   onDismissDecision,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
@@ -1380,6 +1383,8 @@ export function Chats({
    * until it arrives, so the shell's counts never show a number short of it.
    */
   boardWaits?: ReadonlyMap<string, BoardWait> | null;
+  /** The threads whose reply the command center manager awaits, read by the shell from its board. */
+  awaitingReplyRunIds?: ReadonlySet<string>;
   /** Sets aside a finished thread's decision as the Inbox's Dismiss does; absent where nothing can. */
   onDismissDecision?: (runId: string) => void;
   /**
@@ -12240,7 +12245,7 @@ export function Chats({
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean =>
     filter === 'waiting'
       ? owedRuns.has(run.id)
-      : isWorkingFilterStatus(sidebarRunStatus(run));
+      : threadStateOf({ status: sidebarRunStatus(run) }).working;
   const listCounts = { waiting: 0, working: 0 };
   for (const section of sections) {
     for (const run of section.runs) {
@@ -14056,6 +14061,9 @@ export function Chats({
                               activity={activeActivity}
                               archived={activeRunArchived}
                               deciding={decidingRuns.has(activeRun.id)}
+                              awaitingReply={awaitingReplyRunIds.has(
+                                activeRun.id,
+                              )}
                               onUnarchive={() =>
                                 handleUnarchiveOpenRun(activeRun.id)
                               }

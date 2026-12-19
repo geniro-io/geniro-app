@@ -23,7 +23,6 @@ import { cn } from './ui/utils';
 export type ThreadAttention =
   | 'blocked'
   | 'working'
-  | 'monitoring'
   | 'question'
   | 'quiet'
   | 'inactive'
@@ -83,7 +82,6 @@ export const threadStatusChipVariants = cva(
       attention: {
         blocked: 'bg-destructive-soft [&_svg]:text-destructive',
         working: 'bg-info-soft [&_svg]:text-info',
-        monitoring: 'bg-info-soft [&_svg]:text-info',
         question: 'bg-attention-soft [&_svg]:text-attention',
         quiet: 'bg-muted text-muted-foreground',
         inactive: 'bg-muted text-muted-foreground',

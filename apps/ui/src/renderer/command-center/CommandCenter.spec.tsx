@@ -207,7 +207,7 @@ function cardOf(
       title: `Thread ${runId}`,
       createdAt,
       lastActivityAt: NOW_ISO,
-      status: 'completed',
+      status: column === 'working' ? 'running' : 'completed',
       awaiting: null,
       teamId: null,
       agentKind: 'claude',
@@ -2351,11 +2351,12 @@ describe('CommandCenter — the working tile on the canvas', () => {
     ]);
   }
 
-  it('reads a completed thread that only holds a monitor as on a monitor in the tile, not working', async () => {
+  it('counts a completed thread that only holds a monitor under working in the tile, as the chat list does', async () => {
     const card = cardOf('run-m', 'p1', 'working') as {
       run: Record<string, unknown>;
     };
     Object.assign(card.run, {
+      status: 'completed',
       holdingFor: 0,
       shellsOpen: 0,
       subagentsOut: 0,
@@ -2367,7 +2368,7 @@ describe('CommandCenter — the working tile on the canvas', () => {
     expect(
       container.querySelector('[data-slot="working-threads-tile-summary"]')!
         .textContent,
-    ).toBe('1 on a monitor');
+    ).toBe('1 working');
   });
 
   it('keeps the state legend in the one header row, beside the Needs you and Timeline toggles', async () => {

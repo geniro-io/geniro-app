@@ -16,7 +16,6 @@ import { cn } from './ui/utils';
 const ATTENTIONS: readonly ThreadAttention[] = [
   'blocked',
   'working',
-  'monitoring',
   'question',
   'quiet',
   'inactive',

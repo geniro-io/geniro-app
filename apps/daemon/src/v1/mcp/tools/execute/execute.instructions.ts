@@ -1,4 +1,12 @@
-import { HOST_RECORD_OUTCOME_TOOL } from '../../../agents/chat.types';
+import {
+  HOST_CHECK_LESSONS_TOOL,
+  HOST_LESSONS_TOOL,
+  HOST_RECORD_OUTCOME_TOOL,
+} from '../../../agents/chat.types';
+import {
+  type AnswerLane,
+  answerLaneNote,
+} from '../../../agents/utils/answer-lane';
 import {
   quotedList,
   type ScriptCapability,
@@ -10,6 +18,36 @@ import { SCRIPT_LIMITS } from '../../code-mode/script-sandbox';
 /** Claude Code cuts an MCP tool's description after this many characters. */
 export const EXECUTE_INDEX_BUDGET_CHARS = 4096;
 
+/** The one statement that a script calls every Geniro function by its namespace, which the index lines leave out. */
+export const GENIRO_PREFIX_RULE =
+  'A Geniro function is listed without its `geniro.` prefix, but a script must write it — `await geniro.<name>(input)`; a bare `<name>(input)` is not defined';
+
+/** Read off the functions the asker is offered, by name, never by a substring of the index. */
+export function answerLaneOfListing(
+  functions: ReadonlyMap<string, unknown>,
+  answeringACall: boolean,
+): AnswerLane {
+  if (answeringACall) {
+    return 'call';
+  }
+  if (functions.has(HOST_RECORD_OUTCOME_TOOL)) {
+    return 'user';
+  }
+  if (functions.has(HOST_LESSONS_TOOL)) {
+    return 'lessons';
+  }
+  return functions.has(HOST_CHECK_LESSONS_TOOL) ? 'lessons_check' : 'none';
+}
+
+function answerMarking(lane: AnswerLane): string {
+  if (lane === 'none') {
+    return '';
+  }
+  return lane === 'user'
+    ? ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`
+    : ` ${answerLaneNote(lane)}`;
+}
+
 /**
  * What a model reads about `execute`: one line per function it can call
  * first, so the whole index lies inside `EXECUTE_INDEX_BUDGET_CHARS`, then
@@ -17,9 +55,9 @@ export const EXECUTE_INDEX_BUDGET_CHARS = 4096;
  */
 export function executeInstructions(
   index: string,
-  capabilities: readonly ScriptCapability[] = [],
-  caller?: ScriptCapabilityCaller,
-  answeringACall = false,
+  capabilities: readonly ScriptCapability[],
+  caller: ScriptCapabilityCaller | undefined,
+  lane: AnswerLane,
 ): string {
   const globals = quotedList([
     'geniro',
@@ -40,12 +78,9 @@ export function executeInstructions(
     describers.length === 1
       ? '`geniro.describe(name)` gives full input and rules'
       : `\`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
-  const marking =
-    !answeringACall && index.includes(HOST_RECORD_OUTCOME_TOOL)
-      ? ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`
-      : '';
+  const marking = answerMarking(lane);
   return [
-    `Run a script against Geniro's API.${marking} Functions and the keys they need (${describe}):`,
+    `Run a script against Geniro's API.${marking} Functions and the keys they need. ${GENIRO_PREFIX_RULE} (${describe}):`,
     index,
     '',
     `Every Geniro tool is a function of the \`geniro\` object, called as \`await geniro.<name>(input)\` with the same input the tool takes. ${SCRIPT_RESULT_FORMAT} It throws a \`GeniroToolError\` (\`kind\`: \`tool\` or \`denied\`) when the tool refuses or the user denies it. Use one script for several calls — read, filter, act and summarise in code. Put every Geniro call of one step into ONE script, with \`Promise.all\` for calls that do not wait on each other, rather than several \`execute\` calls at once; and find a thing with a tool's search rather than reading a whole list page by page. A Geniro tool your list shows beside \`execute\` is also called directly for a single call. Unsure of a call's input? Read its \`describe\` first.`,

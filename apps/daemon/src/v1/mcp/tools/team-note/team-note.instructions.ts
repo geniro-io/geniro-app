@@ -1,4 +1,7 @@
 import { TEAM_NOTE_MAX_CHARS } from '../../../agents/chat.types';
+import { TEAM_NOTE_SUBJECT_EXAMPLES } from '../../../agents/utils/team-note-subject';
+
+const { pullRequest, ticket, typed } = TEAM_NOTE_SUBJECT_EXAMPLES;
 
 /** What a model reads about `team_note`. */
 export function teamNoteInstructions(): string {
@@ -11,11 +14,11 @@ export function teamNoteInstructions(): string {
     '`fact` — something you verified that the code does not make obvious (a version, where a ' +
     'setting is really read, a command that works); `pitfall` — what you tried, why it failed and ' +
     'what worked instead; `pointer` — where a result lives (a file, a pull request, a page) instead ' +
-    'of the result itself. Name what the note is about in `subject` (`pr:971`, `ticket:ABC-12`, ' +
-    '`stand:checkout-fix`): an agent called to work on that subject gets its notes first. A pointer ' +
+    `of the result itself. Name what the note is about in \`subject\` (\`${pullRequest}\`, \`${ticket}\`, ` +
+    `\`${typed[0]}\`): an agent called to work on that subject gets its notes first. A pointer ` +
     'must name one, and your newer pointer about a subject replaces your earlier one by itself, so ' +
     'write in it everything the earlier one said that still holds, or use a narrower subject ' +
-    "(`file:report.md`) for a separate result. Other kinds, and other agents' pointers, are never " +
+    `(\`${typed[1]}\`) for a separate result. Other kinds, and other agents' pointers, are never ` +
     'replaced that way. A pointer about a pull request leaves the standing notes once that pull request is merged or closed, ' +
     'so write what must outlive it as a fact or a decision. Do not use it for progress reports, "I am stuck" or questions — your ' +
     'caller hears those from your reply, ask or message_agent — nor for whole outputs, nor for what ' +

@@ -11,7 +11,10 @@ import type {
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
-import { executeInstructions } from './execute.instructions';
+import {
+  answerLaneOfListing,
+  executeInstructions,
+} from './execute.instructions';
 import { readExecute } from './execute.reader';
 import { executeSchema } from './execute.schema';
 
@@ -45,8 +48,9 @@ export class ExecuteTool extends BaseMcpTool {
 
   protected instructions(context: McpListContext): string {
     const capabilities = this.codeMode.offeredCapabilities(context);
+    const functions = offeredFunctions(this.api(), context);
     const index = [
-      apiIndex(offeredFunctions(this.api(), context)),
+      apiIndex(functions),
       ...capabilities.flatMap((capability) =>
         [...capability.functions.values()].map(capabilityIndexLine),
       ),
@@ -57,7 +61,7 @@ export class ExecuteTool extends BaseMcpTool {
       index,
       capabilities,
       context,
-      context.conversationId !== null,
+      answerLaneOfListing(functions, context.conversationId !== null),
     );
   }
 

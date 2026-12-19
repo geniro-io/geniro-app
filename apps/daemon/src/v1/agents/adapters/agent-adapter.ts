@@ -17,6 +17,7 @@ import {
   turnInstructionParts,
 } from '../utils/agent-instructions';
 import { spawnAgentVersion } from '../utils/agent-version';
+import { answerLaneOf } from '../utils/answer-lane';
 import { buildChildEnv, registerIsolatedEnvKeys } from '../utils/child-env';
 import { childProcessHandle } from '../utils/child-handle';
 import { trackDetachedChild } from '../utils/child-journal';
@@ -2513,6 +2514,13 @@ export abstract class AgentAdapter {
       systemPrompt: input.systemPrompt,
       characterPrompt: input.characterPrompt,
       answeringACallPrompt: input.answeringACallPrompt,
+      answerLane: answerLaneOf(
+        {
+          answeringACall: Boolean(input.answeringACallPrompt?.trim()),
+          lessons: input.lessonsLane,
+        },
+        granted,
+      ),
       callSurfacePrompt: granted ? input.callSurfacePrompt : null,
     });
   }

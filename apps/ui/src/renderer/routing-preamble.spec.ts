@@ -25,7 +25,8 @@ const ROUTE_VIEWS: Record<Route['view'], boolean> = {
   more: false,
 };
 
-const PREAMBLE_START = 'export const GENIRO_UI_PREAMBLE = `';
+const PREAMBLE_START =
+  'function classicPreamble(lane: AnswerLane): string {\n  return `';
 
 /**
  * The daemon's host preamble, read from its source: the UI imports no daemon
@@ -43,7 +44,7 @@ function preamble(): string {
   const start = source.indexOf(PREAMBLE_START);
   const end = source.indexOf('`;\n', start);
   if (start < 0 || end < 0) {
-    throw new Error('GENIRO_UI_PREAMBLE is not in agent-instructions.ts');
+    throw new Error('classicPreamble is not in agent-instructions.ts');
   }
   return source
     .slice(start + PREAMBLE_START.length, end)

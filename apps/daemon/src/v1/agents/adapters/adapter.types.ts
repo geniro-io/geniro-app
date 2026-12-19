@@ -20,6 +20,7 @@ import type { AgentVersionService } from '../services/agent-version.service';
 import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
 import type { ProcessRegistry } from '../services/process-registry';
+import type { LessonsLane } from '../utils/answer-lane';
 import type {
   ModelPriceLookup,
   ModelPriceProvider,
@@ -3733,6 +3734,7 @@ export interface AgentTurnInput {
    * tools are not delivered, while this text names no tool.
    */
   answeringACallPrompt?: string | null;
+  lessonsLane?: LessonsLane;
   /**
    * Tool-approval mode. `ask` blocks each permission-gated tool call on a
    * user verdict (elicitation card); `acceptEdits` auto-approves file edits
@@ -3925,6 +3927,7 @@ export type TurnInstructionInput = Pick<
   | 'systemPrompt'
   | 'characterPrompt'
   | 'answeringACallPrompt'
+  | 'lessonsLane'
   | 'callSurfacePrompt'
   | 'geniroTools'
   | 'codeModeBridges'

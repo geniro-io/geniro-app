@@ -2,6 +2,13 @@ import type { AgentEvent } from '../adapters/adapter.types';
 import type { CompactionMarker } from './compaction-rows';
 import type { MappedItem } from './event-to-item';
 
+const READER_KINDS = new Set([
+  'approval_request',
+  'turn_complete',
+  'turn_cancelled',
+  'error',
+]);
+
 /**
  * The rows of a compaction geniro performs ITSELF (`replacesSession`: the
  * agent is asked for a summary, and its next turn opens a fresh session
@@ -13,12 +20,22 @@ import type { MappedItem } from './event-to-item';
  * CLI's own compaction; on any other ending nothing was compacted, so what was
  * held is written as the messages it was.
  *
+ * Every other row the turn writes on the way, but its ending and a card that
+ * waits on the user, carries `compactionTurn`: housekeeping, never news to
+ * the reader.
+ *
  * TWIN PARSER: `apps/ui/src/renderer/chats/compaction-payload.ts` reads a
  * compaction row that also carries `conversationReplaced` as a turn that did
- * nothing but compact (`compactionOnlyTurnEnds`), whatever else it holds.
+ * nothing but compact (`compactionOnlyTurnEnds`), whatever else it holds, and
+ * `compactionTurn` as a row that is no new message (`writtenByCompaction`).
  */
 export class CarriedCompactionRows {
   private readonly held: MappedItem[] = [];
+
+  /** The mark on a row of `kind` this turn writes. */
+  mark(kind: string): { compactionTurn?: true } {
+    return READER_KINDS.has(kind) ? {} : { compactionTurn: true };
+  }
 
   /** Whether `mapped` is held here instead of being written now. */
   holds(event: AgentEvent, mapped: MappedItem | null): boolean {

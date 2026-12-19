@@ -9353,6 +9353,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
                     mapped.kind,
                     endsReasoningStretch(event),
                   ),
+                  ...carriedRows?.mark(mapped.kind),
                 },
               );
             }

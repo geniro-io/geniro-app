@@ -88,6 +88,21 @@ export function conversationReplaced(payload: unknown): boolean {
 }
 
 /**
+ * Whether this row is a step the agent took on its way to the summary of a
+ * compaction geniro performs: housekeeping, never news to the reader.
+ *
+ * TWIN PARSER: `apps/daemon/src/v1/agents/utils/carried-compaction-rows.ts`
+ * stamps `compactionTurn` on those rows (`CarriedCompactionRows.markOf`).
+ */
+export function writtenByCompaction(payload: unknown): boolean {
+  return (
+    payload !== null &&
+    typeof payload === 'object' &&
+    (payload as { compactionTurn?: unknown }).compactionTurn === true
+  );
+}
+
+/**
  * Does this row end the stretch of transcript a context reading may be taken
  * from? True for either kind of compaction — the CLI's own and geniro's.
  *

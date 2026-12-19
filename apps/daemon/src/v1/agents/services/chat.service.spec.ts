@@ -7264,6 +7264,57 @@ describe('ChatService', () => {
         });
       });
 
+      it('marks the steps taken on the way to the summary as the compaction’s own, and nothing else', async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact');
+        cursor.emit({
+          type: 'tool_call',
+          id: 'mark',
+          name: 'mcp__geniro__record_outcome',
+          input: { answer: 'final' },
+        });
+        cursor.emit({
+          type: 'tool_result',
+          id: 'mark',
+          name: 'mcp__geniro__record_outcome',
+          result: 'INVALID_ARGS: this turn compacts the conversation',
+          isError: true,
+        });
+        await turn(cursor, 'plan B');
+
+        const marked = (kind: string) =>
+          itemDao.items
+            .filter((item) => item.kind === kind)
+            .map(
+              (item) =>
+                (JSON.parse(item.payload) as Record<string, unknown>)
+                  .compactionTurn,
+            );
+        expect(marked('tool_call')).toEqual([true]);
+        expect(marked('tool_result')).toEqual([true]);
+        expect(marked('turn_complete')).toEqual([undefined]);
+        expect(marked('message')).toEqual([undefined]);
+      });
+
+      it('leaves the steps of an ordinary turn of the same CLI unmarked', async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact do it thoroughly');
+        cursor.emit({ type: 'tool_call', id: 't1', name: 'Read', input: {} });
+        await turn(cursor, 'Here is a thorough summary.');
+
+        expect(
+          itemDao.items.some((item) => item.payload.includes('compactionTurn')),
+        ).toBe(false);
+      });
+
       it('streams none of the summary as live reply text while it is written', async () => {
         const { service, cursor, partials } = setup();
         const run = await service.createChat({

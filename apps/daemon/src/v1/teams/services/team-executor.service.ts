@@ -9116,6 +9116,7 @@ export class TeamExecutorService
                 ...(callContext ? { callId: callContext.callId } : {}),
                 ...usageOwner(mapped.kind),
                 ...turnStamp(mapped.kind, callContext?.callId ?? null),
+                ...carriedRows?.mark(mapped.kind),
                 ...(mapped.kind === 'turn_complete'
                   ? {
                       sessionId: capturedSessionId,

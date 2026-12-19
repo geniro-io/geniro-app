@@ -25854,6 +25854,7 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
       await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
     ).toEqual({ status: 'compacting' });
     compaction.emit({ type: 'text_delta', text: 'we agreed' });
+    compaction.emit({ type: 'tool_call', id: 'c1', name: 'Read', input: {} });
     await drain();
     expect(
       partials.snapshot(run.id).some((part) => (part.text ?? '') !== ''),
@@ -25901,6 +25902,22 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
           row.message.includes('auto-compact'),
       ),
     ).toHaveLength(1);
+    const turnRows = itemDao.items.filter(
+      (item) =>
+        item.runId === run.id &&
+        (item.kind === 'tool_call' || item.kind === 'turn_complete'),
+    );
+    expect(
+      turnRows.map((item) => [
+        item.kind,
+        (JSON.parse(item.payload) as Record<string, unknown>).compactionTurn,
+      ]),
+    ).toContainEqual(['tool_call', true]);
+    expect(
+      turnRows
+        .filter((item) => item.kind === 'turn_complete')
+        .some((item) => item.payload.includes('compactionTurn')),
+    ).toBe(false);
     expect(
       await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
     ).toMatchObject({ status: 'recorded' });

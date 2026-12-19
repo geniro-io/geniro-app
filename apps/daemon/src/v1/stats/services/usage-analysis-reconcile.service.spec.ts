@@ -1,31 +1,15 @@
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Run } from '../../runs/entity/run.entity';
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
-import { UsageCounterBackfill } from '../entity/usage-counter-backfill.entity';
-import { USAGE_JOURNAL_PASSES } from '../stats.types';
 import { emptyDelta } from '../utils/usage-counter-delta';
 import { UsageAnalysisReconcileService } from './usage-analysis-reconcile.service';
+import { UsageCounterService } from './usage-counter.service';
+import { UsageObserverService } from './usage-observer.service';
 
 type Db = Awaited<ReturnType<typeof metricLedgerDb>>;
 
-const PASS = USAGE_JOURNAL_PASSES.analysisRuns;
 const KNOWN_AT = Date.parse('2026-12-03T11:26:02.178Z');
-const CUTOFF = Date.parse('2026-12-19T09:00:00.000Z');
-
-function settleFor(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
 
 function busy(): Error {
   return Object.assign(new Error('SQLITE_BUSY: database is locked'), {
@@ -33,19 +17,34 @@ function busy(): Error {
   });
 }
 
+/** What one launch of the daemon holds: its own counter buffer, pass and observer. */
+interface Launch {
+  counters: UsageCounterService;
+  reconcile: UsageAnalysisReconcileService;
+  observer: UsageObserverService;
+}
+
 describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
   let db: Db;
-  let service: UsageAnalysisReconcileService;
 
-  const nextBoot = async (): Promise<UsageAnalysisReconcileService> => {
-    const made = new UsageAnalysisReconcileService(
+  const launch = (): Launch => {
+    const counters = new UsageCounterService(db.counterDao);
+    const reconcile = new UsageAnalysisReconcileService(
       db.em,
       db.counterDao,
       db.runDao,
-      db.counters,
+      counters,
     );
-    await made.onModuleInit();
-    return made;
+    const observer = new UsageObserverService(
+      db.em,
+      db.bus,
+      db.adapters,
+      db.facts,
+      counters,
+      db.registry,
+      reconcile,
+    );
+    return { counters, reconcile, observer };
   };
 
   const analysis = (
@@ -61,36 +60,36 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
       ...extra,
     });
 
-  const capability = async (subject: string) => {
-    await db.counters.flush();
-    return (await db.counterDao.rows()).filter(
-      (row) => row.subjectKind === 'capability' && row.subject === subject,
-    );
-  };
-
-  const calls = async (subject: string): Promise<number> =>
-    (await capability(subject)).reduce((sum, row) => sum + row.calls, 0);
-
-  const startedLive = (runId: string): Promise<void> =>
-    db.observer.observeRunCreated({
-      runId,
-      createdAt: new Date().toISOString(),
-    });
-
-  /** A thread analysis started now, as the app starts one: the row, then the bus event. */
-  const startAnalysis = async (id: string): Promise<void> => {
+  /** A thread analysis started now in `app`: the row, then the event its observer counts from. */
+  const startAnalysis = async (app: Launch, id: string): Promise<void> => {
     await db.seedRun(id, {
       createdAt: new Date(),
       agentKind: 'claude',
       projectId: 'p1',
       analysisSourceRunId: `source-of-${id}`,
     });
-    await startedLive(id);
+    await app.observer.observeRunCreated({
+      runId: id,
+      createdAt: new Date().toISOString(),
+    });
   };
 
-  beforeEach(async () => {
-    db = await metricLedgerDb({ analysisPass: 'pending' });
-    await db.counterDao.registerSubjects(
+  /** The counter rows on disk: what a launch killed now would leave behind. */
+  const written = async (subject: string) =>
+    (await db.counterDao.rows()).filter(
+      (row) => row.subjectKind === 'capability' && row.subject === subject,
+    );
+
+  const writtenCalls = async (subject: string): Promise<number> =>
+    (await written(subject)).reduce((sum, row) => sum + row.calls, 0);
+
+  const flushed = async (app: Launch, subject: string): Promise<number> => {
+    await app.counters.flush();
+    return writtenCalls(subject);
+  };
+
+  const knowBoth = () =>
+    db.counterDao.registerSubjects(
       ['thread_analysis', 'team_analysis'].map((subject) => ({
         subjectKind: 'capability' as const,
         subject,
@@ -98,7 +97,10 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
       })),
       KNOWN_AT,
     );
-    service = db.reconcile;
+
+  beforeEach(async () => {
+    db = await metricLedgerDb({ analysisPass: 'pending' });
+    await knowBoth();
   });
 
   afterEach(async () => {
@@ -107,13 +109,18 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
   });
 
   it('counts the analyses a build before the fix left at zero, and one started before the pass only once', async () => {
+    const app = launch();
     await analysis('analysis-a', '05');
     await analysis('analysis-b', '08');
-    await startedLive('analysis-a');
+    await app.observer.observeRunCreated({
+      runId: 'analysis-a',
+      createdAt: new Date().toISOString(),
+    });
 
-    await service.reconcile();
+    await app.reconcile.reconcile();
 
-    expect(await capability('thread_analysis')).toMatchObject([
+    expect(await flushed(app, 'thread_analysis')).toBe(2);
+    expect(await written('thread_analysis')).toMatchObject([
       {
         agentKind: 'claude',
         projectId: 'p1',
@@ -123,38 +130,42 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
         firstAt: Date.parse('2026-12-05T10:00:00.000Z'),
       },
     ]);
-    expect(service.done).toBe(true);
+    expect(app.reconcile.done).toBe(true);
   });
 
-  it('defers every live start until the pass is done, then counts live again', async () => {
+  it('defers every live start until the pass commits, then counts live again', async () => {
+    const app = launch();
     await analysis('missed', '05');
-    await startAnalysis('before-pass');
-    expect(await calls('thread_analysis')).toBe(0);
+    await startAnalysis(app, 'before-pass');
+    expect(await flushed(app, 'thread_analysis')).toBe(0);
 
-    await service.reconcile();
-    expect(await calls('thread_analysis')).toBe(2);
+    await app.reconcile.reconcile();
+    expect(await flushed(app, 'thread_analysis')).toBe(2);
 
-    await startAnalysis('after-pass');
-    expect(await calls('thread_analysis')).toBe(3);
+    await startAnalysis(app, 'after-pass');
+    expect(await flushed(app, 'thread_analysis')).toBe(3);
   });
 
-  it('adds nothing on a repeat, whether or not its marker survived', async () => {
+  it('runs on every start and adds nothing once the counter holds the stored analyses', async () => {
     await analysis('analysis-a', '05');
     await analysis('analysis-b', '08');
-    await service.reconcile();
+    const first = launch();
+    await first.reconcile.reconcile();
+    expect(await flushed(first, 'thread_analysis')).toBe(2);
+
+    const second = launch();
+    await second.reconcile.reconcile();
+    await second.reconcile.reconcile();
+    expect(await flushed(second, 'thread_analysis')).toBe(2);
 
     await analysis('analysis-c', '10');
-    await service.reconcile();
-    await (await nextBoot()).reconcile();
-    expect(await calls('thread_analysis')).toBe(2);
-
-    await db.em.fork().nativeDelete(UsageCounterBackfill, { source: PASS });
-    await db.counterDao.ensureBackfill(PASS, CUTOFF);
-    await (await nextBoot()).reconcile();
-    expect(await calls('thread_analysis')).toBe(3);
+    const third = launch();
+    await third.reconcile.reconcile();
+    expect(await flushed(third, 'thread_analysis')).toBe(3);
   });
 
   it('leaves out a run from before the capability was known and every run that is no thread or team analysis', async () => {
+    const app = launch();
     await analysis('analysis-old', '02');
     await analysis('analysis-in', '06');
     await analysis('lessons', '06', { analysisPurpose: 'lessons' });
@@ -169,53 +180,35 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
     });
     await analysis('plain-chat', '06', { analysisSourceRunId: null });
 
-    await service.reconcile();
+    await app.reconcile.reconcile();
+    await app.counters.flush();
 
-    expect(await capability('thread_analysis')).toMatchObject([{ calls: 1 }]);
-    expect(await capability('team_analysis')).toMatchObject([{ calls: 1 }]);
+    expect(await writtenCalls('thread_analysis')).toBe(1);
+    expect(await writtenCalls('team_analysis')).toBe(1);
     for (const other of [
       'system_analysis',
       'lessons_reflection',
       'lessons_check',
     ]) {
-      expect(await capability(other)).toEqual([]);
+      expect(await written(other)).toEqual([]);
     }
   });
 
-  it('counts two analyses an earlier build missed beside one started live after the cutoff, three in all, and stays at three', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(CUTOFF + 2 * 60 * 60_000);
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    await analysis('missed-a', '05');
-    await analysis('missed-b', '08');
-    await db.seedRun('live-after-cutoff', {
-      createdAt: new Date(CUTOFF + 60 * 60_000),
-      agentKind: 'claude',
-      projectId: 'p1',
-      analysisSourceRunId: 'source-of-live',
-    });
-    await startedLive('live-after-cutoff');
-
-    await service.reconcile();
-    expect(await calls('thread_analysis')).toBe(3);
-
-    await db.em.fork().nativeDelete(UsageCounterBackfill, { source: PASS });
-    await db.counterDao.ensureBackfill(PASS, CUTOFF);
-    await (await nextBoot()).reconcile();
-    expect(await calls('thread_analysis')).toBe(3);
-  });
-
-  it('counts the team analyses an earlier build left at zero beside one started live, and adds nothing on a repeat', async () => {
+  it('counts the team analyses an earlier build left at zero beside one started live', async () => {
+    const app = launch();
     const team = { analysisSourceRunId: null, analysisTeamSlug: 'dev-team' };
     await analysis('team-missed-a', '05', team);
     await analysis('team-missed-b', '07', team);
     await analysis('team-live', '09', team);
-    await startedLive('team-live');
+    await app.observer.observeRunCreated({
+      runId: 'team-live',
+      createdAt: new Date().toISOString(),
+    });
 
-    await service.reconcile();
-    expect(await capability('team_analysis')).toMatchObject([
+    await app.reconcile.reconcile();
+    await app.counters.flush();
+
+    expect(await written('team_analysis')).toMatchObject([
       {
         agentKind: 'claude',
         projectId: 'p1',
@@ -223,150 +216,20 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
         firstAt: Date.parse('2026-12-05T10:00:00.000Z'),
       },
     ]);
-
-    await db.em.fork().nativeDelete(UsageCounterBackfill, { source: PASS });
-    await db.counterDao.ensureBackfill(PASS, CUTOFF);
-    await (await nextBoot()).reconcile();
-    expect(await calls('team_analysis')).toBe(3);
-  });
-
-  it('counts a start written while the pass reads the analyses exactly once', async () => {
-    await analysis('missed-a', '05');
-    await analysis('missed-b', '08');
-    const read = db.runDao.analysisUsageFacts.bind(db.runDao);
-    let concurrent: Promise<void> = Promise.resolve();
-    vi.spyOn(db.runDao, 'analysisUsageFacts').mockImplementationOnce(
-      async (from, before, em) => {
-        const facts = await read(from, before, em);
-        concurrent = (async () => {
-          await startAnalysis('live-during');
-          await db.counters.flush();
-        })();
-        await Promise.race([concurrent, settleFor(200)]);
-        return facts;
-      },
-    );
-
-    await service.reconcile();
-    await concurrent;
-
-    expect(service.done).toBe(true);
-    expect(await calls('thread_analysis')).toBe(3);
-  });
-
-  it('leaves the pass not done and writes nothing when the counters are busy, and the next pass ends at the stored analyses', async () => {
-    await analysis('missed-a', '05');
-    await analysis('missed-b', '08');
-    await startAnalysis('live-before');
-    vi.spyOn(db.counterDao, 'add').mockRejectedValueOnce(busy());
-
-    await service.runQuietly();
-    expect(service.done).toBe(false);
-    expect(await calls('thread_analysis')).toBe(0);
-
-    await startAnalysis('live-after-failure');
-    await service.reconcile();
-    expect(await calls('thread_analysis')).toBe(4);
-    await (await nextBoot()).reconcile();
-    expect(await calls('thread_analysis')).toBe(4);
-  });
-
-  it('rolls the shortfall back when the done mark cannot be written', async () => {
-    await analysis('missed-a', '05');
-    await analysis('missed-b', '08');
-    vi.spyOn(db.counterDao, 'finishBackfill').mockRejectedValueOnce(busy());
-
-    await service.runQuietly();
-    expect(service.done).toBe(false);
-    expect(await calls('thread_analysis')).toBe(0);
-
-    await (await nextBoot()).reconcile();
-    expect(await calls('thread_analysis')).toBe(2);
-  });
-
-  it('keeps a deferred start for its own flush when the counter write after the pass is busy', async () => {
-    await analysis('missed', '05');
-    await service.reconcile();
-    await startAnalysis('after-pass');
-    vi.spyOn(db.counterDao, 'add').mockRejectedValueOnce(busy());
-
-    await db.counters.flush();
-    expect(db.counters.pendingCount).toBe(1);
-    expect(await calls('thread_analysis')).toBe(2);
-  });
-
-  describe('converges on the stored analyses from any order of starts, failures and repeats', () => {
-    const moments = ['before', 'during', 'after'] as const;
-    const failures = ['none', 'counters', 'done-mark'] as const;
-    const repeats = ['same-boot', 'next-boot'] as const;
-    const cases = moments.flatMap((moment) =>
-      failures.flatMap((failure) =>
-        repeats.map((repeat) => [moment, failure, repeat] as const),
-      ),
-    );
-
-    it.each(cases)(
-      'a live start %s the pass, a %s failure, repeated on the %s',
-      async (moment, failure, repeat) => {
-        await analysis('missed-a', '05');
-        await analysis('missed-b', '08');
-        await analysis('team-missed', '06', {
-          analysisSourceRunId: null,
-          analysisTeamSlug: 'dev-team',
-        });
-        if (moment === 'before') {
-          await startAnalysis('live');
-        }
-        const read = db.runDao.analysisUsageFacts.bind(db.runDao);
-        let concurrent: Promise<void> = Promise.resolve();
-        if (moment === 'during') {
-          vi.spyOn(db.runDao, 'analysisUsageFacts').mockImplementationOnce(
-            async (from, before, em) => {
-              const facts = await read(from, before, em);
-              concurrent = (async () => {
-                await startAnalysis('live');
-                await db.counters.flush();
-              })();
-              await Promise.race([concurrent, settleFor(200)]);
-              return facts;
-            },
-          );
-        }
-        if (failure === 'counters') {
-          vi.spyOn(db.counterDao, 'add').mockRejectedValueOnce(busy());
-        }
-        if (failure === 'done-mark') {
-          vi.spyOn(db.counterDao, 'finishBackfill').mockRejectedValueOnce(
-            busy(),
-          );
-        }
-
-        await service.runQuietly();
-        await concurrent;
-        if (moment === 'after') {
-          await startAnalysis('live');
-        }
-        await (repeat === 'same-boot' ? service : await nextBoot()).reconcile();
-        await db.counters.flush();
-        await (await nextBoot()).reconcile();
-
-        expect(await calls('thread_analysis')).toBe(3);
-        expect(await calls('team_analysis')).toBe(1);
-      },
-    );
   });
 
   it('keeps a row for each agent and project, and raises each by what it lacks', async () => {
+    const app = launch();
     await analysis('claude-1', '05');
     await analysis('claude-2', '06');
     await analysis('claude-3', '07');
     await analysis('codex-1', '08', { agentKind: 'codex', projectId: null });
-    await startedLive('claude-3');
 
-    await service.reconcile();
+    await app.reconcile.reconcile();
+    await app.counters.flush();
 
     expect(
-      (await capability('thread_analysis')).map((row) => [
+      (await written('thread_analysis')).map((row) => [
         row.agentKind,
         row.projectId,
         row.calls,
@@ -380,6 +243,7 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
   });
 
   it('never lowers a counter that holds more than the analyses still stored', async () => {
+    const app = launch();
     await analysis('analysis-a', '05');
     await db.counterDao.add([
       {
@@ -396,12 +260,13 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
       },
     ]);
 
-    await service.reconcile();
+    await app.reconcile.reconcile();
 
-    expect(await capability('thread_analysis')).toMatchObject([{ calls: 5 }]);
+    expect(await writtenCalls('thread_analysis')).toBe(5);
   });
 
   it('does not count again the lessons runs and team analyses a build already counted', async () => {
+    const app = launch();
     await analysis('analysis-a', '05');
     await analysis('lessons', '06', { analysisPurpose: 'lessons' });
     await analysis('team-analysis', '06', {
@@ -421,60 +286,149 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
       })),
     );
 
-    await service.reconcile();
+    await app.reconcile.reconcile();
 
-    expect(await capability('team_analysis')).toMatchObject([{ calls: 1 }]);
-    expect(await capability('lessons_reflection')).toMatchObject([
-      { calls: 1 },
-    ]);
-    expect(await capability('thread_analysis')).toMatchObject([{ calls: 1 }]);
+    expect(await writtenCalls('team_analysis')).toBe(1);
+    expect(await writtenCalls('lessons_reflection')).toBe(1);
+    expect(await writtenCalls('thread_analysis')).toBe(1);
   });
 
-  it('waits while either capability is not known, and files the runs once both are', async () => {
+  it('checks only the capabilities it knows, and the next start checks the rest', async () => {
     const fresh = await metricLedgerDb({ analysisPass: 'pending' });
     try {
-      const waiting = fresh.reconcile;
-      await fresh.seedRun('analysis-a', {
-        createdAt: new Date('2026-12-05T10:00:00.000Z'),
-        analysisSourceRunId: 'source-of-a',
-      });
-
-      await waiting.reconcile();
-      expect(waiting.done).toBe(false);
-      expect(await fresh.counterDao.rows()).toEqual([]);
-
       await fresh.counterDao.registerSubjects(
         [{ subjectKind: 'capability', subject: 'thread_analysis', source: '' }],
         KNOWN_AT,
       );
-      await waiting.reconcile();
-      expect(waiting.done).toBe(false);
+      await fresh.seedRun('thread', {
+        createdAt: new Date('2026-12-05T10:00:00.000Z'),
+        agentKind: 'claude',
+        analysisSourceRunId: 'source-of-thread',
+      });
+      await fresh.seedRun('team', {
+        createdAt: new Date('2026-12-05T10:00:00.000Z'),
+        agentKind: 'claude',
+        analysisTeamSlug: 'dev-team',
+      });
+      const count = async (subject: string) =>
+        (await fresh.counterDao.rows())
+          .filter((row) => row.subject === subject)
+          .reduce((sum, row) => sum + row.calls, 0);
+
+      await fresh.reconcile.reconcile();
+      expect(fresh.reconcile.done).toBe(true);
+      expect([
+        await count('thread_analysis'),
+        await count('team_analysis'),
+      ]).toEqual([1, 0]);
 
       await fresh.counterDao.registerSubjects(
         [{ subjectKind: 'capability', subject: 'team_analysis', source: '' }],
         KNOWN_AT,
       );
-      await waiting.reconcile();
-      expect(waiting.done).toBe(true);
-      expect(await fresh.counterDao.rows()).toMatchObject([{ calls: 1 }]);
+      const next = new UsageAnalysisReconcileService(
+        fresh.em,
+        fresh.counterDao,
+        fresh.runDao,
+        fresh.counters,
+      );
+      await next.reconcile();
+      expect([
+        await count('thread_analysis'),
+        await count('team_analysis'),
+      ]).toEqual([1, 1]);
     } finally {
       await fresh.orm.close(true);
     }
   });
 
-  it('retries on the next launch when the read fails, and never throws', async () => {
+  it('retries when the read fails, and never throws', async () => {
+    const app = launch();
     await analysis('analysis-a', '05');
     const read = vi
       .spyOn(db.runDao, 'analysisUsageFacts')
       .mockRejectedValueOnce(new Error('database is locked'));
 
-    await expect(service.runQuietly()).resolves.toBeUndefined();
-    expect(service.done).toBe(false);
-    expect(await capability('thread_analysis')).toEqual([]);
+    await expect(app.reconcile.runQuietly()).resolves.toBeUndefined();
+    expect(app.reconcile.done).toBe(false);
+    expect(await writtenCalls('thread_analysis')).toBe(0);
 
-    await service.runQuietly();
+    await app.reconcile.runQuietly();
     expect(read).toHaveBeenCalledTimes(2);
-    expect(service.done).toBe(true);
-    expect(await capability('thread_analysis')).toMatchObject([{ calls: 1 }]);
+    expect(app.reconcile.done).toBe(true);
+    expect(await writtenCalls('thread_analysis')).toBe(1);
+  });
+
+  describe('a launch killed at any step leaves the next start with exactly the stored analyses', () => {
+    const kills = [
+      'before the read',
+      'between the reads',
+      'before the commit',
+      'after the commit, before the flush',
+      'after the flush',
+    ] as const;
+    const starts = [
+      'before the pass',
+      'during the pass',
+      'after the pass',
+    ] as const;
+    const cases = kills.flatMap((kill) =>
+      starts
+        .filter(
+          (start) => kill !== 'before the read' || start !== 'during the pass',
+        )
+        .map((start) => [kill, start] as const),
+    );
+
+    it.each(cases)('killed %s, a live start %s', async (kill, start) => {
+      await analysis('missed-a', '05');
+      await analysis('missed-b', '08');
+      await analysis('team-missed', '06', {
+        analysisSourceRunId: null,
+        analysisTeamSlug: 'dev-team',
+      });
+      const first = launch();
+      if (start === 'before the pass') {
+        await startAnalysis(first, 'live');
+      }
+      let during: Promise<void> = Promise.resolve();
+      if (start === 'during the pass') {
+        const read = db.runDao.analysisUsageFacts.bind(db.runDao);
+        vi.spyOn(db.runDao, 'analysisUsageFacts').mockImplementationOnce(
+          (from) => {
+            during = startAnalysis(first, 'live');
+            return read(from);
+          },
+        );
+      }
+      if (kill === 'between the reads') {
+        vi.spyOn(db.counterDao, 'rowsOfSubject').mockRejectedValueOnce(busy());
+      }
+      if (kill === 'before the commit') {
+        vi.spyOn(db.counterDao, 'add').mockRejectedValueOnce(busy());
+      }
+
+      if (kill !== 'before the read') {
+        await first.reconcile.runQuietly();
+      }
+      await during;
+      if (start === 'after the pass') {
+        await startAnalysis(first, 'live');
+      }
+      if (kill === 'after the flush') {
+        await first.counters.flush();
+      }
+      vi.restoreAllMocks();
+
+      const second = launch();
+      await second.reconcile.reconcile();
+      expect(await flushed(second, 'thread_analysis')).toBe(3);
+      expect(await flushed(second, 'team_analysis')).toBe(1);
+
+      const third = launch();
+      await third.reconcile.reconcile();
+      expect(await flushed(third, 'thread_analysis')).toBe(3);
+      expect(await flushed(third, 'team_analysis')).toBe(1);
+    });
   });
 });

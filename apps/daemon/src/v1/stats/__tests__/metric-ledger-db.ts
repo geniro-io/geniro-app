@@ -42,7 +42,6 @@ import { UsageObserverService } from '../services/usage-observer.service';
 import { UsageOriginRecountService } from '../services/usage-origin-recount.service';
 import { UsageRegistryService } from '../services/usage-registry.service';
 import { UsageRunFactsService } from '../services/usage-run-facts.service';
-import { USAGE_JOURNAL_PASSES } from '../stats.types';
 
 /** Each CLI's own tool-name reading, as its adapter answers `toolCallMetric`. */
 const METRICS: Record<
@@ -63,8 +62,9 @@ const CODE_MODE_ADAPTERS = {
 
 /**
  * The ledger service over an in-memory database, with helpers to feed it rows.
- * `analysisPass: 'pending'` leaves the analysis counter reconciliation to the
- * spec; by default it is done, so the observer counts analyses live.
+ * `analysisPass: 'pending'` leaves this launch's analysis counter pass to the
+ * spec; by default it has run on the empty database, so the observer counts
+ * analyses live.
  */
 export async function metricLedgerDb(
   options: { analysisPass?: 'done' | 'pending' } = {},
@@ -137,23 +137,15 @@ export async function metricLedgerDb(
     counters,
     backfill,
   );
-  if ((options.analysisPass ?? 'done') === 'done') {
-    await counterDao.ensureBackfill(
-      USAGE_JOURNAL_PASSES.analysisRuns,
-      Date.now(),
-    );
-    await counterDao.finishBackfill(
-      USAGE_JOURNAL_PASSES.analysisRuns,
-      Date.now(),
-    );
-  }
   const reconcile = new UsageAnalysisReconcileService(
     em,
     counterDao,
     runDao,
     counters,
   );
-  await reconcile.onModuleInit();
+  if ((options.analysisPass ?? 'done') === 'done') {
+    await reconcile.reconcile();
+  }
   const observer = new UsageObserverService(
     em,
     bus,
@@ -268,6 +260,7 @@ export async function metricLedgerDb(
     recount,
     observer,
     reconcile,
+    facts,
     toolUsage,
     retention,
     runDao,

@@ -175,11 +175,10 @@ export interface UsageCounterBackfillState {
   coveredFrom: number | null;
 }
 
-/** The one-time passes over what the counters are built from, each keyed by its own state row. */
+/** The one-time passes over the tool journal, each keyed by its own state row. */
 export const USAGE_JOURNAL_PASSES = {
   counterBackfill: 'tool_call_events',
   originRecount: 'tool_call_origins',
-  analysisRuns: 'analysis_runs',
 } as const;
 export type UsageJournalPass =
   (typeof USAGE_JOURNAL_PASSES)[keyof typeof USAGE_JOURNAL_PASSES];

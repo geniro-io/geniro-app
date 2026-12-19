@@ -283,8 +283,8 @@ bootstrapper.addExtension(
           await payloadRefsSwept;
           await toolOrigins?.runQuietly();
         })();
-        // Off the boot path: it raises the thread analysis counter to the
-        // analyses an earlier build left uncounted, once.
+        // Off the boot path: it raises the thread and team analysis counters
+        // to the stored analyses, on every start.
         void analysisUses?.runQuietly();
         // Off the boot path for the same reason: it re-reads from the start
         // every run scanned under an older pull-request rule — the one pass that

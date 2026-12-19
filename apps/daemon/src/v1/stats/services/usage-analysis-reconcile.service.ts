@@ -1,14 +1,9 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { UsageCounterDao } from '../dao/usage-counter.dao';
-import {
-  USAGE_JOURNAL_PASSES,
-  type UsageCounterBackfillState,
-  type UsageCounterKey,
-  type UsageCounterRow,
-} from '../stats.types';
+import type { UsageCounterKey, UsageCounterRow } from '../stats.types';
 import type { CapabilityId } from '../utils/capability-catalog';
 import {
   capabilityKey,
@@ -17,8 +12,6 @@ import {
   useDelta,
 } from '../utils/usage-counter-delta';
 import { UsageCounterService } from './usage-counter.service';
-
-const PASS = USAGE_JOURNAL_PASSES.analysisRuns;
 
 /** The analyses a build before the one that keyed an analysis by its thread kind counted none of. */
 const CAPABILITIES = [
@@ -47,26 +40,25 @@ export function isReconciledCapability(
 }
 
 /**
- * Raises, once, the thread and team analysis counters an earlier build left
- * at zero: a build before the one that keyed an analysis by its thread kind
- * counted none. For every capability, agent and project, the counter is
- * brought up to the number of those analyses the database holds from that
- * capability's first boot. Until the pass is done, this build counts no such
- * analysis live: the observer hands each start here instead
- * ({@link deferLiveUse}), so the counter rows the pass reads hold only what
- * earlier builds wrote. The pass reads the analyses and the counters and
- * writes the shortfall with its done mark in one transaction, which the
- * connection runs alone; once it commits, each deferred start the pass did not
- * read is counted live, and one it read is not counted again. A failure leaves
- * nothing written and the pass not done, and the next pass reads every stored
- * analysis again, so any order of starts, failures and repeats ends at the
- * same counters. Only ever raised: a counter that holds more than the stored
- * analyses (one counted before its run was deleted) is left as it is.
+ * Keeps the thread and team analysis counters at least at the analyses the
+ * database holds: a build before the one that keyed an analysis by its thread
+ * kind counted none, and a launch killed before it flushed a live count loses
+ * one. On every start, off the ready path, it reads the analyses created from
+ * each known capability's first boot (off the event loop), then in one
+ * transaction their counter rows, and adds the shortfall per agent and
+ * project. Until it commits, this launch counts no such analysis live: the
+ * observer hands each start here ({@link deferLiveUse}), so no counter row it
+ * reads can change under it and no start of this launch is left unflushed. Once it commits, each
+ * deferred start it did not read is counted live, and one it read is not
+ * counted again. Nothing is trusted from an earlier launch, so a kill at any
+ * point leaves at most an uncounted stored analysis, which the next start
+ * adds. Only ever raised: a counter that holds more than the stored analyses
+ * (one counted before its run was deleted) is left as it is.
  */
 @Injectable()
-export class UsageAnalysisReconcileService implements OnModuleInit {
+export class UsageAnalysisReconcileService {
   private readonly logger = new Logger(UsageAnalysisReconcileService.name);
-  private state: UsageCounterBackfillState | null = null;
+  private verified = false;
   private readonly deferred = new Map<string, DeferredUse>();
   private readonly read = new Set<string>();
 
@@ -77,25 +69,19 @@ export class UsageAnalysisReconcileService implements OnModuleInit {
     private readonly counters: UsageCounterService,
   ) {}
 
-  async onModuleInit(): Promise<void> {
-    this.state = await this.dao.ensureBackfill(PASS, Date.now());
-    if (this.done) {
-      this.countDeferred();
-    }
-  }
-
+  /** Whether this launch's pass has committed. */
   get done(): boolean {
-    return this.state?.doneAt !== null && this.state?.doneAt !== undefined;
+    return this.verified;
   }
 
   /**
    * Whether the observer leaves a thread or team analysis start to the pass:
-   * true until the pass is done; after it, true only for a run the pass
-   * itself read and counted. Synchronous, so no pass can finish between the
-   * question and the count.
+   * true until this launch's pass commits; after it, true only for a run the
+   * pass itself read and counted. Synchronous, so no pass can commit between
+   * the question and the count.
    */
   deferLiveUse(runId: string, key: UsageCounterKey, at: number): boolean {
-    if (!this.done) {
+    if (!this.verified) {
       this.deferred.set(runId, { key, at });
       return true;
     }
@@ -114,11 +100,7 @@ export class UsageAnalysisReconcileService implements OnModuleInit {
   }
 
   async reconcile(): Promise<void> {
-    const state =
-      this.state ?? (await this.dao.ensureBackfill(PASS, Date.now()));
-    this.state = state;
-    if (state.doneAt !== null) {
-      this.countDeferred();
+    if (this.verified) {
       return;
     }
     const em = this.em.fork();
@@ -131,21 +113,21 @@ export class UsageAnalysisReconcileService implements OnModuleInit {
           subject.subject === capability &&
           subject.source === '',
       );
-      if (known === undefined) {
-        return;
+      if (known !== undefined) {
+        knownSince.set(capability, known.firstKnownAt);
       }
-      knownSince.set(capability, known.firstKnownAt);
     }
-    const at = Date.now();
-    const readIds = await em.transactional(async (tx) => {
-      const facts = await this.runs.analysisUsageFacts(
-        new Date(Math.min(...knownSince.values())),
-        new Date(at + 1),
-        tx,
-      );
-      const counted = facts.filter((run) => countsAs(run, knownSince));
+    const counted =
+      knownSince.size === 0
+        ? []
+        : (
+            await this.runs.analysisUsageFacts(
+              new Date(Math.min(...knownSince.values())),
+            )
+          ).filter((run) => countsAs(run, knownSince));
+    await em.transactional(async (tx) => {
       const held = new Map<string, number>();
-      for (const capability of CAPABILITIES) {
+      for (const capability of knownSince.keys()) {
         for (const row of await this.dao.rowsOfSubject(
           { subjectKind: 'capability', subject: capability, source: '' },
           tx,
@@ -167,18 +149,11 @@ export class UsageAnalysisReconcileService implements OnModuleInit {
         }
       }
       await this.dao.add(missing, tx);
-      await this.dao.finishBackfill(PASS, at, tx);
-      return counted.map((run) => run.id);
     });
-    for (const id of readIds) {
-      this.read.add(id);
+    for (const run of counted) {
+      this.read.add(run.id);
     }
-    this.state = { ...state, doneAt: at };
-    this.countDeferred();
-  }
-
-  /** Counts the deferred starts the pass did not read, once it is done. */
-  private countDeferred(): void {
+    this.verified = true;
     for (const [runId, use] of this.deferred) {
       if (!this.read.has(runId)) {
         this.counters.add(use.key, useDelta(use.at, true));

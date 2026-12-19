@@ -62,16 +62,28 @@ function isTypedInput(target: EventTarget): boolean {
 }
 
 /**
- * How long after a press closes a full-screen view the presses that follow are
+ * How long after a tap closes a full-screen view a tap on the same spot is
  * swallowed: the second tap of a double tap would otherwise land on what the
  * view covered (the thread header's ⋯ under its ×) once a Navigation API
- * closes it between the two taps.
+ * closes it between the two taps. A tap anywhere else (a tab) goes through.
  */
 export const DOUBLE_TAP_MS = 400;
 
-function swallowFollowingTap(): void {
+/** How far from the × a tap still counts as the second tap of a double tap. */
+export const DOUBLE_TAP_SLOP_PX = 24;
+
+function swallowFollowingTap(near: DOMRect): void {
   const types = ['pointerdown', 'pointerup', 'click'] as const;
   const swallow = (event: Event): void => {
+    const { clientX, clientY } = event as MouseEvent;
+    if (
+      clientX < near.left - DOUBLE_TAP_SLOP_PX ||
+      clientX > near.right + DOUBLE_TAP_SLOP_PX ||
+      clientY < near.top - DOUBLE_TAP_SLOP_PX ||
+      clientY > near.bottom + DOUBLE_TAP_SLOP_PX
+    ) {
+      return;
+    }
     event.preventDefault();
     event.stopPropagation();
   };
@@ -392,7 +404,9 @@ export function Dialog({
                   (event.nativeEvent as Partial<PointerEvent>).pointerType ===
                     'touch'
                 ) {
-                  swallowFollowingTap();
+                  swallowFollowingTap(
+                    event.currentTarget.getBoundingClientRect(),
+                  );
                 }
                 close();
               }}>

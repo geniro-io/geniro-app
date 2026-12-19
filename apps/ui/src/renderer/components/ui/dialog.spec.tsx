@@ -146,7 +146,7 @@ describe('Dialog — the corner ✕ on a phone', () => {
 });
 
 describe('Dialog — a double tap on a full-screen view’s ✕', () => {
-  it('swallows the second tap, which would land on what the view covered, and lets the next press through', async () => {
+  it('swallows a second tap on the ×’s spot, which would land on what the view covered, and lets a tap elsewhere and the next press through', async () => {
     const topLayer = stubTopLayer();
     const under = vi.fn();
     function Covered(): React.JSX.Element {
@@ -187,6 +187,21 @@ describe('Dialog — a double tap on a full-screen view’s ✕', () => {
       document.querySelector<HTMLButtonElement>('#under')!.click();
     });
     expect(under).not.toHaveBeenCalled();
+    const tab = vi.fn();
+    const tabButton = document.createElement('button');
+    tabButton.addEventListener('click', tab);
+    document.body.append(tabButton);
+    act(() => {
+      tabButton.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          clientX: 300,
+          clientY: 800,
+        }),
+      );
+    });
+    expect(tab).toHaveBeenCalledTimes(1);
+    tabButton.remove();
 
     await act(async () => {
       await new Promise((resolve) => {

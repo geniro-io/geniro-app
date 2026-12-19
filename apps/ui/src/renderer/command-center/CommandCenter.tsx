@@ -1037,9 +1037,7 @@ export function CommandCenter({
     const card = cardOfRun.get(thread.id);
     return card === undefined
       ? []
-      : [
-          workingThreadOf(card, thread.view, 'working'),
-        ];
+      : [workingThreadOf(card, thread.view, 'working')];
   });
   const contacts = Object.fromEntries(
     shown.map((card) => [

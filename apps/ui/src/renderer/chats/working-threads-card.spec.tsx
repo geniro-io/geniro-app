@@ -273,7 +273,6 @@ describe('WorkingThreadsCard', () => {
     expect(rowsOf(el).map((row) => row.dataset.run)).toEqual(['a', 'b']);
   });
 
-
   it('leaves out the waiting count in the label when nobody waits', () => {
     const el = render([thread({ runId: 'a' }), thread({ runId: 'b' })]);
 

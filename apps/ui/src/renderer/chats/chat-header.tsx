@@ -79,10 +79,10 @@ import {
   threadStatusPhrase,
   type ThreadWaits,
 } from './run-status';
-import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
 import type { SystemChatSource } from './system-chat';
 import type { SystemChatAction } from './system-chat-actions';
 import { leadFirst } from './team-root';
+import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
 import {
   clockMs,
   formatDuration,

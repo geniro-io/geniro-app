@@ -11,12 +11,12 @@ import {
 
 import type { ProfileColor } from '../../shared/contracts';
 import { plainPreview } from '../chats/brief-text';
-import { AWAITING_REPLY_TEXT } from '../chats/thread-state';
 import {
   RunStatusIcon,
   type RunStatusKind,
   threadStatusPhrase,
 } from '../chats/run-status';
+import { AWAITING_REPLY_TEXT } from '../chats/thread-state';
 import { AttentionBar } from '../components/attention-bar';
 import { CARD_HOVER_CLASS } from '../components/card-hover';
 import { textWidth } from '../components/text-width';
@@ -166,7 +166,6 @@ export const THREAD_STATUS_TEXT: Record<ThreadCardStatus, string> = {
   failed: threadStatusPhrase({ status: 'failed' }),
   done: threadStatusPhrase({ status: 'completed' }),
 };
-
 
 export const ATTENTION_TEXT: Record<ThreadAttention, string> = {
   blocked: 'Blocked',

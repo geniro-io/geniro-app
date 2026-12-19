@@ -554,8 +554,8 @@ import {
 } from './thread-question-card';
 import { threadContextReaderOf } from './thread-question-context';
 import { runLabel } from './thread-row-parts';
-import { threadStateOf } from './thread-state';
 import type { ThreadStartReader } from './thread-start-card';
+import { threadStateOf } from './thread-state';
 import {
   forgetThread,
   readThreadFlag,

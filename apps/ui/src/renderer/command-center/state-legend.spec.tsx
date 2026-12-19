@@ -24,7 +24,6 @@ describe('legendCounts', () => {
       quiet: 3,
     });
   });
-
 });
 
 describe('StateLegend', () => {
@@ -61,7 +60,6 @@ describe('StateLegend', () => {
       'Quiet1',
     ]);
   });
-
 
   it('drops the words but keeps the figure and the name for a screen reader when told to', () => {
     act(() =>

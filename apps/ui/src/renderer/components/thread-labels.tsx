@@ -21,12 +21,7 @@ import { cn } from './ui/utils';
 
 /** Where a thread stands for the user, which colours its card and its status chip. */
 export type ThreadAttention =
-  | 'blocked'
-  | 'working'
-  | 'question'
-  | 'quiet'
-  | 'inactive'
-  | 'done';
+  'blocked' | 'working' | 'question' | 'quiet' | 'inactive' | 'done';
 
 /** The words of a thread whose agent raised a flag for the user. */
 export const DECIDING_TEXT = 'Needs your decision';

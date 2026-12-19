@@ -19,7 +19,8 @@ export interface ThreadStateReading {
 }
 
 /** What a thread's state chip names: a run status, or a state only the board knows. */
-export type ThreadStateKind = RunStatusKind | 'awaiting-reply' | 'waiting-on-you';
+export type ThreadStateKind =
+  RunStatusKind | 'awaiting-reply' | 'waiting-on-you';
 
 export interface ThreadState {
   /** The band and the chip's tone. */

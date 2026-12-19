@@ -7,3 +7,4 @@
 
 - Agents that collect the results of several calls one by one are no longer shown a run of errors for results they already took
 - A tool call refused for its arguments shows which argument is wrong in the thread's rows for flags, memory, knowledge and browser calls, not a lone bracket, and on a phone a refused memory or knowledge save wraps so its reason can be read in full
+- The keyboard focus ring on a saved memory or knowledge row in a thread is drawn whole instead of being cut off at the row's edge, and a long memory title now ends in an ellipsis like a knowledge title

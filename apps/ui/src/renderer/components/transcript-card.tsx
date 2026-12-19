@@ -309,6 +309,23 @@ export function EventRow({
 }
 
 /**
+ * The press inside an {@link EventRow}'s words that opens a panel of entries
+ * (memory, knowledge). Its box reaches 4px past the text on each side and is
+ * capped 8px over the text's own width, so the words fit; `RowText` stops
+ * clipping while it holds the keyboard's focus, so its ring is drawn whole.
+ */
+export const EVENT_ROW_PEEK_TRIGGER_CLASS =
+  '-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] hover:bg-accent/50 hover:text-foreground';
+
+/** The words inside that press: cut to the row with an ellipsis, wrapping on a phone when `wraps`. */
+export function eventRowPeekWordsClass(wraps: boolean): string {
+  return cn(
+    'min-w-0 truncate',
+    wraps && 'max-sm:break-words max-sm:whitespace-normal',
+  );
+}
+
+/**
  * One line saying what the user answered — "You approved · pnpm db:migrate ·
  * 15:31" — with a glyph in the outcome's colour: the verdict at an answered
  * card's foot, or, given `onToggle`, a receipt that opens onto the card.

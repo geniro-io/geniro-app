@@ -6441,7 +6441,7 @@ function richFlagRows(): SeedItem[] {
 const RICH_ARGUMENT_REFUSAL = (path: string): string =>
   `INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "${path}"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]`;
 
-/** Memory and knowledge saves, refused for their arguments with a short and a long title, and one saved. */
+/** Memory and knowledge saves, refused for their arguments with a short and a long title, and one saved of each. */
 function richSaveRows(): SeedItem[] {
   const saves = [
     {
@@ -6466,6 +6466,18 @@ function richSaveRows(): SeedItem[] {
         body: 'Installs go through pnpm.',
       },
       result: 'Saved m7 (rev 1, this project, project) — Use pnpm for installs',
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title: 'Commit format',
+        whenToRead: 'Writing a commit.',
+        body: 'Commits are conventional.',
+        reason: 'Agents kept guessing the format.',
+      },
+      result:
+        'Saved `commit-format` at rev 1. Agents read it now, marked unreviewed.',
       isError: false,
     },
     {

@@ -390,6 +390,23 @@ describe('ThreadCard — content', () => {
     expect(title.title).toBe(long);
   });
 
+  it('gives the title press a 40px tall box on a phone, its text clamped inside so nothing cuts the box', () => {
+    const el = render({ onToggleCard: vi.fn() });
+
+    const title = el.querySelector<HTMLElement>(
+      '[data-slot="thread-card-title"]',
+    )!;
+    const own = [...title.classList];
+    expect(own).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+    expect(own).not.toContain('line-clamp-2');
+    expect(own).not.toContain('truncate');
+    const text = title.querySelector('[data-slot="thread-card-title-text"]')!;
+    expect(text.textContent).toBe(title.textContent);
+    expect(text.classList.contains('line-clamp-2')).toBe(true);
+  });
+
   it('runs its labels onto further lines rather than cutting them at the card’s edge', () => {
     const labels = render({
       agentLabel: 'claude',

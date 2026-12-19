@@ -365,6 +365,10 @@ function ThreadTitle({
     'min-w-0 text-left text-[13px] leading-[1.35] font-medium text-foreground max-sm:text-[15px]',
     wrap ? 'line-clamp-2 break-words' : 'block max-w-full truncate',
   );
+  const pressClassName = cn(
+    'block min-w-0 max-w-full text-left text-[13px] leading-[1.35] font-medium text-foreground max-sm:text-[15px]',
+    PHONE_TOUCH_REACH_TALL_CLASS,
+  );
   if (onOpen === undefined) {
     return (
       <span
@@ -382,10 +386,12 @@ function ThreadTitle({
       title={`Open ${identity.title}`}
       onClick={onOpen}
       className={cn(
-        className,
+        pressClassName,
         'cursor-pointer rounded-sm decoration-muted-foreground/60 underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring',
       )}>
-      {identity.title}
+      <span data-slot={`${slot}-title-text`} className={className}>
+        {identity.title}
+      </span>
     </button>
   );
 }

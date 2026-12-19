@@ -31,7 +31,7 @@ export const PHONE_TOUCH_BAR_CLASS =
 /** On a phone a full-width row (a list's section header, its fold) is at least 40px tall, its content centred as before. */
 export const PHONE_TOUCH_ROW_CLASS = 'max-sm:min-h-touch';
 
-/** A row that scrolls sideways clips whatever stands past its box, so on a phone it pads 6px above and below, which a negative margin takes back: a 28px chip's 40px press box then fits inside it. */
+/** A row or list that scrolls clips whatever stands past its box, so on a phone it pads 6px above and below, which a negative margin takes back: a 28px chip's 40px press box then fits inside it. */
 export const PHONE_TOUCH_REACH_ROW_CLASS = 'max-sm:-my-[6px] max-sm:py-[6px]';
 
 /** On a phone a press inside a sentence reaches 40px by padding that a negative margin takes back, so the line keeps its height and a press standing after it still lies above it. */

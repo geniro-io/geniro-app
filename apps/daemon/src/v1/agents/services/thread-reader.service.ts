@@ -321,6 +321,28 @@ function notReadPullRequests(
 }
 
 /** Which runs view=runs could not fold in its time, and how to go on. */
+const RUN_OUT_OF_TIME = Symbol('run out of time');
+
+/** What `work` settles with, or RUN_OUT_OF_TIME once `deadline` passes first. */
+async function beforeDeadline<T>(
+  work: Promise<T>,
+  deadline: number,
+): Promise<T | typeof RUN_OUT_OF_TIME> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<typeof RUN_OUT_OF_TIME>((resolve) => {
+    timer = setTimeout(
+      () => resolve(RUN_OUT_OF_TIME),
+      Math.max(0, deadline - Date.now()),
+    );
+  });
+  work.catch(() => undefined);
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function notFoldedRuns(runIds: readonly string[]): Answer {
   return {
     count: runIds.length,
@@ -820,7 +842,9 @@ export class ThreadReaderService {
 
   /**
    * Each analysed run folded at its snapshot; `rows`, when given, are the runs
-   * already read. Past `deadline` the rest are left unfolded and marked late.
+   * already read. The answer comes by `deadline`: a run still folding then and
+   * every run after it are left unfolded and marked late, and the one cut off
+   * starts no further read.
    */
   async foldRuns(
     analysedRuns: readonly AnalysedRun[],
@@ -829,6 +853,7 @@ export class ThreadReaderService {
   ): Promise<RunFold[]> {
     const em = this.em.fork();
     const folds: RunFold[] = [];
+    let spent = false;
     for (const [at, analysed] of analysedRuns.entries()) {
       const run =
         rows?.[at]?.analysed.runId === analysed.runId
@@ -838,44 +863,64 @@ export class ThreadReaderService {
         folds.push({ analysed, run: null, folded: null });
         continue;
       }
-      if (deadline !== undefined && Date.now() >= deadline) {
-        folds.push({ analysed, run, folded: null, late: true });
-        continue;
+      spent ||= deadline !== undefined && Date.now() >= deadline;
+      if (!spent) {
+        const cutOff = { value: false };
+        const folding = this.foldRun(analysed, run, em, cutOff);
+        const folded =
+          deadline === undefined
+            ? await folding
+            : await beforeDeadline(folding, deadline);
+        if (folded !== RUN_OUT_OF_TIME) {
+          folds.push({ analysed, run, folded });
+          continue;
+        }
+        cutOff.value = true;
+        spent = true;
       }
-      const reading = await this.timelines.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        analysed.working,
-      );
-      folds.push({
-        analysed,
-        run,
-        folded:
-          reading === null
-            ? null
-            : {
-                runId: run.id,
-                turns: reading.fold.turns,
-                lanes: reading.fold.lanes,
-                calls: reading.fold.calls,
-                wallWorkedMs: await this.wallTurns.nodeSums(
-                  analysed.runId,
-                  em,
-                  analysed.snapshotSeq,
-                ),
-                callWorkedMs: await this.callWorkedMs(
-                  analysed.runId,
-                  analysed.snapshotSeq,
-                  em,
-                ),
-                costUsd: reading.fold.totals.costUsd,
-                version: snapshotVersion(baseTeamSnapshotOf(run)),
-                ...configuredModels(run.teamSnapshot),
-                timeline: reading.timeline,
-              },
-      });
+      folds.push({ analysed, run, folded: null, late: true });
     }
     return folds;
+  }
+
+  private async foldRun(
+    analysed: AnalysedRun,
+    run: Run,
+    em: EntityManager,
+    cutOff: { readonly value: boolean },
+  ): Promise<FoldedRun | null> {
+    const reading = await this.timelines.read(
+      analysed.runId,
+      analysed.snapshotSeq,
+      analysed.working,
+    );
+    if (reading === null || cutOff.value) {
+      return null;
+    }
+    const wallWorkedMs = await this.wallTurns.nodeSums(
+      analysed.runId,
+      em,
+      analysed.snapshotSeq,
+    );
+    if (cutOff.value) {
+      return null;
+    }
+    return {
+      runId: run.id,
+      turns: reading.fold.turns,
+      lanes: reading.fold.lanes,
+      calls: reading.fold.calls,
+      wallWorkedMs,
+      callWorkedMs: await this.callWorkedMs(
+        analysed.runId,
+        analysed.snapshotSeq,
+        em,
+      ),
+      costUsd: reading.fold.totals.costUsd,
+      version: snapshotVersion(baseTeamSnapshotOf(run)),
+      ...configuredModels(run.teamSnapshot),
+      timeline: reading.timeline,
+    };
   }
 
   /**

@@ -81,27 +81,3 @@ export async function failedCallReadings(
   }
   return readings;
 }
-
-/**
- * The error text of each failed call of one run whose result row is at one
- * of `resultSeqs`, at or below `maxSeq`, read in windows of one statement
- * each and cut to what a signature needs; a row not found has no entry.
- */
-export async function failedCallErrors(
-  itemDao: Pick<ItemDao, 'rowsAtSeqs'>,
-  runId: string,
-  resultSeqs: readonly number[],
-  maxSeq: number,
-  em: EntityManager,
-  yieldTurn: () => Promise<void>,
-): Promise<Map<number, string>> {
-  const readings = await failedCallReadings(
-    itemDao,
-    runId,
-    resultSeqs,
-    maxSeq,
-    em,
-    yieldTurn,
-  );
-  return new Map([...readings].map(([seq, reading]) => [seq, reading.error]));
-}

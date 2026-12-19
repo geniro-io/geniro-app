@@ -3700,6 +3700,74 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       ]);
     });
 
+    it('signs a script by what it ended in, naming the refused call it handed on and its code, and a script error as its own', async () => {
+      const execute = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
+      const refusal = 'INVALID_ARGS: a pointer needs `subject`';
+      const envelope = (error: Record<string, string>) =>
+        JSON.stringify({ logs: [], calls: 1, error });
+      await row('source', 12, 'tool_call', {
+        id: 'toolu_x',
+        name: execute,
+        input: {},
+      });
+      await row('source', 13, 'tool_call', {
+        id: 'toolu_x#1',
+        name: `mcp__${HOST_MCP_SERVER_NAME}__memory_read`,
+        input: {},
+        parentCallId: 'toolu_x',
+      });
+      await row('source', 14, 'tool_result', {
+        id: 'toolu_x#1',
+        result: refusal,
+        isError: true,
+        parentCallId: 'toolu_x',
+      });
+      await row('source', 15, 'tool_result', {
+        id: 'toolu_x',
+        result: envelope({
+          kind: 'tool',
+          message: refusal,
+          callId: 'toolu_x#1',
+        }),
+        isError: true,
+      });
+      await row('source', 16, 'tool_call', {
+        id: 'toolu_y',
+        name: execute,
+        input: {},
+      });
+      await row('source', 17, 'tool_result', {
+        id: 'toolu_y',
+        result: envelope({ kind: 'runtime', message: 'x is not defined' }),
+        isError: true,
+      });
+
+      const answer = await reader.read(TURN(), {
+        view: 'failures',
+        runId: 'source',
+      });
+      const groups = answer.groups as Record<string, unknown>[];
+      const ofExecute = groups.filter((group) => group.tool === execute);
+
+      expect(ofExecute).toEqual([
+        expect.objectContaining({
+          signature: 'INVALID_ARGS: a pointer needs <q>',
+          rootTool: `mcp__${HOST_MCP_SERVER_NAME}__memory_read`,
+          errorCode: 'INVALID_ARGS',
+          count: 1,
+        }),
+        expect.objectContaining({
+          signature: 'x is not defined',
+          rootTool: execute,
+          errorCode: 'runtime',
+          count: 1,
+        }),
+      ]);
+      expect(groups.find((group) => group.tool === 'Bash')).not.toHaveProperty(
+        'rootTool',
+      );
+    });
+
     it('narrows the failures to one tool and to one thread', async () => {
       const geniro = await reader.read(TURN(), {
         view: 'failures',

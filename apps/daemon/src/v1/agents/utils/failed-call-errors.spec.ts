@@ -1,7 +1,17 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
 import { describe, expect, it, vi } from 'vitest';
 
-import { failedCallErrors, failedCallReadings } from './failed-call-errors';
+import { failedCallReadings } from './failed-call-errors';
+
+const failedCallErrors = async (
+  ...args: Parameters<typeof failedCallReadings>
+): Promise<Map<number, string>> =>
+  new Map(
+    [...(await failedCallReadings(...args))].map(([seq, reading]) => [
+      seq,
+      reading.error,
+    ]),
+  );
 
 const em = {} as EntityManager;
 
@@ -18,7 +28,7 @@ function itemDaoWith(rows: Map<number, string>) {
   };
 }
 
-describe('failedCallErrors', () => {
+describe('failedCallReadings error texts', () => {
   it('reads every result row in windows of one statement each, and gives a missing row no entry', async () => {
     const rows = new Map(
       Array.from({ length: 201 }, (_, seq) => [

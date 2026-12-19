@@ -49,6 +49,30 @@ export function scriptFailureOf(text: string): ScriptFailure | null {
     : { kind: error.kind, message: error.message };
 }
 
+/** Whether the script ended by handing on the error answer of a call it made, rather than by an error of its own. */
+export function handsOnCall(failure: ScriptFailure): boolean {
+  return PASSED_ON_KINDS.has(failure.kind);
+}
+
+/**
+ * The call whose error answer a script handed on: of the failed calls it made
+ * (`own`), the one whose row id the answer names; for an answer written before
+ * it named one, the only one that failed with its message, two alike linking
+ * to neither. None for a script's own error.
+ */
+export function handedOnCallOf<
+  T extends { callId: string | null; error: string },
+>(failure: ScriptFailure, own: readonly T[]): T | undefined {
+  if (!handsOnCall(failure)) {
+    return undefined;
+  }
+  if (failure.callId !== undefined) {
+    return own.find((call) => call.callId === failure.callId);
+  }
+  const sameText = own.filter((call) => call.error === failure.message);
+  return sameText.length === 1 ? sameText[0] : undefined;
+}
+
 /** One failed call with what links it to the `execute` call that made or carried it. */
 export interface IncidentCall extends FailedCall {
   /** The call's id as its result row names it; null when the row names none. */
@@ -113,22 +137,10 @@ function rootsOf(calls: readonly IncidentCall[]): Root[] {
     const carriedBy = new Map<IncidentCall, IncidentCall>();
     for (const wrapper of ordered) {
       const failure = wrapper.scriptFailure;
-      if (
-        failure === null ||
-        wrapper.callId === null ||
-        !PASSED_ON_KINDS.has(failure.kind)
-      ) {
+      if (failure === null || wrapper.callId === null) {
         continue;
       }
-      const own = children.get(wrapper.callId) ?? [];
-      const named = failure.callId;
-      const sameText = own.filter((call) => call.error === failure.message);
-      const child =
-        named === undefined
-          ? sameText.length === 1
-            ? sameText[0]
-            : undefined
-          : own.find((call) => call.callId === named);
+      const child = handedOnCallOf(failure, children.get(wrapper.callId) ?? []);
       if (child !== undefined) {
         carriedBy.set(child, wrapper);
       }

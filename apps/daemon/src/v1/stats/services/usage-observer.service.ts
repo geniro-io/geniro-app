@@ -21,7 +21,11 @@ import { toolMetricOf } from '../../agents/utils/tool-metric';
 import type { AgentKind } from '../../runs/runs.types';
 import type { UsageCounterKey } from '../stats.types';
 import type { CapabilityId } from '../utils/capability-catalog';
-import { usageKey, useDelta } from '../utils/usage-counter-delta';
+import {
+  capabilityKey,
+  usageKey,
+  useDelta,
+} from '../utils/usage-counter-delta';
 import {
   commandOf,
   isCompactionRow,
@@ -452,19 +456,6 @@ const COUNTED_KINDS = new Set<string>([
 
 function countable(item: ItemWire): boolean {
   return COUNTED_KINDS.has(item.kind) || isCompactionRow(item.payload);
-}
-
-function capabilityKey(
-  capability: CapabilityId,
-  agentKind: string | null,
-  projectId: string | null,
-): UsageCounterKey {
-  return usageKey(
-    { subjectKind: 'capability', subject: capability, source: '' },
-    agentKind,
-    'direct',
-    projectId,
-  );
 }
 
 function geniroToolKey(

@@ -805,35 +805,31 @@ export class RunDao extends BaseDao<Run> {
     for (const batch of idBatches(runIds)) {
       const rows = await this.getRepo(txEm).find(
         { id: { $in: batch } },
-        {
-          fields: [
-            'id',
-            'teamId',
-            'agentKind',
-            'createdAt',
-            'projectId',
-            'analysisPurpose',
-            'analysisSourceRunId',
-            'analysisTeamSlug',
-            'editsTeamSlug',
-            'editsProjectId',
-            'commandCenter',
-          ],
-          disableIdentityMap: true,
-        },
+        { fields: [...USAGE_FACT_FIELDS], disableIdentityMap: true },
       );
-      facts.push(
-        ...rows.map((run) => ({
-          id: run.id,
-          teamId: run.teamId,
-          agentKind: run.agentKind,
-          createdAt: run.createdAt,
-          projectId: run.projectId,
-          kind: agentFlagRunKindOf(run),
-        })),
-      );
+      facts.push(...rows.map(usageFactsOf));
     }
     return facts;
+  }
+
+  /**
+   * {@link usageFacts} of every run created in `[from, before)` that carries an
+   * analysis source — the thread analyses and the lessons runs, whichever
+   * `kind` each reads as.
+   */
+  async analysisUsageFacts(
+    from: Date,
+    before: Date,
+    txEm?: EntityManager,
+  ): Promise<RunUsageFacts[]> {
+    const rows = await this.getRepo(txEm).find(
+      {
+        analysisSourceRunId: { $ne: null },
+        createdAt: { $gte: from, $lt: before },
+      },
+      { fields: [...USAGE_FACT_FIELDS], disableIdentityMap: true },
+    );
+    return rows.map(usageFactsOf);
   }
 
   /**
@@ -2229,6 +2225,33 @@ export class RunDao extends BaseDao<Run> {
       { disableIdentityMap: true },
     );
   }
+}
+
+const USAGE_FACT_FIELDS = [
+  'id',
+  'teamId',
+  'agentKind',
+  'createdAt',
+  'projectId',
+  'analysisPurpose',
+  'analysisSourceRunId',
+  'analysisTeamSlug',
+  'editsTeamSlug',
+  'editsProjectId',
+  'commandCenter',
+] as const;
+
+function usageFactsOf(
+  run: Pick<Run, (typeof USAGE_FACT_FIELDS)[number]>,
+): RunUsageFacts {
+  return {
+    id: run.id,
+    teamId: run.teamId,
+    agentKind: run.agentKind,
+    createdAt: run.createdAt,
+    projectId: run.projectId,
+    kind: agentFlagRunKindOf(run),
+  };
 }
 
 const DIGEST_RUN_FIELDS = [

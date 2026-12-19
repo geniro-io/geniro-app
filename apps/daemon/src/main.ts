@@ -73,6 +73,7 @@ import { MigrationFailedError } from './v1/migrations/utils/migration-failed-err
 import { ShareService } from './v1/shares/services/share.service';
 import { HeldWorkSweepService } from './v1/stats/services/held-work-sweep.service';
 import { TeamLedgerService } from './v1/stats/services/team-ledger.service';
+import { UsageAnalysisReconcileService } from './v1/stats/services/usage-analysis-reconcile.service';
 import { UsageCounterBackfillService } from './v1/stats/services/usage-counter-backfill.service';
 import { UsageOriginRecountService } from './v1/stats/services/usage-origin-recount.service';
 import { StorageService } from './v1/storage/services/storage.service';
@@ -175,6 +176,7 @@ let payloadRefs: PayloadRefsSweepService | null = null;
 let memoryUsage: MemoryUsageBackfillService | null = null;
 let toolUsage: UsageCounterBackfillService | null = null;
 let toolOrigins: UsageOriginRecountService | null = null;
+let analysisUses: UsageAnalysisReconcileService | null = null;
 let memoryMarks: MemoryReviewService | null = null;
 let pullRequests: PullRequestCaptureService | null = null;
 bootstrapper.addExtension(
@@ -281,6 +283,9 @@ bootstrapper.addExtension(
           await payloadRefsSwept;
           await toolOrigins?.runQuietly();
         })();
+        // Off the boot path: it raises the thread analysis counter to the
+        // analyses an earlier build left uncounted, once.
+        void analysisUses?.runQuietly();
         // Off the boot path for the same reason: it re-reads from the start
         // every run scanned under an older pull-request rule — the one pass that
         // does, since a listing only carries a run on from its marker.
@@ -431,6 +436,7 @@ bootstrapper.addExtension(
       memoryUsage = app.get(MemoryUsageBackfillService);
       toolUsage = app.get(UsageCounterBackfillService);
       toolOrigins = app.get(UsageOriginRecountService);
+      analysisUses = app.get(UsageAnalysisReconcileService);
       memoryMarks = app.get(MemoryReviewService);
       pullRequests = app.get(PullRequestCaptureService);
 

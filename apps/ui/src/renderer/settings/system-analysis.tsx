@@ -327,7 +327,7 @@ export function SystemAnalysisPage({
               <RowText
                 wrapOnPhone
                 data-slot="system-analysis-period-count"
-                className="text-[12.5px] text-muted-foreground tabular-nums max-sm:min-h-[2lh]">
+                className="text-[12.5px] text-muted-foreground tabular-nums @max-[679px]:min-h-[2lh]">
                 {periodCount}
               </RowText>
             </Row>
@@ -346,7 +346,7 @@ export function SystemAnalysisPage({
               ) : (
                 <span
                   data-slot="system-analysis-totals"
-                  className="block max-sm:min-h-[3lh]">
+                  className="block min-h-[2lh] @max-[679px]:min-h-[3lh]">
                   {threadsText}
                 </span>
               )

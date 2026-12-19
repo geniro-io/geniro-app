@@ -360,7 +360,7 @@ describe('SystemAnalysisPage', () => {
     expect(statsApi.readScriptTurns).toHaveBeenCalledWith({ days: 7 });
   });
 
-  it('keeps the count and the totals on the phone lines they fill once answered, so Start keeps its place', async () => {
+  it('reserves the lines the count and the totals fill in a narrow panel before they are answered (classes only: the position is measured on a stand)', async () => {
     const api = fakeApi();
     let answer: (scope: SystemAnalysisScopeDto) => void = () => undefined;
     api.readSystemAnalysisScope.mockReturnValueOnce(
@@ -374,17 +374,17 @@ describe('SystemAnalysisPage', () => {
         ...container.querySelector(
           '[data-slot="system-analysis-period-count"]',
         )!.classList,
-      ].filter((name) => name.startsWith('max-sm:min-h-')),
+      ].filter((name) => name.includes('min-h-')),
       [
         ...container.querySelector('[data-slot="system-analysis-totals"]')!
           .classList,
-      ].filter((name) => name.startsWith('max-sm:min-h-')),
+      ].filter((name) => name.includes('min-h-')),
     ];
 
     expect(periodCountText()).toBe('Counting…');
     expect(reserved()).toEqual([
-      ['max-sm:min-h-[2lh]'],
-      ['max-sm:min-h-[3lh]'],
+      ['@max-[679px]:min-h-[2lh]'],
+      ['min-h-[2lh]', '@max-[679px]:min-h-[3lh]'],
     ]);
 
     await act(async () => {
@@ -394,8 +394,8 @@ describe('SystemAnalysisPage', () => {
 
     expect(periodCountText()).not.toBe('Counting…');
     expect(reserved()).toEqual([
-      ['max-sm:min-h-[2lh]'],
-      ['max-sm:min-h-[3lh]'],
+      ['@max-[679px]:min-h-[2lh]'],
+      ['min-h-[2lh]', '@max-[679px]:min-h-[3lh]'],
     ]);
   });
 

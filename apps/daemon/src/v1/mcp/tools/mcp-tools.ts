@@ -1,6 +1,7 @@
 import type { ActionBroker } from '../../agents/services/action.broker';
 import type { AnalysisBroker } from '../../agents/services/analysis.broker';
 import type { ArtifactBroker } from '../../agents/services/artifact.broker';
+import type { ArtifactPreviewService } from '../../agents/services/artifact-preview.service';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { BrowserBroker } from '../../agents/services/browser.broker';
 import type { ChartBroker } from '../../agents/services/chart.broker';
@@ -161,6 +162,7 @@ export interface McpToolDeps {
   surfaces: SurfaceBroker;
   artifacts: ArtifactBroker;
   artifactAnswers: ChatArtifactsService;
+  artifactPreviews: ArtifactPreviewService;
   browser: BrowserBroker;
   attachments: AttachmentStoreService;
   actions: ActionBroker;
@@ -267,7 +269,12 @@ function allMcpTools(deps: McpToolDeps): McpTool[] {
     new ShowComparisonTool(deps.comparisons),
     new ShowGalleryTool(deps.galleries, deps.galleryImages),
     new ShowUiTool(deps.surfaces),
-    new ShowArtifactTool(deps.artifacts, deps.shares),
+    new ShowArtifactTool(
+      deps.artifacts,
+      deps.shares,
+      deps.artifactPreviews,
+      deps.attachments,
+    ),
     new ArtifactAnswersTool(deps.artifacts, deps.artifactAnswers),
     ...createBrowserTools(deps.browser, deps.attachments),
     new ProposePlanTool(deps.plans),

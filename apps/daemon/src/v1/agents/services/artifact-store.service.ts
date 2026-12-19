@@ -64,6 +64,7 @@ import {
   readArtifactImage,
 } from '../utils/artifact-image-policy';
 import { checkArtifactMarkup } from '../utils/artifact-markup-check';
+import { renderArtifactPage, withInlineImages } from '../utils/artifact-page';
 import {
   copyPageMedia,
   type MediaBase,
@@ -146,6 +147,29 @@ type ArtifactStoreRefusal = {
 export type ArtifactPublishResult =
   { ok: true; stored: StoredArtifact } | ArtifactStoreRefusal;
 
+/** A page as a publish would serve it, never stored. */
+export interface ArtifactPreviewPage {
+  /** The page's id when the call named one or edits a published page. */
+  artifactId: string | null;
+  title: string;
+  kind: ArtifactKind | null;
+  markup: PublishedArtifactMarkup | null;
+  /** The framed document, house style and page runtime included. */
+  html: string;
+}
+
+export type ArtifactPreviewResult =
+  { ok: true; preview: ArtifactPreviewPage } | ArtifactStoreRefusal;
+
+interface PreparedPublish {
+  ok: true;
+  base: PatchBase | null;
+  source: string;
+  title: string;
+  page: PreparedPage;
+  media: PageMedia;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** What `meta.json` holds beside an artifact's versions. */
@@ -223,26 +247,14 @@ export class ArtifactStoreService {
   }
 
   /**
-   * Write one page and return what the transcript row should carry.
-   *
-   * The size is measured on the ENCODED bytes, which is the only honest limit:
-   * a page of mostly non-ASCII text is up to three times its character count,
-   * and the ceiling exists to bound what reaches the disk and the frame.
-   *
-   * An `<img>` source naming a file on this machine is copied into the artifact
-   * and the page refers to the copy, so the page keeps working after the file
-   * it was read from is gone. Every such image is checked BEFORE anything is
-   * written: a refused image refuses the whole page, and nothing of a refused
-   * page is left behind to be mistaken for a published one.
-   *
-   * Republishing under an existing id BUMPS the version and KEEPS the key, so
-   * every row ever written for this artifact goes on resolving — a rotated key
-   * would silently break the open cards above it in the same transcript.
+   * Everything a publish checks before it writes: the page or the edits resolved
+   * against the latest version, the size, the pictures read and the audio and
+   * video opened. Reads only, so a preview runs it too.
    */
-  async publish(
+  private async prepare(
     runId: string,
     artifact: HostArtifact,
-  ): Promise<ArtifactPublishResult> {
+  ): Promise<PreparedPublish | ArtifactStoreRefusal> {
     if (!UUID.test(runId)) {
       return {
         ok: false,
@@ -308,6 +320,35 @@ export class ArtifactStoreService {
         reason: `the page is ${Math.floor(storedBytes / 1024)}KB once its pictures and media are referenced, over the ${limit}KB limit — publish fewer pictures, or a smaller page`,
       };
     }
+    return { ok: true, base, source, title, page, media };
+  }
+
+  /**
+   * Write one page and return what the transcript row should carry.
+   *
+   * The size is measured on the ENCODED bytes, which is the only honest limit:
+   * a page of mostly non-ASCII text is up to three times its character count,
+   * and the ceiling exists to bound what reaches the disk and the frame.
+   *
+   * An `<img>` source naming a file on this machine is copied into the artifact
+   * and the page refers to the copy, so the page keeps working after the file
+   * it was read from is gone. Every such image is checked BEFORE anything is
+   * written: a refused image refuses the whole page, and nothing of a refused
+   * page is left behind to be mistaken for a published one.
+   *
+   * Republishing under an existing id BUMPS the version and KEEPS the key, so
+   * every row ever written for this artifact goes on resolving — a rotated key
+   * would silently break the open cards above it in the same transcript.
+   */
+  async publish(
+    runId: string,
+    artifact: HostArtifact,
+  ): Promise<ArtifactPublishResult> {
+    const prepared = await this.prepare(runId, artifact);
+    if (!prepared.ok) {
+      return prepared;
+    }
+    const { base, source, title, page, media } = prepared;
     if (this.removedRuns.has(runId)) {
       media.close();
       return { ok: false, reason: RUN_REMOVED_REASON };
@@ -411,6 +452,45 @@ export class ArtifactStoreService {
         markup,
       },
     };
+  }
+
+  /**
+   * The page a publish would store, as the frame would be served it, without
+   * writing anything: no version, no meta, no picture or media copy. Its pictures
+   * travel inline; its audio and video are checked but not copied, so they do
+   * not play.
+   */
+  async preview(
+    runId: string,
+    artifact: HostArtifact,
+  ): Promise<ArtifactPreviewResult> {
+    const prepared = await this.prepare(runId, artifact);
+    if (!prepared.ok) {
+      return prepared;
+    }
+    const { base, source, title, page, media } = prepared;
+    media.close();
+    const artifactId = base?.artifactId ?? artifact.id ?? null;
+    const dir = join(this.root, runId, artifactId ?? '');
+    const earlier = artifactId === null ? null : this.readMeta(dir);
+    const markup = this.markupOf(dir, source, earlier, base !== null);
+    const kind = artifact.kind ?? earlier?.kind ?? null;
+    const images = new Map(page.images.map((image) => [image.name, image]));
+    const html = renderArtifactPage(
+      withInlineImages(page.html, (file) => {
+        const image = images.get(file);
+        const extension = file.slice(file.lastIndexOf('.') + 1);
+        return image === undefined || !isArtifactImageExtension(extension)
+          ? null
+          : {
+              mediaType: ARTIFACT_IMAGE_MEDIA_TYPE[extension],
+              bytes: image.bytes,
+            };
+      }),
+      kind,
+      markup === null ? 'legacy' : 'components',
+    );
+    return { ok: true, preview: { artifactId, title, kind, markup, html } };
   }
 
   /**

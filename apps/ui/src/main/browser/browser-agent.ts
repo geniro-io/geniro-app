@@ -1,18 +1,21 @@
 import type { Session } from 'electron';
 
 import type { BrowserTabLabel } from '../../shared/contracts';
+import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import {
   AGENT_STOP_SENTENCE,
   AgentOp,
   navigationNeedsApproval,
 } from './browser-agent-op';
 import {
+  type ArtifactPreviewPages,
   BROWSER_SCREENSHOT_MAX_BASE64,
   type BrowserCookieInput,
   type BrowserOp,
   type BrowserReply,
   type BrowserRequest,
   browserRequestSchema,
+  type PreviewShot,
 } from './browser-agent-wire';
 import {
   type BrowserTab,
@@ -67,6 +70,8 @@ export interface BrowserAgentHost {
   ): BrowserTabLabelField[];
   /** Hosts the user opened in the chat themselves. */
   userHosts(runId: string): readonly string[];
+  /** A page `show_artifact` previews, drawn in the transcript's frame once per theme. */
+  previewArtifact(pages: ArtifactPreviewPages): Promise<PreviewShot[]>;
 }
 
 class AgentError extends Error {}
@@ -103,6 +108,7 @@ interface Done {
   png?: string;
   viewPng?: string;
   tab?: string;
+  shots?: PreviewShot[];
 }
 
 interface TabState {
@@ -1191,6 +1197,15 @@ async function execute(
   op: BrowserOp,
 ): Promise<Done> {
   switch (op.kind) {
+    case 'artifactPreview':
+      try {
+        return { text: '', shots: await host.previewArtifact(op.pages) };
+      } catch (error) {
+        if (error instanceof ArtifactPreviewTimeoutError) {
+          throw new AgentTimeoutError(error.message);
+        }
+        throw error;
+      }
     case 'open':
       return openOp(host, req, op);
     case 'navigate': {

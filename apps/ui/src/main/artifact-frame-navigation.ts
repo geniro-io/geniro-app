@@ -43,19 +43,26 @@ export function isAllowedArtifactFrameNavigation(
 }
 
 /**
- * Keeps every subframe of `contents` on an artifact page. The window's only
+ * Keeps every subframe of `contents` on an artifact page, through a navigation
+ * or a server redirect; with `only`, on that one page. The window's only
  * subframe is an artifact frame, so the guard judges nothing else; the main
- * frame stays with the top-frame guards in `index.ts`.
+ * frame stays with the top-frame guards (`pinTopFrame`).
  */
 export function guardArtifactFrameNavigations(
   contents: Pick<WebContents, 'on'>,
   daemonOriginNow: () => string | null,
+  only?: string,
 ): void {
+  const refuses = (url: string): boolean =>
+    !isAllowedArtifactFrameNavigation(url, daemonOriginNow()) ||
+    (only !== undefined && url !== only);
   contents.on('will-frame-navigate', (event) => {
-    if (
-      !event.isMainFrame &&
-      !isAllowedArtifactFrameNavigation(event.url, daemonOriginNow())
-    ) {
+    if (!event.isMainFrame && refuses(event.url)) {
+      event.preventDefault();
+    }
+  });
+  contents.on('will-redirect', (event) => {
+    if (!event.isMainFrame && refuses(event.url)) {
       event.preventDefault();
     }
   });

@@ -27,6 +27,7 @@ import {
   REMOTE_REFUSED_SETTINGS_KEYS,
 } from './app-settings';
 import { clearBrowserCache, readAppStorage } from './app-storage';
+import { refusingPreviewSenders } from './artifact-preview';
 import { runBrowserAgentRequest } from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
 import { lastDetection, readClis } from './cli-detect';
@@ -315,7 +316,7 @@ export function registerIpc(
     policy: RemotePolicy,
     fn: IpcChannelHandler,
   ): void => {
-    ipcMain.handle(channel, fn);
+    ipcMain.handle(channel, refusingPreviewSenders(fn));
     registry.register(channel, policy, fn);
   };
 

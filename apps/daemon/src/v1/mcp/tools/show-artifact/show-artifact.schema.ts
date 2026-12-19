@@ -2,6 +2,7 @@ import {
   ArtifactKindSchema,
   MAX_ARTIFACT_HTML_BYTES,
 } from '../../../agents/chat.types';
+import { UNREADABLE_CONTRAST } from '../../../browser/browser.types';
 
 /**
  * `show_artifact`'s arguments. `share` is listed only while the user lets
@@ -73,6 +74,15 @@ export function showArtifactSchema(
         enum: [...ArtifactKindSchema.options],
         description:
           'What kind of page this is, which a card names it by: plan, report, acceptance (an acceptance report), review, comparison, prototype (a mockup of another product, the one kind drawn in its own look instead of the app’s house style) or other. Send it on the first publish; a revision that leaves it out keeps it.',
+      },
+      preview: {
+        type: 'boolean',
+        description:
+          'true to SEE the page before publishing it: nothing is published, shown to the user or written as a version. ' +
+          "The page (html, or edits to the latest version) is drawn in the frame the user's chat shows pages in, " +
+          'with the house style, once in the light and once in the dark theme; the result carries both pictures ' +
+          `and the texts it measures below ${UNREADABLE_CONTRAST}:1 against the ground behind them ` +
+          '(text over a background image or a gradient is not judged). Then call again without preview to publish.',
       },
       summary: {
         type: 'string',

@@ -96,6 +96,7 @@ import { ActionBroker } from '../../agents/services/action.broker';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AnalysisBroker } from '../../agents/services/analysis.broker';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
+import type { ArtifactPreviewService } from '../../agents/services/artifact-preview.service';
 import type { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import type { BrowserBroker } from '../../agents/services/browser.broker';
 import { ChartBroker } from '../../agents/services/chart.broker';
@@ -412,6 +413,7 @@ function service(
   return new McpServerService(
     createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       questionPages: questionPages,
       commandCenters,
       commandCenterOps: new CommandCenterOpsBroker(),
@@ -5809,6 +5811,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     });
     const tools = createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -5925,6 +5928,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     );
     return createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -6261,6 +6265,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     } as unknown as TeamStoreService;
     const tool = createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -6417,6 +6422,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       };
       const tool = createMcpTools({
         threadDelivery: {} as ThreadDeliveryService,
+        artifactPreviews: {} as ArtifactPreviewService,
         commandCenters: new CommandCenterBroker(),
         commandCenterOps: new CommandCenterOpsBroker(),
         taskLinks: new TaskLinkBroker(
@@ -6582,6 +6588,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     const team = teamOf([member('lead')], { name: 'x' });
     const tools = createMcpTools({
       threadDelivery: {} as ThreadDeliveryService,
+      artifactPreviews: {} as ArtifactPreviewService,
       commandCenters: new CommandCenterBroker(),
       commandCenterOps: new CommandCenterOpsBroker(),
       taskLinks: new TaskLinkBroker(
@@ -6662,6 +6669,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
     ): ReturnType<typeof createMcpTools> =>
       createMcpTools({
         threadDelivery: {} as ThreadDeliveryService,
+        artifactPreviews: {} as ArtifactPreviewService,
         commandCenters: new CommandCenterBroker(),
         commandCenterOps: new CommandCenterOpsBroker(),
         taskLinks: new TaskLinkBroker(
@@ -9225,7 +9233,15 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
         Promise.resolve(failedInside("the card's media could not be stored")),
     } as unknown as SurfaceBroker;
     const target = new McpServerService(
-      [new ShowArtifactTool(artifacts, shares), new ShowUiTool(surfaces)],
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          {} as ArtifactPreviewService,
+          {} as AttachmentStoreService,
+        ),
+        new ShowUiTool(surfaces),
+      ],
       RUNTIME_INFO,
       new HostToolResultLedger(),
       flags,
@@ -9276,6 +9292,120 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
     ]);
   });
 
+  it('previews a page without publishing it: no row, no answers, the pictures saved and handed back with the unreadable texts', async () => {
+    const { flags } = recorder();
+    const publish = vi.fn();
+    const artifacts = {
+      canPublish: () => true,
+      inTeamRun: () => false,
+      publish,
+    } as unknown as ArtifactBroker;
+    const shares = {
+      agentsMayShare: () => false,
+    } as unknown as ShareService;
+    const preview = vi.fn(() =>
+      Promise.resolve({
+        status: 'previewed',
+        page: {
+          artifactId: 'totals',
+          title: 'Totals',
+          kind: null,
+          markup: null,
+        },
+        shots: [
+          {
+            theme: 'light',
+            png: 'bGlnaHQ=',
+            height: 320,
+            clipped: false,
+            findings: [],
+            more: 0,
+          },
+          {
+            theme: 'dark',
+            png: 'ZGFyaw==',
+            height: 320,
+            clipped: false,
+            findings: [
+              {
+                text: 'Quarterly totals',
+                color: '#ededed',
+                ground: '#ffffff',
+                ratio: 1.17,
+                where: '<p> in <g-custom label="Totals">',
+              },
+            ],
+            more: 0,
+          },
+        ],
+      }),
+    );
+    const saved: string[] = [];
+    const attachments = {
+      saveDownloaded: (_runId: string, _type: string, bytes: Buffer) => {
+        saved.push(bytes.toString());
+        return `/attachments/run-1/shot-${saved.length}.png`;
+      },
+    } as unknown as AttachmentStoreService;
+    const target = new McpServerService(
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          { preview } as unknown as ArtifactPreviewService,
+          attachments,
+        ),
+      ],
+      RUNTIME_INFO,
+      new HostToolResultLedger(),
+      flags,
+      NO_USAGE_BUS,
+      NO_USAGE_REGISTRY,
+    );
+
+    const response = await post(
+      target,
+      'run-1',
+      'qa',
+      rpc('tools/call', {
+        name: HOST_ARTIFACT_TOOL,
+        arguments: {
+          artifact_id: 'totals',
+          title: 'Totals',
+          html: '<g-custom label="Totals"><p>Quarterly totals</p></g-custom>',
+          preview: true,
+        },
+      }),
+    );
+
+    expect(publish).not.toHaveBeenCalled();
+    expect(preview).toHaveBeenCalledWith(
+      'run-1',
+      'qa',
+      expect.objectContaining({ id: 'totals', title: 'Totals' }),
+      expect.anything(),
+    );
+    expect(saved).toEqual(['light', 'dark']);
+    const result = response.json().result as {
+      content: { type: string; text?: string; data?: string }[];
+    };
+    expect(result.content.filter((part) => part.type === 'image')).toEqual([
+      { type: 'image', data: 'bGlnaHQ=', mimeType: 'image/png' },
+      { type: 'image', data: 'ZGFyaw==', mimeType: 'image/png' },
+    ]);
+    const text = result.content.find((part) => part.type === 'text')?.text;
+    expect(text).toContain('NOT published');
+    expect(text).toContain(
+      'Light theme — /attachments/run-1/shot-1.png. No text reads below 3:1 against the ground behind it.',
+    );
+    expect(text).toContain(
+      'Dark theme — /attachments/run-1/shot-2.png. Unreadable: 1 text below 3:1 against the ground behind it:',
+    );
+    expect(text).toContain(
+      '1. "Quarterly totals" — #ededed on #ffffff (1.2:1, in <p> in <g-custom label="Totals">)',
+    );
+  });
+
   it('answers a page the store refuses as an error and a page no channel can show as an outcome, neither marked as a failure inside geniro', async () => {
     const { seen, flags } = recorder();
     let answer: unknown;
@@ -9288,7 +9418,14 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
       agentsMayShare: () => false,
     } as unknown as ShareService;
     const target = new McpServerService(
-      [new ShowArtifactTool(artifacts, shares)],
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          {} as ArtifactPreviewService,
+          {} as AttachmentStoreService,
+        ),
+      ],
       RUNTIME_INFO,
       new HostToolResultLedger(),
       flags,

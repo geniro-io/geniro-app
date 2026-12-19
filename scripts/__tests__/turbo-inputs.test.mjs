@@ -61,10 +61,23 @@ describe('what a cached turbo task hashes', () => {
     }
   });
 
-  it('has a lint, a type-check and a test task for every workspace that runs them', () => {
-    assert.deepEqual(tasksOf('lint').length, 6);
-    assert.deepEqual(tasksOf('check-types').length, 6);
-    assert.deepEqual(tasksOf('test:unit').length, 6);
+  it('has a task for every lint, type-check and test script a workspace defines', () => {
+    for (const parent of ['apps', 'packages']) {
+      for (const dir of readdirSync(join(REPO, parent))) {
+        const manifest = join(REPO, parent, dir, 'package.json');
+        if (!existsSync(manifest)) {
+          continue;
+        }
+        const { name, scripts } = JSON.parse(readFileSync(manifest, 'utf8'));
+        for (const task of ['lint', 'check-types', 'test:unit']) {
+          assert.equal(
+            tasks.has(`${name}#${task}`),
+            task in scripts,
+            `${name}#${task}`,
+          );
+        }
+      }
+    }
   });
 
   describe('lint', () => {

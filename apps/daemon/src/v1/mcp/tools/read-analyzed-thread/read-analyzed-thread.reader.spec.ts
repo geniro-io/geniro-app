@@ -14,6 +14,7 @@ import type { ItemDao } from '../../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../../agents/services/agent-adapter.registry';
 import { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import {
+  LIFECYCLE_READ_MARGIN_MS,
   PAGE_BYTES,
   type ThreadReaderService,
 } from '../../../agents/services/thread-reader.service';
@@ -108,6 +109,7 @@ function tool(
     {
       readSourceOf: (turn, runId) =>
         Promise.resolve(analysedSourceOf(turn, runId)),
+      readDeadline: (startedAt: number) => startedAt + 60_000,
       ...reader,
     } as ThreadReaderService,
     teams as TeamChangeService,
@@ -1389,5 +1391,52 @@ describe('read_analyzed_thread view=instructions', () => {
         )
       ).page,
     ).toMatchObject({ error: 'NOT_A_TEAM' });
+  });
+});
+
+describe('ReadAnalyzedThreadTool — one budget for the call', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('answers READ_TIME_SPENT by half the margin past the read deadline when a read is still out, and starts nothing after it', async () => {
+    const start = 3_000_000;
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+      now: start,
+    });
+    const otherRuns = vi.fn(
+      () =>
+        new Promise<never>(() => {
+          setTimeout(() => undefined, 60_000);
+        }),
+    );
+    const totalsOf = vi.fn();
+    const reader = tool(
+      { readDeadline: (startedAt: number) => startedAt + 100 },
+      {},
+      true,
+      { otherRuns, totalsOf } as unknown as Partial<TeamHistoryService>,
+      ['newest'],
+    );
+
+    let answeredAt: number | null = null;
+    const answering = reader
+      .call(
+        'read_analyzed_thread',
+        { view: 'runs', section: 'otherRuns' },
+        CONTEXT,
+      )
+      .then((result) => {
+        answeredAt = Date.now();
+        return result;
+      });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await answering;
+
+    expect(answeredAt).toBe(start + 100 + LIFECYCLE_READ_MARGIN_MS / 2);
+    expect(JSON.stringify(result)).toContain('READ_TIME_SPENT');
+    expect(otherRuns).toHaveBeenCalledTimes(1);
+    expect(totalsOf).not.toHaveBeenCalled();
   });
 });

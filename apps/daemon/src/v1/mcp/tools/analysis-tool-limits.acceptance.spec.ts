@@ -237,7 +237,7 @@ describe('read_analyzed_thread', () => {
       new RunDao(em),
       new ItemDao(em),
       {} as never,
-      {} as never,
+      { shortestToolCallDeadlineMs: () => 60_000 } as never,
       {} as never,
       {} as never,
       {} as never,

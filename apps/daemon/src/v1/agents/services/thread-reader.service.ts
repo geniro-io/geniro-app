@@ -47,6 +47,7 @@ import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
 import {
   beforeDeadline,
+  budgetedReads,
   pastDeadline,
   RUN_OUT_OF_TIME,
 } from '../utils/before-deadline';
@@ -424,20 +425,32 @@ export class ThreadReaderService {
 
   constructor(
     private readonly em: EntityManager,
-    private readonly runDao: RunDao,
-    private readonly itemDao: ItemDao,
-    private readonly timelines: ThreadTimelineService,
+    private runDao: RunDao,
+    private itemDao: ItemDao,
+    private timelines: ThreadTimelineService,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly wallTurns: WallTurnDao,
-    private readonly outcomes: RunOutcomeHistoryService,
-    private readonly kindRows: RunKindRowsCache,
-    private readonly projectScope: ProjectScopeService,
-    private readonly projectChanges: ProjectInstructionChangeDao,
-    @Optional() private readonly goalDao?: GoalDao,
+    private wallTurns: WallTurnDao,
+    private outcomes: RunOutcomeHistoryService,
+    private kindRows: RunKindRowsCache,
+    private projectScope: ProjectScopeService,
+    private projectChanges: ProjectInstructionChangeDao,
+    @Optional() private goalDao?: GoalDao,
     @Optional() private readonly pullRequestLives?: PullRequestAfterDoneService,
-    @Optional() private readonly flagDao?: AgentFlagDao,
-    @Optional() private readonly heldWork?: HeldWorkService,
-  ) {}
+    @Optional() private flagDao?: AgentFlagDao,
+    @Optional() private heldWork?: HeldWorkService,
+  ) {
+    this.runDao = budgetedReads(runDao);
+    this.itemDao = budgetedReads(itemDao);
+    this.timelines = budgetedReads(timelines);
+    this.wallTurns = budgetedReads(wallTurns);
+    this.outcomes = budgetedReads(outcomes);
+    this.kindRows = budgetedReads(kindRows);
+    this.projectScope = budgetedReads(projectScope);
+    this.projectChanges = budgetedReads(projectChanges);
+    this.goalDao = goalDao && budgetedReads(goalDao);
+    this.flagDao = flagDao && budgetedReads(flagDao);
+    this.heldWork = heldWork && budgetedReads(heldWork);
+  }
 
   /**
    * What the run's agents, and geniro itself, flagged at or before the snapshot, oldest first —
@@ -1153,6 +1166,11 @@ export class ThreadReaderService {
    * rest of the answer needs. GitHub is read beside the fold, never after
    * it, so a slow fold leaves GitHub its whole window.
    */
+  /** The read deadline of an analysis tool call that began at `startedAt`. */
+  readDeadline(startedAt: number): number {
+    return this.lifecycleDeadline(startedAt);
+  }
+
   private lifecycleDeadline(startedAt: number): number {
     return (
       startedAt +

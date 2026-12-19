@@ -3446,6 +3446,52 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         expect(flagReads).not.toHaveBeenCalled();
       });
 
+      it('starts no read of a run’s fold past its deadline once a read crossed it, the call figures’ own included', async () => {
+        const ids = ['wf-calls-0'];
+        await seed(ids);
+        const start = 14_000_000;
+        const deadline = start + 100;
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+        const began: [string, number][] = [];
+        const rowsOfKinds = ItemDao.prototype.rowsOfKinds;
+        vi.spyOn(ItemDao.prototype, 'rowsOfKinds').mockImplementation(
+          async function (
+            this: ItemDao,
+            ...args: Parameters<ItemDao['rowsOfKinds']>
+          ) {
+            began.push([args[1].join(','), Date.now()]);
+            if (args[1].length === 1 && args[1][0] === 'call_started') {
+              await new Promise((resolve) => {
+                setTimeout(resolve, 200);
+              });
+            }
+            return rowsOfKinds.apply(this, args);
+          },
+        );
+        const turnsBySeq = vi.spyOn(WallTurnDao.prototype, 'nodeTurnsBySeq');
+        const holds = vi.fn(() => Promise.resolve(new Map()));
+        const held = newReader(undefined, { turnHoldsOf: holds });
+
+        let answeredAt: number | null = null;
+        const folding = held
+          .foldRuns(analysedOf(ids), undefined, deadline)
+          .then((folds) => {
+            answeredAt = Date.now();
+            return folds;
+          });
+        await vi.advanceTimersByTimeAsync(2_000);
+        const folds = await folding;
+
+        expect(answeredAt!).toBeLessThanOrEqual(deadline);
+        expect(folds.map(({ late }) => late)).toEqual([true]);
+        expect(began.filter(([, at]) => at >= deadline)).toEqual([]);
+        expect(turnsBySeq).not.toHaveBeenCalled();
+        expect(holds).not.toHaveBeenCalled();
+      });
+
       it('gives view=runs one budget from the start of the read to its answer, rows included', async () => {
         const ids = [
           'wf-slow-row-0',

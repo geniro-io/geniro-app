@@ -8,6 +8,7 @@ import {
   type SeqRange,
 } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
+import { budgetedReads } from '../utils/before-deadline';
 import { asRecord, asString, parseJsonColumn } from '../utils/json-util';
 import { isOwnTurnEnd } from '../utils/own-turn-end';
 import { pullRequestOutcomeKey } from '../utils/pull-request-ref';
@@ -57,9 +58,11 @@ interface QuestionCard {
 export class RunOutcomeHistoryService {
   constructor(
     private readonly em: EntityManager,
-    private readonly itemDao: ItemDao,
+    private itemDao: ItemDao,
     private readonly adapters: AgentAdapterRegistry,
-  ) {}
+  ) {
+    this.itemDao = budgetedReads(itemDao);
+  }
 
   /**
    * Every pull request the run recorded an outcome for, the most recently

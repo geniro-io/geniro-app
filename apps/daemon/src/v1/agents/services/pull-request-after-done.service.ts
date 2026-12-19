@@ -7,7 +7,11 @@ import type {
   RunPullRequestOutcomes,
 } from '../chat.types';
 import { ChatSearchIndexDao } from '../dao/chat-search-index.dao';
-import { beforeDeadline, RUN_OUT_OF_TIME } from '../utils/before-deadline';
+import {
+  beforeDeadline,
+  budgetedReads,
+  RUN_OUT_OF_TIME,
+} from '../utils/before-deadline';
 import {
   pullRequestOutcomeKey,
   readRunPullRequests,
@@ -56,9 +60,12 @@ export interface RunAtSnapshot {
 @Injectable()
 export class PullRequestAfterDoneService {
   constructor(
-    private readonly search: ChatSearchIndexDao,
-    private readonly lifecycles: PullRequestLifecycleService,
-  ) {}
+    private search: ChatSearchIndexDao,
+    private lifecycles: PullRequestLifecycleService,
+  ) {
+    this.search = budgetedReads(search);
+    this.lifecycles = budgetedReads(lifecycles);
+  }
 
   /**
    * A pull request the run's messages link to without the run having opened,
@@ -212,13 +219,21 @@ export class PullRequestAfterDoneService {
         })),
       });
     }
-    const reads = await this.lifecycles.readMany(
-      perRun
-        .filter(({ marksRead }) => marksRead)
-        .flatMap(({ entries }) => entries)
-        .filter((entry) => only === undefined || only(entry.key)),
+    const asked = await beforeDeadline(
+      () =>
+        this.lifecycles.readMany(
+          perRun
+            .filter(({ marksRead }) => marksRead)
+            .flatMap(({ entries }) => entries)
+            .filter((entry) => only === undefined || only(entry.key)),
+          deadline,
+        ),
       deadline,
     );
+    const reads =
+      asked === RUN_OUT_OF_TIME
+        ? new Map<string, PullRequestLifecycleRead>()
+        : asked;
     return new Map(
       perRun.map(({ runId, marksRead, entries }) => [
         runId,

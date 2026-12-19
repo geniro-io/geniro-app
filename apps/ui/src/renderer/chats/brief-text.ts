@@ -79,6 +79,22 @@ function plainLine(line: string): string {
     .join('');
 }
 
+const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
+
+/** The marker of a line that opens a fence, or closes the `open` one; null for any other line. */
+function fenceMarker(line: string, open: string | null): string | null {
+  const [, marker = '', rest = ''] = FENCE.exec(line) ?? [];
+  if (marker === '') {
+    return null;
+  }
+  return open === null ||
+    (marker[0] === open[0] &&
+      marker.length >= open.length &&
+      rest.trim() === '')
+    ? marker
+    : null;
+}
+
 /**
  * Agent-written markdown as plain text — its MARKERS removed, its words and
  * line breaks kept. For single-line and clamped places where a markdown
@@ -86,9 +102,21 @@ function plainLine(line: string): string {
  * `**DO NOT PARK A QUESTION.**` otherwise reaches the screen with its
  * asterisks. Emphasis is only removed where it is PAIRED at word edges, and
  * never inside a code span, so paths, globs and identifiers survive intact.
+ * A code fence's own lines go, opening and closing; the lines it holds stay
+ * exactly as written.
  */
 export function plainMarkdownText(markdown: string): string {
-  return markdown.split('\n').map(plainLine).join('\n');
+  let open: string | null = null;
+  const lines: string[] = [];
+  for (const line of markdown.split('\n')) {
+    const marker = fenceMarker(line, open);
+    if (marker !== null) {
+      open = open === null ? marker : null;
+    } else {
+      lines.push(open === null ? plainLine(line) : line);
+    }
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -100,12 +128,7 @@ export function plainMarkdownText(markdown: string): string {
  * list bullets go, code fences go, and the lines are joined with a space.
  */
 export function plainPreview(markdown: string): string {
-  const unfenced = markdown
-    .replace(CUT_LINK, '$1')
-    .split('\n')
-    .filter((line) => !/^\s*(?:`{3,}|~{3,})/.test(line))
-    .join('\n');
-  return plainMarkdownText(unfenced)
+  return plainMarkdownText(markdown.replace(CUT_LINK, '$1'))
     .split('\n')
     .map((line) => line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').trim())
     .filter((line) => line.length > 0 && !/^(?:[-*_]\s*){3,}$/.test(line))

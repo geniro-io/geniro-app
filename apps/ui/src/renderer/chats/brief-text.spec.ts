@@ -48,6 +48,43 @@ describe('plainMarkdownText', () => {
   });
 });
 
+describe('plainMarkdownText — code fences', () => {
+  it('drops the opening and the closing fence, with or without a language, and keeps the code lines', () => {
+    expect(plainMarkdownText('Run:\n```sh\npnpm test\n```\nthen stop')).toBe(
+      'Run:\npnpm test\nthen stop',
+    );
+    expect(plainMarkdownText('```\nls -la\n```')).toBe('ls -la');
+    expect(plainMarkdownText('~~~\nls -la\n~~~')).toBe('ls -la');
+    expect(plainMarkdownText('  ```json\n{"a": 1}\n  ```')).toBe('{"a": 1}');
+  });
+
+  it('keeps the lines a fence holds exactly as written', () => {
+    expect(
+      plainMarkdownText('```\nrm **/*.ts and **bold** and [a](b)\n```'),
+    ).toBe('rm **/*.ts and **bold** and [a](b)');
+  });
+
+  it('closes a fence only with a marker as long as its own and nothing after it', () => {
+    expect(plainMarkdownText('````md\n```sh\nx\n```\n````\nafter')).toBe(
+      '```sh\nx\n```\nafter',
+    );
+  });
+
+  it('keeps what follows a fence that was never closed as code', () => {
+    expect(plainMarkdownText('```sh\nnpm i\n**not bold**')).toBe(
+      'npm i\n**not bold**',
+    );
+  });
+
+  it('shows a brief with a fenced block without any lone backtick', () => {
+    const brief = 'Check the build.\n```sh\npnpm build\n```\nThen report.';
+    expect(briefParts(brief)).toEqual({
+      title: 'Check the build.',
+      rest: ['pnpm build', 'Then report.'],
+    });
+  });
+});
+
 describe('plainPreview — the sidebar row', () => {
   it('reads as one plain line: no bold markers, bullets or image syntax', () => {
     // The row printed the raw message and let CSS collapse it.

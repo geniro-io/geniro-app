@@ -25,6 +25,7 @@ import { ThreadMetricsLedgerService } from './services/thread-metrics-ledger.ser
 import { ToolCallLogRetentionService } from './services/tool-call-log-retention.service';
 import { ToolUsageService } from './services/tool-usage.service';
 import { UsageActivityRecorderService } from './services/usage-activity-recorder.service';
+import { UsageAnalysisReconcileService } from './services/usage-analysis-reconcile.service';
 import { UsageBackfillService } from './services/usage-backfill.service';
 import { UsageCounterService } from './services/usage-counter.service';
 import { UsageCounterBackfillService } from './services/usage-counter-backfill.service';
@@ -81,6 +82,7 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
     UsageRegistryService,
     UsageCounterBackfillService,
     UsageOriginRecountService,
+    UsageAnalysisReconcileService,
     UsageObserverService,
     ToolCallLogRetentionService,
     ToolUsageService,

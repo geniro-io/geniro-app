@@ -667,6 +667,271 @@ describe('foldSystemDigest', () => {
   });
 });
 
+const POINTER_REFUSAL =
+  'a pointer needs `subject`: what it is about, like "pr:971" or "file:docs/api.md"';
+
+/** A call a script made, as its own result row records it. */
+function innerFailure(
+  tool: string,
+  seq: number,
+  error: string,
+  executeId: string,
+  index = 1,
+): DigestFailedCall {
+  return {
+    ...failed(tool, 'geniro', seq, error),
+    callId: `${executeId}#${index}`,
+    parentCallId: executeId,
+  };
+}
+
+/** The `execute` call that ended in an error, with the envelope its result row holds. */
+function executeFailure(
+  seq: number,
+  executeId: string,
+  kind: string,
+  message: string,
+): DigestFailedCall {
+  return {
+    ...failed(
+      'execute',
+      'geniro',
+      seq,
+      JSON.stringify({
+        logs: [],
+        calls: 1,
+        error: { kind, message },
+        started: {
+          note: 'These calls started before the script failed.',
+          calls: [],
+        },
+      }),
+    ),
+    callId: executeId,
+    parentCallId: null,
+    scriptFailure: { kind, message },
+  };
+}
+
+describe('foldSystemDigest incidents', () => {
+  it('counts a refusal a script passed on once as an incident, though its two rows are both failed calls', () => {
+    const digest = fold({
+      candidates: [
+        candidate('c0cdd2ef', {
+          failedTools: [
+            innerFailure('pointer', 9537, POINTER_REFUSAL, 'toolu_a'),
+            executeFailure(9538, 'toolu_a', 'tool', POINTER_REFUSAL),
+          ],
+        }),
+      ],
+    });
+
+    expect(digest.totals.failedToolCalls).toBe(2);
+    expect(digest.totals.failedToolCallsByKind?.geniro).toBe(2);
+    expect(digest.threads[0]?.signals.failedToolCalls).toBe(2);
+    expect(digest.geniroIncidents).toEqual({
+      rawFailedCalls: 2,
+      incidents: 1,
+      groups: 1,
+      rows: [
+        {
+          rootTool: 'pointer',
+          errorCode: null,
+          signature: 'a pointer needs <q>: what it is about, like <q> or <q>',
+          incidents: 1,
+          calls: 2,
+          threads: 1,
+          readable: true,
+          example: { runId: 'c0cdd2ef', seq: 9537 },
+          wrapperSeq: 9538,
+          error: POINTER_REFUSAL,
+        },
+      ],
+    });
+  });
+
+  it("signs an execute failure by what the script's error says, so one cause is one group and every call is still counted", () => {
+    const digest = fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: [
+            executeFailure(
+              10,
+              'toolu_a',
+              'runtime',
+              'TypeError: x is undefined',
+            ),
+            executeFailure(
+              20,
+              'toolu_b',
+              'runtime',
+              'TypeError: y is undefined',
+            ),
+            executeFailure(
+              30,
+              'toolu_c',
+              'calls',
+              'the script made more than 200 calls',
+            ),
+            executeFailure(
+              40,
+              'toolu_d',
+              'calls',
+              'the script made more than 150 calls',
+            ),
+          ],
+        }),
+      ],
+    });
+    const errors = digest.geniroToolErrors ?? [];
+
+    expect(digest.totals.failedToolCalls).toBe(4);
+    expect(errors.map((error) => [error.signature, error.count])).toEqual([
+      ['the script made more than # calls', 2],
+      ['TypeError: x is undefined', 1],
+      ['TypeError: y is undefined', 1],
+    ]);
+    expect(errors[0]?.error).toBe('the script made more than 200 calls');
+    expect(digest.threads[0]?.geniroToolErrors?.[0]?.signature).toBe(
+      'the script made more than # calls',
+    );
+  });
+
+  it("does not merge two independent child refusals with the script's own runtime error", () => {
+    const digest = fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: [
+            innerFailure('pointer', 1, POINTER_REFUSAL, 'toolu_a', 1),
+            innerFailure(
+              'await_agent',
+              2,
+              'NO_SUCH_CALL: call 7',
+              'toolu_a',
+              2,
+            ),
+            executeFailure(
+              3,
+              'toolu_a',
+              'runtime',
+              'TypeError: x is undefined',
+            ),
+          ],
+        }),
+      ],
+    });
+
+    expect(digest.geniroIncidents).toMatchObject({
+      rawFailedCalls: 3,
+      incidents: 3,
+      groups: 3,
+    });
+    expect(
+      digest.geniroIncidents?.rows.map((row) => [
+        row.rootTool,
+        row.errorCode,
+        row.calls,
+        row.wrapperSeq,
+      ]),
+    ).toEqual([
+      ['await_agent', 'NO_SUCH_CALL', 1, null],
+      ['execute', 'runtime', 1, null],
+      ['pointer', null, 1, null],
+    ]);
+  });
+
+  it('names an incident example from a thread the digest reads, and marks one only an unread thread has', () => {
+    const ranked = Array.from({ length: USER_THREADS }, (_, index) =>
+      candidate(`read-${String(index).padStart(2, '0')}`, {
+        analysisRefusals: 1,
+        failedTools: [failed('goals', 'geniro', 1, 'INVALID_ARGS: no goal 4')],
+      }),
+    );
+    const unread = candidate('unread', {
+      lastActivityAt: new Date('2026-11-02T10:00:00.000Z'),
+      failedTools: [
+        innerFailure('browser_click', 9, 'NO_SUCH_TAB: tab 3', 'toolu_u'),
+        executeFailure(10, 'toolu_u', 'tool', 'NO_SUCH_TAB: tab 3'),
+      ],
+    });
+
+    const digest = fold({ candidates: [unread, ...ranked] });
+    const rows = digest.geniroIncidents?.rows ?? [];
+
+    expect(rows.find((row) => row.rootTool === 'goals')).toMatchObject({
+      incidents: USER_THREADS,
+      calls: USER_THREADS,
+      threads: USER_THREADS,
+      readable: true,
+    });
+    expect(rows.find((row) => row.rootTool === 'browser_click')).toMatchObject({
+      incidents: 1,
+      calls: 2,
+      readable: false,
+      example: { runId: 'unread', seq: 9 },
+      wrapperSeq: 10,
+    });
+  });
+
+  it('lists the first SYSTEM_DIGEST_TOOL_ERRORS incident groups and counts every one', () => {
+    const tools = Array.from(
+      { length: SYSTEM_DIGEST_TOOL_ERRORS + 2 },
+      (_, index) => `tool_${String(index).padStart(2, '0')}`,
+    );
+    const digest = fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: tools.map((tool, index) =>
+            failed(tool, 'geniro', 100 + index, 'NOT_FOUND'),
+          ),
+        }),
+      ],
+    });
+
+    expect(digest.geniroIncidents?.groups).toBe(tools.length);
+    expect(digest.geniroIncidents?.incidents).toBe(tools.length);
+    expect(digest.geniroIncidents?.rows).toHaveLength(
+      SYSTEM_DIGEST_TOOL_ERRORS,
+    );
+  });
+
+  it('reports no incident when no geniro call failed', () => {
+    const digest = fold({
+      candidates: [candidate('busy', { failedTools: [failed('Bash', null)] })],
+      flags: [flag('busy', 'work')],
+    });
+
+    expect(digest.geniroIncidents).toEqual({
+      rawFailedCalls: 0,
+      incidents: 0,
+      groups: 0,
+      rows: [],
+    });
+  });
+
+  it('keeps the incidents through the schema a frozen digest is read with, and reads a digest frozen without them', () => {
+    const digest = fold({
+      candidates: [
+        candidate('busy', {
+          failedTools: [
+            innerFailure('pointer', 1, POINTER_REFUSAL, 'toolu_a'),
+            executeFailure(2, 'toolu_a', 'tool', POINTER_REFUSAL),
+          ],
+        }),
+      ],
+    });
+    const frozenBefore = { ...digest, geniroIncidents: undefined };
+
+    expect(digest.geniroIncidents?.incidents).toBe(1);
+    expect(SystemDigestSchema.parse(digest).geniroIncidents).toEqual(
+      digest.geniroIncidents,
+    );
+    expect(SystemDigestSchema.parse(frozenBefore).geniroIncidents).toBe(
+      undefined,
+    );
+  });
+});
+
 describe('digestToolUsage', () => {
   const row = (subject: string, calls: number) => ({
     subjectKind: 'tool' as const,

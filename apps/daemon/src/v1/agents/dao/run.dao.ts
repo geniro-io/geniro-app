@@ -54,6 +54,24 @@ interface RunSnapshotDatabase {
   };
 }
 
+/** The columns {@link RunDao.analysisUsageFacts} reads, as stored. */
+interface AnalysisFactsDatabase {
+  runs: {
+    id: string;
+    deleted_at: number | null;
+    team_id: string | null;
+    agent_kind: Run['agentKind'];
+    created_at: number;
+    project_id: string | null;
+    analysis_purpose: Run['analysisPurpose'];
+    analysis_source_run_id: string | null;
+    analysis_team_slug: string | null;
+    edits_team_slug: string | null;
+    edits_project_id: string | null;
+    command_center: number | boolean | null;
+  };
+}
+
 @Injectable()
 export class RunDao extends BaseDao<Run> {
   constructor(em: EntityManager) {
@@ -805,35 +823,64 @@ export class RunDao extends BaseDao<Run> {
     for (const batch of idBatches(runIds)) {
       const rows = await this.getRepo(txEm).find(
         { id: { $in: batch } },
-        {
-          fields: [
-            'id',
-            'teamId',
-            'agentKind',
-            'createdAt',
-            'projectId',
-            'analysisPurpose',
-            'analysisSourceRunId',
-            'analysisTeamSlug',
-            'editsTeamSlug',
-            'editsProjectId',
-            'commandCenter',
-          ],
-          disableIdentityMap: true,
-        },
+        { fields: [...USAGE_FACT_FIELDS], disableIdentityMap: true },
       );
-      facts.push(
-        ...rows.map((run) => ({
-          id: run.id,
-          teamId: run.teamId,
-          agentKind: run.agentKind,
-          createdAt: run.createdAt,
-          projectId: run.projectId,
-          kind: agentFlagRunKindOf(run),
-        })),
-      );
+      facts.push(...rows.map(usageFactsOf));
     }
     return facts;
+  }
+
+  /**
+   * {@link usageFacts} of every live run created at or after `from` that
+   * carries an analysis source or an analysed team — the thread and team
+   * analyses and the lessons runs, whichever `kind` each reads as. No index
+   * holds those columns and they sit behind a run's instruction texts, so the
+   * scan runs off the event loop and sees committed rows only.
+   */
+  async analysisUsageFacts(from: Date): Promise<RunUsageFacts[]> {
+    const rows = await readOffThread(
+      this.em,
+      this.em
+        .fork()
+        .getKysely<AnalysisFactsDatabase>({ convertValues: false })
+        .selectFrom('runs')
+        .select([
+          'id',
+          'team_id',
+          'agent_kind',
+          'created_at',
+          'project_id',
+          'analysis_purpose',
+          'analysis_source_run_id',
+          'analysis_team_slug',
+          'edits_team_slug',
+          'edits_project_id',
+          'command_center',
+        ])
+        .where('deleted_at', 'is', null)
+        .where('created_at', '>=', from.getTime())
+        .where((eb) =>
+          eb.or([
+            eb('analysis_source_run_id', 'is not', null),
+            eb('analysis_team_slug', 'is not', null),
+          ]),
+        ),
+    );
+    return rows.map((row) =>
+      usageFactsOf({
+        id: row.id,
+        teamId: row.team_id,
+        agentKind: row.agent_kind,
+        createdAt: new Date(row.created_at),
+        projectId: row.project_id,
+        analysisPurpose: row.analysis_purpose,
+        analysisSourceRunId: row.analysis_source_run_id,
+        analysisTeamSlug: row.analysis_team_slug,
+        editsTeamSlug: row.edits_team_slug,
+        editsProjectId: row.edits_project_id,
+        commandCenter: Boolean(row.command_center),
+      }),
+    );
   }
 
   /**
@@ -2229,6 +2276,33 @@ export class RunDao extends BaseDao<Run> {
       { disableIdentityMap: true },
     );
   }
+}
+
+const USAGE_FACT_FIELDS = [
+  'id',
+  'teamId',
+  'agentKind',
+  'createdAt',
+  'projectId',
+  'analysisPurpose',
+  'analysisSourceRunId',
+  'analysisTeamSlug',
+  'editsTeamSlug',
+  'editsProjectId',
+  'commandCenter',
+] as const;
+
+function usageFactsOf(
+  run: Pick<Run, (typeof USAGE_FACT_FIELDS)[number]>,
+): RunUsageFacts {
+  return {
+    id: run.id,
+    teamId: run.teamId,
+    agentKind: run.agentKind,
+    createdAt: run.createdAt,
+    projectId: run.projectId,
+    kind: agentFlagRunKindOf(run),
+  };
 }
 
 const DIGEST_RUN_FIELDS = [

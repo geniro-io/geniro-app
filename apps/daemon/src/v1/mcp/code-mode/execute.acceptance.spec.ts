@@ -6,10 +6,18 @@ import type {
 } from '../../agents/chat.types';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import {
+  PAGE_BYTES,
+  pagedAnswer,
+} from '../../agents/services/thread-reader.service';
 import type { McpToolResult } from '../mcp.types';
 import type { McpServerService } from '../services/mcp-server.service';
 import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { BaseMcpTool } from '../tools/base-mcp-tool';
+import {
+  analyzedThreadResultText,
+  historyAnswer,
+} from '../tools/read-analyzed-thread/read-analyzed-thread.reader';
 import {
   buildExecuteServer,
   contentOf,
@@ -73,6 +81,177 @@ function build(
   modes.set(mode);
   return buildExecuteServer(sandbox, modes, extra);
 }
+
+describe('execute — geniro.readAnalyzedValue', () => {
+  it('reads every part of one long analysed-thread answer through the real tool text and answers it parsed', async () => {
+    const digest = {
+      totals: { flags: 3 },
+      threads: Array.from({ length: 400 }, (_, index) => ({
+        runId: `run-${index}`,
+        note: 'n'.repeat(200),
+      })),
+    };
+    const asked: Record<string, unknown>[] = [];
+    const reader = new FakeTool(
+      'read_analyzed_thread',
+      'Reads the analysed thread.',
+      (args) => {
+        asked.push(args);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: analyzedThreadResultText(
+                pagedAnswer(
+                  digest,
+                  typeof args.offset === 'number' ? args.offset : 0,
+                ),
+              ),
+            },
+          ],
+          isError: false,
+        };
+      },
+    );
+    const { server, codeMode } = build('code', [reader]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      `
+        const whole = await geniro.readAnalyzedValue({ view: 'digest' });
+        return { flags: whole.totals.flags, threads: whole.threads.length };
+      `,
+    );
+
+    expect(executeAnswerOf(reply)).toMatchObject({
+      result: { flags: 3, threads: 400 },
+    });
+    expect(asked.length).toBeGreaterThan(2);
+    expect(asked[0]).toEqual({ view: 'digest' });
+  });
+
+  it('answers a refusal on the first page through the real tool text with its section and cursor', async () => {
+    const reader = new FakeTool(
+      'read_analyzed_thread',
+      'Reads the analysed thread.',
+      () => ({
+        content: [
+          {
+            type: 'text',
+            text: analyzedThreadResultText({
+              error: 'NOT_A_TEAM',
+              message: 'The analysed thread is a plain chat: it has no team.',
+            }),
+          },
+        ],
+        isError: false,
+      }),
+    );
+    const { server, codeMode } = build('code', [reader]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 0 });",
+    );
+
+    expect(executeAnswerOf(reply).result).toEqual({
+      error: 'NOT_A_TEAM',
+      message: 'The analysed thread is a plain chat: it has no team.',
+      section: 'versions',
+      cursor: { view: 'history', section: 'versions', offset: 0 },
+    });
+  });
+
+  it('joins a history record longer than a page from the real section pages, and leaves the next record to the next read', async () => {
+    const big = {
+      version: { version: 'hash-2', number: 2, current: false },
+      note: 'b'.repeat(PAGE_BYTES * 2),
+    };
+    const history = {
+      team: 'dev-team',
+      versions: [
+        { version: { version: 'hash-1', number: 1, current: false } },
+        big,
+        { version: { version: 'hash-3', number: 3, current: true } },
+      ],
+      changeLog: [],
+      recommendations: [],
+      members: [],
+    };
+    const asked: Record<string, unknown>[] = [];
+    const reader = new FakeTool(
+      'read_analyzed_thread',
+      'Reads the analysed thread.',
+      (args) => {
+        asked.push(args);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: analyzedThreadResultText(
+                historyAnswer(
+                  history,
+                  args as Parameters<typeof historyAnswer>[1],
+                ),
+              ),
+            },
+          ],
+          isError: false,
+        };
+      },
+    );
+    const { server, codeMode } = build('code', [reader]);
+    lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 1, part: 0 });",
+    );
+
+    expect(executeAnswerOf(reply).result).toEqual(big);
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.every((query) => query.offset === 1)).toBe(true);
+  });
+});
+
+describe('execute — the error a script hands on', () => {
+  it('names the call whose error answer the script handed on, not an earlier one it caught with the same words', async () => {
+    const refusal = 'a pointer needs `subject`';
+    const failing = (name: string) =>
+      new FakeTool(name, `Fails ${name}.`, () => ({
+        content: [{ type: 'text', text: refusal }],
+        isError: true,
+      }));
+    const { server, codeMode } = build('code', [
+      failing('first_tool'),
+      failing('second_tool'),
+    ]);
+    const { rows } = lendSink(codeMode);
+
+    const reply = await executeCall(
+      server,
+      `
+        try { await geniro.first_tool({}); } catch {}
+        await geniro.second_tool({});
+      `,
+    );
+
+    const idOf = (name: string) =>
+      rows.find(
+        (row) =>
+          row.kind === 'tool_call' && String(row.payload.name).endsWith(name),
+      )?.payload.id;
+    expect(idOf('second_tool')).toBeDefined();
+    expect(executeAnswerOf(reply).error).toMatchObject({
+      kind: 'tool',
+      message: refusal,
+      callId: idOf('second_tool'),
+    });
+    expect(idOf('first_tool')).not.toBe(idOf('second_tool'));
+  });
+});
 
 describe('execute — a script of Geniro calls', () => {
   it('runs every call a script makes and answers its result, logs, call count and picture, each call resolving with its data', async () => {

@@ -101,6 +101,7 @@ export function Scheduled({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const [pressed, setPressed] = useState<ReadonlySet<string>>(new Set());
+  const [toggling, setToggling] = useState<ReadonlySet<string>>(new Set());
   const [actionError, setActionError] = useState<string | null>(null);
   const [dismissedListError, setDismissedListError] = useState<string | null>(
     null,
@@ -210,13 +211,16 @@ export function Scheduled({
     marked(setPressed, id, false);
   };
 
-  const toggle = (schedule: Schedule): Promise<void> =>
-    guarded(schedule.id, async (api) => {
+  const toggle = async (schedule: Schedule): Promise<void> => {
+    marked(setToggling, schedule.id, true);
+    await guarded(schedule.id, async (api) => {
       await api.updateSchedule({
         scheduleId: schedule.id,
         updateScheduleDto: { enabled: !schedule.enabled },
       });
     });
+    marked(setToggling, schedule.id, false);
+  };
 
   const dismissMissed = (schedule: Schedule): Promise<void> =>
     guarded(schedule.id, async (api) => {
@@ -447,6 +451,7 @@ export function Scheduled({
                               selected={schedule.id === shownId}
                               pressed={pressed.has(schedule.id)}
                               pending={pending.has(schedule.id)}
+                              toggling={toggling.has(schedule.id)}
                               actions={actions}
                             />
                           ))}
@@ -469,6 +474,7 @@ export function Scheduled({
           history={history}
           pressed={pressed.has(shown.id)}
           pending={pending.has(shown.id)}
+          toggling={toggling.has(shown.id)}
           onClose={closeDetail}
           onEdit={(schedule) => actions.onMenu(schedule, 'edit')}
           onRunNow={(schedule) => void runNow(schedule)}

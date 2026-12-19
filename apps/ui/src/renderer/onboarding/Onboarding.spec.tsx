@@ -547,6 +547,28 @@ describe('Onboarding', () => {
     );
   });
 
+  it('spins on the finishing button, which keeps focus, while completion is being saved', async () => {
+    let saved!: () => void;
+    geniro.completeOnboarding.mockReturnValue(
+      new Promise<void>((resolve) => {
+        saved = resolve;
+      }),
+    );
+    await mount();
+    await reachWhereToStart();
+
+    await click(buttonByText('Start practice'));
+
+    const finishing = container.querySelector<HTMLButtonElement>(
+      'footer button[aria-busy="true"]',
+    );
+    expect(finishing).not.toBeNull();
+    expect(finishing!.disabled).toBe(false);
+    expect(finishing!.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    expect(buttonByText('Back').disabled).toBe(true);
+    await act(async () => saved());
+  });
+
   it('keeps the guide open when saving completion fails', async () => {
     geniro.completeOnboarding.mockRejectedValue(
       new Error('Could not save setup'),
@@ -650,6 +672,25 @@ describe('Onboarding', () => {
       expect(
         container.querySelector('[aria-current="step"]')?.textContent,
       ).toContain('Welcome');
+    });
+
+    it('spins on Close setup while its step is being cleared, and holds the footer', async () => {
+      let cleared!: () => void;
+      geniro.updateSettings.mockReturnValue(
+        new Promise<void>((resolve) => {
+          cleared = resolve;
+        }),
+      );
+      await mount([], false, true);
+
+      await click(closeSetup()!);
+
+      const closing = closeSetup()!;
+      expect(closing.getAttribute('aria-busy')).toBe('true');
+      expect(closing.disabled).toBe(false);
+      expect(closing.querySelector('[data-slot="spinner"]')).not.toBeNull();
+      expect(buttonByText('Continue').disabled).toBe(true);
+      await act(async () => cleared());
     });
 
     it('closes from any step with no question, clearing only the saved step', async () => {

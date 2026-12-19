@@ -617,6 +617,65 @@ describe('Run now and Pause', () => {
       updateScheduleDto: { enabled: false },
     });
   });
+
+  it('spins on Pause while its request runs, keeping its label and focus, and holds Run now', async () => {
+    let answer: (schedule: Schedule) => void = () => undefined;
+    api.updateSchedule.mockReturnValue(
+      new Promise<Schedule>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const el = await mount();
+
+    press(byLabel('Pause Dependency check', el));
+    await settle();
+
+    const pause = byLabel('Pause Dependency check', el) as HTMLButtonElement;
+    expect(pause.getAttribute('aria-busy')).toBe('true');
+    expect(pause.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    expect(pause.textContent).toBe('Pause');
+    expect(pause.disabled).toBe(false);
+    expect(
+      (byLabel('Run Dependency check now', el) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    answer(aSchedule({ enabled: false }));
+    await settle();
+    expect(
+      byLabel('Pause Dependency check', el).getAttribute('aria-busy'),
+    ).toBeNull();
+  });
+
+  it('spins on Resume after failures while its request runs', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          enabled: false,
+          pausedReason: 'failures',
+          failureStreak: 3,
+        }),
+      ],
+    });
+    let answer: (schedule: Schedule) => void = () => undefined;
+    api.updateSchedule.mockReturnValue(
+      new Promise<Schedule>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const el = await mount();
+    const row = rowNamed(el, 'Dependency check');
+
+    press(byLabel('Resume Dependency check after failures', row));
+    await settle();
+
+    expect(
+      byLabel('Resume Dependency check after failures', row).getAttribute(
+        'aria-busy',
+      ),
+    ).toBe('true');
+    answer(aSchedule());
+    await settle();
+  });
 });
 
 describe('Run now while a run is at work', () => {

@@ -39,12 +39,15 @@ export function ScheduleButtons({
   schedule,
   pressed,
   pending,
+  toggling,
   onRunNow,
   onToggle,
 }: {
   schedule: Schedule;
   pressed: boolean;
   pending: boolean;
+  /** The Pause or Resume request of this schedule is still on its way. */
+  toggling: boolean;
   onRunNow: (schedule: Schedule) => void;
   onToggle: (schedule: Schedule) => void;
 }): React.JSX.Element {
@@ -63,7 +66,8 @@ export function ScheduleButtons({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={pending || pressed}
+          busy={toggling}
+          disabled={pressed || (pending && !toggling)}
           aria-label={`${schedule.enabled ? 'Pause' : 'Resume'} ${schedule.name}`}
           onClick={() => onToggle(schedule)}>
           {schedule.enabled ? 'Pause' : 'Resume'}
@@ -97,6 +101,7 @@ export function ScheduleRow({
   selected,
   pressed,
   pending,
+  toggling,
   actions,
 }: {
   schedule: Schedule;
@@ -104,6 +109,7 @@ export function ScheduleRow({
   selected: boolean;
   pressed: boolean;
   pending: boolean;
+  toggling: boolean;
   actions: ScheduleActions;
 }): React.JSX.Element {
   const attention = attentionOf(schedule);
@@ -157,6 +163,7 @@ export function ScheduleRow({
             schedule={schedule}
             pressed={pressed}
             pending={pending}
+            toggling={toggling}
             onRunNow={actions.onRunNow}
             onToggle={actions.onToggle}
           />
@@ -207,7 +214,8 @@ export function ScheduleRow({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={changing}
+                busy={toggling}
+                disabled={pressed || (pending && !toggling)}
                 aria-label={`Resume ${schedule.name} after failures`}
                 onClick={() => actions.onToggle(schedule)}>
                 Resume

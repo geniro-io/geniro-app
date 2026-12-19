@@ -578,6 +578,24 @@ describe('installRemoteBridge onDaemonStarting', () => {
     },
   );
 
+  it('opens the stream again for a listener that comes after the pairing was lost, while an older one stays', async () => {
+    await freshBridge({ paired: false });
+    window.geniro.onDaemonStarting(() => undefined);
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+
+    expect(FakeEventSource.opened).toHaveLength(2);
+    FakeEventSource.opened[1]!.send(
+      REMOTE_EVENT_DAEMON_STARTING,
+      phase('starting'),
+    );
+    expect(heard).toEqual(['starting']);
+  });
+
   it('opens one stream for every listener and closes it with the last one', async () => {
     await freshBridge();
     const first = window.geniro.onDaemonStarting(() => undefined);

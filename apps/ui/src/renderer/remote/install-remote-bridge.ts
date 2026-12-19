@@ -298,7 +298,7 @@ function onRemoteDaemonStarting(
   listener: (phase: DaemonStartPhase) => void,
 ): () => void {
   startListeners.add(listener);
-  if (startListeners.size === 1) {
+  if (startStream === null && reopenTimer === null && !reopenWhenShown) {
     document.addEventListener('visibilitychange', reopenOnShow);
     openStartStream();
   }

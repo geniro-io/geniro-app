@@ -1174,7 +1174,32 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
   );
 });
 
+/** Waits of these lengths end at once and move the clock on by their length; returns the lengths armed, in order. */
+function skipWaits(lengths: readonly number[]): number[] {
+  const armed: number[] = [];
+  const start = Date.now();
+  let passed = 0;
+  vi.spyOn(Date, 'now').mockImplementation(() => start + passed);
+  const real = globalThis.setTimeout;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(
+    (handler: () => void, ms?: number) => {
+      if (ms === undefined || !lengths.includes(ms)) {
+        return real(handler, ms);
+      }
+      armed.push(ms);
+      return real(() => {
+        passed += ms;
+        handler();
+      }, 0);
+    },
+  );
+  return armed;
+}
+
 describe('McpGatewayService.tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('keeps the tools a server listed last once it stops answering, and a call to it says why', async () => {
     const port = await freePort();
     const live = await serve({ tools: ['echo', 'add'], port });
@@ -1554,28 +1579,27 @@ describe('McpGatewayService.tools', () => {
   it('gives a server it knows no list of its long wait only once', async () => {
     const live = await serve({ tools: ['echo'], delayMs: 3_000 });
     const h = harness();
-    h.gateway.firstListWaitMs = 300;
+    h.gateway.firstListWaitMs = 4_321;
     await putServer(h.store, null, 'linear', {
       kind: 'remote',
       url: live.url,
       transport: 'streamable-http',
     });
     await h.gateway.forTurn(turnOf());
+    const armed = skipWaits([4_321, 1_234]);
     const list = () =>
       h.gateway.tools(
         'run-1',
         'member-1',
         'linear',
         async (client) => (await client.listTools()).tools,
-        100,
+        1_234,
       );
-    const first = Date.now();
-    expect(await list()).toEqual({ value: [] });
-    expect(Date.now() - first).toBeGreaterThanOrEqual(250);
 
-    const second = Date.now();
     expect(await list()).toEqual({ value: [] });
-    expect(Date.now() - second).toBeLessThan(250);
+    expect(await list()).toEqual({ value: [] });
+
+    expect(armed).toEqual([4_321, 1_234]);
   });
 
   it('serves no list a server gave under a file that has changed since', async () => {

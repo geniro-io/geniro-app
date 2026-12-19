@@ -9647,12 +9647,20 @@ describe("execute's function index", () => {
     expect(roomy).toContain(
       '\ngeniro.memory_save({title: string /* one line, ≤120 characters; put details in body */, body: string /* ≤8192 UTF-8 bytes */})',
     );
+    expect(roomy).toContain(
+      '\ngeniro.goals({action, goals?: [{text, source}]}) — close each goal with {action:"complete",id,status,evidence}: status "achieved", "not_achieved" or "dropped", evidence non-empty',
+    );
+    expect(roomy).toContain(
+      '\ngeniro.team_note({kind, text}) — kind "pointer" needs subject (pr:971, ticket:ABC-12 or type:name): {kind:"pointer",subject:"stand:checkout-fix",text:"…"}',
+    );
+    expect(roomy.length).toBeLessThanOrEqual(EXECUTE_INDEX_BUDGET_CHARS);
 
     const crowded = indexOf(
       { files: true, shell: true, edits: true },
       await callTools(),
     );
     expect(crowded).toContain('\ngeniro.memory_save({title, body})');
+    expect(crowded).toContain('\ngeniro.team_note({kind, text})\n');
     expect(crowded.length).toBeLessThanOrEqual(EXECUTE_INDEX_BUDGET_CHARS);
   });
 

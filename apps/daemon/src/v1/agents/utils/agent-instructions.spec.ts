@@ -498,12 +498,28 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     }
   });
 
+  it('shows the call that closes a goal, its status values and the rule to mend a refused call before repeating it', () => {
+    const sentence = (call: string): string =>
+      `For each goal, use \`${call}({action:"complete",id,status,evidence})\`, where status is "achieved", "not_achieved" or "dropped" and evidence is non-empty. Do not batch untested shapes: on a schema error fix the call before applying it to the remaining goals.`;
+    const goalsLineOf = (preamble: string): string =>
+      preamble.split('\n').find((line) => line.startsWith('- `goals`')) ?? '';
+
+    expect(goalsLineOf(GENIRO_UI_PREAMBLE)).toContain(sentence('goals'));
+    expect(goalsLineOf(GENIRO_UI_PREAMBLE_CODE_MODE)).toContain(
+      sentence('await geniro.goals'),
+    );
+    expect(goalsLineOf(GENIRO_UI_PREAMBLE)).not.toContain(
+      'Close each — achieved, not achieved or dropped',
+    );
+  });
+
   it('has goals kept current and the agent’s own task list kept while work runs in parallel', () => {
     const goals = lineStartingWith('- `goals`');
     expect(goals).toContain(
       'add one the moment the user asks for a new outcome',
     );
     expect(goals).toContain('as soon as that holds');
+    expect(goals).toContain('leave none open when you finish');
 
     const list = lineStartingWith('- If your CLI has a task list');
     expect(list).toContain('runs in parallel');

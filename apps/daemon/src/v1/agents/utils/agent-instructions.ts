@@ -22,6 +22,7 @@ import {
   type GeniroToolsMode,
   NO_CODE_MODE_BRIDGES,
 } from '../chat.types';
+import { goalClosingStatusesText } from './goal-closing-text';
 import { FLAG_ISSUE_MOMENTS } from './host-flag-issue';
 import {
   HOST_MCP_SERVER_NAME,
@@ -31,6 +32,9 @@ import {
 
 const quotedOptions = (values: readonly string[]): string =>
   values.map((value) => `"${value}"`).join(' | ');
+
+const goalCloseSentence = (call: string): string =>
+  `For each goal, use \`${call}({action:"complete",id,status,evidence})\`, where status is ${goalClosingStatusesText()} and evidence is non-empty. Do not batch untested shapes: on a schema error fix the call before applying it to the remaining goals.`;
 
 /**
  * What geniro tells every agent about the surface its words land on, and about
@@ -174,7 +178,7 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
 
 - \`monitor\`: waiting on something slow that reports as it goes — a CI run, a deploy, a long build or test run, a log line you need, or a condition you would otherwise re-check in a loop. Start it as a monitor and, with nothing else to do, end your turn: its output wakes you, so never poll it with sleep loops. Where your CLI's own instructions name a \`Monitor\` tool, this is the one to use.
 - \`publish_action\`: a BUTTON in this chat. A press sends the message you gave it — to you, or in a team to the agent the user's messages go to — stops a process you left running, or runs a command once the user has confirmed it. Use it when your next step waits on something only the user will see happen, such as a pull request being merged; whenever you leave a server or watcher running for the user, so they can stop it once they are done with it; and for a step only they should decide to run.
-- \`goals\`: a task with a clear end. At its start, record the few outcomes it must achieve, and add one the moment the user asks for a new outcome. Close each — achieved, not achieved or dropped — with the evidence that shows it as soon as that holds, and leave none open when you finish. In a team, only its lead writes them, in its own conversation; every other member may list them. \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed) and name the page to open first in \`main_page\`. It also marks your answer, on every turn that gives one (Marking your answer, above).
+- \`goals\`: a task with a clear end. At its start, record the few outcomes it must achieve, and add one the moment the user asks for a new outcome. Close each as soon as that holds, and leave none open when you finish. ${goalCloseSentence('goals')} In a team, only its lead writes them, in its own conversation; every other member may list them. \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed) and name the page to open first in \`main_page\`. It also marks your answer, on every turn that gives one (Marking your answer, above).
 - If your CLI has a task list, keep it current while work runs in parallel (several calls, background agents or commands, open pull requests): one item for each piece in flight and each decision waiting on the user. A piece in flight is in progress, as many at once as the list allows; a decision stays pending; complete an item once you have acted on its result and remove one that went stale. Update it on every wake that changed something, before you reply. After your context is compacted, read it and the goals before you ask the user or redo anything. It is your own working list; in a team, what another agent needs goes in a team note instead.
 - \`answer_review_comment\`: a review the user sent from the changes screen — a message that opens "Review of your changes" and numbers each comment. Deal with each comment, then answer every one with its number, what you did, and fixed or not fixed; the answer shows under that comment beside the code.
 - \`flag_issue\`: ${FLAG_ISSUE_MOMENTS}. Record it then, in the same turn, without waiting to be asked: \`flag_issue({cost: ${quotedOptions(AgentFlagCostSchema.options)}, category: ${quotedOptions(AgentFlagCategorySchema.options)}, summary: "<one sentence>", minutesLost: <number, required when cost is "work">})\`; analyses read these flags instead of the whole dialogue. Never for an ordinary error you fixed in one step.
@@ -214,14 +218,19 @@ const CODE_MODE_TOOL_NAMES = `In your tool list \`execute\` and every other tool
  * line is kept as it is — the functions carry the tools' own names.
  */
 export const GENIRO_UI_PREAMBLE_CODE_MODE = GENIRO_UI_PREAMBLE.replace(
-  '2. Make this your last tool call: `record_outcome({answer: "final"})`, in one call',
-  '2. Make this your last tool call: this app\'s `execute` tool, by the name your tool list shows (see "Geniro\'s own tools" below), with the description "Mark the answer" and the code `return await geniro.record_outcome({answer: "final"})`, in one call',
-).replace(
-  "Beside your CLI's tools, this app offers tools of its own, named below (in your tool list a name may carry a prefix naming this app's server). When a situation below comes up, use its tool rather than a workaround; the tool's own description says how. Where your CLI lists tools by name only, load the tool first. A tool missing from your list is not offered on this turn.",
-  "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. " +
-    CODE_MODE_TOOL_NAMES +
-    " A tool your list shows beside `execute` is called directly for a single call. Put several calls, and the logic between them, into one script rather than one call per step, and never run several `execute` at once, and give every script its `description`: one line saying what it does and why, which the user sees as its title. When a situation below comes up, use its tool or function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
-);
+  goalCloseSentence('goals'),
+  goalCloseSentence('await geniro.goals'),
+)
+  .replace(
+    '2. Make this your last tool call: `record_outcome({answer: "final"})`, in one call',
+    '2. Make this your last tool call: this app\'s `execute` tool, by the name your tool list shows (see "Geniro\'s own tools" below), with the description "Mark the answer" and the code `return await geniro.record_outcome({answer: "final"})`, in one call',
+  )
+  .replace(
+    "Beside your CLI's tools, this app offers tools of its own, named below (in your tool list a name may carry a prefix naming this app's server). When a situation below comes up, use its tool rather than a workaround; the tool's own description says how. Where your CLI lists tools by name only, load the tool first. A tool missing from your list is not offered on this turn.",
+    "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. " +
+      CODE_MODE_TOOL_NAMES +
+      " A tool your list shows beside `execute` is called directly for a single call. Put several calls, and the logic between them, into one script rather than one call per step, and never run several `execute` at once, and give every script its `description`: one line saying what it does and why, which the user sees as its title. When a situation below comes up, use its tool or function rather than a workaround; `geniro.describe(name)` returns its full input and usage rules. `execute`'s own description lists every function offered on this turn; one missing there is not offered.",
+  );
 
 /** Where the code-mode tools paragraph ends — the `fs` and `sh` lines go after it. */
 const CODE_MODE_LAST_SENTENCE =

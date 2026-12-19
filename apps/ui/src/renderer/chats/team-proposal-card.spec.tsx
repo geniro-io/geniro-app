@@ -1852,6 +1852,37 @@ describe('run_team cards', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
+  it('names the profile an updated agent runs on when only its model changes, the default one included, and none on a card raised before the field', () => {
+    const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
+    const modelOnly = (
+      memberId: string,
+      extra: Record<string, unknown>,
+    ): Record<string, unknown> => ({
+      op: 'update',
+      memberId,
+      name: memberId,
+      fields: [{ field: 'model', before: 'sonnet', after: 'opus' }],
+      task: null,
+      ...extra,
+    });
+    const rowOf = (extra: Record<string, unknown>): string =>
+      memberRow(
+        render(
+          card({
+            toolName: RUN_TEAM,
+            input: { ...input, changes: [modelOnly('coder', extra)] },
+          }),
+        ),
+        'coder',
+      ).textContent ?? '';
+
+    expect(rowOf({ profile: 'Work account' })).toContain(
+      'Profile Work account',
+    );
+    expect(rowOf({ profile: null })).toContain('Profile default');
+    expect(rowOf({})).not.toContain('Profile');
+  });
+
   it('names a model change as was → now, and quotes a long instruction change as an excerpt', () => {
     const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
     const before = 'Stay in the parser. '.repeat(20) + 'Ask first.';

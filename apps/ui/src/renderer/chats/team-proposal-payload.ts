@@ -168,6 +168,8 @@ export type RunChange =
       memberId: string;
       name: string;
       fields: RunChangeValue[];
+      /** The profile it runs on once the change applies; null: the CLI's default one; absent: a card raised before the field existed. */
+      profile?: string | null;
       task: string | null;
     };
 
@@ -711,15 +713,18 @@ function readRunChange(raw: unknown): RunChange | null {
     return null;
   }
   const fields = readList(change.fields, readRunChangeValue);
-  return fields === null
-    ? null
-    : {
-        op: 'update',
-        memberId: change.memberId,
-        name: change.name,
-        fields,
-        task: change.task,
-      };
+  const { profile } = change;
+  if (fields === null || (profile !== undefined && !nullableString(profile))) {
+    return null;
+  }
+  return {
+    op: 'update',
+    memberId: change.memberId,
+    name: change.name,
+    fields,
+    ...(profile === undefined ? {} : { profile }),
+    task: change.task,
+  };
 }
 
 function readRunProposal(

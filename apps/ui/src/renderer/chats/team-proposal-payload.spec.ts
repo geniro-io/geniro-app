@@ -1039,6 +1039,27 @@ describe('run_team cards', () => {
     expect(proposal.members[0]?.member).not.toHaveProperty('profile');
   });
 
+  it('reads the profile of an updated agent as a name, null for the default one, absent for a card without it, and refuses one that is no name', () => {
+    const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
+    const update = input.changes[2]!;
+    const profileOf = (extra: Record<string, unknown>) => {
+      const proposal = readTeamProposal({
+        ...input,
+        changes: [{ ...update, ...extra }],
+      });
+      const change =
+        proposal?.mode === 'run-change' ? proposal.changes[0] : undefined;
+      return change?.op === 'update' ? change : null;
+    };
+
+    expect(profileOf({ profile: 'Work account' })?.profile).toBe(
+      'Work account',
+    );
+    expect(profileOf({ profile: null })?.profile).toBeNull();
+    expect(profileOf({})).not.toHaveProperty('profile');
+    expect(profileOf({ profile: 7 })).toBeNull();
+  });
+
   it('reads a change card: each add, removal and update line', () => {
     const proposal = readTeamProposal(RUN_CHANGE_PROPOSAL);
     if (proposal === null || proposal.mode !== 'run-change') {

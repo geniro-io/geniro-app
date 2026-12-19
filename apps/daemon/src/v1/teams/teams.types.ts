@@ -1152,6 +1152,8 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
     op: z.literal('update'),
     memberId: z.string(),
     name: z.string(),
+    /** The profile it runs on once the change applies (null: the CLI's default one); absent on a card raised before the field. */
+    profile: z.string().nullable().optional(),
     /** Each changed field as it reads now and as the change writes it. */
     fields: z.array(
       z.object({

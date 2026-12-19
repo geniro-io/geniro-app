@@ -1043,6 +1043,9 @@ function RunTeamCard({
                                 : {
                                     agent: face.agent,
                                     model: face.model ?? null,
+                                    ...(change.profile === undefined
+                                      ? {}
+                                      : { profile: change.profile }),
                                     approval: face.approval,
                                   }),
                               role: face?.role ?? null,

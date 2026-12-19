@@ -26,10 +26,13 @@ export const SCHEDULE_MENU_ITEMS = [
   { value: 'delete', label: 'Delete', tone: 'destructive' as const },
 ];
 
+/** Where a Pause or Resume was pressed: the row, its paused-after-failures banner or the side panel. */
+export type TogglePlace = 'row' | 'banner' | 'panel';
+
 export interface ScheduleActions {
   onOpen: (schedule: Schedule) => void;
   onRunNow: (schedule: Schedule) => void;
-  onToggle: (schedule: Schedule) => void;
+  onToggle: (schedule: Schedule, place: TogglePlace) => void;
   onDismissMissed: (schedule: Schedule) => void;
   onMenu: (schedule: Schedule, action: ScheduleMenuAction) => void;
 }
@@ -109,7 +112,8 @@ export function ScheduleRow({
   selected: boolean;
   pressed: boolean;
   pending: boolean;
-  toggling: boolean;
+  /** Where this schedule's Pause or Resume request still on its way was pressed. */
+  toggling: TogglePlace | null;
   actions: ScheduleActions;
 }): React.JSX.Element {
   const attention = attentionOf(schedule);
@@ -163,9 +167,9 @@ export function ScheduleRow({
             schedule={schedule}
             pressed={pressed}
             pending={pending}
-            toggling={toggling}
+            toggling={toggling === 'row'}
             onRunNow={actions.onRunNow}
-            onToggle={actions.onToggle}
+            onToggle={(shown) => actions.onToggle(shown, 'row')}
           />
           <RowActionsMenu
             label={`Actions for ${schedule.name}`}
@@ -214,10 +218,10 @@ export function ScheduleRow({
                 type="button"
                 variant="secondary"
                 size="sm"
-                busy={toggling}
-                disabled={pressed || (pending && !toggling)}
+                busy={toggling === 'banner'}
+                disabled={pressed || (pending && toggling !== 'banner')}
                 aria-label={`Resume ${schedule.name} after failures`}
-                onClick={() => actions.onToggle(schedule)}>
+                onClick={() => actions.onToggle(schedule, 'banner')}>
                 Resume
               </Button>
             </>

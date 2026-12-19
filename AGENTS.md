@@ -151,6 +151,7 @@ pnpm full-check         # must pass
 ```
 
 - It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration. `build:tests`, `test:integration` and `test:e2e*` are placeholders no workspace implements yet.
+- `node scripts/perf/full-check-steps.mjs` runs those steps one at a time, each with its whole output in a log file, and prints each step's wall and CPU seconds. Turbo's local cache is shared by every worktree of the clone, so a cold run needs `TURBO_CACHE_DIR` pointed at an empty folder (`scripts/perf/README.md`).
 - CI (`.github/workflows/ci.yaml`) and `full-check` both run `lint` without fixing, so run `pnpm lint:fix` and commit its changes when lint fails. CI also runs `pnpm build-storybook`, the only gate that compiles story files, and runs `rebuild:native` before `test:unit`.
 - `turbo.json` sets `agentGuidance: false`. If turbo ever injects a managed block into `AGENTS.md`, delete it by hand.
 
@@ -260,6 +261,8 @@ pnpm commit             # conventional commit via commitizen
 The rules under `.claude/rules/` are part of this file's contract. Claude Code loads each one by itself when a file under its `paths:` is touched; Cursor and Codex read generated copies (`.cursor/rules/<name>.mdc`, `.agents/skills/rule-<name>/SKILL.md`).
 
 On Codex, and on Cursor when the rule is not already in context, open `.claude/rules/INDEX.md` to find the rule for the path you are about to edit, and follow it.
+
+When the first file is not yet known, start at `docs/code-map.md`: task → rule → entry points → layers it crosses, with where the tests are and how to run them.
 
 A new rule gets its row in `.claude/rules/INDEX.md` in the same change, then `pnpm sync:agent-rules`; how a rule is written and generated is in that file.
 

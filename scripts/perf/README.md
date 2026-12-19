@@ -28,3 +28,20 @@ Both builds over one database, one after the other, warm page cache, Apple silic
 | search: chats              | 161 / 121     | 165 / 145       | 61 / 53     | 2 / 2          |
 
 Every other request on the list blocked for under 140 ms before and under 35 ms after. The absolute numbers are far below a 22 GB profile read from a cold cache, where the team statistics held the daemon for about 30 s. The synthetic thread has no shells, cards or delegates, so its `state` read is cheaper than a real one.
+
+## Timing `pnpm full-check`
+
+```bash
+node scripts/perf/full-check-steps.mjs --label before   # the same steps as pnpm full-check
+```
+
+Each step of the root `full-check` script runs under `/usr/bin/time -p` with its whole output in `$TMPDIR/geniro-full-check-steps/<label>.<step>.log`; the run prints each step's wall and CPU seconds and appends a line to `timings.jsonl` there. The exit code is the first failing step's. Compare CPU seconds between runs: wall time moves with whatever else the Mac runs (a load average of 50–250 was common while several agents ran their checks).
+
+Turbo's local cache is one per clone, not per worktree: every linked worktree reads and writes the main checkout's `.turbo/cache`, so `rm -rf .turbo` in a worktree clears nothing, and a task another worktree already ran on identical inputs is a hit. For a cold run, point the cache at an empty folder:
+
+```bash
+export TURBO_CACHE_DIR="$(mktemp -d)"
+node scripts/perf/full-check-steps.mjs --label cold
+```
+
+A warm repeat is the same command in the same shell, the folder kept. For the run after a small edit, change one file of the workspace, run, then `git checkout` the file. `.turbo/runs/` in the worktree holds one JSON summary per `turbo run` with each task's `cache.status` (`HIT` or `MISS`) and its start and end time.

@@ -25571,6 +25571,11 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     );
     // …and the transcript says what did, so the user is not left guessing.
     expect(rows.some((row) => row.includes('did not take'))).toBe(true);
+    expect(
+      systemRows(itemDao, run.id).find((row) =>
+        String(row.message).includes('did not take'),
+      )?.compactionTurn,
+    ).toBeUndefined();
 
     // STILL ARMED: the failure costs one turn, not the rest of the run.
     await service.sendMessage(run.id, 'next');
@@ -25838,6 +25843,143 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
   });
 
+  it('records a cursor member’s summary as its compaction row, and refuses an answer mark while it compacts', async () => {
+    const { service, cursor, itemDao, runOutcomes, partials, codeModeSinks } =
+      setup();
+    const run = await service.startRun({
+      slug: 'cursor',
+      team: CURSOR_LEAD,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    fillAndComplete(turnsOf(cursor, 'role-a')[0]!, 170_000, 'A1');
+    await drain();
+    const compaction = turnsOf(cursor, 'role-a')[1]!;
+    expect(
+      await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
+    ).toEqual({ status: 'compacting' });
+    compaction.emit({ type: 'text_delta', text: 'we agreed' });
+    compaction.emit({ type: 'tool_call', id: 'c1', name: 'Read', input: {} });
+    await codeModeSinks
+      .sinkFor(run.id, 'a')!
+      .persist(callerKey('a', null), 'tool_call', null, {
+        id: 'exec#1',
+        name: 'mcp__geniro__record_outcome',
+        input: { answer: 'final' },
+        parentCallId: 'exec',
+      });
+    await drain();
+    expect(
+      partials.snapshot(run.id).some((part) => (part.text ?? '') !== ''),
+    ).toBe(false);
+    compaction.emit({
+      type: 'context_progress',
+      contextTokens: 180_000,
+      contextWindowTokens: 200_000,
+    });
+    completeTurn(compaction, 'we agreed on plan B');
+    await drain();
+
+    expect(
+      itemDao.items.filter(
+        (item) =>
+          item.runId === run.id &&
+          item.kind === 'message' &&
+          item.payload.includes('we agreed on plan B'),
+      ),
+    ).toEqual([]);
+    expect(
+      systemRows(itemDao, run.id).filter((row) => row.compaction !== undefined),
+    ).toEqual([
+      {
+        message: 'we agreed on plan B',
+        severity: 'info',
+        compaction: { preTokens: 180_000, postTokens: null, trigger: 'auto' },
+        compactionTurn: true,
+        conversationReplaced: true,
+        nodeId: 'a',
+      },
+    ]);
+    const rows = systemRows(itemDao, run.id);
+    expect(
+      rows.find(
+        (row) =>
+          typeof row.message === 'string' &&
+          row.message.includes('auto-compact'),
+      )?.compactionTurn,
+    ).toBe(true);
+    const order = itemDao.items
+      .filter((item) => item.runId === run.id)
+      .map((item) => ({
+        kind: item.kind,
+        payload: JSON.parse(item.payload) as Record<string, unknown>,
+      }));
+    const replyAt = order.findIndex(
+      (row) => row.kind === 'message' && row.payload.text === 'A1',
+    );
+    const noticeAt = order.findIndex(
+      (row) =>
+        typeof row.payload.message === 'string' &&
+        row.payload.message.includes('auto-compact'),
+    );
+    const summaryAt = order.findIndex(
+      (row) => row.payload.compaction !== undefined,
+    );
+    expect(replyAt).toBeGreaterThanOrEqual(0);
+    expect(order[replyAt]!.payload.compactionTurn).toBeUndefined();
+    expect([replyAt < noticeAt, noticeAt < summaryAt]).toEqual([true, true]);
+    expect(
+      order
+        .slice(replyAt + 1, summaryAt + 1)
+        .filter(
+          (row) =>
+            row.kind !== 'turn_complete' && row.payload.compactionTurn !== true,
+        )
+        .map((row) => row.kind),
+    ).toEqual([]);
+    const notice = rows.findIndex(
+      (row) =>
+        typeof row.message === 'string' && row.message.includes('auto-compact'),
+    );
+    expect(notice).toBeGreaterThanOrEqual(0);
+    expect(notice).toBeLessThan(
+      rows.findIndex((row) => row.compaction !== undefined),
+    );
+    expect(
+      rows.filter(
+        (row) =>
+          typeof row.message === 'string' &&
+          row.message.includes('auto-compact'),
+      ),
+    ).toHaveLength(1);
+    const turnRows = itemDao.items.filter(
+      (item) =>
+        item.runId === run.id &&
+        (item.kind === 'tool_call' || item.kind === 'turn_complete'),
+    );
+    expect(
+      turnRows.map((item) => [
+        item.kind,
+        (JSON.parse(item.payload) as Record<string, unknown>).compactionTurn,
+      ]),
+    ).toContainEqual(['tool_call', true]);
+    expect(
+      turnRows.filter(
+        (item) =>
+          item.kind === 'tool_call' && item.payload.includes('compactionTurn'),
+      ),
+    ).toHaveLength(2);
+    expect(
+      turnRows
+        .filter((item) => item.kind === 'turn_complete')
+        .some((item) => item.payload.includes('compactionTurn')),
+    ).toBe(false);
+    expect(
+      await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
+    ).toMatchObject({ status: 'recorded' });
+  });
+
   it('carries a cursor member’s summary into its next turn — once, on a new process, resuming nothing', async () => {
     const { service, cursor, itemDao, nodeDao } = setup();
     const run = await service.startRun({
@@ -25904,7 +26046,8 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
       systemRows(itemDao, run.id).some(
         (row) =>
           String(row.message).includes('produced no summary') &&
-          row.severity === 'warning',
+          row.severity === 'warning' &&
+          row.compactionTurn === undefined,
       ),
     ).toBe(true);
     await service.sendMessage(run.id, 'now do it');

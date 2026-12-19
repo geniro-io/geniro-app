@@ -342,10 +342,11 @@ import { NewChatButton } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
 import {
   NEW_MESSAGES_DIVIDER_SLOT,
+  NEW_MESSAGES_ROW_CLASS,
   NewMessagesDivider,
 } from './new-messages-divider';
-import { browserImageCodec } from './normalize-image';
 import { type LineBox, lineBoxOf, placeShift } from './new-messages-place';
+import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
   notSentDeliveryIds,
@@ -8815,8 +8816,8 @@ export function Chats({
       if (document.visibilityState === 'hidden') {
         keepSeen();
         shownRef.current = false;
-      } else if (active) {
         landOnNewAtRef.current = null;
+      } else if (active) {
         shownRef.current = true;
         returnToThread();
       }
@@ -8865,7 +8866,6 @@ export function Chats({
       landOnNewAtRef.current = null;
     }
   }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
-  /**
   const lineBoxRef = useRef<{ runId: string | null; box: LineBox | null }>({
     runId: null,
     box: null,
@@ -8895,6 +8895,7 @@ export function Chats({
       scroller.scrollTop += shift;
     }
   }, [active, activeRunId, newMessagesKey, newMessages.inside, newFrom]);
+  /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
    */
@@ -9082,12 +9083,12 @@ export function Chats({
     if (!active) {
       keepSeen();
       shownRef.current = false;
-      return;
       landOnNewAtRef.current = null;
+      return;
     }
     shownRef.current = document.visibilityState === 'visible';
-    const scroller = transcriptEndRef.current?.parentElement;
     returnToThread();
+    const scroller = transcriptEndRef.current?.parentElement;
     if (scroller && followingRef.current) {
       followTail(scroller);
     }
@@ -14362,23 +14363,25 @@ export function Chats({
                                       const callSeq = entryStartSeq(
                                         unit.blocks[0]!,
                                       );
+                                      const holdsLine = unit.blocks.some(
+                                        (block) =>
+                                          transcriptEntryKey(block) ===
+                                          newMessagesKey,
+                                      );
                                       return (
                                         <TranscriptRow
                                           key={unit.key}
                                           className={cn(
                                             mark?.key === `entry:${callSeq}` &&
                                               JUMP_MARK_CLASS,
+                                            holdsLine && NEW_MESSAGES_ROW_CLASS,
                                           )}
                                           {...jumpAnchorProps(
                                             'transcript',
                                             callSeq,
                                             `entry:${callSeq}`,
                                           )}>
-                                          {unit.blocks.some(
-                                            (block) =>
-                                              transcriptEntryKey(block) ===
-                                              newMessagesKey,
-                                          ) ? (
+                                          {holdsLine ? (
                                             <NewMessagesDivider />
                                           ) : null}
                                           <CallActivityUnit
@@ -14409,6 +14412,9 @@ export function Chats({
                                     // `revealSeq`'s `:not(:empty)` filters on, so
                                     // what is skipped and what is invisible cannot
                                     // drift apart.
+                                    const holdsLine =
+                                      key === newMessagesKey &&
+                                      !newMessages.inside;
                                     const wrap = (
                                       children: React.ReactNode,
                                     ): React.JSX.Element => (
@@ -14461,14 +14467,14 @@ export function Chats({
                                         className={cn(
                                           mark?.key === `entry:${startSeq}` &&
                                             JUMP_MARK_CLASS,
+                                          holdsLine && NEW_MESSAGES_ROW_CLASS,
                                         )}
                                         {...jumpAnchorProps(
                                           'transcript',
                                           startSeq,
                                           `entry:${startSeq}`,
                                         )}>
-                                        {key === newMessagesKey &&
-                                        !newMessages.inside ? (
+                                        {holdsLine ? (
                                           <NewMessagesDivider />
                                         ) : null}
                                         {children}

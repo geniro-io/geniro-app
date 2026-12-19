@@ -175,8 +175,7 @@ function RunLine({
           {
             key: 'approval',
             node: approval,
-            className:
-              'block text-muted-foreground @max-[480px]:inline-block',
+            className: 'block text-muted-foreground @max-[480px]:inline-block',
           },
         ]),
   ];

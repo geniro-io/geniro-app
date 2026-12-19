@@ -125,7 +125,7 @@ const memberRow = (el: HTMLElement, id: string): HTMLElement =>
 
 const runOf = (row: HTMLElement): string =>
   [...row.querySelectorAll('[data-slot="member-run-item"]')]
-    .map((item) => item.textContent!.replace(/·$/, ''))
+    .map((item) => item.textContent.replace(/·$/, ''))
     .join(' · ');
 
 const openMember = (el: HTMLElement, id: string): void => {

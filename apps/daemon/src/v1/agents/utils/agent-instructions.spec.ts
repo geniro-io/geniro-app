@@ -1048,6 +1048,96 @@ describe('the composed block — answering a call', () => {
   });
 });
 
+describe('the closing block on marking the answer, by where the reply goes', () => {
+  const CALL = 'Return your report to the caller. Do not mark a user answer.';
+  const REFLECTION =
+    'After a successful `propose_lessons` receipt, end with the required short reply; do not call `record_outcome`.';
+  const CHECK =
+    'After a successful `check_lessons` receipt, end with the required short reply; do not call `record_outcome`.';
+  const sectionOf = (preamble: string): string =>
+    preamble.includes('## Marking your answer')
+      ? answerSectionOf(preamble).trim()
+      : '';
+  const RECIPE = 'on EVERY turn that gives the user what they asked for';
+
+  it.each(['classic', 'code'] as const)(
+    '%s: a turn answering a call is told to report to its caller and nothing of marking a user answer',
+    (mode) => {
+      const preamble = geniroUiPreamble(mode, undefined, 'call');
+
+      expect(sectionOf(preamble)).toBe(`## Marking your answer\n\n${CALL}`);
+      expect(preamble).not.toContain(RECIPE);
+      expect(preamble).not.toContain('({answer: "final"})');
+      expect(preamble).not.toContain('It also marks your answer');
+    },
+  );
+
+  it.each([
+    ['lessons', REFLECTION],
+    ['lessons_check', CHECK],
+  ] as const)(
+    '%s: a hidden lessons turn is told to end with its short reply, never to call record_outcome',
+    (lane, note) => {
+      for (const mode of ['classic', 'code'] as const) {
+        const preamble = geniroUiPreamble(mode, undefined, lane);
+
+        expect(sectionOf(preamble)).toBe(`## Marking your answer\n\n${note}`);
+        expect(preamble).not.toContain(RECIPE);
+        expect(preamble).not.toContain('It also marks your answer');
+      }
+    },
+  );
+
+  it('keeps the recipe for an ordinary reply to the user, as it was', () => {
+    expect(geniroUiPreamble('classic', undefined, 'user')).toBe(
+      GENIRO_UI_PREAMBLE,
+    );
+    expect(geniroUiPreamble('code', undefined, 'user')).toBe(
+      GENIRO_UI_PREAMBLE_CODE_MODE,
+    );
+    expect(geniroUiPreamble('classic')).toBe(GENIRO_UI_PREAMBLE);
+  });
+
+  it.each([
+    ['claude', new ClaudeAdapter()],
+    ['codex', new CodexAdapter({ clientVersion: '1.0.0' })],
+  ])('%s: composes the lane the turn is in', (_agent, adapter) => {
+    const user = composedBy(adapter, TURN);
+    const call = composedBy(adapter, {
+      ...TURN,
+      answeringACallPrompt: 'ANSWERING',
+    });
+    const reflection = composedBy(adapter, { ...TURN, lessonsLane: 'lessons' });
+    const check = composedBy(adapter, {
+      ...TURN,
+      lessonsLane: 'lessons_check',
+    });
+
+    expect(user).toContain(RECIPE);
+    expect(call).toContain(CALL);
+    expect(call).not.toContain(RECIPE);
+    expect(reflection).toContain(REFLECTION);
+    expect(check).toContain(CHECK);
+    expect(
+      composedBy(
+        adapter,
+        { ...TURN, answeringACallPrompt: 'ANSWERING' },
+        false,
+      ),
+    ).toContain(CALL);
+  });
+
+  it('is part of the process a kept CLI is spawned under, so a lane change never reuses its process', () => {
+    const adapter = new ClaudeAdapter() as unknown as {
+      sessionKey(input: AgentTurnInput): string;
+    };
+
+    expect(adapter.sessionKey({ ...TURN, lessonsLane: 'lessons' })).not.toBe(
+      adapter.sessionKey(TURN),
+    );
+  });
+});
+
 describe('the composed block — task instructions', () => {
   // A card's label block and report ask are stored apart from the user's own
   // text, so the user can purge theirs; the turn must still read them in the

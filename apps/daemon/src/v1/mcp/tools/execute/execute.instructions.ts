@@ -1,4 +1,9 @@
-import { HOST_RECORD_OUTCOME_TOOL } from '../../../agents/chat.types';
+import {
+  HOST_CHECK_LESSONS_TOOL,
+  HOST_LESSONS_TOOL,
+  HOST_RECORD_OUTCOME_TOOL,
+} from '../../../agents/chat.types';
+import { answerLaneNote } from '../../../agents/utils/answer-lane';
 import {
   quotedList,
   type ScriptCapability,
@@ -14,6 +19,27 @@ export const EXECUTE_INDEX_BUDGET_CHARS = 4096;
 export function indexEnd(description: string): number {
   const end = description.indexOf('\n\n');
   return end < 0 ? description.length : end;
+}
+
+/**
+ * What the opening line says of marking the answer, by where the reply goes:
+ * to the agent that called, to a lessons run's own short reply (it lists a
+ * lessons tool and no `record_outcome`), or to the user, where
+ * `record_outcome` is offered. Nothing where it is not.
+ */
+function answerMarking(index: string, answeringACall: boolean): string {
+  if (answeringACall) {
+    return ` ${answerLaneNote('call')}`;
+  }
+  if (index.includes(HOST_RECORD_OUTCOME_TOOL)) {
+    return ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`;
+  }
+  if (index.includes(HOST_LESSONS_TOOL)) {
+    return ` ${answerLaneNote('lessons')}`;
+  }
+  return index.includes(HOST_CHECK_LESSONS_TOOL)
+    ? ` ${answerLaneNote('lessons_check')}`
+    : '';
 }
 
 /**
@@ -46,10 +72,7 @@ export function executeInstructions(
     describers.length === 1
       ? '`geniro.describe(name)` gives full input and rules'
       : `\`describe(name)\` on ${quotedList(describers)} gives full input and rules`;
-  const marking =
-    !answeringACall && index.includes(HOST_RECORD_OUTCOME_TOOL)
-      ? ` Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\`.`
-      : '';
+  const marking = answerMarking(index, answeringACall);
   return [
     `Run a script against Geniro's API.${marking} Functions and the keys they need (${describe}):`,
     index,

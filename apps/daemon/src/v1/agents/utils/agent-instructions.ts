@@ -22,6 +22,11 @@ import {
   type GeniroToolsMode,
   NO_CODE_MODE_BRIDGES,
 } from '../chat.types';
+import {
+  type AnswerLane,
+  answerLaneNote,
+  type LessonsLane,
+} from './answer-lane';
 import { goalClosingStatusesText } from './goal-closing-text';
 import { FLAG_ISSUE_MOMENTS } from './host-flag-issue';
 import {
@@ -32,6 +37,13 @@ import {
 
 const quotedOptions = (values: readonly string[]): string =>
   values.map((value) => `"${value}"`).join(' | ');
+
+const MARKING_HEADING = '## Marking your answer';
+const DISPLAY_HEADING = '## How your response is displayed';
+
+/** The sentence of the `record_outcome` line that sends the agent to the recipe, which a lane without it drops. */
+const ALSO_MARKS_YOUR_ANSWER =
+  ' It also marks your answer, on every turn that gives one (Marking your answer, above).';
 
 const goalCloseSentence = (call: string): string =>
   `For each goal, use \`${call}({action:"complete",id,status,evidence})\`, where status is ${goalClosingStatusesText()} and evidence is non-empty. Do not batch untested shapes: on a schema error fix the call before applying it to the remaining goals.`;
@@ -178,7 +190,7 @@ Beside your CLI's tools, this app offers tools of its own, named below (in your 
 
 - \`monitor\`: waiting on something slow that reports as it goes — a CI run, a deploy, a long build or test run, a log line you need, or a condition you would otherwise re-check in a loop. Start it as a monitor and, with nothing else to do, end your turn: its output wakes you, so never poll it with sleep loops. Where your CLI's own instructions name a \`Monitor\` tool, this is the one to use.
 - \`publish_action\`: a BUTTON in this chat. A press sends the message you gave it — to you, or in a team to the agent the user's messages go to — stops a process you left running, or runs a command once the user has confirmed it. Use it when your next step waits on something only the user will see happen, such as a pull request being merged; whenever you leave a server or watcher running for the user, so they can stop it once they are done with it; and for a step only they should decide to run.
-- \`goals\`: a task with a clear end. At its start, record the few outcomes it must achieve, and add one the moment the user asks for a new outcome. Close each as soon as that holds, and leave none open when you finish. ${goalCloseSentence('goals')} In a team, only its lead writes them, in its own conversation; every other member may list them. \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed), and leave \`main_page\` out unless you published a page they should open first. It also marks your answer, on every turn that gives one (Marking your answer, above).
+- \`goals\`: a task with a clear end. At its start, record the few outcomes it must achieve, and add one the moment the user asks for a new outcome. Close each as soon as that holds, and leave none open when you finish. ${goalCloseSentence('goals')} In a team, only its lead writes them, in its own conversation; every other member may list them. \`record_outcome\`: once, at the very end, how the whole thread ended — success, partial, failed or abandoned — and, for a pull request you opened, where it stands; with the thread's outcome, say in \`needs_you\` what the user must decide or do next (an empty string when nothing is needed), and leave \`main_page\` out unless you published a page they should open first.${ALSO_MARKS_YOUR_ANSWER}
 - If your CLI has a task list, keep it current while work runs in parallel (several calls, background agents or commands, open pull requests): one item for each piece in flight and each decision waiting on the user. A piece in flight is in progress, as many at once as the list allows; a decision stays pending; complete an item once you have acted on its result and remove one that went stale. Update it on every wake that changed something, before you reply. After your context is compacted, read it and the goals before you ask the user or redo anything. It is your own working list; in a team, what another agent needs goes in a team note instead.
 - \`answer_review_comment\`: a review the user sent from the changes screen — a message that opens "Review of your changes" and numbers each comment. Deal with each comment, then answer every one with its number, what you did, and fixed or not fixed; the answer shows under that comment beside the code.
 - \`flag_issue\`: ${FLAG_ISSUE_MOMENTS}. Record it then, in the same turn, without waiting to be asked: \`flag_issue({cost: ${quotedOptions(AgentFlagCostSchema.options)}, category: ${quotedOptions(AgentFlagCategorySchema.options)}, summary: "<one sentence>", minutesLost: <number, required when cost is "work">})\`; analyses read these flags instead of the whole dialogue. Never for an ordinary error you fixed in one step.
@@ -248,21 +260,44 @@ const CODE_MODE_EDITS_LINE =
 const CODE_MODE_SHELL_LINE =
   " A script also runs one-shot shell commands: `sh.run(command, {cwd?, timeoutMs?})` runs a command in the chat's folder and returns its exit code and output, held to this chat's approval mode, your CLI's own permission rules and its hooks; a long-running, background or interactive command still goes through your own shell tool or `geniro.monitor`; `sh.describe(name)` returns its input.";
 
-/** The preamble for a turn, by how its agent reaches geniro's tools and which script namespaces it gets. */
+/**
+ * The preamble for a turn whose reply goes somewhere other than to the user:
+ * the closing block on marking the answer says where it goes instead of the
+ * recipe, and the `record_outcome` line stops pointing at the recipe.
+ */
+function withAnswerLane(
+  preamble: string,
+  lane: Exclude<AnswerLane, 'user'>,
+): string {
+  const start = preamble.indexOf(MARKING_HEADING);
+  const end = preamble.indexOf(DISPLAY_HEADING);
+  const section = `${MARKING_HEADING}\n\n${answerLaneNote(lane)}\n\n`;
+  return (preamble.slice(0, start) + section + preamble.slice(end)).replace(
+    ALSO_MARKS_YOUR_ANSWER,
+    '',
+  );
+}
+
+/** The preamble for a turn, by how its agent reaches geniro's tools, which script namespaces it gets and where its reply goes. */
 export function geniroUiPreamble(
   mode: GeniroToolsMode | undefined,
   bridges: CodeModeBridges = NO_CODE_MODE_BRIDGES,
+  lane: AnswerLane = 'user',
 ): string {
-  if (mode !== 'code') {
-    return GENIRO_UI_PREAMBLE;
-  }
-  const lines = `${bridges.files ? CODE_MODE_FILES_LINE : ''}${bridges.edits === true ? CODE_MODE_EDITS_LINE : ''}${bridges.shell ? CODE_MODE_SHELL_LINE : ''}`;
-  return lines
-    ? GENIRO_UI_PREAMBLE_CODE_MODE.replace(
-        CODE_MODE_LAST_SENTENCE,
-        `${CODE_MODE_LAST_SENTENCE}${lines}`,
-      )
-    : GENIRO_UI_PREAMBLE_CODE_MODE;
+  const lines =
+    mode === 'code'
+      ? `${bridges.files ? CODE_MODE_FILES_LINE : ''}${bridges.edits === true ? CODE_MODE_EDITS_LINE : ''}${bridges.shell ? CODE_MODE_SHELL_LINE : ''}`
+      : '';
+  const preamble =
+    mode !== 'code'
+      ? GENIRO_UI_PREAMBLE
+      : lines
+        ? GENIRO_UI_PREAMBLE_CODE_MODE.replace(
+            CODE_MODE_LAST_SENTENCE,
+            `${CODE_MODE_LAST_SENTENCE}${lines}`,
+          )
+        : GENIRO_UI_PREAMBLE_CODE_MODE;
+  return lane === 'user' ? preamble : withAnswerLane(preamble, lane);
 }
 
 /**
@@ -288,6 +323,8 @@ export interface TurnInstructionParts {
   geniroTools?: GeniroToolsMode;
   /** Which script namespaces beside `geniro` the preamble names; absent reads none. */
   codeModeBridges?: CodeModeBridges;
+  /** Where this turn's reply goes, which decides what the preamble says of marking the answer; absent reads the user. */
+  answerLane?: AnswerLane;
   /**
    * The CLI's own word on work left running when a turn ends
    * (`AdapterConfig.backgroundWork.agentNote`). Withheld with the preamble:
@@ -463,7 +500,11 @@ export function turnInstructionParts(
     [
       'preamble',
       preamble
-        ? geniroUiPreamble(parts.geniroTools, parts.codeModeBridges)
+        ? geniroUiPreamble(
+            parts.geniroTools,
+            parts.codeModeBridges,
+            parts.answerLane,
+          )
         : null,
     ],
     ['backgroundWorkNote', preamble ? parts.backgroundWorkNote : null],

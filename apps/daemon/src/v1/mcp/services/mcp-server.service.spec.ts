@@ -9664,7 +9664,7 @@ describe("execute's function index", () => {
     expect(crowded.length).toBeLessThanOrEqual(EXECUTE_INDEX_BUDGET_CHARS);
   });
 
-  it('tells a conversation answering a call nothing about marking the answer', async () => {
+  it('tells a conversation answering a call to report to its caller instead of marking an answer', async () => {
     const modes = {
       mode: 'code',
       bridges: { files: false, shell: false, edits: false },
@@ -9683,6 +9683,9 @@ describe("execute's function index", () => {
     );
     expect(execute.list(inCall)[0]?.description).not.toContain(
       'Last call before answering the user',
+    );
+    expect(execute.list(inCall)[0]?.description).toContain(
+      'Return your report to the caller. Do not mark a user answer.',
     );
     expect(execute.list(inCall)[0]?.description).toContain(
       `geniro.${HOST_RECORD_OUTCOME_TOOL}(`,

@@ -20,6 +20,7 @@ import type { AgentVersionService } from '../services/agent-version.service';
 import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
 import type { ProcessRegistry } from '../services/process-registry';
+import type { LessonsLane } from '../utils/answer-lane';
 import type {
   ModelPriceLookup,
   ModelPriceProvider,
@@ -3734,6 +3735,12 @@ export interface AgentTurnInput {
    */
   answeringACallPrompt?: string | null;
   /**
+   * Set on the turns of a hidden lessons chat — a reflection or its check —
+   * whose reply is its own short one, so its instructions never ask it to mark
+   * an answer for the user.
+   */
+  lessonsLane?: LessonsLane;
+  /**
    * Tool-approval mode. `ask` blocks each permission-gated tool call on a
    * user verdict (elicitation card); `acceptEdits` auto-approves file edits
    * and asks for everything else; `plan` (chat-only) has the agent plan
@@ -3925,6 +3932,7 @@ export type TurnInstructionInput = Pick<
   | 'systemPrompt'
   | 'characterPrompt'
   | 'answeringACallPrompt'
+  | 'lessonsLane'
   | 'callSurfacePrompt'
   | 'geniroTools'
   | 'codeModeBridges'

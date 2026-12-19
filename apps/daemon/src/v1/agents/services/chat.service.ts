@@ -8400,9 +8400,11 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               ),
             )
           : null;
-      const analysisDiesWithTurn = isHiddenLessonsPurpose(
-        analysisTurn?.purpose ?? null,
-      );
+      const analysisPurpose = analysisTurn?.purpose ?? null;
+      const analysisDiesWithTurn = isHiddenLessonsPurpose(analysisPurpose);
+      const lessonsLane = isHiddenLessonsPurpose(analysisPurpose)
+        ? analysisPurpose
+        : undefined;
       if (disposeAnalysis !== null && !analysisDiesWithTurn) {
         this.keptHostTools.get(runId)?.push(disposeAnalysis);
       }
@@ -8591,6 +8593,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
           agentOptions,
           geniroTools: this.geniroToolsMode?.mode ?? 'classic',
           codeModeBridges: this.geniroToolsMode?.bridges,
+          ...(lessonsLane === undefined ? {} : { lessonsLane }),
           resumeSessionId,
           // Only ever set alongside a resume id — `retry` refuses the pairing
           // without one, since a resume-only turn on a fresh session opens a

@@ -2990,7 +2990,11 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         ...scope,
         team: {
           slug: 'team',
-          runs: many.map((runId) => ({ runId, snapshotSeq: 0, working: false })),
+          runs: many.map((runId) => ({
+            runId,
+            snapshotSeq: 0,
+            working: false,
+          })),
         },
       };
       const start = 1_000_000;

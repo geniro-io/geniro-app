@@ -103,8 +103,11 @@ export function displayValue(
 
 /** The agent whose model list names a project's model, or null when it runs a team or no model. */
 function modelAgentOf(agentKind: unknown, model: unknown): string | null {
-  return typeof agentKind === 'string' && agentKind !== '' && model !== null &&
-    model !== undefined && model !== ''
+  return typeof agentKind === 'string' &&
+    agentKind !== '' &&
+    model !== null &&
+    model !== undefined &&
+    model !== ''
     ? agentKind
     : null;
 }

@@ -21,13 +21,13 @@ describe('the Model row', () => {
         (row) => row.label === 'Model',
       );
 
-    expect(
-      modelRow({ agentKind: 'claude', model: 'claude-opus-5-5' }),
-    ).toEqual({
-      label: 'Model',
-      value: 'claude-opus-5-5',
-      modelAgent: 'claude',
-    });
+    expect(modelRow({ agentKind: 'claude', model: 'claude-opus-5-5' })).toEqual(
+      {
+        label: 'Model',
+        value: 'claude-opus-5-5',
+        modelAgent: 'claude',
+      },
+    );
     expect(modelRow({ teamSlug: 'crew', model: 'claude-opus-5-5' })).toEqual({
       label: 'Model',
       value: 'claude-opus-5-5',

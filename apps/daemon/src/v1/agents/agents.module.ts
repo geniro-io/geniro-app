@@ -201,6 +201,7 @@ import {
 } from './services/run-process-reaper.service';
 import { RunProcessSweep } from './services/run-process-sweep.service';
 import { RunProcessesService } from './services/run-processes.service';
+import { RunScripts } from './services/run-scripts.registry';
 import { RunStateService } from './services/run-state.service';
 import { RunTeardownService } from './services/run-teardown.service';
 import { RunWriteQueue } from './services/run-write.queue';
@@ -209,7 +210,6 @@ import {
   type SavedLoginRunner,
   SavedLoginService,
 } from './services/saved-login.service';
-import { RunScripts } from './services/run-scripts.registry';
 import { ScriptWaits } from './services/script-waits.registry';
 import { SessionTranscriptsService } from './services/session-transcripts.service';
 import { ShellOutputService } from './services/shell-output.service';

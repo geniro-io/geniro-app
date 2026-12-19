@@ -454,8 +454,20 @@ describe('the card body', () => {
     const agentsApi = withVocabulary({
       listAgentModels: vi.fn(async ({ agent }: { agent: string }) =>
         agent === 'codex'
-          ? [{ id: 'gpt-5-codex', label: 'GPT-5 Codex', source: 'cli' as const }]
-          : [{ id: 'claude-opus-5-5', label: 'Opus 5.5', source: 'cli' as const }],
+          ? [
+              {
+                id: 'gpt-5-codex',
+                label: 'GPT-5 Codex',
+                source: 'cli' as const,
+              },
+            ]
+          : [
+              {
+                id: 'claude-opus-5-5',
+                label: 'Opus 5.5',
+                source: 'cli' as const,
+              },
+            ],
       ),
     } as never) as unknown as DaemonApis['agents'];
     const inProvider = (toolName: string, input: unknown) =>

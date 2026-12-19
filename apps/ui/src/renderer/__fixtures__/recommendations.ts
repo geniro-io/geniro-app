@@ -460,7 +460,6 @@ export const SAMPLED_TEAM_STATS: TeamStatsView = {
   ...TEAM_STATS,
   population: TEAM_POPULATION,
 };
-
 export const EXTERNAL_ITEM = recommendation('X-1', {
   kind: 'check',
   location: '/Users/dev/Projects/billing-service',

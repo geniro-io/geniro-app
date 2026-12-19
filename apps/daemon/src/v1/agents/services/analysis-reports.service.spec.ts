@@ -1,10 +1,12 @@
 import type { EntityManager } from '@mikro-orm/sqlite';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
+import { member, teamOf } from '../../teams/__tests__/team-builders';
+import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import {
   type AnalysedRun,
   type AnalysisFiled,
@@ -714,11 +716,27 @@ const POPULATION: RecommendationsTeamPopulation = {
   },
 };
 
+const TEAM_COPY = teamSnapshotOf(
+  teamOf([member('reviewer'), member('tail-only')]),
+);
+
+interface TeamReaderOptions {
+  /** What each fake run keeps as its team copy: the one the team had, or something that cannot be read. */
+  teamCopy?: string | null;
+  /** Held until the fold may answer, so a read that starts beside it can be seen to. */
+  foldTakes?: Promise<unknown>;
+  /** The instants the card's reads were told the call began at, and what ran in which order. */
+  startedAt?: number[];
+  events?: string[];
+}
+
 function teamReporter(
   existing?: (runId: string, seqs: number[], upTo: number) => number[],
   opened?: Map<string, AnalysedRun>,
   cardPullRequests: () => Promise<Map<string, CardPullRequest[]>> = () =>
     Promise.resolve(new Map<string, CardPullRequest[]>()),
+  late: readonly string[] = [],
+  options: TeamReaderOptions = {},
 ) {
   const written: { kind: string; payload: object }[] = [];
   const asked: { runId: string; seqs: number[] }[] = [];
@@ -739,24 +757,45 @@ function teamReporter(
     {} as ThreadTimelineService,
     { enabled: true } as MemoryService,
     {
-      analysedRows: (analysed: typeof runs) =>
-        Promise.resolve(
+      cardRows: (analysed: typeof runs, startedAt: number) => {
+        options.startedAt?.push(startedAt);
+        return Promise.resolve(
           analysed.map((entry) => ({ analysed: entry, run: null })),
-        ),
-      foldRuns: (analysed: typeof runs) =>
-        Promise.resolve(
-          analysed.map((entry): RunFold => ({
-            analysed: entry,
-            run:
-              entry.runId === 'gone'
-                ? null
-                : ({
-                    title: `Run ${entry.runId}`,
-                    createdAt: new Date(entry.snapshotSeq * 1_000),
-                  } as Run),
-            folded: entry.runId === 'gone' ? null : folded(entry.runId),
-          })),
-        ),
+        );
+      },
+      cardFolds: async (
+        analysed: typeof runs,
+        _rows: unknown,
+        startedAt: number,
+      ) => {
+        options.startedAt?.push(startedAt);
+        await options.foldTakes;
+        options.events?.push('fold');
+        return analysed.map((entry): RunFold => {
+          const run =
+            entry.runId === 'gone'
+              ? null
+              : ({
+                  title: `Run ${entry.runId}`,
+                  createdAt: new Date(entry.snapshotSeq * 1_000),
+                  teamSnapshot:
+                    options.teamCopy === undefined
+                      ? TEAM_COPY
+                      : options.teamCopy,
+                } as Run);
+          return late.includes(entry.runId)
+            ? { analysed: entry, run, folded: null, late: true }
+            : {
+                analysed: entry,
+                run,
+                folded: entry.runId === 'gone' ? null : folded(entry.runId),
+              };
+        });
+      },
+      withinCardTime: <T>(work: () => Promise<T>, startedAt: number) => {
+        options.startedAt?.push(startedAt);
+        return work();
+      },
       cardPullRequests,
     } as unknown as ThreadReaderService,
     {} as ProjectScopeService,
@@ -935,6 +974,199 @@ describe('AnalysisReportsService — a team card', () => {
     const stats = (written[0]?.payload as RecommendationsPayload).teamStats;
     expect(stats?.runs).toBe(2);
     expect(stats).not.toHaveProperty('pullRequestsAfterDone');
+  });
+
+  it('says how many of the analysed runs it had no time to fold, and draws its figures from the rest', async () => {
+    const { report, written } = teamReporter(undefined, undefined, undefined, [
+      'r1',
+    ]);
+
+    await report(
+      { whole: { hotspots: [], items: [ITEM], members: [REVIEWER] } },
+      index,
+      null,
+    );
+
+    const payload = written[0]?.payload as RecommendationsPayload;
+    expect(payload.teamStats?.runs).toBe(1);
+    expect(payload.notFolded).toBe(1);
+    expect(payload.teamStats?.runList.map((run) => run.runId)).toEqual(['r2']);
+  });
+
+  it('counts no run as not folded when every run folded, and not the run that is gone', async () => {
+    const { report, written } = teamReporter();
+
+    await report(
+      { whole: { hotspots: [], items: [ITEM], members: [REVIEWER] } },
+      index,
+      null,
+    );
+
+    const payload = written[0]?.payload as RecommendationsPayload;
+    expect(payload.teamStats?.runs).toBe(2);
+    expect(payload).not.toHaveProperty('notFolded');
+  });
+
+  describe('when some runs were not read in time', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const TAIL_ONLY: MemberAssessment = {
+      ...REVIEWER,
+      member: 'tail-only',
+    };
+    const card = (members: MemberAssessment[], node?: string) => ({
+      whole: {
+        hotspots:
+          node === undefined
+            ? []
+            : [
+                {
+                  title: 'It holds a run',
+                  node,
+                  why: 'It is slow',
+                  items: ['W-1'],
+                },
+              ],
+        items: [ITEM],
+        members,
+      },
+    });
+
+    it('accepts a rating and a hotspot for a member that worked only in a run it had no time to read, and tells the agent it did', async () => {
+      const { report, written } = teamReporter(
+        undefined,
+        undefined,
+        undefined,
+        ['r1'],
+      );
+
+      expect(
+        await report(card([REVIEWER, TAIL_ONLY], 'tail-only'), index, null),
+      ).toMatchObject({
+        status: 'recorded',
+        members: 2,
+        notes: [expect.stringContaining('1 of 2 analysed runs were not read')],
+      });
+      expect(written).toHaveLength(1);
+    });
+
+    it('still refuses a member that no unread run’s team had, and a hotspot naming one', async () => {
+      const { report, written } = teamReporter(
+        undefined,
+        undefined,
+        undefined,
+        ['r1'],
+      );
+      const phantom = { ...REVIEWER, member: 'phantom' };
+
+      expect(
+        await report(card([REVIEWER, phantom], 'phantom'), index, null),
+      ).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining('member phantom took no turn'),
+      });
+      expect(
+        await report(card([REVIEWER], 'phantom'), index, null),
+      ).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining(
+          'hotspot "It holds a run" names member phantom',
+        ),
+      });
+      expect(written).toEqual([]);
+    });
+
+    it('accepts any member when the team copy of an unread run cannot be read', async () => {
+      const { report } = teamReporter(undefined, undefined, undefined, ['r1'], {
+        teamCopy: 'not a team',
+      });
+
+      expect(
+        await report(
+          card([REVIEWER, { ...REVIEWER, member: 'phantom' }]),
+          index,
+          null,
+        ),
+      ).toMatchObject({ status: 'recorded' });
+    });
+
+    it('files a card whose every run went unread without figures, saying how many, and takes a rating and none alike', async () => {
+      const { report, written } = teamReporter(
+        undefined,
+        undefined,
+        undefined,
+        ['r1', 'r2'],
+      );
+
+      expect(await report(card([REVIEWER]), index, null)).toMatchObject({
+        status: 'recorded',
+        notes: [expect.stringContaining('2 of 2 analysed runs were not read')],
+      });
+      expect(await report(card([]), index, null)).toMatchObject({
+        status: 'recorded',
+      });
+      for (const { payload } of written) {
+        expect(payload).toMatchObject({ teamStats: null, notFolded: 2 });
+      }
+    });
+
+    it('holds a member to the runs it read when it read them all', async () => {
+      const { report, written } = teamReporter();
+
+      expect(
+        await report(card([REVIEWER, TAIL_ONLY]), index, null),
+      ).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining('member tail-only took no turn'),
+      });
+      expect(written).toEqual([]);
+    });
+
+    it('reads the version index and the population while the runs fold, not after them', async () => {
+      const events: string[] = [];
+      const foldTakes = new Promise<void>((resolve) => {
+        setTimeout(resolve, 30);
+      });
+      const { report } = teamReporter(undefined, undefined, undefined, [], {
+        foldTakes,
+        events,
+      });
+
+      await report(
+        card([REVIEWER]),
+        () => {
+          events.push('index');
+          return index();
+        },
+        () => {
+          events.push('population');
+          return Promise.resolve(POPULATION);
+        },
+      );
+
+      expect(events).toEqual(['index', 'population', 'fold']);
+    });
+
+    it('gives every read the instant the call began at, not the instant its own checks ended', async () => {
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const startedAt: number[] = [];
+      const { report } = teamReporter(
+        (_runId, seqs) => {
+          clock.mockReturnValue(1_020_000);
+          return seqs;
+        },
+        undefined,
+        undefined,
+        [],
+        { startedAt },
+      );
+
+      await report(card([REVIEWER]), index, () => Promise.resolve(POPULATION));
+
+      expect(startedAt).toEqual([1_000_000, 1_000_000, 1_000_000, 1_000_000]);
+    });
   });
 
   it('files the runs by hash alone when the version index cannot be read', async () => {
@@ -2433,8 +2665,9 @@ describe('AnalysisReportsService — the instruction review', () => {
       { enabled: true } as MemoryService,
       {
         analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
-        analysedRows: () => Promise.resolve([]),
-        foldRuns: () => Promise.resolve([]),
+        cardRows: () => Promise.resolve([]),
+        cardFolds: () => Promise.resolve([]),
+        withinCardTime: (work: () => Promise<unknown>) => work(),
         cardPullRequests: () => Promise.resolve(new Map()),
       } as unknown as ThreadReaderService,
       {} as ProjectScopeService,

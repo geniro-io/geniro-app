@@ -126,8 +126,9 @@ function setup(
     } as unknown as ThreadTimelineService,
     memory,
     {
-      analysedRows: () => Promise.resolve([]),
-      foldRuns: () => Promise.resolve([]),
+      cardRows: () => Promise.resolve([]),
+      cardFolds: () => Promise.resolve([]),
+      withinCardTime: (work: () => Promise<unknown>) => work(),
       cardPullRequests: () => Promise.resolve(new Map()),
       analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
     } as unknown as ThreadReaderService,

@@ -25,6 +25,7 @@ import {
 } from './recommendation-text-change';
 import {
   Disclosure,
+  NotFoldedNote,
   type ProjectionUnit,
   type RecommendationsFolds,
   type RecommendationsLook,
@@ -1143,6 +1144,7 @@ export function RecommendationsCard({
   summary,
   timing,
   teamStats = null,
+  notFolded = 0,
   hotspots = [],
   members = [],
   team,
@@ -1166,6 +1168,8 @@ export function RecommendationsCard({
   summary: string | null;
   timing: RecommendationsTimingView | null;
   teamStats?: TeamStatsView | null;
+  /** Analysed runs the daemon had no time to fold: `teamStats` is over the rest, or absent when none was. */
+  notFolded?: number;
   hotspots?: readonly RecommendationHotspotView[];
   /** Each member as the analysis judged it; a plain chat has none. */
   members?: readonly MemberAssessmentView[];
@@ -1398,6 +1402,7 @@ export function RecommendationsCard({
           </p>
         )}
         {timing === null ? null : <TimingStrip timing={timing} look={look} />}
+        <NotFoldedNote read={teamStats?.runs ?? 0} notFolded={notFolded} />
         {teamStats === null ? null : (
           <TeamFigures
             stats={teamStats}

@@ -1162,6 +1162,45 @@ export class ThreadReaderService {
   }
 
   /**
+   * The analysed runs' rows for the card, in the time a read that began at
+   * `startedAt` has: the rows it had no time for come back late.
+   */
+  cardRows(
+    analysedRuns: readonly AnalysedRun[],
+    startedAt: number,
+  ): Promise<Pick<RunFold, 'analysed' | 'run' | 'late'>[]> {
+    return this.analysedRows(analysedRuns, this.lifecycleDeadline(startedAt));
+  }
+
+  /**
+   * The analysed runs folded for the card's figures, in the same time: the
+   * runs it had no time for come back late.
+   */
+  cardFolds(
+    analysedRuns: readonly AnalysedRun[],
+    rows: readonly Pick<RunFold, 'analysed' | 'run' | 'late'>[],
+    startedAt: number,
+  ): Promise<RunFold[]> {
+    return this.foldRuns(analysedRuns, rows, this.lifecycleDeadline(startedAt));
+  }
+
+  /**
+   * What `work` answers for the card, or null when it is not started or not
+   * answered in the same time: the card's other reads end at the instant its
+   * rows, its fold and its GitHub reads end at.
+   */
+  async withinCardTime<T>(
+    work: () => Promise<T>,
+    startedAt: number,
+  ): Promise<T | null> {
+    const answer = await beforeDeadline(
+      work,
+      this.lifecycleDeadline(startedAt),
+    );
+    return answer === RUN_OUT_OF_TIME ? null : answer;
+  }
+
+  /**
    * The analysed runs' pull requests with their GitHub life, for the card's
    * figures, read in the time a read that began at `startedAt` has.
    */
@@ -1180,10 +1219,11 @@ export class ThreadReaderService {
 
   /**
    * The instant by which an analysis read that began at `startedAt` must have
-   * asked GitHub about every pull request it will: the shortest tool-call
-   * window any CLI geniro drives holds a call open for, less the margin the
-   * rest of the answer needs. GitHub is read beside the fold, never after
-   * it, so a slow fold leaves GitHub its whole window.
+   * asked GitHub about every pull request it will, and folded every run it
+   * will: the shortest tool-call window any CLI geniro drives holds a call
+   * open for, less the margin the rest of the answer needs. GitHub is read
+   * beside the fold, never after it, so a slow fold leaves GitHub its whole
+   * window.
    */
   /** The read deadline of an analysis tool call that began at `startedAt`. */
   readDeadline(startedAt: number): number {

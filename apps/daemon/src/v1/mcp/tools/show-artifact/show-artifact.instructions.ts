@@ -150,6 +150,9 @@ export function showArtifactInstructions(
     '--geniro-danger, --geniro-chart-1…5 (series colours, in order), --geniro-radius, --geniro-font ' +
     'and --geniro-font-mono, each with a fallback (`var(--geniro-fg, #111)`), follow the host appearance ' +
     'with geniro.theme().dark and the window event geniro:theme, and keep both appearances legible. ' +
+    'PREVIEW before you publish a page with <g-custom> or colours of its own, and after changing them: ' +
+    'preview: true draws it as the user will see it, in both themes, publishes nothing, and names every ' +
+    'unreadable text — a white panel under the dark theme’s inherited light text is the usual one. ' +
     'Only a page of kind prototype — a mockup of another product’s interface, written inside <g-custom> — ' +
     'keeps a palette, surfaces and typography of its own. ' +
     'To REVISE a page you already published, call this again with the SAME artifact_id — it replaces ' +

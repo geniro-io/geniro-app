@@ -20,7 +20,7 @@ import {
 } from '../shared/contracts';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
-import { themeWindowBackground } from '../shared/themes';
+import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
   FIRST_READING_MAX_AGE_MS,
   shareAccountReadings,
@@ -30,6 +30,10 @@ import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
+import {
+  ARTIFACT_PREVIEW_WIDTH,
+  renderArtifactPreview,
+} from './artifact-preview';
 import { AutopilotConductor } from './autopilot-conductor';
 import { BrowserService } from './browser/browser-service';
 import {
@@ -808,6 +812,29 @@ function createBrowserPopout(runId: string, title: string): BrowserWindow {
   return win;
 }
 
+function createArtifactPreviewWindow(
+  hash: string,
+  theme: ThemeId,
+): BrowserWindow {
+  const win = new BrowserWindow({
+    width: ARTIFACT_PREVIEW_WIDTH,
+    height: 900,
+    useContentSize: true,
+    show: false,
+    paintWhenInitiallyHidden: true,
+    focusable: false,
+    skipTaskbar: true,
+    backgroundColor: themeWindowBackground(theme),
+    webPreferences: {
+      ...RENDERER_WEB_PREFERENCES,
+      backgroundThrottling: false,
+    },
+  });
+  guardRendererWindow(win);
+  loadRenderer(win, hash);
+  return win;
+}
+
 function createWindow(): void {
   // Asked, not applied: `themeSource` is already current (set at launch and by
   // every theme change), so this path only needs to KNOW what is being painted.
@@ -1264,6 +1291,19 @@ function main(): void {
         ready: browserReady,
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,
+        previewArtifact: (path) =>
+          renderArtifactPreview(
+            {
+              daemonOrigin: () => {
+                const handle = supervisor.getHandle();
+                return handle === null
+                  ? null
+                  : `http://${handle.host}:${handle.port}`;
+              },
+              openWindow: createArtifactPreviewWindow,
+            },
+            path,
+          ),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),
         log: (message) => {

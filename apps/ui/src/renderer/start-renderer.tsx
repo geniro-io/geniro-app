@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
+import { parseArtifactPreviewHash } from '../shared/artifact-preview-route';
 import { parseBrowserWindowHash } from '../shared/browser-window-route';
 import { renderLoadedApp } from './boot-app';
 import { ErrorBoundary } from './components/error-boundary';
@@ -69,8 +70,20 @@ export function startRenderer(): void {
     const root = createRoot(container);
 
     const browserWindow = parseBrowserWindowHash(window.location.hash);
+    const artifactPreview = isRemoteRuntime()
+      ? null
+      : parseArtifactPreviewHash(window.location.hash);
 
     function renderApp(): void {
+      if (artifactPreview !== null) {
+        setThemePreference(artifactPreview.theme);
+        void renderLoadedApp(root, () =>
+          import('./chats/artifact-preview-root').then((module) => ({
+            App: module.artifactPreviewApp(artifactPreview),
+          })),
+        );
+        return;
+      }
       applyStoredTheme();
       window.geniro.onSettingsChanged(applyStoredTheme);
       if (browserWindow !== null) {

@@ -14,6 +14,7 @@ import {
   hasControlCharacters,
 } from '../../../agents/chat.types';
 import type { HostSinkUnavailable } from '../../../agents/services/host-sink.broker';
+import { FLAG_SOURCE_CLAIM_NOTE } from '../../../agents/utils/host-flag-issue';
 import { readToolArgs } from '../tool-args';
 
 export const FlagIssueArgsSchema = z
@@ -105,6 +106,7 @@ export function readFlagIssue(
 /** The receipt for a call the broker answered. */
 export function flagIssueResultText(
   outcome: FlagIssueOutcome | HostSinkUnavailable,
+  sourceRef: string | null,
 ): string {
   if (outcome.status === 'unavailable') {
     return `Not recorded: ${outcome.reason}.`;
@@ -112,11 +114,13 @@ export function flagIssueResultText(
   if (outcome.status === 'refused') {
     return `${outcome.code}: ${outcome.reason}.`;
   }
+  const withoutRef =
+    outcome.instructionSource === 'unknown' && sourceRef === null
+      ? ' (a source counts only with a sourceRef)'
+      : '';
   const source =
     outcome.instructionSource === null
       ? ''
-      : outcome.instructionSource === 'unknown'
-        ? ' Its instruction source is recorded as unknown: a source counts only with a sourceRef. A recorded flag is not edited, so nothing can be added to it later.'
-        : ` Its instruction source is recorded as ${outcome.instructionSource}, as you claimed it: geniro does not check it.`;
+      : ` Its instruction source is recorded as ${outcome.instructionSource}${withoutRef}. ${FLAG_SOURCE_CLAIM_NOTE}.`;
   return `Flag ${outcome.handle} recorded.${source} Every analysis of this thread reads it first. This conversation may raise ${outcome.flagsLeft} more.`;
 }

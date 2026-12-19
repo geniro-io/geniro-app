@@ -2390,7 +2390,7 @@ describe('CallBlock', () => {
     );
     const name = detail?.querySelector('[data-slot="call-identity-name"]');
     expect(name?.className).toContain('shrink-0');
-    expect(name?.className).toContain('max-w-[45%]');
+    expect(name?.className).not.toContain('max-w-[45%]');
     const role = detail?.querySelector('[data-slot="call-identity-role"]');
     expect(role?.className).toContain('shrink-[100]');
     expect(role?.className).toContain('overflow-hidden');
@@ -2401,6 +2401,53 @@ describe('CallBlock', () => {
     expect(rest?.contains(words ?? null)).toBe(true);
     expect(rest?.className).toContain('flex-[1_1_0%]');
     expect(rest?.className).toContain('min-w-[40%]');
+  });
+
+  it('keeps a short callee name whole beside a long role: the role is what gives way, and the name is cut only by the row itself', () => {
+    const block = groupTranscript([
+      item(
+        'call_started',
+        { callId: 'call-1', calleeNodeId: 'rev', message: 'Review it.' },
+        'orch',
+      ),
+      item(
+        'status',
+        { status: 'running', nodeId: 'rev', callId: 'call-1' },
+        'rev',
+      ),
+    ])[0] as CallBlockEntry;
+    const nodes = new Map<string, TranscriptNodeMeta>([
+      ...NODES,
+      [
+        'rev',
+        {
+          name: 'Reviewer',
+          kind: 'agent',
+          role: 'Reviews every diff against the spec, the tests and the repository rules before it merges',
+        },
+      ],
+    ]);
+    act(() => root.render(<CallBlock block={block} nodes={nodes} />));
+
+    const detail = container.querySelector('[data-slot="call-detail"]');
+    const name = detail?.querySelector('[data-slot="call-identity-name"]');
+    expect(name?.textContent).toBe('Reviewer');
+    const nameClasses = name?.className.split(/\s+/);
+    expect(nameClasses).toEqual(
+      expect.arrayContaining([
+        'shrink-0',
+        'truncate',
+        'max-sm:max-w-full',
+        'sm:max-w-[60%]',
+      ]),
+    );
+    expect(nameClasses?.some((name) => name.startsWith('max-w-[4'))).toBe(
+      false,
+    );
+    const role = detail?.querySelector('[data-slot="call-identity-role"]');
+    expect(role?.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['min-w-0', 'shrink-[100]', 'overflow-hidden']),
+    );
   });
 
   it('opens the CALLEE conversation’s full readout from the footer ring — plan limits included', async () => {

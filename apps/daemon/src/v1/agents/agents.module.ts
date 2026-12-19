@@ -209,6 +209,7 @@ import {
   type SavedLoginRunner,
   SavedLoginService,
 } from './services/saved-login.service';
+import { RunScripts } from './services/run-scripts.registry';
 import { ScriptWaits } from './services/script-waits.registry';
 import { SessionTranscriptsService } from './services/session-transcripts.service';
 import { ShellOutputService } from './services/shell-output.service';
@@ -383,6 +384,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     MonitorStopNotes,
     MonitorAnnouncer,
     ScriptWaits,
+    RunScripts,
     MonitorChatDelivery,
     MonitorOutcomeSweep,
     StrandedWorkReconcileService,
@@ -807,6 +809,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   exports: [
     ScriptWaits,
+    RunScripts,
     // For code mode's `fs`, which reads the worktrees a run's own calls name.
     RunNamedPathsService,
     AnalysisBroker,

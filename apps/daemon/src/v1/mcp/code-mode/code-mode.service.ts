@@ -22,6 +22,7 @@ import {
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
+import { RunScripts } from '../../agents/services/run-scripts.registry';
 import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import {
   carriesBrowserCookies,
@@ -225,6 +226,8 @@ interface ScriptCall {
   effects: ScriptEffects;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
   stopScript: AbortController;
+  /** Lets the run's archive or delete go of this script once nothing of it runs. */
+  leave: () => void;
   /**
    * Set once the hand-back time passed: the script's next call of any kind
    * hands back at once, since whether it would wait is known only after it ran.
@@ -452,6 +455,7 @@ export class CodeModeService {
     private readonly processes: ProcessRegistry,
     @Optional() private readonly grants?: ChatGrants,
     @Optional() private readonly scriptWaits?: ScriptWaits,
+    @Optional() private readonly runScripts?: RunScripts,
   ) {
     this.capabilities = [files, mcp, shell];
   }
@@ -529,6 +533,12 @@ export class CodeModeService {
       mcpCalls: 0,
       refused: [],
     };
+    const stopScript = new AbortController();
+    const leave =
+      this.runScripts?.hold(context.runId, () => {
+        innerStop.abort();
+        stopScript.abort();
+      }) ?? (() => undefined);
     const script: ScriptCall = {
       context,
       sink,
@@ -592,7 +602,8 @@ export class CodeModeService {
         return read;
       },
       effects,
-      stopScript: new AbortController(),
+      stopScript,
+      leave,
       deadlinePassed: false,
     };
     const answer = await context.whileCancellable(async (cancelled) => {
@@ -664,6 +675,7 @@ export class CodeModeService {
         // the agent was told the script is over: its card closes, its wait ends.
         if (!script.handedBack) {
           script.innerStop.abort();
+          script.leave();
         }
         cancelled.removeEventListener('abort', stopAll);
         context.gone?.removeEventListener('abort', stopAll);
@@ -714,6 +726,9 @@ export class CodeModeService {
         )
         .finally(waited);
     }
+    void Promise.allSettled(waiting.map((call) => call.settled)).then(
+      script.leave,
+    );
     return {
       logs,
       calls: script.calls,

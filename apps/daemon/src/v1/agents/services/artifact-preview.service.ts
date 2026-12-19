@@ -4,7 +4,10 @@ import { Injectable } from '@nestjs/common';
 
 import { mintToken } from '../../../auth/mint-token';
 import { safeEqual } from '../../../auth/safe-equal';
-import type { PreviewShot } from '../../browser/browser.types';
+import {
+  ARTIFACT_PREVIEW_THEMES,
+  type PreviewShot,
+} from '../../browser/browser.types';
 import { BrowserBridgeService } from '../../browser/services/browser-bridge.service';
 import { registerSecret } from '../../diagnostics/utils/redact';
 import type { HostArtifact, HostToolFailure } from '../chat.types';
@@ -13,10 +16,10 @@ import {
   ArtifactStoreService,
 } from './artifact-store.service';
 
-/** How long a preview page stays servable if the window never asks for it. */
+/** How long a preview page stays servable if its window never asks for it. */
 export const ARTIFACT_PREVIEW_TTL_MS = 60_000;
 
-/** The path the preview page is served at, under its one-time key. TWIN: `artifactPreviewPathSchema` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+/** The path a preview page is served at, under its one-time key. TWIN: `ARTIFACT_PREVIEW_PATH` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
 export function artifactPreviewPath(previewId: string, key: string): string {
   return `/v1/artifacts/preview/${previewId}?key=${key}`;
 }
@@ -36,12 +39,25 @@ interface HeldPreview {
   expiry: ReturnType<typeof setTimeout>;
 }
 
+type PreviewTheme = (typeof ARTIFACT_PREVIEW_THEMES)[number];
+
+/** One picture per theme, light first, or null when the window's answer lacks one or repeats one. */
+function shotPerTheme(shots: PreviewShot[]): PreviewShot[] | null {
+  const ordered = ARTIFACT_PREVIEW_THEMES.map((theme) =>
+    shots.filter((shot) => shot.theme === theme),
+  );
+  return shots.length === ARTIFACT_PREVIEW_THEMES.length &&
+    ordered.every((found) => found.length === 1)
+    ? ordered.flat()
+    : null;
+}
+
 /**
  * `show_artifact` with `preview`: the page a publish would serve, drawn by the
  * Mac's window in the frame a reader sees, in each theme, and handed back as
  * pictures with the texts that read badly. Nothing is stored and no row is
- * written: the page lives in memory under a one-time key only while the window
- * draws it.
+ * written: the page lives in memory under one key per theme, each good for a
+ * single read and only while the window draws it.
  */
 @Injectable()
 export class ArtifactPreviewService {
@@ -69,15 +85,10 @@ export class ArtifactPreviewService {
       };
     }
     const { html, ...page } = prepared.preview;
-    const previewId = randomUUID();
-    const key = mintToken();
-    registerSecret(key, 'artifact preview key');
-    const expiry = setTimeout(
-      () => this.held.delete(previewId),
-      ARTIFACT_PREVIEW_TTL_MS,
-    );
-    expiry.unref();
-    this.held.set(previewId, { html, key, expiry });
+    const held = ARTIFACT_PREVIEW_THEMES.map((theme) => ({
+      theme,
+      ...this.hold(html),
+    }));
     try {
       const outcome = await this.bridge.request(
         {
@@ -85,7 +96,9 @@ export class ArtifactPreviewService {
           memberName,
           op: {
             kind: 'artifactPreview',
-            path: artifactPreviewPath(previewId, key),
+            pages: Object.fromEntries(
+              held.map(({ theme, path }) => [theme, path]),
+            ) as Record<PreviewTheme, string>,
           },
           allowedHosts: [],
         },
@@ -100,23 +113,51 @@ export class ArtifactPreviewService {
             : { failure: outcome.failure }),
         };
       }
-      if (outcome.shots === undefined || outcome.shots.length === 0) {
+      const shots = shotPerTheme(outcome.shots ?? []);
+      if (shots === null) {
         return {
           status: 'unavailable',
-          reason: "Geniro's window answered without a picture of the page",
+          reason:
+            "Geniro's window did not answer with one picture of the page in each theme",
           failure: 'internal',
         };
       }
-      return { status: 'previewed', page, shots: outcome.shots };
+      return { status: 'previewed', page, shots };
     } finally {
-      clearTimeout(expiry);
-      this.held.delete(previewId);
+      for (const { previewId } of held) {
+        this.release(previewId);
+      }
     }
   }
 
-  /** The held page, or null for an unknown id or a wrong key — one null for both. */
+  /** The held page, once: the first read with the right key takes it; any other read, before or after, is the one null. */
   page(previewId: string, key: string): string | null {
     const held = this.held.get(previewId);
-    return held === undefined || !safeEqual(held.key, key) ? null : held.html;
+    if (held === undefined || !safeEqual(held.key, key)) {
+      return null;
+    }
+    this.release(previewId);
+    return held.html;
+  }
+
+  private hold(html: string): { previewId: string; path: string } {
+    const previewId = randomUUID();
+    const key = mintToken();
+    registerSecret(key, 'artifact preview key');
+    const expiry = setTimeout(
+      () => this.held.delete(previewId),
+      ARTIFACT_PREVIEW_TTL_MS,
+    );
+    expiry.unref();
+    this.held.set(previewId, { html, key, expiry });
+    return { previewId, path: artifactPreviewPath(previewId, key) };
+  }
+
+  private release(previewId: string): void {
+    const held = this.held.get(previewId);
+    if (held !== undefined) {
+      clearTimeout(held.expiry);
+      this.held.delete(previewId);
+    }
   }
 }

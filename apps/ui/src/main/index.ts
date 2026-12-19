@@ -73,7 +73,7 @@ import {
   resolvedTheme,
   watchSystemAppearance,
 } from './native-appearance';
-import { isAllowedTopFrameNavigation } from './navigation-policy';
+import { pinTopFrame } from './navigation-policy';
 import {
   applyNetworkLockdownSwitches,
   blackHoleProxy,
@@ -706,16 +706,7 @@ function guardRendererWindow(win: BrowserWindow): void {
   // Pin the top frame to its own origin. The renderer is a local SPA (its
   // client-side routing uses history/hash, which doesn't fire these events), so
   // any full navigation to another origin is unexpected and refused.
-  win.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedTopFrameNavigation(url, win.webContents.getURL())) {
-      event.preventDefault();
-    }
-  });
-  win.webContents.on('will-redirect', (event, url) => {
-    if (!isAllowedTopFrameNavigation(url, win.webContents.getURL())) {
-      event.preventDefault();
-    }
-  });
+  pinTopFrame(win.webContents);
 }
 
 function recoverRendererLoads(
@@ -812,11 +803,8 @@ function createBrowserPopout(runId: string, title: string): BrowserWindow {
   return win;
 }
 
-function createArtifactPreviewWindow(
-  hash: string,
-  theme: ThemeId,
-): BrowserWindow {
-  const win = new BrowserWindow({
+function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
+  return new BrowserWindow({
     width: ARTIFACT_PREVIEW_WIDTH,
     height: 900,
     useContentSize: true,
@@ -830,9 +818,6 @@ function createArtifactPreviewWindow(
       backgroundThrottling: false,
     },
   });
-  guardRendererWindow(win);
-  loadRenderer(win, hash);
-  return win;
 }
 
 function createWindow(): void {
@@ -1291,18 +1276,14 @@ function main(): void {
         ready: browserReady,
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,
-        previewArtifact: (path) =>
+        previewArtifact: (pages) =>
           renderArtifactPreview(
             {
-              daemonOrigin: () => {
-                const handle = supervisor.getHandle();
-                return handle === null
-                  ? null
-                  : `http://${handle.host}:${handle.port}`;
-              },
+              daemonOrigin: daemonOriginNow,
               openWindow: createArtifactPreviewWindow,
+              load: loadRenderer,
             },
-            path,
+            pages,
           ),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),

@@ -81,7 +81,8 @@ export function showArtifactSchema(
           'true to SEE the page before publishing it: nothing is published, shown to the user or written as a version. ' +
           "The page (html, or edits to the latest version) is drawn in the frame the user's chat shows pages in, " +
           'with the house style, once in the light and once in the dark theme; the result carries both pictures ' +
-          `and every text reading below ${UNREADABLE_CONTRAST}:1 against its ground. Then call again without preview to publish.`,
+          `and the texts it measures below ${UNREADABLE_CONTRAST}:1 against the ground behind them ` +
+          '(text over a background image or a gradient is not judged). Then call again without preview to publish.',
       },
       summary: {
         type: 'string',

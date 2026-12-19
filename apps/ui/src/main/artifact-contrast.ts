@@ -14,8 +14,10 @@ export interface ContrastScan {
  * self-contained function: everything it calls is declared in its own body.
  * The ground behind a text is every background colour from its element up,
  * laid over `hostGround` — what the app paints behind the frame, since the
- * frame's own ground is transparent. A text over a background image or a
- * gradient is left out: no one colour is behind it.
+ * frame's own ground is transparent — each faded by its own and its
+ * ancestors' CSS opacity, as is the text. A text over a background image or a
+ * gradient is left out: no one colour is behind it. So is a text nobody is
+ * meant to see: transparent, or at opacity 0.
  */
 export function scanContrast(
   doc: Document,
@@ -116,29 +118,47 @@ export function scanContrast(
       .map((byte) => Math.round(byte).toString(16).padStart(2, '0'))
       .join('')}`;
   const host: Rgba = [hostGround[0], hostGround[1], hostGround[2], 1];
-  const groundOf = (element: Element): Rgba | null => {
-    const layers: Rgba[] = [];
+  const opacityOf = (style: CSSStyleDeclaration): number => {
+    const value = parseFloat(style.opacity);
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1;
+  };
+  const seenOf = (element: Element): { ground: Rgba; fade: number } | null => {
+    const chain: { fill: Rgba | null; fade: number }[] = [];
     for (
       let node: Element | null = element;
       node !== null;
       node = node.parentElement
     ) {
       const style = view.getComputedStyle(node);
-      if (style.backgroundImage !== '' && style.backgroundImage !== 'none') {
-        return null;
-      }
-      const fill = colourOf(style.backgroundColor || 'transparent');
-      if (fill === null) {
-        return null;
-      }
-      if (fill[3] > 0) {
-        layers.push(fill);
-        if (fill[3] >= 1) {
-          break;
-        }
+      const image =
+        style.backgroundImage !== '' && style.backgroundImage !== 'none';
+      chain.push({
+        fill: image ? null : colourOf(style.backgroundColor || 'transparent'),
+        fade: opacityOf(style),
+      });
+    }
+    for (let index = chain.length - 2; index >= 0; index -= 1) {
+      const entry = chain[index];
+      const above = chain[index + 1];
+      if (entry !== undefined && above !== undefined) {
+        entry.fade *= above.fade;
       }
     }
-    return layers.reduceRight<Rgba>((under, top) => over(top, under), host);
+    const solid = chain.findIndex(
+      (entry) => entry.fill !== null && entry.fill[3] >= 1 && entry.fade >= 1,
+    );
+    const layers = solid === -1 ? chain : chain.slice(0, solid + 1);
+    if (layers.some((entry) => entry.fill === null)) {
+      return null;
+    }
+    const ground = layers.reduceRight<Rgba>(
+      (under, { fill, fade }) =>
+        fill === null || fill[3] === 0
+          ? under
+          : over([fill[0], fill[1], fill[2], fill[3] * fade], under),
+      host,
+    );
+    return { ground, fade: chain[0]?.fade ?? 1 };
   };
   const placeOf = (element: Element): string => {
     const tag = element.tagName.toLowerCase();
@@ -182,14 +202,15 @@ export function scanContrast(
       continue;
     }
     const style = view.getComputedStyle(element);
-    const ground = groundOf(element);
+    const shown = seenOf(element);
     const ink = colourOf(
       style.getPropertyValue('-webkit-text-fill-color') || style.color,
     );
-    if (ground === null || ink === null || ink[3] === 0) {
+    if (shown === null || ink === null || ink[3] * shown.fade === 0) {
       continue;
     }
-    const seenInk = over(ink, ground);
+    const { ground } = shown;
+    const seenInk = over([ink[0], ink[1], ink[2], ink[3] * shown.fade], ground);
     const ratio = contrast(seenInk, ground);
     if (ratio >= limit) {
       continue;

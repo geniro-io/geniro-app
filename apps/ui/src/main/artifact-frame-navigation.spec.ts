@@ -98,26 +98,30 @@ describe('guardArtifactFrameNavigations', () => {
     preventDefault: () => void;
   };
 
-  /** A WebContents double that keeps the one listener the guard installs. */
+  /** A WebContents double that keeps the listeners the guard installs, by event. */
   function contentsRecorder(): {
     contents: Pick<WebContents, 'on'>;
     registrations: string[];
-    navigate: (isMainFrame: boolean, url: string) => boolean;
+    navigate: (
+      isMainFrame: boolean,
+      url: string,
+      event?: 'will-frame-navigate' | 'will-redirect',
+    ) => boolean;
   } {
     const registrations: string[] = [];
-    let listener: ((event: FrameNavigation) => void) | null = null;
+    const listeners = new Map<string, (event: FrameNavigation) => void>();
     const contents = {
       on: (name: string, next: (event: FrameNavigation) => void) => {
         registrations.push(name);
-        listener = next;
+        listeners.set(name, next);
       },
     } as unknown as Pick<WebContents, 'on'>;
     return {
       contents,
       registrations,
-      navigate: (isMainFrame, url) => {
+      navigate: (isMainFrame, url, event = 'will-frame-navigate') => {
         let prevented = false;
-        listener?.({
+        listeners.get(event)?.({
           isMainFrame,
           url,
           preventDefault: () => {
@@ -129,10 +133,28 @@ describe('guardArtifactFrameNavigations', () => {
     };
   }
 
-  it('listens for will-frame-navigate, and only that', () => {
+  it('listens for frame navigations and server redirects, and only those', () => {
     const { contents, registrations } = contentsRecorder();
     guardArtifactFrameNavigations(contents, () => DAEMON_ORIGIN);
-    expect(registrations).toEqual(['will-frame-navigate']);
+    expect(registrations).toEqual(['will-frame-navigate', 'will-redirect']);
+  });
+
+  it('cancels a subframe redirect to anything but an artifact page', () => {
+    const { contents, navigate } = contentsRecorder();
+    guardArtifactFrameNavigations(contents, () => DAEMON_ORIGIN);
+    expect(navigate(false, 'https://example.com/x', 'will-redirect')).toBe(
+      true,
+    );
+    expect(navigate(false, ARTIFACT_PAGE, 'will-redirect')).toBe(false);
+  });
+
+  it('keeps a pinned frame on its one page, another artifact page included', () => {
+    const { contents, navigate } = contentsRecorder();
+    const other = `${DAEMON_ORIGIN}/v1/artifacts/run-1/other?key=k3Yw9&v=1`;
+    guardArtifactFrameNavigations(contents, () => DAEMON_ORIGIN, ARTIFACT_PAGE);
+    expect(navigate(false, ARTIFACT_PAGE)).toBe(false);
+    expect(navigate(false, other)).toBe(true);
+    expect(navigate(false, other, 'will-redirect')).toBe(true);
   });
 
   it('cancels a subframe navigation to anything but an artifact page', () => {

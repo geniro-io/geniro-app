@@ -81,6 +81,51 @@ describe('scanContrast', () => {
     expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
   });
 
+  it('finds visible text faded nearly away by its CSS opacity', () => {
+    page(
+      '<div style="background: #ffffff"><p style="opacity: 0.03">Faded note</p></div>',
+      'color: #111111',
+    );
+
+    const [finding] = scanContrast(document, LIGHT_GROUND, 3, 40).findings;
+
+    expect(finding).toMatchObject({ text: 'Faded note', ground: '#ffffff' });
+    expect(finding?.ratio).toBeLessThan(1.1);
+  });
+
+  it('fades the text by an ancestor’s opacity too', () => {
+    page(
+      '<div style="background: #ffffff"><section style="opacity: 0.1"><span>Ghost</span></section></div>',
+      'color: #111111',
+    );
+
+    expect(
+      scanContrast(document, LIGHT_GROUND, 3, 40).findings.map(
+        (finding) => finding.text,
+      ),
+    ).toEqual(['Ghost']);
+  });
+
+  it('measures a faded panel against what shows through it', () => {
+    page(
+      '<div style="opacity: 0.5"><div style="background: #ffffff; color: #ffffff"><span>Panel</span></div></div>',
+      'color: #ededed',
+    );
+
+    const [finding] = scanContrast(document, DARK_GROUND, 3, 40).findings;
+
+    expect(finding?.ground).toBe('#868686');
+  });
+
+  it('leaves out text at opacity 0, which nobody is meant to read', () => {
+    page(
+      '<div style="background: #ffffff"><span style="opacity: 0">hidden</span></div>',
+      'color: #ededed',
+    );
+
+    expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
+  });
+
   it('lists the worst first and counts the rest past the cap', () => {
     page(
       '<p style="color: #555555">grey</p><p style="color: #0e0e0e">nearly black</p><p style="color: #333333">dim</p>',

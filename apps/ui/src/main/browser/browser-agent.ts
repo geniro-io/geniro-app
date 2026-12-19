@@ -8,6 +8,7 @@ import {
   navigationNeedsApproval,
 } from './browser-agent-op';
 import {
+  type ArtifactPreviewPages,
   BROWSER_SCREENSHOT_MAX_BASE64,
   type BrowserCookieInput,
   type BrowserOp,
@@ -70,7 +71,7 @@ export interface BrowserAgentHost {
   /** Hosts the user opened in the chat themselves. */
   userHosts(runId: string): readonly string[];
   /** A page `show_artifact` previews, drawn in the transcript's frame once per theme. */
-  previewArtifact(path: string): Promise<PreviewShot[]>;
+  previewArtifact(pages: ArtifactPreviewPages): Promise<PreviewShot[]>;
 }
 
 class AgentError extends Error {}
@@ -1198,7 +1199,7 @@ async function execute(
   switch (op.kind) {
     case 'artifactPreview':
       try {
-        return { text: '', shots: await host.previewArtifact(op.path) };
+        return { text: '', shots: await host.previewArtifact(op.pages) };
       } catch (error) {
         if (error instanceof ArtifactPreviewTimeoutError) {
           throw new AgentTimeoutError(error.message);

@@ -153,7 +153,10 @@ export const browserOpSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     kind: z.literal('artifactPreview'),
-    path: z.string().regex(ARTIFACT_PREVIEW_PATH),
+    pages: z.strictObject({
+      light: z.string().regex(ARTIFACT_PREVIEW_PATH),
+      dark: z.string().regex(ARTIFACT_PREVIEW_PATH),
+    }),
   }),
 ]);
 
@@ -178,6 +181,12 @@ export interface ContrastFinding {
   ratio: number;
   where: string | null;
 }
+
+/** Each theme's one-time address of a previewed page. */
+export type ArtifactPreviewPages = Record<
+  (typeof ARTIFACT_PREVIEW_THEMES)[number],
+  string
+>;
 
 /** A page drawn in one theme. TWIN PARSER: `PreviewShotSchema` in `apps/daemon/src/v1/browser/browser.types.ts`. */
 export interface PreviewShot {

@@ -79,7 +79,10 @@ export type BrowserOp =
   | { kind: 'setCookies'; tab?: string; cookies: BrowserCookieInput[] }
   | { kind: 'getCookies'; tab?: string; url?: string }
   | { kind: 'clearCookies'; tab?: string; domain?: string }
-  | { kind: 'artifactPreview'; path: string };
+  | {
+      kind: 'artifactPreview';
+      pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string>;
+    };
 
 export type BrowserOpKind = BrowserOp['kind'];
 

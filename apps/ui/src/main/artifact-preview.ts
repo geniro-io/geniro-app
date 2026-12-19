@@ -1,16 +1,24 @@
 import { setTimeout as pause } from 'node:timers/promises';
 
-import type { BrowserWindow, WebContents, WebFrameMain } from 'electron';
+import type {
+  BrowserWindow,
+  IpcMainInvokeEvent,
+  WebContents,
+  WebFrameMain,
+} from 'electron';
 
 import { artifactPreviewHash } from '../shared/artifact-preview-route';
 import type { ThemeId } from '../shared/themes';
 import { type ContrastScan, contrastScanScript } from './artifact-contrast';
+import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
   ARTIFACT_PREVIEW_THEMES,
+  type ArtifactPreviewPages,
   type ContrastFinding,
   type PreviewShot,
   UNREADABLE_CONTRAST,
 } from './browser/browser-agent-wire';
+import { pinTopFrame } from './navigation-policy';
 
 /** The width a preview draws the page at, CSS pixels: the transcript column's. */
 export const ARTIFACT_PREVIEW_WIDTH = 760;
@@ -30,27 +38,68 @@ export class ArtifactPreviewTimeoutError extends Error {}
 export interface ArtifactPreviewDeps {
   /** The daemon's loopback origin, or null while it is not serving. */
   daemonOrigin: () => string | null;
-  /** A window that is never shown, loaded with the renderer at `hash`. */
-  openWindow: (hash: string, theme: ThemeId) => BrowserWindow;
+  /** A window that is never shown, not loaded yet. */
+  openWindow: (theme: ThemeId) => BrowserWindow;
+  /** Loads the renderer into `win` at `hash`. */
+  load: (win: BrowserWindow, hash: string) => void;
+}
+
+const previewContents = new WeakSet<WebContents>();
+
+/** Whether `contents` belongs to a preview window, which may call nothing in main. */
+export function isArtifactPreviewSender(contents: WebContents): boolean {
+  return previewContents.has(contents);
+}
+
+/** `handler` for an IPC channel, refusing every call a preview window makes. */
+export function refusingPreviewSenders<Args extends unknown[], Result>(
+  handler: (event: IpcMainInvokeEvent, ...args: Args) => Result,
+): (event: IpcMainInvokeEvent, ...args: Args) => Result {
+  return (event, ...args) => {
+    if (isArtifactPreviewSender(event.sender)) {
+      throw new Error('a page preview window may not call the app');
+    }
+    return handler(event, ...args);
+  };
 }
 
 /**
- * Draw the page the daemon holds at `path` in the transcript's own frame, once
- * per theme, each in a window that is never shown, and answer each theme's
- * picture with the texts that read below {@link UNREADABLE_CONTRAST}.
+ * Locks a preview window down before anything loads in it: its page runs an
+ * agent's script with nobody watching, so nothing it does may reach past the
+ * picture. The top frame stays on the renderer, the artifact frame on the one
+ * page it was given (a navigation and a redirect alike), no window opens and
+ * no link reaches the system browser, and every IPC call it makes is refused.
+ */
+export function guardArtifactPreviewWindow(
+  win: BrowserWindow,
+  src: string,
+  daemonOrigin: () => string | null,
+): void {
+  const contents = win.webContents;
+  previewContents.add(contents);
+  contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  pinTopFrame(contents);
+  guardArtifactFrameNavigations(contents, daemonOrigin, src);
+}
+
+/**
+ * Draw each theme's page the daemon holds in the transcript's own frame, each in
+ * a window that is never shown, and answer each theme's picture with the texts
+ * that read below {@link UNREADABLE_CONTRAST}.
  */
 export async function renderArtifactPreview(
   deps: ArtifactPreviewDeps,
-  path: string,
+  pages: ArtifactPreviewPages,
 ): Promise<PreviewShot[]> {
   const origin = deps.daemonOrigin();
   if (origin === null) {
     throw new Error('the daemon is not serving');
   }
-  const src = `${origin}${path}`;
   const deadline = Date.now() + ARTIFACT_PREVIEW_DEADLINE_MS;
   return Promise.all(
-    ARTIFACT_PREVIEW_THEMES.map((theme) => shoot(deps, src, theme, deadline)),
+    ARTIFACT_PREVIEW_THEMES.map((theme) =>
+      shoot(deps, `${origin}${pages[theme]}`, theme, deadline),
+    ),
   );
 }
 
@@ -60,8 +109,10 @@ async function shoot(
   theme: ThemeId,
   deadline: number,
 ): Promise<PreviewShot> {
-  const win = deps.openWindow(artifactPreviewHash({ src, theme }), theme);
+  const win = deps.openWindow(theme);
   try {
+    guardArtifactPreviewWindow(win, src, deps.daemonOrigin);
+    deps.load(win, artifactPreviewHash({ src, theme }));
     const contents = win.webContents;
     const drawn = await untilDrawn(contents, deadline);
     const shown = Math.min(drawn.height, ARTIFACT_PREVIEW_MAX_HEIGHT);
@@ -73,21 +124,21 @@ async function shoot(
       deadline,
     );
     const frame = pageFrame(contents, src);
-    const scan =
-      frame === null
-        ? { findings: [], more: 0 }
-        : readScan(
-            await beforeDeadline(
-              frame.executeJavaScript(
-                contrastScanScript(
-                  drawn.ground,
-                  UNREADABLE_CONTRAST,
-                  ARTIFACT_PREVIEW_FINDINGS,
-                ),
-              ),
-              deadline,
-            ),
-          );
+    if (frame === null) {
+      throw new Error("the page's frame is not in the preview window");
+    }
+    const scan = readScan(
+      await beforeDeadline(
+        frame.executeJavaScript(
+          contrastScanScript(
+            drawn.ground,
+            UNREADABLE_CONTRAST,
+            ARTIFACT_PREVIEW_FINDINGS,
+          ),
+        ),
+        deadline,
+      ),
+    );
     const image = await beforeDeadline(
       contents.capturePage(undefined, { stayHidden: true }),
       deadline,

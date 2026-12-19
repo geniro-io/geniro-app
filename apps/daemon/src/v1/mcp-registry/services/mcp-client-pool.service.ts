@@ -83,6 +83,8 @@ interface Entry {
   /** Set by the first use that is not a list read; until then the entry is closed after `listLingerMs`. */
   held: boolean;
   idle: NodeJS.Timeout | null;
+  /** Which connection of its key this is, counted from 1 since the daemon started. */
+  generation: number;
 }
 
 /**
@@ -97,6 +99,7 @@ export class McpClientPool implements OnApplicationShutdown {
   private readonly entries = new Map<string, Entry>();
   private readonly outcomes = new Map<string, McpConnectionOutcome>();
   private readonly listeners = new Set<(id: string) => void>();
+  private readonly generations = new Map<string, number>();
   /** The whole connect's deadline, the older transport's fallback included. */
   connectTimeoutMs = CONNECT_TIMEOUT_MS;
   listLingerMs = LIST_LINGER_MS;
@@ -108,13 +111,13 @@ export class McpClientPool implements OnApplicationShutdown {
   ) {}
 
   /**
-   * Run `work` on a connected client. A failure to connect, a dropped
-   * connection or a timeout counts against the server; an error the server
-   * answers with does not — it was reached.
+   * Run `work` on a connected client, told which connection of the launch it
+   * is. A failure to connect, a dropped connection or a timeout counts against
+   * the server; an error the server answers with does not — it was reached.
    */
   async use<T>(
     launch: McpServerLaunch,
-    work: (client: Client) => Promise<T>,
+    work: (client: Client, generation: number) => Promise<T>,
     options: { listOnly?: boolean } = {},
   ): Promise<T> {
     const entry = this.entryFor(launch);
@@ -127,7 +130,7 @@ export class McpClientPool implements OnApplicationShutdown {
     try {
       const client = await entry.client;
       connected = true;
-      const value = await work(client);
+      const value = await work(client, entry.generation);
       this.record(launch, null);
       return value;
     } catch (thrown) {
@@ -199,12 +202,15 @@ export class McpClientPool implements OnApplicationShutdown {
     if (existing !== undefined) {
       return existing;
     }
+    const generation = (this.generations.get(launch.key) ?? 0) + 1;
+    this.generations.set(launch.key, generation);
     const pending: Omit<Entry, 'client'> = {
       id: launch.id,
       child: null,
       users: 0,
       held: false,
       idle: null,
+      generation,
     };
     const entry: Entry = Object.assign(pending, {
       client: this.connect(launch, pending),

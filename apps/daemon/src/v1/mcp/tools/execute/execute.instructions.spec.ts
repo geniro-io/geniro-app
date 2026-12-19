@@ -87,9 +87,21 @@ describe("execute's answer-marking sentence", () => {
     },
   );
 
-  it('says a bare name in the index is a function of geniro', () => {
-    expect(
-      firstLine(executeInstructions('goals(input)', [], undefined, 'none')),
-    ).toContain('a bare name being a function of `geniro`');
+  it('says a script must write the geniro. prefix the index lines leave out, and that a bare name is not defined', () => {
+    const first = firstLine(
+      executeInstructions('goals(input)', [], undefined, 'none'),
+    );
+
+    expect(first).toContain(
+      'A Geniro function is listed without its `geniro.` prefix, but a script must write it — `await geniro.<name>(input)`; a bare `<name>(input)` is not defined',
+    );
+  });
+
+  it('says it in the opening sentence whatever lane and namespaces the run has', () => {
+    for (const lane of ['user', 'call', 'lessons', 'none'] as const) {
+      expect(
+        firstLine(executeInstructions('goals(input)', [], undefined, lane)),
+      ).toContain('a bare `<name>(input)` is not defined');
+    }
   });
 });

@@ -255,6 +255,10 @@ function codeModePreamble(classic: string): string {
       '2. Make this your last tool call: this app\'s `execute` tool, by the name your tool list shows (see "Geniro\'s own tools" below), with the description "Mark the answer" and the code `return await geniro.record_outcome({answer: "final"})`, in one call',
     )
     .replace(
+      '`record_outcome({answer: "previous"})`',
+      '`geniro.record_outcome({answer: "previous"})`',
+    )
+    .replace(
       "Beside your CLI's tools, this app offers tools of its own, named below (in your tool list a name may carry a prefix naming this app's server). When a situation below comes up, use its tool rather than a workaround; the tool's own description says how. Where your CLI lists tools by name only, load the tool first. A tool missing from your list is not offered on this turn.",
       "Beside your CLI's tools, this app offers tools of its own, and `execute` reaches every one of them: `execute` runs a short JavaScript you write, and every tool named below — and every Geniro tool named anywhere else in your instructions — is a function of its `geniro` object, called as `await geniro.<name>(input)` with that tool's own input. " +
         CODE_MODE_TOOL_NAMES +

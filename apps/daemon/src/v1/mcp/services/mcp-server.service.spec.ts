@@ -227,7 +227,10 @@ import { attachTaskResultText } from '../tools/attach-task/attach-task.reader';
 import { PAGE_CONTENT_PREFACE } from '../tools/browser-shared/browser-outcome';
 import { createBrowserTools } from '../tools/browser-shared/browser-tools';
 import { detachTaskResultText } from '../tools/detach-task/detach-task.reader';
-import { EXECUTE_INDEX_BUDGET_CHARS } from '../tools/execute/execute.instructions';
+import {
+  EXECUTE_INDEX_BUDGET_CHARS,
+  GENIRO_PREFIX_RULE,
+} from '../tools/execute/execute.instructions';
 import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
 import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
@@ -9599,6 +9602,7 @@ describe("execute's function index", () => {
       expect(index, combo).toContain(
         `Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
       );
+      expect(index, combo).toContain(GENIRO_PREFIX_RULE);
       expect(index.length, combo).toBeLessThanOrEqual(
         EXECUTE_INDEX_BUDGET_CHARS,
       );

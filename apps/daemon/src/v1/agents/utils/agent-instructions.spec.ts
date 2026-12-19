@@ -490,6 +490,12 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     expect(code).toContain(
       `\`return await geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
     );
+    expect(classic).toContain(
+      `send \`${HOST_RECORD_OUTCOME_TOOL}({answer: "previous"})\``,
+    );
+    expect(code).toContain(
+      `send \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "previous"})\``,
+    );
     for (const section of [classic, code]) {
       expect(section).toContain('on EVERY turn that gives the user');
       expect(section).toContain('Nothing comes after it.');
@@ -1075,6 +1081,19 @@ describe('the closing block on marking the answer, by where the reply goes', () 
     },
   );
 
+  it.each(['classic', 'code'] as const)(
+    '%s: a turn answering a call with no endpoint reports to its caller too, and is not told to call record_outcome for the thread',
+    (mode) => {
+      const preamble = geniroUiPreamble(mode, undefined, 'call_without_tools');
+
+      expect(sectionOf(preamble)).toBe(`## Marking your answer\n\n${CALL}`);
+      expect(preamble).not.toContain(RECIPE);
+      expect(preamble).not.toContain(POINTS_AT_RECIPE);
+      expect(preamble).not.toContain(OUTCOME_LINE);
+      expect(preamble).toContain('- `goals`: a task with a clear end.');
+    },
+  );
+
   it.each([
     ['lessons', REFLECTION],
     ['lessons_check', CHECK],
@@ -1131,7 +1150,11 @@ describe('the closing block on marking the answer, by where the reply goes', () 
 
     expect(composedBy(adapter, TURN)).toContain(RECIPE);
     expect(composedBy(adapter, input)).toContain(CALL);
+    expect(composedBy(adapter, input)).toContain(OUTCOME_LINE);
     expect(composedBy(adapter, input)).not.toContain(RECIPE);
+    expect(composedBy(adapter, input, false)).toContain(CALL);
+    expect(composedBy(adapter, input, false)).not.toContain(OUTCOME_LINE);
+    expect(composedBy(adapter, input, false)).not.toContain(RECIPE);
     expect(composedBy(adapter, { ...TURN, lessonsLane: 'lessons' })).toContain(
       REFLECTION,
     );

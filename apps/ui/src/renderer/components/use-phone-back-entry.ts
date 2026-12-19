@@ -31,6 +31,54 @@ function isStacked(stacked: string, token: string): boolean {
 const held = new Set<string>();
 
 /**
+ * What each page that pushed its entry wrote, in push order: the state of the
+ * entry under it and of its own. A history at {@link HISTORY_CAP} drops its
+ * oldest entries, these among them; a close over a frame writes them back.
+ */
+const written: { token: string; under: EntryState; page: EntryState }[] = [];
+
+function forget(token: string): void {
+  const index = written.findIndex((entry) => entry.token === token);
+  if (index >= 0) {
+    written.splice(index, 1);
+  }
+}
+
+/**
+ * Writes back the entries of the pages still open under `token`'s, onto the
+ * entry the close landed on: one Back then reaches each page under it again,
+ * down to the one under them all, however many entries the browser dropped.
+ */
+function rewriteUnder(token: string): void {
+  const below = written.filter(
+    (entry) => entry.token !== token && held.has(entry.token),
+  );
+  const own = written.find((entry) => entry.token === token);
+  const bottom = below[0]?.under ?? own?.under;
+  if (bottom === undefined) {
+    return;
+  }
+  history.replaceState(bottom, '');
+  for (const entry of below) {
+    history.pushState(entry.page, '');
+  }
+}
+
+/** Whether the entries under the page now current hold fewer than the pages open under `token`'s need. */
+function underDropped(token: string): boolean {
+  const navigation = (window as { navigation?: Navigation }).navigation;
+  const index = navigation?.currentEntry?.index;
+  if (index === undefined) {
+    return true;
+  }
+  return (
+    index <
+    written.filter((entry) => entry.token !== token && held.has(entry.token))
+      .length
+  );
+}
+
+/**
  * Goes `depth` entries back in this document's own history. A frame on the page
  * adds entries to the same history (an agent's page turning its slides), so
  * `history.go` would step back inside the frame; the Navigation API lists this
@@ -222,9 +270,18 @@ export function usePhoneBackEntry(
     left: number;
     timer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
+  /** This close steps over a frame's entries in a history at {@link HISTORY_CAP}, which may have dropped the entries under the page. */
+  const cappedRef = useRef(false);
   const closed = (): void => {
-    settled(tokenRef.current);
+    const token = tokenRef.current;
+    settled(token);
     poppingRef.current = false;
+    if (cappedRef.current && token !== null) {
+      cappedRef.current = false;
+      if (underDropped(token)) {
+        rewriteUnder(token);
+      }
+    }
     letGo();
     onBackRef.current();
   };
@@ -258,6 +315,9 @@ export function usePhoneBackEntry(
       }
       stepsRef.current = null;
       settled(tokenRef.current);
+      if (tokenRef.current !== null) {
+        forget(tokenRef.current);
+      }
     },
     [],
   );
@@ -281,6 +341,7 @@ export function usePhoneBackEntry(
     setTimeout(() => {
       if (!pushedRef.current || tokenRef.current !== token) {
         held.delete(token);
+        forget(token);
       }
     }, 0);
   };
@@ -316,11 +377,12 @@ export function usePhoneBackEntry(
         hold(under);
       } else {
         const token = `${owner}:${randomId()}`;
-        history.replaceState({ ...current, [UNDER]: token }, '');
-        history.pushState(
-          { ...current, [PAGE]: token, [STACK]: [...stack, token] },
-          '',
-        );
+        const under = { ...current, [UNDER]: token };
+        const page = { ...current, [PAGE]: token, [STACK]: [...stack, token] };
+        history.replaceState(under, '');
+        history.pushState(page, '');
+        forget(token);
+        written.push({ token, under, page });
         hold(token);
       }
     });
@@ -396,14 +458,16 @@ export function usePhoneBackEntry(
       poppingRef.current = true;
       const depth = index < 0 ? 1 : stack.length - index;
       const navigation = (window as { navigation?: Navigation }).navigation;
+      const capped = overFrameRef.current && history.length >= HISTORY_CAP;
+      cappedRef.current = capped;
+      const current = navigation?.currentEntry?.index ?? -1;
       if (
         overFrameRef.current &&
-        navigation === undefined &&
-        tokenRef.current !== null
+        tokenRef.current !== null &&
+        (navigation === undefined || (capped && current < depth))
       ) {
         const grown = Math.max(0, history.length - heldLengthRef.current);
-        const steps =
-          depth + (history.length >= HISTORY_CAP ? HISTORY_CAP : grown);
+        const steps = depth + (capped ? HISTORY_CAP : grown);
         settleFor(tokenRef.current, FRAME_STEP_MS * (steps + 2));
         stepsRef.current = { left: steps, timer: null };
         if (steps > depth) {

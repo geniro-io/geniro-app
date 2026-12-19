@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { recordSentStatements } from '../../../db/__tests__/sent-statements';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -462,6 +463,59 @@ describe('SystemDigestService.build (in-memory sqlite)', () => {
       corrections: 0,
       refusedApprovals: 1,
     });
+  });
+
+  it('counts push-back and declined approvals without reading a tool row or an agent message', async () => {
+    await db.seedRun('busy', { updatedAt: AT });
+    await db.seedFlag('busy', 'work', AT);
+    const rows: Partial<Item>[] = [
+      { kind: 'turn_complete', role: null, payload: '{}' },
+      {
+        kind: 'tool_call',
+        payload: JSON.stringify({ id: 't1', name: 'Bash' }),
+      },
+      {
+        kind: 'tool_result',
+        role: null,
+        payload: JSON.stringify({ id: 't1', isError: true, result: 'boom' }),
+      },
+      { role: 'assistant', payload: JSON.stringify({ text: 'Done.' }) },
+      { role: 'user', payload: JSON.stringify({ text: 'no, that is wrong' }) },
+      {
+        kind: 'approval_verdict',
+        role: null,
+        payload: JSON.stringify({ allow: false }),
+      },
+    ];
+    for (const [seq, extra] of rows.entries()) {
+      await db.seedItem('busy', seq, AT, extra);
+    }
+    const { sent, stop } = await recordSentStatements(db.orm);
+
+    const { digest } = await digests.build(PERIOD, USER_THREADS);
+    stop();
+
+    expect(
+      digest.threads.find((thread) => thread.runId === 'busy')?.signals,
+    ).toMatchObject({ corrections: 1, refusedApprovals: 1 });
+    const itemReads = sent.filter((statement) =>
+      /from [`"]items[`"]/.test(statement.sql),
+    );
+    expect(itemReads.length).toBeGreaterThan(0);
+    expect(
+      itemReads.filter((statement) =>
+        statement.params.some(
+          (param) => param === 'tool_call' || param === 'tool_result',
+        ),
+      ),
+    ).toEqual([]);
+    expect(
+      itemReads.filter(
+        (statement) =>
+          statement.params.includes('message') &&
+          !statement.params.includes('user'),
+      ),
+    ).toEqual([]);
   });
 
   it('yields the event loop while it reads the transcripts of several candidates', async () => {

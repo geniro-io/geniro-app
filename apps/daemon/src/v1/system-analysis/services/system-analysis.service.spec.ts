@@ -14,9 +14,15 @@ import {
   systemDigestOf,
 } from './system-analysis.service';
 import { SystemAnalysisEventBus } from './system-analysis-events.bus';
-import type { SystemDigestService } from './system-digest.service';
+import type {
+  DigestBuild,
+  DigestGathering,
+  FoldedDigest,
+  SystemDigestPeriod,
+  SystemDigestService,
+} from './system-digest.service';
 
-type DigestBuild = Awaited<ReturnType<SystemDigestService['build']>>;
+type Gathering = DigestGathering & { label: string };
 
 function buildOf(label: string, runIds: string[]): DigestBuild {
   return {
@@ -74,9 +80,18 @@ describe('systemDigestOf', () => {
 });
 
 describe('SystemAnalysisService — the digest a start reads', () => {
-  let build: ReturnType<
-    typeof vi.fn<(period: { days: number }) => Promise<DigestBuild>>
+  let gather: ReturnType<
+    typeof vi.fn<(period: SystemDigestPeriod) => Promise<Gathering>>
   >;
+  let fold: ReturnType<
+    typeof vi.fn<
+      (gathering: Gathering, maxThreads: number) => Promise<FoldedDigest>
+    >
+  >;
+  let complete: ReturnType<
+    typeof vi.fn<(folded: FoldedDigest) => Promise<DigestBuild>>
+  >;
+  let runsOf: (label: string) => string[];
   let createChat: ReturnType<typeof vi.fn>;
   let sendMessage: ReturnType<typeof vi.fn>;
   let deleteChat: ReturnType<typeof vi.fn>;
@@ -88,12 +103,35 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-24T08:36:00.000Z'));
     builds = 0;
-    build = vi.fn((period: { days: number }) => {
+    runsOf = () => ['r1'];
+    gather = vi.fn((period: SystemDigestPeriod) => {
       builds += 1;
-      return Promise.resolve(
-        buildOf(`build-${builds}-${period.days}d`, ['r1']),
-      );
+      return Promise.resolve({
+        period,
+        candidates: [],
+        flags: [],
+        goneRunIds: new Set<string>(),
+        label: `build-${builds}-${period.days}d`,
+      });
     });
+    fold = vi.fn((gathering: Gathering) =>
+      Promise.resolve({
+        period: gathering.period,
+        digest: buildOf(gathering.label, runsOf(gathering.label)).digest,
+      }),
+    );
+    complete = vi.fn((folded: FoldedDigest) =>
+      Promise.resolve({
+        digest: folded.digest,
+        runs: runsOf(folded.digest.period.from).map((runId) => ({
+          runId,
+          snapshotSeq: 1,
+          working: false,
+        })),
+      }),
+    );
+    const build = async (period: SystemDigestPeriod, maxThreads: number) =>
+      complete(await fold(await gather(period), maxThreads));
     createChat = vi.fn(() => Promise.resolve({ id: 'analysis-1' } as RunWire));
     sendMessage = vi.fn(() => Promise.resolve());
     deleteChat = vi.fn(() => Promise.resolve());
@@ -106,7 +144,7 @@ describe('SystemAnalysisService — the digest a start reads', () => {
     } as unknown as ChatService;
     service = new SystemAnalysisService(
       {} as EntityManager,
-      { build } as unknown as SystemDigestService,
+      { build, gather, fold, complete } as unknown as SystemDigestService,
       chats,
       {} as TeamRecommendationDao,
       { enabled: false } as MemoryService,
@@ -132,7 +170,7 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
     await service.start({ agentKind: 'claude', days: 7 });
 
-    expect(build).toHaveBeenCalledTimes(1);
+    expect(gather).toHaveBeenCalledTimes(1);
     expect(frozenDigest()).toContain('build-1-7d');
   });
 
@@ -142,7 +180,7 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
     await service.start({ agentKind: 'claude', days: 7 });
 
-    expect(build).toHaveBeenCalledTimes(2);
+    expect(gather).toHaveBeenCalledTimes(2);
     expect(frozenDigest()).toContain('build-2-7d');
   });
 
@@ -151,7 +189,7 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
     await service.start({ agentKind: 'claude', days: 3 });
 
-    expect(build).toHaveBeenCalledTimes(2);
+    expect(gather).toHaveBeenCalledTimes(2);
     expect(frozenDigest()).toContain('build-2-3d');
   });
 
@@ -160,8 +198,8 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
     await service.start({ agentKind: 'claude', days: 7, maxThreads: 10 });
 
-    expect(build).toHaveBeenCalledTimes(2);
-    expect(build).toHaveBeenLastCalledWith(expect.anything(), 10);
+    expect(gather).toHaveBeenCalledTimes(2);
+    expect(fold).toHaveBeenLastCalledWith(expect.anything(), 10);
   });
 
   it('answers the thread limit it applied, the default when the scope names none', async () => {
@@ -177,16 +215,16 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
     await service.start({ agentKind: 'claude', days: 7 });
 
-    expect(build).toHaveBeenCalledTimes(2);
+    expect(gather).toHaveBeenCalledTimes(2);
   });
 
   it('builds again after a scope read whose build failed', async () => {
-    build.mockRejectedValueOnce(new Error('database is locked'));
+    gather.mockRejectedValueOnce(new Error('database is locked'));
     await expect(service.scope(7)).rejects.toThrow('database is locked');
 
     await service.start({ agentKind: 'claude', days: 7 });
 
-    expect(build).toHaveBeenCalledTimes(2);
+    expect(gather).toHaveBeenCalledTimes(2);
     expect(createChat).toHaveBeenCalledTimes(1);
   });
 
@@ -196,15 +234,15 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
     await service.start({ agentKind: 'claude', days: 7 });
 
-    expect(build).toHaveBeenCalledTimes(3);
+    expect(gather).toHaveBeenCalledTimes(3);
     expect(frozenDigest()).toContain('build-3-7d');
   });
 
   it('builds afresh when the scope build it joined fails after the press', async () => {
     let failScope: (error: Error) => void = () => undefined;
-    build.mockImplementationOnce(
+    gather.mockImplementationOnce(
       () =>
-        new Promise<DigestBuild>((_resolve, reject) => {
+        new Promise<Gathering>((_resolve, reject) => {
           failScope = reject;
         }),
     );
@@ -215,18 +253,49 @@ describe('SystemAnalysisService — the digest a start reads', () => {
 
     await expect(started).resolves.toMatchObject({ id: 'analysis-1' });
     expect(await scope).toBeInstanceOf(Error);
-    expect(build).toHaveBeenCalledTimes(2);
+    expect(gather).toHaveBeenCalledTimes(2);
   });
 
   it('still refuses a start whose reused build pinned no thread', async () => {
-    build.mockResolvedValueOnce(buildOf('empty', []));
+    runsOf = (label) => (label === 'build-1-7d' ? [] : ['r1']);
     await service.scope(7);
 
     await expect(
       service.start({ agentKind: 'claude', days: 7 }),
     ).rejects.toMatchObject({ code: 'SYSTEM_ANALYSIS_NOTHING' });
-    expect(build).toHaveBeenCalledTimes(1);
+    expect(gather).toHaveBeenCalledTimes(1);
     expect(createChat).not.toHaveBeenCalled();
+  });
+
+  it('answers the scope once the period is ranked, while the threads are still being pinned', async () => {
+    complete.mockImplementationOnce(() => new Promise<DigestBuild>(() => {}));
+
+    await expect(service.scope(7)).resolves.toMatchObject({
+      period: { from: 'build-1-7d' },
+      maxThreads: 100,
+    });
+    expect(complete).toHaveBeenCalledTimes(1);
+  });
+
+  it('ranks the kept reading again for another thread limit of the same period, without reading the store again', async () => {
+    await service.scope(7);
+
+    await expect(service.scope(7, 10)).resolves.toMatchObject({
+      maxThreads: 10,
+    });
+    await service.start({ agentKind: 'claude', days: 7, maxThreads: 10 });
+
+    expect(gather).toHaveBeenCalledTimes(1);
+    expect(fold).toHaveBeenLastCalledWith(expect.anything(), 10);
+    expect(frozenDigest()).toContain('build-1-7d');
+  });
+
+  it('reads the store again for the same thread limit, so a second read of a period is fresh', async () => {
+    await service.scope(7);
+
+    await service.scope(7);
+
+    expect(gather).toHaveBeenCalledTimes(2);
   });
 
   it('answers the run as it reads after the brief was sent, not the copy taken before it', async () => {

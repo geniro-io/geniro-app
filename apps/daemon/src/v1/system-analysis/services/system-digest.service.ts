@@ -3,7 +3,7 @@ import { setImmediate as nextTick } from 'node:timers/promises';
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Optional } from '@nestjs/common';
 
-import type { AnalysedRun } from '../../agents/chat.types';
+import type { AgentFlagWire, AnalysedRun } from '../../agents/chat.types';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -19,7 +19,7 @@ import { librarySlugOf } from '../../agents/utils/run-kind';
 import { runSnapshotOf } from '../../agents/utils/run-snapshots';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { LessonProposalDao } from '../../lessons/dao/lesson-proposal.dao';
-import { readLessonSignals } from '../../lessons/utils/read-lesson-signals';
+import { foldLessonSignals } from '../../lessons/utils/lesson-signals.fold';
 import { MetricLedgerDao } from '../../stats/dao/metric-ledger.dao';
 import { ScriptTurnsService } from '../../stats/services/script-turns.service';
 import { ToolUsageService } from '../../stats/services/tool-usage.service';
@@ -44,11 +44,37 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export interface SystemDigestPeriod {
+  from: Date;
+  to: Date;
+  days: number;
+}
+
+/** What {@link SystemDigestService.gather} read of a period, ready to be ranked. */
+export interface DigestGathering {
+  period: SystemDigestPeriod;
+  candidates: readonly DigestCandidate[];
+  flags: readonly AgentFlagWire[];
+  goneRunIds: ReadonlySet<string>;
+}
+
+/** A ranked digest whose threads are not pinned at their snapshots yet. */
+export interface FoldedDigest {
+  period: SystemDigestPeriod;
+  digest: SystemDigest;
+}
+
+/** A finished digest and the threads it ranks pinned at their snapshots. */
+export interface DigestBuild {
+  digest: SystemDigest;
+  runs: AnalysedRun[];
+}
+
 /** The period of the last `days` days, ending now. */
 export function systemPeriodOf(
   days: number,
   now = new Date(),
-): { from: Date; to: Date; days: number } {
+): SystemDigestPeriod {
   return { from: new Date(now.getTime() - days * DAY_MS), to: now, days };
 }
 
@@ -78,13 +104,20 @@ export class SystemDigestService {
 
   /** The digest, and the threads it ranks pinned at their snapshots: what a system analysis reads. */
   async build(
-    period: {
-      from: Date;
-      to: Date;
-      days: number;
-    },
+    period: SystemDigestPeriod,
     maxThreads: number,
-  ): Promise<{ digest: SystemDigest; runs: AnalysedRun[] }> {
+  ): Promise<DigestBuild> {
+    return this.complete(
+      await this.fold(await this.gather(period), maxThreads),
+    );
+  }
+
+  /**
+   * What the period's ledgers and transcripts say of each thread active in
+   * it, before any is ranked: the part of a build that reads the store, which
+   * {@link fold} ranks again under another thread limit without reading it.
+   */
+  async gather(period: SystemDigestPeriod): Promise<DigestGathering> {
     const em = this.em.fork();
     const window = { since: period.from, until: period.to };
     const [active, flags, failedCalls] = await Promise.all([
@@ -149,15 +182,24 @@ export class SystemDigestService {
       }),
     );
     await this.readTranscripts(candidates, wires);
+    return { period, candidates, flags: wires, goneRunIds };
+  }
+
+  /** The gathering ranked under `maxThreads`, with the usage counters: everything a digest says but the threads' snapshots. */
+  async fold(
+    gathering: DigestGathering,
+    maxThreads: number,
+  ): Promise<FoldedDigest> {
+    const { period } = gathering;
     const digest = foldSystemDigest({
       period: {
         from: period.from.toISOString(),
         to: period.to.toISOString(),
         days: period.days,
       },
-      candidates,
-      flags: wires,
-      goneRunIds,
+      candidates: gathering.candidates,
+      flags: gathering.flags,
+      goneRunIds: gathering.goneRunIds,
       maxThreads,
     });
     const usage = digestToolUsage(
@@ -170,6 +212,12 @@ export class SystemDigestService {
       calls: usage.calls,
       neverCalled: usage.neverCalled.length,
     };
+    return { period, digest };
+  }
+
+  /** The folded digest with its threads pinned at their snapshots, the script turns and the instruction health: what a start freezes. */
+  async complete({ period, digest }: FoldedDigest): Promise<DigestBuild> {
+    const em = this.em.fork();
     digest.scriptTurns = await this.scriptTurns.read(
       period.days,
       period.to.getTime(),
@@ -311,14 +359,8 @@ export class SystemDigestService {
     });
     for (const { candidate } of read) {
       await nextTick();
-      const em = this.em.fork();
-      const maxSeq = await this.itemDao.maxSeq(candidate.runId, em);
-      const signals = await readLessonSignals(
-        { itemDao: this.itemDao, goalDao: this.goalDao },
-        candidate.runId,
-        -1,
-        maxSeq,
-        em,
+      const signals = foldLessonSignals(
+        await this.itemDao.pushBackRows(candidate.runId, this.em.fork()),
       );
       candidate.corrections =
         candidate.kind === 'command_center'

@@ -28,9 +28,21 @@ import {
 } from '../system-analysis.types';
 import { ensureSystemAnalysisFolder } from '../utils/system-analysis-folder';
 import { SystemAnalysisEventBus } from './system-analysis-events.bus';
-import { SystemDigestService, systemPeriodOf } from './system-digest.service';
+import {
+  type DigestBuild,
+  type DigestGathering,
+  SystemDigestService,
+  systemPeriodOf,
+} from './system-digest.service';
 
-type DigestBuild = Awaited<ReturnType<SystemDigestService['build']>>;
+interface KeptBuild {
+  days: number;
+  maxThreads: number;
+  at: number;
+  gathered: Promise<DigestGathering>;
+  scope: Promise<SystemAnalysisScope>;
+  build: Promise<DigestBuild>;
+}
 
 /**
  * Settings' system analysis: what a period holds, starting an analysis over
@@ -39,12 +51,7 @@ type DigestBuild = Awaited<ReturnType<SystemDigestService['build']>>;
  */
 @Injectable()
 export class SystemAnalysisService {
-  private kept: {
-    days: number;
-    maxThreads: number;
-    at: number;
-    build: Promise<DigestBuild>;
-  } | null = null;
+  private kept: KeptBuild | null = null;
 
   constructor(
     private readonly em: EntityManager,
@@ -57,15 +64,23 @@ export class SystemAnalysisService {
     @Optional() private readonly folder?: string,
   ) {}
 
-  async scope(days: number, maxThreads?: number): Promise<SystemAnalysisScope> {
+  /**
+   * The period's count and ranked threads, answered once they are ranked:
+   * the threads' snapshots and what only a start freezes are built after it,
+   * for the start to take. Another thread limit for the same period ranks the
+   * kept reading again instead of reading the store.
+   */
+  scope(days: number, maxThreads?: number): Promise<SystemAnalysisScope> {
     const limit = maxThreads ?? DEFAULT_ANALYSED_RUNS;
-    const { digest } = await this.buildFresh(days, limit);
-    return {
-      period: digest.period,
-      totals: digest.totals,
-      threads: digest.threads,
-      maxThreads: limit,
-    };
+    const kept = this.kept;
+    const regathered =
+      kept !== null &&
+      kept.days === days &&
+      kept.maxThreads !== limit &&
+      Date.now() - kept.at < SYSTEM_DIGEST_REUSE_MS
+        ? kept
+        : null;
+    return this.buildFresh(days, limit, regathered).scope;
   }
 
   async start(input: StartSystemAnalysis): Promise<RunWire> {
@@ -104,12 +119,29 @@ export class SystemAnalysisService {
     return (await this.chats.findSystemAnalysis(run.id)) ?? run;
   }
 
-  private buildFresh(days: number, maxThreads: number): Promise<DigestBuild> {
-    const entry = {
+  private buildFresh(
+    days: number,
+    maxThreads: number,
+    regathered: KeptBuild | null,
+  ): KeptBuild {
+    const gathered =
+      regathered?.gathered ?? this.digests.gather(systemPeriodOf(days));
+    const folded = gathered.then((gathering) =>
+      this.digests.fold(gathering, maxThreads),
+    );
+    const scope = folded.then(({ digest }): SystemAnalysisScope => ({
+      period: digest.period,
+      totals: structuredClone(digest.totals),
+      threads: structuredClone(digest.threads),
+      maxThreads,
+    }));
+    const entry: KeptBuild = {
       days,
       maxThreads,
-      at: Date.now(),
-      build: this.digests.build(systemPeriodOf(days), maxThreads),
+      at: regathered?.at ?? Date.now(),
+      gathered,
+      scope,
+      build: folded.then((digest) => this.digests.complete(digest)),
     };
     this.kept = entry;
     entry.build.catch(() => {
@@ -117,7 +149,7 @@ export class SystemAnalysisService {
         this.kept = null;
       }
     });
-    return entry.build;
+    return entry;
   }
 
   /** The scope read's build for the same `days` while it is fresh, taken so no second start reads it; a build that fails is made again. */

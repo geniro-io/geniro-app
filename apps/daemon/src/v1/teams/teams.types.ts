@@ -2105,6 +2105,17 @@ export type CallEnvelope =
       note?: string;
     }
   | {
+      /**
+       * `await_agent` named a call this caller already collected, with no
+       * report newer than the one it took. Not a failure and never the old
+       * report again: the callee may still go back to work by itself, and its
+       * report then comes back as a new result of the same call.
+       */
+      status: 'already_collected';
+      call_id: string;
+      can_receive_new: true;
+    }
+  | {
       /** The callee's turn is open and has produced nothing for too long. */
       status: 'stalled';
       call_id: string;

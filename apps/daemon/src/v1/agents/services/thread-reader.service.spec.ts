@@ -3803,6 +3803,218 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     });
   });
 
+  describe('the card’s runs folded in the time a read has', () => {
+    const START = 5_000_000;
+    const RUNS = 140;
+    const window = toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
+    const analysed = Array.from({ length: RUNS }, (_, at) => ({
+      runId: `run-${at}`,
+      snapshotSeq: 10,
+      working: false,
+    }));
+    const rows = analysed.map((entry) => {
+      const run = new Run();
+      run.id = entry.runId;
+      run.title = entry.runId;
+      return { analysed: entry, run };
+    });
+    let clock = START;
+
+    const foldTakes = (ms: number): void => {
+      vi.spyOn(ThreadTimelineService.prototype, 'read').mockImplementation(
+        () => {
+          clock += ms;
+          return Promise.resolve({
+            fold: {
+              turns: [],
+              lanes: [],
+              calls: [],
+              totals: { costUsd: null },
+            },
+            timeline: {},
+          } as never);
+        },
+      );
+    };
+
+    beforeEach(() => {
+      clock = START;
+      vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('stays inside the time of the read when the runs fold slowly, leaving the tail of the runs late rather than folded', async () => {
+      foldTakes(1_000);
+
+      const folds = await reader.cardFolds(analysed, rows, START);
+
+      const folded = folds.filter(({ folded: entry }) => entry !== null);
+      const late = folds.filter(({ late: unread }) => unread === true);
+      expect(folded.length).toBeGreaterThan(0);
+      expect(late.length).toBeGreaterThan(0);
+      expect(folded.length + late.length).toBe(RUNS);
+      expect(late.map(({ analysed: entry }) => entry.runId)).toEqual(
+        analysed.slice(folded.length).map((entry) => entry.runId),
+      );
+      expect(clock - START).toBeLessThanOrEqual(window + 1_000);
+    });
+
+    it('hands the fold the instant the card’s GitHub reads end at', async () => {
+      const fold = vi
+        .spyOn(ThreadReaderService.prototype, 'foldRuns')
+        .mockResolvedValue([]);
+
+      await reader.cardFolds(analysed, rows, START);
+
+      expect(fold).toHaveBeenCalledWith(analysed, rows, START + window);
+    });
+
+    it('folds every run, and marks none late, when the fold fits the time', async () => {
+      foldTakes(100);
+
+      const folds = await reader.cardFolds(analysed, rows, START);
+
+      expect(folds.every(({ folded }) => folded !== null)).toBe(true);
+      expect(folds.some(({ late }) => late === true)).toBe(false);
+    });
+  });
+
+  describe('the card’s reads together, in the time a read has', () => {
+    const BEGAN = 9_000_000;
+    const FOLDS = 140;
+    const ends = toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
+    const analysed = Array.from({ length: FOLDS }, (_, at) => ({
+      runId: `run-${at}`,
+      snapshotSeq: 10,
+      working: false,
+    }));
+    const noop = (): void => undefined;
+    const arrives = <T>(value: T, ms: number): Promise<T> =>
+      new Promise((resolve) => {
+        setTimeout(() => resolve(value), ms);
+      });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.setSystemTime(BEGAN);
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    const rowsTake = (ms: number): void => {
+      vi.spyOn(RunDao.prototype, 'getById').mockImplementation((runId) => {
+        const run = new Run();
+        run.id = runId;
+        run.title = runId;
+        return arrives(run, ms);
+      });
+    };
+
+    const foldsTake = (ms: number): void => {
+      vi.spyOn(ThreadTimelineService.prototype, 'read').mockImplementation(() =>
+        arrives(
+          {
+            fold: {
+              turns: [],
+              lanes: [],
+              calls: [],
+              totals: { costUsd: null },
+            },
+            timeline: {},
+          } as never,
+          ms,
+        ),
+      );
+    };
+
+    const rowsThenFolds = async () => {
+      const rows = await reader.cardRows(analysed, BEGAN);
+      return reader.cardFolds(analysed, rows, BEGAN);
+    };
+
+    const settle = async <T>(reads: Promise<T>): Promise<T> => {
+      let finished = false;
+      const settled = reads.finally(() => {
+        finished = true;
+      });
+      for (let second = 0; second < 150 && !finished; second += 1) {
+        await vi.advanceTimersByTimeAsync(1_000);
+      }
+      return settled;
+    };
+
+    it('answers a read that outlasts the time with null, one that fits with its answer, and does not start one once the time is gone', async () => {
+      await expect(
+        reader.withinCardTime(() => Promise.resolve('index'), BEGAN),
+      ).resolves.toBe('index');
+      let late: string | null | undefined;
+      void reader
+        .withinCardTime(() => new Promise<string>(noop), BEGAN)
+        .then((answer) => {
+          late = answer;
+        });
+
+      await vi.advanceTimersByTimeAsync(ends - 1);
+      expect(late).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(late).toBeNull();
+      const never = vi.fn(() => Promise.resolve('never'));
+      await expect(reader.withinCardTime(never, BEGAN)).resolves.toBeNull();
+      expect(never).not.toHaveBeenCalled();
+    });
+
+    it('hands the rows the instant the card’s fold and GitHub reads end at', async () => {
+      const rows = vi
+        .spyOn(ThreadReaderService.prototype, 'analysedRows')
+        .mockResolvedValue([]);
+
+      await reader.cardRows(analysed, BEGAN);
+
+      expect(rows).toHaveBeenCalledWith(analysed, BEGAN + ends);
+    });
+
+    it('ends the rows and the fold of 140 runs, the version index and the population all by the same instant, so only the aggregation and the write are left after it', async () => {
+      rowsTake(100);
+      foldsTake(1_000);
+
+      const [folds, index, population, slow] = await settle(
+        Promise.all([
+          rowsThenFolds(),
+          reader.withinCardTime(() => arrives('index', 7_000), BEGAN),
+          reader.withinCardTime(() => arrives('population', 3_000), BEGAN),
+          reader.withinCardTime(() => arrives('too slow', 3_600_000), BEGAN),
+        ]),
+      );
+
+      expect(Date.now() - BEGAN).toBeLessThanOrEqual(ends);
+      expect([index, population, slow]).toEqual(['index', 'population', null]);
+      const folded = folds.filter(({ folded: entry }) => entry !== null);
+      const late = folds.filter(({ late: unread }) => unread === true);
+      expect(folded.length).toBeGreaterThan(0);
+      expect(late.length).toBeGreaterThan(0);
+      expect(folded.length + late.length).toBe(FOLDS);
+    });
+
+    it('leaves every run late, none folded, when reading the rows alone takes all the time', async () => {
+      rowsTake(1_000);
+      foldsTake(1_000);
+
+      const folds = await settle(rowsThenFolds());
+
+      expect(Date.now() - BEGAN).toBeLessThanOrEqual(ends);
+      expect(folds).toHaveLength(FOLDS);
+      expect(
+        folds.every(({ late, folded }) => late === true && folded === null),
+      ).toBe(true);
+    });
+  });
+
   describe('a system analysis turn', () => {
     const FROZEN_FLAG = {
       handle: 'F-busy1',

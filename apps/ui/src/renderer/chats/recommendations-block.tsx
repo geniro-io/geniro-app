@@ -113,6 +113,7 @@ export function RecommendationsBlock({
       summary={entry.card.summary}
       timing={entry.card.timing}
       teamStats={entry.card.teamStats}
+      notFolded={entry.card.notFolded}
       hotspots={entry.card.hotspots}
       members={entry.card.members}
       team={entry.card.sourceKind === 'team'}

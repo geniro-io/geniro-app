@@ -33,10 +33,11 @@ interface StoredUses {
  * a build before the one that keyed an analysis by its thread kind counted
  * none. For every agent and project, the counter is brought up to the number
  * of thread analyses the database still holds that were created from the
- * capability's first boot until the cutoff written at the first boot of this
- * build; later ones are counted live. Only ever raised, never past the runs
- * that exist, so an analysis an earlier build already counted is not counted
- * again and a repeat pass adds nothing. One transaction holds the read and the
+ * capability's first boot until the pass itself, after the live counts are
+ * flushed: one this build counted live, before the pass ran or not, is in
+ * the counter already. Only ever raised, never past the runs that exist, so
+ * an analysis counted before is not counted again and a repeat pass adds
+ * nothing. One transaction holds the read and the
  * write, with its state row's done mark.
  */
 @Injectable()
@@ -87,15 +88,15 @@ export class UsageAnalysisReconcileService implements OnModuleInit {
     if (known === undefined) {
       return;
     }
+    const at = Date.now();
+    await this.counters.flush();
     const stored = usesOf(
       await this.runs.analysisUsageFacts(
         new Date(known.firstKnownAt),
-        new Date(state.cutoff),
+        new Date(at),
         em,
       ),
     );
-    await this.counters.flush();
-    const at = Date.now();
     await em.transactional(async (tx) => {
       const held = new Map(
         (

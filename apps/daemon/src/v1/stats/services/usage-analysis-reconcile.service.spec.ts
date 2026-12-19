@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 
 import type { Run } from '../../runs/entity/run.entity';
 import { metricLedgerDb } from '../__tests__/metric-ledger-db';
@@ -104,14 +112,8 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
     expect((await capability('thread_analysis'))[0]?.calls).toBe(3);
   });
 
-  it('leaves out a run from before the capability was known, one from the cutoff on, and every run that is no thread analysis', async () => {
+  it('leaves out a run from before the capability was known and every run that is no thread analysis', async () => {
     await analysis('analysis-old', '02');
-    await db.seedRun('analysis-late', {
-      createdAt: new Date(CUTOFF),
-      agentKind: 'claude',
-      projectId: 'p1',
-      analysisSourceRunId: 'source-of-late',
-    });
     await analysis('analysis-in', '06');
     await analysis('lessons', '06', { analysisPurpose: 'lessons' });
     await analysis('lessons-check', '06', { analysisPurpose: 'lessons_check' });
@@ -136,6 +138,31 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
     ]) {
       expect(await capability(other)).toEqual([]);
     }
+  });
+
+  it('counts two analyses an earlier build missed beside one this build counted live after its cutoff, three in all, and stays at three', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(CUTOFF + 2 * 60 * 60_000);
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    await analysis('missed-a', '05');
+    await analysis('missed-b', '08');
+    await db.seedRun('live-after-cutoff', {
+      createdAt: new Date(CUTOFF + 60 * 60_000),
+      agentKind: 'claude',
+      projectId: 'p1',
+      analysisSourceRunId: 'source-of-live',
+    });
+    await startedLive('live-after-cutoff');
+
+    await service.reconcile();
+    expect((await capability('thread_analysis'))[0]?.calls).toBe(3);
+
+    await db.em.fork().nativeDelete(UsageCounterBackfill, { source: PASS });
+    await db.counterDao.ensureBackfill(PASS, CUTOFF);
+    await (await serviceOver()).reconcile();
+    expect((await capability('thread_analysis'))[0]?.calls).toBe(3);
   });
 
   it('keeps a row for each agent and project, and raises each by what it lacks', async () => {

@@ -22,16 +22,20 @@ export function readToolArgs<TQuery>(
   const given = Object.fromEntries(
     Object.entries(args).filter(([, value]) => value !== null),
   );
-  if (options.limitsInWords === true) {
-    const worded = strictSchema.safeParse(given, { error: limitMessage });
-    return worded.success
-      ? { ok: true, query: worded.data }
-      : { ok: false, error: listProblems(issueProblems(worded.error)) };
+  const worded = options.limitsInWords === true;
+  const parsed = strictSchema.safeParse(
+    given,
+    worded ? { error: limitMessage } : undefined,
+  );
+  if (parsed.success) {
+    return { ok: true, query: parsed.data };
   }
-  const parsed = strictSchema.safeParse(given);
-  return parsed.success
-    ? { ok: true, query: parsed.data }
-    : { ok: false, error: parsed.error.message };
+  return {
+    ok: false,
+    error: worded
+      ? listProblems(issueProblems(parsed.error))
+      : parsed.error.message,
+  };
 }
 
 /**

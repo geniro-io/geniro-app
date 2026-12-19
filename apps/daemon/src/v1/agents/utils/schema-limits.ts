@@ -62,7 +62,6 @@ export function limitMessage(issue: z.core.$ZodRawIssue): string | undefined {
   return undefined;
 }
 
-/** Each issue of a failed parse as one line: the path to the field, then what is wrong with it. */
 export function issueProblems(error: z.ZodError): string[] {
   return error.issues.map((issue) =>
     issue.path.length === 0
@@ -71,7 +70,6 @@ export function issueProblems(error: z.ZodError): string[] {
   );
 }
 
-/** Every problem of one refusal, numbered when there are several. */
 export function listProblems(problems: readonly string[]): string {
   return problems.length === 1
     ? problems[0]!

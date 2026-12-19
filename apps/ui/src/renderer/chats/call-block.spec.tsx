@@ -2390,7 +2390,7 @@ describe('CallBlock', () => {
     );
     const name = detail?.querySelector('[data-slot="call-identity-name"]');
     expect(name?.className).toContain('shrink-0');
-    expect(name?.className).not.toContain('max-w-[45%]');
+    expect(name?.className.split(/\s+/)).not.toContain('max-w-[45%]');
     const role = detail?.querySelector('[data-slot="call-identity-role"]');
     expect(role?.className).toContain('shrink-[100]');
     expect(role?.className).toContain('overflow-hidden');
@@ -2438,7 +2438,7 @@ describe('CallBlock', () => {
         'shrink-0',
         'truncate',
         'max-sm:max-w-full',
-        'sm:max-w-[60%]',
+        'sm:max-w-[45%]',
       ]),
     );
     expect(nameClasses?.some((name) => name.startsWith('max-w-[4'))).toBe(

@@ -1191,7 +1191,7 @@ const CallRow = memo(function CallRow({
       className={STANDING_BELOW_ON_PHONE.identity}>
       <span
         data-slot="call-identity-name"
-        className="shrink-0 truncate max-sm:max-w-full sm:max-w-[60%]">
+        className="shrink-0 truncate max-sm:max-w-full sm:max-w-[45%]">
         {callee}
       </span>
       {roleOf === null ? null : (

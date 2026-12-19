@@ -320,6 +320,16 @@ function notReadPullRequests(
   };
 }
 
+/** Which runs view=runs could not fold in its time, and how to go on. */
+function notFoldedRuns(runIds: readonly string[]): Answer {
+  return {
+    count: runIds.length,
+    listed: runIds.slice(0, NOT_READ_LISTED),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so these runs were not folded in time: their entries carry notFolded: true and no figures, and versions, nodes, calls and models count only the runs folded. Not folded is not zero — report them as not read, never as runs that did nothing.',
+    next: 'view=overview runId=<runId> reads one of them alone.',
+  };
+}
+
 /**
  * A run's pull requests for view=runs: each recorded one with its newest
  * outcome's figures, then each one it only opened or touched, every one with
@@ -808,10 +818,14 @@ export class ThreadReaderService {
     return rows;
   }
 
-  /** Each analysed run folded at its snapshot; `rows`, when given, are the runs already read. */
+  /**
+   * Each analysed run folded at its snapshot; `rows`, when given, are the runs
+   * already read. Past `deadline` the rest are left unfolded and marked late.
+   */
   async foldRuns(
     analysedRuns: readonly AnalysedRun[],
     rows?: readonly Pick<RunFold, 'analysed' | 'run'>[],
+    deadline?: number,
   ): Promise<RunFold[]> {
     const em = this.em.fork();
     const folds: RunFold[] = [];
@@ -822,6 +836,10 @@ export class ThreadReaderService {
           : await this.runDao.getById(analysed.runId, em);
       if (run === null) {
         folds.push({ analysed, run: null, folded: null });
+        continue;
+      }
+      if (deadline !== undefined && Date.now() >= deadline) {
+        folds.push({ analysed, run, folded: null, late: true });
         continue;
       }
       const reading = await this.timelines.read(
@@ -1075,7 +1093,7 @@ export class ThreadReaderService {
     const runs: Answer[] = [];
     const rows = await this.analysedRows(analysedRuns);
     const [sampled, { recorded, lives }] = await Promise.all([
-      this.foldRuns(analysedRuns, rows),
+      this.foldRuns(analysedRuns, rows, deadline),
       this.outcomesAndLives(rows, em, deadline),
     ]);
     const notRead = notReadPullRequests(lives);
@@ -1084,7 +1102,8 @@ export class ThreadReaderService {
         analysedRuns.map((analysed) => analysed.runId),
         em,
       )) ?? new Map<string, number>();
-    for (const { analysed, run, folded: entry } of sampled) {
+    const late: string[] = [];
+    for (const { analysed, run, folded: entry, late: notFolded } of sampled) {
       const flags = flagCounts.get(analysed.runId) ?? 0;
       if (run === null) {
         runs.push({ runId: analysed.runId, gone: true, flags });
@@ -1111,6 +1130,11 @@ export class ThreadReaderService {
         questionsAsked: outcomes.questionsAsked,
         flags,
       };
+      if (notFolded === true) {
+        late.push(run.id);
+        runs.push({ ...header, notFolded: true });
+        continue;
+      }
       if (entry === null) {
         runs.push({ ...header, note: 'The run has no rows yet.' });
         continue;
@@ -1131,6 +1155,7 @@ export class ThreadReaderService {
       runsRead: runs.length,
       population,
       ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
+      ...(late.length === 0 ? {} : { runsNotFolded: notFoldedRuns(late) }),
       runs,
       versions: versionFigures(folded, index),
       nodes: nodeFigures(folded),

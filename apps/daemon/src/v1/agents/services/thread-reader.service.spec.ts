@@ -2980,6 +2980,68 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(whole.models).toHaveLength(3);
     });
 
+    it('folds no run past the read’s time on 140 runs and names the ones it had no time for', async () => {
+      const many = Array.from({ length: 140 }, (_, at) => `wf-many-${at}`);
+      for (const [at, runId] of many.entries()) {
+        await teamRun(runId, at);
+        await row(runId, 0, 'message', { text: 'go' }, 0, 'dev');
+      }
+      const wide = {
+        ...scope,
+        team: {
+          slug: 'team',
+          runs: many.map((runId) => ({ runId, snapshotSeq: 0, working: false })),
+        },
+      };
+      const start = 1_000_000;
+      const deadline =
+        start + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
+      const foldMs = 400;
+      let clock = start;
+      vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      const timeline = ThreadTimelineService.prototype.read;
+      vi.spyOn(ThreadTimelineService.prototype, 'read').mockImplementation(
+        function (
+          this: ThreadTimelineService,
+          ...args: Parameters<ThreadTimelineService['read']>
+        ) {
+          clock += foldMs;
+          return timeline.apply(this, args);
+        },
+      );
+
+      try {
+        let text = '';
+        let whole: Record<string, unknown> | null = null;
+        let offset: number | undefined = 0;
+        while (offset !== undefined) {
+          const page = await reader.read(wide, { view: 'runs', offset });
+          if (typeof page.text !== 'string') {
+            whole = page;
+            break;
+          }
+          text += page.text;
+          offset = (page.next as { offset: number } | null)?.offset;
+        }
+        const answer = (whole ?? JSON.parse(text)) as {
+          runs: { runId: string; notFolded?: true; turns?: number }[];
+          runsNotFolded?: { count: number; listed: string[] };
+        };
+        const late = answer.runs.filter((run) => run.notFolded === true);
+
+        expect(clock).toBeLessThanOrEqual(deadline + foldMs);
+        expect(answer.runs).toHaveLength(140);
+        expect(late.length).toBeGreaterThan(0);
+        expect(answer.runsNotFolded?.count).toBe(late.length);
+        expect(answer.runsNotFolded?.listed).toEqual(
+          late.slice(0, 30).map((run) => run.runId),
+        );
+        expect(late.every((run) => run.turns === undefined)).toBe(true);
+      } finally {
+        vi.restoreAllMocks();
+      }
+    });
+
     it('masks a registered secret in the comparison before cutting it into pages', async () => {
       const secret = 'ghp_SECRETsecretSECRETsecret0123456789';
       registerSecret(secret, 'github token');

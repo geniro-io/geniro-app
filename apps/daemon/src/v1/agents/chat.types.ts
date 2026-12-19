@@ -2121,6 +2121,8 @@ export interface RunFold {
   analysed: AnalysedRun;
   run: Run | null;
   folded: FoldedRun | null;
+  /** Not folded: the read's time ran out before this run. */
+  late?: true;
 }
 
 /** A run's own totals at its snapshot. */

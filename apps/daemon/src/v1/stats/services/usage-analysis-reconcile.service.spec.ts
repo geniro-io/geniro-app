@@ -65,7 +65,11 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
   beforeEach(async () => {
     db = await metricLedgerDb();
     await db.counterDao.registerSubjects(
-      [{ subjectKind: 'capability', subject: 'thread_analysis', source: '' }],
+      ['thread_analysis', 'team_analysis'].map((subject) => ({
+        subjectKind: 'capability' as const,
+        subject,
+        source: '',
+      })),
       KNOWN_AT,
     );
     await db.counterDao.ensureBackfill(PASS, CUTOFF);
@@ -112,7 +116,7 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
     expect((await capability('thread_analysis'))[0]?.calls).toBe(3);
   });
 
-  it('leaves out a run from before the capability was known and every run that is no thread analysis', async () => {
+  it('leaves out a run from before the capability was known and every run that is no thread or team analysis', async () => {
     await analysis('analysis-old', '02');
     await analysis('analysis-in', '06');
     await analysis('lessons', '06', { analysisPurpose: 'lessons' });
@@ -130,8 +134,8 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
     await service.reconcile();
 
     expect(await capability('thread_analysis')).toMatchObject([{ calls: 1 }]);
+    expect(await capability('team_analysis')).toMatchObject([{ calls: 1 }]);
     for (const other of [
-      'team_analysis',
       'system_analysis',
       'lessons_reflection',
       'lessons_check',
@@ -163,6 +167,29 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
     await db.counterDao.ensureBackfill(PASS, CUTOFF);
     await (await serviceOver()).reconcile();
     expect((await capability('thread_analysis'))[0]?.calls).toBe(3);
+  });
+
+  it('counts the team analyses an earlier build left at zero beside one counted live, and adds nothing on a repeat', async () => {
+    const team = { analysisSourceRunId: null, analysisTeamSlug: 'dev-team' };
+    await analysis('team-missed-a', '05', team);
+    await analysis('team-missed-b', '07', team);
+    await analysis('team-live', '09', team);
+    await startedLive('team-live');
+
+    await service.reconcile();
+    expect(await capability('team_analysis')).toMatchObject([
+      {
+        agentKind: 'claude',
+        projectId: 'p1',
+        calls: 3,
+        firstAt: Date.parse('2026-12-05T10:00:00.000Z'),
+      },
+    ]);
+
+    await db.em.fork().nativeDelete(UsageCounterBackfill, { source: PASS });
+    await db.counterDao.ensureBackfill(PASS, CUTOFF);
+    await (await serviceOver()).reconcile();
+    expect((await capability('team_analysis'))[0]?.calls).toBe(3);
   });
 
   it('keeps a row for each agent and project, and raises each by what it lacks', async () => {
@@ -239,7 +266,7 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
     expect(await capability('thread_analysis')).toMatchObject([{ calls: 1 }]);
   });
 
-  it('waits while the capability is not known, and files the runs once it is', async () => {
+  it('waits while either capability is not known, and files the runs once both are', async () => {
     const fresh = await metricLedgerDb();
     try {
       const waiting = new UsageAnalysisReconcileService(
@@ -261,6 +288,13 @@ describe('UsageAnalysisReconcileService (through the ledger harness)', () => {
 
       await fresh.counterDao.registerSubjects(
         [{ subjectKind: 'capability', subject: 'thread_analysis', source: '' }],
+        KNOWN_AT,
+      );
+      await waiting.reconcile();
+      expect(waiting.done).toBe(false);
+
+      await fresh.counterDao.registerSubjects(
+        [{ subjectKind: 'capability', subject: 'team_analysis', source: '' }],
         KNOWN_AT,
       );
       await waiting.reconcile();

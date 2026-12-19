@@ -814,8 +814,8 @@ export class RunDao extends BaseDao<Run> {
 
   /**
    * {@link usageFacts} of every run created in `[from, before)` that carries an
-   * analysis source — the thread analyses and the lessons runs, whichever
-   * `kind` each reads as.
+   * analysis source or an analysed team — the thread and team analyses and the
+   * lessons runs, whichever `kind` each reads as.
    */
   async analysisUsageFacts(
     from: Date,
@@ -824,7 +824,10 @@ export class RunDao extends BaseDao<Run> {
   ): Promise<RunUsageFacts[]> {
     const rows = await this.getRepo(txEm).find(
       {
-        analysisSourceRunId: { $ne: null },
+        $or: [
+          { analysisSourceRunId: { $ne: null } },
+          { analysisTeamSlug: { $ne: null } },
+        ],
         createdAt: { $gte: from, $lt: before },
       },
       { fields: [...USAGE_FACT_FIELDS], disableIdentityMap: true },

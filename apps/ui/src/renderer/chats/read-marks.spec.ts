@@ -6,6 +6,7 @@ import { reportRendererIssue } from '../debug/report-ui-errors';
 import {
   firstNewEntry,
   forgetReadMark,
+  holdsNewMessage,
   lastSeqOnScreen,
   laterReadFrom,
   MAX_READ_MARKS,
@@ -145,6 +146,26 @@ describe('the entry the New messages line stands above', () => {
     expect(
       firstNewEntry([entries[0]!, asked, compaction, reply], 1, false),
     ).toBe(reply);
+  });
+
+  it('is none for a block whose only row past the mark is a compaction', () => {
+    const compaction: ChatItem = {
+      ...row(4, 'assistant'),
+      kind: 'system',
+      role: null,
+      payload: {
+        message: 'plan B',
+        compaction: { preTokens: 20_000, postTokens: null, trigger: 'manual' },
+        conversationReplaced: true,
+      },
+    };
+    const block = {
+      type: 'turn-block',
+      entries: [entry(row(1, 'assistant')), entry(compaction)],
+    } as unknown as TranscriptEntry;
+    expect(firstNewEntry([block], 1, false)).toBeNull();
+    expect(holdsNewMessage(block, 1)).toBe(false);
+    expect(holdsNewMessage(entry(row(5, 'assistant')), 1)).toBe(true);
   });
 
   it('is none while new rows may stand above the loaded window', () => {

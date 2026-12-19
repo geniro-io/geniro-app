@@ -155,6 +155,17 @@ function isCompaction(entry: TranscriptEntry): boolean {
   );
 }
 
+/** Whether `entry` draws a stored row past `newFrom` that is news to the reader, which a compaction's row is not. */
+export function holdsNewMessage(
+  entry: TranscriptEntry,
+  newFrom: number,
+): boolean {
+  if ('entries' in entry && Array.isArray(entry.entries)) {
+    return entry.entries.some((inner) => holdsNewMessage(inner, newFrom));
+  }
+  return !isCompaction(entry) && holdsNewRow(entry, newFrom);
+}
+
 /**
  * The first entry, in drawn order, holding a row past `newFrom` that the reader
  * did not write and that is not a compaction — what the "New messages" line
@@ -171,10 +182,7 @@ export function firstNewEntry(
   }
   return (
     entries.find(
-      (entry) =>
-        !isOwnMessage(entry) &&
-        !isCompaction(entry) &&
-        holdsNewRow(entry, newFrom),
+      (entry) => !isOwnMessage(entry) && holdsNewMessage(entry, newFrom),
     ) ?? null
   );
 }

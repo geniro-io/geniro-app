@@ -14,6 +14,13 @@ export const PHONE_TOUCH_REACH_TIGHT_CLASS =
 export const PHONE_TOUCH_REACH_TALL_CLASS =
   'relative max-sm:after:absolute max-sm:after:top-1/2 max-sm:after:left-1/2 max-sm:after:h-touch max-sm:after:w-full max-sm:after:-translate-1/2';
 
+/** On a phone a cluster of 28px icon presses stands 40px apart: the gap grows to 12px and each press's invisible box is at least 40px wide, so neighbouring boxes meet and neither takes the other's press. A press that is not a direct button of the cluster wears `PHONE_TOUCH_REACH_CLASS` itself. */
+export const PHONE_TOUCH_CLUSTER_CLASS =
+  'max-sm:gap-[12px] max-sm:[&>button]:after:min-w-touch';
+
+/** The cluster as a wrapper that is not there from `sm` up (`display: contents`), for presses that stand in a row of someone else's gap on a desktop. */
+export const PHONE_TOUCH_CLUSTER_WRAP_CLASS = `sm:contents max-sm:flex max-sm:items-center ${PHONE_TOUCH_CLUSTER_CLASS}`;
+
 /** On a phone a header or toolbar action is a 40px tile: the glyph keeps its size and the tile grows round it. */
 export const PHONE_TOUCH_TILE_CLASS = 'max-sm:size-touch';
 

@@ -269,7 +269,9 @@ export function ThreadFoot({
           {formatRelativeTime(at, now)}
         </span>
       )}
-      <span className="flex shrink-0 items-center gap-1.5">{children}</span>
+      <span className="flex shrink-0 items-center gap-1.5 max-sm:gap-[6px]">
+        {children}
+      </span>
     </div>
   );
 }

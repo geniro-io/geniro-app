@@ -45,7 +45,10 @@ import {
 } from '../components/thread-labels';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 export type ThreadCardStatus =
@@ -596,7 +599,10 @@ export function ThreadCard({
         }>
         <span
           data-slot="thread-card-actions"
-          className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100">
+          className={cn(
+            'flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-sm:opacity-100 pointer-coarse:opacity-100',
+            PHONE_TOUCH_CLUSTER_CLASS,
+          )}>
           <ThreadCardActions
             slot="thread-head"
             title={title}

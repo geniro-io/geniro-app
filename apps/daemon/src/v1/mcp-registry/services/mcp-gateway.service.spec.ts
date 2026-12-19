@@ -1174,9 +1174,13 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
   );
 });
 
-/** Waits of these lengths end at once and move the clock on by their length; returns the lengths armed, in order. */
-function skipWaits(lengths: readonly number[]): number[] {
+/** Waits of these lengths stay armed until `end` ends the oldest, which moves the clock on by its length; `armed` lists the lengths armed, in order. */
+function holdWaits(lengths: readonly number[]): {
+  armed: number[];
+  end: () => void;
+} {
   const armed: number[] = [];
+  const held: (() => void)[] = [];
   const start = Date.now();
   let passed = 0;
   vi.spyOn(Date, 'now').mockImplementation(() => start + passed);
@@ -1187,13 +1191,14 @@ function skipWaits(lengths: readonly number[]): number[] {
         return real(handler, ms);
       }
       armed.push(ms);
-      return real(() => {
+      held.push(() => {
         passed += ms;
         handler();
-      }, 0);
+      });
+      return real(() => undefined, 0);
     },
   );
-  return armed;
+  return { armed, end: () => held.shift()?.() };
 }
 
 describe('McpGatewayService.tools', () => {
@@ -1586,7 +1591,7 @@ describe('McpGatewayService.tools', () => {
       transport: 'streamable-http',
     });
     await h.gateway.forTurn(turnOf());
-    const armed = skipWaits([4_321, 1_234]);
+    const { armed, end } = holdWaits([4_321, 1_234]);
     const list = () =>
       h.gateway.tools(
         'run-1',
@@ -1595,9 +1600,23 @@ describe('McpGatewayService.tools', () => {
         async (client) => (await client.listTools()).tools,
         1_234,
       );
+    const listedWhenWaitEnds = async (waitsArmed: number) => {
+      let delivered = false;
+      const listed = list().then((value) => {
+        delivered = true;
+        return value;
+      });
+      await vi.waitFor(() => expect(armed).toHaveLength(waitsArmed));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      expect(delivered).toBe(false);
+      end();
+      return listed;
+    };
 
-    expect(await list()).toEqual({ value: [] });
-    expect(await list()).toEqual({ value: [] });
+    expect(await listedWhenWaitEnds(1)).toEqual({ value: [] });
+    expect(await listedWhenWaitEnds(2)).toEqual({ value: [] });
 
     expect(armed).toEqual([4_321, 1_234]);
   });

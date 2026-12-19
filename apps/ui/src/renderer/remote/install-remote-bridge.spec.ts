@@ -280,6 +280,13 @@ class FakeEventSource {
     this.closed = true;
   }
 
+  open(): void {
+    this.readyState = FakeEventSource.OPEN;
+    for (const listener of this.listeners.get('open') ?? []) {
+      listener(new MessageEvent('open'));
+    }
+  }
+
   fail(refused: boolean): void {
     this.readyState = refused
       ? FakeEventSource.CLOSED
@@ -297,30 +304,59 @@ class FakeEventSource {
 }
 
 describe('installRemoteBridge onDaemonStarting', () => {
+  const subscriptions: (() => void)[] = [];
+
   afterEach(() => {
+    for (const stop of subscriptions.splice(0)) {
+      stop();
+    }
     delete (window as { geniro?: unknown }).geniro;
     vi.unstubAllGlobals();
+    vi.useRealTimers();
     FakeEventSource.opened = [];
+    setVisibility('visible');
   });
 
+  function setVisibility(state: DocumentVisibilityState): void {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => state,
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
   async function freshBridge(
-    session: { paired: boolean } = { paired: true },
+    session:
+      | { paired: boolean }
+      | ((url: string, init: RequestInit) => Promise<Response>) = {
+      paired: true,
+    },
   ): Promise<{ pairingLost: () => number }> {
+    vi.useFakeTimers();
     vi.resetModules();
     vi.stubGlobal('EventSource', FakeEventSource);
     vi.stubGlobal(
       'fetch',
-      vi.fn(() =>
-        Promise.resolve(
-          jsonResponse(200, {
-            ...session,
-            deviceId: session.paired ? 'phone' : null,
-          }),
-        ),
+      vi.fn(
+        typeof session === 'function'
+          ? session
+          : () =>
+              Promise.resolve(
+                jsonResponse(200, {
+                  ...session,
+                  deviceId: session.paired ? 'phone' : null,
+                }),
+              ),
       ),
     );
     const bridge = await import('./install-remote-bridge');
     bridge.installRemoteBridge();
+    const subscribe = window.geniro.onDaemonStarting;
+    window.geniro.onDaemonStarting = (listener) => {
+      const stop = subscribe(listener);
+      subscriptions.push(stop);
+      return stop;
+    };
     let lost = 0;
     bridge.onRemotePairingLost(() => {
       lost += 1;
@@ -422,13 +458,125 @@ describe('installRemoteBridge onDaemonStarting', () => {
 
     stream.fail(true);
     await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
-    await new Promise((resolve) => {
-      setTimeout(resolve, 20);
-    });
+    await vi.advanceTimersByTimeAsync(20);
 
     expect(heard).toEqual([]);
     expect(pairingLost()).toBe(0);
   });
+
+  it('opens a stream the gateway refused again while the page is still paired, and hears the next start on it', async () => {
+    await freshBridge({ paired: true });
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeEventSource.opened).toHaveLength(2);
+
+    FakeEventSource.opened[1]!.send(
+      REMOTE_EVENT_DAEMON_STARTING,
+      phase('starting'),
+    );
+    expect(heard).toEqual(['starting']);
+  });
+
+  it('waits longer after each refusal in a row, and starts over once a stream opened', async () => {
+    await freshBridge({ paired: true });
+    window.geniro.onDaemonStarting(() => undefined);
+    const refuseLatest = async (): Promise<void> => {
+      FakeEventSource.opened.at(-1)!.fail(true);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    await refuseLatest();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(FakeEventSource.opened).toHaveLength(2);
+    await refuseLatest();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(FakeEventSource.opened).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeEventSource.opened).toHaveLength(3);
+
+    FakeEventSource.opened[2]!.open();
+    await refuseLatest();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(FakeEventSource.opened).toHaveLength(4);
+  });
+
+  it('opens no stream while the page is hidden, and opens it once the page is shown', async () => {
+    await freshBridge({ paired: true });
+    window.geniro.onDaemonStarting(() => undefined);
+
+    setVisibility('hidden');
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    setVisibility('visible');
+    expect(FakeEventSource.opened).toHaveLength(2);
+  });
+
+  it('stops reopening once the last listener leaves', async () => {
+    await freshBridge({ paired: true });
+    const stop = window.geniro.onDaemonStarting(() => undefined);
+
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('Load failed'))],
+    [
+      'no answer in time',
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        }),
+    ],
+    ['a 5xx', () => Promise.resolve(jsonResponse(502, {}))],
+  ])(
+    'keeps a refused page paired on %s from the session, and asks again later',
+    async (_label, session) => {
+      const { pairingLost } = await freshBridge(session);
+      window.geniro.onDaemonStarting(() => undefined);
+
+      FakeEventSource.opened[0]!.fail(true);
+      await vi.advanceTimersByTimeAsync(4_000 + 1_000);
+
+      expect(pairingLost()).toBe(0);
+      expect(FakeEventSource.opened).toHaveLength(2);
+    },
+  );
+
+  it.each([
+    ['401', () => Promise.resolve(jsonResponse(401, {}))],
+    ['403', () => Promise.resolve(jsonResponse(403, {}))],
+    [
+      'paired: false',
+      () =>
+        Promise.resolve(jsonResponse(200, { paired: false, deviceId: null })),
+    ],
+  ])(
+    'signs the page out on a clear %s from the session, and opens no stream again',
+    async (_label, session) => {
+      const { pairingLost } = await freshBridge(session);
+      window.geniro.onDaemonStarting(() => undefined);
+
+      FakeEventSource.opened[0]!.fail(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(pairingLost()).toBe(1);
+      expect(FakeEventSource.opened).toHaveLength(1);
+    },
+  );
 
   it('opens one stream for every listener and closes it with the last one', async () => {
     await freshBridge();

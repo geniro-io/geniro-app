@@ -402,6 +402,68 @@ describe('ScriptSandbox', () => {
       });
     });
 
+    it('answers a refusal on the first page with the section and the cursor too', async () => {
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 0 });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: pages(
+            [{ error: 'NOT_A_TEAM', message: 'it has no team' }],
+            [],
+          ),
+        },
+      );
+      expect(await outcome).toEqual({
+        ok: true,
+        value: {
+          error: 'NOT_A_TEAM',
+          message: 'it has no team',
+          section: 'versions',
+          cursor: { view: 'history', section: 'versions', offset: 0 },
+        },
+      });
+    });
+
+    it('answers a read that failed between parts with the section and the cursor, rather than throwing', async () => {
+      let index = 0;
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 3, part: 0 });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: () => {
+            index += 1;
+            return Promise.resolve(
+              index === 1
+                ? {
+                    ok: true,
+                    value: part('jsonChunk', '{"a":', {
+                      section: 'versions',
+                      offset: 3,
+                      part: 5,
+                    }),
+                  }
+                : {
+                    ok: false,
+                    error: {
+                      kind: 'tool',
+                      message: 'the daemon is restarting',
+                    },
+                  },
+            );
+          },
+        },
+      );
+      expect(await outcome).toEqual({
+        ok: true,
+        value: {
+          error: 'READ_FAILED',
+          message: 'the daemon is restarting',
+          section: 'versions',
+          cursor: { view: 'history', section: 'versions', offset: 3, part: 0 },
+        },
+      });
+    });
+
     it('is not defined where read_analyzed_thread is not offered', () => {
       expect(readAnalyzedValueSetup(['echo'])).toBeUndefined();
     });

@@ -3768,6 +3768,68 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       );
     });
 
+    it('keeps the root tool of a script failure when the failures are narrowed to execute, and keeps two causes with the same words apart', async () => {
+      const execute = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
+      const refusal = 'INVALID_ARGS: a pointer needs `subject`';
+      const handedOn = async (
+        seq: number,
+        executeId: string,
+        child: string,
+      ): Promise<void> => {
+        const childId = `${executeId}#1`;
+        await row('source', seq, 'tool_call', {
+          id: executeId,
+          name: execute,
+          input: {},
+        });
+        await row('source', seq + 1, 'tool_call', {
+          id: childId,
+          name: `mcp__${HOST_MCP_SERVER_NAME}__${child}`,
+          input: {},
+          parentCallId: executeId,
+        });
+        await row('source', seq + 2, 'tool_result', {
+          id: childId,
+          result: refusal,
+          isError: true,
+          parentCallId: executeId,
+        });
+        await row('source', seq + 3, 'tool_result', {
+          id: executeId,
+          result: JSON.stringify({
+            logs: [],
+            calls: 1,
+            error: { kind: 'tool', message: refusal, callId: childId },
+          }),
+          isError: true,
+        });
+      };
+      await handedOn(12, 'toolu_a', 'memory_read');
+      await handedOn(16, 'toolu_b', 'team_note');
+      const ofExecute = (answer: Record<string, unknown>) =>
+        (answer.groups as Record<string, unknown>[])
+          .filter((group) => group.tool === execute)
+          .map((group) => [group.rootTool, group.errorCode, group.count]);
+
+      const all = await reader.read(TURN(), {
+        view: 'failures',
+        runId: 'source',
+      });
+      const narrowed = await reader.read(TURN(), {
+        view: 'failures',
+        runId: 'source',
+        tool: 'execute',
+      });
+
+      const expected = [
+        [`mcp__${HOST_MCP_SERVER_NAME}__memory_read`, 'INVALID_ARGS', 1],
+        [`mcp__${HOST_MCP_SERVER_NAME}__team_note`, 'INVALID_ARGS', 1],
+      ];
+      expect(ofExecute(all)).toEqual(expected);
+      expect(ofExecute(narrowed)).toEqual(expected);
+      expect(narrowed.failedCalls).toBe(2);
+    });
+
     it('narrows the failures to one tool and to one thread', async () => {
       const geniro = await reader.read(TURN(), {
         view: 'failures',

@@ -166,6 +166,15 @@ export interface FailedCall {
   at: string;
   tool: string;
   error: string;
+  /** What began it, when it is a script's failure: grouped apart from the same words of another cause. */
+  cause?: FailureCause;
+}
+
+/** The tool a script's failure began at and the code it ended in. */
+export interface FailureCause {
+  /** The call whose error the script handed on, or `execute` for the script's own error; null when that call is not known. */
+  rootTool: string | null;
+  errorCode: string | null;
 }
 
 /** Every failed call of one tool failing for one reason. */
@@ -180,6 +189,8 @@ export interface FailureGroup {
   examples: { runId: string; seq: number }[];
   /** The first call's error text, clipped, naming the row that holds it whole. */
   error: string;
+  rootTool?: string | null;
+  errorCode?: string | null;
 }
 
 /** A failed call's error text cut to `errorChars`, naming the row that holds it whole. */
@@ -193,8 +204,8 @@ export function clippedError(
 }
 
 /**
- * The calls grouped by tool and error signature, largest group first; ties by
- * tool, then signature. Every call is counted; only the examples are capped,
+ * The calls grouped by tool, error signature and, for a script's failure, its
+ * cause, largest group first; ties by tool, then signature, then root tool. Every call is counted; only the examples are capped,
  * and they come from as many threads as the group has.
  */
 export function groupFailures(
@@ -211,7 +222,13 @@ export function groupFailures(
   >();
   for (const call of calls) {
     const signature = errorSignature(call.error);
-    const key = `${call.tool}\u0000${signature}`;
+    const key = [
+      call.tool,
+      signature,
+      ...(call.cause === undefined
+        ? []
+        : [call.cause.rootTool ?? '', call.cause.errorCode ?? '']),
+    ].join('\u0000');
     const entry = groups.get(key) ?? {
       group: {
         tool: call.tool,
@@ -222,6 +239,7 @@ export function groupFailures(
         lastAt: call.at,
         examples: [],
         error: clippedError(call, errorChars),
+        ...call.cause,
       },
       runs: new Set<string>(),
       spare: [],
@@ -251,6 +269,7 @@ export function groupFailures(
       (a, b) =>
         b.count - a.count ||
         a.tool.localeCompare(b.tool) ||
-        a.signature.localeCompare(b.signature),
+        a.signature.localeCompare(b.signature) ||
+        (a.rootTool ?? '').localeCompare(b.rootTool ?? ''),
     );
 }

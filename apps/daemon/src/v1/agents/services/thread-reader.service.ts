@@ -52,7 +52,6 @@ import { eventLoopSlicer } from '../utils/event-loop-slices';
 import { failedCallReadings } from '../utils/failed-call-errors';
 import {
   errorCodeOf,
-  errorSignature,
   type FailedCall,
   groupFailures,
 } from '../utils/failure-groups';
@@ -153,7 +152,7 @@ const SPAN_TEXT_WINDOW = 40;
 const USER_MESSAGE_CHARS = 400;
 
 const FAILURES_NOTE =
-  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. An execute is signed by what its script ended in, never by the answer that carries it: its group names errorCode, and rootTool — the tool whose refusal the script handed on (null when that call is not among the failures read), or execute itself for the script's own error. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
+  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. An execute is signed by what its script ended in, never by the answer that carries it: its group names errorCode and rootTool — the tool whose refusal the script handed on (read even when tool= narrows the answer; null when that call left no failed result), or execute itself for the script's own error — and the same words from two causes are two groups. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
 
 const USER_MESSAGES_NOTE = `Every message the user sent in the threads read, oldest first per thread, each clipped to ${USER_MESSAGE_CHARS} characters with a pointer to view=item for the rest. Cards the user answered and approvals are not messages: view=items runId=… reads around one.`;
 
@@ -1856,10 +1855,6 @@ export class ThreadReaderService {
     const named = tool?.toLowerCase();
     const yieldTurn = eventLoopSlicer();
     const calls: FailedCall[] = [];
-    const causes = new Map<
-      string,
-      { rootTool: string | null; errorCode: string | null }
-    >();
     const gone: string[] = [];
     for (const analysed of runs) {
       const em = this.em.fork();
@@ -1889,9 +1884,7 @@ export class ThreadReaderService {
           metric.server === null
             ? metric.tool
             : `mcp__${metric.server}__${metric.tool}`;
-        return named === undefined || label.toLowerCase().includes(named)
-          ? [{ span, label, resultSeq: span.resultSeq }]
-          : [];
+        return [{ span, label, resultSeq: span.resultSeq }];
       });
       const readings = await failedCallReadings(
         this.itemDao,
@@ -1917,43 +1910,35 @@ export class ThreadReaderService {
         }
       }
       for (const { span, label, resultSeq, reading } of read) {
+        if (named !== undefined && !label.toLowerCase().includes(named)) {
+          continue;
+        }
         const failure = reading?.scriptFailure ?? null;
-        const call: FailedCall = {
+        const handedOn =
+          failure === null || reading === null || reading.callId === null
+            ? undefined
+            : handedOnCallOf(failure, madeIn.get(reading.callId) ?? []);
+        calls.push({
           runId: analysed.runId,
           seq: span.seq,
           resultSeq,
           at: iso(span.startMs),
           tool: label,
           error: failure?.message ?? reading?.error ?? '',
-        };
-        calls.push(call);
-        if (failure === null) {
-          continue;
-        }
-        const key = `${label}\u0000${errorSignature(call.error)}`;
-        if (causes.has(key)) {
-          continue;
-        }
-        if (!handsOnCall(failure)) {
-          causes.set(key, { rootTool: label, errorCode: failure.kind });
-          continue;
-        }
-        const handedOn =
-          reading?.callId === null || reading?.callId === undefined
-            ? undefined
-            : handedOnCallOf(failure, madeIn.get(reading.callId) ?? []);
-        causes.set(key, {
-          rootTool: handedOn?.label ?? null,
-          errorCode: errorCodeOf(failure.message),
+          ...(failure === null
+            ? {}
+            : {
+                cause: handsOnCall(failure)
+                  ? {
+                      rootTool: handedOn?.label ?? null,
+                      errorCode: errorCodeOf(failure.message),
+                    }
+                  : { rootTool: label, errorCode: failure.kind },
+              }),
         });
       }
     }
-    const groups = groupFailures(calls, FAILED_SPAN_TEXT_CHARS).map(
-      (group) => ({
-        ...group,
-        ...causes.get(`${group.tool}\u0000${group.signature}`),
-      }),
-    );
+    const groups = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
     const byTool = new Map<string, { failed: number; groups: number }>();
     for (const group of groups) {
       const entry = byTool.get(group.tool) ?? { failed: 0, groups: 0 };

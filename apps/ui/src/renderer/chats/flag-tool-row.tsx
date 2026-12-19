@@ -33,6 +33,37 @@ const FLAG_CATEGORIES = [
 ] as const;
 export type FlagCategory = (typeof FLAG_CATEGORIES)[number];
 
+const FLAG_SOURCES = [
+  'user_file',
+  'team',
+  'project',
+  'repo',
+  'host',
+  'knowledge',
+  'unknown',
+] as const;
+export type FlagInstructionSource = (typeof FLAG_SOURCES)[number];
+
+const INSTRUCTION_CATEGORIES: readonly FlagCategory[] = [
+  'user_instructions',
+  'geniro_instructions',
+];
+
+const SOURCE_WORDS: Record<FlagInstructionSource, string> = {
+  user_file: 'Your instruction file',
+  team: 'Team instructions',
+  project: 'Project instructions',
+  repo: 'Repository guide',
+  host: 'Geniro instructions',
+  knowledge: 'Knowledge document',
+  unknown: 'Instructions, source unknown',
+};
+
+const SOURCE_TIP =
+  'Named by the agent that raised the flag; Geniro did not check it.';
+const UNKNOWN_SOURCE_TIP =
+  'The flag names no source with a reference, so whose instructions it concerns is not known.';
+
 const COST_WORDS: Record<FlagCost, string> = {
   work: 'cost work',
   disagreement: 'user disagreed',
@@ -51,6 +82,8 @@ const CATEGORY_WORDS: Record<FlagCategory, string> = {
 export interface FlagToolEntry {
   cost: FlagCost | null;
   category: FlagCategory | null;
+  source: FlagInstructionSource | null;
+  sourceRef: string | null;
   summary: string | null;
   detail: string | null;
   minutesLost: number | null;
@@ -76,6 +109,31 @@ function minutesOf(value: unknown): number | null {
     : null;
 }
 
+/**
+ * TWIN PARSER: the source the daemon records for a flag
+ * (`readFlagIssue`, `flag-issue.reader.ts`): a flag about instructions, or one that
+ * names a source, keeps one; a named source counts only with a reference, else it
+ * is `unknown`. Every word of it is the raising agent's claim.
+ */
+function sourceClaimOf(
+  args: Record<string, unknown>,
+  category: FlagCategory | null,
+): { source: FlagInstructionSource | null; sourceRef: string | null } {
+  const named =
+    FLAG_SOURCES.find((source) => source === args.instructionSource) ?? null;
+  const ref = textArg(args, 'sourceRef');
+  const aboutInstructions =
+    category !== null && INSTRUCTION_CATEGORIES.includes(category);
+  if (!aboutInstructions && named === null) {
+    return { source: null, sourceRef: null };
+  }
+  return {
+    source:
+      named !== null && named !== 'unknown' && ref !== null ? named : 'unknown',
+    sourceRef: ref,
+  };
+}
+
 function refusalOf(text: string): string {
   return refusalReason(text).replace(NOT_RECORDED_PREFIX, '');
 }
@@ -94,10 +152,12 @@ export function flagToolEntryOf(pair: ToolPair): FlagToolEntry | null {
   const resultPayload = recordOf(pair.result?.payload);
   const text = resultTextOf(resultPayload?.result);
   const failed = resultPayload?.isError === true;
+  const category =
+    FLAG_CATEGORIES.find((candidate) => candidate === args.category) ?? null;
   return {
     cost: FLAG_COSTS.find((cost) => cost === args.cost) ?? null,
-    category:
-      FLAG_CATEGORIES.find((category) => category === args.category) ?? null,
+    category,
+    ...sourceClaimOf(args, category),
     summary: textArg(args, 'summary'),
     detail: textArg(args, 'detail'),
     minutesLost: minutesOf(args.minutesLost),
@@ -124,6 +184,10 @@ export function FlagToolRow({
   const running = status === 'running';
   const refused = status === 'error';
   const [open, setOpen] = useState(false);
+  const replacedBySource =
+    entry.source !== null &&
+    entry.category !== null &&
+    INSTRUCTION_CATEGORIES.includes(entry.category);
   const label = running
     ? 'Flagging a problem'
     : refused
@@ -148,10 +212,36 @@ export function FlagToolRow({
           <span>{`~${entry.minutesLost} min`}</span>
         </>
       ) : null}
-      {entry.category === null ? null : (
+      {entry.category === null || replacedBySource ? null : (
         <>
           <Dot />
           <span>{CATEGORY_WORDS[entry.category]}</span>
+        </>
+      )}
+      {entry.source === null ? null : (
+        <>
+          <Dot />
+          <span
+            data-role="flag-source"
+            title={
+              entry.source === 'unknown' ? UNKNOWN_SOURCE_TIP : SOURCE_TIP
+            }>
+            {SOURCE_WORDS[entry.source]}
+          </span>
+        </>
+      )}
+      {entry.sourceRef === null ? null : (
+        <>
+          <Dot />
+          <span
+            data-role="flag-source-ref"
+            className="flex min-w-0 items-baseline gap-1"
+            title={`${entry.sourceRef} — ${SOURCE_TIP}`}>
+            <span className="min-w-0 truncate font-mono">
+              {entry.sourceRef}
+            </span>{' '}
+            <span className="shrink-0 text-hint">unverified</span>
+          </span>
         </>
       )}
       {entry.summary === null ? null : (

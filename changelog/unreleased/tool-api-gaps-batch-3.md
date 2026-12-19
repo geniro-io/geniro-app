@@ -1,7 +1,7 @@
 ### Improved
 
 - A team card from the **Run a team** tool names the profile every agent runs on, the default one included, also on a change that only switches an agent's model
-- Agents flag a problem with instructions by whose they say they are (yours, the team's, the project's, the repository's, Geniro's or the knowledge store's), so an analysis stops blaming your own instruction file for a team or project rule from the category alone
+- Agents flag a problem with instructions by whose they say they are (yours, the team's, the project's, the repository's, Geniro's or the knowledge store's), so an analysis stops blaming your own instruction file for a team or project rule from the category alone; the flag's row in the thread names that source too and marks its reference as the agent's own, unchecked claim
 
 ### Fixed
 

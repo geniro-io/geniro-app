@@ -11,6 +11,7 @@ import {
   readCodexItem,
   readCodexSkills,
   receiverThreadsOf,
+  skillCommandName,
   slashCommandName,
   spawnsSubagent,
 } from './codex-items.utils';
@@ -59,6 +60,18 @@ describe('slashCommandName', () => {
     ['/', null],
   ])('reads %j as %j', (prompt, name) => {
     expect(slashCommandName(prompt)).toBe(name);
+  });
+});
+
+describe('skillCommandName', () => {
+  it.each([
+    ['/review the diff', ['compact'], 'review'],
+    ['/compact do it', ['compact'], null],
+    ['/COMPACT', ['compact'], null],
+    ['/geniro-review', ['geniro:review'], null],
+    ['/etc/hosts', ['compact'], null],
+  ])('reads %j with %j reserved as %j', (prompt, reserved, name) => {
+    expect(skillCommandName(prompt, reserved)).toBe(name);
   });
 });
 

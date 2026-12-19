@@ -527,6 +527,17 @@ describe('a skill invoked as /name', () => {
     ]);
   });
 
+  it.each(['/compact do it thoroughly', '/Compact', '  /COMPACT  now please'])(
+    'never looks up a skill for the reserved name in %j, so a skill named compact cannot take it',
+    (prompt) => {
+      const { methods, turnInput } = opened(prompt);
+      expect(methods()).toEqual(['thread/start', 'turn/start']);
+      expect(turnInput()).toEqual([
+        { type: 'text', text: prompt, text_elements: [] },
+      ]);
+    },
+  );
+
   it('keeps /compact a compaction, even with a skill named compact', () => {
     const { methods } = opened('/compact');
     expect(methods()).toEqual(['thread/start', 'thread/compact/start']);

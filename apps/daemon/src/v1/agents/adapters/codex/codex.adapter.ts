@@ -71,7 +71,6 @@ import {
   CODEX_APP_SERVER_ARGS,
   CODEX_ASK_TIMEOUT_MS,
   CODEX_AUTO_COMPACT_KEY,
-  CODEX_COMPACT_PROMPT,
   CODEX_CONFIG_FILE_NAME,
   CODEX_CONFIG_FLAG,
   CODEX_CONTEXT_READ_TIMEOUT_MS,
@@ -80,6 +79,7 @@ import {
   CODEX_DEFAULT_HOME_DIR_NAME,
   CODEX_EXEC_ONCE_ARGS,
   CODEX_EXEC_ONCE_EFFORT,
+  CODEX_GENIRO_COMMANDS,
   CODEX_GENIRO_MCP_TOOL_TIMEOUT_SEC,
   CODEX_HOME_ENV,
   CODEX_LIGHT_MODEL,
@@ -325,15 +325,7 @@ export class CodexAdapter extends AgentAdapter {
       // Answered by `skills/list` instead of a probe turn — see
       // `listReportedCommands`.
       reportedCommands: null,
-      geniroCommands: [
-        {
-          name: 'compact',
-          description:
-            'Compact the conversation so far — Codex summarises it and carries on in the same thread',
-          prompt: CODEX_COMPACT_PROMPT,
-          replacesSession: false,
-        },
-      ],
+      geniroCommands: CODEX_GENIRO_COMMANDS,
       mcp: {
         callToolsRequireTrustProbe: false,
         endpointRequiresCwdConfig: false,

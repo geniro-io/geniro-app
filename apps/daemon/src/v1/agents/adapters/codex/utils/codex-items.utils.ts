@@ -191,6 +191,23 @@ export function slashCommandName(prompt: string): string | null {
 }
 
 /**
+ * The skill a prompt may invoke as `/name [arguments]`, or null — never for a
+ * reserved name, matched in any case and with `:` and `-` alike, so no
+ * spelling of a reserved command reaches a skill of the same name.
+ */
+export function skillCommandName(
+  prompt: string,
+  reserved: readonly string[],
+): string | null {
+  const name = slashCommandName(prompt);
+  const folded = (value: string) => value.toLowerCase().replace(/:/g, '-');
+  return name === null ||
+    reserved.some((command) => folded(command) === folded(name))
+    ? null
+    : name;
+}
+
+/**
  * One user message as `UserInput` items: its pictures, the skill it invokes,
  * then its words. codex loads a skill's body only from a `skill` item whose
  * path is the one `skills/list` reported.

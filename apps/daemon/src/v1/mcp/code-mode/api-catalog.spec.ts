@@ -135,6 +135,77 @@ describe('api catalog', () => {
     );
   });
 
+  it('lists a function with the shape and the note its own tool words, never touching a sibling function of the entry', () => {
+    const memorySave: McpToolListing = {
+      name: 'memory_save',
+      description: 'Save one fact.',
+      inputSchema: {
+        type: 'object',
+        properties: { title: { type: 'string' }, body: { type: 'string' } },
+        required: ['title', 'body'],
+      },
+    };
+    const entry: McpTool = {
+      ...tool([memorySave, listTasks]),
+      indexHint: (name) =>
+        name === 'memory_save'
+          ? {
+              input: '{title: string /* one line */, body: string}',
+              note: 'details go in body',
+            }
+          : null,
+    };
+    const functions = offeredFunctions([entry], context);
+    expect(apiIndex(functions).split('\n')).toEqual([
+      'geniro.memory_save({title: string /* one line */, body: string}) — details go in body',
+      'geniro.list_tasks(input)',
+    ]);
+  });
+
+  it('adds a note beside the keys the schema needs when the hint words no shape of its own', () => {
+    const entry: McpTool = {
+      ...tool([listTasks]),
+      indexHint: () => ({ note: 'filter by project_id' }),
+    };
+    expect(apiIndex(offeredFunctions([entry], context))).toBe(
+      'geniro.list_tasks(input) — filter by project_id',
+    );
+  });
+
+  it('words a hint only while the room it is given holds it, in listing order, and never cuts a plain line', () => {
+    const entry: McpTool = {
+      ...tool([
+        listTasks,
+        { ...listTasks, name: 'second' },
+        { ...listTasks, name: 'third' },
+      ]),
+      indexHint: (name) => ({ note: `about ${name}` }),
+    };
+    const functions = offeredFunctions([entry], context);
+    const note = (name: string) => ' — about ' + name;
+
+    expect(apiIndex(functions, 0).split('\n')).toEqual([
+      'geniro.list_tasks(input)',
+      'geniro.second(input)',
+      'geniro.third(input)',
+    ]);
+    expect(
+      apiIndex(
+        functions,
+        note('list_tasks').length + note('second').length,
+      ).split('\n'),
+    ).toEqual([
+      'geniro.list_tasks(input) — about list_tasks',
+      'geniro.second(input) — about second',
+      'geniro.third(input)',
+    ]);
+    expect(apiIndex(functions).split('\n')).toEqual([
+      'geniro.list_tasks(input) — about list_tasks',
+      'geniro.second(input) — about second',
+      'geniro.third(input) — about third',
+    ]);
+  });
+
   it('describes a function by its input type, what it resolves with and the whole description', () => {
     const functions = offeredFunctions([tool([listTasks])], context);
     const fn = functions.get('list_tasks');

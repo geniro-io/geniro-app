@@ -496,6 +496,14 @@ function service(
  * the boundary claims came to be missing from one side of a pair.
  */
 async function everyHostTool(): Promise<ToolListing[]> {
+  return (await everyHostEntries()).listings;
+}
+
+/** `everyHostTool`'s listings beside the index hint the real tools word for `execute`'s catalog. */
+async function everyHostEntries(): Promise<{
+  listings: ToolListing[];
+  indexHint: NonNullable<McpTool['indexHint']>;
+}> {
   const noop = async (): Promise<never> => {
     throw new Error('not called');
   };
@@ -618,11 +626,17 @@ async function everyHostTool(): Promise<ToolListing[]> {
     ).tools;
   const review = await listedOn('run-1');
   const reflection = await listedOn('run-lessons');
-  return [
-    ...new Map(
-      [...review, ...reflection].map((tool) => [tool.name, tool]),
-    ).values(),
-  ];
+  const entries = (server as unknown as { tools: readonly McpTool[] }).tools;
+  return {
+    listings: [
+      ...new Map(
+        [...review, ...reflection].map((tool) => [tool.name, tool]),
+      ).values(),
+    ],
+    indexHint: (name) =>
+      entries.map((entry) => entry.indexHint?.(name) ?? null).find(Boolean) ??
+      null,
+  };
 }
 
 function stageService(
@@ -9513,12 +9527,16 @@ describe("execute's function index", () => {
     );
   }
 
-  function listedAs(listings: readonly ToolListing[]): McpTool {
+  function listedAs(
+    listings: readonly ToolListing[],
+    indexHint?: McpTool['indexHint'],
+  ): McpTool {
     return {
       names: () => listings.map((listing) => listing.name),
       handles: (name) => listings.some((listing) => listing.name === name),
       list: () => listings as unknown as McpToolListing[],
       call: () => Promise.resolve({ content: [], isError: false }),
+      ...(indexHint === undefined ? {} : { indexHint }),
     };
   }
 
@@ -9530,7 +9548,7 @@ describe("execute's function index", () => {
   }
 
   it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered', async () => {
-    const hostTools = await everyHostTool();
+    const { listings: hostTools, indexHint } = await everyHostEntries();
     const teamTools = await callTools();
     expect(teamTools.map((tool) => tool.name).sort()).toEqual(
       [...GENIRO_MCP_CALL_TOOLS].sort(),
@@ -9566,7 +9584,7 @@ describe("execute's function index", () => {
           offeredCapabilities: () => capabilities,
         } as unknown as CodeModeService,
         modes,
-        () => [listedAs(api)],
+        () => [listedAs(api, indexHint)],
       );
       const description = execute.list(context)[0]?.description ?? '';
       const indexEnd = description.indexOf('\n\n');
@@ -9595,6 +9613,47 @@ describe("execute's function index", () => {
         expect(index, combo).toContain(`\n${line}`);
       }
     }
+  });
+
+  it("words the real tools' own hints while the index has room, and keeps their plain lines rather than overflow once every tool is offered", async () => {
+    const { listings, indexHint } = await everyHostEntries();
+    const context = { runId: 'run-1', memberId: 'agent', conversationId: null };
+    const indexOf = (
+      bridges: { files: boolean; shell: boolean; edits: boolean },
+      extra: readonly ToolListing[],
+    ): string => {
+      const modes = {
+        mode: 'code',
+        bridges,
+      } as unknown as GeniroToolsModeService;
+      const processes = new ProcessRegistry();
+      const capabilities = [
+        new FilesCapability(modes, processes),
+        new McpCapability(gateway(['linear', 'notion', 'sentry'])),
+        new ShellCapability(modes, processes),
+      ].filter((capability) => capability.offered(context));
+      const execute = new ExecuteTool(
+        {
+          offeredCapabilities: () => capabilities,
+        } as unknown as CodeModeService,
+        modes,
+        () => [listedAs([...listings, ...extra], indexHint)],
+      );
+      const description = execute.list(context)[0]?.description ?? '';
+      return description.slice(0, description.indexOf('\n\n'));
+    };
+
+    const roomy = indexOf({ files: false, shell: false, edits: false }, []);
+    expect(roomy).toContain(
+      '\ngeniro.memory_save({title: string /* one line, ≤120 characters; put details in body */, body: string /* ≤8192 UTF-8 bytes */})',
+    );
+
+    const crowded = indexOf(
+      { files: true, shell: true, edits: true },
+      await callTools(),
+    );
+    expect(crowded).toContain('\ngeniro.memory_save({title, body})');
+    expect(crowded.length).toBeLessThanOrEqual(EXECUTE_INDEX_BUDGET_CHARS);
   });
 
   it('tells a conversation answering a call nothing about marking the answer', async () => {

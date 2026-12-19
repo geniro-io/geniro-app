@@ -10,6 +10,12 @@ import { SCRIPT_LIMITS } from '../../code-mode/script-sandbox';
 /** Claude Code cuts an MCP tool's description after this many characters. */
 export const EXECUTE_INDEX_BUDGET_CHARS = 4096;
 
+/** How many characters of a description its index takes: everything before the first blank line. */
+export function indexEnd(description: string): number {
+  const end = description.indexOf('\n\n');
+  return end < 0 ? description.length : end;
+}
+
 /**
  * What a model reads about `execute`: one line per function it can call
  * first, so the whole index lies inside `EXECUTE_INDEX_BUDGET_CHARS`, then

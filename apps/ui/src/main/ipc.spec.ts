@@ -1639,6 +1639,7 @@ describe('registerIpc daemon start and the autopilot', () => {
   const register = (
     start: () => Promise<typeof daemonHandle>,
     nudgeAutopilot?: () => void,
+    remoteAccess?: () => RemoteAccess,
   ): ReturnType<typeof registerIpc> => {
     vi.clearAllMocks();
     mocks.handlers.clear();
@@ -1647,7 +1648,7 @@ describe('registerIpc daemon start and the autopilot', () => {
       {} as UpdateService,
       {} as SearchModelService,
       noTerminals,
-      undefined,
+      remoteAccess,
       undefined,
       undefined,
       undefined,
@@ -1682,6 +1683,28 @@ describe('registerIpc daemon start and the autopilot', () => {
     );
 
     expect(startPhases()).toEqual(['starting', 'starting', 'failed', 'failed']);
+  });
+
+  it('tells paired devices the same start phases it tells the windows', async () => {
+    const told: string[] = [];
+    const remoteAccess = {
+      daemonStarting: (phase: string) => told.push(phase),
+    } as unknown as RemoteAccess;
+    register(
+      () => Promise.resolve(daemonHandle),
+      undefined,
+      () => remoteAccess,
+    );
+    await handler(IPC.ensureDaemon)({});
+
+    register(
+      () => Promise.reject(new Error('the daemon exited (code 1)')),
+      undefined,
+      () => remoteAccess,
+    );
+    await expect(handler(IPC.ensureDaemon)({})).rejects.toThrow();
+
+    expect(told).toEqual(['starting', 'started', 'starting', 'failed']);
   });
 
   it('sweeps the autopilot when the window asks, a channel a paired device may not call', async () => {

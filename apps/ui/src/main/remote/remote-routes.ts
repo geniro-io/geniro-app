@@ -14,6 +14,7 @@ import {
 import type { IpcRegistry } from '../ipc-registry';
 import type { DeviceRegistry } from './device-registry';
 import type { Pairing } from './pairing';
+import type { RemoteEvents } from './remote-events';
 
 /** How long the session cookie is kept — a device that paired once stays paired. */
 const SESSION_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
@@ -44,6 +45,7 @@ export interface RouteResult {
 /** What an SSE handler needs from a real `ServerResponse` — nothing else. */
 export interface SseResponse {
   writeHead(status: number, headers: Record<string, string>): void;
+  flushHeaders(): void;
   write(chunk: string): void;
   end(chunk?: string): void;
   on(event: 'close', listener: () => void): void;
@@ -53,6 +55,7 @@ export interface RemoteRoutesDeps {
   pairing: Pairing;
   deviceRegistry: DeviceRegistry;
   ipcRegistry: IpcRegistry;
+  events: RemoteEvents;
 }
 
 /** Parses a `Cookie` header into a plain map. Missing/malformed pairs are dropped. */
@@ -325,16 +328,19 @@ export function createRemoteRoutes(deps: RemoteRoutesDeps) {
         'cache-control': 'no-store',
         connection: 'keep-alive',
       });
+      res.flushHeaders();
       // A `:`-prefixed line is a valid SSE comment frame carrying no event,
       // so an otherwise-idle stream still emits bytes on this interval —
       // without it, a hop that drops connections that have gone quiet (a
       // phone's own NAT among them) closes this one out from under a reader
-      // who is still there. This slice carries no real events yet.
+      // who is still there.
       const keepAlive = setInterval(() => {
         res.write(': keep-alive\n\n');
       }, SSE_KEEPALIVE_MS);
+      const closeStream = deps.events.open(device.id, res);
       res.on('close', () => {
         clearInterval(keepAlive);
+        closeStream();
       });
     },
   };

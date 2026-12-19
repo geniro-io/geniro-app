@@ -97,7 +97,6 @@ export function ScheduleRow({
   selected,
   pressed,
   pending,
-  dismissing,
   actions,
 }: {
   schedule: Schedule;
@@ -105,7 +104,6 @@ export function ScheduleRow({
   selected: boolean;
   pressed: boolean;
   pending: boolean;
-  dismissing: boolean;
   actions: ScheduleActions;
 }): React.JSX.Element {
   const attention = attentionOf(schedule);
@@ -195,8 +193,7 @@ export function ScheduleRow({
                 type="button"
                 variant="ghost"
                 size="sm"
-                busy={dismissing}
-                disabled={changing && !dismissing}
+                disabled={changing}
                 aria-label={`Dismiss missed run of ${schedule.name}`}
                 onClick={() => actions.onDismissMissed(schedule)}>
                 Dismiss

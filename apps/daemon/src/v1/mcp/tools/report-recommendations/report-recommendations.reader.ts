@@ -31,7 +31,7 @@ export function readRecommendationsCall(
       },
     };
   }
-  return readToolArgs(PatchCallSchema, args);
+  return readToolArgs(PatchCallSchema, args, { limitsInWords: true });
 }
 
 /** The receipt — never the items themselves, which are on the card. */

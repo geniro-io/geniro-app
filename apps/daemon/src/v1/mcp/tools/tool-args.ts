@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+import {
+  issueProblems,
+  limitMessage,
+  listProblems,
+} from '../../agents/utils/schema-limits';
 import type { ToolArgs } from '../mcp.types';
 
 /**
@@ -12,14 +17,25 @@ import type { ToolArgs } from '../mcp.types';
 export function readToolArgs<TQuery>(
   strictSchema: z.ZodType<TQuery>,
   args: Record<string, unknown>,
+  options: { limitsInWords?: boolean } = {},
 ): ToolArgs<TQuery> {
   const given = Object.fromEntries(
     Object.entries(args).filter(([, value]) => value !== null),
   );
-  const parsed = strictSchema.safeParse(given);
-  return parsed.success
-    ? { ok: true, query: parsed.data }
-    : { ok: false, error: parsed.error.message };
+  const worded = options.limitsInWords === true;
+  const parsed = strictSchema.safeParse(
+    given,
+    worded ? { error: limitMessage } : undefined,
+  );
+  if (parsed.success) {
+    return { ok: true, query: parsed.data };
+  }
+  return {
+    ok: false,
+    error: worded
+      ? listProblems(issueProblems(parsed.error))
+      : parsed.error.message,
+  };
 }
 
 /**

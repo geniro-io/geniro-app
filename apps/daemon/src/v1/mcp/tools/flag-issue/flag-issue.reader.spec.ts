@@ -87,9 +87,9 @@ describe('readFlagIssue', () => {
     });
 
     it('keeps a reference beside an unknown source', () => {
-      expect(
-        readFlagIssue({ ...about, sourceRef: 'AGENTS.md' }),
-      ).toMatchObject({ instructionSource: 'unknown', sourceRef: 'AGENTS.md' });
+      expect(readFlagIssue({ ...about, sourceRef: 'AGENTS.md' })).toMatchObject(
+        { instructionSource: 'unknown', sourceRef: 'AGENTS.md' },
+      );
     });
 
     it('leaves a flag that is not about instructions with no source unless it names one', () => {
@@ -107,15 +107,15 @@ describe('readFlagIssue', () => {
     });
 
     it('refuses a reference that is long, many lines or an unknown source', () => {
-      expect(
-        readFlagIssue({ ...about, sourceRef: 'x'.repeat(201) }),
-      ).toEqual({
+      expect(readFlagIssue({ ...about, sourceRef: 'x'.repeat(201) })).toEqual({
         error: expect.stringMatching(/^TOO_LONG: sourceRef/) as string,
       });
       expect(
         readFlagIssue({ ...about, sourceRef: 'rule one\nrule two' }),
       ).toEqual({
-        error: expect.stringMatching(/^CONTROL_CHARACTERS: sourceRef/) as string,
+        error: expect.stringMatching(
+          /^CONTROL_CHARACTERS: sourceRef/,
+        ) as string,
       });
       expect(
         'error' in readFlagIssue({ ...about, instructionSource: 'personal' }),

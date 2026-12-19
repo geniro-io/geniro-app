@@ -411,13 +411,23 @@ describe('CliProfilesService', () => {
       const profiles = twoProfiles();
 
       expect(
-        await profiles.modelFit('codex', 'a-new-model', dirOf('manifest'), true),
+        await profiles.modelFit(
+          'codex',
+          'a-new-model',
+          dirOf('manifest'),
+          true,
+        ),
       ).toEqual({ ok: true });
       expect(
         await profiles.modelFit('codex', 'gpt-5.5', dirOf('stranger'), true),
       ).toEqual({ ok: true });
       expect(
-        await profiles.modelFit('codex', 'ollama/llama3', dirOf('manifest'), true),
+        await profiles.modelFit(
+          'codex',
+          'ollama/llama3',
+          dirOf('manifest'),
+          true,
+        ),
       ).toEqual({ ok: true });
     });
   });

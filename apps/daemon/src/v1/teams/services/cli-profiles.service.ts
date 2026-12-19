@@ -228,7 +228,9 @@ export class CliProfilesService {
         : []),
       ...others.flatMap((profile, at) =>
         othersOffer[at] === true
-          ? [`"${profile.name}" — configDir ${configDirToken(profile.configDir)}`]
+          ? [
+              `"${profile.name}" — configDir ${configDirToken(profile.configDir)}`,
+            ]
           : [],
       ),
     ];

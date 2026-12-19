@@ -10937,7 +10937,9 @@ describe('CallBroker — a later report of a settled call', () => {
     await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
 
     expect(
-      errorOf(await broker.awaitAgent('run-1', 'helper', { call_id: 'call-1' })),
+      errorOf(
+        await broker.awaitAgent('run-1', 'helper', { call_id: 'call-1' }),
+      ),
     ).toMatch(/^UNKNOWN_CALL: /);
     expect(
       errorOf(await broker.awaitAgent('run-1', 'orch', { call_id: 'call-77' })),

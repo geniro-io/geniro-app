@@ -14,7 +14,7 @@ const MEMBER_FIELDS: Record<string, string> = {
     'How it works: its private standing instructions, its own turns only',
   agent: 'The CLI it runs — an installed one; pick the one that fits the work',
   model:
-    'A model the profile it runs on offers (the `models` board_vocabulary lists for that CLI, and each profile\'s own where they differ); leave it out for the CLI default',
+    "A model the profile it runs on offers (the `models` board_vocabulary lists for that CLI, and each profile's own where they differ); leave it out for the CLI default",
   effort: 'Reasoning effort that CLI takes; leave it out for its default',
   configDir:
     "The CLI profile (the account) it runs on, when the user names one: the `configDir` board_vocabulary lists under `profiles` for that CLI. Leave it out for this chat's own profile where the agent runs this chat's CLI, else the CLI's default one",

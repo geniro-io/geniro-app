@@ -11,10 +11,10 @@ export function flagIssueInstructions(): string {
     "`user_instructions` (the user's own instructions to agents), `memory`, `agent` (an agent's own " +
     'mistake: a wrong fact it told, a call it ended without its report), or `other`. `summary` is one ' +
     'sentence of what went wrong; for a flag about instructions (`user_instructions` or `geniro_instructions`) also ' +
-    'say whose they are with `instructionSource` — `user_file` (the user\'s own instruction file), `team`, `project`, ' +
-    '`repo` (the repository\'s own guide), `host` (geniro\'s system instructions), `knowledge` or `unknown` — and ' +
+    "say whose they are with `instructionSource` — `user_file` (the user's own instruction file), `team`, `project`, " +
+    "`repo` (the repository's own guide), `host` (geniro's system instructions), `knowledge` or `unknown` — and " +
     'where they live with `sourceRef`: a file path, a team slug, a project name or a knowledge handle, never the ' +
-    'instruction\'s text. The category does not say it: a team\'s or a project\'s rule is not the user\'s file, and a source ' +
+    "instruction's text. The category does not say it: a team's or a project's rule is not the user's file, and a source " +
     'sent without a `sourceRef` is recorded as `unknown`. `detail` may add what you tried and what worked — for a corrected ' +
     'fact: what was said, what is true and what confirms it. For work that stood still, record it and ' +
     'act at once: continue that conversation or ask for the report it owes. Never flag an ordinary ' +

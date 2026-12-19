@@ -24,7 +24,7 @@ describe('flagsFirstSection', () => {
 
     expect(AGENT_FLAG_INSTRUCTION_CATEGORIES).toContain('user_instructions');
     expect(text).toContain(
-      'the category `user_instructions` alone does not prove the cause is in the user\'s own instruction file',
+      "the category `user_instructions` alone does not prove the cause is in the user's own instruction file",
     );
     for (const source of AgentFlagInstructionSourceSchema.options) {
       expect(text).toContain(`\`${source}\``);

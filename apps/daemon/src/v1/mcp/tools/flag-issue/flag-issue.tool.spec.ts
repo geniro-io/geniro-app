@@ -7,10 +7,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import mikroOrmConfig from '../../../../db/mikro-orm.config';
 import { GENIRO_ORM_RUNTIME } from '../../../../db/sqlite.driver';
+import { AgentFlagWireSchema } from '../../../agents/chat.types';
 import { AgentFlagDao } from '../../../agents/dao/agent-flag.dao';
 import { ItemDao } from '../../../agents/dao/item.dao';
 import { RunDao } from '../../../agents/dao/run.dao';
-import { AgentFlagWireSchema } from '../../../agents/chat.types';
 import { AgentEventBus } from '../../../agents/services/agent-events.bus';
 import {
   FlagBroker,

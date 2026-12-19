@@ -24,7 +24,7 @@ export const FlagIssueArgsSchema = z
     detail: z.string().trim().optional(),
     minutesLost: z.number().int().min(1).max(AGENT_FLAG_MINUTES_MAX).optional(),
     instructionSource: AgentFlagInstructionSourceSchema.optional().describe(
-      'For a flag about instructions: whose instruction text it concerns — user_file (the user\'s own instruction file), team, project, repo (the repository\'s own guide), host (geniro\'s system instructions), knowledge, or unknown. A source other than unknown needs sourceRef.',
+      "For a flag about instructions: whose instruction text it concerns — user_file (the user's own instruction file), team, project, repo (the repository's own guide), host (geniro's system instructions), knowledge, or unknown. A source other than unknown needs sourceRef.",
     ),
     sourceRef: z
       .string()
@@ -84,7 +84,8 @@ export function readFlagIssue(
     }
   }
   const named = read.query.instructionSource ?? null;
-  const aboutInstructions = AGENT_FLAG_INSTRUCTION_CATEGORIES.includes(category);
+  const aboutInstructions =
+    AGENT_FLAG_INSTRUCTION_CATEGORIES.includes(category);
   const keepsSource = aboutInstructions || named !== null;
   return {
     cost,

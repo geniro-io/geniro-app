@@ -335,6 +335,39 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 describe('SystemAnalysisPage', () => {
+  it('reads the script turns only once the period count answered, so the count never waits behind them', async () => {
+    const api = fakeApi();
+    let answer: (scope: SystemAnalysisScopeDto) => void = () => undefined;
+    api.readSystemAnalysisScope.mockReturnValueOnce(
+      new Promise<SystemAnalysisScopeDto>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const statsApi = statsApiStub();
+    await renderPage({ api: asApi(api), statsApi });
+
+    expect(periodCountText()).toBe('Counting…');
+    expect(statsApi.readScriptTurns).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answer(scopeOf(7, 2));
+    });
+    await settle();
+
+    expect(findButton('Start analysis')?.disabled).toBe(false);
+    expect(statsApi.readScriptTurns).toHaveBeenCalledTimes(1);
+    expect(statsApi.readScriptTurns).toHaveBeenCalledWith({ days: 7 });
+  });
+
+  it('reads the script turns after a failed period count too', async () => {
+    const api = fakeApi();
+    api.readSystemAnalysisScope.mockRejectedValueOnce(new Error('daemon down'));
+    const statsApi = statsApiStub();
+    await renderPage({ api: asApi(api), statsApi });
+
+    expect(statsApi.readScriptTurns).toHaveBeenCalledTimes(1);
+  });
+
   it('names the past analyses loading and says none exist only after the list answers', async () => {
     const api = fakeApi();
     api.listSystemAnalyses.mockReturnValue(

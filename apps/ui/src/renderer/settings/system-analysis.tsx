@@ -395,6 +395,7 @@ export function SystemAnalysisPage({
         agentsApi={agentsApi}
         client={client}
         days={days}
+        paused={scope === null && state.scopeError === null}
       />
 
       <SettingsGroup

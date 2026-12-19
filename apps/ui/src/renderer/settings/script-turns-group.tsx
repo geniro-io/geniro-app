@@ -268,13 +268,16 @@ export function ScriptTurnsGroup({
   agentsApi,
   client,
   days,
+  paused = false,
 }: {
   api: StatsApi | null;
   agentsApi: DaemonApis['agents'] | null;
   client: ToolUsageClient | null;
   days: number;
+  /** Holds the read while the page's count of the period is read: the daemon answers both on one thread, and this one is the slower. */
+  paused?: boolean;
 }): React.JSX.Element {
-  const { data, error, reload } = useScriptTurns(api, client, days);
+  const { data, error, reload } = useScriptTurns(api, client, days, paused);
   return (
     <SettingsGroup
       title={SCRIPT_TURNS_COPY.title}

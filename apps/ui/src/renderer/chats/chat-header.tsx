@@ -1457,7 +1457,10 @@ export function ChatHeader({
       ) : (
         <div
           data-slot="chat-header-lead"
-          className="flex min-w-0 flex-1 items-center gap-[10px]">
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-[10px]',
+            systemKind !== null && 'overflow-hidden',
+          )}>
           {systemKind === null ? null : (
             <Tag
               variant="neutral"
@@ -1491,7 +1494,9 @@ export function ChatHeader({
       )}
 
       {phone ? (
-        <div className="flex shrink-0 items-center gap-[6px]">
+        <div
+          data-slot="chat-header-phone-actions"
+          className="flex shrink-0 items-center gap-[12px]">
           {waiting}
           {surface ? (
             <HeaderMembers members={members} onOpen={onOpenAgents} />
@@ -1512,12 +1517,13 @@ export function ChatHeader({
             <Button
               type="button"
               variant="secondary"
+              size={narrow ? 'icon' : 'default'}
               data-slot="system-source-chip"
               title={`Open ${systemSource.label}`}
               aria-label={`${systemSource.prefix}: ${systemSource.label}`}
               onClick={systemSource.onOpen}>
               <Undo2 aria-hidden="true" />
-              Open the thread
+              {narrow ? null : 'Open the thread'}
             </Button>
           )}
           {whereShown ? (

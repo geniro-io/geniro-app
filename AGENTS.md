@@ -130,7 +130,7 @@ A worktree's own Electron app and daemon on a scratch profile, beside the instal
 
 ```bash
 node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh] [--headed] [--no-stand-mode]   # prints one JSON line: pids, ports, profile, standMode, log, headless
-node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reload|raw|width|cpu|type|preload|tab …
+node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reach|reload|raw|width|cpu|type|preload|tab …
 node scripts/stand/stop.mjs <worktree> [--dry-run]                                  # explicit PIDs from the printed list only
 node scripts/stand/phone.mjs start [--url <pairing url>] [--width 390|360] [--slot k]   # the paired phone: a headless Chrome for Testing, prints one JSON line: pid, cdp port, profile
 node scripts/stand/phone.mjs stop <pid> [--dry-run]                                 # only a phone this helper recorded, checked by pid, start time, profile and port

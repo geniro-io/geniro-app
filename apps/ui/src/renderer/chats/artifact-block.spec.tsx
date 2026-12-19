@@ -5,7 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { ArtifactCard } from './artifact-block';
@@ -610,9 +613,14 @@ describe('ArtifactCard — preview', () => {
     ).toBeNull();
   });
 
-  it('stretches Open and the menu button to a 40px press box on a phone, in height alone because they stand 4px apart', async () => {
+  it('stretches Open and the menu button to a 40px press box on a phone, spread 12px apart so each box is 40px wide without taking the other', async () => {
     await render();
     const reach = PHONE_TOUCH_REACH_TALL_CLASS.split(' ');
+    expect(
+      document
+        .querySelector('[data-slot="artifact-actions"]')!
+        .className.split(/\s+/),
+    ).toEqual(expect.arrayContaining(PHONE_TOUCH_CLUSTER_CLASS.split(' ')));
 
     for (const label of [
       /^Open Migration plan full screen$/,

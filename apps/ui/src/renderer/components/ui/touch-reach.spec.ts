@@ -3,8 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   PHONE_TEXT_REACH_CLASS,
   PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_LIST_CLASS,
+  PHONE_TOUCH_REACH_ROW_CLASS,
   PHONE_TOUCH_REACH_TALL_CLASS,
   PHONE_TOUCH_REACH_TIGHT_CLASS,
+  PHONE_TOUCH_ROW_CLASS,
+  PHONE_TOUCH_TILE_CLASS,
   TOUCH_REACH_CLASS,
 } from './touch-reach';
 
@@ -59,6 +63,22 @@ describe('the phone press-target helpers', () => {
     for (const name of classes.filter((c) => c !== 'relative')) {
       expect(name.startsWith('max-sm:after:'), name).toBe(true);
     }
+  });
+
+  it('grows a tile, a row, a scrolling row and a scrolling list only below sm, the tile drawing its focus ring inside it', () => {
+    expect(PHONE_TOUCH_TILE_CLASS.split(' ')).toEqual([
+      'max-sm:size-touch',
+      'max-sm:focus-visible:outline-offset-[-2px]',
+    ]);
+    expect(PHONE_TOUCH_ROW_CLASS).toBe('max-sm:min-h-touch');
+    expect(PHONE_TOUCH_REACH_ROW_CLASS.split(' ')).toEqual([
+      'max-sm:-my-[6px]',
+      'max-sm:py-[6px]',
+    ]);
+    expect(PHONE_TOUCH_REACH_LIST_CLASS.split(' ')).toEqual([
+      'max-sm:-m-[12px]',
+      'max-sm:p-[12px]',
+    ]);
   });
 
   it('changes nothing at sm and above: every class of the text helper is below sm', () => {

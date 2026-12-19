@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../../__tests__/mount-into-document';
 import { Switch } from './switch';
+import { PHONE_TOUCH_REACH_CLASS } from './touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -160,6 +161,28 @@ describe('Switch geometry', () => {
     expect(standard?.firstElementChild?.className).toContain(
       'max-sm:translate-x-[18px]',
     );
-    expect(small?.className).not.toContain('max-sm:');
+    expect(small?.className).not.toMatch(/max-sm:(w|h|size|translate)-/);
+  });
+
+  it('gives every switch a 40px press box on a phone, its track drawn at its own size', () => {
+    const { root, container: host } = openRoot();
+    act(() => {
+      root.render(
+        <>
+          <Switch checked onCheckedChange={() => undefined} aria-label="d" />
+          <Switch
+            size="sm"
+            checked={false}
+            onCheckedChange={() => undefined}
+            aria-label="s"
+          />
+        </>,
+      );
+    });
+    for (const track of host.querySelectorAll('[data-slot="switch"]')) {
+      expect(track.className.split(/\s+/)).toEqual(
+        expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
+      );
+    }
   });
 });

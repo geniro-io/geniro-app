@@ -19,6 +19,8 @@ import {
 import { PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
 import { Skeleton } from '../components/ui/skeleton';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -688,7 +690,7 @@ export function Knowledge({
               variant="ghost"
               size="icon"
               aria-label="Back"
-              className="ml-[10px] shrink-0"
+              className={cn('ml-[10px] shrink-0', PHONE_TOUCH_TILE_CLASS)}
               onClick={pageBack}>
               <ChevronLeft aria-hidden="true" />
             </Button>
@@ -709,7 +711,10 @@ export function Knowledge({
                       size="icon"
                       aria-label="Search documents"
                       aria-pressed={searchOpen}
-                      className="size-[36px] rounded-full text-foreground"
+                      className={cn(
+                        'rounded-full text-foreground',
+                        PHONE_TOUCH_TILE_CLASS,
+                      )}
                       onClick={() => setSearchOpen((open) => !open)}>
                       <Search aria-hidden="true" className="size-[20px]" />
                     </Button>
@@ -718,7 +723,10 @@ export function Knowledge({
                       size="icon"
                       aria-label="New document"
                       disabled={apis === null}
-                      className="size-[36px] rounded-full text-primary-foreground"
+                      className={cn(
+                        'rounded-full text-primary-foreground',
+                        PHONE_TOUCH_TILE_CLASS,
+                      )}
                       onClick={startNew}>
                       <Plus aria-hidden="true" className="size-[20px]" />
                     </Button>

@@ -177,7 +177,7 @@ function onRemoteDaemonStarting(
   if (startStream === null) {
     startStream = new EventSource(REMOTE_ROUTE_EVENTS);
     startStream.addEventListener(REMOTE_EVENT_DAEMON_STARTING, (event) => {
-      const phase = startPhaseOf((event as MessageEvent).data);
+      const phase = startPhaseOf(event.data);
       if (
         phase === null ||
         phase === lastStartPhase ||

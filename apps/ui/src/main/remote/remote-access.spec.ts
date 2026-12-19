@@ -511,11 +511,14 @@ describe('a paired device’s event stream against a real gateway', () => {
     });
     await remoteAccess.sync();
     cleanups.push(() => remoteAccess.stop());
-    return { remoteAccess, port: remoteAccess.state().port!, phoneId: phone.id };
+    return {
+      remoteAccess,
+      port: remoteAccess.state().port!,
+      phoneId: phone.id,
+    };
   }
 
-  const STARTING =
-    'event: daemon-starting\ndata: {"phase":"starting"}\n\n';
+  const STARTING = 'event: daemon-starting\ndata: {"phase":"starting"}\n\n';
   const STARTED = 'event: daemon-starting\ndata: {"phase":"started"}\n\n';
 
   it('tells an open stream each phase of a start the Mac runs, and a stream opened mid-start that it is starting', async () => {

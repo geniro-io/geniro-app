@@ -256,13 +256,19 @@ describe('installRemoteBridge', () => {
 class FakeEventSource {
   static opened: FakeEventSource[] = [];
   closed = false;
-  private readonly listeners = new Map<string, ((event: MessageEvent) => void)[]>();
+  private readonly listeners = new Map<
+    string,
+    ((event: MessageEvent) => void)[]
+  >();
 
   constructor(readonly url: string) {
     FakeEventSource.opened.push(this);
   }
 
-  addEventListener(type: string, listener: (event: MessageEvent) => void): void {
+  addEventListener(
+    type: string,
+    listener: (event: MessageEvent) => void,
+  ): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 

@@ -73,6 +73,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
     args: Record<string, unknown>,
     { runId, memberId }: McpCallContext,
   ): Promise<McpToolResult> {
+    const startedAt = Date.now();
     const read = readAnalyzedThreadArgs(args);
     if (!read.ok) {
       return this.invalidArgs(read.error);
@@ -164,6 +165,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
               read.query,
               (slug) => this.history.versionIndex(slug),
               (slug) => this.history.population(slug),
+              startedAt,
             ),
           ),
         );

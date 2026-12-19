@@ -3261,6 +3261,191 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         );
       });
 
+      const readWhole = async (
+        first: Promise<Record<string, unknown>>,
+        wide: Parameters<ThreadReaderService['read']>[0],
+      ) => {
+        let page = await first;
+        let text = '';
+        for (;;) {
+          if (typeof page.text !== 'string') {
+            return page;
+          }
+          text += page.text;
+          const offset = (page.next as { offset: number } | null)?.offset;
+          if (offset === undefined) {
+            return JSON.parse(text) as Record<string, unknown>;
+          }
+          page = await reader.read(wide, { view: 'runs', offset });
+        }
+      };
+      const budgetOf = (start: number) =>
+        start + toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
+
+      it('starts no flags read past the deadline and says the flags were not read, not that there are none', async () => {
+        const ids = ['wf-flag-0', 'wf-flag-1', 'wf-flag-2', 'wf-flag-3'];
+        await seed(ids);
+        const wide = {
+          ...scope,
+          team: { slug: 'team', runs: analysedOf(ids) },
+        };
+        const start = 10_000_000;
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+        slowRows(ids, 20_000);
+        const flagReads = vi.spyOn(AgentFlagDao.prototype, 'countsByRun');
+
+        let answeredAt: number | null = null;
+        const first = reader
+          .read(wide, { view: 'runs', offset: 0 })
+          .then((page) => {
+            answeredAt = Date.now();
+            return page;
+          });
+        await vi.advanceTimersByTimeAsync(4 * 20_000 + 1_000);
+        const answer = (await readWhole(first, wide)) as {
+          runs: Record<string, unknown>[];
+          notReadInTime?: { parts: string[] };
+        };
+
+        expect(answeredAt!).toBeLessThanOrEqual(budgetOf(start));
+        expect(flagReads).not.toHaveBeenCalled();
+        expect(answer.runs.some((run) => 'flags' in run)).toBe(false);
+        expect(answer.notReadInTime?.parts).toEqual([
+          expect.stringContaining('unknown, not zero'),
+        ]);
+      });
+
+      it('reads no version numbers or population past the deadline and says so', async () => {
+        const ids = ['wf-index-0'];
+        await seed(ids);
+        const wide = {
+          ...scope,
+          team: { slug: 'team', runs: analysedOf(ids) },
+        };
+        const start = 11_000_000;
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+        const versionIndex = vi.fn(
+          () =>
+            new Promise<never>(() => {
+              setTimeout(() => undefined, 60_000);
+            }),
+        );
+        const population = vi.fn(() => Promise.resolve(null));
+
+        let answeredAt: number | null = null;
+        const first = reader
+          .read(
+            wide,
+            { view: 'runs', offset: 0 },
+            versionIndex as unknown as Parameters<
+              ThreadReaderService['read']
+            >[2],
+            population as unknown as Parameters<ThreadReaderService['read']>[3],
+          )
+          .then((page) => {
+            answeredAt = Date.now();
+            return page;
+          });
+        await vi.advanceTimersByTimeAsync(70_000);
+        const answer = (await readWhole(first, wide)) as {
+          currentVersion: unknown;
+          population: unknown;
+          runs: { notFolded?: true }[];
+          notReadInTime?: { parts: string[] };
+        };
+
+        expect(answeredAt).toBe(budgetOf(start));
+        expect(population).not.toHaveBeenCalled();
+        expect(answer.currentVersion).toBeNull();
+        expect(answer.population).toBeNull();
+        expect(answer.runs).toEqual([
+          expect.objectContaining({ notFolded: true }),
+        ]);
+        expect(answer.notReadInTime?.parts).toEqual([
+          expect.stringContaining('version numbers'),
+          expect.stringContaining('population'),
+          expect.stringContaining('unknown, not zero'),
+        ]);
+      });
+
+      it('counts the window from when the tool call began, not from when the reader was reached', async () => {
+        const ids = ['wf-entry-0', 'wf-entry-1'];
+        await seed(ids);
+        const wide = {
+          ...scope,
+          team: { slug: 'team', runs: analysedOf(ids) },
+        };
+        const start = 12_000_000;
+        const toolStartedAt = start - 40_000;
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+        slowRows(ids, 5_000);
+
+        let answeredAt: number | null = null;
+        const first = reader
+          .read(wide, { view: 'runs', offset: 0 }, null, null, toolStartedAt)
+          .then((page) => {
+            answeredAt = Date.now();
+            return page;
+          });
+        await vi.advanceTimersByTimeAsync(20_000);
+        const answer = (await readWhole(first, wide)) as {
+          runsNotFolded?: { count: number };
+        };
+
+        expect(answeredAt!).toBeLessThanOrEqual(budgetOf(toolStartedAt));
+        expect(answer.runsNotFolded?.count).toBe(2);
+      });
+
+      it('answers one held step after the deadline at most, starting nothing after it', async () => {
+        const ids = ['wf-held-0', 'wf-held-1'];
+        await seed(ids);
+        const wide = {
+          ...scope,
+          team: { slug: 'team', runs: analysedOf(ids) },
+        };
+        const start = 13_000_000;
+        const deadline = budgetOf(start);
+        vi.useFakeTimers({
+          toFake: ['setTimeout', 'clearTimeout', 'Date'],
+          now: start,
+        });
+        const timeline = ThreadTimelineService.prototype.read;
+        vi.spyOn(ThreadTimelineService.prototype, 'read').mockImplementation(
+          function (
+            this: ThreadTimelineService,
+            ...args: Parameters<ThreadTimelineService['read']>
+          ) {
+            vi.setSystemTime(deadline + 170);
+            return timeline.apply(this, args);
+          },
+        );
+        const flagReads = vi.spyOn(AgentFlagDao.prototype, 'countsByRun');
+        const nodeSums = vi.spyOn(WallTurnDao.prototype, 'nodeSums');
+
+        let answeredAt: number | null = null;
+        const first = reader
+          .read(wide, { view: 'runs', offset: 0 })
+          .then((page) => {
+            answeredAt = Date.now();
+            return page;
+          });
+        await vi.advanceTimersByTimeAsync(1_000);
+        await readWhole(first, wide);
+
+        expect(answeredAt).toBe(deadline + 170);
+        expect(nodeSums).not.toHaveBeenCalled();
+        expect(flagReads).not.toHaveBeenCalled();
+      });
+
       it('gives view=runs one budget from the start of the read to its answer, rows included', async () => {
         const ids = [
           'wf-slow-row-0',

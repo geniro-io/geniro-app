@@ -45,6 +45,11 @@ import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
 import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
+import {
+  beforeDeadline,
+  pastDeadline,
+  RUN_OUT_OF_TIME,
+} from '../utils/before-deadline';
 import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
 import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
@@ -321,43 +326,22 @@ function notReadPullRequests(
 }
 
 /** Which runs view=runs could not fold in its time, and how to go on. */
-const RUN_OUT_OF_TIME: unique symbol = Symbol('run out of time');
+type NotReadPart = 'versions' | 'population' | 'flags';
 
-function pastDeadline(deadline: number | undefined): boolean {
-  return deadline !== undefined && Date.now() >= deadline;
-}
+const NOT_READ_PARTS: Record<NotReadPart, string> = {
+  versions:
+    'the team’s version numbers: each version is named by its hash alone',
+  population:
+    'the team’s population: population is null here, which means unknown, not none',
+  flags:
+    'the runs’ flags: no run carries a flags field, which means unknown, not zero',
+};
 
-/**
- * What `work` settles with, or RUN_OUT_OF_TIME: `work` is not started once
- * `deadline` has passed, a wait on it ends at `deadline`, and a value that
- * arrives after `deadline` (a step that held the event loop past it) is
- * dropped. Without a deadline, `work` simply runs.
- */
-async function beforeDeadline<T>(
-  work: () => Promise<T>,
-  deadline: number | undefined,
-): Promise<T | typeof RUN_OUT_OF_TIME> {
-  if (deadline === undefined) {
-    return work();
-  }
-  if (pastDeadline(deadline)) {
-    return RUN_OUT_OF_TIME;
-  }
-  const started = work();
-  started.catch(() => undefined);
-  let timer: NodeJS.Timeout | undefined;
-  const late = new Promise<typeof RUN_OUT_OF_TIME>((resolve) => {
-    timer = setTimeout(
-      () => resolve(RUN_OUT_OF_TIME),
-      Math.max(0, deadline - Date.now()),
-    );
-  });
-  try {
-    const value = await Promise.race([started, late]);
-    return pastDeadline(deadline) ? RUN_OUT_OF_TIME : value;
-  } finally {
-    clearTimeout(timer);
-  }
+function notReadInTime(parts: readonly NotReadPart[]): Answer {
+  return {
+    parts: parts.map((part) => NOT_READ_PARTS[part]),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so these were not read in time. Not read is not empty: read view=runs again for them.',
+  };
 }
 
 function notFoldedRuns(runIds: readonly string[]): Answer {
@@ -512,8 +496,9 @@ export class ThreadReaderService {
     versionIndex: TeamVersionIndexReader | null = null,
     /** Every run the team has, which the stats module measures. */
     population: TeamPopulationReader | null = null,
+    /** When the tool call began: view=runs and view=pr answer inside its window. */
+    startedAt: number = Date.now(),
   ): Promise<Answer> {
-    const startedAt = Date.now();
     if (args.view === 'history' || args.view === 'spend') {
       return {
         error: 'UNSUPPORTED',
@@ -558,20 +543,41 @@ export class ThreadReaderService {
             'That comparison is no longer held — read view=runs again from offset 0.',
         };
       }
+      if (kept !== null) {
+        return pagedAnswer(kept, offset);
+      }
+      const { slug, runs: analysedRuns } = turn.team;
+      const deadline = this.lifecycleDeadline(startedAt);
+      const unread: NotReadPart[] = [];
+      const optional = async <T>(
+        part: NotReadPart,
+        reader: ((slug: string) => Promise<T>) | null,
+      ): Promise<T | null> => {
+        if (reader === null) {
+          return null;
+        }
+        const value = await beforeDeadline(
+          () => reader(slug).catch(() => null),
+          deadline,
+        );
+        if (value === RUN_OUT_OF_TIME) {
+          unread.push(part);
+          return null;
+        }
+        return value;
+      };
+      const index = await optional('versions', versionIndex);
+      const counted = await optional('population', population);
       return pagedAnswer(
-        kept ??
-          (await this.runs(
-            key,
-            turn.team.slug,
-            turn.team.runs,
-            versionIndex === null
-              ? null
-              : await versionIndex(turn.team.slug).catch(() => null),
-            population === null
-              ? null
-              : await population(turn.team.slug).catch(() => null),
-            this.lifecycleDeadline(startedAt),
-          )),
+        await this.runs(
+          key,
+          slug,
+          analysedRuns,
+          index,
+          counted,
+          deadline,
+          unread,
+        ),
         offset,
       );
     }
@@ -1180,6 +1186,7 @@ export class ThreadReaderService {
     index: TeamVersionIndex | null,
     population: RecommendationsTeamPopulation | null,
     deadline: number,
+    unread: NotReadPart[],
   ): Promise<Answer> {
     const em = this.em.fork();
     const folded: FoldedRun[] = [];
@@ -1190,21 +1197,32 @@ export class ThreadReaderService {
       this.outcomesAndLives(rows, em, deadline),
     ]);
     const notRead = notReadPullRequests(lives);
-    const flagCounts =
-      (await this.flagDao?.countsByRun(
-        analysedRuns.map((analysed) => analysed.runId),
-        em,
-      )) ?? new Map<string, number>();
+    const counts =
+      this.flagDao === undefined
+        ? new Map<string, number>()
+        : await beforeDeadline(
+            () =>
+              this.flagDao!.countsByRun(
+                analysedRuns.map((analysed) => analysed.runId),
+                em,
+              ),
+            deadline,
+          );
+    if (counts === RUN_OUT_OF_TIME) {
+      unread.push('flags');
+    }
+    const flagsOf = (runId: string): { flags?: number } =>
+      counts === RUN_OUT_OF_TIME ? {} : { flags: counts.get(runId) ?? 0 };
     const late: string[] = [];
     for (const { analysed, run, folded: entry, late: cutShort } of sampled) {
-      const flags = flagCounts.get(analysed.runId) ?? 0;
+      const flags = flagsOf(analysed.runId);
       if (cutShort === true && run === null) {
         late.push(analysed.runId);
-        runs.push({ runId: analysed.runId, notFolded: true, flags });
+        runs.push({ runId: analysed.runId, notFolded: true, ...flags });
         continue;
       }
       if (run === null) {
-        runs.push({ runId: analysed.runId, gone: true, flags });
+        runs.push({ runId: analysed.runId, gone: true, ...flags });
         continue;
       }
       const outcomes = recorded.get(analysed.runId);
@@ -1225,7 +1243,7 @@ export class ThreadReaderService {
         ...(outcomes === undefined
           ? {}
           : { questionsAsked: outcomes.questionsAsked }),
-        flags,
+        ...flags,
       };
       if (notFolded) {
         late.push(run.id);
@@ -1257,6 +1275,7 @@ export class ThreadReaderService {
       population,
       ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
       ...(late.length === 0 ? {} : { runsNotFolded: notFoldedRuns(late) }),
+      ...(unread.length === 0 ? {} : { notReadInTime: notReadInTime(unread) }),
       runs,
       versions: versionFigures(folded, index),
       nodes: nodeFigures(folded),

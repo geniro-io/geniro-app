@@ -1,5 +1,5 @@
 import type { MikroORM } from '@mikro-orm/sqlite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { chatSearchDb, said } from '../__tests__/chat-search-db';
 import type {
@@ -98,11 +98,11 @@ describe('PullRequestAfterDoneService', () => {
           outcomes: [recorded(7, 6), recorded(11, 8)],
         },
       ],
-      1_234_567,
+      9_999_999_999_999,
     );
 
     expect(asked.map((ref) => ref.number).sort()).toEqual([11, 7, 9]);
-    expect(deadlines).toEqual([1_234_567]);
+    expect(deadlines).toEqual([9_999_999_999_999]);
     expect(lives.get('run-a')).toEqual([
       expect.objectContaining({
         key: 'acme/app#7',
@@ -281,5 +281,77 @@ describe('PullRequestAfterDoneService', () => {
 
     expect(lives.get('run-a')).toEqual([]);
     expect(asked).toEqual([]);
+  });
+
+  it('looks up no run’s done marks past the deadline and answers its pull requests as not read', async () => {
+    await db.run('run-a');
+    await db.run('run-b');
+    await db.ensureIndex();
+    const dao = db.dao();
+    const start = 2_000_000;
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+      now: start,
+    });
+    const lookups = vi
+      .spyOn(dao, 'runRowsMatching')
+      .mockImplementation(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 400);
+        });
+        return [];
+      });
+    const readMany = vi.fn((refs: readonly PullRequestAddress[]) =>
+      Promise.resolve(
+        new Map<string, PullRequestLifecycleRead>(
+          refs.map((ref) => [
+            `${ref.owner}/${ref.repo}#${ref.number}`.toLowerCase(),
+            { unavailable: 'gh-signed-out' },
+          ]),
+        ),
+      ),
+    );
+    const bounded = new PullRequestAfterDoneService(dao, {
+      readMany,
+    } as unknown as PullRequestLifecycleService);
+
+    try {
+      let answeredAt: number | null = null;
+      const reading = bounded
+        .forRuns(
+          ['run-a', 'run-b'].map((id, at) => ({
+            run: {
+              id,
+              pullRequests: JSON.stringify([captured(7 + at, 2)]),
+              touchedPullRequests: null,
+            },
+            snapshotSeq: 10,
+            outcomes: [],
+          })),
+          start + 100,
+        )
+        .then((lives) => {
+          answeredAt = Date.now();
+          return lives;
+        });
+      await vi.advanceTimersByTimeAsync(100);
+
+      expect(answeredAt).toBe(start + 100);
+
+      await vi.advanceTimersByTimeAsync(1_000);
+      const lives = await reading;
+
+      expect(lookups).toHaveBeenCalledTimes(1);
+      expect(readMany.mock.calls.flatMap(([refs]) => refs)).toEqual([]);
+      expect(
+        [...lives.values()].flat().map(({ key, read }) => [key, read]),
+      ).toEqual([
+        ['acme/app#7', { unavailable: 'read-budget-spent' }],
+        ['acme/app#8', { unavailable: 'read-budget-spent' }],
+      ]);
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
   });
 });

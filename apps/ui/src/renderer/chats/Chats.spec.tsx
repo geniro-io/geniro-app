@@ -3101,6 +3101,99 @@ describe('Chats transcript auto-scroll', () => {
     }
   });
 
+  it('keeps the line where it stood for a reader above the tail who comes back from another view, so nothing moves under them', async () => {
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'hi'),
+      msg(2, 'assistant', 'read before'),
+    ]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'hi'),
+      msg(2, 'assistant', 'read before'),
+      msg(3, 'assistant', 'came while away'),
+      msg(4, 'assistant', 'and more'),
+    ]);
+    const tops = new WeakMap<Element, number>();
+    const isScroller = (el: Element): boolean =>
+      (el.getAttribute('class') ?? '').includes('overflow-y-auto');
+    const spies = [
+      vi
+        .spyOn(Element.prototype, 'scrollHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 6000 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'clientHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 400 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'get')
+        .mockImplementation(function (this: Element) {
+          return tops.get(this) ?? 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'set')
+        .mockImplementation(function (this: Element, value: number) {
+          tops.set(this, value);
+        }),
+      vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const seq = Number(this.getAttribute('data-transcript-seq'));
+          const at = isScroller(this)
+            ? 0
+            : this.getAttribute('data-slot') === 'new-messages-divider'
+              ? 2400
+              : seq >= 5
+                ? 900
+                : 100;
+          return {
+            top: at,
+            bottom: isScroller(this) ? 400 : at,
+            left: 0,
+            right: 0,
+            width: 0,
+            height: 0,
+          } as DOMRect;
+        }),
+    ];
+    const setActive = async (active: boolean): Promise<void> => {
+      await act(async () => {
+        roots
+          .at(-1)!
+          .render(<Chats client={client} handle={handle} active={active} />);
+      });
+    };
+    try {
+      await clickRun(container, 'My chat');
+      const scroller = [...container.querySelectorAll('div')].find(isScroller)!;
+      expect(rowAfterLine(container)).toContain('came while away');
+      const readingAt = scroller.scrollTop;
+      expect(readingAt).toBe(2400 - 8);
+
+      await setActive(false);
+      await act(async () => {
+        emitItem(msg(5, 'assistant', 'came while on the command center'));
+      });
+      await setActive(true);
+
+      expect(rowAfterLine(container)).toContain('came while away');
+      expect(scroller.scrollTop).toBe(readingAt);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  });
+
   it('keeps the mark’s leave when the page is hidden or closed while another view is shown, so a return still counts another device’s reading', async () => {
     api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read here')]);
     const { client, emitItem, emitRunStatus } = makeClient();

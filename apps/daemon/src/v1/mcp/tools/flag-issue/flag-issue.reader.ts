@@ -2,10 +2,13 @@ import { z } from 'zod';
 
 import {
   AGENT_FLAG_DETAIL_MAX,
+  AGENT_FLAG_INSTRUCTION_CATEGORIES,
   AGENT_FLAG_MINUTES_MAX,
+  AGENT_FLAG_SOURCE_REF_MAX,
   AGENT_FLAG_SUMMARY_MAX,
   AgentFlagCategorySchema,
   AgentFlagCostSchema,
+  AgentFlagInstructionSourceSchema,
   type FlagIssueInput,
   type FlagIssueOutcome,
   hasControlCharacters,
@@ -20,6 +23,16 @@ export const FlagIssueArgsSchema = z
     summary: z.string().trim().min(1, 'summary is empty'),
     detail: z.string().trim().optional(),
     minutesLost: z.number().int().min(1).max(AGENT_FLAG_MINUTES_MAX).optional(),
+    instructionSource: AgentFlagInstructionSourceSchema.optional().describe(
+      'For a flag about instructions: whose instruction text it concerns — user_file (the user\'s own instruction file), team, project, repo (the repository\'s own guide), host (geniro\'s system instructions), knowledge, or unknown. A source other than unknown needs sourceRef.',
+    ),
+    sourceRef: z
+      .string()
+      .trim()
+      .optional()
+      .describe(
+        `Where that instruction lives, on one line of at most ${AGENT_FLAG_SOURCE_REF_MAX} characters: a file path, a team slug, a project name or a knowledge handle. Never the text of the instruction.`,
+      ),
   })
   .strict();
 
@@ -57,12 +70,34 @@ export function readFlagIssue(
         'MINUTES_REQUIRED: a flag that cost work says roughly how many minutes it cost (minutesLost)',
     };
   }
+  const sourceRef = read.query.sourceRef || null;
+  if (sourceRef !== null) {
+    if (sourceRef.length > AGENT_FLAG_SOURCE_REF_MAX) {
+      return {
+        error: `TOO_LONG: sourceRef is over ${AGENT_FLAG_SOURCE_REF_MAX} characters — name where the instruction lives, never its text`,
+      };
+    }
+    if (hasControlCharacters(sourceRef) || /[\t\r\n]/.test(sourceRef)) {
+      return {
+        error: 'CONTROL_CHARACTERS: sourceRef must be one plain line',
+      };
+    }
+  }
+  const named = read.query.instructionSource ?? null;
+  const aboutInstructions = AGENT_FLAG_INSTRUCTION_CATEGORIES.includes(category);
+  const keepsSource = aboutInstructions || named !== null;
   return {
     cost,
     category,
     summary,
     detail,
     minutesLost: minutesLost ?? null,
+    instructionSource: !keepsSource
+      ? null
+      : named !== null && named !== 'unknown' && sourceRef !== null
+        ? named
+        : 'unknown',
+    sourceRef: keepsSource ? sourceRef : null,
   };
 }
 
@@ -76,5 +111,11 @@ export function flagIssueResultText(
   if (outcome.status === 'refused') {
     return `${outcome.code}: ${outcome.reason}.`;
   }
-  return `Flag ${outcome.handle} recorded. Every analysis of this thread reads it first. This conversation may raise ${outcome.flagsLeft} more.`;
+  const source =
+    outcome.instructionSource === null
+      ? ''
+      : outcome.instructionSource === 'unknown'
+        ? ' Its instruction source is unknown: say where the instruction lives in sourceRef (a file path, a team slug, a project name or a knowledge handle, never its text) so an analysis can tell whose it was.'
+        : ` Its instruction source is ${outcome.instructionSource}.`;
+  return `Flag ${outcome.handle} recorded.${source} Every analysis of this thread reads it first. This conversation may raise ${outcome.flagsLeft} more.`;
 }

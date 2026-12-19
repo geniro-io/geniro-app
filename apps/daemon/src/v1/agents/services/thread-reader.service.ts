@@ -432,6 +432,10 @@ export class ThreadReaderService {
       summary: flag.summary,
       ...(flag.detail === null ? {} : { detail: flag.detail }),
       automatic: flag.automatic,
+      ...(flag.instructionSource === null
+        ? {}
+        : { instructionSource: flag.instructionSource }),
+      ...(flag.sourceRef === null ? {} : { sourceRef: flag.sourceRef }),
     }));
   }
 

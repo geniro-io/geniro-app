@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import { AUTO_FLAG_REFUSAL_STREAK } from '../chat.types';
+import {
+  AGENT_FLAG_INSTRUCTION_CATEGORIES,
+  AgentFlagInstructionSourceSchema,
+  AUTO_FLAG_REFUSAL_STREAK,
+} from '../chat.types';
 import { flagsFirstSection } from './flags-first';
 
 describe('flagsFirstSection', () => {
@@ -13,5 +17,17 @@ describe('flagsFirstSection', () => {
     expect(text).toContain(
       `one refused ${AUTO_FLAG_REFUSAL_STREAK} times running in a conversation`,
     );
+  });
+
+  it('never lets the category alone send an analysis to the user’s own instruction file', () => {
+    const text = flagsFirstSection('thread');
+
+    expect(AGENT_FLAG_INSTRUCTION_CATEGORIES).toContain('user_instructions');
+    expect(text).toContain(
+      'the category `user_instructions` alone does not prove the cause is in the user\'s own instruction file',
+    );
+    for (const source of AgentFlagInstructionSourceSchema.options) {
+      expect(text).toContain(`\`${source}\``);
+    }
   });
 });

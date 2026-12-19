@@ -10,11 +10,13 @@ import { GENIRO_ORM_RUNTIME } from '../../../../db/sqlite.driver';
 import { AgentFlagDao } from '../../../agents/dao/agent-flag.dao';
 import { ItemDao } from '../../../agents/dao/item.dao';
 import { RunDao } from '../../../agents/dao/run.dao';
+import { AgentFlagWireSchema } from '../../../agents/chat.types';
 import { AgentEventBus } from '../../../agents/services/agent-events.bus';
 import {
   FlagBroker,
   type FlagRaiser,
 } from '../../../agents/services/flag.broker';
+import { agentFlagWire } from '../../../agents/utils/agent-flags';
 import { GENIRO_UI_PREAMBLE } from '../../../agents/utils/agent-instructions';
 import { FLAG_ISSUE_MOMENTS } from '../../../agents/utils/host-flag-issue';
 import {
@@ -325,6 +327,88 @@ describe('flag_issue', () => {
     expect(row?.detail).not.toContain('sk-live-0123456789abcdef');
     expect(row?.runTitle).toMatch(/^Deploy with /);
     expect(row?.runTitle).not.toContain('sk-live-0123456789abcdef');
+  });
+
+  it('keeps a team’s and a project’s rule as theirs, never the user’s file, and tells the agent what was recorded', async () => {
+    await seedRun('run-1');
+    install('run-1', 'agent');
+    const about = (summary: string, extra: Record<string, unknown>) =>
+      call('run-1', 'agent', {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary,
+        ...extra,
+      });
+
+    const team = await about('The team rule demanded fresh confirmation', {
+      instructionSource: 'team',
+      sourceRef: 'dev-team',
+    });
+    await about('The project rule files larger defects as cards', {
+      instructionSource: 'project',
+      sourceRef: 'Geniro',
+    });
+    const claimed = await about('A rule I cannot place', {
+      instructionSource: 'user_file',
+    });
+    await call('run-1', 'agent', work('The board tool lost my card'));
+
+    expect(
+      (await flags.forRun('run-1', 100)).map((row) => [
+        row.summary,
+        row.instructionSource,
+        row.sourceRef,
+      ]),
+    ).toEqual([
+      ['The team rule demanded fresh confirmation', 'team', 'dev-team'],
+      ['The project rule files larger defects as cards', 'project', 'Geniro'],
+      ['A rule I cannot place', 'unknown', null],
+      ['The board tool lost my card', null, null],
+    ]);
+    expect(team.content[0]?.text).toContain('Its instruction source is team.');
+    expect(claimed.content[0]?.text).toContain(
+      'Its instruction source is unknown: say where the instruction lives in sourceRef',
+    );
+  });
+
+  it('masks a registered secret in the source reference before the write', async () => {
+    await seedRun('run-1');
+    install('run-1', 'agent');
+    registerSecret('sk-live-0123456789abcdef', 'launch token');
+    await call('run-1', 'agent', {
+      cost: 'disagreement',
+      category: 'user_instructions',
+      summary: 'A rule named by its key',
+      instructionSource: 'knowledge',
+      sourceRef: 'doc-sk-live-0123456789abcdef',
+    });
+    const [row] = await flags.forRun('run-1', 100);
+    expect(row?.sourceRef).not.toContain('sk-live-0123456789abcdef');
+  });
+
+  it('reads a flag recorded before the source as having none, in the wire every analysis parses', async () => {
+    await seedRun('run-1');
+    const em = orm.em.fork();
+    em.persist(
+      Object.assign(new AgentFlag(), {
+        handle: 'F-0ld000',
+        runId: 'run-1',
+        seq: 0,
+        occurredAt: new Date(0),
+        runKind: 'chat',
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'Recorded before the field existed',
+      }),
+    );
+    await em.flush();
+
+    const [row] = await flags.forRun('run-1', 100);
+    const wire = agentFlagWire(row!);
+
+    expect(wire).toMatchObject({ instructionSource: null, sourceRef: null });
+    const { instructionSource: _a, sourceRef: _b, ...stored } = wire;
+    expect(AgentFlagWireSchema.parse(stored)).toEqual(stored);
   });
 
   it('answers that nothing was recorded when no turn holds a sink', async () => {

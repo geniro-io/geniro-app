@@ -74,6 +74,8 @@ export function agentFlagWire(flag: AgentFlag): AgentFlagWire {
     summary: flag.summary,
     detail: flag.detail,
     automatic: flag.automatic,
+    instructionSource: flag.instructionSource,
+    sourceRef: flag.sourceRef,
   };
 }
 

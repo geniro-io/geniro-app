@@ -50,8 +50,13 @@ import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
 import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
-import { failedCallErrors } from '../utils/failed-call-errors';
-import { type FailedCall, groupFailures } from '../utils/failure-groups';
+import { failedCallReadings } from '../utils/failed-call-errors';
+import {
+  errorCodeOf,
+  type FailedCall,
+  groupFailures,
+} from '../utils/failure-groups';
+import { handedOnCallOf, handsOnCall } from '../utils/failure-incidents';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { payloadFieldText, toolResultText } from '../utils/payload-field-text';
 import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
@@ -148,7 +153,7 @@ const SPAN_TEXT_WINDOW = 40;
 const USER_MESSAGE_CHARS = 400;
 
 const FAILURES_NOTE =
-  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
+  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. An execute is signed by what its script ended in, never by the answer that carries it: its group names errorCode and rootTool — the tool whose refusal the script handed on (read even when tool= narrows the answer; null when that call left no failed result), or execute itself for the script's own error — and the same words from two causes are two groups. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
 
 const USER_MESSAGES_NOTE = `Every message the user sent in the threads read, oldest first per thread, each clipped to ${USER_MESSAGE_CHARS} characters with a pointer to view=item for the rest. Cards the user answered and approvals are not messages: view=items runId=… reads around one.`;
 
@@ -185,19 +190,28 @@ function iso(ms: number): string {
  * recognises), a message reduced to what it said.
  */
 function payloadText(payload: string): string {
+  return payloadPage(payload).text;
+}
+
+/** {@link payloadText}, and whether that text is JSON or what a message said. */
+function payloadPage(payload: string): {
+  text: string;
+  pageKind: AnalysisChunkKind;
+} {
   let parsed: unknown;
   try {
     parsed = JSON.parse(payload);
   } catch {
-    return redactSecrets(payload);
+    return { text: redactSecrets(payload), pageKind: 'textChunk' };
   }
   const collapsed = collapseImageBlocks(parsed);
   const record = asRecord(collapsed);
-  const text =
-    record !== null && typeof record.text === 'string'
-      ? record.text
-      : JSON.stringify(collapsed);
-  return redactSecrets(text);
+  return record !== null && typeof record.text === 'string'
+    ? { text: redactSecrets(record.text), pageKind: 'textChunk' }
+    : {
+        text: redactSecrets(JSON.stringify(collapsed)),
+        pageKind: 'jsonChunk',
+      };
 }
 
 /** A JSON answer with every registered secret masked in its values. */
@@ -1719,6 +1733,7 @@ export class ThreadReaderService {
       used += size;
     }
     return {
+      pageKind: 'records',
       total: filtered.length,
       from: start,
       spans: page,
@@ -1874,11 +1889,9 @@ export class ThreadReaderService {
           metric.server === null
             ? metric.tool
             : `mcp__${metric.server}__${metric.tool}`;
-        return named === undefined || label.toLowerCase().includes(named)
-          ? [{ span, label, resultSeq: span.resultSeq }]
-          : [];
+        return [{ span, label, resultSeq: span.resultSeq }];
       });
-      const errors = await failedCallErrors(
+      const readings = await failedCallReadings(
         this.itemDao,
         analysed.runId,
         failed.map((entry) => entry.resultSeq),
@@ -1886,14 +1899,47 @@ export class ThreadReaderService {
         em,
         yieldTurn,
       );
-      for (const { span, label, resultSeq } of failed) {
+      const read = failed.map((entry) => ({
+        ...entry,
+        reading: readings.get(entry.resultSeq) ?? null,
+      }));
+      const madeIn = new Map<
+        string,
+        { callId: string | null; error: string; label: string }[]
+      >();
+      for (const { label, reading } of read) {
+        if (reading !== null && reading.parentCallId !== null) {
+          const made = madeIn.get(reading.parentCallId) ?? [];
+          made.push({ callId: reading.callId, error: reading.error, label });
+          madeIn.set(reading.parentCallId, made);
+        }
+      }
+      for (const { span, label, resultSeq, reading } of read) {
+        if (named !== undefined && !label.toLowerCase().includes(named)) {
+          continue;
+        }
+        const failure = reading?.scriptFailure ?? null;
+        const handedOn =
+          failure === null || reading === null || reading.callId === null
+            ? undefined
+            : handedOnCallOf(failure, madeIn.get(reading.callId) ?? []);
         calls.push({
           runId: analysed.runId,
           seq: span.seq,
           resultSeq,
           at: iso(span.startMs),
           tool: label,
-          error: errors.get(resultSeq) ?? '',
+          error: failure?.message ?? reading?.error ?? '',
+          ...(failure === null
+            ? {}
+            : {
+                cause: handsOnCall(failure)
+                  ? {
+                      rootTool: handedOn?.label ?? null,
+                      errorCode: errorCodeOf(failure.message),
+                    }
+                  : { rootTool: label, errorCode: failure.kind },
+              }),
         });
       }
     }
@@ -2006,6 +2052,7 @@ export class ThreadReaderService {
       (page.length < rows.length ||
         (rows.length === ITEMS_READ_LIMIT && last < source.snapshotSeq));
     return {
+      pageKind: 'records',
       snapshotSeq: source.snapshotSeq,
       items: page,
       next: more ? { afterSeq: last } : null,
@@ -2030,6 +2077,7 @@ export class ThreadReaderService {
     if (row === null) {
       return { error: 'NOT_FOUND', message: `no row at seq ${args.seq}.` };
     }
+    const { text, pageKind } = payloadPage(row.payload);
     return chunkOf(
       {
         seq: row.seq,
@@ -2038,19 +2086,34 @@ export class ThreadReaderService {
         node: laneOf(row.memberId),
         at: row.createdAt.toISOString(),
       },
-      payloadText(row.payload),
+      text,
       args.offset ?? 0,
+      pageKind,
     );
   }
 }
+
+/**
+ * What a page of `read_analyzed_thread` holds: a whole answer (`value`), a
+ * page of records whose `next` reads the following records (`records`), or
+ * one part of one document whose `text` parts join, following `next` until
+ * `lastPart`, into JSON (`jsonChunk`) or plain text (`textChunk`).
+ */
+export type AnalysisPageKind = 'value' | 'records' | AnalysisChunkKind;
+export type AnalysisChunkKind = 'jsonChunk' | 'textChunk';
 
 /**
  * One page-sized chunk of a long text from `offset`, under `header`. JSON
  * escaping can grow text past its length in characters, so the chunk shrinks
  * until the encoded answer fits a page.
  */
-export function chunkOf(header: Answer, text: string, offset: number): Answer {
-  const head = { ...header, total: text.length, offset };
+export function chunkOf(
+  header: Answer,
+  text: string,
+  offset: number,
+  pageKind: AnalysisChunkKind,
+): Answer {
+  const head = { pageKind, ...header, total: text.length, offset };
   let size = PAGE_BYTES - bytes(head) - ENVELOPE_BYTES;
   for (;;) {
     const chunk = text.slice(offset, offset + size);
@@ -2058,6 +2121,7 @@ export function chunkOf(header: Answer, text: string, offset: number): Answer {
     const answer = {
       ...head,
       text: chunk,
+      lastPart: end >= text.length,
       next: end < text.length ? { offset: end } : null,
     };
     if (bytes(answer) <= PAGE_BYTES || size <= 1_000) {
@@ -2078,6 +2142,7 @@ export function pagedAnswer(answer: Answer, offset: number): Answer {
     },
     JSON.stringify(answer),
     offset,
+    'jsonChunk',
   );
 }
 
@@ -2102,6 +2167,7 @@ function recordsPage(answer: Answer, listKey: string, cursor: number): Answer {
     used += size;
   }
   return {
+    pageKind: 'records',
     ...(cursor === 0 ? header : {}),
     from: cursor,
     total: records.length,

@@ -7284,7 +7284,13 @@ export const AnswerMarkPayloadSchema = z.object({
 export type AnswerMarkPayload = z.infer<typeof AnswerMarkPayloadSchema>;
 
 export type AnswerMarkOutcome =
-  { status: 'recorded'; seq: number } | { status: 'in-call' };
+  | { status: 'recorded'; seq: number }
+  | { status: 'in-call' }
+  | { status: 'compacting' };
+
+/** Why a compaction turn records no thread outcome. */
+export const COMPACTION_RECORDS_NOTHING =
+  'this turn compacts the conversation, so it records no outcome and marks no answer — end it with the summary alone';
 
 /** What a thread's agent told the user last that still matters. */
 export interface ThreadAnswer {

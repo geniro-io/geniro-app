@@ -208,6 +208,22 @@ describe('compactionOnlyTurnEnds', () => {
     expect(compactionOnlyTurnEnds(items).size).toBe(0);
   });
 
+  it('names the ending of a compaction geniro performed, whatever tool its agent called on the way', () => {
+    const asked = item('message', { text: '/compact' }, 'user');
+    const call = item('tool_call', { name: 'record_outcome', input: {} });
+    const result = item('tool_result', { result: 'not marked' });
+    const summary = item('system', {
+      message: 'Передача работы: plan B',
+      severity: 'info',
+      compaction: { preTokens: 422_000, postTokens: null, trigger: 'manual' },
+      conversationReplaced: true,
+    });
+    const end = done();
+    expect([
+      ...compactionOnlyTurnEnds([asked, call, result, summary, end]),
+    ]).toEqual([end.id]);
+  });
+
   it('keeps a STOPPED compaction’s own row — cancelled is not "done"', () => {
     const items = [
       item('message', { text: '/compact' }, 'user'),

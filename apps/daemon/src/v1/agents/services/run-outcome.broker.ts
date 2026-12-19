@@ -7,6 +7,7 @@ import {
   type AnswerMarkOutcome,
   type AnswerMarkPayload,
   type AnswerMessage,
+  COMPACTION_RECORDS_NOTHING,
   type ItemWire,
   type PullRequestOutcome,
   type RowOrigin,
@@ -65,6 +66,8 @@ export interface RunOutcomeSink {
     payload: unknown,
   ): Promise<ItemWire>;
   recorder(caller: string): RunOutcomeRecorder;
+  /** Whether this caller's turn is a compaction geniro asked for, which answers nothing. */
+  compacting?(caller: string): boolean;
 }
 
 /**
@@ -133,9 +136,21 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       'no pass is running that could record it',
       'record how the thread ended',
       (sink) =>
-        this.writes.run(runId, () =>
-          this.recordThreadNow(runId, memberId, caller, input, sink, origin),
-        ),
+        sink.compacting?.(caller) === true
+          ? Promise.resolve({
+              status: 'refused' as const,
+              reason: COMPACTION_RECORDS_NOTHING,
+            })
+          : this.writes.run(runId, () =>
+              this.recordThreadNow(
+                runId,
+                memberId,
+                caller,
+                input,
+                sink,
+                origin,
+              ),
+            ),
     );
   }
 
@@ -157,6 +172,9 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       'mark the answer',
       (sink) =>
         this.writes.run(runId, async () => {
+          if (sink.compacting?.(caller) === true) {
+            return { status: 'compacting' };
+          }
           const recorder = sink.recorder(caller);
           if (recorder.callId !== null || recorder.conversationId !== null) {
             return { status: 'in-call' };

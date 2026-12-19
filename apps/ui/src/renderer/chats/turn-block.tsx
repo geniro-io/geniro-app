@@ -14,7 +14,7 @@ import { liveRowKind, ThoughtFor, thoughtLeadOf } from './live-row';
 import { useFreshLiveItem } from './live-text-store';
 import { MarkdownContent, MESSAGE_TEXT_CLASS } from './markdown-content';
 import { NewMessagesContext, NewMessagesDivider } from './new-messages-divider';
-import { holdsNewRow } from './read-marks';
+import { holdsNewMessage } from './read-marks';
 import {
   reasoningRunFoldKey,
   type ReasoningRunPiece,
@@ -169,7 +169,7 @@ export const TurnBlock = memo(function TurnBlock({
       if (
         !lineDrawn &&
         newFrom !== null &&
-        rows.some((row) => holdsNewRow(row, newFrom))
+        rows.some((row) => holdsNewMessage(row, newFrom))
       ) {
         lineDrawn = true;
         out.push(<NewMessagesDivider key="new-messages-divider" />);
@@ -184,7 +184,7 @@ export const TurnBlock = memo(function TurnBlock({
       if (
         !lineDrawn &&
         newFrom !== null &&
-        calls.some((call) => holdsNewRow(call, newFrom))
+        calls.some((call) => holdsNewMessage(call, newFrom))
       ) {
         lineDrawn = true;
         out.push(<NewMessagesDivider key="new-messages-divider" />);

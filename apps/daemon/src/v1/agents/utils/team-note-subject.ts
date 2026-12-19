@@ -1,3 +1,4 @@
+import type { TeamNoteKind } from '../chat.types';
 import type { PullRequestIdentity } from './pull-request-ref';
 import { pullRequestRefOf } from './pull-request-ref';
 
@@ -12,8 +13,23 @@ import { pullRequestRefOf } from './pull-request-ref';
 
 export const TEAM_NOTE_SUBJECT_MAX_CHARS = 200;
 
-const SUBJECT_FORMS =
-  '"pr:971" (or a pull request URL), "ticket:ABC-12", or "type:name" for anything else, like "stand:checkout-fix" or "file:docs/api.md"';
+export const TEAM_NOTE_SUBJECT_EXAMPLES = {
+  pullRequest: 'pr:971',
+  ticket: 'ticket:ABC-12',
+  typed: ['stand:checkout-fix', 'file:docs/api.md'],
+} as const;
+
+export const SUBJECT_TYPED_FORM = 'type:name';
+
+const { pullRequest, ticket, typed } = TEAM_NOTE_SUBJECT_EXAMPLES;
+
+export const SUBJECT_FORMS = `"${pullRequest}" (or a pull request URL), "${ticket}", or "${SUBJECT_TYPED_FORM}" for anything else, like "${typed[0]}" or "${typed[1]}"`;
+
+export const SUBJECT_EXAMPLES = `"${pullRequest}", "${ticket}", "${typed[0]}" or "${typed[1]}"`;
+
+export function needsSubject(kind: TeamNoteKind): boolean {
+  return kind === 'pointer';
+}
 
 const PULL_REQUEST_SUBJECT = /^pr:(?:(.+)([#!]))?(\d{1,9})$/;
 const PULL_REQUEST_WORDS =

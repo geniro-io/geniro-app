@@ -1618,6 +1618,51 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
     expect(joined.length).toBeGreaterThan(PAGE_BYTES);
   });
 
+  it('marks a message row as plain-text parts and a tool row as JSON parts, the last part of each marked', async () => {
+    await insert(0, 'message', { text: 'no, that is wrong' }, 0);
+    await insert(
+      1,
+      'tool_call',
+      {
+        id: 't1',
+        name: 'Bash',
+        input: { command: 'x'.repeat(PAGE_BYTES * 2) },
+      },
+      0,
+    );
+    const scope = {
+      sourceRunId: 'source',
+      snapshotSeq: 1,
+      sourceWorking: false,
+    };
+
+    const message = await reader.read(scope, { view: 'item', seq: 0 });
+    expect(message).toMatchObject({
+      pageKind: 'textChunk',
+      text: 'no, that is wrong',
+      lastPart: true,
+      next: null,
+    });
+
+    const parts = [await reader.read(scope, { view: 'item', seq: 1 })];
+    while (parts.at(-1)!.lastPart !== true && parts.length < 20) {
+      parts.push(
+        await reader.read(scope, {
+          view: 'item',
+          seq: 1,
+          offset: (parts.at(-1)!.next as { offset: number }).offset,
+        }),
+      );
+    }
+    expect(parts.length).toBeGreaterThan(1);
+    expect(new Set(parts.map((page) => page.pageKind))).toEqual(
+      new Set(['jsonChunk']),
+    );
+    expect(
+      JSON.parse(parts.map((page) => page.text as string).join('')),
+    ).toMatchObject({ id: 't1', name: 'Bash' });
+  });
+
   it('pages slow tools as spans and continues from the cursor', async () => {
     await insert(0, 'message', { text: 'go' }, 0);
     let seq = 1;
@@ -3458,7 +3503,7 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(answer.error).toBeUndefined();
     });
 
-    it('puts the period totals and geniro tool errors on the first page however many flags follow', async () => {
+    it('puts the period totals and geniro tool errors on the first page however many flags follow, and its JSON parts join into the digest', async () => {
       const geniroToolErrors = Array.from({ length: 15 }, (_, index) => ({
         tool: `mcp__geniro__tool_${index}`,
         signature: `TIMEOUT: tool ${index} gave up`,
@@ -3504,6 +3549,22 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect((first.text as string).indexOf('"totals"')).toBeLessThan(
         (first.text as string).indexOf('"flags":['),
       );
+
+      const parts = [first];
+      while (parts.at(-1)!.lastPart !== true && parts.length < 100) {
+        parts.push(
+          await reader.read(TURN(), {
+            view: 'digest',
+            offset: (parts.at(-1)!.next as { offset: number }).offset,
+          }),
+        );
+      }
+      expect(new Set(parts.map((page) => page.pageKind))).toEqual(
+        new Set(['jsonChunk']),
+      );
+      expect(
+        JSON.parse(parts.map((page) => page.text as string).join('')),
+      ).toMatchObject({ totals, geniroToolErrors });
     });
 
     it('reads a pinned hidden lessons run only up to the snapshot its digest pinned', async () => {
@@ -3681,6 +3742,136 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         { tool: 'Bash', failed: 3, groups: 1 },
         { tool: 'mcp__geniro__memory_read', failed: 1, groups: 1 },
       ]);
+    });
+
+    it('signs a script by what it ended in, naming the refused call it handed on and its code, and a script error as its own', async () => {
+      const execute = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
+      const refusal = 'INVALID_ARGS: a pointer needs `subject`';
+      const envelope = (error: Record<string, string>) =>
+        JSON.stringify({ logs: [], calls: 1, error });
+      await row('source', 12, 'tool_call', {
+        id: 'toolu_x',
+        name: execute,
+        input: {},
+      });
+      await row('source', 13, 'tool_call', {
+        id: 'toolu_x#1',
+        name: `mcp__${HOST_MCP_SERVER_NAME}__memory_read`,
+        input: {},
+        parentCallId: 'toolu_x',
+      });
+      await row('source', 14, 'tool_result', {
+        id: 'toolu_x#1',
+        result: refusal,
+        isError: true,
+        parentCallId: 'toolu_x',
+      });
+      await row('source', 15, 'tool_result', {
+        id: 'toolu_x',
+        result: envelope({
+          kind: 'tool',
+          message: refusal,
+          callId: 'toolu_x#1',
+        }),
+        isError: true,
+      });
+      await row('source', 16, 'tool_call', {
+        id: 'toolu_y',
+        name: execute,
+        input: {},
+      });
+      await row('source', 17, 'tool_result', {
+        id: 'toolu_y',
+        result: envelope({ kind: 'runtime', message: 'x is not defined' }),
+        isError: true,
+      });
+
+      const answer = await reader.read(TURN(), {
+        view: 'failures',
+        runId: 'source',
+      });
+      const groups = answer.groups as Record<string, unknown>[];
+      const ofExecute = groups.filter((group) => group.tool === execute);
+
+      expect(ofExecute).toEqual([
+        expect.objectContaining({
+          signature: 'INVALID_ARGS: a pointer needs <q>',
+          rootTool: `mcp__${HOST_MCP_SERVER_NAME}__memory_read`,
+          errorCode: 'INVALID_ARGS',
+          count: 1,
+        }),
+        expect.objectContaining({
+          signature: 'x is not defined',
+          rootTool: execute,
+          errorCode: 'runtime',
+          count: 1,
+        }),
+      ]);
+      expect(groups.find((group) => group.tool === 'Bash')).not.toHaveProperty(
+        'rootTool',
+      );
+    });
+
+    it('keeps the root tool of a script failure when the failures are narrowed to execute, and keeps two causes with the same words apart', async () => {
+      const execute = `mcp__${HOST_MCP_SERVER_NAME}__execute`;
+      const refusal = 'INVALID_ARGS: a pointer needs `subject`';
+      const handedOn = async (
+        seq: number,
+        executeId: string,
+        child: string,
+      ): Promise<void> => {
+        const childId = `${executeId}#1`;
+        await row('source', seq, 'tool_call', {
+          id: executeId,
+          name: execute,
+          input: {},
+        });
+        await row('source', seq + 1, 'tool_call', {
+          id: childId,
+          name: `mcp__${HOST_MCP_SERVER_NAME}__${child}`,
+          input: {},
+          parentCallId: executeId,
+        });
+        await row('source', seq + 2, 'tool_result', {
+          id: childId,
+          result: refusal,
+          isError: true,
+          parentCallId: executeId,
+        });
+        await row('source', seq + 3, 'tool_result', {
+          id: executeId,
+          result: JSON.stringify({
+            logs: [],
+            calls: 1,
+            error: { kind: 'tool', message: refusal, callId: childId },
+          }),
+          isError: true,
+        });
+      };
+      await handedOn(12, 'toolu_a', 'memory_read');
+      await handedOn(16, 'toolu_b', 'team_note');
+      const ofExecute = (answer: Record<string, unknown>) =>
+        (answer.groups as Record<string, unknown>[])
+          .filter((group) => group.tool === execute)
+          .map((group) => [group.rootTool, group.errorCode, group.count]);
+
+      const all = await reader.read(TURN(), {
+        view: 'failures',
+        runId: 'source',
+      });
+      const narrowed = await reader.read(TURN(), {
+        view: 'failures',
+        runId: 'source',
+        tool: 'execute',
+      });
+
+      const expected = [
+        [`mcp__${HOST_MCP_SERVER_NAME}__memory_read`, 'INVALID_ARGS', 1],
+        [`mcp__${HOST_MCP_SERVER_NAME}__team_note`, 'INVALID_ARGS', 1],
+      ];
+      expect(ofExecute(all)).toEqual(expected);
+      expect(ofExecute(narrowed)).toEqual(expected);
+      expect(narrowed.failedCalls).toBe(2);
     });
 
     it('narrows the failures to one tool and to one thread', async () => {

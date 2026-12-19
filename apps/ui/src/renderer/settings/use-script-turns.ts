@@ -15,13 +15,14 @@ export function useScriptTurns(
   api: StatsApi | null,
   client: ToolUsageClient | null,
   days: number,
+  paused = false,
 ): ScriptTurnsState {
   const [data, setData] = useState<ScriptTurnsDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
-    if (api === null) {
+    if (api === null || paused) {
       return undefined;
     }
     let live = true;
@@ -41,7 +42,7 @@ export function useScriptTurns(
     return () => {
       live = false;
     };
-  }, [api, days, generation]);
+  }, [api, days, paused, generation]);
 
   const reload = useLatestCallback((): void => {
     setError(null);

@@ -7,3 +7,4 @@
 ### Fixed
 
 - **System analysis:** thread analyses run before an earlier fix are counted as uses again, instead of showing as never used
+- **System analysis:** on a phone, Start analysis stays in place while the threads are counted, and the threads list opens full screen with a lost connection and its Retry above it

@@ -44,6 +44,7 @@ import { Row, RowText } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { WarnPill } from '../components/warn-pill';
 import {
   type DaemonApis,
@@ -326,7 +327,7 @@ export function SystemAnalysisPage({
               <RowText
                 wrapOnPhone
                 data-slot="system-analysis-period-count"
-                className="text-[12.5px] text-muted-foreground tabular-nums">
+                className="text-[12.5px] text-muted-foreground tabular-nums max-sm:min-h-[2lh]">
                 {periodCount}
               </RowText>
             </Row>
@@ -343,7 +344,11 @@ export function SystemAnalysisPage({
                   onRetry={state.retryScope}
                 />
               ) : (
-                <span data-slot="system-analysis-totals">{threadsText}</span>
+                <span
+                  data-slot="system-analysis-totals"
+                  className="block max-sm:min-h-[3lh]">
+                  {threadsText}
+                </span>
               )
             }>
             <Button
@@ -513,15 +518,17 @@ function ThreadsDialog({
   const listed =
     kind === 'all' ? threads : threads.filter((thread) => thread.kind === kind);
   const strongest = Math.max(1, ...threads.map((thread) => thread.score));
+  const phone = useNarrowViewport();
   return (
     <Dialog
       open
       onClose={onClose}
+      fullScreen={phone}
       title="Threads in this period"
       className="max-w-2xl">
       <div
         data-slot="system-analysis-threads"
-        className="flex min-w-0 flex-col gap-[10px]">
+        className="flex min-w-0 flex-col gap-[10px] max-sm:px-[16px] max-sm:py-[12px]">
         <Row>
           <Select
             aria-label="Kind of thread"

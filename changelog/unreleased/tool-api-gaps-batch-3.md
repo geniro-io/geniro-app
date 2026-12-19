@@ -6,4 +6,4 @@
 ### Fixed
 
 - Agents that collect the results of several calls one by one are no longer shown a run of errors for results they already took
-- A flag an agent's tool call was refused for its arguments shows which argument is wrong in the thread's flag row, not a lone bracket
+- A tool call refused for its arguments shows which argument is wrong in the thread's rows for flags, memory, knowledge and browser calls, not a lone bracket

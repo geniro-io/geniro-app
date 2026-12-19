@@ -40,6 +40,7 @@ import {
   needsSubject,
   readTeamNoteSubject,
   replacesSubject,
+  SUBJECT_EXAMPLES,
   subjectsOfNote,
   taskSubjects,
 } from '../utils/team-note-subject';
@@ -465,8 +466,7 @@ export class TeamNoteBroker extends HostSinkBroker<TeamNoteSink> {
     if (needsSubject(input.kind) && subject === null) {
       return {
         status: 'refused',
-        reason:
-          'a pointer needs `subject`: what it is about, like "pr:971", "ticket:ABC-12", "stand:checkout-fix" or "file:docs/api.md". Your newer pointer about the same subject replaces this one by itself',
+        reason: `a pointer needs \`subject\`: what it is about, like ${SUBJECT_EXAMPLES}. Your newer pointer about the same subject replaces this one by itself`,
       };
     }
     const writer = sink.writer(caller);

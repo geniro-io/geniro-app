@@ -26,7 +26,7 @@ describe('needsSubject', () => {
 });
 
 describe('the subject forms the catalog shows', () => {
-  it.each(Object.values(TEAM_NOTE_SUBJECT_EXAMPLES))(
+  it.each(Object.values(TEAM_NOTE_SUBJECT_EXAMPLES).flat())(
     'reads %s as itself',
     (example) => {
       expect(readTeamNoteSubject(example, [])).toEqual({ subject: example });

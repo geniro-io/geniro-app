@@ -8,7 +8,7 @@ import { TeamNoteTool } from './team-note.tool';
 describe('team_note in the execute catalog', () => {
   it('shows a pointer with the subject it needs, the forms a subject takes and nothing for the kinds that need none', () => {
     expect(teamNoteIndexHint()).toEqual({
-      note: 'kind "pointer" needs subject (pr:971, ticket:ABC-12 or type:name): {kind:"pointer",subject:"stand:checkout-fix",text:"…"}',
+      note: 'pointer needs subject (pr:971, ticket:ABC-12 or type:name): team_note({kind:"pointer",subject:"stand:checkout-fix",text:"…"})',
     });
   });
 

@@ -958,7 +958,7 @@ describe('TeamNoteBroker', () => {
     it('takes the pointer the catalog shows, and a newer one about that subject replaces it alone', async () => {
       const { broker, items } = setUp();
       register(broker, items, 'run-a', ['manager', 'engineer']);
-      const subject = TEAM_NOTE_SUBJECT_EXAMPLES.typed;
+      const [subject] = TEAM_NOTE_SUBJECT_EXAMPLES.typed;
       const other = written(
         await pointer(broker, 'manager', 'manager', 'ticket:ABC-12'),
       );

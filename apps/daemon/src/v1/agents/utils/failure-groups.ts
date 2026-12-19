@@ -101,7 +101,8 @@ function balancedJsonAt(text: string, open: number): string | null {
   return null;
 }
 
-function jsonErrorOf(text: string): string | null {
+/** The JSON object a body is, or the first of the list it is; null for anything else. */
+function jsonRecordOf(text: string): Record<string, unknown> | null {
   if (!text.startsWith('{') && !text.startsWith('[')) {
     return null;
   }
@@ -112,10 +113,36 @@ function jsonErrorOf(text: string): string | null {
     return null;
   }
   const first = Array.isArray(parsed) ? (parsed as unknown[])[0] : parsed;
-  if (first === null || typeof first !== 'object') {
+  return first === null || typeof first !== 'object'
+    ? null
+    : (first as Record<string, unknown>);
+}
+
+/** A code that opens a plain-text error (`NO_SUCH_CALL: call 7`). */
+const LEADING_ERROR_CODE = /^([A-Z][A-Z0-9_]+):/;
+
+/**
+ * The bare error code a failed call names: a JSON body's `error` or `code`, or
+ * a code that opens the text; null when its error is only words.
+ */
+export function errorCodeOf(text: string): string | null {
+  const stripped = text.replace(/<\/?tool_use_error>/g, '').trim();
+  const record = jsonRecordOf(stripped);
+  if (record === null) {
+    return LEADING_ERROR_CODE.exec(stripped)?.[1] ?? null;
+  }
+  const code = [record.error, record.code]
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim())
+    .find((value) => ERROR_CODE.test(value));
+  return code ?? null;
+}
+
+function jsonErrorOf(text: string): string | null {
+  const record = jsonRecordOf(text);
+  if (record === null) {
     return null;
   }
-  const record = first as Record<string, unknown>;
   const said = ERROR_KEYS.map((key) => record[key])
     .filter((value): value is string => typeof value === 'string')
     .map((value) => value.trim().split('\n')[0]!)
@@ -155,6 +182,16 @@ export interface FailureGroup {
   error: string;
 }
 
+/** A failed call's error text cut to `errorChars`, naming the row that holds it whole. */
+export function clippedError(
+  call: Pick<FailedCall, 'error' | 'runId' | 'resultSeq'>,
+  errorChars: number,
+): string {
+  return call.error.length <= errorChars
+    ? call.error
+    : `${call.error.slice(0, errorChars)}… [view=item runId=${call.runId} seq=${call.resultSeq}]`;
+}
+
 /**
  * The calls grouped by tool and error signature, largest group first; ties by
  * tool, then signature. Every call is counted; only the examples are capped,
@@ -184,10 +221,7 @@ export function groupFailures(
         firstAt: call.at,
         lastAt: call.at,
         examples: [],
-        error:
-          call.error.length <= errorChars
-            ? call.error
-            : `${call.error.slice(0, errorChars)}… [view=item runId=${call.runId} seq=${call.resultSeq}]`,
+        error: clippedError(call, errorChars),
       },
       runs: new Set<string>(),
       spare: [],

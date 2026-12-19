@@ -13,7 +13,7 @@ import {
   agentFlagWire,
 } from '../../agents/utils/agent-flags';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
-import { failedCallErrors } from '../../agents/utils/failed-call-errors';
+import { failedCallReadings } from '../../agents/utils/failed-call-errors';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { librarySlugOf } from '../../agents/utils/run-kind';
 import { runSnapshotOf } from '../../agents/utils/run-snapshots';
@@ -284,7 +284,8 @@ export class SystemDigestService {
 
   /**
    * The error text of every failed call of geniro's own tools among `runIds`,
-   * read off its result row; the other failures are only counted.
+   * read off its result row with the ids that link a script's call to the
+   * `execute` that carried its error; the other failures are only counted.
    */
   private async readGeniroErrors(
     runIds: readonly string[],
@@ -298,7 +299,7 @@ export class SystemDigestService {
       if (geniro.length === 0) {
         continue;
       }
-      const errors = await failedCallErrors(
+      const readings = await failedCallReadings(
         this.itemDao,
         runId,
         geniro.map((call) => call.seq),
@@ -307,7 +308,11 @@ export class SystemDigestService {
         yieldTurn,
       );
       for (const call of geniro) {
-        call.error = errors.get(call.seq) ?? null;
+        const reading = readings.get(call.seq);
+        call.error = reading?.error ?? null;
+        call.callId = reading?.callId ?? null;
+        call.parentCallId = reading?.parentCallId ?? null;
+        call.scriptFailure = reading?.scriptFailure ?? null;
       }
     }
   }

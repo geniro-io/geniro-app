@@ -1,6 +1,6 @@
 ### Improved
 
-- **System analysis:** the count of threads in the period shows within a second, so Start analysis is ready almost at once instead of after minutes of "Counting…"
+- **System analysis:** the count of threads in the period comes about seven to ten times faster on a very large profile, a second or two instead of many seconds or minutes, and Start analysis is ready as soon as the count is, without waiting for the slower readings on the page
 - **System analysis:** a refusal of a Geniro tool inside a script counts as one incident, apart from the script's own errors
 - **Analyses:** long pages of an analysed thread say whether they are JSON, plain text or records, so a script joins and reads them without breaking
 

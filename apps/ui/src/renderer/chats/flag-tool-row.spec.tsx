@@ -264,10 +264,10 @@ describe('the dots between the parts of a flag line', () => {
       expect(dot.className).toContain('left-0');
       expect(part?.textContent?.replace('·', '').trim()).not.toBe('');
     }
-    const parts = [...(dots[0].parentElement?.parentElement?.children ?? [])];
-    expect(parts[0].querySelector('[aria-hidden="true"]:not(svg)')).toBeNull();
-    expect(parts[0].className).toContain('pl-[14px]');
-    const track = dots[0].parentElement?.parentElement;
+    const track = dots.at(0)?.parentElement?.parentElement;
+    const label = track?.firstElementChild;
+    expect(label?.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(label?.className).toContain('pl-[14px]');
     expect(track?.className).toContain('-ml-[14px]');
     expect(track?.parentElement?.className).toContain('overflow-hidden');
   });

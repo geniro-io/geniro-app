@@ -115,8 +115,9 @@ describe('a recorded flag', () => {
       ),
     );
     expect(line()).toBe(
-      'Flagged a problem · user disagreed · Your agent instructions · Used npm after I said pnpm F-0a1b2c',
+      'Flagged a problem · user disagreed · Instructions, source unknown · Used npm after I said pnpm F-0a1b2c',
     );
+    expect(line()).not.toContain('Your agent instructions');
   });
 
   it('names a flag on an agent’s own mistake', () => {
@@ -225,11 +226,190 @@ describe('flagToolEntryOf', () => {
     ).toEqual({
       cost: null,
       category: null,
+      source: null,
+      sourceRef: null,
       summary: null,
       detail: null,
       minutesLost: null,
       handle: null,
       refusal: 'input must be an object.',
     });
+  });
+});
+
+describe('a flag refused for its arguments', () => {
+  it('draws the argument and what is wrong with it, not the bracket the list opens with', () => {
+    const refused = pair(
+      { cost: 'disagreement', category: 'agent' },
+      {
+        text: 'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "summary"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+        isError: true,
+      },
+    );
+    expect(flagToolEntryOf(refused)?.refusal).toBe(
+      'summary: Invalid input: expected string, received undefined',
+    );
+    draw(refused, 'error');
+    expect(line()).toBe(
+      'Flag not recorded · user disagreed · Agent mistake · summary: Invalid input: expected string, received undefined',
+    );
+  });
+});
+
+describe('the dots between the parts of a flag line', () => {
+  it('belong to the part they lead, inside a box that clips the one at the start of a wrapped line', () => {
+    draw(
+      pair(
+        {
+          cost: 'disagreement',
+          category: 'user_instructions',
+          summary: 'The team rule asked for a fresh confirmation',
+          instructionSource: 'team',
+          sourceRef: 'stand-working-team',
+        },
+        {
+          text: 'Flag F-8d60c7 recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.',
+        },
+      ),
+    );
+    const dots = [...container.querySelectorAll('[aria-hidden="true"]')].filter(
+      (el) => el.textContent === '·',
+    );
+    expect(dots).toHaveLength(4);
+    for (const dot of dots) {
+      const part = dot.parentElement;
+      expect(part?.className).toContain('relative');
+      expect(part?.className).toContain('pl-[14px]');
+      expect(dot.className).toContain('left-0');
+      expect(part?.textContent?.replace('·', '').trim()).not.toBe('');
+    }
+    const track = dots.at(0)?.parentElement?.parentElement;
+    const label = track?.firstElementChild;
+    expect(label?.querySelector('span[aria-hidden="true"]')).toBeNull();
+    expect(label?.className).toContain('pl-[14px]');
+    expect(track?.className).toContain('-ml-[14px]');
+    expect(track?.parentElement?.className).toContain('overflow-hidden');
+  });
+
+  it('leave the handle with no dot before it', () => {
+    draw(pair(WORK_INPUT, { text: 'Flag F-3fa9c1 recorded.' }));
+    const handle = [...container.querySelectorAll('span')].find(
+      (el) => el.textContent === 'F-3fa9c1',
+    );
+    expect(
+      handle?.parentElement?.querySelector('[aria-hidden="true"]'),
+    ).toBeNull();
+  });
+});
+
+describe('the source of an instruction flag', () => {
+  const INSTRUCTION_INPUT = {
+    cost: 'disagreement',
+    category: 'user_instructions',
+    summary: 'The team rule asked for a fresh confirmation',
+  };
+  const RECORDED_TEXT =
+    'Flag F-8d60c7 recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.';
+
+  function source(): HTMLElement | null {
+    return container.querySelector('[data-role="flag-source"]');
+  }
+
+  function sourceRef(): HTMLElement | null {
+    return container.querySelector('[data-role="flag-source-ref"]');
+  }
+
+  it.each([
+    ['team', 'stand-working-team', 'Team instructions'],
+    ['project', 'Geniro app', 'Project instructions'],
+    ['repo', 'AGENTS.md', 'Repository guide'],
+    ['host', 'host preamble', 'Geniro instructions'],
+    ['knowledge', 'K-12', 'Knowledge document'],
+    ['user_file', '~/.claude/CLAUDE.md', 'Your instruction file'],
+  ])(
+    'names a flag on %s instructions by that source, not by the category, with its reference marked unverified',
+    (instructionSource, ref, word) => {
+      draw(
+        pair(
+          { ...INSTRUCTION_INPUT, instructionSource, sourceRef: ref },
+          { text: RECORDED_TEXT },
+        ),
+      );
+      expect(line()).toBe(
+        `Flagged a problem · user disagreed · ${word} · ${ref} unverified · The team rule asked for a fresh confirmation F-8d60c7`,
+      );
+      expect(line()).not.toContain('Your agent instructions');
+      expect(source()?.title).toContain('did not check');
+      expect(sourceRef()?.title).toContain(ref);
+    },
+  );
+
+  it('keeps a team source off the user file label', () => {
+    draw(
+      pair({
+        ...INSTRUCTION_INPUT,
+        instructionSource: 'team',
+        sourceRef: 'stand-working-team',
+      }),
+    );
+    expect(source()?.textContent).toBe('Team instructions');
+    expect(line()).not.toContain('Your instruction file');
+  });
+
+  it('reads a source named without a reference as unknown, the way the daemon records it', () => {
+    draw(pair({ ...INSTRUCTION_INPUT, instructionSource: 'user_file' }));
+    expect(source()?.textContent).toBe('Instructions, source unknown');
+    expect(sourceRef()).toBeNull();
+    expect(line()).not.toContain('Your instruction file');
+  });
+
+  it('reads an instruction flag from a call that predates the field as unknown', () => {
+    draw(pair(INSTRUCTION_INPUT, { text: RECORDED_TEXT }));
+    expect(line()).toBe(
+      'Flagged a problem · user disagreed · Instructions, source unknown · The team rule asked for a fresh confirmation F-8d60c7',
+    );
+  });
+
+  it('adds the source beside the category of a flag that is not about instructions but names one', () => {
+    draw(
+      pair({
+        cost: 'work',
+        category: 'other',
+        minutesLost: 5,
+        summary: 'A rule sent the agent in a loop',
+        instructionSource: 'project',
+        sourceRef: 'Geniro app',
+      }),
+    );
+    expect(line()).toBe(
+      'Flagged a problem · cost work · ~5 min · Other · Project instructions · Geniro app unverified · A rule sent the agent in a loop',
+    );
+  });
+
+  it('draws no source for a flag that is neither about instructions nor names one', () => {
+    draw(pair(WORK_INPUT));
+    expect(source()).toBeNull();
+    expect(sourceRef()).toBeNull();
+  });
+
+  it('keeps the source on a refused flag', () => {
+    draw(
+      pair(
+        {
+          ...INSTRUCTION_INPUT,
+          instructionSource: 'team',
+          sourceRef: 'stand-working-team',
+        },
+        {
+          text: 'FLAG_LIMIT: this conversation has used its flags.',
+          isError: true,
+        },
+      ),
+      'error',
+    );
+    expect(line()).toContain('Flag not recorded');
+    expect(line()).toContain(
+      'Team instructions · stand-working-team unverified',
+    );
   });
 });

@@ -602,6 +602,103 @@ describe('usePhoneBackHold', () => {
   });
 });
 
+describe('usePhoneBackEntry — a sheet closed by a pick', () => {
+  function Sheet({
+    sheet,
+    hold = false,
+    onPage,
+    onSheet,
+    other = false,
+  }: {
+    sheet: boolean;
+    hold?: boolean;
+    onPage: () => void;
+    onSheet: () => void;
+    other?: boolean;
+  }): null {
+    back = usePhoneBackEntry('editor', true, onPage);
+    usePhoneBackEntry('bottom-sheet', sheet, onSheet, { popWhenClosed: true });
+    usePhoneBackEntry('full-screen-dialog', other, vi.fn());
+    usePhoneBackHold(hold);
+    return null;
+  }
+  const drawSheet = async (
+    props: React.ComponentProps<typeof Sheet>,
+  ): Promise<void> => {
+    await act(async () => {
+      root.render(<Sheet {...props} />);
+    });
+  };
+  const page = (): unknown =>
+    (history.state as Record<string, unknown> | null)?.geniroPhonePage;
+
+  it('pops its own entry, so the next Back closes the page under it rather than being spent on nothing', async () => {
+    const onPage = vi.fn();
+    const onSheet = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet });
+    const editor = page();
+    await drawSheet({ sheet: true, onPage, onSheet });
+
+    await thenPopstate(() => drawSheet({ sheet: false, onPage, onSheet }));
+
+    expect(page()).toBe(editor);
+    expect(onSheet).not.toHaveBeenCalled();
+    await systemBack();
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('pops nothing when the close came with an address change, which a pop would undo', async () => {
+    const onSheet = vi.fn();
+    await drawSheet({ sheet: false, onPage: vi.fn(), onSheet });
+    await drawSheet({ sheet: true, onPage: vi.fn(), onSheet });
+    const go = vi.spyOn(history, 'back');
+
+    history.replaceState(history.state, '', '#/tasks');
+    await drawSheet({ sheet: false, onPage: vi.fn(), onSheet });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 10);
+      });
+    });
+
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('pops nothing from under a page the pick opened, which pushed its own entry', async () => {
+    const onSheet = vi.fn();
+    await drawSheet({ sheet: false, onPage: vi.fn(), onSheet });
+    await drawSheet({ sheet: true, onPage: vi.fn(), onSheet });
+    const go = vi.spyOn(history, 'back');
+
+    await drawSheet({ sheet: false, other: true, onPage: vi.fn(), onSheet });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 10);
+      });
+    });
+
+    expect(go).not.toHaveBeenCalled();
+    expect(String(page())).toMatch(/^full-screen-dialog:/);
+  });
+
+  it('leaves the page’s entry current, so a dialog held right after the pick takes the Back', async () => {
+    const onPage = vi.fn();
+    const onSheet = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet });
+    await drawSheet({ sheet: true, onPage, onSheet });
+    await thenPopstate(() => drawSheet({ sheet: false, onPage, onSheet }));
+
+    await drawSheet({ sheet: false, hold: true, onPage, onSheet });
+    await systemBack();
+    await systemBack();
+
+    expect(onPage).not.toHaveBeenCalled();
+    expect(
+      (history.state as Record<string, unknown> | null)?.geniroPhoneHeld,
+    ).toBeDefined();
+  });
+});
+
 describe('usePhoneBackEntry — a close over a frame in a history at the browser’s cap', () => {
   const closeThread = vi.fn();
   const closeView = vi.fn();

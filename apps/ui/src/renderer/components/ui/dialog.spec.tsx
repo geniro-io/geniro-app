@@ -693,6 +693,17 @@ describe('Dialog — closeHeld', () => {
     expect(outer).not.toHaveBeenCalled();
   });
 
+  it('keeps keyboard focus inside while held when the backdrop is pressed, so Tab still walks the dialog and not the page under it', () => {
+    renderHeld(true);
+    const press = (target: Element): boolean =>
+      target.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      );
+
+    expect(press(overlay().firstElementChild!)).toBe(false);
+    expect(press(closeButton())).toBe(true);
+  });
+
   it('keeps an open thread, and the held dialog on it, through the platform’s Back, and lets Back close the thread once released', async () => {
     const leaveThread = vi.fn();
     function Thread({ held }: { held: boolean }): React.JSX.Element {

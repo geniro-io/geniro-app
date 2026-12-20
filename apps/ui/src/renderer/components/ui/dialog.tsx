@@ -339,6 +339,11 @@ export function Dialog({
           limitedByTabBar &&
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
       )}
+      onMouseDown={(event) => {
+        if (!cardRef.current?.contains(event.target as Node)) {
+          event.preventDefault();
+        }
+      }}
       onClick={dismissible && !closeHeld ? close : undefined}>
       <div
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}

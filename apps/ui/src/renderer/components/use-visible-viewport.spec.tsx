@@ -214,45 +214,94 @@ describe('keepTypedFieldInView', () => {
     document.body.replaceChildren();
   });
 
-  it('scrolls the surface body until a field low in the form shows above its bottom edge', () => {
-    const field = document.createElement('textarea');
-    const body = surfaceWith(field);
-    placeAt(field, 547 - 0, 162);
+  const typedField = (): HTMLTextAreaElement =>
+    Object.assign(document.createElement('textarea'), {
+      value: 'one\ntwo\nthree',
+    });
+
+  /** Focuses the field with its caret at its end or its start. */
+  function focusWithCaret(
+    field: HTMLTextAreaElement,
+    caret: 'end' | 'start',
+  ): void {
     field.focus();
+    const at = caret === 'end' ? field.value.length : 0;
+    field.setSelectionRange(at, at);
+  }
+
+  it('brings a field wholly under the body into sight, its end on the bottom edge', () => {
+    const field = typedField();
+    const body = surfaceWith(field);
+    placeAt(field, 547, 162);
+    focusWithCaret(field, 'start');
 
     keepTypedFieldInView();
 
     expect(body.scrollTop).toBe(547 + 162 - 450);
   });
 
-  it('keeps the top of a field taller than the body in sight', () => {
-    const field = document.createElement('textarea');
+  it('shows the start of a field taller than the body when the caret is there', () => {
+    const field = typedField();
     const body = surfaceWith(field);
-    placeAt(field, 300, 600);
-    field.focus();
+    placeAt(field, 500, 600);
+    focusWithCaret(field, 'start');
 
     keepTypedFieldInView();
 
-    expect(body.scrollTop).toBe(300 - 50);
+    expect(body.scrollTop).toBe(500 - 50);
   });
 
-  it('scrolls back up to a field above the body', () => {
-    const field = document.createElement('input');
+  it('shows the end of a field taller than the body when the caret is there', () => {
+    const field = typedField();
     const body = surfaceWith(field);
-    body.scrollTop = 200;
-    placeAt(field, 10, 34);
-    field.focus();
+    placeAt(field, 500, 600);
+    focusWithCaret(field, 'end');
 
     keepTypedFieldInView();
 
-    expect(body.scrollTop).toBe(200 - 40);
+    expect(body.scrollTop).toBe(500 + 600 - 450);
+  });
+
+  it('brings a field wholly above the body back with its caret end on the bottom edge', () => {
+    const field = typedField();
+    const body = surfaceWith(field);
+    body.scrollTop = 500;
+    placeAt(field, -300, 320);
+    focusWithCaret(field, 'end');
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(500 + (20 - 450));
+  });
+
+  it('leaves a tall field typed at its end where it is when only its first lines are out of sight', () => {
+    const field = typedField();
+    const body = surfaceWith(field);
+    body.scrollTop = 543;
+    placeAt(field, -250, 670);
+    focusWithCaret(field, 'end');
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(543);
+  });
+
+  it('leaves a field partly under the bottom edge to the browser', () => {
+    const field = typedField();
+    const body = surfaceWith(field);
+    placeAt(field, 400, 162);
+    focusWithCaret(field, 'start');
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(0);
   });
 
   it('leaves a field already in sight where it is', () => {
-    const field = document.createElement('textarea');
+    const field = typedField();
     const body = surfaceWith(field);
     placeAt(field, 120, 100);
-    field.focus();
+    focusWithCaret(field, 'start');
 
     keepTypedFieldInView();
 
@@ -260,10 +309,10 @@ describe('keepTypedFieldInView', () => {
   });
 
   it('moves nothing outside a surface placed over the visible part', () => {
-    const field = document.createElement('textarea');
+    const field = typedField();
     const body = surfaceWith(field, false);
     placeAt(field, 547, 162);
-    field.focus();
+    focusWithCaret(field, 'start');
 
     keepTypedFieldInView();
 

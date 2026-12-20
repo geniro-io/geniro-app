@@ -37,11 +37,22 @@ function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
   return null;
 }
 
+function caretAtEnd(field: HTMLElement): boolean {
+  return (
+    (field instanceof HTMLInputElement ||
+      field instanceof HTMLTextAreaElement) &&
+    field.selectionEnd === field.value.length
+  );
+}
+
 /**
  * Scrolls the body of the surface holding the typed field, and nothing above
- * it, until the field is in sight: a surface that shrinks to the visible part
- * leaves a field low in a form under its new bottom edge until the first key.
- * The field's top wins over its bottom when both cannot be shown.
+ * it, when the field has gone wholly out of its sight: a surface that shrinks
+ * to the visible part leaves a field low in a form under its new bottom edge
+ * until the first key. A field still partly in sight is left to the browser,
+ * which keeps the caret there itself, so a long text typed at its end never
+ * jumps to its first line. Brought back, a field shows its end when the caret
+ * is there or the whole field fits, and its start otherwise.
  */
 export function keepTypedFieldInView(): void {
   const field = document.activeElement;
@@ -55,13 +66,12 @@ export function keepTypedFieldInView(): void {
   }
   const box = field.getBoundingClientRect();
   const room = scroller.getBoundingClientRect();
-  const above = box.top - room.top;
-  const under = box.bottom - room.bottom;
-  if (above < 0) {
-    scroller.scrollTop += above;
-  } else if (under > 0) {
-    scroller.scrollTop += Math.min(under, above);
+  if (box.bottom > room.top && box.top < room.bottom) {
+    return;
   }
+  const showEnd =
+    caretAtEnd(field) || box.bottom - box.top <= room.bottom - room.top;
+  scroller.scrollTop += showEnd ? box.bottom - room.bottom : box.top - room.top;
 }
 
 /**

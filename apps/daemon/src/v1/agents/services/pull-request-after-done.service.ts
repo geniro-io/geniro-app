@@ -61,10 +61,9 @@ export interface RunAtSnapshot {
 export class PullRequestAfterDoneService {
   constructor(
     private search: ChatSearchIndexDao,
-    private lifecycles: PullRequestLifecycleService,
+    private readonly lifecycles: PullRequestLifecycleService,
   ) {
     this.search = budgetedReads(search);
-    this.lifecycles = budgetedReads(lifecycles);
   }
 
   /**
@@ -219,21 +218,13 @@ export class PullRequestAfterDoneService {
         })),
       });
     }
-    const asked = await beforeDeadline(
-      () =>
-        this.lifecycles.readMany(
-          perRun
-            .filter(({ marksRead }) => marksRead)
-            .flatMap(({ entries }) => entries)
-            .filter((entry) => only === undefined || only(entry.key)),
-          deadline,
-        ),
+    const reads = await this.lifecycles.readMany(
+      perRun
+        .filter(({ marksRead }) => marksRead)
+        .flatMap(({ entries }) => entries)
+        .filter((entry) => only === undefined || only(entry.key)),
       deadline,
     );
-    const reads =
-      asked === RUN_OUT_OF_TIME
-        ? new Map<string, PullRequestLifecycleRead>()
-        : asked;
     return new Map(
       perRun.map(({ runId, marksRead, entries }) => [
         runId,

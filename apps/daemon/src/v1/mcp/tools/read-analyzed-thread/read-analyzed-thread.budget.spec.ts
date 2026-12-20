@@ -1,10 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentAdapterRegistry } from '../../../agents/services/agent-adapter.registry';
+import type { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import type { ChatWaterfallService } from '../../../agents/services/chat-waterfall.service';
 import type { ItemCallIndexService } from '../../../agents/services/item-call-index.service';
 import { PullRequestAfterDoneService } from '../../../agents/services/pull-request-after-done.service';
 import { RunOutcomeHistoryService } from '../../../agents/services/run-outcome-history.service';
+import {
+  LIFECYCLE_READ_MARGIN_MS,
+  type ThreadReaderService,
+} from '../../../agents/services/thread-reader.service';
 import { ThreadTimelineService } from '../../../agents/services/thread-timeline.service';
 import {
   ReadTimeSpent,
@@ -12,6 +17,8 @@ import {
 } from '../../../agents/utils/before-deadline';
 import { TeamHistoryService } from '../../../stats/services/team-history.service';
 import { TeamStatsService } from '../../../stats/services/team-stats.service';
+import type { McpCallContext } from '../../mcp.types';
+import { ReadAnalyzedThreadTool } from './read-analyzed-thread.tool';
 
 const START = 1_000_000;
 const DEADLINE = START + 100;
@@ -229,5 +236,42 @@ describe('a read_analyzed_thread call starts no read past its deadline', () => {
     expect(failure).toBeInstanceOf(ReadTimeSpent);
     expect(search.calls).toEqual([{ method: 'runRowsMatching', at: START }]);
     expect(lifecycles.calls).toEqual([]);
+  });
+
+  it('refuses a read the tool would start after its read deadline, while the answer’s grace still runs', async () => {
+    const slowTurn = LIFECYCLE_READ_MARGIN_MS / 8;
+    const analysis = {
+      turnOf: async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 100 + slowTurn);
+        });
+        return {
+          analysisRunId: 'analysis',
+          sourceRunId: 'source',
+          snapshotSeq: 9,
+          sourceWorking: false,
+        };
+      },
+    } as unknown as AnalysisBroker;
+    const threads = recorder({}, {}, { readDeadline: DEADLINE });
+    const other = () => recorder().target as never;
+    const tool = new ReadAnalyzedThreadTool(
+      analysis,
+      threads.target as ThreadReaderService,
+      other(),
+      other(),
+      other(),
+      other(),
+    );
+
+    const answering = tool.call(tool.name, { view: 'history' }, {
+      runId: 'analysis',
+      memberId: 'agent',
+    } as McpCallContext);
+    await vi.advanceTimersByTimeAsync(2_000);
+    const result = await answering;
+
+    expect(result.content[0]?.text).toContain('READ_TIME_SPENT');
+    expect(threads.calls).toEqual([]);
   });
 });

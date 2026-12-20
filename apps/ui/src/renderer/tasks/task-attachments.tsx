@@ -38,8 +38,11 @@ export function TaskAttachments({
   remote = isRemoteRuntime(),
 }: {
   files: readonly TaskFile[];
-  /** Absent where there is no daemon to attach through — the harness. */
-  onAttach?: (paths: readonly string[]) => void;
+  /**
+   * Absent where there is no daemon to attach through — the harness. A PROMISE
+   * says the files are being bound now: Attach spins until it settles.
+   */
+  onAttach?: (paths: readonly string[]) => void | Promise<void>;
   onDetach?: (attachmentId: string) => void;
   /**
    * Attach files by their BYTES — what a device with no path on the Mac has to
@@ -65,6 +68,13 @@ export function TaskAttachments({
     names: readonly string[];
     baseline: number;
   } | null>(null);
+  const [attaching, setAttaching] = useState(0);
+  const attach = (work: Promise<unknown>): void => {
+    setAttaching((count) => count + 1);
+    void work.finally(() => {
+      setAttaching((count) => count - 1);
+    });
+  };
   const uploadsInFlight = useRef(0);
   const upload = (picked: readonly File[]): void => {
     const pending = onUpload?.(picked);
@@ -120,7 +130,10 @@ export function TaskAttachments({
         }
         const paths = dropped(event);
         if (paths.length > 0) {
-          onAttach?.(paths);
+          const pending = onAttach?.(paths);
+          if (pending !== undefined) {
+            attach(pending);
+          }
         }
       }}
       className={cn(
@@ -203,20 +216,22 @@ export function TaskAttachments({
             variant="ghost"
             size="sm"
             className="w-fit px-[6px] text-[12px] text-muted-foreground"
-            disabled={uploading !== null}
+            busy={uploading !== null || attaching > 0}
             onClick={() => {
               if (remote) {
                 input.current?.click();
                 return;
               }
-              void window.geniro.pickTaskFiles().then((paths) => {
-                if (paths.length > 0) {
-                  onAttach?.(paths);
-                }
-              });
+              attach(
+                window.geniro.pickTaskFiles().then(async (paths) => {
+                  if (paths.length > 0) {
+                    await onAttach?.(paths);
+                  }
+                }),
+              );
             }}>
             <Plus className="size-[12px]" aria-hidden />
-            {uploading !== null ? 'Uploading…' : 'Attach'}
+            Attach
           </Button>
         </>
       )}

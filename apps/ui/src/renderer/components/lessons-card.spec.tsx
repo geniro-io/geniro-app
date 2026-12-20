@@ -16,11 +16,17 @@ import {
   PROJECT_PLACES,
   REFLECTION_FOOTER,
 } from '../__fixtures__/lessons';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { formatUsd } from '../chats/agent-activity';
 import { formatDuration } from '../stats/stats-format';
 import {
   type LessonOutcomeView,
+  LessonRow,
   LessonsCard,
   type LessonsCardProps,
 } from './lessons-card';
@@ -1069,5 +1075,188 @@ describe('LessonsCard — saved outside memory', () => {
     });
 
     expect(shownText(el)).toContain('Saved to knowledge · k-release');
+  });
+});
+
+describe('LessonsCard — a press still on its way', () => {
+  it('spins on Undo of a saved lesson, keeping its focus, and holds Edit', async () => {
+    const pending = unsettled();
+    const el = await render({
+      lessons: [LESSON_CORRECTION],
+      outcomes: {
+        [LESSON_CORRECTION.id]: outcome(LESSON_CORRECTION.id, { by: 'auto' }),
+      },
+      onUndo: vi.fn(() => pending.promise),
+      onEdit: vi.fn(async () => undefined),
+    });
+    const undo = buttonNamed(el, 'Undo');
+    undo.focus();
+
+    await press(undo);
+
+    expect(isBusyButton(undo)).toBe(true);
+    expect(undo.textContent).toBe('Undo');
+    expect(document.activeElement).toBe(undo);
+    expect(isHeldButton(buttonNamed(el, 'Edit'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+    expect(isBusyButton(undo)).toBe(false);
+  });
+
+  it('spins on Undo of a lesson waiting for review and holds Approve', async () => {
+    const pending = unsettled();
+    const el = await render({
+      lessons: [LESSON_REFINES],
+      outcomes: {
+        [LESSON_REFINES.id]: outcome(LESSON_REFINES.id, { status: 'pending' }),
+      },
+      onApprove: vi.fn(async () => undefined),
+      onUndo: vi.fn(() => pending.promise),
+    });
+    const undo = buttonNamed(el, 'Undo');
+
+    await press(undo);
+
+    expect(isBusyButton(undo)).toBe(true);
+    expect(isHeldButton(buttonNamed(el, 'Approve'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('spins on the labelled half of the split Save, keeps its label, and holds the menu half and Reject', async () => {
+    const pending = unsettled();
+    const el = await render({
+      lessons: [LESSON_CORRECTION],
+      onSave: vi.fn(() => pending.promise),
+      onReject: vi.fn(async () => undefined),
+    });
+    const primary = primaryButton(el);
+    const label = primary.textContent;
+    primary.focus();
+
+    await press(primary);
+
+    expect(isBusyButton(primary)).toBe(true);
+    expect(primary.textContent).toBe(label);
+    expect(label).not.toContain('Saving');
+    expect(document.activeElement).toBe(primary);
+    expect(
+      el.querySelector<HTMLButtonElement>('[data-menu-trigger]')!.disabled,
+    ).toBe(true);
+    expect(isHeldButton(buttonNamed(el, 'Reject'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('spins on the Reject that sends the reason and holds the Cancel beside it', async () => {
+    const pending = unsettled();
+    const el = await render({
+      lessons: [LESSON_REFINES],
+      onReject: vi.fn(() => pending.promise),
+    });
+    await press(buttonNamed(el, 'Reject'));
+    const reject = buttonNamed(el, 'Reject');
+
+    await press(reject);
+
+    expect(isBusyButton(reject)).toBe(true);
+    expect(reject.textContent).toBe('Reject');
+    expect(isHeldButton(buttonNamed(el, 'Cancel'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+  });
+
+  const renderRow = async (
+    onSave: () => Promise<void>,
+  ): Promise<HTMLDivElement> => {
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <LessonRow
+          layout="row"
+          lesson={LESSON_CORRECTION}
+          places={PROJECT_PLACES}
+          moveUp={null}
+          onSave={onSave}
+          onReject={vi.fn(async () => undefined)}
+        />,
+      );
+    });
+    return container;
+  };
+
+  it('spins on the quick Save of a row, keeping its label, and holds Reject', async () => {
+    const pending = unsettled();
+    const el = await renderRow(() => pending.promise);
+    const quick = buttonNamed(el, 'Save');
+
+    await press(quick);
+
+    expect(isBusyButton(quick)).toBe(true);
+    expect(quick.textContent).toBe('Save');
+    expect(isHeldButton(buttonNamed(el, 'Reject'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('spins on the Reject that sends the reason of a row, and holds its Cancel', async () => {
+    const pending = unsettled();
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <LessonRow
+          layout="row"
+          lesson={LESSON_CORRECTION}
+          places={PROJECT_PLACES}
+          moveUp={null}
+          onSave={vi.fn(async () => undefined)}
+          onReject={vi.fn(() => pending.promise)}
+        />,
+      );
+    });
+    await press(buttonNamed(container, 'Reject'));
+    const reject = buttonNamed(container, 'Reject');
+
+    await press(reject);
+
+    expect(isBusyButton(reject)).toBe(true);
+    expect(isHeldButton(buttonNamed(container, 'Cancel'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('spins on the Save of an edited row', async () => {
+    const pending = unsettled();
+    const el = await renderRow(() => pending.promise);
+    await press(
+      el.querySelector<HTMLButtonElement>(
+        `button[aria-label="Edit ${LESSON_CORRECTION.title}"]`,
+      )!,
+    );
+    const save = buttonContaining(el, 'Save to');
+
+    await press(save);
+
+    expect(isBusyButton(save)).toBe(true);
+    expect(isHeldButton(buttonNamed(el, 'Cancel'))).toBe(true);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('keeps the Save of an edited row busy when its rule is cleared while it is saved', async () => {
+    const pending = unsettled();
+    const el = await renderRow(() => pending.promise);
+    await press(
+      el.querySelector<HTMLButtonElement>(
+        `button[aria-label="Edit ${LESSON_CORRECTION.title}"]`,
+      )!,
+    );
+    const save = buttonContaining(el, 'Save to');
+    save.focus();
+
+    await press(save);
+    typeInto(
+      el.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Lesson rule"]',
+      )!,
+      '',
+    );
+
+    expect(isBusyButton(save)).toBe(true);
+    expect(document.activeElement).toBe(save);
+    await act(async () => pending.settle(undefined));
   });
 });

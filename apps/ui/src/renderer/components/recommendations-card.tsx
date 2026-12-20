@@ -1561,10 +1561,8 @@ export function RecommendationsCard({
                 groups={SYSTEM_ACTION_GROUPS}
                 value={systemAction}
                 menuLabel="Report actions"
-                disabled={
-                  sending ||
-                  (systemAction !== 'report' && selected.length === 0)
-                }
+                busy={sending}
+                disabled={systemAction !== 'report' && selected.length === 0}
                 menuDisabled={sending}
                 onClick={() => pressSystemAction(systemAction)}
                 onSelect={(value) => {

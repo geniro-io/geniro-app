@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   LabelInstructionDto,
@@ -183,6 +184,37 @@ describe('LabelInstructionsDialog', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('spins on Done, keeping its label and its focus, while the draft is being saved', async () => {
+    const { api, update } = stubApi([row()]);
+    const pending = unsettled<LabelInstructionDto>();
+    update.mockReturnValueOnce(pending.promise);
+    await render(api);
+    await menuAction('bug', 'Edit instructions');
+    await act(async () => {
+      setValue(
+        document.body.querySelector(
+          '#label-instructions-text',
+        ) as HTMLTextAreaElement,
+        'Reproduce it first.',
+      );
+    });
+    const done = button('Done');
+    done.focus();
+
+    await act(async () => {
+      done.click();
+    });
+
+    expect(isBusyButton(done)).toBe(true);
+    expect(done.textContent).toBe('Done');
+    expect(document.activeElement).toBe(done);
+    await act(async () => {
+      done.click();
+    });
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(row()));
+  });
+
   it('opens the first existing label, its instructions in the editor', async () => {
     const { api } = stubApi([
       row({ id: 'li1', label: 'payments', instructions: 'Ask for a reason.' }),
@@ -274,6 +306,45 @@ describe('LabelInstructionsDialog', () => {
     expect(
       document.body.querySelectorAll('[data-slot="label-instruction"]').length,
     ).toBe(0);
+  });
+});
+
+describe('LabelInstructionsDialog — beside Done while it saves', () => {
+  it('holds Add instructions, the rows’ ⋯ and Escape, so the draft being saved is not reset', async () => {
+    const { api, update } = stubApi([row()]);
+    const pending = unsettled<LabelInstructionDto>();
+    update.mockReturnValueOnce(pending.promise);
+    const onClose = vi.fn();
+    await render(api, null, undefined, onClose);
+    await act(async () => {
+      setValue(
+        document.body.querySelector(
+          '#label-instructions-text',
+        ) as HTMLTextAreaElement,
+        'Write a failing test, then fix it.',
+      );
+    });
+    const done = button('Done');
+
+    await act(async () => {
+      done.click();
+    });
+
+    expect(isBusyButton(done)).toBe(true);
+    expect(button('Add instructions').disabled).toBe(true);
+    expect(button('Actions for bug').disabled).toBe(true);
+    expect(
+      isHeldClose(document.querySelector('button[aria-label="Close"]')),
+    ).toBe(true);
+    await act(async () => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+    expect(onClose).not.toHaveBeenCalled();
+
+    await act(async () => pending.settle(row()));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -136,7 +136,11 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
-import { stripFailureOf, stripMessageOf } from '../strip-failure';
+import {
+  stripFailureOf,
+  type StripMessage,
+  stripMessageOf,
+} from '../strip-failure';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import { useTeamLibrary } from '../teams/use-team-library';
@@ -507,6 +511,7 @@ import { SettingsNoticesScope } from './settings-notices-scope';
 import { settleMomentOf } from './settled-status';
 import { groupRunningShells, type ShellRun, shellRuns } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
+import { shellStopFailure, shellStopText } from './shell-stop';
 import { signInResolverFor } from './sign-in-resolver';
 import { SignInsCard } from './sign-ins-card';
 import {
@@ -9627,6 +9632,23 @@ export function Chats({
    * — the shelf's chip lists them and takes one away on Remove.
    */
   const waitingMessages = useWaitingMessages(chatApi, client, activeRunId);
+  const stopShell = useLatestCallback(
+    async (shell: ShellRun): Promise<StripMessage | null> => {
+      if (activeRunId === null) {
+        return null;
+      }
+      try {
+        return await shellStopFailure(
+          () => chatApi.killChatShell({ runId: activeRunId, callId: shell.id }),
+          shell.command,
+        );
+      } finally {
+        refreshRunState();
+      }
+    },
+    [activeRunId, chatApi, refreshRunState],
+  );
+
   /**
    * Stop one of this thread's running commands — ASKED FOR as "i wanna have an
    * ability to kill terminals".
@@ -9654,21 +9676,12 @@ export function Chats({
         return;
       }
       setError(null);
-      try {
-        const answer = await chatApi.killChatShell({
-          runId: activeRunId,
-          callId: shell.id,
-        });
-        if (!answer.killed && answer.reason !== null) {
-          setError(`${shell.command}: ${answer.reason}`);
-        }
-      } catch (err) {
-        setError(stripFailureOf(err, { action: `stop ${shell.command}` }));
-      } finally {
-        refreshRunState();
+      const failure = await stopShell(shell);
+      if (failure !== null) {
+        setError(failure);
       }
     },
-    [activeRunId, chatApi, refreshRunState, setError],
+    [activeRunId, setError, stopShell],
   );
 
   /** Stop one monitor from the shelf, as the processes popup's Stop does. */
@@ -15208,7 +15221,12 @@ export function Chats({
                         onStop={
                           openShell === null
                             ? undefined
-                            : () => handleKillShell(openShell)
+                            : async () => {
+                                const failure = await stopShell(openShell);
+                                return failure === null
+                                  ? null
+                                  : shellStopText(failure);
+                              }
                         }
                       />
 

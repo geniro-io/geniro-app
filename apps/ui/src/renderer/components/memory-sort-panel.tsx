@@ -39,6 +39,7 @@ export function MemorySortPanel({
   settings,
   startLabel,
   startDisabled,
+  startBusy = false,
   sorted,
   summary = null,
   onStart,
@@ -51,6 +52,8 @@ export function MemorySortPanel({
   settings: React.ReactNode;
   startLabel: string;
   startDisabled: boolean;
+  /** Reading every entry for the press, before the sort starts. */
+  startBusy?: boolean;
   /** Whether some notes already have a verdict, which turns the start button secondary. */
   sorted: boolean;
   summary?: React.ReactNode;
@@ -97,6 +100,7 @@ export function MemorySortPanel({
             type="button"
             size="sm"
             variant={sorted ? 'outline' : 'default'}
+            busy={startBusy}
             disabled={startDisabled}
             onClick={onStart}>
             {startLabel}

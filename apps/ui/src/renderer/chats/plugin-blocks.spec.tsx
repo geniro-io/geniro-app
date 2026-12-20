@@ -3,6 +3,11 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   PluginBlock,
@@ -293,6 +298,122 @@ describe('PluginBlockSection', () => {
       expect.anything(),
     );
     expect(container.textContent).toContain('Rain at noon');
+  });
+
+  it('spins on Try again, keeping its label and its focus, while the forced run is on its way', async () => {
+    const pending = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockResolvedValueOnce(FAILED)
+      .mockReturnValueOnce(pending.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+    const retry = buttonNamed('Try again');
+    retry.focus();
+
+    click(retry);
+
+    expect(isBusyButton(retry)).toBe(true);
+    expect(retry.textContent).toBe('Try again');
+    expect(document.activeElement).toBe(retry);
+    await act(async () => pending.settle(FAILED));
+  });
+
+  it('keeps Try again on screen as the busy button while a failed request is repeated, and drops it once the run answers', async () => {
+    const pending = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockRejectedValueOnce(new Error('daemon down'))
+      .mockReturnValueOnce(pending.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+    expect(container.textContent).toContain('daemon down');
+    const retry = buttonNamed('Try again');
+    retry.focus();
+
+    click(retry);
+
+    expect(buttonNamed('Try again')).toBe(retry);
+    expect(isBusyButton(retry)).toBe(true);
+    expect(retry.textContent).toBe('Try again');
+    expect(document.activeElement).toBe(retry);
+    expect(container.textContent).toContain('daemon down');
+
+    await act(async () => pending.settle(resultOf({ title: 'Rain at noon' })));
+    expect(container.textContent).not.toContain('The command failed');
+    expect(container.textContent).toContain('Rain at noon');
+  });
+
+  it('holds Try again, without spinning it, while a run it did not start is on its way', async () => {
+    const pending = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockResolvedValueOnce(FAILED)
+      .mockReturnValueOnce(pending.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+
+    click(buttonLabelled('Refresh Weather'));
+
+    const retry = buttonNamed('Try again');
+    expect(isHeldButton(retry)).toBe(true);
+    await act(async () => pending.settle(FAILED));
+  });
+
+  it('spins only the button that was pressed: Try again leaves Refresh held, not spinning, and the other way round', async () => {
+    const retryRun = unsettled<PluginRunResult>();
+    const refreshRun = unsettled<PluginRunResult>();
+    const api = fakeApi();
+    api.runPlugin
+      .mockResolvedValueOnce(FAILED)
+      .mockReturnValueOnce(retryRun.promise)
+      .mockReturnValueOnce(refreshRun.promise);
+    renderBlock(blockOf({ view: TITLE_VIEW }), api);
+    await flush();
+    const refresh = buttonLabelled('Refresh Weather');
+
+    click(buttonNamed('Try again'));
+
+    expect(isBusyButton(buttonNamed('Try again'))).toBe(true);
+    expect(isHeldButton(refresh)).toBe(true);
+    await act(async () => retryRun.settle(FAILED));
+    expect(refresh.hasAttribute('aria-busy')).toBe(false);
+    expect(refresh.disabled).toBe(false);
+
+    click(refresh);
+
+    expect(isBusyButton(refresh)).toBe(true);
+    expect(isHeldButton(buttonNamed('Try again'))).toBe(true);
+    await act(async () => refreshRun.settle(FAILED));
+  });
+
+  it('keeps Try again spinning when a scheduled refresh answers before the repeat does', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      const retryRun = unsettled<PluginRunResult>();
+      const api = fakeApi();
+      api.runPlugin
+        .mockResolvedValueOnce(FAILED)
+        .mockReturnValueOnce(retryRun.promise)
+        .mockResolvedValueOnce(FAILED);
+      renderBlock(blockOf({ view: TITLE_VIEW, refreshMinutes: 5 }), api);
+      await flush();
+      const retry = buttonNamed('Try again');
+      click(retry);
+      expect(isBusyButton(retry)).toBe(true);
+
+      await act(async () => {
+        vi.advanceTimersByTime(5 * 60_000);
+      });
+      await flush();
+
+      expect(api.runPlugin).toHaveBeenCalledTimes(3);
+      expect(isBusyButton(buttonNamed('Try again'))).toBe(true);
+      await act(async () => retryRun.settle(FAILED));
+      expect(buttonNamed('Try again').hasAttribute('aria-busy')).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('draws "Nothing to show" for a command whose list is empty', async () => {

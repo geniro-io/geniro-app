@@ -695,7 +695,7 @@ export function MemoryCleanupDialog({
                         size="sm"
                         variant="ghost"
                         title="Tick every entry in this list, except the ones that look like a rule."
-                        disabled={ticking}
+                        busy={ticking}
                         onClick={onSelectAll}>
                         Select all
                       </Button>
@@ -710,7 +710,7 @@ export function MemoryCleanupDialog({
                       size="sm"
                       variant="outline"
                       className="self-start"
-                      disabled={loading}
+                      busy={loading}
                       onClick={onLoadMore}>
                       Show more ({(total - rows.length).toLocaleString('en-US')}{' '}
                       left)

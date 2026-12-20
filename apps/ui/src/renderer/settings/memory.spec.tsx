@@ -16,6 +16,7 @@ import {
 } from '../__fixtures__/memories';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { isBusyButton } from '../__tests__/busy-button';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
 import { expectGroupHelp } from '../__tests__/group-help';
 import {
@@ -1202,7 +1203,7 @@ describe('Memory', () => {
     const more = button(document.body, 'Show more');
     await press(more);
     await press(more);
-    expect(more.disabled).toBe(true);
+    expect(isBusyButton(more)).toBe(true);
     await act(async () => release());
     await settle();
 
@@ -1804,6 +1805,58 @@ describe('Memory clean up', () => {
     return api;
   }
 
+  it('spins on Ask AI, keeping its label, while every matching entry is being read', async () => {
+    const api = fakeApi(undefined, twoPages);
+    let release: () => void = () => undefined;
+    api.listMemoryReview.mockImplementation(
+      (request: MemoriesApiListMemoryReviewRequest = {}) =>
+        request.cursor === 'page-2'
+          ? new Promise<MemoryReviewPageDto>((resolve) => {
+              release = () => resolve(twoPages(request));
+            })
+          : Promise.resolve(twoPages(request)),
+    );
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    await settle();
+    const ask = button(sortPanel(), 'Ask AI about 4 entries');
+    ask.focus();
+
+    await press(ask);
+
+    expect(isBusyButton(ask)).toBe(true);
+    expect(ask.textContent).toBe('Ask AI about 4 entries');
+    expect(document.activeElement).toBe(ask);
+    await act(async () => release());
+    await settle();
+  });
+
+  it('spins on Show more in the cleanup list while the next page loads', async () => {
+    const api = fakeApi(undefined, twoPages);
+    let release: () => void = () => undefined;
+    api.listMemoryReview.mockImplementation(
+      (request: MemoriesApiListMemoryReviewRequest = {}) =>
+        request.cursor === 'page-2'
+          ? new Promise<MemoryReviewPageDto>((resolve) => {
+              release = () => resolve(twoPages(request));
+            })
+          : Promise.resolve(twoPages(request)),
+    );
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    await settle();
+    const more = button(inDialog(), 'Show more (2 left)');
+    more.focus();
+
+    await press(more);
+
+    expect(isBusyButton(more)).toBe(true);
+    expect(more.textContent).toBe('Show more (2 left)');
+    expect(document.activeElement).toBe(more);
+    await act(async () => release());
+    await settle();
+  });
+
   it('asks AI about every entry the cleanup matches, not only the loaded page, in one press', async () => {
     const api = await sortEveryMatch();
 
@@ -2232,6 +2285,38 @@ describe('Memory clean up', () => {
       inDialog().querySelector('[data-slot="memory-cleanup-list-head"]')
         ?.textContent,
     ).toContain('Select all left out 1 that looks like a rule');
+  });
+
+  it('spins on Select all, keeping its label, while the ids are being read', async () => {
+    let answer: (value: {
+      ids: string[];
+      warnedSkipped: number;
+    }) => void = () => undefined;
+    const api = fakeApi(undefined, () => ({
+      rows: [COLD, COLD_RULE],
+      total: 2,
+      younger: 0,
+      next: null,
+    }));
+    api.listMemoryReviewIds.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await render({ api });
+    await press(button(document.body, 'Review…'));
+    const selectAll = button(inDialog(), 'Select all');
+    selectAll.focus();
+
+    await press(selectAll);
+
+    expect(isBusyButton(selectAll)).toBe(true);
+    expect(document.activeElement).toBe(selectAll);
+    await act(async () => {
+      answer({ ids: ['c1'], warnedSkipped: 1 });
+    });
+    await settle();
+    expect(isBusyButton(selectAll)).toBe(false);
   });
 
   it('drops a Select all answer that lands after the tab changed', async () => {
@@ -3201,6 +3286,27 @@ describe('Memory waiting entries', () => {
       { memoryId: 'e2', updateMemoryDto: { status: 'active' } },
       { memoryId: 'e4', updateMemoryDto: { status: 'active' } },
     ]);
+  });
+
+  it('spins on Approve all, keeping its label, while the notes are being approved', async () => {
+    const api = fakeApi([ACTIVE, WAITING]);
+    let release: () => void = () => undefined;
+    api.updateMemory.mockReturnValue(
+      new Promise((resolve) => {
+        release = () => resolve(WAITING);
+      }),
+    );
+    await render({ api });
+    const approveAll = button(document.body, 'Approve all');
+    approveAll.focus();
+
+    await press(approveAll);
+
+    expect(isBusyButton(approveAll)).toBe(true);
+    expect(approveAll.textContent).toBe('Approve all');
+    expect(document.activeElement).toBe(approveAll);
+    await act(async () => release());
+    await settle();
   });
 
   it('draws a caramel bar on each waiting note', async () => {

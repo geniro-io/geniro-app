@@ -30,7 +30,6 @@ import {
 import { groupTimelineDays } from '../components/timeline-days';
 import { TimelineEventRow } from '../components/timeline-event-row';
 import { Button } from '../components/ui/button';
-import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 
@@ -353,9 +352,8 @@ export function TimelinePanel({
               variant="ghost"
               size="sm"
               data-slot="timeline-load-older"
-              disabled={loading}
+              busy={loading}
               onClick={onLoadOlder}>
-              {loading ? <Spinner /> : null}
               Load older
             </Button>
           </div>

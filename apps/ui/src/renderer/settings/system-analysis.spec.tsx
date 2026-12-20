@@ -11,6 +11,7 @@ import {
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { expectGroupHelp } from '../__tests__/group-help';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
@@ -588,6 +589,43 @@ describe('SystemAnalysisPage', () => {
     expect(writes.at(-1)).toMatchObject({
       lastAnalysisConfig: { agent: 'claude', model: 'opus' },
     });
+  });
+
+  it('spins on Start analysis, keeping its label and its focus, while the daemon starts the run', async () => {
+    const api = fakeApi();
+    const pending = unsettled<RunDto>();
+    api.startSystemAnalysis.mockReturnValueOnce(pending.promise);
+    await renderPage({ api: asApi(api) });
+    const start = button(container, 'Start analysis');
+    start.focus();
+
+    await press(start);
+
+    expect(isBusyButton(start)).toBe(true);
+    expect(start.textContent).toBe('Start analysis');
+    expect(document.activeElement).toBe(start);
+    await press(start);
+    expect(api.startSystemAnalysis).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle({ id: 'run-new' } as RunDto));
+  });
+
+  it('keeps Start analysis busy when the period is changed meanwhile and the thread count is read again', async () => {
+    const api = fakeApi();
+    const pending = unsettled<RunDto>();
+    api.startSystemAnalysis.mockReturnValueOnce(pending.promise);
+    await renderPage({ api: asApi(api) });
+    const start = button(container, 'Start analysis');
+    start.focus();
+    await press(start);
+
+    const reading = unsettled<SystemAnalysisScopeDto>();
+    api.readSystemAnalysisScope.mockReturnValueOnce(reading.promise);
+    await choose('Period of the threads to analyse', 'Last 30 days');
+
+    expect(isBusyButton(start)).toBe(true);
+    expect(document.activeElement).toBe(start);
+    await act(async () => pending.settle({ id: 'run-new' } as RunDto));
+    await act(async () => reading.settle(scopeOf(30, 2)));
   });
 
   it('starts over the thread limit picked', async () => {

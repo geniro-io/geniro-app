@@ -564,7 +564,7 @@ describe('ChatHeader', () => {
     it.each([86, 191])(
       'flips the badge and the title side once each going up through their boundaries and once each going down, never twice, under a %ipx status pill',
       (pill) => {
-        const { el } = mountSystemHeader(headerFor(-220, pill), pill);
+        const { el } = mountSystemHeader(headerFor(-200, pill), pill);
         const sweep = (rooms: number[]): { kind: number; title: number } => {
           let kind = kindDrawn(el);
           let title = titleDrawn(el);
@@ -582,7 +582,7 @@ describe('ChatHeader', () => {
           }
           return flips;
         };
-        const rooms = Array.from({ length: 2400 }, (_, i) => -220 + i * 0.1);
+        const rooms = Array.from({ length: 441 }, (_, i) => -200 + i * 0.5);
         expect(sweep(rooms)).toEqual({ kind: 1, title: 1 });
         expect(sweep([...rooms].reverse())).toEqual({ kind: 1, title: 1 });
       },

@@ -889,6 +889,23 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
     expect(onPage).toHaveBeenCalledTimes(1);
   });
 
+  it('adopts its own entry under the one a tab press gave the next view, when a press brings it back, so one Back closes it', async () => {
+    const onPage = vi.fn();
+    history.replaceState({ start: true }, '');
+    await drawThread({ page: true, onPage });
+    await pressTab({ page: true, onPage });
+    const push = vi.spyOn(history, 'pushState');
+
+    await drawThread({ page: true, onPage });
+    await settle();
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(stateOf().start).toBe(true);
+  });
+
   it('pushes nothing after a Back from a link followed after a pick, and the next Back closes the page', async () => {
     const onPage = vi.fn();
     await pick(onPage);

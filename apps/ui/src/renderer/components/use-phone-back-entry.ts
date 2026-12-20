@@ -13,6 +13,8 @@ const STACK = 'geniroPhoneStack';
 export const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
 export const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 const OVERLAY_OWNERS = [BOTTOM_SHEET_BACK_OWNER, FULL_SCREEN_BACK_OWNER];
+/** The kind of the entry a tab press gives the next view: no page ever holds it. */
+const VIEW_OWNER = 'tab-view';
 
 function stackOf(state: EntryState): string[] {
   const stack = state?.[STACK];
@@ -325,32 +327,34 @@ export function forgetSheetSteps(): void {
  * then returns to the page on that entry, and the next Back closes it.
  * Rewritten to the view's address instead, the page's entry would send that
  * Back to the entry under the page, where the page opening again has to push
- * after a Back, which a browser's own Back skips. Nothing is pushed while a
- * hold's spares are in the history, or where only overlays the press closes
- * hold the entry.
+ * after a Back, which a browser's own Back skips. The view's entry lists the
+ * pages under it as a closed page of its own would, so a page opened again on
+ * it by a press adopts its own entry under it rather than pushing a second.
+ * Nothing is pushed while a hold's spares are in the history, or where only
+ * overlays the press closes hold the entry.
  */
 export function pushViewOverPage(): void {
   if (holding !== null) {
     return;
   }
   const current = entryState();
-  const page = stackOf(current).some(
+  const stack = stackOf(current);
+  const page = stack.some(
     (token) =>
       held.has(token) &&
       !OVERLAY_OWNERS.some((kind) => token.startsWith(`${kind}:`)),
   );
-  if (page) {
-    history.pushState(withoutPageMarks(current), '');
+  if (!page) {
+    return;
   }
-}
-
-function withoutPageMarks(state: EntryState): EntryState {
-  const rest: Record<string, unknown> = { ...withoutHoldMarks(state) };
-  Reflect.deleteProperty(rest, PAGE);
-  Reflect.deleteProperty(rest, UNDER);
-  Reflect.deleteProperty(rest, STACK);
-  Reflect.deleteProperty(rest, 'place');
-  return rest;
+  const view = `${VIEW_OWNER}:${randomId()}`;
+  const entry: Record<string, unknown> = {
+    ...current,
+    [PAGE]: view,
+    [STACK]: [...stack, view],
+  };
+  Reflect.deleteProperty(entry, UNDER);
+  history.pushState(entry, '');
 }
 
 function hearPassing(): void {

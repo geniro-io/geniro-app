@@ -1,4 +1,5 @@
 import type { ScriptAction } from '../../agents/utils/script-action-policy';
+import type { McpSessionReading } from '../../mcp-registry/mcp-registry.types';
 
 /**
  * How a call ended, as a failed script's `started` list and the call's own row
@@ -122,6 +123,8 @@ export interface ScriptCallScope {
   chargeWrite(bytes: number): void;
   /** Record a file the script changed, by its real path, for `execute`'s `effects`. */
   changed(path: string): void;
+  /** Record which connection of a command server a call was served by, for `execute`'s `effects`. */
+  mcpSession(server: string, session: McpSessionReading): void;
   /** Run `work` after every earlier work of this script under the same key has settled: one file's changes one at a time. */
   oneAtATime<T>(key: string, work: () => Promise<T>): Promise<T>;
 }

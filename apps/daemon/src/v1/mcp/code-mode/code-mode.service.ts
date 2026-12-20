@@ -179,7 +179,24 @@ export interface ScriptEffects {
   mcpCalls: number;
   /** Acting calls refused — by the policy or the user — as the script wrote them. */
   refused: string[];
+  /**
+   * Each command server the script's calls reached, with the connection that
+   * served its last call, marked when a call found it started again since
+   * this agent's previous call to it.
+   */
+  mcpSessions?: McpSessionEffect[];
 }
+
+export interface McpSessionEffect {
+  server: string;
+  generation: number;
+  sessionChanged?: true;
+  warning?: string;
+}
+
+/** Told with a command server found started again: what it held is gone. */
+export const MCP_SESSION_CHANGED_WARNING =
+  'Previous page and refs may be gone. Inspect current state before resuming; do not replay actions';
 
 /** One call the script made that has not settled yet. */
 interface PendingCall {
@@ -414,8 +431,14 @@ function answerStart(text: string): string {
 
 /** The effects of a script, when it made any acting call. */
 function effectsOf(script: ScriptCall): Pick<ExecuteAnswer, 'effects'> {
-  const { filesChanged, commands, mcpCalls, refused } = script.effects;
-  return filesChanged.length + commands + mcpCalls + refused.length === 0
+  const { filesChanged, commands, mcpCalls, refused, mcpSessions } =
+    script.effects;
+  return filesChanged.length +
+    commands +
+    mcpCalls +
+    refused.length +
+    (mcpSessions?.length ?? 0) ===
+    0
     ? {}
     : { effects: { ...script.effects } };
 }
@@ -576,6 +599,19 @@ export class CodeModeService {
         changed: (path) => {
           if (!effects.filesChanged.includes(path)) {
             effects.filesChanged.push(path);
+          }
+        },
+        mcpSession: (server, { generation, changed }) => {
+          const sessions = (effects.mcpSessions ??= []);
+          const known = sessions.find((one) => one.server === server);
+          const effect = known ?? { server, generation };
+          effect.generation = generation;
+          if (changed) {
+            effect.sessionChanged = true;
+            effect.warning = MCP_SESSION_CHANGED_WARNING;
+          }
+          if (known === undefined) {
+            sessions.push(effect);
           }
         },
         oneAtATime: oneAtATime(),

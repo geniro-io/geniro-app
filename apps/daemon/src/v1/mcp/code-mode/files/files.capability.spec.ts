@@ -93,6 +93,7 @@ async function harness(
     readDenied: () => Promise.resolve(() => false),
     chargeWrite: () => undefined,
     changed: () => undefined,
+    mcpSession: () => undefined,
     oneAtATime: (_key, work) => work(),
   };
   return {

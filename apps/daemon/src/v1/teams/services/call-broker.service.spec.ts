@@ -11064,18 +11064,23 @@ describe('a call made again in a folder the user trusted', () => {
     press: 'Trust this folder',
     consequence: 'It will be remembered.',
   };
-  const refused = (): ReturnType<typeof harness> =>
-    harness({
-      tellLiveNode: () => true,
-      instantOutcome: {
-        status: 'failed',
-        finalText: null,
-        error: 'the folder is not trusted',
-        failureClass: 'crashed',
-        sessionId: null,
-        untrustedFolder,
-      },
-    });
+  const REFUSAL: Partial<CalleeTurnOutcome> = {
+    status: 'failed',
+    finalText: null,
+    error: 'the folder is not trusted',
+    failureClass: 'crashed',
+    sessionId: null,
+    untrustedFolder,
+  };
+  const refused = (
+    options: NonNullable<Parameters<typeof harness>[0]> = {},
+  ): ReturnType<typeof harness> =>
+    harness(
+      Object.assign(options, {
+        tellLiveNode: () => true,
+        instantOutcome: REFUSAL,
+      }),
+    );
   const AGAIN = {
     callId: 'call-1',
     caller: 'orch',
@@ -11126,10 +11131,30 @@ describe('a call made again in a folder the user trusted', () => {
     expect(h.launches).toHaveLength(2);
   });
 
-  it('trusts nothing for the caller’s next ordinary call', async () => {
+  it('refuses a new call to the agent and folder its CLI refused, launching nothing, until the trusted call is made', async () => {
     const h = refused();
     await ask(h);
+
+    expect(await ask(h)).toEqual({
+      status: 'error',
+      error: expect.stringMatching(
+        /^WORKSPACE_TRUST_REQUIRED: helper's CLI refused to start in "\/work\/shop" in 'call-1'/,
+      ),
+    });
+    expect(h.launches).toHaveLength(1);
+    expect(h.broker.callAgain('run-1', AGAIN)).toMatchObject({
+      callId: 'call-2',
+    });
+    expect(h.launches).toHaveLength(2);
+  });
+
+  it('trusts nothing for the caller’s next ordinary call', async () => {
+    const options: NonNullable<Parameters<typeof harness>[0]> = {};
+    const h = refused(options);
+    await ask(h);
+    delete options.instantOutcome;
     h.broker.callAgain('run-1', AGAIN);
+    await Promise.resolve();
     await ask(h);
 
     expect(h.launches.map((launch) => launch.trustedFolder)).toEqual([

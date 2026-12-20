@@ -37,6 +37,23 @@ describe('readQuestionArtifacts', () => {
   });
 });
 
+describe('hostQuestionResultText', () => {
+  it.each([
+    { status: 'declined' as const },
+    {
+      status: 'unavailable' as const,
+      reason: 'the turn ended before the question was answered',
+    },
+  ])(
+    'never sends the agent to ask in its reply text when the question was $status',
+    (outcome) => {
+      const text = hostQuestionResultText(outcome);
+      expect(text).not.toMatch(/ask (again )?in your reply/i);
+      expect(text).toMatch(/as text in your reply/);
+    },
+  );
+});
+
 describe('unknownQuestionArtifactsText', () => {
   it('names the unknown id and the pages the thread did publish', () => {
     const text = unknownQuestionArtifactsText(['ghost'], ['voices', 'report']);

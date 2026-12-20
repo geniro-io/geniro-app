@@ -296,7 +296,7 @@ export function hostQuestionCardInput(
 export function deferredAnswerMessage(allow: boolean, answer?: string): string {
   const said = (answer ?? '').trim();
   if (!allow) {
-    return '(The user dismissed the question without answering. Continue without their answer, or ask again in your reply.)';
+    return '(The user dismissed the question without answering. Continue without their answer; if you still need it, ask again with the question tool, never as text in your reply.)';
   }
   if (said.length === 0) {
     return '(The user answered the question without saying anything. Continue.)';

@@ -142,8 +142,12 @@ export function Dialog({
   /**
    * A request of the dialog's own is on its way, so closing it now would lose
    * the answer. The ✕ is held like a busy button (dimmed, `aria-disabled`,
-   * still focusable and the same size), and Escape, the backdrop, Back and a
-   * tab press close nothing until it is false again.
+   * still focusable and the same size), and Escape, a backdrop press and a
+   * press on the phone's tab bar close nothing until it is false again. It
+   * holds only what this dialog closes itself: a viewer's own history entry
+   * (or the one of a dialog inside a viewer) is not popped while held, but the
+   * platform's Back on a phone still leaves the page under an ordinary dialog
+   * and takes the dialog with it when that page unmounts.
    */
   closeHeld?: boolean;
 }): React.JSX.Element | null {

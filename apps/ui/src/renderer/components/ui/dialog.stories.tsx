@@ -49,7 +49,7 @@ export const Playground: Story = {
   render: () => <DialogDemo />,
 };
 
-/** A request of the dialog's own is on its way: the ✕ is dimmed like Cancel beside it, and nothing closes the window until it answers. */
+/** A request of the dialog's own is on its way: the ✕ is dimmed like Cancel beside it, and Escape, the backdrop and the tab bar leave the window open until it answers. */
 export const CloseHeld: Story = {
   parameters: { docs: { description: { story: PORTAL_NOTE } } },
   args: {

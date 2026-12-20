@@ -13,6 +13,10 @@ describe('teamApprovesHostTool', () => {
       'flag_issue',
       'ask_user_question',
       'milestone',
+      'record_outcome',
+      'goals',
+      'team_note',
+      'team_notes',
       'notify_user',
       'browser_open',
       'propose_team',
@@ -26,6 +30,8 @@ describe('teamApprovesHostTool', () => {
   it("leaves every other tool, and another server's, to the member's approval mode", () => {
     expect(teamApprovesHostTool(SERVER, named('delete_task'))).toBe(false);
     expect(teamApprovesHostTool(SERVER, named('call_agent'))).toBe(false);
+    expect(teamApprovesHostTool(SERVER, named('monitor'))).toBe(false);
+    expect(teamApprovesHostTool(SERVER, named('move_stage'))).toBe(false);
     expect(teamApprovesHostTool(SERVER, 'mcp__other__execute')).toBe(false);
   });
 });

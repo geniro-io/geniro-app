@@ -45,6 +45,7 @@ import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentSkillDto as AgentSkill,
+  AgentWithheldCommand,
   ArchiveChatLessonsEnum,
   CallStartReading,
   ChatApprovalMode,
@@ -427,6 +428,7 @@ import {
   accountsWithErrors,
   rowLoginOf,
   runAccountsOf,
+  seatsOf,
   type SignInRow,
   signInRowsOf,
   withSignInUnderWay,
@@ -507,6 +509,8 @@ import {
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
+  withheldCommandsFor,
+  withheldSlashCommand,
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
 import { startFailuresOf } from './start-failures';
@@ -3504,10 +3508,12 @@ export function Chats({
     { id: string; name: string; agentKinds: CliKind[] }[]
   >([]);
   const [triggerId, setTriggerId] = useState('');
+  const [teamTargetMembers, setTeamTargetMembers] = useState<TeamMember[]>([]);
   useEffect(() => {
     if (!teamSlug) {
       setTriggers([]);
       setTriggerId('');
+      setTeamTargetMembers([]);
       return;
     }
     let stale = false;
@@ -3523,11 +3529,13 @@ export function Chats({
         }));
         setTriggers(entries);
         setTriggerId(entries[0]?.id ?? '');
+        setTeamTargetMembers(team.members);
       })
       .catch(() => {
         if (!stale) {
           setTriggers([]);
           setTriggerId('');
+          setTeamTargetMembers([]);
         }
       });
     return () => {
@@ -5758,6 +5766,7 @@ export function Chats({
    * callback for one lookup.
    */
   const skillsRef = useRef<readonly AgentSkill[]>([]);
+  const withheldCommandsRef = useRef<readonly AgentWithheldCommand[]>([]);
 
   /**
    * Refuse a slash command this agent does not have, rather than letting it
@@ -5766,6 +5775,11 @@ export function Chats({
    * showing why, with the text still in the box to be corrected.
    */
   const refuseUnknownCommand = useLatestCallback((text: string): boolean => {
+    const withheld = withheldSlashCommand(text, withheldCommandsRef.current);
+    if (withheld !== null) {
+      setError(withheld.reason);
+      return true;
+    }
     const unknown = unknownSlashCommand(text, skillsRef.current);
     if (unknown === null) {
       return false;
@@ -7539,6 +7553,31 @@ export function Chats({
   // it in a click handler, which cannot run before the render that produced
   // this list has committed.
   skillsRef.current = skills;
+  // A team message is refused for every CLI of the team, as the daemon refuses it, not only for the lead the `/` list asks.
+  withheldCommandsRef.current = useMemo(() => {
+    const team =
+      activeRunId !== null
+        ? activeRun?.teamId
+          ? wfNodes.agents
+          : null
+        : teamSlug
+          ? teamTargetMembers
+          : null;
+    return withheldCommandsFor(
+      capabilities?.withheldCommands ?? [],
+      team === null
+        ? skillTargets.map((target) => target.kind)
+        : team.flatMap(seatsOf).map((seat) => seat.agent),
+    );
+  }, [
+    capabilities,
+    skillTargets,
+    activeRunId,
+    activeRun?.teamId,
+    wfNodes.agents,
+    teamSlug,
+    teamTargetMembers,
+  ]);
   // The model rows come from the CLI itself — never a list baked into the app.
   // Which CLI to ask follows whichever composer is on screen: an open chat's
   // own agent, or the agent the next run would start (none for a team,

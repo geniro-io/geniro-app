@@ -8,6 +8,8 @@ import {
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
+  withheldCommandsFor,
+  withheldSlashCommand,
 } from './skill-autocomplete';
 
 function skill(name: string, overrides: Partial<AgentSkill> = {}): AgentSkill {
@@ -180,5 +182,44 @@ describe('the two CLIs’ spellings of one plugin command', () => {
     expect(withAgentSlashSpelling('/Users/me/a:b.ts', cursor)).toBe(
       '/Users/me/a:b.ts',
     );
+  });
+});
+
+describe('withheldSlashCommand', () => {
+  const withheld = [{ name: 'always-approve', reason: 'Geniro decides.' }];
+
+  it('names the withheld command a message opens with, its arguments and letter case aside', () => {
+    expect(withheldSlashCommand('/always-approve', withheld)).toBe(withheld[0]);
+    expect(withheldSlashCommand(' /Always-Approve on', withheld)).toBe(
+      withheld[0],
+    );
+  });
+
+  it('leaves another command, prose, a path and an empty list alone', () => {
+    expect(withheldSlashCommand('/compact', withheld)).toBeNull();
+    expect(
+      withheldSlashCommand('turn /always-approve on', withheld),
+    ).toBeNull();
+    expect(
+      withheldSlashCommand('/Users/me/always-approve', withheld),
+    ).toBeNull();
+    expect(withheldSlashCommand('/always-approve', [])).toBeNull();
+  });
+});
+
+describe('withheldCommandsFor', () => {
+  const grok = [{ name: 'always-approve', reason: 'Geniro decides.' }];
+  const capabilities = [
+    { agent: 'claude' as const, commands: [] },
+    { agent: 'grok' as const, commands: grok },
+  ];
+
+  it('takes the commands of every CLI given, a lead that withholds none beside it', () => {
+    expect(withheldCommandsFor(capabilities, ['claude', 'grok'])).toEqual(grok);
+  });
+
+  it('takes none for CLIs that withhold none or are not given', () => {
+    expect(withheldCommandsFor(capabilities, ['claude'])).toEqual([]);
+    expect(withheldCommandsFor(capabilities, [])).toEqual([]);
   });
 });

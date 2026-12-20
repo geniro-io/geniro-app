@@ -1766,6 +1766,46 @@ export interface AgentVocabularyDto {
 /**
  * 
  * @export
+ * @interface AgentWithheldCommand
+ */
+export interface AgentWithheldCommand {
+    /**
+     * The name after /, as the CLI reports it
+     * @type {string}
+     * @memberof AgentWithheldCommand
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentWithheldCommand
+     */
+    reason: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentWithheldCommandsCapability
+ */
+export interface AgentWithheldCommandsCapability {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AgentWithheldCommandsCapability
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {Array<AgentWithheldCommand>}
+     * @memberof AgentWithheldCommandsCapability
+     */
+    commands: Array<AgentWithheldCommand>;
+}
+
+
+/**
+ * 
+ * @export
  * @interface AnalysisJudgeCheckDto
  */
 export interface AnalysisJudgeCheckDto {
@@ -3508,6 +3548,12 @@ export interface CapabilitiesDto {
      * @memberof CapabilitiesDto
      */
     maxActiveTurnsCeiling: number;
+    /**
+     * Per-CLI commands of its own that Geniro never offers or passes on, each with the sentence the user is told, one entry per known agent
+     * @type {Array<AgentWithheldCommandsCapability>}
+     * @memberof CapabilitiesDto
+     */
+    withheldCommands: Array<AgentWithheldCommandsCapability>;
 }
 /**
  * 

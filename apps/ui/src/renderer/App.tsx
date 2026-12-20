@@ -60,6 +60,7 @@ import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
+import { useVisibleViewport } from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
 import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
@@ -384,6 +385,7 @@ export function App(): React.JSX.Element {
   const [updateEngaged, setUpdateEngaged] = useState(false);
   const narrowViewport = useNarrowViewport();
   const tabBarShown = useBottomTabBarShown();
+  useVisibleViewport();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);

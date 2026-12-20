@@ -203,7 +203,7 @@ function withoutHoldMarks(state: EntryState): EntryState {
 }
 
 /**
- * While `active`, the platform's Back closes no page under a dialog waiting on
+ * While `active`, up to {@link HELD_BACKS} platform Backs close no page under a dialog waiting on
  * its own request (`Dialog`'s `closeHeld`), so the dialog stays mounted and
  * no dialog opened again can send a second request. As the hold starts, close
  * to the press that sent the request, it pushes {@link HELD_BACKS} spare

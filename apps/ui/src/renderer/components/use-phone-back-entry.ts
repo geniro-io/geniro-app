@@ -376,7 +376,10 @@ export function usePhoneBackEntry(
      * Closed by its caller (a pick in a sheet) while its entry is current, it
      * leaves the entry where it is, and the Back that later pops it goes one
      * step further, so that Back closes the page under it instead of doing
-     * nothing. Popping it at the close would race whatever the pick opens.
+     * nothing. Popping it at the close would race whatever the pick opens. A
+     * close that came with an address change (a tab press, a link) is a
+     * navigation, not a pick: checked a task later, once the shell has written
+     * the address, it leaves the Back to land where it lands.
      */
     passWhenClosed?: boolean;
     /**
@@ -477,8 +480,11 @@ export function usePhoneBackEntry(
 
   /** The history's length when the page took its entry: no frame's entries above it can outnumber what it grew by since. */
   const heldLengthRef = useRef(0);
+  /** The address when the page took its entry. */
+  const hrefRef = useRef('');
   const hold = (token: string): void => {
     tokenRef.current = token;
+    hrefRef.current = location.href;
     passing.delete(token);
     pushedRef.current = true;
     heldLengthRef.current = history.length;
@@ -511,7 +517,16 @@ export function usePhoneBackEntry(
         token !== null &&
         entryState()?.[PAGE] === token
       ) {
-        passing.add(token);
+        const href = hrefRef.current;
+        setTimeout(() => {
+          if (
+            !pushedRef.current &&
+            entryState()?.[PAGE] === token &&
+            location.href === href
+          ) {
+            passing.add(token);
+          }
+        }, 0);
       }
       letGo();
       aboveRef.current = null;

@@ -714,6 +714,27 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     expect(onPage).toHaveBeenCalledTimes(1);
   });
 
+  it('lets the Back land where it lands when the sheet closed with an address change, as a tab press does', async () => {
+    const onPage = vi.fn();
+    const onSheet = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet });
+    await drawSheet({ sheet: true, onPage, onSheet });
+
+    await act(async () => {
+      root.render(<Sheet sheet={false} onPage={onPage} onSheet={onSheet} />);
+      history.replaceState(history.state, '', '#/tasks');
+    });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+    await backAndSettle();
+
+    expect(onPage).not.toHaveBeenCalled();
+    expect(onSheet).not.toHaveBeenCalled();
+  });
+
   it('leaves an entry its next sheet adopted to that sheet, so Back closes the sheet alone', async () => {
     const onPage = vi.fn();
     const onSheet = vi.fn();

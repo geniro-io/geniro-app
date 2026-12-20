@@ -1053,6 +1053,7 @@ describe('Popover — focus the user moved elsewhere is left alone', () => {
             Other
           </button>
         ) : null}
+        <iframe title="Artifact page" />
         {handsOver && open ? <HandsFocusOnLeaving to={otherRef} /> : null}
       </>
     );
@@ -1105,6 +1106,22 @@ describe('Popover — focus the user moved elsewhere is left alone', () => {
     expect(document.activeElement).toBe(other);
   });
 
+  it('leaves focus in a frame the app gets no focus event from when the popover closes', async () => {
+    const view = mount();
+    const frame = document.querySelector('iframe')!;
+    frame.contentDocument!.body.innerHTML = '<input />';
+    view.button('Stop 1').focus();
+    frame.contentDocument!.querySelector('input')!.focus();
+    expect(document.activeElement).toBe(frame);
+
+    await act(async () => {
+      view.handles().close();
+    });
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    expect(document.activeElement).toBe(frame);
+  });
+
   it('gives focus to the trigger when focus is on nothing as it closes', async () => {
     const view = mount();
     view.button('Stop 1').focus();
@@ -1140,6 +1157,73 @@ describe('Popover — focus the user moved elsewhere is left alone', () => {
 
     expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
     expect(document.activeElement).toBe(other);
+  });
+});
+
+describe('Popover — the trigger leaves before the popover', () => {
+  interface Handles {
+    dropTrigger: () => void;
+    dropRow: () => void;
+  }
+
+  function Anchored({
+    onReady,
+  }: {
+    onReady: (handles: Handles) => void;
+  }): React.JSX.Element {
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const [anchored, setAnchored] = React.useState(true);
+    const [row, setRow] = React.useState(true);
+    React.useEffect(() => {
+      onReady({
+        dropTrigger: () => setAnchored(false),
+        dropRow: () => setRow(false),
+      });
+    }, [onReady]);
+    return (
+      <>
+        <main data-focus-home />
+        {anchored ? (
+          <button ref={trigger} type="button">
+            Answer
+          </button>
+        ) : null}
+        <Popover
+          open
+          onClose={() => undefined}
+          triggerRef={trigger}
+          label="Answer">
+          {row ? <button type="button">Send</button> : null}
+        </Popover>
+      </>
+    );
+  }
+
+  it('gives focus to the content region when the row that held it goes and the trigger is already gone', async () => {
+    let handles: Handles | null = null;
+    render(
+      <Anchored
+        onReady={(each) => {
+          handles = each;
+        }}
+      />,
+    );
+    const send = Array.from(document.querySelectorAll('button')).find(
+      (each) => each.textContent === 'Send',
+    )!;
+    send.focus();
+    await act(async () => {
+      handles!.dropTrigger();
+    });
+    expect(document.activeElement).toBe(send);
+
+    await act(async () => {
+      handles!.dropRow();
+    });
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-focus-home]'),
+    );
   });
 });
 

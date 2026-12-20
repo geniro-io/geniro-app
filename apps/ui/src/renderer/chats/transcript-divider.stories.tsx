@@ -45,8 +45,35 @@ export const LoadingConversation: Story = {
   render: () => <TranscriptDivider>Loading conversation…</TranscriptDivider>,
 };
 
+const Block = ({ children }: { children: string }): React.JSX.Element => (
+  <div className="rounded-card bg-card px-3 py-3 text-[13px]">{children}</div>
+);
+
 export const NewMessages: Story = {
-  render: () => <NewMessagesDivider />,
+  render: () => (
+    <div className="flex flex-col gap-2.5">
+      <Block>Team activity · 1 call</Block>
+      <div className="flex flex-col gap-2.5">
+        <NewMessagesDivider />
+        <Block>Team activity · 2 calls</Block>
+      </div>
+    </div>
+  ),
+};
+
+export const NewMessagesOnPhone: Story = {
+  decorators: [
+    (story) => <div className="w-[360px] rounded-md border p-2">{story()}</div>,
+  ],
+  render: () => (
+    <div className="flex flex-col gap-2.5">
+      <Block>Team activity · 1 call</Block>
+      <div className="flex flex-col gap-2.5">
+        <NewMessagesDivider />
+        <Block>Team activity · 2 calls</Block>
+      </div>
+    </div>
+  ),
 };
 
 export const LateScriptResult: Story = {

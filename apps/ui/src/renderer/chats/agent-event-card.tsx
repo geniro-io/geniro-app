@@ -481,8 +481,6 @@ function standingAttention(standing: AgentStanding): ThreadAttention {
   switch (standing.status) {
     case 'needs-input':
       return 'question';
-    case 'monitoring':
-      return 'monitoring';
     case 'stalled':
       return 'blocked';
     default:
@@ -690,7 +688,6 @@ const MONITOR_BLOCK_STATUS: Record<ThreadStatusView['attention'], BlockStatus> =
     done: 'done',
     blocked: 'error',
     question: 'waiting',
-    monitoring: 'waiting',
     inactive: 'stopped',
     quiet: 'stopped',
   };

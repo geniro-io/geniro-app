@@ -7,7 +7,7 @@ import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
-import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { phoneBackSettling, usePhoneBackEntry } from '../use-phone-back-entry';
 import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
@@ -18,6 +18,7 @@ import {
   focusOnNothing,
   returnTargetOf,
 } from './return-focus';
+import { Spinner } from './spinner';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -61,6 +62,42 @@ function isTypedInput(target: EventTarget): boolean {
         target.type,
       ))
   );
+}
+
+/**
+ * How long after a tap closes a full-screen view a tap on the same spot is
+ * swallowed: the second tap of a double tap would otherwise land on what the
+ * view covered (the thread header's ⋯ under its ×) once a Navigation API
+ * closes it between the two taps. A tap anywhere else (a tab) goes through.
+ */
+export const DOUBLE_TAP_MS = 400;
+
+/** How far from the × a tap still counts as the second tap of a double tap. */
+export const DOUBLE_TAP_SLOP_PX = 24;
+
+function swallowFollowingTap(near: DOMRect): void {
+  const types = ['pointerdown', 'pointerup', 'click'] as const;
+  const swallow = (event: Event): void => {
+    const { clientX, clientY } = event as MouseEvent;
+    if (
+      clientX < near.left - DOUBLE_TAP_SLOP_PX ||
+      clientX > near.right + DOUBLE_TAP_SLOP_PX ||
+      clientY < near.top - DOUBLE_TAP_SLOP_PX ||
+      clientY > near.bottom + DOUBLE_TAP_SLOP_PX
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  for (const type of types) {
+    window.addEventListener(type, swallow, true);
+  }
+  setTimeout(() => {
+    for (const type of types) {
+      window.removeEventListener(type, swallow, true);
+    }
+  }, DOUBLE_TAP_MS);
 }
 
 /**
@@ -208,7 +245,11 @@ export function Dialog({
     }
     typedRef.current = false;
     return registerOverlayCloser(
-      () => onCloseRef.current(),
+      () => {
+        if (!phoneBackSettling()) {
+          onCloseRef.current();
+        }
+      },
       () => typedRef.current,
     );
   }, [open, dismissible]);
@@ -296,11 +337,24 @@ export function Dialog({
           !fullScreen &&
           limitedByTabBar &&
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
-        leaving && 'opacity-0',
       )}
       onClick={dismissible && !closeHeld ? close : undefined}>
-      <div className="absolute inset-0 bg-overlay" aria-hidden="true" />
+      <div
+        className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
+        aria-hidden="true"
+      />
       {limitedByTabBar ? <TabBarScrim /> : null}
+      {leaving ? (
+        <div
+          role="status"
+          data-slot="dialog-leaving"
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <span className="inline-flex h-[32px] items-center gap-[8px] rounded-full bg-popover px-[12px] text-[12.5px] text-foreground shadow-panel-md">
+            <Spinner className="size-[14px] text-info" />
+            Closing the page…
+          </span>
+        </div>
+      ) : null}
       <div
         ref={cardRef}
         tabIndex={-1}
@@ -322,7 +376,7 @@ export function Dialog({
           // edge went unused, so the list showed fewer rows than it could.
           'relative z-10 flex max-h-full w-full max-w-[400px] animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
           fullScreen && 'h-full max-w-none rounded-none border-0 shadow-none',
-          leaving && 'pointer-events-none',
+          leaving && 'pointer-events-none opacity-0',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>
@@ -368,7 +422,22 @@ export function Dialog({
               )}
               aria-label="Close"
               aria-disabled={closeHeld || undefined}
-              onClick={closeHeld ? undefined : close}>
+              onClick={
+                closeHeld
+                  ? undefined
+                  : (event) => {
+                      if (
+                        isViewer &&
+                        (event.nativeEvent as Partial<PointerEvent>)
+                          .pointerType === 'touch'
+                      ) {
+                        swallowFollowingTap(
+                          event.currentTarget.getBoundingClientRect(),
+                        );
+                      }
+                      close();
+                    }
+              }>
               <X
                 className={isViewer ? VIEWER_HEADER_GLYPH_CLASS : 'size-[16px]'}
               />

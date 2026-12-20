@@ -191,11 +191,11 @@ describe('MemberEventCard', () => {
   });
 
   it.each([
-    ['finished', 'finished', 'text-success'],
-    ['answered', 'answered', 'text-success'],
-    ['failed', 'failed', 'text-destructive'],
-    ['asked', 'asking', 'text-warning'],
-    ['no-answer', 'no answer', 'text-destructive'],
+    ['finished', 'finished', 'bg-success-soft'],
+    ['answered', 'answered', 'bg-success-soft'],
+    ['failed', 'failed', 'bg-destructive-soft'],
+    ['asked', 'asking', 'bg-attention-soft'],
+    ['no-answer', 'no answer', 'bg-destructive-soft'],
   ] as const)('chips a %s event as "%s" in its tone', (kind, chip, tone) => {
     const el = render(
       <MemberEventCard

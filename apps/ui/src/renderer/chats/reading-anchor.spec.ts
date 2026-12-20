@@ -7,6 +7,8 @@ import {
   READING_ANCHOR_MAX_MS,
   READING_ANCHOR_SETTLE_MS,
   type ReadingAnchorClock,
+  readReadingPlace,
+  restoreReadingPlace,
 } from './reading-anchor';
 
 /**
@@ -449,5 +451,109 @@ describe('holdReadingPlace', () => {
     setOffset(2, 1_200);
     clock.step();
     expect(scroller.scrollTop).toBe(550);
+  });
+});
+
+describe('readReadingPlace and restoreReadingPlace', () => {
+  const FOOTPRINT = 43.375;
+
+  function lineBeforeRow(
+    scroller: HTMLElement,
+    rows: HTMLElement[],
+    index: number,
+    top: number,
+  ): HTMLElement {
+    const line = document.createElement('div');
+    line.setAttribute('data-slot', 'new-messages-divider');
+    line.getBoundingClientRect = () => ({ top, bottom: top + 34 }) as DOMRect;
+    scroller.insertBefore(line, rows[index]!);
+    return line;
+  }
+
+  it('pays back a line that appears above the view with the gap it brings, to the pixel', () => {
+    const { scroller, rows, setOffset } = makeScroller([0, 300, 1_000]);
+    scroller.scrollTop = 250;
+    const before = rows[1]!.getBoundingClientRect().top;
+    const place = readReadingPlace(scroller)!;
+
+    lineBeforeRow(scroller, rows, 0, 0);
+    setOffset(0, FOOTPRINT);
+    setOffset(1, 300 + FOOTPRINT);
+    setOffset(2, 1_000 + FOOTPRINT);
+
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+    expect(scroller.scrollTop).toBe(250 + FOOTPRINT);
+    expect(rows[1]!.getBoundingClientRect().top).toBe(before);
+  });
+
+  it('takes back what a line that goes from above the view leaves behind', () => {
+    const { scroller, rows, setOffset } = makeScroller([
+      FOOTPRINT,
+      300 + FOOTPRINT,
+      1_000 + FOOTPRINT,
+    ]);
+    const line = lineBeforeRow(scroller, rows, 0, 0);
+    scroller.scrollTop = 250 + FOOTPRINT;
+    const before = rows[1]!.getBoundingClientRect().top;
+    const place = readReadingPlace(scroller)!;
+
+    line.remove();
+    setOffset(0, 0);
+    setOffset(1, 300);
+    setOffset(2, 1_000);
+
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+    expect(scroller.scrollTop).toBe(250);
+    expect(rows[1]!.getBoundingClientRect().top).toBe(before);
+  });
+
+  it('adds nothing to what the browser already did when a reader at the bottom lost content above them', () => {
+    const { scroller, rows, setOffset } = makeScroller([FOOTPRINT, 300, 1_000]);
+    scroller.scrollTop = 400;
+    const before = rows[1]!.getBoundingClientRect().top;
+    const place = readReadingPlace(scroller)!;
+
+    setOffset(0, 0);
+    setOffset(1, 300 - FOOTPRINT);
+    setOffset(2, 1_000 - FOOTPRINT);
+    scroller.scrollTop = 400 - FOOTPRINT;
+
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+    expect(scroller.scrollTop).toBe(400 - FOOTPRINT);
+    expect(rows[1]!.getBoundingClientRect().top).toBe(before);
+  });
+
+  it('moves nothing for a line that appears below the view', () => {
+    const { scroller, rows, setOffset } = makeScroller([0, 300, 5_000]);
+    scroller.scrollTop = 250;
+    const place = readReadingPlace(scroller)!;
+
+    lineBeforeRow(scroller, rows, 2, 4_900);
+    setOffset(2, 5_000 + FOOTPRINT);
+
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+    expect(scroller.scrollTop).toBe(250);
+  });
+
+  it('never takes the line for the row the reader is reading', () => {
+    const { scroller, rows } = makeScroller([0, 300, 1_000]);
+    scroller.scrollTop = 250;
+    lineBeforeRow(scroller, rows, 1, 300);
+
+    expect(readReadingPlace(scroller)?.element).toBe(rows[1]);
+  });
+
+  it('finds a row that was drawn again under the same key, and answers false for one that is gone', () => {
+    const { scroller, rows } = makeScroller([0, 300, 1_000]);
+    scroller.scrollTop = 250;
+    const place = readReadingPlace(scroller)!;
+
+    const again = rows[1]!.cloneNode() as HTMLElement;
+    again.getBoundingClientRect = rows[1]!.getBoundingClientRect;
+    rows[1]!.replaceWith(again);
+    expect(restoreReadingPlace(scroller, place)).toBe(true);
+
+    again.remove();
+    expect(restoreReadingPlace(scroller, place)).toBe(false);
   });
 });

@@ -96,7 +96,12 @@ describe('ChatHeader', () => {
       <ChatHeader
         {...baseProps}
         systemKind="Team builder"
-        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen }}
+        systemSource={{
+          prefix: 'Team',
+          label: 'Dev Team',
+          action: 'Open the team',
+          onOpen,
+        }}
       />,
     );
     expect(
@@ -106,7 +111,7 @@ describe('ChatHeader', () => {
       '[data-slot="system-source-chip"]',
     );
     expect(chip?.getAttribute('aria-label')).toBe('Team: Dev Team');
-    expect(chip?.textContent).toContain('Open the thread');
+    expect(chip?.textContent).toBe('Open the team');
     act(() => {
       chip!.click();
     });
@@ -128,7 +133,12 @@ describe('ChatHeader', () => {
         {...baseProps}
         status="completed"
         systemKind="Team analysis"
-        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen: vi.fn() }}
+        systemSource={{
+          prefix: 'Team',
+          label: 'Dev Team',
+          action: 'Open the team',
+          onOpen: vi.fn(),
+        }}
         systemActions={systemChatActions('team_analysis', on)}
         workedMs={252_000}
         turnCount={6}
@@ -335,7 +345,12 @@ describe('ChatHeader', () => {
         {...baseProps}
         status="completed"
         systemKind="System analysis"
-        systemSource={{ prefix: 'System', label: 'Dev Team', onOpen: vi.fn() }}
+        systemSource={{
+          prefix: 'System',
+          label: 'Dev Team',
+          action: 'Open the team',
+          onOpen: vi.fn(),
+        }}
         systemActions={systemChatActions('system_analysis', {
           onNewAnalysis: vi.fn<() => void>(),
           onNewSystemAnalysis: vi.fn<() => void>(),
@@ -669,6 +684,7 @@ describe('ChatHeader', () => {
             systemSource={{
               prefix: 'Team',
               label: 'Dev Team',
+              action: 'Open the thread',
               onOpen: vi.fn(),
             }}
           />,
@@ -691,7 +707,12 @@ describe('ChatHeader', () => {
         {...baseProps}
         status="completed"
         systemKind="Team analysis"
-        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen: vi.fn() }}
+        systemSource={{
+          prefix: 'Team',
+          label: 'Dev Team',
+          action: 'Open the thread',
+          onOpen: vi.fn(),
+        }}
       />,
     );
     expect(

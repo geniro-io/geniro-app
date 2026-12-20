@@ -457,6 +457,8 @@ export interface ChatRunScope {
   onLiveUnsentRef?: RefObject<
     (runId: string, deliveryIds: string[], rowId: string) => void
   >;
+  /** Told of each row taken into the open thread, and whether it arrived live or was read back. */
+  onRowRef?: RefObject<(row: ChatItem, live: boolean) => void>;
   /**
    * How many items one fetch brings back (`Settings.historyPageSize`); absent
    * means {@link HISTORY_PAGE}. Only the transcript's own rows depend on it —
@@ -821,6 +823,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     drainQueueRef,
     onTurnEndRef,
     onLiveUnsentRef,
+    onRowRef,
     historyPageSize = HISTORY_PAGE,
     pageCap,
     follows,
@@ -1276,6 +1279,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
     onHeld,
     atTail: () => !awayFromTailRef.current,
     onRow: (item, live) => {
+      onRowRef?.current(item, live);
       if (live && item.kind === 'system') {
         const unsent = unsentMessageIds(item.payload);
         if (unsent.length > 0) {

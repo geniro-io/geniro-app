@@ -9,7 +9,7 @@ const STATUSES: ThreadCardStatus[] = ['working', 'waiting', 'idle', 'failed'];
 
 const ATTENTION_OF: Record<ThreadCardStatus, ThreadAttention> = {
   working: 'working',
-  monitoring: 'monitoring',
+  monitoring: 'working',
   waiting: 'question',
   idle: 'quiet',
   failed: 'blocked',
@@ -41,7 +41,7 @@ export function graphThreadsOf(count: number): GraphThread[] {
   return Array.from({ length: count }, (_, index) => {
     const n = index + 1;
     const status = STATUSES[index % STATUSES.length]!;
-    const still = index % 5 === 4;
+    const still = index % 5 === 4 && status !== 'working';
     const project =
       index % 7 === 6 ? null : FIXTURE_PROJECTS[index % 2 === 0 ? 0 : 1]!;
     return {

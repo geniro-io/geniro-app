@@ -291,8 +291,28 @@ function endHold(token: string): void {
  * one step further, so the Back that popped the closed sheet's entry closes
  * the page under it.
  */
-const passing = new Set<string>();
+const passing = new Map<string, string>();
 let passingHeard = false;
+
+/**
+ * The address of the entry a Back just popped, where the browser lists this
+ * document's entries; `null` where it does not. A closed sheet's entry the
+ * shell has since rewritten to another view's address (a tab pressed after
+ * the pick) is that view's entry now, and its Back takes no step further.
+ */
+function poppedHref(): string | null | false {
+  const navigation = (window as { navigation?: Navigation }).navigation;
+  const index = navigation?.currentEntry?.index;
+  if (navigation === undefined || index === undefined) {
+    return null;
+  }
+  return navigation.entries()[index + 1]?.url ?? false;
+}
+
+/** A view switch (a tab pressed) makes every closed sheet's entry part of the view it left: none takes a step further. */
+export function forgetSheetSteps(): void {
+  passing.clear();
+}
 
 function hearPassing(): void {
   if (passingHeard) {
@@ -305,8 +325,10 @@ function hearPassing(): void {
     if (typeof under !== 'string' || !passing.has(under)) {
       return;
     }
+    const href = passing.get(under);
     passing.delete(under);
-    if (!holdsEntry(state)) {
+    const popped = poppedHref();
+    if (!holdsEntry(state) && (popped === null || popped === href)) {
       goBack(1);
     }
   });
@@ -524,7 +546,7 @@ export function usePhoneBackEntry(
             entryState()?.[PAGE] === token &&
             location.href === href
           ) {
-            passing.add(token);
+            passing.set(token, href);
           }
         }, 0);
       }

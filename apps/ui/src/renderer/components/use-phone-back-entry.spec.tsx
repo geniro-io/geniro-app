@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import {
+  forgetSheetSteps,
   FRAME_STEP_MS,
   HELD_BACKS,
   HISTORY_CAP,
@@ -733,6 +734,53 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
 
     expect(onPage).not.toHaveBeenCalled();
     expect(onSheet).not.toHaveBeenCalled();
+  });
+
+  it('takes no step past a picked sheet’s entry once a tab press has made it the next view’s', async () => {
+    const onPage = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: true, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    forgetSheetSteps();
+    history.replaceState(history.state, '', '#/tasks');
+    await backAndSettle();
+
+    expect(onPage).not.toHaveBeenCalled();
+  });
+
+  it('takes no step past a picked sheet’s entry the shell rewrote to another view’s address, as the browser lists it', async () => {
+    const onPage = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: true, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+    const rewritten = new URL('#/tasks', location.href).href;
+    history.replaceState(history.state, '', '#/tasks');
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: {
+        currentEntry: { index: 1 },
+        entries: () => [{ url: '' }, { url: '' }, { url: rewritten }],
+        traverseTo: () => {
+          history.back();
+          return { committed: Promise.resolve(), finished: Promise.resolve() };
+        },
+      },
+    });
+
+    await backAndSettle();
+
+    expect(onPage).not.toHaveBeenCalled();
   });
 
   it('leaves an entry its next sheet adopted to that sheet, so Back closes the sheet alone', async () => {

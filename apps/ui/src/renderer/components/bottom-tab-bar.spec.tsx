@@ -7,6 +7,7 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
 import { registerOverlayCloser } from './overlay-closers';
+import * as backEntry from './use-phone-back-entry';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -64,6 +65,18 @@ describe('BottomTabBar', () => {
 
     expect(order).toEqual(['close', 'navigate more']);
     unregister();
+  });
+
+  it('drops the Back step of every picked sheet as it switches view, whose entry becomes the next view’s', () => {
+    const forget = vi.spyOn(backEntry, 'forgetSheetSteps');
+    const el = render('chats');
+
+    act(() => {
+      tabNamed(el, 'Tasks').click();
+    });
+
+    expect(forget).toHaveBeenCalledTimes(1);
+    forget.mockRestore();
   });
 
   it('offers exactly five tabs in order, each with its visible label', () => {

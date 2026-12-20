@@ -979,6 +979,170 @@ describe('Popover — the row holding focus leaves', () => {
   });
 });
 
+describe('Popover — focus the user moved elsewhere is left alone', () => {
+  interface Handles {
+    dropOther: () => void;
+    close: () => void;
+    unmount: () => void;
+  }
+
+  function HandsFocusOnLeaving({
+    to,
+  }: {
+    to: React.RefObject<HTMLElement | null>;
+  }): null {
+    React.useLayoutEffect(
+      () => () => {
+        to.current?.focus();
+      },
+      [to],
+    );
+    return null;
+  }
+
+  function WithOther({
+    onReady,
+    handsOver = false,
+  }: {
+    onReady: (handles: Handles) => void;
+    handsOver?: boolean;
+  }): React.JSX.Element {
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const otherRef = React.useRef<HTMLButtonElement>(null);
+    const [open, setOpen] = React.useState(true);
+    const [other, setOther] = React.useState(true);
+    const [rows, setRows] = React.useState([1, 2]);
+    const [mounted, setMounted] = React.useState(true);
+    React.useEffect(() => {
+      onReady({
+        dropOther: () => setOther(false),
+        close: () => setOpen(false),
+        unmount: () => setMounted(false),
+      });
+    }, [onReady]);
+    return (
+      <>
+        <span className="relative">
+          <button
+            ref={trigger}
+            type="button"
+            onClick={() => setOpen((was) => !was)}>
+            Shells
+          </button>
+          {mounted ? (
+            <Popover
+              open={open}
+              onClose={() => setOpen(false)}
+              triggerRef={trigger}
+              label="Shells">
+              {rows.map((row) => (
+                <button
+                  key={row}
+                  type="button"
+                  onClick={() =>
+                    setRows((was) => was.filter((each) => each !== row))
+                  }>
+                  Stop {row}
+                </button>
+              ))}
+            </Popover>
+          ) : null}
+        </span>
+        {other ? (
+          <button ref={otherRef} type="button">
+            Other
+          </button>
+        ) : null}
+        {handsOver && open ? <HandsFocusOnLeaving to={otherRef} /> : null}
+      </>
+    );
+  }
+
+  function mount(handsOver = false): {
+    handles: () => Handles;
+    button: (label: string) => HTMLButtonElement;
+  } {
+    let handles: Handles | null = null;
+    render(
+      <WithOther
+        handsOver={handsOver}
+        onReady={(each) => {
+          handles = each;
+        }}
+      />,
+    );
+    return {
+      handles: () => handles!,
+      button: (label) =>
+        Array.from(document.querySelectorAll('button')).find(
+          (each) => each.textContent === label,
+        )!,
+    };
+  }
+
+  it('does not pull focus to the trigger when an element outside the panel that held it leaves', async () => {
+    const view = mount();
+    view.button('Stop 1').focus();
+    view.button('Other').focus();
+
+    await act(async () => {
+      view.handles().dropOther();
+    });
+
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('keeps focus on the control it moved to when the row it left behind goes', async () => {
+    const view = mount();
+    const other = view.button('Other');
+    view.button('Stop 1').focus();
+    other.focus();
+
+    await act(async () => {
+      view.button('Stop 1').click();
+    });
+
+    expect(document.activeElement).toBe(other);
+  });
+
+  it('gives focus to the trigger when focus is on nothing as it closes', async () => {
+    const view = mount();
+    view.button('Stop 1').focus();
+    view.button('Stop 1').blur();
+
+    await act(async () => {
+      view.handles().close();
+    });
+
+    expect(document.activeElement).toBe(view.button('Shells'));
+  });
+
+  it('gives focus to the trigger when the popover unmounts while holding it', async () => {
+    const view = mount();
+    view.button('Stop 1').focus();
+
+    await act(async () => {
+      view.handles().unmount();
+    });
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    expect(document.activeElement).toBe(view.button('Shells'));
+  });
+
+  it('does not take focus back from a control that took it in the same commit as it closed', async () => {
+    const view = mount(true);
+    const other = view.button('Other');
+    view.button('Stop 1').focus();
+
+    await act(async () => {
+      view.handles().close();
+    });
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    expect(document.activeElement).toBe(other);
+  });
+});
+
 describe('Popover — a dialog opened from one of its rows', () => {
   function RowOpeningDialog({
     chipLeaves = false,

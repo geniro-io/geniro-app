@@ -9,11 +9,7 @@ import { closeOnFrameFocus } from './frame-focus';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
-import {
-  focusHomeIfLost,
-  focusOnNothing,
-  useReturnFocus,
-} from './return-focus';
+import { useReturnFocus } from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -304,14 +300,9 @@ export function Popover({
       return;
     }
     heldRef.current = null;
-    if (!focusOnNothing(document.activeElement)) {
-      return;
-    }
     const trigger = triggerRef?.current;
     if (trigger?.isConnected) {
       trigger.focus({ preventScroll: true });
-    } else {
-      focusHomeIfLost();
     }
   });
 

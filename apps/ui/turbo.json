@@ -2,11 +2,25 @@
   "$schema": "https://turborepo.org/schema.json",
   "extends": ["//"],
   // No `^build`: the UI imports no workspace package (eslint's
-  // no-restricted-imports holds that). `build` keeps it for packaging.
-  // The daemon files below are read from disk by UI specs, so they are
-  // inputs of every UI test task.
+  // no-restricted-imports holds that), so a daemon or package edit leaves its
+  // build, type-check, lint and tests as they were. The `@geniro/daemon`
+  // dependency in package.json orders `dev` alone. Packaging builds every
+  // workspace itself (`turbo run build` in scripts/build-mac.mjs).
+  // The daemon files below and the Storybook setup are read from disk by UI
+  // specs, so they are inputs of every UI test task.
   "tasks": {
     "build": {
+      "dependsOn": [],
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "scripts/changelog.ts",
+        "$TURBO_ROOT$/CHANGELOG.md",
+        "$TURBO_ROOT$/changelog/**"
+      ]
+    },
+    // `.storybook/main.ts` loads the changelog plugin, which reads these files
+    // for any story that reaches the changelog.
+    "build-storybook": {
       "inputs": [
         "$TURBO_EXTENDS$",
         "scripts/changelog.ts",
@@ -16,13 +30,25 @@
     },
     "check-types": {
       "dependsOn": [],
-      "inputs": ["$TURBO_EXTENDS$", "scripts/**"]
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "scripts/**",
+        ".storybook/**",
+        "electron.vite.config.ts"
+      ]
+    },
+    // `eslint src .storybook`, so the story setup is an input, and no `^build`
+    // for the reason above: the UI reads no workspace package's source.
+    "lint": {
+      "dependsOn": [],
+      "inputs": ["$TURBO_EXTENDS$", ".storybook/**"]
     },
     "test": {
       "dependsOn": [],
       "inputs": [
         "$TURBO_EXTENDS$",
         "scripts/**",
+        ".storybook/**",
         "$TURBO_ROOT$/CHANGELOG.md",
         "$TURBO_ROOT$/changelog/**",
         "$TURBO_ROOT$/apps/daemon/src/utils/handshake.ts",
@@ -47,30 +73,7 @@
       "inputs": [
         "$TURBO_EXTENDS$",
         "scripts/**",
-        "$TURBO_ROOT$/CHANGELOG.md",
-        "$TURBO_ROOT$/changelog/**",
-        "$TURBO_ROOT$/apps/daemon/src/utils/handshake.ts",
-        "$TURBO_ROOT$/apps/daemon/src/utils/stop-cause.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/chat.types.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/services/local-image.service.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/hidden-text.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/own-work-folders.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/pull-request-ref.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/agent-instructions.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-page.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/artifact-runtime.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/agents/utils/child-locale.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/mcp-registry/utils/secret-like.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/migrations/migrations.types.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/tasks/utils/task-worktree.ts",
-        "$TURBO_ROOT$/apps/daemon/src/v1/teams/utils/prompt-cache-standing.ts"
-      ]
-    },
-    "test:cov": {
-      "dependsOn": [],
-      "inputs": [
-        "$TURBO_EXTENDS$",
-        "scripts/**",
+        ".storybook/**",
         "$TURBO_ROOT$/CHANGELOG.md",
         "$TURBO_ROOT$/changelog/**",
         "$TURBO_ROOT$/apps/daemon/src/utils/handshake.ts",

@@ -103,7 +103,8 @@ pnpm --filter @geniro/ui test:unit src/shared/themes.spec.ts   # one spec, path 
 pnpm test:cov                                    # coverage, vendored packages only (common, http-server, metrics); the apps define no `test:cov`
 ```
 
-- `apps/ui/turbo.json` drops `^build` from the UI's `check-types` and test tasks, so a daemon-only edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces, and while every file outside `apps/ui` that a UI spec reads from disk (the daemon sources its twin checks read) is listed in the `inputs` of the UI test tasks there; a change that needs an import restores `^build` there and lifts the rule, and a spec that reads a new daemon file adds it to those `inputs`.
+- `apps/ui/turbo.json` drops `^build` from the UI's `build`, `check-types`, `lint` and test tasks, so a daemon or package edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces; a change that needs an import restores `^build` there and lifts the rule.
+- A cached task is only as honest as its `inputs`: every file outside a workspace's `src/` that one of its tasks reads must be listed there. The root `turbo.json` lists the eslint, prettier and vitest files, `apps/ui/turbo.json` the daemon sources the UI specs read, `apps/daemon/turbo.json` the `site/` and UI files the daemon specs read. A spec that reads a new file outside its workspace adds it to those `inputs`; `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
 
 ### Seeding a throwaway profile
 
@@ -150,6 +151,7 @@ pnpm full-check         # must pass
 ```
 
 - It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration. `build:tests`, `test:integration` and `test:e2e*` are placeholders no workspace implements yet.
+- `node scripts/perf/full-check-steps.mjs` runs those steps one at a time, each with its whole output in a log file, and prints each step's wall and CPU seconds. Turbo's local cache is shared by every worktree of the clone, so a cold run needs `TURBO_CACHE_DIR` pointed at an empty folder (`scripts/perf/README.md`).
 - CI (`.github/workflows/ci.yaml`) and `full-check` both run `lint` without fixing, so run `pnpm lint:fix` and commit its changes when lint fails. CI also runs `pnpm build-storybook`, the only gate that compiles story files, and runs `rebuild:native` before `test:unit`.
 - `turbo.json` sets `agentGuidance: false`. If turbo ever injects a managed block into `AGENTS.md`, delete it by hand.
 
@@ -259,6 +261,8 @@ pnpm commit             # conventional commit via commitizen
 The rules under `.claude/rules/` are part of this file's contract. Claude Code loads each one by itself when a file under its `paths:` is touched; Cursor and Codex read generated copies (`.cursor/rules/<name>.mdc`, `.agents/skills/rule-<name>/SKILL.md`).
 
 On Codex, and on Cursor when the rule is not already in context, open `.claude/rules/INDEX.md` to find the rule for the path you are about to edit, and follow it.
+
+When the first file is not yet known, start at `docs/code-map.md`: task → rule → entry points → layers it crosses, with where the tests are and how to run them.
 
 A new rule gets its row in `.claude/rules/INDEX.md` in the same change, then `pnpm sync:agent-rules`; how a rule is written and generated is in that file.
 

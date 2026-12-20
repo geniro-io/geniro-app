@@ -2,7 +2,6 @@
 description: Lessons — reflection runs, the segments runner, proposals, the lessons check and its spend
 paths:
   - "apps/daemon/src/v1/lessons/**"
-  - "apps/daemon/src/v1/agents/**/extract-lessons*"
   - "apps/daemon/src/v1/agents/**/host-analysis*"
   - "apps/daemon/src/v1/mcp/tools/propose-lessons/**"
   - "apps/daemon/src/v1/mcp/tools/check-lessons/**"

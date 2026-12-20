@@ -6,6 +6,7 @@ import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { ClaudeModeProbe } from '../../agents/adapters/claude/claude.types';
 import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../../agents/adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from '../../agents/adapters/grok/grok.adapter';
 import { NO_CODE_MODE_BRIDGES } from '../../agents/chat.types';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
@@ -597,5 +598,22 @@ describe('CapabilitiesService — the interactive terminal', () => {
         new ClaudeAdapter().getConfig().approval.modes,
       );
     });
+  });
+});
+
+describe('CapabilitiesService — withheld commands', () => {
+  it("serves each CLI's own withheld commands with the sentence the user is told, and none for the rest", () => {
+    const grok = new GrokAdapter({ vocabularyStore: freshVocabularyStore() });
+    const rows = new CapabilitiesService(
+      new AgentAdapterRegistry([...registry().all().values(), grok]),
+    ).capabilitiesWire().withheldCommands;
+    const byAgent = new Map(rows.map((row) => [row.agent, row.commands]));
+    expect(byAgent.get('grok')).toEqual(grok.getConfig().withheldCommands);
+    expect(byAgent.get('grok')?.map((command) => command.name)).toEqual([
+      'always-approve',
+    ]);
+    expect(byAgent.get('claude')).toEqual([]);
+    expect(byAgent.get('cursor-agent')).toEqual([]);
+    expect(byAgent.get('codex')).toEqual([]);
   });
 });

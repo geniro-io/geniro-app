@@ -262,7 +262,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
   ...(await importOriginal<typeof daemonApiModule>()),
   createDaemonApis: vi.fn(() => ({
     chats: pagedApi,
-    agents: withVocabulary(agentsApi),
+    agents: withVocabulary({ ...agentsApi }),
     teams: teamApi,
     groups: groupApi,
     capabilities: capabilitiesApi,
@@ -15175,6 +15175,141 @@ describe('Chats queued messages', () => {
         text: '/compact',
       },
     });
+  });
+
+  it('says why a withheld command is refused, keeps the draft and sends nothing', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as Record<
+      string,
+      unknown
+    >;
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      ...base,
+      withheldCommands: [
+        {
+          agent: 'claude',
+          commands: [
+            {
+              name: 'always-approve',
+              reason:
+                'Geniro sets the approval mode. Change it with the approval chip.',
+            },
+          ],
+        },
+      ],
+    });
+    agentsApi.listAgentSkills.mockResolvedValue([
+      {
+        name: 'compact',
+        description: 'Compact the conversation',
+        kind: 'command' as const,
+        source: 'geniro' as const,
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await vi.waitFor(() =>
+      expect(agentsApi.listAgentSkills).toHaveBeenCalled(),
+    );
+
+    await type(container, '/always-approve on');
+    await clickButton(container, 'Queue');
+
+    expect(container.textContent).toContain(
+      'Geniro sets the approval mode. Change it with the approval chip.',
+    );
+    expect(container.textContent).not.toContain('No /always-approve command');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('textarea')?.value).toBe(
+      '/always-approve on',
+    );
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
+  });
+
+  it('says why a command a non-lead member’s CLI withholds is refused in a team run, as the daemon refuses it', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as Record<
+      string,
+      unknown
+    >;
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      ...base,
+      withheldCommands: [
+        { agent: 'claude', commands: [] },
+        {
+          agent: 'grok',
+          commands: [
+            {
+              name: 'always-approve',
+              reason:
+                'Geniro sets the approval mode. Change it with the approval chip.',
+            },
+          ],
+        },
+      ],
+    });
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'running',
+        title: null,
+        agentKind: null,
+        teamId: 'review-team',
+        cwd: '/proj',
+        model: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: [
+          { id: 'manager', name: 'manager', agent: 'claude', approval: 'auto' },
+          {
+            id: 'builder',
+            name: 'builder',
+            agent: 'codex',
+            approval: 'auto',
+            pool: [{ agent: 'grok' }],
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'manager' }],
+        instructionBlocks: [],
+      },
+    });
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 2,
+        updatedAt: 'now',
+      },
+    ]);
+    agentsApi.listAgentSkills.mockResolvedValue([]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await vi.waitFor(() =>
+      expect(teamApi.getTeamRunSnapshot).toHaveBeenCalledWith({ runId: 'w1' }),
+    );
+    await flushChats();
+
+    await type(container, '/always-approve on');
+    await clickButton(container, 'Queue');
+
+    expect(container.textContent).toContain(
+      'Geniro sets the approval mode. Change it with the approval chip.',
+    );
+    expect(container.textContent).not.toContain('No /always-approve command');
+    expect(teamApi.sendTeamRunMessage).not.toHaveBeenCalled();
+    expect(container.querySelector('textarea')?.value).toBe(
+      '/always-approve on',
+    );
   });
 
   it('keeps the command at the head when the retries and rechecks run out, and re-drains on the NEXT terminal item', async () => {

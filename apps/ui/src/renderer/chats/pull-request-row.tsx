@@ -14,6 +14,7 @@ import type {
   PullRequestRefResult,
 } from '../../shared/contracts';
 import {
+  GITHUB_HOST,
   parsePullRequestUrl,
   pullRequestKey,
   pullRequestLabel,
@@ -253,7 +254,7 @@ const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed', string> = {
 
 /** A tooltip with the sentence on what is missing under it, when the state could not be read. */
 const UNREAD_WORDS: Record<
-  NonNullable<PullRequestRefResult['unread']>,
+  Exclude<NonNullable<PullRequestRefResult['unread']>, 'not-found'>,
   string
 > = {
   pending: 'Reading its status…',
@@ -261,17 +262,31 @@ const UNREAD_WORDS: Record<
   failed: 'Status unavailable',
 };
 
-/** Why a pull request's state is not shown: being read, a missing CLI or access, or a host that did not answer. */
+function notFoundSentence({ ref }: PullRequestRefResult): string {
+  const noun = ref.kind === 'gitlab' ? 'merge request' : 'pull request';
+  return `No such ${noun} on ${ref.host ?? GITHUB_HOST}`;
+}
+
+/** Why a pull request's state is not shown: being read, a missing CLI or access, a host that did not answer or one that has no such pull request. */
 export function pullRequestUnreadText(result: PullRequestRefResult): string {
   if (result.access !== undefined) {
     return pullRequestAccessText(result.access);
   }
-  return UNREAD_WORDS[result.unread ?? 'failed'];
+  return result.unread === 'not-found'
+    ? notFoundSentence(result)
+    : UNREAD_WORDS[result.unread ?? 'failed'];
 }
 
 /** The short word a row stands in its title's place with while its state is unknown. */
 function unreadWord(result: PullRequestRefResult): string {
-  return result.unread === 'pending' ? 'Reading…' : 'Status unavailable';
+  switch (result.unread) {
+    case 'pending':
+      return 'Reading…';
+    case 'not-found':
+      return 'Not found';
+    default:
+      return 'Status unavailable';
+  }
 }
 
 /** Whether anything says why the state is missing; a surface that asked nothing has a bare number. */
@@ -285,7 +300,9 @@ function withAccess(text: string, result: PullRequestRefResult): string {
       ? `${text}\n${pullRequestUnreadText(result)}`
       : text;
   }
-  return result.unread === undefined || result.unread === 'pending'
+  return result.unread === undefined ||
+    result.unread === 'pending' ||
+    result.unread === 'not-found'
     ? text
     : `${text}\nNot refreshed — ${NO_ANSWER_REASONS[result.unread]}`;
 }

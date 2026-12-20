@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from './__fixtures__/agent-identities';
-import { agentIconName, agentShortName } from './agent-identity';
+import {
+  agentDisplayName,
+  agentIconName,
+  agentShortName,
+  IDENTITIES_NOT_KNOWN,
+  UNNAMED_AGENT,
+} from './agent-identity';
 
 describe('agentShortName', () => {
   it.each([
@@ -21,6 +27,15 @@ describe('agentShortName', () => {
 
   it('falls back to the kind for one the daemon did not report', () => {
     expect(agentShortName(PUBLISHED_IDENTITIES, 'gemini')).toBe('gemini');
+  });
+
+  it('names no command line while the app knows no identity yet', () => {
+    expect(agentShortName(IDENTITIES_NOT_KNOWN, 'cursor-agent')).toBe(
+      UNNAMED_AGENT,
+    );
+    expect(agentDisplayName(IDENTITIES_NOT_KNOWN, 'cursor-agent')).toBe(
+      UNNAMED_AGENT,
+    );
   });
 });
 

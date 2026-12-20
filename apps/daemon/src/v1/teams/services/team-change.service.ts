@@ -10,6 +10,7 @@ import type {
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { containsRule } from '../../agents/utils/instruction-policy';
 import {
   appliedCardOf,
@@ -181,16 +182,25 @@ export class TeamChangeService {
 
   constructor(
     private readonly em: EntityManager,
-    private readonly store: TeamStoreService,
-    private readonly itemDao: ItemDao,
+    private store: TeamStoreService,
+    private itemDao: ItemDao,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly instructionSizes: InstructionSizesService,
-    private readonly changeLog: TeamChangeLogService,
-    private readonly overlays: TeamOverlayService,
-    private readonly freshSessionBases: FreshSessionBaseService,
-    private readonly cliProfiles: CliProfilesService,
-    @Optional() private readonly knowledge?: KnowledgeService,
-  ) {}
+    private instructionSizes: InstructionSizesService,
+    private changeLog: TeamChangeLogService,
+    private overlays: TeamOverlayService,
+    private freshSessionBases: FreshSessionBaseService,
+    private cliProfiles: CliProfilesService,
+    @Optional() private knowledge?: KnowledgeService,
+  ) {
+    this.store = budgetedReads(store);
+    this.itemDao = budgetedReads(itemDao);
+    this.instructionSizes = budgetedReads(instructionSizes);
+    this.changeLog = budgetedReads(changeLog);
+    this.overlays = budgetedReads(overlays);
+    this.freshSessionBases = budgetedReads(freshSessionBases);
+    this.cliProfiles = budgetedReads(cliProfiles);
+    this.knowledge = knowledge && budgetedReads(knowledge);
+  }
 
   /**
    * The team as the library holds it now, the hash a save must quote, how

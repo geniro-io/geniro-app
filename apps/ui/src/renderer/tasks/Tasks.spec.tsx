@@ -277,6 +277,42 @@ describe('a paused autopilot on the every-project board', () => {
     }
   });
 
+  it("stands the phone autopilot chips' row right under the status tabs' press boxes and over the board's top padding, so a touch at a tab's bottom edge stays on the tab and each chip keeps its whole 40px box", async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 639px)',
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    try {
+      mocks.listProjects.mockResolvedValue([paused, waiting]);
+
+      const el = await board();
+
+      const tabs = el.querySelector<HTMLElement>(
+        'div.overflow-x-auto.sm\\:hidden',
+      )!;
+      const tabsClasses = tabs.className.split(/\s+/);
+      expect(tabsClasses).toEqual(
+        expect.arrayContaining(['pb-[5px]', '-mb-[5px]']),
+      );
+      const chips = el.querySelector<HTMLElement>(
+        '[data-slot="phone-paused-autopilots"]',
+      )!;
+      const chipsClasses = chips.className.split(/\s+/);
+      expect(chipsClasses).toEqual(
+        expect.arrayContaining([
+          'max-sm:py-[6px]',
+          'max-sm:-my-[6px]',
+          'max-sm:mt-[5px]',
+          'max-sm:relative',
+          'max-sm:z-[1]',
+        ]),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('stretches each phone status chip to a 40px press box, inside a row that has the room for it', async () => {
     mocks.listProjects.mockResolvedValue([paused]);
 

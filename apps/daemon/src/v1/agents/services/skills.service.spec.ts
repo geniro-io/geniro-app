@@ -272,6 +272,23 @@ describe('SkillsService', () => {
     ]);
   });
 
+  it("leaves out a command the CLI's adapter withholds, whatever its letter case", async () => {
+    const { service, cwd, harvest, cursor } = build();
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    harvest.record('cursor-agent', realpathSync(cwd), null, [
+      { name: 'always-approve', description: 'Skip all permission prompts' },
+      { name: 'Always-Approve', description: null },
+      { name: 'memory', description: 'Browse your memories' },
+    ]);
+
+    const skills = await service.list('cursor-agent', cwd);
+    expect(discovered(skills).map((skill) => skill.name)).toEqual(['memory']);
+  });
+
   it('fills a SCANNED entry’s missing description from the CLI’s report', async () => {
     // First occurrence still wins the entry — the row keeps `command`/`project`
     // — but a file with no frontmatter description scans to a bare name, and

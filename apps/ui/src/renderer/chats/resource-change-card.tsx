@@ -85,6 +85,15 @@ export interface ResourceCardRow {
   /** A folder or file path, drawn in the monospace face. */
   path?: boolean;
   vocabulary?: ResourceCardVocabulary;
+  /** The agent whose model list names the value, a model id. */
+  modelAgent?: string;
+}
+
+/** Each side's agent whose model list names its model: the whole value, or the value of its `line`. */
+export interface ResourceCardModelAgents {
+  was: string | null;
+  becomes: string | null;
+  line?: string;
 }
 
 export interface ResourceCardChange {
@@ -95,6 +104,7 @@ export interface ResourceCardChange {
   path?: boolean;
   vocabulary?: ResourceCardVocabulary;
   lineVocabulary?: LineVocabulary;
+  modelAgents?: ResourceCardModelAgents;
 }
 
 export interface ResourceCardConsequence {
@@ -232,6 +242,43 @@ function lineVocabularyOf(value: unknown): LineVocabulary | undefined {
   return lines;
 }
 
+function modelAgentsOf(value: unknown): ResourceCardModelAgents | undefined {
+  const record = recordOf(value);
+  if (record === null) {
+    return undefined;
+  }
+  const line = textOf(record.line);
+  return {
+    was: textOf(record.was),
+    becomes: textOf(record.becomes),
+    ...(line === null ? {} : { line }),
+  };
+}
+
+/** A value with its model id shown by the model menu's label: the whole value, or the value of its `line`. */
+export function namedModelValue(
+  value: string,
+  agent: string | null | undefined,
+  line: string | undefined,
+  modelNameOf: (agent: string, model: string) => string,
+): string {
+  if (agent === null || agent === undefined) {
+    return value;
+  }
+  if (line === undefined) {
+    return modelNameOf(agent, value);
+  }
+  const prefix = `${line}: `;
+  return value
+    .split('\n')
+    .map((each) =>
+      each.startsWith(prefix)
+        ? prefix + modelNameOf(agent, each.slice(prefix.length))
+        : each,
+    )
+    .join('\n');
+}
+
 function labelOf(
   choices: readonly { id?: string; value?: string; label: string }[],
   value: string,
@@ -366,6 +413,7 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
             value,
             path: row.path === true,
             vocabulary: vocabularyOf(row.vocabulary),
+            modelAgent: textOf(row.modelAgent) ?? undefined,
           };
     }),
     changes: listOf(record.changes, (change) => {
@@ -381,6 +429,7 @@ export function resourceCardOf(input: unknown): ResourceCard | null {
             path: change.path === true,
             vocabulary: vocabularyOf(change.vocabulary),
             lineVocabulary: lineVocabularyOf(change.lineVocabulary),
+            modelAgents: modelAgentsOf(change.modelAgents),
           };
     }),
     consequences: listOf(record.consequences, (item) => {
@@ -545,16 +594,28 @@ function memberLine(
 
 function ChangeValues({
   change,
+  modelNameOf,
 }: {
   change: ResourceCardChange;
+  modelNameOf: (agent: string, model: string) => string;
 }): React.JSX.Element | null {
   if (change.was === null && change.becomes === null) {
     return null;
   }
   const valueClass = change.path === true ? 'type-mono' : undefined;
-  const worded = (value: string): string =>
-    wordedValue(value, change.vocabulary, change.lineVocabulary);
-  const becomes = change.becomes === null ? null : worded(change.becomes);
+  const worded = (value: string, side: 'was' | 'becomes'): string =>
+    wordedValue(
+      namedModelValue(
+        value,
+        change.modelAgents?.[side],
+        change.modelAgents?.line,
+        modelNameOf,
+      ),
+      change.vocabulary,
+      change.lineVocabulary,
+    );
+  const becomes =
+    change.becomes === null ? null : worded(change.becomes, 'becomes');
   const emphasised =
     becomes !== null &&
     !becomes.includes('\n') &&
@@ -565,7 +626,7 @@ function ChangeValues({
         <div className="min-w-0 text-hint">
           <ClampedText
             slot="resource-value"
-            text={worded(change.was)}
+            text={worded(change.was, 'was')}
             lines={3}
             className={valueClass}
           />
@@ -605,10 +666,17 @@ export function ResourceChangeBody({
   pending: boolean;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
-  const modelNameOf = useModelNameLookup(
-    useContext(AgentsApiContext),
-    card.members.map((member) => member.agent),
-  );
+  const modelNameOf = useModelNameLookup(useContext(AgentsApiContext), [
+    ...card.members.map((member) => member.agent),
+    ...card.rows.flatMap((row) =>
+      row.modelAgent === undefined ? [] : [row.modelAgent],
+    ),
+    ...card.changes.flatMap((change) =>
+      [change.modelAgents?.was, change.modelAgents?.becomes].filter(
+        (agent): agent is string => typeof agent === 'string',
+      ),
+    ),
+  ]);
   return (
     <div className="flex flex-col gap-[8px]" data-slot="resource-change-body">
       {card.path === null ? null : (
@@ -628,7 +696,16 @@ export function ResourceChangeBody({
               <dd className="m-0 min-w-0 break-words text-foreground">
                 <ClampedText
                   slot="resource-value"
-                  text={wordedValue(row.value, row.vocabulary, undefined)}
+                  text={wordedValue(
+                    namedModelValue(
+                      row.value,
+                      row.modelAgent,
+                      undefined,
+                      modelNameOf,
+                    ),
+                    row.vocabulary,
+                    undefined,
+                  )}
                   lines={4}
                   className={row.path === true ? 'type-mono' : undefined}
                 />
@@ -652,7 +729,7 @@ export function ResourceChangeBody({
               <span className="font-medium text-foreground">
                 {change.label}
               </span>
-              <ChangeValues change={change} />
+              <ChangeValues change={change} modelNameOf={modelNameOf} />
             </li>
           ))}
         </ul>

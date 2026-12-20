@@ -41,7 +41,7 @@ export function InboxToggle({
         count > 0
           ? ATTENTION_CHIP_CLASS
           : 'text-muted-foreground is-hover:bg-card is-hover:text-foreground',
-        phone && 'h-[34px] px-[9px]',
+        phone && 'h-touch min-w-touch justify-center px-[9px]',
       )}>
       <Inbox
         aria-hidden="true"

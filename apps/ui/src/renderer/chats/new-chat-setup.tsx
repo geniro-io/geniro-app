@@ -1,6 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 
 /**
@@ -45,6 +46,7 @@ export function NewChatSetup({
               type="button"
               variant="ghost"
               size="icon"
+              className={PHONE_TOUCH_TILE_CLASS}
               aria-label="Back to chats"
               onClick={onBack}>
               <ChevronLeft aria-hidden="true" />

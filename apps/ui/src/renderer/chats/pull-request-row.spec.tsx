@@ -255,6 +255,48 @@ describe('a pull request whose state could not be read', () => {
     );
   });
 
+  it('says the pull request was not found, on its host, in the row and its tooltip', async () => {
+    await mount(
+      <PullRequestListRow
+        result={{ ref, pullRequest: null, unread: 'not-found' }}
+        showRepo={false}
+      />,
+    );
+    const row = container.querySelector('[data-slot="pull-request-list-row"]')!;
+    expect(
+      row.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Not found');
+    expect(row.textContent).not.toContain('Status unavailable');
+    expect(row.querySelector('.lucide-circle-dashed')).not.toBeNull();
+    expect(row.getAttribute('title')).toBe(
+      'o/r#70\nNo such pull request on github.com',
+    );
+  });
+
+  it('names the GitLab host and says merge request for one it did not find', async () => {
+    await mount(
+      <ThreadPullRequestRow
+        result={{
+          ref: {
+            ...ref,
+            kind: 'gitlab',
+            host: 'gitlab.example.com',
+            path: 'o/r',
+          },
+          pullRequest: null,
+          unread: 'not-found',
+        }}
+        showRepo={false}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Not found');
+    expect(container.innerHTML).toContain(
+      'No such merge request on gitlab.example.com',
+    );
+  });
+
   it('says it is reading while the first answer is out', async () => {
     await mount(
       <ThreadPullRequestRow

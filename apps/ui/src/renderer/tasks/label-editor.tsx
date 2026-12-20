@@ -1,4 +1,4 @@
-import { Plus, X } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
 
 import { LiveInput } from '../components/live-text-fields';
@@ -9,7 +9,7 @@ import {
 } from '../components/live-value';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { TaskLabel } from './task-chip';
+import { TaskLabel, TaskLabelRemove } from './task-chip';
 import { labelDotClass } from './task-labels';
 
 /**
@@ -68,7 +68,7 @@ export function LabelEditor({
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex flex-wrap items-center gap-1.5 max-sm:gap-y-[20px]">
       {labels.map((label) => (
         // The SAME pill the card draws (`task-label.tsx`), plus the one thing
         // an editor adds. Two renderings of one label is how the panel came to
@@ -83,15 +83,12 @@ export function LabelEditor({
           key={label}
           label={label}
           className="pr-0.5 [&_button]:text-[11px]">
-          <button
-            type="button"
-            aria-label={`Remove label ${label}`}
-            className="rounded-full p-0.5 opacity-70 hover:bg-accent hover:opacity-100"
-            onClick={() => {
+          <TaskLabelRemove
+            label={label}
+            onRemove={() => {
               onChange(labels.filter((row) => row !== label));
-            }}>
-            <X className="size-3" aria-hidden />
-          </button>
+            }}
+          />
         </TaskLabel>
       ))}
 

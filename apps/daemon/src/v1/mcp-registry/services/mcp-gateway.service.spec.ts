@@ -27,6 +27,7 @@ import {
 } from '../__tests__/mcp-registry-fixtures';
 import {
   STDIO_SERVER_ENV,
+  writeCountedListServerScript,
   writeCwdToolServerScript,
   writeStdioServerScript,
 } from '../__tests__/stdio-mcp-server';
@@ -1173,7 +1174,37 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
   );
 });
 
+/** Waits of these lengths stay armed until `end` ends the oldest, which moves the clock on by its length; `armed` lists the lengths armed, in order. */
+function holdWaits(lengths: readonly number[]): {
+  armed: number[];
+  end: () => void;
+} {
+  const armed: number[] = [];
+  const held: (() => void)[] = [];
+  const start = Date.now();
+  let passed = 0;
+  vi.spyOn(Date, 'now').mockImplementation(() => start + passed);
+  const real = globalThis.setTimeout;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(
+    (handler: () => void, ms?: number) => {
+      if (ms === undefined || !lengths.includes(ms)) {
+        return real(handler, ms);
+      }
+      armed.push(ms);
+      held.push(() => {
+        passed += ms;
+        handler();
+      });
+      return real(() => undefined, 0);
+    },
+  );
+  return { armed, end: () => held.shift()?.() };
+}
+
 describe('McpGatewayService.tools', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('keeps the tools a server listed last once it stops answering, and a call to it says why', async () => {
     const port = await freePort();
     const live = await serve({ tools: ['echo', 'add'], port });
@@ -1553,28 +1584,41 @@ describe('McpGatewayService.tools', () => {
   it('gives a server it knows no list of its long wait only once', async () => {
     const live = await serve({ tools: ['echo'], delayMs: 3_000 });
     const h = harness();
-    h.gateway.firstListWaitMs = 300;
+    h.gateway.firstListWaitMs = 4_321;
     await putServer(h.store, null, 'linear', {
       kind: 'remote',
       url: live.url,
       transport: 'streamable-http',
     });
     await h.gateway.forTurn(turnOf());
+    const { armed, end } = holdWaits([4_321, 1_234]);
     const list = () =>
       h.gateway.tools(
         'run-1',
         'member-1',
         'linear',
         async (client) => (await client.listTools()).tools,
-        100,
+        1_234,
       );
-    const first = Date.now();
-    expect(await list()).toEqual({ value: [] });
-    expect(Date.now() - first).toBeGreaterThanOrEqual(250);
+    const listedWhenWaitEnds = async (waitsArmed: number) => {
+      let delivered = false;
+      const listed = list().then((value) => {
+        delivered = true;
+        return value;
+      });
+      await vi.waitFor(() => expect(armed).toHaveLength(waitsArmed));
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+      expect(delivered).toBe(false);
+      end();
+      return listed;
+    };
 
-    const second = Date.now();
-    expect(await list()).toEqual({ value: [] });
-    expect(Date.now() - second).toBeLessThan(250);
+    expect(await listedWhenWaitEnds(1)).toEqual({ value: [] });
+    expect(await listedWhenWaitEnds(2)).toEqual({ value: [] });
+
+    expect(armed).toEqual([4_321, 1_234]);
   });
 
   it('serves no list a server gave under a file that has changed since', async () => {
@@ -1735,9 +1779,9 @@ describe('McpGatewayService.tools — a command server in several folders', () =
     const { h, start, stop } = await withStdioServer();
     const folder = tempDir('mcp-gateway-folder-a-');
     await turnIn(h, 'run-a', folder);
-    const now = Date.now.bind(Date);
+    const frozen = Date.now();
     let skewMs = 0;
-    vi.spyOn(Date, 'now').mockImplementation(() => now() + skewMs);
+    vi.spyOn(Date, 'now').mockImplementation(() => frozen + skewMs);
 
     await listIn(h, 'run-a');
     await vi.waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
@@ -1752,16 +1796,15 @@ describe('McpGatewayService.tools — a command server in several folders', () =
   });
 
   it('lists again through a client already open in the folder', async () => {
-    const { h, start } = await withStdioServer();
+    const { h, start } = await withStdioServer(writeCountedListServerScript);
+    h.pool.listLingerMs = h.pool.idleWindowMs;
     const folder = tempDir('mcp-gateway-folder-a-');
     await turnIn(h, 'run-a', folder);
-    await listIn(h, 'run-a');
-    await h.gateway.use('run-a', 'member-1', 'stdio', (client) =>
-      client.callTool({ name: 'ping', arguments: {} }),
-    );
+    expect((await listIn(h, 'run-a'))?.value).toEqual(['list_1']);
+    await h.gateway.use('run-a', 'member-1', 'stdio', async () => undefined);
     const uses = vi.spyOn(McpClientPool.prototype, 'use');
 
-    await listIn(h, 'run-a');
+    expect((await listIn(h, 'run-a'))?.value).toEqual(['list_2']);
 
     await vi.waitFor(() => expect(uses).toHaveBeenCalledTimes(1));
     expect(start).toHaveBeenCalledTimes(1);

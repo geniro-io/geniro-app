@@ -5,6 +5,10 @@ import { isHostToolCall } from './host-tool';
 export const FLAG_ISSUE_MOMENTS =
   'something went wrong that cost real work — a tool of this app that failed or misbehaved, an instruction that misled you, a wrong memory entry, or work that stood still (a call that came back without its report, a wait nothing was going to end, a thread quiet for minutes with nobody working) — or the user disagreed with what you did or proposed, or corrected a fact you told them, one you passed on from another agent included';
 
+/** What a flag's source and reference are, said once here and read by the tool's description and its receipt. */
+export const FLAG_SOURCE_CLAIM_NOTE =
+  'The source and its reference are your claim: Geniro does not verify them, and a recorded flag is not amended (a second flag with the same summary is refused)';
+
 /**
  * Whether a permission request names `flag_issue`.
  *

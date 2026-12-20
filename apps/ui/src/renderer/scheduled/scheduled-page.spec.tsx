@@ -617,6 +617,73 @@ describe('Run now and Pause', () => {
       updateScheduleDto: { enabled: false },
     });
   });
+
+  it('spins on Pause while its request runs, keeping its label and focus, and holds Run now', async () => {
+    let answer: (schedule: Schedule) => void = () => undefined;
+    api.updateSchedule.mockReturnValue(
+      new Promise<Schedule>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const el = await mount();
+
+    press(byLabel('Pause Dependency check', el));
+    await settle();
+
+    const pause = byLabel('Pause Dependency check', el) as HTMLButtonElement;
+    expect(pause.getAttribute('aria-busy')).toBe('true');
+    expect(pause.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    expect(pause.textContent).toBe('Pause');
+    expect(pause.disabled).toBe(false);
+    expect(
+      (byLabel('Run Dependency check now', el) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    answer(aSchedule({ enabled: false }));
+    await settle();
+    expect(
+      byLabel('Pause Dependency check', el).getAttribute('aria-busy'),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['Resume Dependency check after failures', 'Resume Dependency check'],
+    ['Resume Dependency check', 'Resume Dependency check after failures'],
+  ])(
+    'spins only on the pressed %s of a schedule paused after failures and holds %s without a spinner',
+    async (pressedLabel, otherLabel) => {
+      api.listSchedules.mockResolvedValue({
+        schedules: [
+          aSchedule({
+            enabled: false,
+            pausedReason: 'failures',
+            failureStreak: 3,
+          }),
+        ],
+      });
+      let answer: (schedule: Schedule) => void = () => undefined;
+      api.updateSchedule.mockReturnValue(
+        new Promise<Schedule>((resolve) => {
+          answer = resolve;
+        }),
+      );
+      const el = await mount();
+      const row = rowNamed(el, 'Dependency check');
+
+      press(byLabel(pressedLabel, row));
+      await settle();
+
+      const pressed = byLabel(pressedLabel, row) as HTMLButtonElement;
+      const other = byLabel(otherLabel, row) as HTMLButtonElement;
+      expect(pressed.getAttribute('aria-busy')).toBe('true');
+      expect(other.getAttribute('aria-busy')).toBeNull();
+      expect(other.querySelector('[data-slot="spinner"]')).toBeNull();
+      expect(other.disabled).toBe(true);
+      expect(el.querySelectorAll('[aria-busy="true"]')).toHaveLength(1);
+      answer(aSchedule());
+      await settle();
+    },
+  );
 });
 
 describe('Run now while a run is at work', () => {

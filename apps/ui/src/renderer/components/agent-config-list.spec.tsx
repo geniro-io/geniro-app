@@ -21,6 +21,10 @@ import {
 import type * as fieldModule from './field';
 import { createLiveValue } from './live-value';
 import type { StatusTone } from './status-dot';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from './ui/touch-reach';
 
 const renders = vi.hoisted(() => ({ field: 0 }));
 
@@ -217,6 +221,20 @@ describe('AgentConfigList — CLI sign-in control', () => {
     onBinaryPathChange: vi.fn(),
     onBrowse: vi.fn(),
   };
+
+  it('gives an agent row and its fold chevron a 40px press on a phone', () => {
+    const el = render(<AgentConfigList {...baseProps} />);
+    const toggle = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="Hide Claude"]',
+    )!;
+    expect(toggle.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
+    );
+    const row = el.querySelector('[data-slot="agent-row"] > button')!;
+    expect(row.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+  });
 
   it('offers no sign-in control when the owner passes none — onboarding’s shape', () => {
     const el = render(<AgentConfigList {...baseProps} />);

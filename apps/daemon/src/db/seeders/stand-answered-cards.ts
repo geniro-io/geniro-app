@@ -131,6 +131,7 @@ const PROJECT_CARD = {
   rows: [
     { label: 'Folder', value: '/Users/demo/acme-app', path: true },
     { label: 'Card key', value: 'ATL' },
+    { label: 'Model', value: 'claude-opus-5-5', modelAgent: 'claude' },
   ],
   changes: [{ label: 'Name', was: null, becomes: 'Atlas', tag: 'added' }],
 };
@@ -181,6 +182,7 @@ const RUN_START = {
     role: 'Plans the review and answers the user',
     agent: 'claude',
     model: null,
+    profile: null,
     approval: 'ask',
   },
   members: [
@@ -190,7 +192,8 @@ const RUN_START = {
         name: 'Reviewer',
         role: 'Reads the change before it ships',
         agent: 'codex',
-        model: null,
+        model: 'gpt-5.5',
+        profile: 'Work account',
         approval: 'auto',
       },
       task: 'Read the retry diff and the tests for it',
@@ -212,6 +215,7 @@ const RUN_CHANGE = {
       name: 'Reviewer',
       fields: [{ field: 'model', before: null, after: 'opus' }],
       task: null,
+      profile: 'Work account',
     },
   ],
 };

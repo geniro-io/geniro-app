@@ -3,11 +3,14 @@ import { useState } from 'react';
 
 import { ClampedText } from './clamped-text';
 import { MarkdownViewerDialog } from './markdown-editor-dialog';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
-/** The look of a small text action beside a read-only text: Open full text, Edit. */
-export const TEXT_ACTION_CLASS =
-  'inline-flex items-center gap-1 self-start rounded-md text-xs font-medium text-primary hover:text-primary/80 hover:underline';
+/** The look of a small text action beside a read-only text: Open full text, Edit; pressed 40px tall on a phone. */
+export const TEXT_ACTION_CLASS = cn(
+  'inline-flex items-center gap-1 self-start rounded-md text-xs font-medium text-primary hover:text-primary/80 hover:underline',
+  PHONE_TOUCH_REACH_CLASS,
+);
 
 /**
  * A long text edited somewhere else: its first lines, and the whole of it in

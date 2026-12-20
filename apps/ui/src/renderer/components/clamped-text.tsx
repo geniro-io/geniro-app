@@ -2,6 +2,8 @@ import { cva } from 'class-variance-authority';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import { watchClampedBody } from './clamp-overflow';
+import { FoldChevron } from './ui/fold-chevron';
+import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
@@ -17,8 +19,8 @@ const clampedVariants = cva('m-0 whitespace-pre-wrap break-words', {
 });
 
 /**
- * Text held to a few lines, with a Show more / Show less toggle that appears
- * only when the text is cut. Given `onOpen`, the toggle opens the whole text
+ * Text held to a few lines, with a › Show more / ⌄ Show less toggle that
+ * appears only when the text is cut, pressed 40px tall on a phone. Given `onOpen`, the toggle opens the whole text
  * elsewhere instead of unfolding it in place. Given `expanded`, whether it is
  * unfolded is the caller's, told through `onExpandedChange`.
  */
@@ -99,16 +101,23 @@ export function ClampedText({
               aria-expanded={onOpen === undefined ? expanded : undefined}
               onClick={onOpen ?? toggle}
               className={cn(
-                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground',
+                'self-start rounded-md text-xs font-medium text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:items-center max-sm:gap-[3px]',
+                PHONE_TOUCH_REACH_CLASS,
                 toggleClassName,
               )}>
-              {onOpen !== undefined
-                ? openLabel
-                : toggleLabel !== undefined
-                  ? toggleLabel(expanded)
-                  : expanded
-                    ? 'Show less'
-                    : 'Show more'}
+              {onOpen !== undefined ? (
+                openLabel
+              ) : toggleLabel !== undefined ? (
+                toggleLabel(expanded)
+              ) : (
+                <>
+                  <FoldChevron
+                    open={expanded}
+                    className="size-[12px] sm:hidden"
+                  />
+                  {expanded ? 'Show less' : 'Show more'}
+                </>
+              )}
             </button>
           ) : null}
           {actions}

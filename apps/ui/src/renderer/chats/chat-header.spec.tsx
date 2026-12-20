@@ -654,6 +654,56 @@ describe('ChatHeader', () => {
     },
   );
 
+  it.each([560, 720])(
+    "keeps the Open the thread chip worded at a system chat's header %ipx wide",
+    (width) => {
+      const widthSpy = vi
+        .spyOn(Element.prototype, 'clientWidth', 'get')
+        .mockReturnValue(width);
+      try {
+        const el = render(
+          <ChatHeader
+            {...baseProps}
+            status="completed"
+            systemKind="Team analysis"
+            systemSource={{
+              prefix: 'Team',
+              label: 'Dev Team',
+              onOpen: vi.fn(),
+            }}
+          />,
+        );
+        const chip = el.querySelector<HTMLElement>(
+          '[data-slot="system-source-chip"]',
+        )!;
+        expect(chip.textContent).toBe('Open the thread');
+        expect(chip.getAttribute('aria-label')).toBe('Team: Dev Team');
+        expect(chip.dataset.size).toBe('default');
+      } finally {
+        widthSpy.mockRestore();
+      }
+    },
+  );
+
+  it("clips a system chat header's title side, so its status never paints under the buttons, and leaves an ordinary thread's alone", () => {
+    const system = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        systemKind="Team analysis"
+        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen: vi.fn() }}
+      />,
+    );
+    expect(
+      system.querySelector('[data-slot="chat-header-lead"]')!.className,
+    ).toContain('overflow-hidden');
+
+    const plain = render(<ChatHeader {...baseProps} />);
+    expect(
+      plain.querySelector('[data-slot="chat-header-lead"]')!.className,
+    ).not.toContain('overflow-hidden');
+  });
+
   it('offers Browser and Terminal from the menu of a narrow header, marked while open, and toggles them from there', () => {
     const widthSpy = vi
       .spyOn(Element.prototype, 'clientWidth', 'get')
@@ -1664,6 +1714,15 @@ function stubPhoneViewport(): void {
 describe('ChatHeader — the phone sheet and the desktop header’s changes', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("spreads the phone header's waiting pill, faces and ⋯ 12px apart, so their 40px press boxes meet without overlapping", () => {
+    stubPhoneViewport();
+    const el = render(<ChatHeader {...baseProps} agentKind="claude" />);
+    const cluster = el.querySelector(
+      '[data-slot="chat-header-phone-actions"]',
+    )!;
+    expect(cluster.className.split(/\s+/)).toContain('gap-[12px]');
   });
 
   it('lists Timeline in the phone sheet, with its summary, and no Context row', () => {

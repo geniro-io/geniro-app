@@ -11,6 +11,7 @@ import { isHostProjectInstructionsCall } from '../../agents/utils/host-project-i
 import { isHostQuestionCall } from '../../agents/utils/host-question';
 import { isHostResourceCall } from '../../agents/utils/host-resource-card';
 import { isHostAnswerReviewCommentCall } from '../../agents/utils/host-review-comments';
+import { isHostRunRecordCall } from '../../agents/utils/host-run-records';
 import { isHostTaskLinkCall } from '../../agents/utils/host-task-link';
 import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
 
@@ -19,7 +20,8 @@ import { isHostTeamProposalCall } from '../../agents/utils/host-teams';
  * does: the shared memory and the knowledge store, whose limits live in their
  * services (`isHostMemoryCall`, `isHostKnowledgeCall`); reading back the run's
  * own page answers (`isHostArtifactAnswersCall`); a step, which writes only
- * its own row (`isHostMilestoneCall`); the lead's `notify_user`, which writes
+ * its own row (`isHostMilestoneCall`); the run's own outcome, goals and team
+ * notes (`isHostRunRecordCall`); the lead's `notify_user`, which writes
  * only its own flag row (`isHostNotifyCall`); the lead's `propose_team`,
  * `save_project_instructions` and resource tools, whose own card is the gate;
  * reading Geniro's MCP list and checking an approved server
@@ -40,6 +42,7 @@ export function teamApprovesHostTool(
     isHostAnswerReviewCommentCall(serverName, toolName) ||
     isHostBrowserCall(serverName, toolName) ||
     isHostMilestoneCall(serverName, toolName) ||
+    isHostRunRecordCall(serverName, toolName) ||
     isHostNotifyCall(serverName, toolName) ||
     isHostTeamProposalCall(serverName, toolName) ||
     isHostProjectInstructionsCall(serverName, toolName) ||

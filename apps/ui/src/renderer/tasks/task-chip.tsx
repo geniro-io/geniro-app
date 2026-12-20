@@ -1,3 +1,6 @@
+import { X } from 'lucide-react';
+
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { labelDotClass } from './task-labels';
 
@@ -55,6 +58,29 @@ export function TaskLabel({
       <span className="truncate">{label}</span>
       {children}
     </TaskChip>
+  );
+}
+
+/** The ✕ at the end of a label in the label editor: a 40px press on a phone, as wide as the ✕ and 6px either side. */
+export function TaskLabelRemove({
+  label,
+  onRemove,
+}: {
+  label: string;
+  onRemove: () => void;
+}): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      data-slot="task-label-remove"
+      aria-label={`Remove label ${label}`}
+      className={cn(
+        'rounded-full p-0.5 opacity-70 hover:bg-accent hover:opacity-100',
+        PHONE_TOUCH_REACH_TIGHT_CLASS,
+      )}
+      onClick={onRemove}>
+      <X className="size-3" aria-hidden />
+    </button>
   );
 }
 

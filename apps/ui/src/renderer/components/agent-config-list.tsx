@@ -37,6 +37,10 @@ import { PaletteDot } from './ui/palette-dot';
 import { Row, RowText } from './ui/row';
 import { Skeleton } from './ui/skeleton';
 import { Tag } from './ui/tag';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from './ui/touch-reach';
 import { usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 
@@ -726,7 +730,10 @@ function AgentRowGroup({
           aria-expanded={isOpen}
           aria-controls={detailId}
           onClick={() => onToggle(kind)}
-          className="flex min-w-0 flex-1 items-center gap-[10px] text-left">
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-[10px] text-left',
+            PHONE_TOUCH_REACH_TALL_CLASS,
+          )}>
           <span
             data-slot="agent-name"
             className="flex min-w-0 shrink-0 items-center gap-[10px]">
@@ -768,7 +775,10 @@ function AgentRowGroup({
           aria-controls={detailId}
           aria-label={`${isOpen ? 'Hide' : 'Show'} ${name}`}
           onClick={() => onToggle(kind)}
-          className="flex size-[28px] shrink-0 items-center justify-center rounded-control text-hint is-hover:bg-accent is-hover:text-muted-foreground">
+          className={cn(
+            'flex size-[28px] shrink-0 items-center justify-center rounded-control text-hint is-hover:bg-accent is-hover:text-muted-foreground',
+            PHONE_TOUCH_REACH_CLASS,
+          )}>
           <FoldChevron open={isOpen} className="size-4" />
         </button>
       </Row>

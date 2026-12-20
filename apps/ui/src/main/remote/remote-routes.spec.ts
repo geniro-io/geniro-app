@@ -16,6 +16,7 @@ import {
 } from '../ipc-registry';
 import { DeviceRegistry } from './device-registry';
 import { Pairing } from './pairing';
+import { RemoteEvents } from './remote-events';
 import {
   createRemoteRoutes,
   type RemoteRoutesDeps,
@@ -41,7 +42,8 @@ function makeDeps(): RemoteRoutesDeps & { registryDir: string } {
     filePath: join(registryDir, 'remote-devices.json'),
   });
   const ipcRegistry = new IpcRegistry();
-  return { pairing, deviceRegistry, ipcRegistry, registryDir };
+  const events = new RemoteEvents();
+  return { pairing, deviceRegistry, ipcRegistry, events, registryDir };
 }
 
 /** Pairs a device and returns the raw token a client would carry as its cookie. */
@@ -398,6 +400,7 @@ function fakeSseResponse(): SseResponse & {
   status: number | null;
   headers: Record<string, string> | null;
   ended: boolean;
+  flushed: boolean;
   closeListeners: (() => void)[];
 } {
   // A single self-referencing object, not a spread of a separate `state` —
@@ -409,10 +412,14 @@ function fakeSseResponse(): SseResponse & {
     status: null as number | null,
     headers: null as Record<string, string> | null,
     ended: false,
+    flushed: false,
     closeListeners: [] as (() => void)[],
     writeHead(status: number, headers: Record<string, string>) {
       res.status = status;
       res.headers = headers;
+    },
+    flushHeaders() {
+      res.flushed = true;
     },
     write(chunk: string) {
       res.writes.push(chunk);
@@ -467,6 +474,7 @@ describe('createRemoteRoutes: events', () => {
 
     expect(res.status).toBe(200);
     expect(res.headers?.['content-type']).toBe('text/event-stream');
+    expect(res.flushed).toBe(true);
     expect(res.writes).toHaveLength(0);
 
     vi.advanceTimersByTime(15_000);
@@ -474,6 +482,29 @@ describe('createRemoteRoutes: events', () => {
 
     vi.advanceTimersByTime(15_000);
     expect(res.writes).toHaveLength(2);
+
+    vi.useRealTimers();
+  });
+
+  it('writes the start phases the Mac announces to a paired stream, and none once it closed', () => {
+    const token = pairADevice(deps);
+    const routes = createRemoteRoutes(deps);
+    const res = fakeSseResponse();
+    routes.events(
+      makeReq({ cookies: { [REMOTE_SESSION_COOKIE]: token } }),
+      res,
+    );
+
+    deps.events.daemonStarting('starting');
+    expect(res.writes).toEqual([
+      'event: daemon-starting\ndata: {"phase":"starting"}\n\n',
+    ]);
+
+    for (const listener of res.closeListeners) {
+      listener();
+    }
+    deps.events.daemonStarting('started');
+    expect(res.writes).toHaveLength(1);
 
     vi.useRealTimers();
   });

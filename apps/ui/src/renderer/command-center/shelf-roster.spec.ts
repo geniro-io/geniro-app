@@ -133,6 +133,25 @@ describe('rosterPullRequestGroupsOf', () => {
     ).toEqual([[1]]);
   });
 
+  it('keeps one the host says does not exist, so the list can say so', () => {
+    const missing = {
+      ref: {
+        owner: 'acme',
+        repo: 'web',
+        number: 9,
+        url: 'https://github.com/acme/web/pull/9',
+      },
+      pullRequest: null,
+      unread: 'not-found' as const,
+    };
+    const groups = rosterPullRequestGroupsOf(
+      [card('a', [row(9, true)])],
+      new Map<string, PullRequestRefResult>([['acme/web#9', missing]]),
+      new Map(),
+    );
+    expect(groups.map((group) => group.results)).toEqual([[missing]]);
+  });
+
   it('leaves out a closed pull request and keeps a draft', () => {
     const groups = rosterPullRequestGroupsOf(
       [card('a', [row(1, true), row(2, true)])],

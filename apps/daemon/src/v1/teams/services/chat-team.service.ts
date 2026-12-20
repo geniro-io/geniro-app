@@ -285,6 +285,7 @@ export class ChatTeamService {
         memberId: target.id,
         name: target.name,
         fields,
+        profile: this.profileNameOf(target),
         task: edit.task ?? null,
       });
     }

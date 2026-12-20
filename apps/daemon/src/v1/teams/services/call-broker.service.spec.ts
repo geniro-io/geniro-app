@@ -8630,9 +8630,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
         expect.objectContaining({ phase: 'scheduled' }),
         {
           phase: 'cancelled',
-          message: expect.stringContaining(
-            'because the call it was for was cancelled',
-          ),
+          message: expect.stringContaining('the call it was for was cancelled'),
         },
       ]);
       expect(h.launches.map((launch) => launch.callId)).toEqual([
@@ -8727,7 +8725,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
             (item.payload.resetWake as { phase?: string } | undefined)
               ?.phase === 'cancelled',
         )?.payload.message,
-      ).toContain('because the call it was for was cancelled');
+      ).toContain('the call it was for was cancelled');
       // …and the reset continues nothing.
       expect(h.launches.map((launch) => launch.callId)).toEqual([
         'call-1',

@@ -3126,7 +3126,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         owner,
         instant,
         ids: stopped.map((call) => call.callId),
-        why: 'because the call it was for was cancelled',
+        why: 'the call it was for was cancelled',
       });
     };
     const split = (calls: readonly WakeResult[]) => ({
@@ -4382,7 +4382,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         instant,
         ids: [],
         ownTurn: true,
-        why: 'because it went on before the reset',
+        why: 'it went on before then',
         wentOn: true,
       });
     }
@@ -4578,7 +4578,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }): void {
     const payload = {
       severity: 'info',
-      message: `The continue of ${resetWakeSubject(ids, ownTurn)} at the usage-limit reset was called off${why !== null ? ` ${why}` : ''}${wentOn ? '.' : ' — send this agent a message when you want it picked up.'}`,
+      message: `Geniro will no longer pick up ${resetWakeSubject(ids, ownTurn)} when the usage limit resets${why !== null ? `: ${why}` : ''}.${wentOn ? '' : ' Send this agent a message when you want it picked up.'}`,
       resetWake: {
         phase: 'cancelled',
         instant,

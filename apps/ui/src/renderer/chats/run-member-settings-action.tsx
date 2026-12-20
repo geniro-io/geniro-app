@@ -11,11 +11,11 @@ import { formatContinueTime } from './composer-shelf';
  */
 export function ChangeMemberSettingsAction({
   onOpen,
-  continuesAt = null,
+  resetsAt = null,
   now = Date.now(),
 }: {
   onOpen: () => void;
-  continuesAt?: number | null;
+  resetsAt?: number | null;
   now?: number;
 }): React.JSX.Element {
   return (
@@ -37,9 +37,9 @@ export function ChangeMemberSettingsAction({
       <span
         data-slot="change-member-settings-note"
         className="min-w-0 flex-1 wrap-anywhere max-sm:basis-full">
-        {continuesAt === null
+        {resetsAt === null
           ? 'For this run only; the conversation carries on.'
-          : `Or wait: geniro starts it again at ${formatContinueTime(continuesAt, now)}, when the usage limit resets. The conversation carries on either way.`}
+          : `Or wait: the usage limit resets at ${formatContinueTime(resetsAt, now)}, and geniro starts it again right after. The conversation carries on either way.`}
       </span>
     </div>
   );

@@ -464,7 +464,7 @@ export const TranscriptItem = memo(function TranscriptItem({
               wayOn !== null ? (
               <ChangeMemberSettingsAction
                 onOpen={() => changeMemberSettings.open(failedMember)}
-                continuesAt={wayOn.continuesAt}
+                resetsAt={wayOn.resetsAt}
               />
             ) : undefined
           }

@@ -106,7 +106,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
   };
   const offer = (over: Partial<MemberSettingsOffer>): MemberSettingsOffer => ({
     open: vi.fn(),
-    settingsChanges: new Map(),
+    rows: { settingsChanges: new Map(), failures: new Map() },
     resetWakes: [],
     ...over,
   });
@@ -114,13 +114,32 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     container.querySelector('[data-slot="change-member-settings-note"]')
       ?.textContent ?? null;
 
-  it('offers both ways on: another CLI, model or profile now, or waiting for the reset geniro promised, with when', () => {
-    const continuesAt = new Date(2026, 11, 21, 18, 11).getTime();
+  const today = new Date();
+  const resetsAt = new Date(
+    today.getFullYear(),
+    today.getMonth(),
+    today.getDate(),
+    18,
+    10,
+  ).getTime();
+  const promised = {
+    resetWakes: [
+      {
+        instant: resetsAt,
+        continuesAt: resetsAt + 60_000,
+        resetsAt: '6:10pm (UTC)',
+        callIds: [],
+        members: [{ memberId: 'orch', name: 'Orchestrator' }],
+      },
+    ],
+  };
+
+  it('offers both ways on: another CLI, model or profile now, or waiting for the reset geniro promised, with when in the app’s clock', () => {
     const settings = offer({
       resetWakes: [
         {
-          instant: continuesAt - 60_000,
-          continuesAt,
+          instant: resetsAt,
+          continuesAt: resetsAt + 60_000,
           resetsAt: '6:10pm (UTC)',
           callIds: [],
           members: [{ memberId: 'orch', name: 'Orchestrator' }],
@@ -134,10 +153,26 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
     );
 
     expect(container.textContent).toContain('Change CLI, model or profile');
-    expect(note()).toContain('Or wait: geniro starts it again at');
     expect(note()).toContain(
-      formatClockTime(new Date(continuesAt).toISOString()),
+      `Or wait: the usage limit resets at ${formatClockTime(new Date(resetsAt).toISOString())}, and geniro starts it again right after.`,
     );
+  });
+
+  it('leaves the promised reset off a limit row a newer failed turn of the member followed', () => {
+    render(
+      <MemberSettingsContext.Provider
+        value={offer({
+          ...promised,
+          rows: {
+            settingsChanges: new Map(),
+            failures: new Map([['orch', 14]]),
+          },
+        })}>
+        <TranscriptItem item={limit} nodes={NODES} />
+      </MemberSettingsContext.Provider>,
+    );
+
+    expect(note()).toBe('For this run only; the conversation carries on.');
   });
 
   it('says the change is for this run only while nothing is promised', () => {
@@ -153,7 +188,12 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
   it('offers no change on a failure the member’s settings were changed after', () => {
     render(
       <MemberSettingsContext.Provider
-        value={offer({ settingsChanges: new Map([['orch', 11]]) })}>
+        value={offer({
+          rows: {
+            settingsChanges: new Map([['orch', 11]]),
+            failures: new Map(),
+          },
+        })}>
         <TranscriptItem item={limit} nodes={NODES} />
       </MemberSettingsContext.Provider>,
     );

@@ -29786,9 +29786,11 @@ describe('TeamExecutorService — chat teams', () => {
         [],
       );
       const calledOff = itemDao.items.find((item) =>
-        item.payload.includes('because it went on before the reset'),
+        item.payload.includes('it went on before then'),
       );
-      expect(calledOff?.payload).not.toContain('send this agent a message');
+      expect(JSON.parse(calledOff!.payload).message).toBe(
+        'Geniro will no longer pick up its turn when the usage limit resets: it went on before then.',
+      );
     });
 
     it('keeps the same session for a new model on the same profile', async () => {

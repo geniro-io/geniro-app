@@ -438,10 +438,7 @@ import {
   splitPinnedRuns,
 } from './run-group';
 import { inScope } from './run-list-pages';
-import {
-  type MemberSettingsOffer,
-  settingsChangeSeqs,
-} from './run-member-settings';
+import { memberRowSeqs, type MemberSettingsOffer } from './run-member-settings';
 import {
   RunMemberSettingsDialog,
   type RunMemberSettingsTarget,
@@ -8268,14 +8265,14 @@ export function Chats({
       cancelled = true;
     };
   }, [activeRun?.id, activeRun?.teamId, activeTeamHash, teamApi]);
-  const settingsChanges = useMemo(() => settingsChangeSeqs(items), [items]);
+  const memberRows = useMemo(() => memberRowSeqs(items), [items]);
   const resetWakes = activeRun?.resetWakes;
   const memberSettingsOffer = useMemo(
     (): MemberSettingsOffer | null =>
       activeRun?.teamId && activeRun.archivedAt === null
         ? {
             open: openMemberSettings,
-            settingsChanges,
+            rows: memberRows,
             resetWakes: resetWakes ?? [],
           }
         : null,
@@ -8283,7 +8280,7 @@ export function Chats({
       activeRun?.teamId,
       activeRun?.archivedAt,
       openMemberSettings,
-      settingsChanges,
+      memberRows,
       resetWakes,
     ],
   );

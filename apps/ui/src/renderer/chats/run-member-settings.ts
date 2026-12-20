@@ -55,15 +55,15 @@ export function sessionMoveNote(move: SessionMove): string {
 
 /** What a member's failed turn offers as its ways on. */
 export interface MemberWayOn {
-  /** When geniro starts the member's own turn again at its usage-limit reset; null when nothing is promised. */
-  continuesAt: number | null;
+  /** The usage-limit reset geniro starts the member's own turn again at; null when nothing is promised for this turn. */
+  resetsAt: number | null;
 }
 
 /** The change of one member's CLI settings, in a team run. Null elsewhere. */
 export interface MemberSettingsOffer {
   open: (memberId: string) => void;
-  /** Each member's newest settings change, by seq (`settingsChangeSeqs`). */
-  settingsChanges: ReadonlyMap<string, number>;
+  /** Each member's newest settings change and failed turn, by seq (`memberRowSeqs`). */
+  rows: MemberRowSeqs;
   /** The run's promised continues (`RunDto.resetWakes`). */
   resetWakes: readonly RunResetWake[];
 }
@@ -74,17 +74,20 @@ export function memberWayOn(
   memberId: string,
   seq: number,
 ): MemberWayOn | null {
-  if ((offer.settingsChanges.get(memberId) ?? 0) > seq) {
+  if ((offer.rows.settingsChanges.get(memberId) ?? 0) > seq) {
     return null;
   }
-  const promised = offer.resetWakes.filter((wake) =>
-    wake.members.some((member) => member.memberId === memberId),
-  );
+  const promised =
+    (offer.rows.failures.get(memberId) ?? seq) > seq
+      ? []
+      : offer.resetWakes.filter((wake) =>
+          wake.members.some((member) => member.memberId === memberId),
+        );
   return {
-    continuesAt:
+    resetsAt:
       promised.length === 0
         ? null
-        : Math.min(...promised.map((wake) => wake.continuesAt)),
+        : Math.min(...promised.map((wake) => wake.instant)),
   };
 }
 
@@ -92,30 +95,38 @@ export const MemberSettingsContext = createContext<MemberSettingsOffer | null>(
   null,
 );
 
-/**
- * The newest `memberSettingsChange` row of each member among `rows`, by seq:
- * a failed turn before it was already answered by that change.
- */
-export function settingsChangeSeqs(
+/** Each member's newest row of a kind that decides what its failed turn offers, by seq. */
+export interface MemberRowSeqs {
+  /** Its newest `memberSettingsChange` row: a failed turn before it was already answered by that change. */
+  settingsChanges: ReadonlyMap<string, number>;
+  /** Its newest failed turn: only that one is the turn a promised continue starts again. */
+  failures: ReadonlyMap<string, number>;
+}
+
+export function memberRowSeqs(
   rows: readonly {
     seq: number;
     kind: string;
     memberId?: string | null;
     payload: unknown;
   }[],
-): ReadonlyMap<string, number> {
-  const seqs = new Map<string, number>();
+): MemberRowSeqs {
+  const settingsChanges = new Map<string, number>();
+  const failures = new Map<string, number>();
   for (const row of rows) {
     const memberId = row.memberId ?? null;
-    if (
-      row.kind !== 'system' ||
-      memberId === null ||
-      (row.payload as { memberSettingsChange?: unknown } | null)
-        ?.memberSettingsChange !== true
-    ) {
+    if (memberId === null) {
       continue;
     }
-    seqs.set(memberId, Math.max(seqs.get(memberId) ?? 0, row.seq));
+    const seqs =
+      row.kind === 'error'
+        ? failures
+        : row.kind === 'system' &&
+            (row.payload as { memberSettingsChange?: unknown } | null)
+              ?.memberSettingsChange === true
+          ? settingsChanges
+          : null;
+    seqs?.set(memberId, Math.max(seqs.get(memberId) ?? 0, row.seq));
   }
-  return seqs;
+  return { settingsChanges, failures };
 }

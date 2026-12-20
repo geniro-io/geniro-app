@@ -49,7 +49,7 @@ const NO_DOCUMENTED_SOURCE = (what: string): string =>
   `Grok Build's documentation describes no source for ${what}`;
 
 export const GROK_SHELL_DETACH_REASON = NO_DOCUMENTED_SOURCE(
-  'whether a backgrounded command is reported as still running, so geniro finds detached commands from the process tree',
+  'whether a backgrounded command is reported as still running, so Geniro finds detached commands from the process tree',
 );
 export const GROK_SHELL_WAIT_REASON = NO_DOCUMENTED_SOURCE(
   'frames sent while the agent waits on a background command',
@@ -58,49 +58,57 @@ export const GROK_SUBAGENT_STEPS_REASON = NO_DOCUMENTED_SOURCE(
   "a sub-agent's own steps on the agent's stdio",
 );
 export const GROK_QUESTION_TOOL_REASON =
-  'geniro switches grok’s own question card off (GROK_ASK_USER_QUESTION=0) because the documentation gives no shape for it; the agent asks through geniro’s ask_user_question';
+  'Geniro switches Grok’s own question card off (GROK_ASK_USER_QUESTION=0) because the documentation gives no shape for it; the agent asks through Geniro’s ask_user_question';
 export const GROK_QUESTION_DEFERRED_REASON = NO_DOCUMENTED_SOURCE(
-  'how long grok holds one MCP tools/call open, so a question is answered at once and the reply arrives as the next message',
+  'how long Grok holds one MCP tools/call open, so a question is answered at once and the reply arrives as the next message',
 );
 export const GROK_TOOL_CALL_UNGATED_REASON =
-  'in Auto review grok’s own reviewer approves routine tool calls, which can include a call of geniro’s own tools without asking you';
+  'in Auto review Grok’s own reviewer approves routine tool calls, which can include a call of Geniro’s own tools without asking you';
+/**
+ * grok's own `/always-approve on|off` (in `available_commands_update`, seen live
+ * on 2.0.25: "Toggle always-approve mode (skip all permission prompts)") stops
+ * grok asking before tool calls, under any approval mode the chat is in.
+ */
+export const GROK_ALWAYS_APPROVE_COMMAND = 'always-approve';
+export const GROK_ALWAYS_APPROVE_REASON =
+  'Geniro sets Grok’s approval mode, so /always-approve is not passed to Grok. Change the mode with Geniro’s approval chip instead.';
 export const GROK_AUTO_COMPACT_REASON = NO_DOCUMENTED_SOURCE(
   'an auto-compaction window control on the agent server',
 );
 export const GROK_ONE_SHOT_REASON =
-  'geniro drives grok through ACP sessions only and keeps no one-off print-mode turn for it';
+  'Geniro drives Grok through ACP sessions only and keeps no one-off print-mode turn for it';
 export const GROK_PROMPT_CACHE_REASON =
-  'grok reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of';
+  'Grok reports no prompt-cache lifetime, so there is no expiry to warm the cache ahead of';
 export const GROK_CONTEXT_WINDOWS_REASON = NO_DOCUMENTED_SOURCE(
   'a context-window setting among the session’s config options',
 );
 export const GROK_MCP_LISTING_REASON =
-  'Geniro does not read grok’s own MCP configuration or its mcp list output';
+  'Geniro does not read Grok’s own MCP configuration or its mcp list output';
 export const GROK_MCP_TOGGLE_REASON =
-  'Geniro does not edit grok’s own MCP configuration';
+  'Geniro does not edit Grok’s own MCP configuration';
 export const GROK_MCP_ALLOW_LIST_REASON = 'this CLI has no per-turn allow list';
 export const GROK_MCP_LOGIN_REASON =
-  'geniro does not drive grok’s own MCP sign-in';
+  'Geniro does not drive Grok’s own MCP sign-in';
 export const GROK_MCP_APPROVE_REASON =
-  'Geniro does not edit grok’s own MCP configuration';
+  'Geniro does not edit Grok’s own MCP configuration';
 export const GROK_MCP_USER_DISABLED_REASON =
-  'switched off in grok’s own configuration, which geniro cannot undo';
+  'switched off in Grok’s own configuration, which Geniro cannot undo';
 export const GROK_USER_INSTRUCTIONS_REASON = NO_DOCUMENTED_SOURCE(
-  'the one file grok reads as the user’s standing instructions',
+  'the one file Grok reads as the user’s standing instructions',
 );
 export const GROK_REPO_INSTRUCTIONS_REASON = NO_DOCUMENTED_SOURCE(
-  'which of a repository’s files a session starts with, in an order geniro could show',
+  'which of a repository’s files a session starts with, in an order Geniro could show',
 );
 export const GROK_LIST_PRICE_REASON =
-  'Grok Build reports what each conversation cost (grok usage), which this app reads — a public list price would disagree with it';
+  'Grok reports what each conversation cost (grok usage), which this app reads — a public list price would disagree with it';
 export const GROK_BREAKDOWN_REASON = NO_DOCUMENTED_SOURCE(
   'the per-category context breakdown',
 );
 export const GROK_HANDOFF_REASON = NO_DOCUMENTED_SOURCE(
-  'reopening an agent-server conversation in grok’s own terminal',
+  'reopening an agent-server conversation in Grok’s own terminal',
 );
 export const GROK_SESSION_SEARCH_REASON =
-  'grok searches conversation titles and folders only — it does not offer what was said inside them.';
+  'Grok searches conversation titles and folders only — it does not offer what was said inside them.';
 export const GROK_SESSION_CARRY_REASON = NO_DOCUMENTED_SOURCE(
   'continuing a conversation under a second account',
 );
@@ -125,10 +133,10 @@ export const GROK_COMPACT_PROMPT =
 export const GROK_ENTITLEMENT_REFUSAL = "isn't available for this account";
 
 export const GROK_ENTITLEMENT_HINT =
-  'An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor (legacy).';
+  'An admin of your Cursor team has to unify the team with Grok Build first. Until then, use Cursor.';
 
 /** The whole failure a refused prompt ends with — matched exactly as a service refusal. */
-export const GROK_ENTITLEMENT_FAILURE = `Grok Build isn't available for this account yet. ${GROK_ENTITLEMENT_HINT}`;
+export const GROK_ENTITLEMENT_FAILURE = `Grok isn't available for this account yet. ${GROK_ENTITLEMENT_HINT}`;
 
 /**
  * Why a script call under grok is not held to a rule list of grok's own: one
@@ -137,4 +145,4 @@ export const GROK_ENTITLEMENT_FAILURE = `Grok Build isn't available for this acc
  * and config options and no rules; grok's own settings under GROK_HOME were not read.
  */
 export const GROK_SCRIPT_PERMISSION_RULES_REASON =
-  'Geniro reads no permission rules of grok: grok takes one approval posture for each session, set when it opens (grok-approval.utils.ts), and its session reply lists no rules; grok’s own settings under GROK_HOME are not read.';
+  'Geniro reads no permission rules of Grok: Grok takes one approval posture for each session, set when it opens (grok-approval.utils.ts), and its session reply lists no rules; Grok’s own settings under GROK_HOME are not read.';

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import { expectGroupHelp } from '../__tests__/group-help';
 import {
   REMOTE_ACCESS_SETTINGS,
   REMOTE_ACCESS_STATE_LINE,
@@ -272,6 +274,75 @@ describe('RemoteAccess', () => {
     expect(container.textContent).not.toContain('482 917');
   });
 
+  it('spins on New code, keeping its label, while the new code is being made', async () => {
+    const pending = unsettled<typeof LISTENING>();
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    geniro.regenerateRemotePairingCode.mockReturnValue(pending.promise);
+    await mount();
+    const regenerate = [...container.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('New code'),
+    )!;
+    regenerate.focus();
+
+    await act(async () => regenerate.click());
+
+    expect(isBusyButton(regenerate)).toBe(true);
+    expect(regenerate.textContent).toBe('New code');
+    expect(document.activeElement).toBe(regenerate);
+    await act(async () => regenerate.click());
+    expect(geniro.regenerateRemotePairingCode).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(LISTENING));
+  });
+
+  it('spins on the Revoke of the device being revoked, keeping its label', async () => {
+    const pending = unsettled<typeof LISTENING>();
+    geniro.getRemoteAccess.mockResolvedValue(LISTENING);
+    geniro.revokeRemoteDevice.mockReturnValue(pending.promise);
+    await mount();
+    const revoke = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Revoke iPhone — Safari"]',
+    )!;
+    revoke.focus();
+
+    await act(async () => revoke.click());
+
+    expect(isBusyButton(revoke)).toBe(true);
+    expect(revoke.textContent).toBe('Revoke');
+    expect(document.activeElement).toBe(revoke);
+    await act(async () => pending.settle({ ...LISTENING, devices: [] }));
+  });
+
+  it('keeps each Revoke busy until its own device answers, whichever answers first', async () => {
+    const first = unsettled<typeof LISTENING>();
+    const second = unsettled<typeof LISTENING>();
+    const [phone, tablet] = [LISTENING.devices[0]!, LISTENING.devices[0]!].map(
+      (device, index) => ({
+        ...device,
+        id: `device-${index}`,
+        label: index === 0 ? 'iPhone — Safari' : 'iPad — Safari',
+      }),
+    );
+    const both = { ...LISTENING, devices: [phone!, tablet!] };
+    geniro.getRemoteAccess.mockResolvedValue(both);
+    geniro.revokeRemoteDevice.mockImplementation((id: string) =>
+      id === 'device-0' ? first.promise : second.promise,
+    );
+    await mount();
+    const revoke = (label: string): HTMLButtonElement =>
+      container.querySelector<HTMLButtonElement>(
+        `button[aria-label="Revoke ${label}"]`,
+      )!;
+
+    await act(async () => revoke('iPhone — Safari').click());
+    await act(async () => revoke('iPad — Safari').click());
+    expect(isBusyButton(revoke('iPhone — Safari'))).toBe(true);
+    expect(isBusyButton(revoke('iPad — Safari'))).toBe(true);
+
+    await act(async () => first.settle({ ...both, devices: [tablet!] }));
+    expect(isBusyButton(revoke('iPad — Safari'))).toBe(true);
+    await act(async () => second.settle({ ...both, devices: [] }));
+  });
+
   // A paired device is never sent the code (`redactRemoteAccessForRemote`),
   // so its reply to Regenerate is indistinguishable from the state before the
   // press. Reported from a phone as "nothing happens".
@@ -422,6 +493,17 @@ describe('RemoteAccess — the public address', () => {
     );
   });
 
+  it('explains the open public address behind a "?" too', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(OPEN);
+    await mount();
+
+    expectGroupHelp(
+      'Public address',
+      /A public address lets a phone on mobile data connect too/,
+      container,
+    );
+  });
+
   it('encodes the PUBLIC url in a QR of its own, beside the LAN one', async () => {
     geniro.getRemoteAccess.mockResolvedValue(OPEN);
     await mount();
@@ -544,7 +626,7 @@ describe('RemoteAccess — the public address', () => {
 
     expect(container.textContent).not.toContain('https://keyword-portsmouth');
     expect(container.textContent).not.toContain('Starting a tunnel…');
-    expect(tunnelButton().disabled).toBe(true);
+    expect(isBusyButton(tunnelButton())).toBe(true);
   });
 
   it('offers the cancel from the press itself, before any read says it is connecting', async () => {
@@ -784,16 +866,26 @@ describe('RemoteAccess — explanations', () => {
     geniro.getRemoteAccess.mockResolvedValue(LISTENING);
     await mount();
 
-    for (const group of [
+    expectGroupHelp(
       'Open on a device',
+      /addresses of this Mac on your network/,
+      container,
+    );
+    expectGroupHelp(
       'Pairing code',
+      /Type this 6-digit code on the new device/,
+      container,
+    );
+    expectGroupHelp(
       'Paired devices',
-    ]) {
-      const heading = [...container.querySelectorAll('h2')].find(
-        (h) => h.textContent === group,
-      );
-      expect(heading?.getAttribute('title'), group).toBeTruthy();
-    }
+      /Every phone or tablet that has typed the pairing code/,
+      container,
+    );
+    expectGroupHelp(
+      'Public address',
+      /A public address lets a phone on mobile data connect too/,
+      container,
+    );
     for (const label of ['Internet address']) {
       expect(aboutTrigger(label), label).not.toBeNull();
     }

@@ -968,7 +968,7 @@ describe('RunOutcomeBroker — the answer mark', () => {
     });
   });
 
-  it('refuses a conversation that answers a call, writing nothing', async () => {
+  it('answers a conversation that answers a call that nothing needs marking, writing nothing', async () => {
     const harness = setUp();
     harness.broker.register('run-1', 'reviewer', sinkFor(harness));
 
@@ -979,7 +979,7 @@ describe('RunOutcomeBroker — the answer mark', () => {
       'final',
     );
 
-    expect(marked).toMatchObject({ status: 'refused' });
+    expect(marked).toEqual({ status: 'in-call' });
     expect(harness.rows).toHaveLength(0);
   });
 

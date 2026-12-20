@@ -104,6 +104,8 @@ describe('FlagBroker.raiseAutomatic', () => {
       summary,
       detail: null,
       minutesLost: 5,
+      instructionSource: null,
+      sourceRef: null,
     });
 
   it('writes a work flag in geniro_tool marked automatic, stamped from the run', async () => {

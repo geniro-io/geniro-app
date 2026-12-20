@@ -702,7 +702,73 @@ describe('readPullRequestsByRef', () => {
     const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
 
     expect(results).toEqual([
-      { ref: ref('acme', 'platform', 7), pullRequest: null },
+      { ref: ref('acme', 'platform', 7), pullRequest: null, unread: 'failed' },
+    ]);
+  });
+
+  it('says the state went unread because GitHub’s request limit is spent, never that it is a draft', async () => {
+    installGhShim(
+      `echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
+
+    expect(results).toEqual([
+      {
+        ref: ref('acme', 'platform', 7),
+        pullRequest: null,
+        unread: 'rate-limit',
+      },
+    ]);
+  });
+
+  it('says a pull request GitHub cannot resolve was not found, and reads the others beside it', async () => {
+    const found = ghRow(1, 'OPEN', '2026-01-01T00:00:00Z');
+    writeFileSync(
+      headJson,
+      JSON.stringify({
+        data: { repository: { p1: found, p9999999: null } },
+        errors: [
+          {
+            type: 'NOT_FOUND',
+            path: ['repository', 'p9999999'],
+            locations: [{ line: 1, column: 83 }],
+            message:
+              'Could not resolve to a PullRequest with the number of 9999999.',
+          },
+        ],
+      }),
+    );
+    installGhShim(
+      `cat "${headJson}"
+echo "gh: Could not resolve to a PullRequest with the number of 9999999." >&2
+exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([
+      ref('acme', 'platform', 1),
+      ref('acme', 'platform', 9999999),
+    ]);
+
+    expect(results[0]?.pullRequest?.number).toBe(1);
+    expect(results[0]?.unread).toBeUndefined();
+    expect(results[1]).toEqual({
+      ref: ref('acme', 'platform', 9999999),
+      pullRequest: null,
+      unread: 'not-found',
+    });
+  });
+
+  it('does not call a missing repository a missing pull request', async () => {
+    installGhShim(
+      `echo '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository with the name 'acme/ghost'."}]}'
+exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([ref('acme', 'ghost', 4)]);
+
+    expect(results).toEqual([
+      { ref: ref('acme', 'ghost', 4), pullRequest: null, unread: 'failed' },
     ]);
   });
 

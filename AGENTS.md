@@ -103,7 +103,8 @@ pnpm --filter @geniro/ui test:unit src/shared/themes.spec.ts   # one spec, path 
 pnpm test:cov                                    # coverage, vendored packages only (common, http-server, metrics); the apps define no `test:cov`
 ```
 
-- `apps/ui/turbo.json` drops `^build` from the UI's `check-types` and test tasks, so a daemon-only edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces, and while every file outside `apps/ui` that a UI spec reads from disk (the daemon sources its twin checks read) is listed in the `inputs` of the UI test tasks there; a change that needs an import restores `^build` there and lifts the rule, and a spec that reads a new daemon file adds it to those `inputs`.
+- `apps/ui/turbo.json` drops `^build` from the UI's `build`, `check-types`, `lint` and test tasks, so a daemon or package edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces; a change that needs an import restores `^build` there and lifts the rule.
+- A cached task is only as honest as its `inputs`: every file outside a workspace's `src/` that one of its tasks reads must be listed there. The root `turbo.json` lists the eslint, prettier and vitest files, `apps/ui/turbo.json` the daemon sources the UI specs read, `apps/daemon/turbo.json` the `site/` and UI files the daemon specs read. A spec that reads a new file outside its workspace adds it to those `inputs`; `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
 
 ### Seeding a throwaway profile
 
@@ -112,7 +113,7 @@ GENIRO_USER_DATA="$HOME/Library/Application Support/Geniro-dev" \
   pnpm --filter @geniro/daemon seed
 ```
 
-Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends; `inbox-cards` is the Inbox's four states (a decision with a plan and an acceptance page, a finish with no action, a question and a failure); `crowded-threads` is fourteen threads waiting on the user, each on a card of one project, for the command center's long threads list; `team-analysis-runs` is a library team with 140 finished runs for an analysis's run limit and count line; `all` leaves it out, since it crowds the chat list. `readme` alone is the world the README's, the `docs/features/` pages' and the LinkedIn images' screenshots are shot from (`docs/screenshots/`, `docs/brand/linkedin/shots/`), with no default fixtures beside it; `all` leaves it out.
+Seed rules: `apps/daemon/AGENTS.md`. `GENIRO_SEED_SCENARIOS=waiting-question,working-threads,long-transcript,waterfall-figures` (or `all`) adds those states to the default fixtures; `rich-thread` is one thread with every transcript element, for judging the chat design in one scroll; `relay-thread` is a run whose history holds a hand-off row, with the three run-level turn ends; `inbox-cards` is the Inbox's four states (a decision with a plan and an acceptance page, a finish with no action, a question and a failure); `crowded-threads` is fourteen threads waiting on the user, each on a card of one project, for the command center's long threads list; `agent-authored` is a knowledge document and a pending change from agents, a proposed document, two past system analyses and a member judged by another CLI, for every place that names the agent behind it; `team-analysis-runs` is a library team with 140 finished runs for an analysis's run limit and count line; `all` leaves it out, since it crowds the chat list. `readme` alone is the world the README's, the `docs/features/` pages' and the LinkedIn images' screenshots are shot from (`docs/screenshots/`, `docs/brand/linkedin/shots/`), with no default fixtures beside it; `all` leaves it out.
 
 ### Brand images and README screenshots
 
@@ -130,8 +131,10 @@ A worktree's own Electron app and daemon on a scratch profile, beside the instal
 
 ```bash
 node scripts/stand/boot.mjs <worktree> [--slot k] [--seed <scenarios>] [--fresh] [--headed] [--no-stand-mode]   # prints one JSON line: pids, ports, profile, standMode, log, headless
-node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reload|raw|width|cpu|type|preload|tab …
+node scripts/stand/cdp.mjs <cdp port> eval|shot|click|text-click|align|reach|reload|raw|width|cpu|type|preload|tab …
 node scripts/stand/stop.mjs <worktree> [--dry-run]                                  # explicit PIDs from the printed list only
+node scripts/stand/phone.mjs start [--url <pairing url>] [--width 390|360] [--slot k]   # the paired phone: a headless Chrome for Testing, prints one JSON line: pid, cdp port, profile
+node scripts/stand/phone.mjs stop <pid> [--dry-run]                                 # only a phone this helper recorded, checked by pid, start time, profile and port
 ```
 
 - Slot k is daemon port 47625+10k and CDP port 9333+10k; `boot.mjs` takes the lowest free one, builds the daemon, waits on `/health/check` and the vite URL, and turns onboarding off, the Geniro guide and the offer to move the CLIs' MCP servers (a profile's `settings.json`, `standSettings` in `scripts/stand/lib.mjs`), so neither popup opens on a fresh stand and the Mac's own MCP servers are never listed in a screenshot. It marks the practice offer shown through the app's own settings patch once the renderer is up (`STAND_RENDERER_SETTLE`), so the offer strip is not under the title bar either. The profile lives under `$TMPDIR/geniro-stands/`, never the real one.
@@ -139,6 +142,7 @@ node scripts/stand/stop.mjs <worktree> [--dry-run]                              
 - A stand's daemon runs with `GENIRO_STAND=1` (set by `boot.mjs`): it continues or wakes no run after any stop, its board's autopilot starts no card, no schedule fires by itself (Run now still does), and it restores no monitor a previous daemon left. Every run also carries the profile that started it, so a run copied in from another profile's database is read-only anywhere: never reconciled, continued or given a turn. A stand also treats every run of a database it did not create as copied — rows it finds unstamped, or a whole `geniro.db` cloned from another profile's folder.
 - `--no-stand-mode` runs the seed and the daemon without `GENIRO_STAND`, as a real profile runs: every boot stamps the unstamped runs it finds as its own, runs continue after a restart, the autopilot and schedules run. It is for checking what a real profile does; the profile is still a scratch one under `$TMPDIR/geniro-stands/` (`--profile` elsewhere is refused), never the user's own. It drops a `GENIRO_STAND` the calling shell sets too.
 - `stop.mjs` refuses the main checkout and any path that is not a linked worktree, and signals only processes started in the worktree and their children, never its caller, an agent CLI or anything under `/Applications`.
+- A paired phone is `phone.mjs`: a headless Chrome for Testing on a one-off profile under `$TMPDIR/geniro-stands/phones/`, its CDP port the slot's stand CDP port + 6, opened on the pairing address with `--url`, then driven with `cdp.mjs <cdp port> phone <w>x<h> then …`. Never start Chrome, Chromium or Chrome for Testing by hand, or from a script, without `--use-mock-keychain --password-store=basic` (`BROWSER_KEYCHAIN_FLAGS` in `scripts/stand/lib.mjs`, the one list): macOS then asks the user for their login Keychain ("Chromium Safe Storage"). Playwright and `agent-browser` add them themselves.
 
 ### Before finishing any work
 
@@ -147,6 +151,7 @@ pnpm full-check         # must pass
 ```
 
 - It chains `sync:agent-rules --check` → build → check-types → build:tests → lint → test:unit → test:integration. `build:tests`, `test:integration` and `test:e2e*` are placeholders no workspace implements yet.
+- `node scripts/perf/full-check-steps.mjs` runs those steps one at a time, each with its whole output in a log file, and prints each step's wall and CPU seconds. Turbo's local cache is shared by every worktree of the clone, so a cold run needs `TURBO_CACHE_DIR` pointed at an empty folder (`scripts/perf/README.md`).
 - CI (`.github/workflows/ci.yaml`) and `full-check` both run `lint` without fixing, so run `pnpm lint:fix` and commit its changes when lint fails. CI also runs `pnpm build-storybook`, the only gate that compiles story files, and runs `rebuild:native` before `test:unit`.
 - `turbo.json` sets `agentGuidance: false`. If turbo ever injects a managed block into `AGENTS.md`, delete it by hand.
 
@@ -257,6 +262,8 @@ The rules under `.claude/rules/` are part of this file's contract. Claude Code l
 
 On Codex, and on Cursor when the rule is not already in context, open `.claude/rules/INDEX.md` to find the rule for the path you are about to edit, and follow it.
 
+When the first file is not yet known, start at `docs/code-map.md`: task → rule → entry points → layers it crosses, with where the tests are and how to run them.
+
 A new rule gets its row in `.claude/rules/INDEX.md` in the same change, then `pnpm sync:agent-rules`; how a rule is written and generated is in that file.
 
 ---
@@ -283,7 +290,7 @@ Full guides: `apps/ui/AGENTS.md` (renderer shell, design system, settings keys, 
 
 - `pnpm generate:api` emits a typed client (openapi-generator `typescript-fetch`) into `apps/ui/src/renderer/autogenerated/` from the daemon's OpenAPI document: every wire type (`RunDto`, `ItemDto`, `Team`, …) plus one API class per swagger tag.
 - It is committed, excluded from eslint/prettier, and never edited by hand. The renderer never restates a daemon HTTP shape.
-- `renderer/daemon-api.ts` is the only hand-written transport: loopback base URL from the pidfile, per-launch bearer token, request timeout, and the error shape `daemon <METHOD> <path> failed (<status>): <detail>`. `createDaemonApis(handle)` binds every API class; the `DaemonApis` interface is the authoritative list.
+- `renderer/daemon-api.ts` is the only hand-written transport: loopback base URL from the pidfile, per-launch bearer token, request timeout, and the error shape `daemon <METHOD> <path> failed (<status>): <detail>`. `createDaemonApis(handle)` binds every API class, one object per daemon launch that every screen shares; the `DaemonApis` interface is the authoritative list.
 
 Daemon side of the contract (zod wire schemas, `@ZodResponse`, operationIds, `setupSwagger` boot checks): `.claude/rules/daemon-module-structure.md`.
 

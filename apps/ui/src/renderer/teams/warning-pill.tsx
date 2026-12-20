@@ -29,7 +29,7 @@ export interface TeamProblem {
   message: string;
   /** A red problem blocks a run; an amber one only informs. */
   level: 'warning' | 'error';
-  /** The CLI account it is about, e.g. "Claude Code · default profile". */
+  /** The CLI account it is about, e.g. "Claude · default profile". */
   account?: string;
   /** The names it stands for (MCP servers), listed on request. */
   details?: readonly string[];

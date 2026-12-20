@@ -10,7 +10,9 @@ import {
   type ThreadArchiveOf,
 } from '../components/thread-archive';
 import type { ThreadAttention } from '../components/thread-labels';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import {
+  INACTIVE_CARD_CLASS,
   ThreadCard,
   threadCardHeight,
   type ThreadCardProps,
@@ -175,7 +177,7 @@ describe('ThreadCard — the head', () => {
     const el = render({
       status: 'monitoring',
       statusText: 'On a monitor',
-      attention: 'monitoring',
+      attention: 'working',
       flag: 'beside',
     });
     const labels = el.querySelector('[data-slot="thread-card-labels"]')!;
@@ -203,7 +205,7 @@ describe('ThreadCard — the head', () => {
         render({
           status: 'monitoring',
           statusText: 'On a monitor',
-          attention: 'monitoring',
+          attention: 'working',
           flag: 'beside',
         }),
       ),
@@ -280,6 +282,18 @@ describe('ThreadCard — content', () => {
     expect(answer.className).not.toContain('bg-primary');
   });
 
+  it('stretches Answer to a 40px phone press box without growing it', () => {
+    const answer = render({
+      attention: 'question',
+      onAnswer: () => undefined,
+    }).querySelector<HTMLElement>('[data-slot="thread-card-answer"]')!;
+
+    expect(answer.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+    expect(answer.className).toContain('max-sm:h-[30px]');
+  });
+
   it('marks only a question card with the straight attention bar', () => {
     expect(
       render({ attention: 'question' }).querySelector(
@@ -293,18 +307,18 @@ describe('ThreadCard — content', () => {
     ).toBeNull();
   });
 
-  it('fades only a card idle for over a day, leaving a done card at full strength', () => {
+  it('dims only a card idle for over a day, never by fading the card and its chips, leaving a done card at full strength', () => {
     const cardOf = (el: HTMLElement): HTMLElement =>
       el.closest<HTMLElement>('[data-slot="thread-card"]') ??
       el.querySelector<HTMLElement>('[data-slot="thread-card"]')!;
+    const inactive = cardOf(render({ attention: 'inactive' }));
     expect(
-      cardOf(render({ attention: 'inactive' })).classList.contains(
-        'opacity-[.55]',
-      ),
-    ).toBe(true);
-    expect(
-      cardOf(render({ attention: 'done' })).classList.contains('opacity-[.55]'),
-    ).toBe(false);
+      [...inactive.classList].filter((name) => name.startsWith('opacity-')),
+    ).toEqual([]);
+    expect(inactive.className).toContain(INACTIVE_CARD_CLASS);
+    expect(cardOf(render({ attention: 'done' })).className).not.toContain(
+      INACTIVE_CARD_CLASS,
+    );
     expect(
       render({ attention: 'done' })
         .querySelector('[data-slot="thread-card-title"]')!
@@ -333,7 +347,7 @@ describe('ThreadCard — content', () => {
   );
 
   it.each<[ThreadAttention, string, RunStatusKind, boolean]>([
-    ['monitoring', 'On a monitor', 'monitoring', false],
+    ['working', 'On a monitor', 'monitoring', false],
     ['working', 'Working', 'held', false],
     ['working', 'Working', 'running', true],
   ])(
@@ -375,6 +389,23 @@ describe('ThreadCard — content', () => {
     expect(title.classList.contains('line-clamp-2')).toBe(true);
     expect(title.classList.contains('truncate')).toBe(false);
     expect(title.title).toBe(long);
+  });
+
+  it('gives the title press a 40px tall box on a phone, its text clamped inside so nothing cuts the box', () => {
+    const el = render({ onToggleCard: vi.fn() });
+
+    const title = el.querySelector<HTMLElement>(
+      '[data-slot="thread-card-title"]',
+    )!;
+    const own = [...title.classList];
+    expect(own).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+    expect(own).not.toContain('line-clamp-2');
+    expect(own).not.toContain('truncate');
+    const text = title.querySelector('[data-slot="thread-card-title-text"]')!;
+    expect(text.textContent).toBe(title.textContent);
+    expect(text.classList.contains('line-clamp-2')).toBe(true);
   });
 
   it('runs its labels onto further lines rather than cutting them at the card’s edge', () => {

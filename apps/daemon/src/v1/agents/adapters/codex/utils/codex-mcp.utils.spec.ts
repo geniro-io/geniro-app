@@ -370,7 +370,7 @@ describe('a member’s per-turn switch (codexTurnMcpOverrides / codexTurnToggleR
       ),
     ).toContain('unified-computer-use@openai-bundled');
     expect(codexTurnToggleReason('other_builtin', null, null)).toContain(
-      'built into codex',
+      'built into Codex',
     );
   });
 
@@ -432,7 +432,7 @@ describe('codexMcpToggleTarget', () => {
     );
     const unknown = codexMcpToggleTarget(CONFIG_RESULT, 'other_builtin');
     expect(unknown.ok === false && unknown.reason).toContain(
-      'is not defined in codex',
+      'is not defined in Codex',
     );
   });
 });
@@ -667,7 +667,42 @@ describe('CodexMcpListing', () => {
     expect(listing.settled(stdout)).toBe(true);
     expect(listing.outcome(stdout)).toEqual({
       ok: false,
-      reason: 'codex could not open a thread to list from: not trusted',
+      reason: 'Codex could not open a thread to list from: not trusted',
+    });
+  });
+
+  it('reports a refused handshake as the reason, naming Codex', () => {
+    const listing = new CodexMcpListing('1.0.0', '/repo');
+    const stdout = line({ id: 1, error: { code: -32600, message: 'too old' } });
+    expect(listing.settled(stdout)).toBe(true);
+    expect(listing.outcome(stdout)).toEqual({
+      ok: false,
+      reason: 'Codex refused the handshake: too old',
+    });
+  });
+
+  it('reports a thread that came back without an id as the reason, naming Codex', () => {
+    const listing = new CodexMcpListing('1.0.0', '/repo');
+    const stdout =
+      line({ id: 2, result: CONFIG_RESULT }) +
+      line({ id: 3, result: { thread: {} } });
+    expect(listing.settled(stdout)).toBe(true);
+    expect(listing.outcome(stdout)).toEqual({
+      ok: false,
+      reason: 'Codex opened a thread without naming it',
+    });
+  });
+
+  it('reports a refused page of the listing as the reason, naming Codex', () => {
+    const listing = new CodexMcpListing('1.0.0', '/repo');
+    const stdout =
+      line({ id: 2, result: CONFIG_RESULT }) +
+      line({ id: 3, result: { thread: { id: 'T1' } } }) +
+      line({ id: 4, error: { code: -32603, message: 'store unavailable' } });
+    expect(listing.settled(stdout)).toBe(true);
+    expect(listing.outcome(stdout)).toEqual({
+      ok: false,
+      reason: 'Codex could not list its MCP servers: store unavailable',
     });
   });
 

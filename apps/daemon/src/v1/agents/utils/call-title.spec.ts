@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   briefHasText,
+  callStartedTitle,
   callTitleFromMessage,
   readableCallTitle,
 } from './call-title';
@@ -59,6 +60,22 @@ describe('briefHasText', () => {
   });
 });
 
+describe('callStartedTitle', () => {
+  it('reads the title, the message and the mark off a payload', () => {
+    expect(
+      callStartedTitle({
+        title: 'stale',
+        message: 'Review PR #12.',
+        titleFromMessage: true,
+      }),
+    ).toBe('Review PR #12');
+    expect(callStartedTitle({ title: 'Mine', message: 'Review PR #12.' })).toBe(
+      'Mine',
+    );
+    expect(callStartedTitle(null)).toBeNull();
+  });
+});
+
 describe('readableCallTitle', () => {
   it.each(CASES)(
     'reads an older call stored with its first line: $name',
@@ -76,6 +93,19 @@ describe('readableCallTitle', () => {
         'Language: Russian. Work: fix it.',
       ),
     ).toBe('Language: Russian — a title the caller chose');
+  });
+
+  it('writes a title marked as written from the message again, whatever an older rule stored', () => {
+    const message =
+      'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd).';
+    expect(
+      readableCallTitle(
+        'Независимая проверка PR (draft,, SHA, база develop )',
+        message,
+        true,
+      ),
+    ).toBe('Независимая проверка PR #1055 …');
+    expect(readableCallTitle('', '```sh\nls\n```', true)).toBeNull();
   });
 
   it('keeps a title with no message to compare it with, and none without a title', () => {

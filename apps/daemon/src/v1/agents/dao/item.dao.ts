@@ -2190,6 +2190,53 @@ export class ItemDao extends BaseDao<Item> {
     );
   }
 
+  /**
+   * What a user's push-back and a declined approval are read from, in seq
+   * order: the run's user messages and approval verdicts, and every finished
+   * turn without its payload. Each is read off its kind's index, so no tool row
+   * or agent text leaves the database.
+   */
+  async pushBackRows(
+    runId: string,
+    txEm?: EntityManager,
+  ): Promise<Pick<Item, 'seq' | 'kind' | 'role' | 'payload'>[]> {
+    const repo = this.getRepo(txEm);
+    const said = await repo.find(
+      { runId, kind: 'message', role: 'user' },
+      {
+        fields: ['seq', 'kind', 'role', 'payload'],
+        orderBy: { seq: 'asc' },
+        disableIdentityMap: true,
+      },
+    );
+    const verdicts = await repo.find(
+      { runId, kind: 'approval_verdict' },
+      {
+        fields: ['seq', 'kind', 'role', 'payload'],
+        orderBy: { seq: 'asc' },
+        disableIdentityMap: true,
+      },
+    );
+    const turns = await repo.find(
+      { runId, kind: 'turn_complete' },
+      {
+        fields: ['seq', 'kind', 'role'],
+        orderBy: { seq: 'asc' },
+        disableIdentityMap: true,
+      },
+    );
+    return [
+      ...said,
+      ...verdicts,
+      ...turns.map((turn) => ({
+        seq: turn.seq,
+        kind: turn.kind,
+        role: turn.role,
+        payload: '{}',
+      })),
+    ].sort((a, b) => a.seq - b.seq);
+  }
+
   /** A run's live user messages as (seq, time, payload), oldest first. */
   async userMessagesInOrder(
     runId: string,

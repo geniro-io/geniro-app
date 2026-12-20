@@ -20,6 +20,8 @@ export interface ShelfRoster {
   /** Read the threads' monitors again, as the Monitors chip opens. */
   refreshMonitors: () => void;
   pullRequests: readonly PullRequestGroup[];
+  /** Read the threads' pull requests again unless read lately, as the Pull requests chip opens. */
+  refreshPullRequests: () => void;
 }
 
 /**

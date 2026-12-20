@@ -85,7 +85,7 @@ const button = (el: HTMLElement, name: string): HTMLButtonElement =>
 
 const importButton = (el: HTMLElement): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find((candidate) =>
-    /^Import( \d+|ing…)$/.test(candidate.textContent ?? ''),
+    /^Import( \d+)?(Importing…)?$/.test(candidate.textContent ?? ''),
   )!;
 
 function pick(
@@ -341,7 +341,8 @@ describe('MemoryImportDialog', () => {
   it('disables Import while importing and closes from Cancel', () => {
     const onOpenChange = vi.fn();
     const el = render({ importing: true, onOpenChange });
-    expect(importButton(el).disabled).toBe(true);
+    expect(importButton(el).getAttribute('aria-disabled')).toBe('true');
+    expect(importButton(el).getAttribute('aria-busy')).toBe('true');
     act(() => button(el, 'Cancel').click());
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });

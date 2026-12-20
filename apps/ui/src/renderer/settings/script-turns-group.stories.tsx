@@ -83,7 +83,7 @@ const stats = (turns: ScriptTurnsDto, fail = false): DaemonApis['stats'] =>
 const meta = {
   title: 'Settings/ScriptTurnsGroup',
   component: ScriptTurnsGroup,
-  args: { api: stats(TURNS), client: null, days: 7 },
+  args: { api: stats(TURNS), agentsApi: null, client: null, days: 7 },
   decorators: [(story) => <div className="max-w-6xl">{story()}</div>],
 } satisfies Meta<typeof ScriptTurnsGroup>;
 

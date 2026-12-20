@@ -40,14 +40,13 @@ import type {
 } from '../shares.types';
 
 /**
- * Encrypted share links for artifacts. Desktop only: every route acts with the
- * Mac user's own CLI logins and Keychain, so none is reachable from a paired
- * device.
+ * Encrypted share links for artifacts. A paired device may list a run's shares,
+ * share a page, read its link and revoke it (user decision); the settings, a
+ * destination's check and sign-in, and revoking many at once stay on the Mac.
  */
 @Controller('v1/shares')
 @ApiTags('shares')
 @ApiBearerAuth()
-@UseGuards(DesktopOnlyGuard)
 export class SharesController {
   constructor(
     private readonly shares: ShareService,
@@ -55,6 +54,7 @@ export class SharesController {
   ) {}
 
   @Put('config')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'setShareConfig' })
   @ZodResponse({ status: 200, type: ShareConfigAckDto })
   setConfig(@Body() body: ShareConfigDto): { receivedAt: string } {
@@ -62,6 +62,7 @@ export class SharesController {
   }
 
   @Post('check')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'checkShareDestination' })
   @ZodResponse({ status: 201, type: ShareCheckResultDto })
   check(@Body() body: CheckShareDestinationDto): Promise<ShareCheckResult> {
@@ -69,6 +70,7 @@ export class SharesController {
   }
 
   @Post('sign-in')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'startShareSignIn' })
   @ZodResponse({ status: 201, type: ShareSignInSessionDto })
   startSignIn(@Body() body: StartShareSignInDto): Promise<ShareSignInSession> {
@@ -76,6 +78,7 @@ export class SharesController {
   }
 
   @Get('sign-in/:signInId')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'readShareSignIn' })
   @ZodResponse({ status: 200, type: ShareSignInSessionDto })
   signInStatus(@Param('signInId') signInId: string): ShareSignInSession {
@@ -83,6 +86,7 @@ export class SharesController {
   }
 
   @Delete('sign-in/:signInId')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'cancelShareSignIn' })
   @ZodResponse({ status: 200, type: ShareSignInSessionDto })
   cancelSignIn(@Param('signInId') signInId: string): ShareSignInSession {
@@ -111,6 +115,7 @@ export class SharesController {
   }
 
   @Post('revoke-all')
+  @UseGuards(DesktopOnlyGuard)
   @ApiOperation({ operationId: 'revokeAllShares' })
   @ZodResponse({ status: 201, type: RevokeAllSharesDto })
   revokeAll(@Body() body: RevokeSharesDto): Promise<RevokeManyOutcome> {

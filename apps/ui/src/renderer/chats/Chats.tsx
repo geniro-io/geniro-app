@@ -8,6 +8,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  Fragment,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -25,6 +26,7 @@ import type {
   FastAction,
   ProfileColor,
   PullRequestInfo,
+  PullRequestRefResult,
   RunConfig,
 } from '../../shared/contracts';
 import {
@@ -40,9 +42,11 @@ import {
 } from '../../shared/shortcuts';
 // Value imports: the generated enum OBJECTS are what validate a stored mode
 // string before it reaches a run, and what name the mirror kinds.
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentSkillDto as AgentSkill,
+  AgentWithheldCommand,
   ArchiveChatLessonsEnum,
   CallStartReading,
   ChatApprovalMode,
@@ -83,20 +87,24 @@ import {
   PanelResizeHandle,
   usePanelWidth,
 } from '../components/panel-resize';
+import { ShowAllButton } from '../components/show-all';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
 import { Dialog } from '../components/ui/dialog';
 import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { typingAt, useShortcuts } from '../components/use-global-chord';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useMediaQuery } from '../components/use-media-query';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { usePhoneBackEntry } from '../components/use-phone-back-entry';
+import { useTimeouts } from '../components/use-timeouts';
 import {
   createDaemonApis,
   daemonAnswerLost,
@@ -129,7 +137,11 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
-import { stripFailureOf, stripMessageOf } from '../strip-failure';
+import {
+  stripFailureOf,
+  type StripMessage,
+  stripMessageOf,
+} from '../strip-failure';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import { useTeamLibrary } from '../teams/use-team-library';
@@ -164,6 +176,7 @@ import {
   agentStanding,
   askingStanding,
   callStanding,
+  callStandingsOf,
   commandsLeftByCall,
   commandsWait,
   leadingStanding,
@@ -274,6 +287,7 @@ import {
 import type { ConversationWorkSource } from './conversation-work-chips';
 import { DecisionStrip } from './decision-strip';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
+import { ExpiryCauseContext } from './expired-note';
 import { FastActionBar } from './fast-action-bar';
 import { FastActionsButton } from './fast-actions-button';
 import {
@@ -313,6 +327,7 @@ import {
 } from './knowledge-tool-row';
 import { LessonsBlock } from './lessons-block';
 import { CHAT_LIVE_KEY, liveTextKey, partialOwnerKey } from './live-text';
+import { fileReadQuery, type LocalFileReader } from './local-file-reader';
 import {
   imageSizeOf,
   type KnownImage,
@@ -330,8 +345,17 @@ import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
 import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
-import { NewChatButton } from './new-chat-button';
+import {
+  NewChatButton,
+  pickSavedConfiguration,
+  type SavedConfigurationActions,
+  savedConfigurationGroups,
+} from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
+import {
+  NEW_MESSAGES_DIVIDER_SLOT,
+  NewMessagesDivider,
+} from './new-messages-divider';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
@@ -365,9 +389,25 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { QueuedStrip, QueueSummary } from './queued-strip';
+import {
+  firstNewEntry,
+  forgetReadMark,
+  isNewToReader,
+  lastSeqOnScreen,
+  laterReadFrom,
+  newFromOf,
+  type ReadMark,
+  readReadMark,
+  writeReadMark,
+} from './read-marks';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
-import { holdReadingPlace } from './reading-anchor';
+import {
+  holdReadingPlace,
+  type ReadingPlace,
+  readReadingPlace,
+  restoreReadingPlace,
+} from './reading-anchor';
 import type {
   RecommendationsApplier,
   RecommendationsKeeper,
@@ -381,6 +421,7 @@ import {
   SETTINGS_APPLY_ANSWER,
   settingsApplyOfRow,
 } from './resource-change-card';
+import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
 import type { RunConfigDraft } from './run-config';
@@ -404,6 +445,7 @@ import {
   accountsWithErrors,
   rowLoginOf,
   runAccountsOf,
+  seatsOf,
   type SignInRow,
   signInRowsOf,
   withSignInUnderWay,
@@ -425,6 +467,7 @@ import {
   type RunStatusKind,
   threadStatusPhrase,
   threadWaitsOf,
+  waitsOnScript,
 } from './run-status';
 import { standsAfterHandBack } from './script-payload';
 import {
@@ -475,6 +518,7 @@ import { SettingsNoticesScope } from './settings-notices-scope';
 import { settleMomentOf } from './settled-status';
 import { groupRunningShells, type ShellRun, shellRuns } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
+import { shellStopFailure, shellStopText } from './shell-stop';
 import { signInResolverFor } from './sign-in-resolver';
 import { SignInsCard } from './sign-ins-card';
 import {
@@ -483,6 +527,8 @@ import {
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
+  withheldCommandsFor,
+  withheldSlashCommand,
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
 import { startFailuresOf } from './start-failures';
@@ -529,6 +575,7 @@ import {
 import { threadContextReaderOf } from './thread-question-context';
 import { runLabel } from './thread-row-parts';
 import type { ThreadStartReader } from './thread-start-card';
+import { threadStateOf } from './thread-state';
 import {
   forgetThread,
   readThreadFlag,
@@ -553,7 +600,6 @@ import {
   groupCallActivity,
   indexCallBlocks,
   lessonsWaitingCount,
-  openCallBlocks,
   resolveCallChains,
   runningCallCallees,
   type SubagentBlockEntry,
@@ -564,6 +610,7 @@ import {
   withCardsOffWindow,
   withLiveText,
   workflowCardsOf,
+  workingCallBlocks,
 } from './transcript-groups';
 import {
   cardBackedRequestIds,
@@ -580,6 +627,7 @@ import {
   TranscriptRow,
 } from './transcript-row';
 import {
+  durableChatParking,
   heldSinceOf,
   parkWhileHeld,
   parsedAt,
@@ -608,7 +656,11 @@ import {
   type CallTarget,
   useCallMessageQueues,
 } from './use-call-message-queues';
-import { changesSourceOf } from './use-changes-source';
+import {
+  changesPlanOf,
+  changesReadingOf,
+  pullRequestPlanOf,
+} from './use-changes-source';
 import {
   type PressHooks,
   pressStartsTurn,
@@ -636,7 +688,7 @@ import { useMinuteClock } from './use-minute-clock';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
-import { unsentCommentCount, useReviewComments } from './use-review-comments';
+import { useReviewComments } from './use-review-comments';
 import { useRunArtifacts } from './use-run-artifacts';
 import { useRunOutcomes } from './use-run-outcomes';
 import { useRunProcesses } from './use-run-processes';
@@ -687,6 +739,7 @@ import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import {
+  type AgentsChipFace,
   agentWaitKeys,
   anyCallOut,
   type WorkingAgentRow,
@@ -724,6 +777,33 @@ import { WorkingThreadsCorner } from './working-threads-card';
  */
 const SESSION_SEARCH_DEBOUNCE_MS = 350;
 
+const SEEN_SETTLE_MS = 200;
+
+const NEW_MESSAGES_MARGIN_PX = 8;
+
+const LAND_ON_NEW_WINDOW_MS = 3_000;
+
+const RETURN_GRACE_MS = 2_000;
+// A page shown again lays its scroller out at its own min-height first, and nothing it measures then is the reader's place.
+const COLLAPSED_VIEW_PX = 40;
+
+const noRosterRefresh = (): void => {};
+
+/** How far below the scroller's top edge the New messages line stands, in the scroller's own pixels; null with no line. */
+function newMessagesLineOffset(scroller: HTMLElement): number | null {
+  const divider = scroller.querySelector<HTMLElement>(
+    `[data-slot="${NEW_MESSAGES_DIVIDER_SLOT}"]`,
+  );
+  return divider === null
+    ? null
+    : (divider.getBoundingClientRect().top -
+        scroller.getBoundingClientRect().top) /
+        cssZoomOf(scroller);
+}
+
+/** How many times a landing on the line is redone as the window's rows land and settle their height. */
+const LAND_ON_NEW_RETRIES = 12;
+
 /**
  * How many merged rows the picker shows.
  *
@@ -758,6 +838,7 @@ interface ComposerProject {
 const FOLDER_PROJECT: ComposerProject = { projectId: null, source: 'folder' };
 const NO_PROJECTS: ProjectTargetRef[] = [];
 const NO_NOTIFIED_RUNS: ChatRun[] = [];
+const NO_RUN_ROWS: readonly ChatRun[] = [];
 const NO_ENTRIES: TranscriptEntry[] = [];
 const NO_OPEN_REQUESTS: readonly ChatItem[] = [];
 const NO_CLOSED_REQUESTS: ReadonlySet<string> = new Set();
@@ -1004,7 +1085,8 @@ type StatusRun = Pick<
   | 'monitorsStopped'
   | 'outcome'
   | 'callsWaiting'
->;
+> &
+  Partial<Pick<ChatRun, 'scriptWaits'>>;
 
 /** The identity of the top entry on screen, or null when there is none. */
 function topEntryKey(entries: readonly TranscriptEntry[]): string | null {
@@ -1142,6 +1224,7 @@ const NO_PARAMETER_VALUES: Record<string, string> = {};
  */
 const EMPTY_RECENT_CONFIG_DIRS: readonly string[] = [];
 const NO_HELD_RUNS: ReadonlySet<string> = new Set();
+const NO_AWAITING_REPLY: ReadonlySet<string> = new Set();
 const NO_WAIT_READINGS: readonly WaitReading[] = [];
 
 /** How long a link's ask to open a call card waits for the card to be drawn. */
@@ -1196,6 +1279,7 @@ export function Chats({
   onJumpToWaiting,
   heldRunIds = NO_HELD_RUNS,
   boardWaits,
+  awaitingReplyRunIds = NO_AWAITING_REPLY,
   onDismissDecision,
   phoneHomeSignal = 0,
   chatSearchSignal = 0,
@@ -1325,6 +1409,8 @@ export function Chats({
    * until it arrives, so the shell's counts never show a number short of it.
    */
   boardWaits?: ReadonlyMap<string, BoardWait> | null;
+  /** The threads whose reply the command center manager awaits, read by the shell from its board. */
+  awaitingReplyRunIds?: ReadonlySet<string>;
   /** Sets aside a finished thread's decision as the Inbox's Dismiss does; absent where nothing can. */
   onDismissDecision?: (runId: string) => void;
   /**
@@ -1707,6 +1793,23 @@ export function Chats({
    * should, and none of its readers need to re-render when it flips.
    */
   const followingRef = useRef(true);
+  /** Whether this screen shows the open thread to the reader right now: shown and the page visible. */
+  const shownRef = useRef(active && document.visibilityState === 'visible');
+  const settlingRef = useRef<ReadingPlace | null>(null);
+  const leavePlaceRef = useRef<ReadingPlace | null>(null);
+  const settleRef = useRef<() => void>(() => {});
+  /**
+   * A landing on the New messages line that still owns the scroll position:
+   * from the landing until `LAND_ON_NEW_WINDOW_MS` later, the reader's own
+   * touch, wheel, press or key, or a jump. While it holds, the transcript does
+   * not follow its tail — a landing that hit the bottom of a window whose
+   * newer rows are still arriving is not a reader at the tail — and each
+   * change of the rows' height lands on the line again.
+   */
+  const landingHeldRef = useRef<{
+    left: number;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
   /**
    * Whether a finger owns the scroll position — while it does, the tail is not
    * followed (see `createTouchScrollGuard`). Created once: its state is two
@@ -1755,6 +1858,7 @@ export function Chats({
   const onLiveUnsentRef = useRef<
     (runId: string, deliveryIds: string[], rowId: string) => void
   >(() => {});
+  const onRowRef = useRef<(row: ChatItem, live: boolean) => void>(() => {});
   /** A turn's ending already reported to the hosting surface, since the turn started. */
   const turnEndReportedRef = useRef(false);
   const onTurnEndRef = useRef<(runId: string) => void>(() => {
@@ -2003,6 +2107,7 @@ export function Chats({
     queueOwedAfterStop,
     drainQueueRef,
     onLiveUnsentRef,
+    onRowRef,
     onTurnEndRef,
     pinned: hosted === null ? null : { open: hosted.open },
   });
@@ -2483,6 +2588,7 @@ export function Chats({
     () => new Map(teams.map((wf) => [wf.slug, wf.name])),
     [teams],
   );
+  const identities = useContext(AgentIdentityContext);
 
   useMinuteClock(active, composerText);
 
@@ -3116,7 +3222,9 @@ export function Chats({
         try {
           const doc = await chatApi.exportChat({ runId });
           await window.geniro.saveChatExport({
-            suggestedName: chatExportBaseName(runLabel(run, teamNames)),
+            suggestedName: chatExportBaseName(
+              runLabel(run, teamNames, identities),
+            ),
             // Indented rather than compact: this file exists to be read and
             // pasted into a bug report, and two spaces is the difference
             // between a diffable document and one very long line.
@@ -3224,7 +3332,10 @@ export function Chats({
           const source = runsRef.current.find((r) => r.id === sourceId);
           return {
             prefix: 'Analyzing',
-            label: source ? runLabel(source, teamNames) : 'the analysed thread',
+            action: 'Open the thread',
+            label: source
+              ? runLabel(source, teamNames, identities)
+              : 'the analysed thread',
             onOpen: () => void activateRun(sourceId),
           };
         }
@@ -3234,6 +3345,7 @@ export function Chats({
             ? null
             : {
                 prefix: 'Team',
+                action: 'Open the team',
                 label: teamNames.get(teamSlug) ?? teamSlug,
                 onOpen: () => onOpenTeam?.(teamSlug),
               };
@@ -3243,6 +3355,7 @@ export function Chats({
             ? null
             : {
                 prefix: 'Project',
+                action: 'Open the project',
                 label:
                   projects.find((project) => project.id === projectId)?.name ??
                   'the project',
@@ -3252,6 +3365,7 @@ export function Chats({
         case 'system_analysis':
           return {
             prefix: 'Settings',
+            action: 'Open Settings',
             label: 'System analysis',
             onOpen: () => onOpenSettings?.('system-analysis'),
           };
@@ -3296,7 +3410,7 @@ export function Chats({
             setAnalysisSetup({
               subject: { kind: 'thread', run },
               replaces: false,
-              label: runLabel(run, teamNames),
+              label: runLabel(run, teamNames, identities),
             });
             return;
           }
@@ -3339,7 +3453,7 @@ export function Chats({
         setAnalysisSetup({
           subject: { kind: 'thread', run: source },
           replaces: true,
-          label: runLabel(source, teamNames),
+          label: runLabel(source, teamNames, identities),
         });
       })().catch((err: unknown) =>
         setError(stripFailureOf(err, { action: 'set up a new analysis' })),
@@ -3432,10 +3546,12 @@ export function Chats({
     { id: string; name: string; agentKinds: CliKind[] }[]
   >([]);
   const [triggerId, setTriggerId] = useState('');
+  const [teamTargetMembers, setTeamTargetMembers] = useState<TeamMember[]>([]);
   useEffect(() => {
     if (!teamSlug) {
       setTriggers([]);
       setTriggerId('');
+      setTeamTargetMembers([]);
       return;
     }
     let stale = false;
@@ -3451,11 +3567,13 @@ export function Chats({
         }));
         setTriggers(entries);
         setTriggerId(entries[0]?.id ?? '');
+        setTeamTargetMembers(team.members);
       })
       .catch(() => {
         if (!stale) {
           setTriggers([]);
           setTriggerId('');
+          setTeamTargetMembers([]);
         }
       });
     return () => {
@@ -3754,7 +3872,12 @@ export function Chats({
     if (!scroller || pendingScrollRef.current) {
       return;
     }
-    if (!followingRef.current || touchGuardRef.current.active(Date.now())) {
+    if (
+      !shownRef.current ||
+      settlingRef.current !== null ||
+      !followingRef.current ||
+      touchGuardRef.current.active(Date.now())
+    ) {
       return;
     }
     followTail(scroller);
@@ -3795,6 +3918,8 @@ export function Chats({
         if (
           !scroller ||
           pendingScrollRef.current ||
+          !shownRef.current ||
+          settlingRef.current !== null ||
           !followingRef.current ||
           touchGuardRef.current.active(Date.now())
         ) {
@@ -3902,6 +4027,29 @@ export function Chats({
     [pageOlder],
   );
 
+  /** Ends a landing's hold; at its natural end a reader left at the tail follows it again. */
+  const letGoOfLanding = useLatestCallback((atEnd: boolean): void => {
+    settlingRef.current = null;
+    const held = landingHeldRef.current;
+    if (held === null) {
+      return;
+    }
+    clearTimeout(held.timer);
+    landingHeldRef.current = null;
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (atEnd && scroller && isScrolledToBottom(scroller)) {
+      followingRef.current = true;
+    }
+  }, []);
+  // A layout cleanup runs before the next thread's landing in the same commit;
+  // a passive one would end that landing's hold.
+  useLayoutEffect(() => {
+    if (activeRunId === null) {
+      return;
+    }
+    return () => letGoOfLanding(false);
+  }, [activeRunId, letGoOfLanding]);
+
   /**
    * Keep the tail glued to the bottom when a block grows AFTER it rendered.
    *
@@ -3959,12 +4107,14 @@ export function Chats({
       const readerScrollingUp =
         upwardIntentRef.current.active(now) ||
         touchGuardRef.current.active(now);
-      followingRef.current = nextFollowState(
-        followingRef.current,
-        scroller,
-        previousScrollTop,
-        readerScrollingUp,
-      );
+      followingRef.current =
+        landingHeldRef.current === null &&
+        nextFollowState(
+          followingRef.current,
+          scroller,
+          previousScrollTop,
+          readerScrollingUp,
+        );
       if (
         followingRef.current &&
         !readerScrollingUp &&
@@ -4007,24 +4157,33 @@ export function Chats({
     // `scroll` event — see `createTouchScrollGuard` for what reacting only to
     // `scroll` did on a phone.
     const guard = touchGuardRef.current;
-    const onTouchStart = (): void => guard.touchStart(Date.now());
+    const onTouchStart = (): void => {
+      letGoOfLanding(false);
+      guard.touchStart(Date.now());
+    };
     const onTouchEnd = (): void => guard.touchEnd(Date.now());
     const intent = upwardIntentRef.current;
-    const onWheel = (event: WheelEvent): void =>
+    const onWheel = (event: WheelEvent): void => {
+      letGoOfLanding(false);
       intent.wheel(event.deltaY, Date.now());
+    };
     const onFrameGesture = (event: Event): void => {
       const gesture = frameGestureOf((event as CustomEvent<unknown>).detail);
       if (gesture !== null) {
         applyFrameGesture(gesture, guard, intent, Date.now());
       }
     };
-    const onPointerDown = (): void => intent.press();
+    const onPointerDown = (): void => {
+      letGoOfLanding(false);
+      intent.press();
+    };
     const onPointerUp = (): void => intent.release(Date.now());
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        event.target === document.body ||
+        focusOnNothing(event.target) ||
         (event.target instanceof Node && scroller.contains(event.target))
       ) {
+        letGoOfLanding(false);
         intent.key(event.key, event.shiftKey, Date.now());
       }
     };
@@ -4076,13 +4235,39 @@ export function Chats({
     if (!scroller) {
       return;
     }
+    const relandOnNewMessages = (): boolean => {
+      const held = landingHeldRef.current;
+      if (held === null) {
+        return false;
+      }
+      const offset = newMessagesLineOffset(scroller);
+      if (offset === null) {
+        letGoOfLanding(false);
+        followingRef.current = true;
+        return false;
+      }
+      if (held.left > 0 && Math.abs(offset - NEW_MESSAGES_MARGIN_PX) > 1) {
+        held.left -= 1;
+        scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
+      }
+      setAboveTail(!isScrolledToBottom(scroller));
+      return true;
+    };
     // jsdom has no ResizeObserver, and neither does an old runtime — the
     // commit-time effect above is still the baseline behaviour without it.
     const observer =
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver(() => {
+            if (settlingRef.current !== null) {
+              settleRef.current();
+              return;
+            }
+            if (relandOnNewMessages()) {
+              return;
+            }
             if (
+              !shownRef.current ||
               !followingRef.current ||
               touchGuardRef.current.active(Date.now())
             ) {
@@ -4355,7 +4540,12 @@ export function Chats({
     (seq: number) => foldsHolding(callJumpRef.current.entries, seq),
     [],
   );
-  const { mark, jumpToSeq, jumpToLatest, backToTail } = useTranscriptJump({
+  const {
+    mark,
+    jumpToSeq: jumpToSeqOf,
+    jumpToLatest: jumpToLatestOf,
+    backToTail: backToTailOf,
+  } = useTranscriptJump({
     threadId: activeRunId,
     items,
     endRef: transcriptEndRef,
@@ -4366,6 +4556,33 @@ export function Chats({
     calls: callJumps,
     foldsHolding: foldsOfRow,
   });
+  const jumpToSeq = useLatestCallback(
+    (
+      ...args: Parameters<typeof jumpToSeqOf>
+    ): ReturnType<typeof jumpToSeqOf> => {
+      letGoOfLanding(false);
+      return jumpToSeqOf(...args);
+    },
+    [jumpToSeqOf, letGoOfLanding],
+  );
+  const jumpToLatest = useLatestCallback(
+    (
+      ...args: Parameters<typeof jumpToLatestOf>
+    ): ReturnType<typeof jumpToLatestOf> => {
+      letGoOfLanding(false);
+      return jumpToLatestOf(...args);
+    },
+    [jumpToLatestOf, letGoOfLanding],
+  );
+  const backToTail = useLatestCallback(
+    (
+      ...args: Parameters<typeof backToTailOf>
+    ): ReturnType<typeof backToTailOf> => {
+      letGoOfLanding(false);
+      return backToTailOf(...args);
+    },
+    [backToTailOf, letGoOfLanding],
+  );
 
   useEffect(() => {
     // While another view is shown this screen is mounted but hidden, and a
@@ -4874,6 +5091,21 @@ export function Chats({
     },
     [chatApi],
   );
+  /**
+   * Read one local file a transcript link names, for the file viewer. Keyed on
+   * the ACTIVE run, as `loadMarkdownImage` is: the daemon judges the file
+   * against that run's folders.
+   */
+  const readLocalFile = useLatestCallback<LocalFileReader>(
+    (path, options) => {
+      const runId = activeRunIdRef.current;
+      if (!runId) {
+        return Promise.reject(new Error('no run to read this file against'));
+      }
+      return chatApi.readLocalFile({ runId, path, ...fileReadQuery(options) });
+    },
+    [chatApi],
+  );
   const knownSurfaces = useRef(new Map<string, SurfaceDto>());
   const readSurfaceAhead = useLatestCallback(
     async (runId: string, surfaceId: string): Promise<void> => {
@@ -5226,7 +5458,7 @@ export function Chats({
       }
       askArchive({
         id: run.id,
-        label: runLabel(run, teamNames),
+        label: runLabel(run, teamNames, identities),
         work: archiveWorkOf(run),
         isTeam: run.teamId !== null && run.teamId !== undefined,
         taskId: run.taskId,
@@ -5357,6 +5589,7 @@ export function Chats({
       // the daemon's own per-run maps follow, announced there on the bus.
       forgetContextReading(deleting.id);
       forgetThread(deleting.id);
+      forgetReadMark(deleting.id);
       setDeleting(null);
       // The open transcript belongs to a run that no longer exists: leave its
       // room and fall back to the composer, rather than leaving a dead
@@ -5398,6 +5631,7 @@ export function Chats({
       client.onRunDeleted((runId) => {
         forgetContextReading(runId);
         forgetThread(runId);
+        forgetReadMark(runId);
         dropRun(runId, closeOpenThread);
         // A deleted thread's analysis went with it (the daemon's cascade), so
         // its setup dialog has no subject left.
@@ -5583,6 +5817,7 @@ export function Chats({
    * callback for one lookup.
    */
   const skillsRef = useRef<readonly AgentSkill[]>([]);
+  const withheldCommandsRef = useRef<readonly AgentWithheldCommand[]>([]);
 
   /**
    * Refuse a slash command this agent does not have, rather than letting it
@@ -5591,6 +5826,11 @@ export function Chats({
    * showing why, with the text still in the box to be corrected.
    */
   const refuseUnknownCommand = useLatestCallback((text: string): boolean => {
+    const withheld = withheldSlashCommand(text, withheldCommandsRef.current);
+    if (withheld !== null) {
+      setError(withheld.reason);
+      return true;
+    }
     const unknown = unknownSlashCommand(text, skillsRef.current);
     if (unknown === null) {
       return false;
@@ -6475,59 +6715,77 @@ export function Chats({
    * transcript row could not show.
    */
   /** Who a card asks for: the team member that raised it, else the chat's agent. */
+  const chatAgentName =
+    activeRun?.agentKind === null || activeRun === null
+      ? null
+      : agentShortName(identities, activeRun.agentKind);
   const requesterOf = (item: ChatItem): string | null => {
     const member =
       typeof item.memberId === 'string'
         ? nodeMeta.get(item.memberId)?.name
         : undefined;
-    return member ?? activeRun?.agentKind ?? null;
+    if (member !== undefined) {
+      return member;
+    }
+    return activeRun?.agentKind === null || activeRun === null
+      ? null
+      : agentShortName(identities, activeRun.agentKind);
   };
   const approvalCardFor = useLatestCallback(
     (item: ChatItem): React.JSX.Element => {
       const requestId = payloadString(item.payload, 'id');
       const settled = requestId ? (verdicts.get(requestId) ?? null) : null;
       return (
-        <ApprovalCard
-          toolName={payloadString(item.payload, 'toolName') ?? 'tool'}
-          input={(item.payload as { input?: unknown } | null)?.input ?? null}
-          questions={
-            (item.payload as { questions?: unknown } | null)?.questions
-          }
-          options={(item.payload as { options?: unknown } | null)?.options}
-          requestId={requestId}
-          threadTitle={payloadString(item.payload, 'threadTitle')}
-          threadText={payloadString(item.payload, 'threadText')}
-          scriptPurpose={payloadString(item.payload, 'scriptPurpose')}
-          verdict={settled?.allow ?? null}
-          verdictOption={settled?.optionLabel ?? null}
-          verdictTime={settled?.at ?? null}
-          requester={requesterOf(item)}
-          // The user's own words, read back from the SAME item that settled the
-          // card — so a card can never show an answer the transcript does not
-          // hold, and a replayed transcript reads exactly like the live one.
-          answer={settled?.answer ?? null}
-          outcome={settled?.outcome ?? null}
-          attached={questionAttachmentSetOf(item.payload) ?? undefined}
-          runId={item.runId}
-          folder={
-            activeRun !== null && activeRun.id === item.runId
-              ? (activeRun.cwd ?? null)
-              : null
-          }
-          onOpenTeam={onOpenTeam}
-          onOpenProject={onOpenProject}
-          expired={
-            requestId !== null &&
-            (unanswerableIds.has(requestId) ||
-              // A DIFFERENT plane, deliberately kept: the live verdict_ack
-              // round-trip, which is what corrects a card the daemon never got
-              // to annotate.
-              deadRequestKeys.has(`${item.runId}:${requestId}`))
-          }
-          onRespond={(allow, answer, images, optionId) =>
-            respondApproval(item, allow, answer, images, optionId)
-          }
-        />
+        <ExpiryCauseContext.Provider
+          value={
+            (requestId === null ? undefined : unanswerableIds.get(requestId)) ??
+            (requestId !== null &&
+            deadRequestKeys.has(`${item.runId}:${requestId}`)
+              ? 'closed'
+              : 'turn-ended')
+          }>
+          <ApprovalCard
+            toolName={payloadString(item.payload, 'toolName') ?? 'tool'}
+            input={(item.payload as { input?: unknown } | null)?.input ?? null}
+            questions={
+              (item.payload as { questions?: unknown } | null)?.questions
+            }
+            options={(item.payload as { options?: unknown } | null)?.options}
+            requestId={requestId}
+            threadTitle={payloadString(item.payload, 'threadTitle')}
+            threadText={payloadString(item.payload, 'threadText')}
+            scriptPurpose={payloadString(item.payload, 'scriptPurpose')}
+            verdict={settled?.allow ?? null}
+            verdictOption={settled?.optionLabel ?? null}
+            verdictTime={settled?.at ?? null}
+            requester={requesterOf(item)}
+            // The user's own words, read back from the SAME item that settled the
+            // card — so a card can never show an answer the transcript does not
+            // hold, and a replayed transcript reads exactly like the live one.
+            answer={settled?.answer ?? null}
+            outcome={settled?.outcome ?? null}
+            attached={questionAttachmentSetOf(item.payload) ?? undefined}
+            runId={item.runId}
+            folder={
+              activeRun !== null && activeRun.id === item.runId
+                ? (activeRun.cwd ?? null)
+                : null
+            }
+            onOpenTeam={onOpenTeam}
+            onOpenProject={onOpenProject}
+            expired={
+              requestId !== null &&
+              (unanswerableIds.has(requestId) ||
+                // A DIFFERENT plane, deliberately kept: the live verdict_ack
+                // round-trip, which is what corrects a card the daemon never got
+                // to annotate.
+                deadRequestKeys.has(`${item.runId}:${requestId}`))
+            }
+            onRespond={(allow, answer, images, optionId) =>
+              respondApproval(item, allow, answer, images, optionId)
+            }
+          />
+        </ExpiryCauseContext.Provider>
       );
     },
     [
@@ -6655,6 +6913,7 @@ export function Chats({
   // Asked for once per opening, off the page's first rows: rows landing while
   // they load never start the wait over.
   const imagesAskedRunIdRef = useRef<string | null>(null);
+  const later = useTimeouts();
   useEffect(() => {
     if (activeRunId !== imagesAskedRunIdRef.current) {
       imagesAskedRunIdRef.current = null;
@@ -6707,7 +6966,7 @@ export function Chats({
         ...surfaces.map((surfaceId) => readSurfaceAhead(runId, surfaceId)),
       ]),
       new Promise((resolve) => {
-        setTimeout(resolve, OPENING_IMAGES_WAIT_MS);
+        later(() => resolve(undefined), OPENING_IMAGES_WAIT_MS);
       }),
     ]).then(() => {
       if (imagesAskedRunIdRef.current === runId) {
@@ -6721,6 +6980,7 @@ export function Chats({
     imagesReadRunId,
     loadMarkdownImage,
     readSurfaceAhead,
+    later,
   ]);
   // A thread restored from its window does not wait for the node readings: its
   // member rings fill in when those land.
@@ -7081,7 +7341,33 @@ export function Chats({
    * and listing it beside these put the thread's own pull request on the panel
    * twice.
    */
-  const { byKey: resolvedThreadPullRequests } = useThreadPullRequests(runs);
+  const {
+    byKey: listedPullRequests,
+    refreshIfStale: refreshListedPullRequests,
+  } = useThreadPullRequests(runs);
+  const activeRunRows = useMemo(
+    () => (isHosted || activeRun === null ? NO_RUN_ROWS : [activeRun]),
+    [isHosted, activeRun],
+  );
+  const {
+    byKey: activePullRequests,
+    refreshIfStale: refreshActivePullRequests,
+  } = useThreadPullRequests(activeRunRows);
+  const refreshShelfPullRequests = useLatestCallback((): void => {
+    if (isHosted) {
+      refreshListedPullRequests();
+    } else {
+      refreshActivePullRequests();
+    }
+    hosted?.shelfRoster?.refreshPullRequests();
+  }, [isHosted, refreshListedPullRequests, refreshActivePullRequests, hosted]);
+  const resolvedThreadPullRequests = useMemo(
+    () =>
+      activePullRequests.size === 0
+        ? listedPullRequests
+        : new Map([...listedPullRequests, ...activePullRequests]),
+    [listedPullRequests, activePullRequests],
+  );
   const openedByActiveThread = useMemo(
     () => threadPullRequestsOf(activeRun ?? null, resolvedThreadPullRequests),
     [activeRun, resolvedThreadPullRequests],
@@ -7105,23 +7391,30 @@ export function Chats({
     changesPullRequestsOf(openedByActiveThread),
   );
   const refreshChatChanges = chatChanges.refresh;
-  const changesHost = useMemo(
+  const changesPlan = useMemo(
     () =>
-      changesSourceOf({
-        localFiles: chatChanges.summary?.files ?? 0,
-        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
-        folderSettled: chatChanges.settled && workFolders.settled,
+      changesPlanOf({
+        folders: chatChanges.folders,
         pullRequests: activeRun?.pullRequests,
         byKey: resolvedThreadPullRequests,
       }),
+    [chatChanges.folders, activeRun?.pullRequests, resolvedThreadPullRequests],
+  );
+  const changesReading = useMemo(
+    () =>
+      changesReadingOf({
+        plan: changesPlan,
+        hasFolder: Boolean(activeRun?.cwd && activeRun.startSha),
+        folderSettled: chatChanges.settled && workFolders.settled,
+        truncated: chatChanges.truncated,
+      }),
     [
-      chatChanges.summary,
-      chatChanges.settled,
-      workFolders.settled,
+      changesPlan,
       activeRun?.cwd,
       activeRun?.startSha,
-      activeRun?.pullRequests,
-      resolvedThreadPullRequests,
+      chatChanges.settled,
+      chatChanges.truncated,
+      workFolders.settled,
     ],
   );
   // What the DIALOG asks for when it opens: past the freshness floor, because
@@ -7176,7 +7469,9 @@ export function Chats({
   // than a render-time call because it writes to a parent's state, and it runs
   // on the LABEL rather than on the run object so a rename re-reports without
   // waiting for anything else about the run to change.
-  const activeLabel = activeRun ? runLabel(activeRun, teamNames) : null;
+  const activeLabel = activeRun
+    ? runLabel(activeRun, teamNames, identities)
+    : null;
   useEffect(() => {
     onTitleChange?.(activeLabel);
   }, [activeLabel, onTitleChange]);
@@ -7309,6 +7604,31 @@ export function Chats({
   // it in a click handler, which cannot run before the render that produced
   // this list has committed.
   skillsRef.current = skills;
+  // A team message is refused for every CLI of the team, as the daemon refuses it, not only for the lead the `/` list asks.
+  withheldCommandsRef.current = useMemo(() => {
+    const team =
+      activeRunId !== null
+        ? activeRun?.teamId
+          ? wfNodes.agents
+          : null
+        : teamSlug
+          ? teamTargetMembers
+          : null;
+    return withheldCommandsFor(
+      capabilities?.withheldCommands ?? [],
+      team === null
+        ? skillTargets.map((target) => target.kind)
+        : team.flatMap(seatsOf).map((seat) => seat.agent),
+    );
+  }, [
+    capabilities,
+    skillTargets,
+    activeRunId,
+    activeRun?.teamId,
+    wfNodes.agents,
+    teamSlug,
+    teamTargetMembers,
+  ]);
   // The model rows come from the CLI itself — never a list baked into the app.
   // Which CLI to ask follows whichever composer is on screen: an open chat's
   // own agent, or the agent the next run would start (none for a team,
@@ -7689,6 +8009,21 @@ export function Chats({
     },
     [newChat, seedComposerTarget, chooseFolder, git, setError],
   );
+  const savedConfigurationActions: SavedConfigurationActions = {
+    onApply: (config) => void applyRunConfigToComposer(config),
+    onCreate: () => {
+      setRunConfigPickerMode('new');
+      setRunConfigPickerOpen(true);
+    },
+    onManage: () => {
+      if (onOpenProject) {
+        onOpenProject(composerProject.projectId);
+        return;
+      }
+      setRunConfigPickerMode('list');
+      setRunConfigPickerOpen(true);
+    },
+  };
 
   // What each composer's error strip shows. The screen-level `error` wins, then
   // the shared attachment reader, then that composer's own git read — and the
@@ -7948,8 +8283,11 @@ export function Chats({
   // what they are doing — see `steerReadiness`.
   const { reason: steerUnavailableReason, interrupts: steerInterrupts } =
     useMemo(
-      () => steerReadiness(capabilities?.followUps ?? [], steerAgents),
-      [capabilities, steerAgents],
+      () =>
+        steerReadiness(capabilities?.followUps ?? [], steerAgents, (agent) =>
+          agentShortName(identities, agent),
+        ),
+      [capabilities, steerAgents, identities],
     );
   // Node display metadata for the transcript (names + kinds), and the
   // transcript folded into render entries — consecutive tool calls collapse
@@ -8286,6 +8624,7 @@ export function Chats({
             monitorsRunning: activeRun.monitorsOpen > 0,
             monitorStopped: endedOnStoppedMonitor(activeRun),
             callsWaiting: activeRun.callsWaiting,
+            scriptWaiting: waitsOnScript(activeRun),
           })
         : 'pending',
     [
@@ -8386,6 +8725,387 @@ export function Chats({
         : items.filter((item) => item.seq > awayFromSeq).length,
     [items, awayFromSeq],
   );
+  const readOpeningRef = useRef<{
+    runId: string | null;
+    opening: number;
+    stored: ReadMark | null;
+    seenAt: string | null;
+    runKnown: boolean;
+  }>({ runId: null, opening: 0, stored: null, seenAt: null, runKnown: false });
+  if (readOpeningRef.current.runId !== activeRunId) {
+    readOpeningRef.current = {
+      runId: activeRunId,
+      opening: readOpeningRef.current.opening + 1,
+      stored: activeRunId === null ? null : readReadMark(activeRunId),
+      seenAt: activeRun?.seenAt ?? null,
+      runKnown: activeRun !== null,
+    };
+  } else if (!readOpeningRef.current.runKnown && activeRun !== null) {
+    // An opening before the listing named the run (a reload on its address)
+    // takes the row's seenAt as the listing first gives it, before this device
+    // marks the thread seen.
+    readOpeningRef.current.seenAt = activeRun.seenAt ?? null;
+    readOpeningRef.current.runKnown = true;
+  }
+  const openingSeenAt = readOpeningRef.current.seenAt;
+  const opening = readOpeningRef.current.opening;
+  const [readFrom, setReadFrom] = useState<{
+    opening: number;
+    seq: number | null;
+  } | null>(null);
+  const openingNewFrom = useMemo(
+    () =>
+      threadOpening
+        ? null
+        : newFromOf(readOpeningRef.current.stored, items, openingSeenAt),
+    [threadOpening, items, opening, openingSeenAt],
+  );
+  const newFrom = laterReadFrom(
+    readFrom !== null && readFrom.opening === opening ? readFrom.seq : null,
+    openingNewFrom,
+  );
+  useEffect(() => {
+    if (
+      activeRunId !== null &&
+      !threadOpening &&
+      (readFrom?.opening !== opening || readFrom.seq !== newFrom)
+    ) {
+      setReadFrom({ opening, seq: newFrom });
+    }
+  }, [activeRunId, threadOpening, readFrom, opening, newFrom]);
+  const newMessages = useMemo(() => {
+    const oldest = items.reduce(
+      (min, item) => Math.min(min, item.seq),
+      Number.POSITIVE_INFINITY,
+    );
+    const entry = firstNewEntry(
+      transcriptEntries,
+      newFrom,
+      hasOlder && newFrom !== null && oldest > newFrom,
+    );
+    if (entry === null || newFrom === null) {
+      return { key: null, inside: false };
+    }
+    return {
+      key: transcriptEntryKey(entry),
+      inside:
+        entry.type === 'turn-block' &&
+        (entryStartSeq(entry) ?? Number.POSITIVE_INFINITY) <= newFrom,
+    };
+  }, [transcriptEntries, newFrom, hasOlder, items]);
+  const newMessagesKey = newMessages.key;
+  const newMessagesInside = useMemo(
+    () =>
+      newMessages.inside && newMessagesKey !== null && newFrom !== null
+        ? { blockKey: newMessagesKey, newFrom }
+        : null,
+    [newMessages.inside, newMessagesKey, newFrom],
+  );
+  const seenThroughRef = useRef<{ runId: string | null; seq: number }>({
+    runId: null,
+    seq: 0,
+  });
+  const noteSeen = useLatestCallback((): void => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (
+      activeRunId === null ||
+      !active ||
+      threadOpening ||
+      !scroller ||
+      settlingRef.current !== null ||
+      document.visibilityState !== 'visible'
+    ) {
+      return;
+    }
+    const seq = isScrolledToBottom(scroller)
+      ? newestSeqRef.current
+      : lastSeqOnScreen(scroller);
+    if (seenThroughRef.current.runId !== activeRunId) {
+      seenThroughRef.current = { runId: activeRunId, seq: 0 };
+    }
+    seenThroughRef.current.seq = Math.max(seenThroughRef.current.seq, seq);
+  }, []);
+  /**
+   * Writes what the reader saw and when they stopped seeing it — only while
+   * this screen shows the thread: a page hidden or closed while another view
+   * is on screen left the thread when that view opened, and stamping that
+   * leave later would hide what another device read meanwhile.
+   */
+  const keepSeen = useLatestCallback((): void => {
+    const { runId, seq } = seenThroughRef.current;
+    if (runId !== null && seq > 0 && shownRef.current) {
+      writeReadMark(runId, seq, Date.now());
+    }
+  }, []);
+  const landOnNewAtRef = useRef<number | null>(null);
+  const [landOnNewTick, setLandOnNewTick] = useState(0);
+  const armLandOnNew = useLatestCallback((): void => {
+    landOnNewAtRef.current = Date.now();
+    setLandOnNewTick((tick) => tick + 1);
+  }, []);
+  /** When the reader left this thread's screen, and the newest row the thread held then. */
+  const awayRef = useRef<{ runId: string; seq: number; at: number } | null>(
+    null,
+  );
+  /** Until when a row read back, not heard live, still counts as one that came while the reader was away. */
+  const graceUntilRef = useRef(0);
+  /** Where "new" starts once the first row that came while the reader was away is read back after their return. */
+  const pendingFromRef = useRef<{ runId: string; seq: number } | null>(null);
+  /** The row the reader looks at, kept across the commit that moves the line. */
+  const placeRef = useRef<ReadingPlace | null>(null);
+  const [returnTick, setReturnTick] = useState(0);
+  const newMessagesKeyRef = useRef<string | null>(null);
+  newMessagesKeyRef.current = newMessagesKey;
+  const threadOpeningRef = useRef(threadOpening);
+  threadOpeningRef.current = threadOpening;
+  useEffect(() => {
+    if (!threadOpening) {
+      graceUntilRef.current = Date.now() + RETURN_GRACE_MS;
+    }
+  }, [threadOpening, activeRunId]);
+  const moveNewFrom = useLatestCallback((seq: number): void => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    placeRef.current =
+      settlingRef.current ?? (scroller ? readReadingPlace(scroller) : null);
+    setReadFrom((held) => {
+      const opening = readOpeningRef.current.opening;
+      return {
+        opening,
+        seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
+      };
+    });
+  }, []);
+  onRowRef.current = (row, live) => {
+    if (!shownRef.current || threadOpeningRef.current) {
+      return;
+    }
+    const inGrace = Date.now() < graceUntilRef.current;
+    const pending = pendingFromRef.current;
+    if (
+      pending !== null &&
+      !live &&
+      inGrace &&
+      isNewToReader(row, pending.seq)
+    ) {
+      pendingFromRef.current = null;
+      moveNewFrom(pending.seq);
+      return;
+    }
+    if (live) {
+      pendingFromRef.current = null;
+    }
+    if (newMessagesKeyRef.current !== null || (!live && inGrace)) {
+      return;
+    }
+    setReadFrom((held) => {
+      const opening = readOpeningRef.current.opening;
+      return held?.opening === opening && held.seq !== null
+        ? { opening, seq: Math.max(held.seq, row.seq) }
+        : held;
+    });
+  };
+  /**
+   * The reader is back on this thread: the line goes above the first row that
+   * came while they were away, and nothing else moves — they are where they
+   * were, so what they are following is read off where they stand. A line that
+   * stood stays unless something came meanwhile.
+   */
+  const returnToThread = useLatestCallback(
+    (away: { runId: string; seq: number; at: number } | null): void => {
+      const scroller = transcriptEndRef.current?.parentElement;
+      const place = leavePlaceRef.current;
+      leavePlaceRef.current = null;
+      settlingRef.current = place;
+      if (place !== null) {
+        setReturnTick((tick) => tick + 1);
+      } else if (scroller) {
+        const atTail = isScrolledToBottom(scroller);
+        followingRef.current = atTail;
+        setAboveTail(!atTail);
+      }
+      pendingFromRef.current = null;
+      if (
+        activeRunId === null ||
+        threadOpening ||
+        away === null ||
+        away.runId !== activeRunId ||
+        away.seq <= 0
+      ) {
+        return;
+      }
+      graceUntilRef.current = Date.now() + RETURN_GRACE_MS;
+      const seq = newFromOf(
+        { seq: away.seq, at: away.at },
+        items,
+        activeRun?.seenAt ?? null,
+      );
+      if (seq === null) {
+        return;
+      }
+      if (items.some((item) => isNewToReader(item, seq))) {
+        moveNewFrom(seq);
+      } else {
+        pendingFromRef.current = { runId: activeRunId, seq };
+      }
+    },
+    [],
+  );
+  /**
+   * The one place that tells being on the thread from being away from it: the
+   * screen shown and the page visible. Leaving records what the thread held and
+   * lets any landing go; coming back is `returnToThread`. While away nothing
+   * scrolls the transcript.
+   */
+  const syncShown = useLatestCallback((): void => {
+    const shown = active && document.visibilityState === 'visible';
+    if (shown === shownRef.current) {
+      return;
+    }
+    if (!shown) {
+      keepSeen();
+      shownRef.current = false;
+      landOnNewAtRef.current = null;
+      letGoOfLanding(false);
+      awayRef.current =
+        activeRunId === null
+          ? null
+          : { runId: activeRunId, seq: newestSeqRef.current, at: Date.now() };
+      const scroller = transcriptEndRef.current?.parentElement;
+      leavePlaceRef.current =
+        scroller && scroller.clientHeight > COLLAPSED_VIEW_PX
+          ? readReadingPlace(scroller)
+          : null;
+      return;
+    }
+    shownRef.current = true;
+    const away = awayRef.current;
+    awayRef.current = null;
+    returnToThread(away);
+  }, []);
+  useEffect(() => {
+    if (activeRunId !== null) {
+      armLandOnNew();
+    }
+  }, [activeRunId, armLandOnNew]);
+  useEffect(() => {
+    if (followingRef.current) {
+      noteSeen();
+    }
+  }, [newestSeq, threadOpening, active, noteSeen]);
+  useEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (!scroller || activeRunId === null) {
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onScroll = (): void => {
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+      timer = setTimeout(() => {
+        timer = null;
+        noteSeen();
+      }, SEEN_SETTLE_MS);
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  }, [activeRunId, threadOpening, noteSeen]);
+  // A layout cleanup, as the hold's: the thread left is written before the
+  // next thread's landing notes what it shows.
+  useLayoutEffect(() => {
+    if (activeRunId === null) {
+      return;
+    }
+    return () => keepSeen();
+  }, [activeRunId, keepSeen]);
+  useEffect(() => {
+    const onVisibility = (): void => syncShown();
+    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('resume', onVisibility);
+    window.addEventListener('pageshow', onVisibility);
+    window.addEventListener('focus', onVisibility);
+    window.addEventListener('pagehide', keepSeen);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('resume', onVisibility);
+      window.removeEventListener('pageshow', onVisibility);
+      window.removeEventListener('focus', onVisibility);
+      window.removeEventListener('pagehide', keepSeen);
+    };
+  }, [syncShown, keepSeen]);
+  const landOnNewMessages = useLatestCallback(
+    (scroller: HTMLElement): boolean => {
+      const offset = newMessagesLineOffset(scroller);
+      if (offset === null) {
+        return false;
+      }
+      letGoOfLanding(false);
+      followingRef.current = false;
+      scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
+      landingHeldRef.current = {
+        left: LAND_ON_NEW_RETRIES,
+        timer: setTimeout(() => letGoOfLanding(true), LAND_ON_NEW_WINDOW_MS),
+      };
+      setAboveTail(!isScrolledToBottom(scroller));
+      noteSeen();
+      return true;
+    },
+    [],
+  );
+  useLayoutEffect(() => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    const armedAt = landOnNewAtRef.current;
+    if (
+      armedAt === null ||
+      Date.now() - armedAt > LAND_ON_NEW_WINDOW_MS ||
+      pendingScrollRef.current ||
+      !active ||
+      !scroller ||
+      !followingRef.current ||
+      newMessagesKey === null
+    ) {
+      return;
+    }
+    if (landOnNewMessages(scroller)) {
+      landOnNewAtRef.current = null;
+    }
+  }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
+  settleRef.current = (): void => {
+    const place = settlingRef.current;
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (
+      place === null ||
+      !scroller ||
+      scroller.clientHeight <= COLLAPSED_VIEW_PX
+    ) {
+      return;
+    }
+    settlingRef.current = null;
+    restoreReadingPlace(scroller, place);
+    const atTail = isScrolledToBottom(scroller);
+    followingRef.current = atTail;
+    setAboveTail(!atTail);
+  };
+  useLayoutEffect(() => {
+    if (settlingRef.current !== null) {
+      settleRef.current();
+      return;
+    }
+    const place = placeRef.current;
+    if (place === null) {
+      return;
+    }
+    placeRef.current = null;
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (scroller) {
+      restoreReadingPlace(scroller, place);
+    }
+  }, [readFrom, returnTick]);
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
@@ -8563,16 +9283,16 @@ export function Chats({
       return;
     }
     pendingScrollRef.current = false;
-    followingRef.current = true;
-    followTail(scroller);
-  }, [transcriptEntries, active]);
-  useLayoutEffect(() => {
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (!active || !scroller || !followingRef.current) {
+    if (landOnNewMessages(scroller)) {
+      landOnNewAtRef.current = null;
       return;
     }
+    followingRef.current = true;
     followTail(scroller);
-  }, [active]);
+  }, [transcriptEntries, active, landOnNewMessages]);
+  useLayoutEffect(() => {
+    syncShown();
+  }, [active, syncShown]);
   /**
    * Keep paging while what is loaded does not FILL the pane.
    *
@@ -8688,6 +9408,10 @@ export function Chats({
   const callBlockIndex = useMemo(
     () => indexCallBlocks(durableEntries),
     [durableEntries],
+  );
+  const callStandings = useMemo(
+    () => callStandingsOf(callBlockIndex),
+    [callBlockIndex],
   );
   // In a LAYOUT effect: it runs ahead of every passive effect of the commit,
   // the jump machine's included, and never for a render React discards.
@@ -9071,12 +9795,9 @@ export function Chats({
           ),
     [transcriptRows, arrivals, activeRunId, arrived],
   );
-  /**
-   * The open run's shared pages and the Share control's actions. Desktop only:
-   * a paired phone gets no control, and the daemon refuses it anyway.
-   */
+  /** The open run's shared pages and the Share control's actions. */
   const artifactSharing = useArtifactSharing(
-    isRemoteRuntime() ? null : apis.shares,
+    apis.shares,
     joinedRunId,
     latestShowArtifactResult,
     client,
@@ -9086,6 +9807,23 @@ export function Chats({
    * — the shelf's chip lists them and takes one away on Remove.
    */
   const waitingMessages = useWaitingMessages(chatApi, client, activeRunId);
+  const stopShell = useLatestCallback(
+    async (shell: ShellRun): Promise<StripMessage | null> => {
+      if (activeRunId === null) {
+        return null;
+      }
+      try {
+        return await shellStopFailure(
+          () => chatApi.killChatShell({ runId: activeRunId, callId: shell.id }),
+          shell.command,
+        );
+      } finally {
+        refreshRunState();
+      }
+    },
+    [activeRunId, chatApi, refreshRunState],
+  );
+
   /**
    * Stop one of this thread's running commands — ASKED FOR as "i wanna have an
    * ability to kill terminals".
@@ -9113,21 +9851,12 @@ export function Chats({
         return;
       }
       setError(null);
-      try {
-        const answer = await chatApi.killChatShell({
-          runId: activeRunId,
-          callId: shell.id,
-        });
-        if (!answer.killed && answer.reason !== null) {
-          setError(`${shell.command}: ${answer.reason}`);
-        }
-      } catch (err) {
-        setError(stripFailureOf(err, { action: `stop ${shell.command}` }));
-      } finally {
-        refreshRunState();
+      const failure = await stopShell(shell);
+      if (failure !== null) {
+        setError(failure);
       }
     },
-    [activeRunId, chatApi, refreshRunState, setError],
+    [activeRunId, setError, stopShell],
   );
 
   /** Stop one monitor from the shelf, as the processes popup's Stop does. */
@@ -9276,10 +10005,32 @@ export function Chats({
           followUpDelivery({ ...activeFacts, queued: false }).action ===
             'queue',
   });
-  const unsentComments = useMemo(
-    () => unsentCommentCount(review.comments),
+  const reviewCounts = useMemo(
+    () => countComments(review.comments),
     [review.comments],
   );
+  const [rosterReview, setRosterReview] = useState<{
+    group: PullRequestGroup;
+    result: PullRequestRefResult;
+  } | null>(null);
+  const openRosterReview = useLatestCallback(
+    (group: PullRequestGroup, result: PullRequestRefResult): void =>
+      setRosterReview({ group, result }),
+    [],
+  );
+  const rosterReviewComments = useReviewComments({
+    api: chatApi,
+    teamApi: rosterReview?.group.teamRun === true ? teamApi : null,
+    client,
+    runId: rosterReview?.group.id ?? null,
+    agentWorking: rosterReview?.group.status?.status === 'running',
+  });
+  const rosterReviewPlan = useMemo(
+    () =>
+      rosterReview === null ? null : pullRequestPlanOf(rosterReview.result),
+    [rosterReview],
+  );
+  const unsentComments = reviewCounts.drafts;
   /**
    * The open turn as a CHAT header (and each agent's figure) should measure it:
    * the hold counted as a parked stretch, exactly like an approval card's wait.
@@ -9306,6 +10057,7 @@ export function Chats({
           ),
           runState.turnStartedAt,
           CHAT_AGENT_KEY,
+          durableChatParking(runState.turnCardHeldMs, runState.openRequests),
         ),
         // A chat's holds are the daemon's: it knows the ones that ended and
         // when the standing one began, which a window opened mid-turn cannot.
@@ -9321,6 +10073,8 @@ export function Chats({
       holding,
       activeRunId,
       runState.turnStartedAt,
+      runState.turnCardHeldMs,
+      runState.openRequests,
       runState.turnHeldSince,
       runState.turnHeldMs,
     ],
@@ -9388,7 +10142,10 @@ export function Chats({
       return [
         {
           id: CHAT_AGENT_KEY,
-          name: activeRun.agentKind ?? 'agent',
+          name:
+            activeRun.agentKind === null
+              ? 'agent'
+              : agentShortName(identities, activeRun.agentKind),
           agent: activeRun.agentKind,
           // What its turns have RUN on, else what the chat asked for. The two
           // differ whenever the run row names nothing (the CLI's own current
@@ -10046,6 +10803,7 @@ export function Chats({
     threadTotals.inputTokens,
     threadTotals.outputTokens,
     threadTotals.cacheTokens,
+    identities,
   ]);
   /** A node's agent by name, for the shelf's team-note and monitor chips — the panel has its own. */
   const goalRunId = activeRun?.id ?? null;
@@ -11371,6 +12129,7 @@ export function Chats({
         monitorsRunning: run.monitorsOpen > 0,
         monitorStopped: endedOnStoppedMonitor(run),
         callsWaiting: run.callsWaiting,
+        scriptWaiting: waitsOnScript(run),
         // Row-carried for every run, not just the focused one: seeded from the
         // run list's own `holdingFor` and then kept current by the live
         // announce, which is what makes it right for a thread the user is not
@@ -11467,7 +12226,7 @@ export function Chats({
   );
 
   const notificationLabel = useLatestCallback(
-    (run: ChatRun): string => runLabel(run, teamNames),
+    (run: ChatRun): string => runLabel(run, teamNames, identities),
     [teamNames],
   );
 
@@ -11720,18 +12479,19 @@ export function Chats({
   const [systemOpen, setSystemOpen] = useState(false);
   const [ungroupedOpen, setUngroupedOpen] = useState(true);
   // Waiting reads the same readings as the title bar and the tab bar's
-  // badge, system chats included, so the three counts are one number.
+  // badge, system chats included, so the three counts are one number;
+  // Working counts every section the filter shows, System included.
   const listFilterMatches = (run: ChatRun, filter: ChatListFilter): boolean =>
     filter === 'waiting'
       ? owedRuns.has(run.id)
-      : isWorkingFilterStatus(sidebarRunStatus(run));
+      : threadStateOf({ status: sidebarRunStatus(run) }).working;
   const listCounts = { waiting: 0, working: 0 };
   for (const section of sections) {
     for (const run of section.runs) {
       if (listFilterMatches(run, 'waiting')) {
         listCounts.waiting += 1;
       }
-      if (!section.system && listFilterMatches(run, 'working')) {
+      if (listFilterMatches(run, 'working')) {
         listCounts.working += 1;
       }
     }
@@ -11772,9 +12532,9 @@ export function Chats({
       !section.system &&
       groups.length > 0 &&
       section.runs.length > 0;
-    // Waiting opens the System section, whose owed chats it counts.
+    // A filter opens the System section, whose chats it counts.
     const sectionCollapsed = section.system
-      ? !systemOpen && listFilter !== 'waiting'
+      ? !systemOpen && listFilter === 'all'
       : ungroupedLabel && !ungroupedOpen;
     return {
       ...section,
@@ -12014,11 +12774,9 @@ export function Chats({
     }
     // A card open on a page that holds its start and not its end is over by
     // the daemon's word once every call it holds is (`callEndedPerDaemon`).
-    const open = openCallBlocks(durableEntries).filter(
-      (block) =>
-        !block.callIds.every(
-          (callId) => callEndedPerDaemon(stateCalls, runState, callId) !== null,
-        ),
+    const open = workingCallBlocks(
+      durableEntries,
+      (callId) => callEndedPerDaemon(stateCalls, runState, callId) !== null,
     );
     return workingAgentRows({
       calls: runState.calls,
@@ -12041,6 +12799,17 @@ export function Chats({
     runState,
     callClocks,
   ]);
+  const startedAgentsLead = useMemo((): AgentsChipFace | null => {
+    if (runLead === null) {
+      return null;
+    }
+    const meta = nodeMeta.get(runLead);
+    return {
+      name: meta?.name ?? runLead,
+      key: runLead,
+      avatar: meta?.avatar,
+    };
+  }, [runLead, nodeMeta]);
   /** The open popup's conversation as it stands now, its state included. */
   const callPopupRow = useMemo(
     () =>
@@ -12127,6 +12896,7 @@ export function Chats({
             id: ownShelfGroupId,
             name: shelfRoster.ownName,
             results: openedByActiveThread,
+            teamRun: activeTeamId !== null,
           },
           ...shelfRoster.pullRequests,
         ];
@@ -12242,6 +13012,8 @@ export function Chats({
             <WorkingAgentsChip
               rows={startedAgents}
               leadId={runLead}
+              lead={startedAgentsLead}
+              runWorking={isWorkingFilterStatus(activeRunStatus)}
               runId={activeRun.id}
               api={chatApi}
               client={client}
@@ -12292,20 +13064,19 @@ export function Chats({
             commit for (a plain folder, a checkout with no
             commits, a chat that predates the stamp), have no
             "since" to answer about, so only their pull requests can. */}
-      {changesHost !== null ||
-      (activeRun?.cwd !== null && activeRun?.startSha !== null) ? (
-        <FolderChangesChip
-          summary={chatChanges.summary}
-          truncated={chatChanges.truncated}
-          host={changesHost}
-          unsentComments={unsentComments}
-          onOpen={openChatChanges}
-        />
-      ) : null}
+      <FolderChangesChip
+        reading={changesReading}
+        comments={reviewCounts}
+        onOpen={openChatChanges}
+      />
       <ThreadPullRequestChips
         results={openedByActiveThread}
         outcomes={activeRunOutcomes.newest}
         groups={shelfPullRequestGroups}
+        onOpen={refreshShelfPullRequests}
+        onReview={
+          shelfPullRequestGroups === undefined ? undefined : openRosterReview
+        }
       />
       {/* After the pull requests: on a phone the row shows few chips, and the
           project is the one a reader needs least. */}
@@ -12504,6 +13275,7 @@ export function Chats({
           artifactUrl={artifactUrl}
           artifactAnswers={artifactAnswers}
           artifactSharing={artifactSharing}
+          readFile={readLocalFile}
           // What the reader folded and opened is remembered per THREAD — see
           // `thread-ui-memory.ts`.
           threadId={activeRunId}
@@ -12621,6 +13393,7 @@ export function Chats({
                                   type="button"
                                   variant="ghost"
                                   size="icon"
+                                  className={PHONE_TOUCH_REACH_TALL_CLASS}
                                   aria-label="Search all chats"
                                   title={`Search all chats (${primaryKeys('chat-search')})`}
                                   onClick={() => setGlobalSearchOpen(true)}>
@@ -12642,6 +13415,18 @@ export function Chats({
                               setSessionAgent(agentKind);
                               setSessionPickerOpen(true);
                             }}
+                            savedConfigurations={{
+                              groups: savedConfigurationGroups(
+                                runConfigs,
+                                projects,
+                              ),
+                              onPick: (value) =>
+                                pickSavedConfiguration(
+                                  value,
+                                  runConfigs,
+                                  savedConfigurationActions,
+                                ),
+                            }}
                             filter={listFilter}
                             onFilter={setListFilter}
                             waitingCount={listCounts.waiting}
@@ -12654,21 +13439,7 @@ export function Chats({
                                   newChat();
                                   setMobileComposeOpen(true);
                                 }}
-                                onApply={(config) =>
-                                  void applyRunConfigToComposer(config)
-                                }
-                                onCreate={() => {
-                                  setRunConfigPickerMode('new');
-                                  setRunConfigPickerOpen(true);
-                                }}
-                                onManage={() => {
-                                  if (onOpenProject) {
-                                    onOpenProject(composerProject.projectId);
-                                    return;
-                                  }
-                                  setRunConfigPickerMode('list');
-                                  setRunConfigPickerOpen(true);
-                                }}
+                                {...savedConfigurationActions}
                               />
                             }
                           />
@@ -12735,7 +13506,11 @@ export function Chats({
                                             ? listRenameRequest
                                             : 0
                                         }
-                                        label={runLabel(run, teamNames)}
+                                        label={runLabel(
+                                          run,
+                                          teamNames,
+                                          identities,
+                                        )}
                                         isTeam={
                                           run.teamId !== null &&
                                           run.teamId !== undefined
@@ -12764,6 +13539,9 @@ export function Chats({
                                             ? 'continue'
                                             : null)
                                         }
+                                        awaitingReply={awaitingReplyRunIds.has(
+                                          run.id,
+                                        )}
                                         {...threadWaitsOf(run)}
                                         systemKind={systemKindLabelOf(run)}
                                         agentKind={run.agentKind}
@@ -12844,17 +13622,23 @@ export function Chats({
                                     const foldRow =
                                       folded.hidden > 0 ? (
                                         <li key="fold" className="list-none">
-                                          <button
-                                            type="button"
-                                            data-slot="section-fold"
-                                            className="w-full cursor-pointer py-[5px] pr-[16px] pl-[38px] text-left text-[12px] text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground"
-                                            onClick={() =>
+                                          <ShowAllButton
+                                            row
+                                            total={folded.hidden}
+                                            limit={0}
+                                            expanded={showingAll}
+                                            noun="chats"
+                                            label={
+                                              showingAll
+                                                ? 'Show fewer'
+                                                : `Show ${folded.hidden} more`
+                                            }
+                                            slot="section-fold"
+                                            className="pr-[16px] pl-[38px]"
+                                            onToggle={() =>
                                               handleToggleSectionAll(sectionKey)
-                                            }>
-                                            {showingAll
-                                              ? 'Show fewer'
-                                              : `Show ${folded.hidden} more`}
-                                          </button>
+                                            }
+                                          />
                                         </li>
                                       ) : null;
                                     return (
@@ -13397,7 +14181,7 @@ export function Chats({
                           {activeRun && hosted?.hideHeader !== true ? (
                             <BrowserAwareHeader
                               browserEnabled={browserEnabled}
-                              label={runLabel(activeRun, teamNames)}
+                              label={runLabel(activeRun, teamNames, identities)}
                               hideTitle={hosted?.hideHeaderTitle === true}
                               systemKind={
                                 isHosted ? null : systemKindLabelOf(activeRun)
@@ -13508,12 +14292,11 @@ export function Chats({
                               pullRequestCount={openedByActiveThread.length}
                               onOpenPullRequests={() => openInspector('pulls')}
                               changesCount={
-                                (changesHost === null
-                                  ? chatChanges.summary
-                                  : changesHost.summary
-                                )?.files ?? null
+                                changesReading?.summary?.files ?? null
                               }
-                              changesTruncated={changesHost?.partial === true}
+                              changesTruncated={
+                                changesReading?.partial === true
+                              }
                               unsentComments={unsentComments}
                               onOpenChanges={openChatChanges}
                               inspectorOpen={inspectorOpen}
@@ -13524,6 +14307,9 @@ export function Chats({
                               activity={activeActivity}
                               archived={activeRunArchived}
                               deciding={decidingRuns.has(activeRun.id)}
+                              awaitingReply={awaitingReplyRunIds.has(
+                                activeRun.id,
+                              )}
                               onUnarchive={() =>
                                 handleUnarchiveOpenRun(activeRun.id)
                               }
@@ -13713,6 +14499,7 @@ export function Chats({
                             rowsShownOnCards={shownOnCards}
                             startFailures={startFailures}
                             stoppedMonitors={stoppedMonitors}
+                            newMessages={newMessagesInside}
                             threadArchived={threadArchived}
                             threadReports={hosted?.threadReports ?? null}
                             waitingItems={waitingItems}
@@ -13725,6 +14512,7 @@ export function Chats({
                             turnDurations={turnDurations}
                             revealCallBlock={revealCallBlock}
                             revealCall={revealCall}
+                            callStandings={callStandings}
                             openSubagentDetail={openSubagentDetail}>
                             <SettingsNoticesScope
                               enabled={managerChat}
@@ -13790,26 +14578,34 @@ export function Chats({
                                       const callSeq = entryStartSeq(
                                         unit.blocks[0]!,
                                       );
+                                      const holdsLine = unit.blocks.some(
+                                        (block) =>
+                                          transcriptEntryKey(block) ===
+                                          newMessagesKey,
+                                      );
                                       return (
-                                        <TranscriptRow
-                                          key={unit.key}
-                                          className={cn(
-                                            mark?.key === `entry:${callSeq}` &&
-                                              JUMP_MARK_CLASS,
-                                          )}
-                                          {...jumpAnchorProps(
-                                            'transcript',
-                                            callSeq,
-                                            `entry:${callSeq}`,
-                                          )}>
-                                          <CallActivityUnit
-                                            blocks={unit.blocks}
-                                            nodes={nodeMeta}
-                                            chatAgentName={
-                                              activeRun?.agentKind ?? null
-                                            }
-                                          />
-                                        </TranscriptRow>
+                                        <Fragment key={unit.key}>
+                                          {holdsLine ? (
+                                            <NewMessagesDivider />
+                                          ) : null}
+                                          <TranscriptRow
+                                            className={cn(
+                                              mark?.key ===
+                                                `entry:${callSeq}` &&
+                                                JUMP_MARK_CLASS,
+                                            )}
+                                            {...jumpAnchorProps(
+                                              'transcript',
+                                              callSeq,
+                                              `entry:${callSeq}`,
+                                            )}>
+                                            <CallActivityUnit
+                                              blocks={unit.blocks}
+                                              nodes={nodeMeta}
+                                              chatAgentName={chatAgentName}
+                                            />
+                                          </TranscriptRow>
+                                        </Fragment>
                                       );
                                     }
                                     const entry = unit.entry;
@@ -13832,66 +14628,73 @@ export function Chats({
                                     // `revealSeq`'s `:not(:empty)` filters on, so
                                     // what is skipped and what is invisible cannot
                                     // drift apart.
+                                    const holdsLine =
+                                      key === newMessagesKey &&
+                                      !newMessages.inside;
                                     const wrap = (
                                       children: React.ReactNode,
                                     ): React.JSX.Element => (
-                                      <TranscriptRow
-                                        key={key}
-                                        // `flex flex-col` is LOAD-BEARING, not
-                                        // decoration: `align-self` resolves only
-                                        // against a flex parent, and a bare
-                                        // `MessageBubble` relies on it — the
-                                        // `note` variant is `self-center`, which
-                                        // is how the `✓ done · 21s` row at the
-                                        // end of every turn is centred. As a plain
-                                        // block wrapper this displaced every one
-                                        // of them left; a one-child flex column
-                                        // hands the alignment back untouched.
-                                        // `display: contents` would too, and is
-                                        // wrong — it generates no box, so the mark
-                                        // below would not paint and `revealSeq`
-                                        // would have nothing to measure.
-                                        //
-                                        // The landing mark is a WASH, and it was a
-                                        // ring first — reported as not liked, and
-                                        // the reason is visible the moment a user
-                                        // message is the hit: this wrapper spans
-                                        // the transcript's whole width while a
-                                        // bubble is `self-end`, so an OUTLINE
-                                        // draws a box around the empty half and
-                                        // reads as a stray rectangle rather than
-                                        // as "this row". A fill reads as the row
-                                        // either way, which is also why the mark
-                                        // stays on the wrapper rather than moving
-                                        // onto the bubble: a tool group, a card
-                                        // and a `note` are not bubbles and have no
-                                        // one element to tint.
-                                        //
-                                        // The ring was chosen because it is a
-                                        // box-shadow and costs no layout, and that
-                                        // reasoning was right about padding and
-                                        // wrong about the conclusion: `-my-1 py-1`
-                                        // is net ZERO — the padding grows the
-                                        // painted box, the negative margin takes
-                                        // the same amount back off the margin box
-                                        // flex actually lays out — so the wash
-                                        // breathes without moving a single
-                                        // neighbouring row. Both are in the marked
-                                        // arm, so an unmarked row is untouched.
-                                        // Only the colour transitions; the
-                                        // geometry is instant, which is the right
-                                        // way round for a flash.
-                                        className={cn(
-                                          mark?.key === `entry:${startSeq}` &&
-                                            JUMP_MARK_CLASS,
-                                        )}
-                                        {...jumpAnchorProps(
-                                          'transcript',
-                                          startSeq,
-                                          `entry:${startSeq}`,
-                                        )}>
-                                        {children}
-                                      </TranscriptRow>
+                                      <Fragment key={key}>
+                                        {holdsLine ? (
+                                          <NewMessagesDivider />
+                                        ) : null}
+                                        <TranscriptRow
+                                          // `flex flex-col` is LOAD-BEARING, not
+                                          // decoration: `align-self` resolves only
+                                          // against a flex parent, and a bare
+                                          // `MessageBubble` relies on it — the
+                                          // `note` variant is `self-center`, which
+                                          // is how the `✓ done · 21s` row at the
+                                          // end of every turn is centred. As a plain
+                                          // block wrapper this displaced every one
+                                          // of them left; a one-child flex column
+                                          // hands the alignment back untouched.
+                                          // `display: contents` would too, and is
+                                          // wrong — it generates no box, so the mark
+                                          // below would not paint and `revealSeq`
+                                          // would have nothing to measure.
+                                          //
+                                          // The landing mark is a WASH, and it was a
+                                          // ring first — reported as not liked, and
+                                          // the reason is visible the moment a user
+                                          // message is the hit: this wrapper spans
+                                          // the transcript's whole width while a
+                                          // bubble is `self-end`, so an OUTLINE
+                                          // draws a box around the empty half and
+                                          // reads as a stray rectangle rather than
+                                          // as "this row". A fill reads as the row
+                                          // either way, which is also why the mark
+                                          // stays on the wrapper rather than moving
+                                          // onto the bubble: a tool group, a card
+                                          // and a `note` are not bubbles and have no
+                                          // one element to tint.
+                                          //
+                                          // The ring was chosen because it is a
+                                          // box-shadow and costs no layout, and that
+                                          // reasoning was right about padding and
+                                          // wrong about the conclusion: `-my-1 py-1`
+                                          // is net ZERO — the padding grows the
+                                          // painted box, the negative margin takes
+                                          // the same amount back off the margin box
+                                          // flex actually lays out — so the wash
+                                          // breathes without moving a single
+                                          // neighbouring row. Both are in the marked
+                                          // arm, so an unmarked row is untouched.
+                                          // Only the colour transitions; the
+                                          // geometry is instant, which is the right
+                                          // way round for a flash.
+                                          className={cn(
+                                            mark?.key === `entry:${startSeq}` &&
+                                              JUMP_MARK_CLASS,
+                                          )}
+                                          {...jumpAnchorProps(
+                                            'transcript',
+                                            startSeq,
+                                            `entry:${startSeq}`,
+                                          )}>
+                                          {children}
+                                        </TranscriptRow>
+                                      </Fragment>
                                     );
                                     if (
                                       entry.type !== 'item' ||
@@ -13901,9 +14704,7 @@ export function Chats({
                                         <TranscriptEntryView
                                           entry={entry}
                                           nodes={nodeMeta}
-                                          chatAgentName={
-                                            activeRun?.agentKind ?? null
-                                          }
+                                          chatAgentName={chatAgentName}
                                           soloAgent={soloAgent}
                                           soloNodeId={wfNodes.rootId}
                                         />,
@@ -13918,7 +14719,7 @@ export function Chats({
                                       (item.memberId
                                         ? (nodeMeta.get(item.memberId)?.name ??
                                           item.memberId)
-                                        : activeRun?.agentKind) ?? 'agent';
+                                        : chatAgentName) ?? 'agent';
                                     // A solo agent's card needs no identity frame either.
                                     return wrap(
                                       soloAgent ? (
@@ -14390,7 +15191,9 @@ export function Chats({
                           key={`browser:${activeRunId}`}
                           narrow={narrowViewport}
                           chatTitle={
-                            activeRun ? runLabel(activeRun, teamNames) : 'Chat'
+                            activeRun
+                              ? runLabel(activeRun, teamNames, identities)
+                              : 'Chat'
                           }
                         />
                       ) : null}
@@ -14401,7 +15204,7 @@ export function Chats({
                           tab={inspectorTab}
                           onTabChange={openInspector}
                           placement={inspectorPlacement}
-                          title={runLabel(activeRun, teamNames)}
+                          title={runLabel(activeRun, teamNames, identities)}
                           onClose={() => toggleInspector(false)}
                           plugins={{
                             blocks: pluginBlocks,
@@ -14545,7 +15348,11 @@ export function Chats({
                           popup={runPopupShown}
                           onClose={closeRunPopup}
                           waterfall={runWaterfall}
-                          waterfallSubtitle={runLabel(activeRun, teamNames)}
+                          waterfallSubtitle={runLabel(
+                            activeRun,
+                            teamNames,
+                            identities,
+                          )}
                           processes={runProcesses}
                           onJump={jumpToSeq}
                         />
@@ -14576,7 +15383,7 @@ export function Chats({
                           <SubagentDetail
                             block={detailSubagent}
                             nodes={nodeMeta}
-                            chatAgentName={activeRun?.agentKind ?? null}
+                            chatAgentName={chatAgentName}
                           />
                         ) : null}
                       </Dialog>
@@ -14589,7 +15396,7 @@ export function Chats({
                         api={chatApi}
                         client={client}
                         nodes={nodeMeta}
-                        chatAgentName={activeRun?.agentKind ?? null}
+                        chatAgentName={chatAgentName}
                         delegateState={runState}
                         collapseToolSteps={collapseToolSteps}
                         onShowInChat={showCallPopupInChat}
@@ -14602,7 +15409,12 @@ export function Chats({
                         onStop={
                           openShell === null
                             ? undefined
-                            : () => handleKillShell(openShell)
+                            : async () => {
+                                const failure = await stopShell(openShell);
+                                return failure === null
+                                  ? null
+                                  : shellStopText(failure);
+                              }
                         }
                       />
 
@@ -14632,7 +15444,9 @@ export function Chats({
                         <>
                           Delete{' '}
                           <strong>
-                            {deleting ? runLabel(deleting, teamNames) : ''}
+                            {deleting
+                              ? runLabel(deleting, teamNames, identities)
+                              : ''}
                           </strong>
                           ? Its transcript, attachments and any live terminal go
                           with it, and so does the agent’s own saved copy of the
@@ -14758,6 +15572,24 @@ export function Chats({
                     describing at the same instant. Opening still asks for a
                     fresh read (`refresh(true)`, past the freshness floor), which
                     is the behaviour the dialog documented for itself. */}
+                      {rosterReview !== null && rosterReviewPlan !== null ? (
+                        <ChangesReviewDialog
+                          open
+                          folder=""
+                          threadId={rosterReview.group.id}
+                          threadName={rosterReview.group.name}
+                          startSha={null}
+                          baseSha={null}
+                          review={rosterReviewComments}
+                          plan={rosterReviewPlan}
+                          truncated={false}
+                          unavailableReason={null}
+                          error={null}
+                          loading={false}
+                          onRefresh={noRosterRefresh}
+                          onClose={() => setRosterReview(null)}
+                        />
+                      ) : null}
                       {changesOpen && activeRun ? (
                         <ChangesReviewDialog
                           open
@@ -14773,15 +15605,17 @@ export function Chats({
                                   window.geniro.readFileLines(request)
                           }
                           focusComment={reviewFocus}
-                          changes={chatChanges.changes}
-                          elsewhere={chatChanges.elsewhere}
+                          archived={
+                            activeRun.archivedAt !== null &&
+                            activeRun.archivedAt !== undefined
+                          }
+                          plan={changesPlan}
                           truncated={chatChanges.truncated}
                           unavailableReason={chatChanges.unavailableReason}
                           movedOffStart={chatChanges.movedOffStart}
                           upstreamBase={chatChanges.upstreamBase}
                           error={chatChanges.error}
                           loading={chatChanges.loading}
-                          host={changesHost}
                           onRefresh={readChangesNow}
                           onClose={closeChatChanges}
                         />

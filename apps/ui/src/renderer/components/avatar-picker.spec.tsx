@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import {
   AvatarPicker,
   squareCropRect,
@@ -171,6 +172,25 @@ describe('AvatarPicker', () => {
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: 'picture', value: 'abc.png' }),
     );
+  });
+
+  it('spins on Choose a picture, keeping its label, while the picture is being uploaded', async () => {
+    const pending = unsettled<string>();
+    paint(
+      undefined,
+      vi.fn(),
+      vi.fn(() => pending.promise),
+    );
+    act(() => button('Picture').click());
+    const choose = button('Choose a picture');
+    choose.focus();
+
+    await chooseFile();
+
+    expect(isBusyButton(choose)).toBe(true);
+    expect(choose.textContent).toBe('Choose a picture');
+    expect(document.activeElement).toBe(choose);
+    await act(async () => pending.settle('abc.png'));
   });
 
   it('shows a refused file under the field and keeps the avatar', async () => {

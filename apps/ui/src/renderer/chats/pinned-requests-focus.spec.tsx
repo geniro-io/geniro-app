@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { watchHardwareKeyboard } from '../components/hardware-keyboard';
+import { type DockCard, PinnedRequests } from './pinned-requests';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+let container: HTMLDivElement;
+let root: Root;
+
+beforeEach(() => {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+});
+
+const card = (id: string): DockCard => ({
+  id,
+  kind: 'request',
+  payload: { questions: [{ question: `Question ${id}` }] },
+});
+
+function draw(cards: DockCard[]): void {
+  act(() => {
+    root.render(
+      <div>
+        {cards.length > 0 ? (
+          <PinnedRequests
+            requests={cards}
+            renderCard={(request) => (
+              <button type="button">Submit {request.id}</button>
+            )}
+            askerOf={() => null}
+          />
+        ) : null}
+        <textarea data-slot="composer-field" />
+      </div>,
+    );
+  });
+}
+
+const submitOf = (id: string): HTMLButtonElement =>
+  [...container.querySelectorAll('button')].find(
+    (button) => button.textContent === `Submit ${id}`,
+  )!;
+
+describe('PinnedRequests keeps the keyboard’s place', () => {
+  it('moves focus to the card shown next when the answered one leaves', () => {
+    draw([card('a'), card('b')]);
+    act(() => {
+      container.querySelector<HTMLElement>('[role="tab"]')!.click();
+    });
+    submitOf('a').focus();
+
+    draw([card('b')]);
+
+    expect(document.activeElement).toBe(submitOf('b'));
+  });
+
+  it('moves focus to the composer when the last card leaves with the dock', async () => {
+    draw([card('a')]);
+    submitOf('a').focus();
+
+    draw([]);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-slot="composer-field"]'),
+    );
+  });
+
+  it('raises no keyboard on a touch screen when the last card leaves', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      draw([card('a')]);
+      submitOf('a').focus();
+
+      draw([]);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(document.activeElement).not.toBe(
+        container.querySelector('[data-slot="composer-field"]'),
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('moves focus to the composer on a touch screen whose hardware keyboard answered', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    const stop = watchHardwareKeyboard();
+    try {
+      draw([card('a')]);
+      submitOf('a').focus();
+      submitOf('a').dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+
+      draw([]);
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      expect(document.activeElement).toBe(
+        container.querySelector('[data-slot="composer-field"]'),
+      );
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('leaves focus alone when it had already left the dock', async () => {
+    draw([card('a')]);
+    submitOf('a').focus();
+    const elsewhere = document.createElement('button');
+    container.appendChild(elsewhere);
+    elsewhere.focus();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    draw([]);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+  });
+});

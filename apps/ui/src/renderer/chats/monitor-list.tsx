@@ -85,7 +85,7 @@ function MonitorRow({
                 : 'Its agent is told at once, so its call goes on'
             } (${monitor.description})`}
             aria-label={`Stop monitor ${monitor.id}`}
-            disabled={stopping}
+            busy={stopping}
             onClick={() => {
               setStopping(true);
               void Promise.resolve(onStop(monitor)).finally(() =>

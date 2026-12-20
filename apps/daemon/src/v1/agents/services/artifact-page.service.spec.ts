@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ArtifactKind } from '../chat.types';
+import { ARTIFACT_COMPONENT_STYLE } from '../utils/artifact-components';
 import { ARTIFACT_HOST_SOURCE } from '../utils/artifact-page';
+import type { ArtifactFormat } from '../utils/artifact-runtime';
 import { ArtifactPageService } from './artifact-page.service';
 import type { ArtifactStoreService } from './artifact-store.service';
 
@@ -10,12 +12,24 @@ const STORED = '<head></head><p>x</p><script>geniro.chart("#a", {})</script>';
 function service(
   stored: string | null,
   kind: ArtifactKind | null = null,
+  formatFrom: number | null = null,
 ): {
   pages: ArtifactPageService;
   read: ReturnType<typeof vi.fn>;
 } {
   const read = vi.fn(() => stored);
-  const store = { read, kind: () => kind } as unknown as ArtifactStoreService;
+  const format = (
+    _run: string,
+    _id: string,
+    _key: string,
+    version: number,
+  ): ArtifactFormat =>
+    formatFrom !== null && version >= formatFrom ? 'components' : 'legacy';
+  const store = {
+    read,
+    kind: () => kind,
+    format,
+  } as unknown as ArtifactStoreService;
   return { pages: new ArtifactPageService(store), read };
 }
 
@@ -48,6 +62,19 @@ describe('ArtifactPageService', () => {
     expect(mockup.document('run-1', 'plan', 1, 'key')).not.toContain(house);
   });
 
+  it('serves the component sheet only from the version the page took the component format, in both readings', () => {
+    const { pages } = service(STORED, 'report', 3);
+
+    for (const read of [pages.page, pages.document]) {
+      expect(read.call(pages, 'run-1', 'plan', 2, 'key')).not.toContain(
+        ARTIFACT_COMPONENT_STYLE,
+      );
+      expect(read.call(pages, 'run-1', 'plan', 3, 'key')).toContain(
+        ARTIFACT_COMPONENT_STYLE,
+      );
+    }
+  });
+
   it('gives the saved-file reading the runtime its script calls, and no wrapper', () => {
     // Without the runtime a saved page throws on its first `geniro.chart`.
     const { pages } = service(STORED);
@@ -68,6 +95,7 @@ describe('ArtifactPageService', () => {
       read: () => stored,
       readImage,
       kind: () => null,
+      format: () => 'legacy',
     } as unknown as ArtifactStoreService);
 
     const page = pages.page('run-1', 'plan', 1, 'the key');
@@ -95,6 +123,7 @@ describe('ArtifactPageService', () => {
       read: () => `<img src="images/${hash}.png">`,
       readImage: () => ({ mediaType: 'image/png', bytes }),
       kind: () => null,
+      format: () => 'legacy',
     } as unknown as ArtifactStoreService);
 
     const doc = pages.document('run-1', 'plan', 1, 'the key');

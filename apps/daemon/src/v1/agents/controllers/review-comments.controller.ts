@@ -97,7 +97,11 @@ export class ReviewCommentsController {
   ): Promise<ReviewSendWire> {
     return this.reviews.send(
       runId,
-      { clientMessageId: body.clientMessageId, note: body.note ?? null },
+      {
+        clientMessageId: body.clientMessageId,
+        note: body.note ?? null,
+        outdated: body.outdated,
+      },
       (message) =>
         this.chatService.sendMessage(runId, message.text, [], {
           clientMessageId: message.clientMessageId,

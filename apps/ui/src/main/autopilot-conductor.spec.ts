@@ -818,6 +818,66 @@ describe('AutopilotConductor', () => {
     expect(fetchMock.mock.calls.length).toBe(ticked);
   });
 
+  it('sweeps soon after a nudge instead of waiting out its tick, one sweep per burst', async () => {
+    const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
+    vi.stubGlobal('fetch', fetchMock);
+    const conductor = new AutopilotConductor(
+      deps({ intervalMs: 20_000, nudgeDelayMs: 1_000 }),
+    );
+    conductor.start();
+
+    conductor.nudge();
+    conductor.nudge();
+    conductor.nudge();
+    await vi.advanceTimersByTimeAsync(1_100);
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    conductor.stop();
+  });
+
+  it('sweeps again after a nudge that came while a sweep was reading the board', async () => {
+    const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
+    vi.stubGlobal('fetch', fetchMock);
+    let release: (() => void) | undefined;
+    let reads = 0;
+    const conductor = new AutopilotConductor(
+      deps({
+        intervalMs: 20_000,
+        nudgeDelayMs: 10,
+        armedProjects: () => {
+          reads += 1;
+          return reads === 1
+            ? new Promise((resolve) => {
+                release = () => resolve([{ id: 'p1' }]);
+              })
+            : Promise.resolve([{ id: 'p1' }]);
+        },
+      }),
+    );
+    conductor.start();
+
+    const first = conductor.tick();
+    conductor.nudge();
+    await vi.advanceTimersByTimeAsync(20);
+    release?.();
+    await first;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(reads).toBe(2);
+    conductor.stop();
+  });
+
+  it('ignores a nudge while stopped', async () => {
+    const { fetchMock } = daemon({ p1: { projectId: 'p1' } });
+    vi.stubGlobal('fetch', fetchMock);
+    const conductor = new AutopilotConductor(deps({ nudgeDelayMs: 10 }));
+
+    conductor.nudge();
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   // A slow tick overlapping the next one would read the same queue twice and
   // start the same card twice — refused daemon-side, but each refusal costs a
   // worktree made and given back.

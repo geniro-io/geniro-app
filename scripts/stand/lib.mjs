@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { basename, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 export const SLOT_COUNT = 10;
@@ -470,6 +470,19 @@ export function buildKillList(
   };
 }
 
+export function assertUnderKillCap({ kill, overCap }) {
+  if (overCap) {
+    throw new Error(
+      `refusing: ${kill.length} processes is over the cap; the filter is wrong, nothing was signalled`,
+    );
+  }
+}
+
+/** The CDP port's listener to ask for `Browser.close`: one on the kill list, never whatever else holds the port. */
+export function cdpListenerToClose(listeners, kill) {
+  return listeners.find((pid) => kill.some((proc) => proc.pid === pid));
+}
+
 export function splitSeedList(list) {
   const names = (list ?? '')
     .split(',')
@@ -699,6 +712,98 @@ export function clickTargetProbe(finder) {
 })()`;
 }
 
+export const REACH_MIN_PX = 40;
+
+/**
+ * The page-side probe behind `cdp.mjs reach`: every visible control's press
+ * area, measured by hit-testing along its centre lines (so an invisible
+ * `::after` box counts and whatever lies over it does not), and every point
+ * of a control's own box that another control's invisible box takes.
+ */
+export const REACH_PROBE = `(() => {
+  const SEL = 'button, a[href], [role=button], [role=tab], [role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=switch], [role=checkbox], [role=radio], [role=link], input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  const FIELD = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]), textarea, select, [contenteditable=""], [contenteditable=true]';
+  const W = innerWidth, H = innerHeight, SPAN = 60;
+  const shown = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const controls = [...document.querySelectorAll(SEL)].filter((el) => {
+    if (!shown(el) || el.disabled || el.closest('[inert], [aria-hidden="true"]')) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 1 && r.height >= 1 && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W;
+  });
+  const controlAt = (x, y) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return null;
+    return document.elementFromPoint(x, y)?.closest(SEL) ?? null;
+  };
+  const owns = (el, x, y) => {
+    const hit = controlAt(x, y);
+    return hit !== null && (hit === el || el.contains(hit));
+  };
+  const nameOf = (el) => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.value || el.placeholder || el.tagName.toLowerCase()).trim().replace(/\\s+/g, ' ').slice(0, 48);
+  const inside = (r, x, y) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  const items = controls.map((el) => {
+    const r = el.getBoundingClientRect();
+    const cx = Math.min(Math.max(r.left + r.width / 2, 0), W - 1);
+    const cy = Math.min(Math.max(r.top + r.height / 2, 0), H - 1);
+    const covered = !owns(el, cx, cy);
+    let left = 0, right = 0, up = 0, down = 0;
+    if (!covered) {
+      while (left < SPAN && owns(el, cx - left - 1, cy)) left++;
+      while (right < SPAN && owns(el, cx + right + 1, cy)) right++;
+      while (up < SPAN && owns(el, cx, cy - up - 1)) up++;
+      while (down < SPAN && owns(el, cx, cy + down + 1)) down++;
+    }
+    const takenBy = [];
+    if (!covered) {
+      const xs = [r.left + 1, cx, r.right - 1], ys = [r.top + 1, cy, r.bottom - 1];
+      for (const x of xs) for (const y of ys) {
+        const hit = controlAt(x, y);
+        if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
+        if (inside(hit.getBoundingClientRect(), x, y)) continue;
+        const who = nameOf(hit);
+        if (!takenBy.includes(who)) takenBy.push(who);
+      }
+    }
+    return {
+      name: nameOf(el),
+      slot: el.getAttribute('data-slot') ?? el.closest('[data-slot]')?.getAttribute('data-slot') ?? null,
+      field: el.matches(FIELD),
+      x: Math.round(r.left), y: Math.round(r.top),
+      w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10,
+      pressW: covered ? 0 : left + right + 1,
+      pressH: covered ? 0 : up + down + 1,
+      covered,
+      takenBy,
+    };
+  });
+  return { url: location.hash, theme: document.documentElement.dataset.theme ?? null, vw: W, vh: H, items };
+})()`;
+
+/** What `cdp.mjs reach` prints: the controls whose press area is under 40px either way, the fields apart, and every box that takes a neighbour's. */
+export function summarizeReach(probe, min = REACH_MIN_PX) {
+  const open = probe.items.filter((item) => !item.covered);
+  const short = (item) => item.pressW < min - 0.5 || item.pressH < min - 0.5;
+  const line = (item) => ({
+    name: item.name,
+    slot: item.slot,
+    at: `${item.x},${item.y}`,
+    seen: `${item.w}x${item.h}`,
+    press: `${item.pressW}x${item.pressH}`,
+  });
+  return {
+    url: probe.url,
+    theme: probe.theme,
+    viewport: `${probe.vw}x${probe.vh}`,
+    controls: open.filter((item) => !item.field).length,
+    fields: open.filter((item) => item.field).length,
+    covered: probe.items.length - open.length,
+    under: open.filter((item) => !item.field && short(item)).map(line),
+    fieldsUnder: open.filter((item) => item.field && short(item)).map(line),
+    overlaps: open
+      .filter((item) => item.takenBy.length > 0)
+      .map((item) => ({ ...line(item), takenBy: item.takenBy })),
+  };
+}
+
 export const CLICK_SETTLE_STEP_MS = 50;
 export const CLICK_SETTLE_READS = 40;
 
@@ -847,4 +952,263 @@ export async function signalList(
 
 export function formatProc(proc) {
   return `${String(proc.pid).padStart(7)} ${String(proc.ppid).padStart(7)}  ${proc.command.slice(0, 160)}`;
+}
+
+// Without these two flags Chromium reads its "Safe Storage" key from the
+// login Keychain and macOS asks the user for their password.
+export const BROWSER_KEYCHAIN_FLAGS = [
+  '--use-mock-keychain',
+  '--password-store=basic',
+];
+
+export const PHONES_ROOT = join(STANDS_ROOT, 'phones');
+export const PHONE_WIDTH = { min: 320, max: 480, default: 390 };
+export const PHONE_HEIGHT = 844;
+export const PHONE_SCALE = 3;
+
+/** The `cdp.mjs` chain that makes a page a phone: a headless window is never narrower than 500px, so the width is set over CDP on every connection. */
+export const phoneDrive = (port, width) =>
+  `node scripts/stand/cdp.mjs ${port} phone ${width}x${PHONE_HEIGHT} then`;
+export const PHONE_USER_AGENT =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+/** The phone's CDP port: its slot's stand CDP port + 6, which no stand port uses. */
+export function phonePort(slot) {
+  return slotPorts(slot).cdp + 6;
+}
+
+export function pickPhoneSlot(hasListener) {
+  for (let slot = 0; slot < SLOT_COUNT; slot++) {
+    if (!hasListener(phonePort(slot))) {
+      return slot;
+    }
+  }
+  return null;
+}
+
+export function parsePhoneWidth(value) {
+  const width = Number(value);
+  if (
+    !Number.isInteger(width) ||
+    width < PHONE_WIDTH.min ||
+    width > PHONE_WIDTH.max
+  ) {
+    throw new Error(
+      `--width must be a whole number of pixels ${PHONE_WIDTH.min}-${PHONE_WIDTH.max}, got "${value}"`,
+    );
+  }
+  return width;
+}
+
+export function parsePhoneUrl(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error(`--url must be an http(s) address, got "${value}"`);
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`--url must be an http(s) address, got "${value}"`);
+  }
+  return url.href;
+}
+
+export function phoneProfileDir(port, id) {
+  return join(PHONES_ROOT, `phone-${port}-${id}`);
+}
+
+export const phoneStatePath = (port) => join(PHONES_ROOT, `phone-${port}.json`);
+
+export const phoneLogPath = (profile) => `${profile}.log`;
+
+/** A one-off profile this helper made: a direct child of PHONES_ROOT named phone-<port>-<id>. */
+export function isPhoneProfile(profile) {
+  const target = resolve(profile);
+  return (
+    !isRealProfile(target) &&
+    dirname(target) === PHONES_ROOT &&
+    /^phone-\d+-[0-9a-f]+$/.test(basename(target))
+  );
+}
+
+export function phoneChromeArgs({ profile, port }) {
+  return [
+    '--headless=new',
+    `--remote-debugging-port=${port}`,
+    `--user-data-dir=${profile}`,
+    ...BROWSER_KEYCHAIN_FLAGS,
+    '--no-first-run',
+    '--no-default-browser-check',
+    `--force-device-scale-factor=${PHONE_SCALE}`,
+    `--user-agent=${PHONE_USER_AGENT}`,
+    'about:blank',
+  ];
+}
+
+export function missingKeychainFlags(args) {
+  return BROWSER_KEYCHAIN_FLAGS.filter((flag) => !args.includes(flag));
+}
+
+const CHROME_FOR_TESTING_APP =
+  'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+
+function newestFirst(names) {
+  const parts = (name) => (name.match(/\d+/g) ?? []).map(Number);
+  return [...names].sort((a, b) => {
+    const left = parts(a);
+    const right = parts(b);
+    for (let at = 0; at < Math.max(left.length, right.length); at++) {
+      const gap = (right[at] ?? 0) - (left[at] ?? 0);
+      if (gap !== 0) {
+        return gap;
+      }
+    }
+    return 0;
+  });
+}
+
+function listDir(dir) {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return [];
+  }
+}
+
+/** Where a Chrome for Testing may sit, best first: agent-browser's own, then Playwright's cache. */
+export function chromeForTestingPaths({ home, env, list }) {
+  const browsers = join(home, '.agent-browser', 'browsers');
+  const paths = newestFirst(
+    list(browsers).filter((name) => name.startsWith('chrome-')),
+  ).map((name) => join(browsers, name, CHROME_FOR_TESTING_APP));
+  const caches = [
+    env.PLAYWRIGHT_BROWSERS_PATH,
+    join(home, 'Library', 'Caches', 'ms-playwright'),
+  ].filter(Boolean);
+  for (const cache of caches) {
+    for (const name of newestFirst(
+      list(cache).filter((entry) => /^chromium-\d+$/.test(entry)),
+    )) {
+      for (const arch of ['chrome-mac-arm64', 'chrome-mac-x64', 'chrome-mac']) {
+        paths.push(join(cache, name, arch, CHROME_FOR_TESTING_APP));
+      }
+    }
+  }
+  return paths;
+}
+
+export function findChromeForTesting({
+  home = homedir(),
+  env = process.env,
+  exists = existsSync,
+  list = listDir,
+} = {}) {
+  const chosen = env.GENIRO_PHONE_CHROME;
+  if (chosen) {
+    if (PROTECTED_PATH.test(chosen)) {
+      throw new Error(
+        `GENIRO_PHONE_CHROME "${chosen}" is an installed application, never the phone's browser`,
+      );
+    }
+    if (!exists(chosen)) {
+      throw new Error(`GENIRO_PHONE_CHROME "${chosen}" does not exist`);
+    }
+    return chosen;
+  }
+  const found = chromeForTestingPaths({ home, env, list }).find((path) =>
+    exists(path),
+  );
+  if (!found) {
+    throw new Error(
+      'no Chrome for Testing found under ~/.agent-browser/browsers or the Playwright cache: run "agent-browser install" or "npx playwright install chromium", or set GENIRO_PHONE_CHROME',
+    );
+  }
+  return found;
+}
+
+export function readPhoneRecords() {
+  return listDir(PHONES_ROOT)
+    .filter((name) => /^phone-\d+\.json$/.test(name))
+    .map((name) => {
+      try {
+        return JSON.parse(readFileSync(join(PHONES_ROOT, name), 'utf8'));
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Why `phone.mjs stop <pid>` must refuse, or null. A phone is stopped only
+ * when its record exists and the live process is still the one recorded: same
+ * start time, same profile, same port, same user. A recycled pid fails here.
+ */
+export function checkPhoneStop({ pid, record, proc, uid }) {
+  if (!Number.isInteger(pid) || pid <= 1) {
+    return `"${pid}" is not a process id`;
+  }
+  if (!record || record.pid !== pid) {
+    return `pid ${pid} is not a phone this helper started: no record of it`;
+  }
+  if (!isPhoneProfile(record.profile)) {
+    return `the record of pid ${pid} names a profile that is not a phone's scratch profile: ${record.profile}`;
+  }
+  if (proc === undefined) {
+    return null;
+  }
+  if (proc.uid !== uid) {
+    return `pid ${pid} is owned by another user`;
+  }
+  if (proc.started !== record.started) {
+    return `pid ${pid} now belongs to another process (started ${proc.started}, the phone started ${record.started})`;
+  }
+  if (
+    !hasArgument(proc.command, `--user-data-dir=${record.profile}`) ||
+    !hasArgument(proc.command, `--remote-debugging-port=${record.port}`)
+  ) {
+    return `pid ${pid} does not run with the phone's profile and port`;
+  }
+  return null;
+}
+
+/** Whether `command` holds `argument` as a whole argument, not inside a longer path or word. */
+export function hasArgument(command, argument) {
+  for (
+    let at = command.indexOf(argument);
+    at !== -1;
+    at = command.indexOf(argument, at + 1)
+  ) {
+    const before = at === 0 ? ' ' : command[at - 1];
+    const after = command[at + argument.length] ?? ' ';
+    if (before === ' ' && after === ' ') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * The roots of what `phone.mjs` signals: the recorded browser (same pid and
+ * start time) and any process started with exactly its `--user-data-dir=<profile>`
+ * argument. A process that only names the profile or its log is never one; the
+ * browser's helpers join as its descendants.
+ */
+export function phoneProcessPids(table, record) {
+  const profileArgument = `--user-data-dir=${record.profile}`;
+  return [...table.values()]
+    .filter(
+      (proc) =>
+        (proc.pid === record.pid && proc.started === record.started) ||
+        hasArgument(proc.command, profileArgument),
+    )
+    .map((proc) => proc.pid);
+}
+
+/** The target `cdp.mjs` drives: the app's own renderer, else the only page there is (a phone's). */
+export function defaultTarget(targets) {
+  return (
+    targets.find(isRendererTarget) ??
+    (targets.length === 1 ? targets[0] : undefined)
+  );
 }

@@ -2,7 +2,11 @@ import { join } from 'node:path';
 
 import { app } from 'electron';
 
-import type { DaemonHandle, Settings } from '../../shared/contracts';
+import type {
+  DaemonHandle,
+  DaemonStartPhase,
+  Settings,
+} from '../../shared/contracts';
 import type {
   RemoteAccessState,
   RemoteGatewayState,
@@ -13,6 +17,7 @@ import { reportMainLog } from '../window-diagnostics';
 import { DeviceRegistry } from './device-registry';
 import { type GatewayOptions, RemoteGateway } from './gateway';
 import { Pairing } from './pairing';
+import { RemoteEvents } from './remote-events';
 import { RemoteTunnel } from './tunnel';
 
 /**
@@ -69,6 +74,7 @@ export class RemoteAccess {
   private readonly pairing: Pairing;
   private readonly deviceRegistry: DeviceRegistry;
   private readonly tunnel: RemoteTunnel;
+  private readonly events = new RemoteEvents();
   private readonly readSettingsFn: () => Pick<Settings, 'remoteAccessEnabled'>;
   /**
    * The last bind failure `sync()` caught, or null. Kept separately from the
@@ -114,6 +120,7 @@ export class RemoteAccess {
         // fresh per request: closing the tunnel narrows the guard back in the
         // same instant rather than at the next launch.
         extraAllowedHosts: () => this.tunnel.allowedHosts(),
+        events: this.events,
         ...options.gatewayOverrides,
       });
   }
@@ -213,6 +220,11 @@ export class RemoteAccess {
   async stopTunnel(): Promise<RemoteAccessState> {
     await this.tunnel.stop();
     return this.state();
+  }
+
+  /** Tell every paired device's event stream how an `ensureDaemon` call stands. */
+  daemonStarting(phase: DaemonStartPhase): void {
+    this.events.daemonStarting(phase);
   }
 
   /** Force a new pairing code; answers the WHOLE state so the panel redraws from one reply. */

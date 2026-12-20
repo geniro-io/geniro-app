@@ -577,20 +577,22 @@ export function AnalyzeThreadDialog({
           <Button
             ref={cancelRef}
             variant="ghost"
+            className="max-sm:h-touch"
             disabled={starting}
             onClick={onClose}>
             Cancel
           </Button>
           <Button
+            className="max-sm:h-touch"
+            busy={starting}
             disabled={
               !open ||
-              starting ||
               attachments.reading ||
               (folderGone && folder === null) ||
               noRunsInPeriod
             }
             onClick={() => void start()}>
-            {starting ? 'Starting…' : 'Start analysis'}
+            Start analysis
           </Button>
         </div>
       </div>

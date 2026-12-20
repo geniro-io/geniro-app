@@ -4,7 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
+import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
+import type * as remoteSessionModule from '../remote/remote-session';
 import { ArtifactCard } from './artifact-block';
 import { ArtifactShareContext } from './artifact-share';
 import {
@@ -12,6 +18,13 @@ import {
   type PublishedArtifact,
 } from './published-artifact';
 import type { ArtifactSharing } from './use-artifact-sharing';
+
+const remote = vi.hoisted(() => ({ value: false }));
+
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isRemoteRuntime: () => remote.value,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -109,6 +122,7 @@ function stubSaving(html = '<html><head></head><body>p</body></html>'): {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  remote.value = false;
 });
 
 describe('ArtifactCard — the share panel', () => {
@@ -118,6 +132,7 @@ describe('ArtifactCard — the share panel', () => {
   async function openPanel(latest: boolean): Promise<HTMLElement | null> {
     const sharing = {
       shareOf: () => null,
+      refresh: () => undefined,
     } as unknown as ArtifactSharing;
     await act(async () => {
       root.render(
@@ -218,6 +233,101 @@ describe('ArtifactCard — saving the page as a file', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toMatch(
       /404/,
     );
+  });
+
+  it('in a paired browser, downloads the file from the full-screen header and never asks the Mac', async () => {
+    remote.value = true;
+    const { saveArtifact, fetched } = stubSaving();
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:page';
+    });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const clicked: { href: string; download: string }[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ href: this.href, download: this.download });
+    });
+    await render();
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+
+    const save = [
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] button',
+      ),
+    ].find((b) => /^Save .* as an HTML file$/.test(b.ariaLabel ?? ''));
+    await act(async () => {
+      save!.click();
+    });
+
+    expect(fetched[0]).toContain('raw=1');
+    expect(clicked).toEqual([
+      { href: 'blob:page', download: 'Migration-plan.html' },
+    ]);
+    expect(await blobs[0]!.text()).toContain('<body>p</body>');
+    expect(saveArtifact).not.toHaveBeenCalled();
+  });
+
+  it('says in the full-screen view, in words, that a download found no connection, and tries again', async () => {
+    remote.value = true;
+    let online = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        online
+          ? Promise.resolve({
+              ok: true,
+              status: 200,
+              text: () =>
+                Promise.resolve('<html><head></head><body>p</body></html>'),
+            })
+          : Promise.reject(new TypeError('Failed to fetch')),
+      ),
+    );
+    vi.stubGlobal('geniro', { saveArtifact: vi.fn() });
+    vi.spyOn(URL, 'createObjectURL').mockImplementation(() => 'blob:page');
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+    const clicked = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    await render();
+    await act(async () => {
+      button(/^Open Migration plan full screen$/).click();
+    });
+    const dialogSave = (): HTMLButtonElement =>
+      [
+        ...document.body.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ].find((b) => /^Save .* as an HTML file$/.test(b.ariaLabel ?? ''))!;
+
+    await act(async () => {
+      dialogSave().click();
+    });
+
+    const banner = document.body.querySelector(
+      '[role="dialog"] [data-slot="artifact-save-failure"]',
+    );
+    expect(banner?.textContent).toContain("Couldn't download the page");
+    expect(banner?.textContent).toContain("isn't answering");
+    expect(document.body.textContent).not.toContain('TypeError');
+
+    online = true;
+    const retry = [...(banner?.querySelectorAll('button') ?? [])].find(
+      (b) => b.textContent === 'Try again',
+    )!;
+    await act(async () => {
+      retry.click();
+    });
+
+    expect(clicked).toHaveBeenCalledTimes(1);
+    expect(
+      document.body.querySelector('[data-slot="artifact-save-failure"]'),
+    ).toBeNull();
   });
 
   it('draws NO save control when the page cannot be addressed', async () => {
@@ -503,6 +613,56 @@ describe('ArtifactCard — preview', () => {
     ).toBeNull();
   });
 
+  it('stretches Open and the menu button to a 40px press box on a phone, spread 12px apart so each box is 40px wide without taking the other', async () => {
+    await render();
+    const reach = PHONE_TOUCH_REACH_TALL_CLASS.split(' ');
+    expect(
+      document
+        .querySelector('[data-slot="artifact-actions"]')!
+        .className.split(/\s+/),
+    ).toEqual(expect.arrayContaining(PHONE_TOUCH_CLUSTER_CLASS.split(' ')));
+
+    for (const label of [
+      /^Open Migration plan full screen$/,
+      /^More for Migration plan$/,
+    ]) {
+      const names = button(label).className.split(/\s+/);
+      expect(names, String(label)).toEqual(expect.arrayContaining(reach));
+      expect(names, String(label)).not.toContain('max-sm:after:min-w-touch');
+    }
+  });
+
+  it('on a paired phone offers save in the menu, which the browser downloads, beside the rest', async () => {
+    remote.value = true;
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(max-width: 639px)',
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
+          <ArtifactCard artifact={ARTIFACT} />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      button(/^More for Migration plan$/).click();
+    });
+
+    const items = [...document.body.querySelectorAll('[role="option"]')].map(
+      (item) => item.textContent,
+    );
+    expect(items).toEqual([
+      'Open full screen',
+      'Save as an HTML file',
+      'Hide preview',
+    ]);
+  });
+
   it('on a phone keeps Open and the menu in the header, and offers save and share in the menu', async () => {
     vi.stubGlobal(
       'matchMedia',
@@ -535,6 +695,9 @@ describe('ArtifactCard — preview', () => {
       });
       expect(document.body.textContent).toContain('Save as an HTML file');
       expect(document.body.textContent).toContain('Share as a link');
+      expect(
+        document.body.querySelector(MENU_PANEL_SELECTOR)?.className,
+      ).not.toMatch(/(^|\s)(w-44|min-w-0)(\s|$)/);
     } finally {
       vi.unstubAllGlobals();
     }

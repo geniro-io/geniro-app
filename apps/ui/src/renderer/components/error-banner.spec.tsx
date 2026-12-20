@@ -9,6 +9,7 @@ const { writeClipboardMock } = vi.hoisted(() => ({
 vi.mock('../clipboard', () => ({ writeClipboard: writeClipboardMock }));
 
 import { ErrorBanner } from './error-banner';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -63,6 +64,17 @@ function glyphSlot(): HTMLElement {
 }
 
 describe('ErrorBanner', () => {
+  it('stretches its dismiss cross to a 40px phone press box without growing it', () => {
+    render();
+
+    const names = container
+      .querySelector('button[aria-label="Dismiss error"]')!
+      .className.split(/\s+/);
+    expect(names).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+  });
+
   it('announces the failure to assistive tech', () => {
     // The strip appears without any focus change, so the alert role is the
     // only thing that reports it to a screen reader at all.

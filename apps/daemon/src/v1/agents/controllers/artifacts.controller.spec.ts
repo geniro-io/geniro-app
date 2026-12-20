@@ -8,6 +8,7 @@ import type { FastifyReply } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ArtifactPageService } from '../services/artifact-page.service';
+import type { ArtifactPreviewService } from '../services/artifact-preview.service';
 import { ArtifactStoreService } from '../services/artifact-store.service';
 import {
   ARTIFACT_PAGE_CSP,
@@ -30,6 +31,7 @@ function setup(page: string | null): {
   written: Written;
   pageFor: ReturnType<typeof vi.fn>;
   documentFor: ReturnType<typeof vi.fn>;
+  previewFor: ReturnType<typeof vi.fn>;
 } {
   const written: Written = {
     code: null,
@@ -71,14 +73,18 @@ function setup(page: string | null): {
     },
   } as unknown as FastifyReply;
   const pageFor = vi.fn(() => page);
+  const previewFor = vi.fn(() => page);
   // A DIFFERENT body, so a test can tell which reading the route took rather
   // than asserting on a spy call alone.
   const documentFor = vi.fn(() => (page === null ? null : RAW_BODY));
-  const controller = new ArtifactsController({
-    page: pageFor,
-    document: documentFor,
-  } as unknown as ArtifactPageService);
-  return { controller, reply, written, pageFor, documentFor };
+  const controller = new ArtifactsController(
+    {
+      page: pageFor,
+      document: documentFor,
+    } as unknown as ArtifactPageService,
+    { page: previewFor } as unknown as ArtifactPreviewService,
+  );
+  return { controller, reply, written, pageFor, documentFor, previewFor };
 }
 
 const KEY = 'k'.repeat(64);
@@ -86,6 +92,32 @@ const KEY = 'k'.repeat(64);
 const RAW_BODY = '<p>the agent&rsquo;s own document</p>';
 
 describe('ArtifactsController', () => {
+  it('serves a previewed page under its own key and policy, as the framed page is served', () => {
+    const { controller, reply, written, previewFor } = setup('<p>preview</p>');
+
+    controller.preview('0f8fad5b-d9cb-469f-a165-70867728950e', KEY, reply);
+
+    expect(previewFor).toHaveBeenCalledWith(
+      '0f8fad5b-d9cb-469f-a165-70867728950e',
+      KEY,
+    );
+    expect(written.code).toBe(200);
+    expect(written.body).toBe('<p>preview</p>');
+    expect(written.headers['content-security-policy']).toBe(
+      ARTIFACT_SERVED_PAGE_CSP,
+    );
+    expect(written.removed).toContain('X-Frame-Options');
+  });
+
+  it('answers the one 404 for a preview it does not hold', () => {
+    const { controller, reply, written } = setup(null);
+
+    controller.preview('gone', undefined, reply);
+
+    expect(written.code).toBe(404);
+    expect(written.body).toBe('not found');
+  });
+
   it('serves the page with 200 and an HTML content type', () => {
     const { controller, reply, written } = setup('<p>the page</p>');
 
@@ -308,7 +340,10 @@ describe('ArtifactsController media', () => {
   beforeEach(async () => {
     root = mkdtempSync(join(tmpdir(), 'geniro-artifact-media-route-'));
     const store = new ArtifactStoreService({ root: join(root, 'store') });
-    controller = new ArtifactsController(new ArtifactPageService(store));
+    controller = new ArtifactsController(
+      new ArtifactPageService(store),
+      {} as ArtifactPreviewService,
+    );
     const song = join(root, 'song.mp3');
     writeFileSync(song, SONG);
     const published = await store.publish(RUN, {

@@ -52,11 +52,13 @@ export interface CodeModeSink {
    */
   openExecuteCall(caller: string, code: string): string | null;
   /**
-   * Hand the agent `text` as its next turn — a call it stopped waiting for has
-   * finished — opening that turn with a geniro row saying `notice`, never a
-   * message from the user.
+   * Hand the agent `text` as its next turn — the call `tool` it stopped
+   * waiting for has finished — opening that turn with a geniro row naming
+   * `tool`, never a message from the user.
    */
-  deliverLater(caller: string, text: string, notice: string): Promise<void>;
+  deliverLater(caller: string, text: string, tool: string): Promise<void>;
+  /** Whether {@link deliverLater} hands a result to this caller's running turn, rather than only once it has ended. */
+  lateResultJoinsTurn(caller: string): boolean;
   /** The folder the caller's turn works in — what a script's `fs` calls read from — or null when it has none. */
   folder(caller: string): string | null;
   /** What this caller's calls beside `geniro` are held to. */

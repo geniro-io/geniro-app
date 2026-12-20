@@ -1,0 +1,223 @@
+$ ./scripts/up-versions.sh
+[3:13:32 PM] [semantic-release] › ℹ  Running semantic-release version 25.0.9
+[3:13:32 PM] [semantic-release] › ✔  Loaded plugin "analyzeCommits" from "@semantic-release/commit-analyzer"
+[3:13:36 PM] [semantic-release] › ✔  Run automated release from branch develop on repository https://github.com/geniro-io/geniro-app
+[3:13:36 PM] [semantic-release] › ✔  Allowed to push to the Git repository
+[3:13:36 PM] [semantic-release] › ℹ  Found git tag v1.450.0-beta.33 associated with version 1.450.0-beta.33 on branch develop
+[3:13:36 PM] [semantic-release] › ℹ  Found 3 commits since last release
+[3:13:36 PM] [semantic-release] › ℹ  Start step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[3:13:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: fix(daemon): end unsettled scripts clearly, keep callee questions, block untrusted-folder retries and report MCP session loss (#1068)
+
+* fix(daemon): end a script left waiting on nothing as unsettled, naming the line it waits at
+
+A script whose await nothing can settle already ended at once (#1060), but
+as a plain runtime error with no line, so an agent could not tell it from a
+script that threw. It now ends with kind `unsettled` and the line of the
+newest promise whose executor never called resolve or reject, and execute
+lists the calls that already ran, so none is made again.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): tell a caller a folder trust refusal as blocked and start no second callee there
+
+A callee whose CLI refused an untrusted folder reached its caller as
+CALLEE_FAILED[crashed] with "try again here", so the caller called again and
+launched a second process into the same refusal. It now reads
+CALLEE_BLOCKED[workspace_trust_required] naming the folder and the trust
+button, and a new call to the same agent and folder is refused
+WORKSPACE_TRUST_REQUIRED, launching nothing, until the user's trust press
+makes the call again once or a later pass starts.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): keep a callee's question to its caller open through its turn's end
+
+A callee in code mode that asked its caller a question and ended its turn
+while the script waited had the question closed as unanswerable, and its
+"I asked and wait" line reached the caller as the call's report. A completed
+callee turn with its question still parked now keeps it, as a deferred
+question is kept: the call is held instead of settled, the hand-back is
+answered posted so nothing tells the agent again, and the caller's answer,
+or word that none came, continues the callee inside the same call once.
+The question tool's results no longer tell an agent to ask in its reply text.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): tell a script when a command MCP server it used was started again
+
+After a command server's connection closed, Geniro started it again on the
+next call and the agent went on with page refs from a browser that was gone.
+Each connection of a server and folder now has a generation, the gateway
+remembers the one each agent's last call was served by, and execute's
+effects name it for every command server a script reached, with
+sessionChanged and a warning on the first call that found it started again.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* docs: describe unsettled scripts, kept callee questions, trust blocks and MCP session changes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* style(daemon): format the execute and call lifecycle changes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): never settle ok on an unanswered callee question; name SCRIPT_UNSETTLED
+
+A callee turn that ended with its question to its caller unanswered, in a call
+that cannot be held (no saved session, or its wakes used up), settled ok on
+its "I'm waiting" words and told the callee an answer would follow. It now
+ends CALLEE_ENDED_ASKING naming the question, and the callee's parked call is
+answered that the call ends unanswered. An unsettled script's message opens
+with the literal SCRIPT_UNSETTLED.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+[3:13:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is patch
+[3:13:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: fix(daemon): clearer rejection messages and valid call templates for analyses and lessons (#1066)
+
+* fix(daemon): name the path, size and limit of the field a refused recommendations card is about
+
+A refused report_recommendations card or patch now words each size limit from the schema node it failed on: the path, how many entries or characters were sent and that field's own limit (an item's evidence takes 6, a member's 1..4). A confidence outside 1..5, a fraction or a percentage is answered with "integer 1..5, not a percentage". The whole card and a patch share one wording; nothing is rounded, cut or rewritten when a card is refused.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): give the lessons reflection a propose_lessons call the schema accepts
+
+The reflection guide now shows the call as a script, await geniro.propose_lessons({...}), built from the same typed example the tool description shows, lists the signal kinds the schema offers, says target and dedup are the reflection's own verdict and not defaults, and sends other shapes to geniro.describe inside execute. A spec reads the example out of the guide and runs it through the tool's own reader.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): split an analysis's cost into work and price before it recommends anything
+
+The team and system analysis guides now open the reply with one decomposition, total cost = comparable units of work x cost per unit, naming the unit, scope and missing data and separating extra work, repeated work and idle time. A claimed saving must show the observed avoidable step, not a lower total. The system analysis sets the workload beside the price in each agent and model cohort of scriptTurns, labels unlike-turn differences descriptive only, and no longer files a code-mode item from the cost of a turn alone.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs: describe the refusal wording, the reflection call template and the analyses' cost split
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* refactor(daemon): one parse in readToolArgs and no restating comments in the limit wording
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): give a confidence sent as text such as "80%" the scale too
+
+A confidence that is a string no longer gets only "expected number, received string": it is answered with the same "integer 1..5, not a percentage" text as a fraction or a number outside 1..5, in a whole card and in a patch. Nothing is coerced; a confidence left out still reads as missing.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): point a classic-mode reflection at the declared schema, not at execute
+
+The reflection guide sent every other lesson shape to geniro.describe inside a script, but a turn in classic mode is offered no execute. describe-in-execute stays for turns whose tools go through it; otherwise the guide points at the schema of the propose_lessons tool the turn was given. One spec pins both branches.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): ask for the avoidable step only where an analysis claims a saving
+
+The bar of the team, builder-chat and system guides asked every item for an observed avoidable step with its run and seq, which a finding the team's own text alone shows cannot give. The requirement now applies to a saving the item claims; a text-only finding keeps its sources and claims no saving, and a defect only the flags name needs none. The script-turn sentence is conditional on the cohort showing more actions, and the order specs fail when the formula is missing.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs: follow the reflection template, confidence text and changelog wording to the fixes
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+[3:13:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is patch
+[3:13:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: perf(turbo): hash what a cached check reads, run the daemon boot tests side by side and add a code map (#1072)
+
+* fix(turbo): hash the config and cross-workspace files a cached task reads
+
+A warm cache replayed lint after an eslint or prettier config change, tests
+after a vitest base config change, the daemon's lint after a package's types
+changed, the UI's type-check after a story or electron-vite config change and
+the daemon's tests after the UI artifact theme a daemon spec reads changed.
+Each is now an input, and scripts/__tests__/turbo-inputs.test.mjs fails on one
+left out. The UI build and lint no longer wait on, or re-run for, the daemon.
+
+scripts/perf/full-check-steps.mjs runs the full-check steps one at a time with
+their wall and CPU seconds.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs(repo): add a code map, README flows for the two largest folders and a rule-path check
+
+docs/code-map.md maps a task to its rule, first files, layers and tests;
+chats/README.md and agents/README.md follow one thread's data through those
+folders. scripts/__tests__/code-map.test.mjs fails on a dead path in any of
+them, and rule-paths.test.mjs on a rule path pattern that matches no file,
+which found the stale extract-lessons pattern removed here.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* test(turbo): check each lint, type-check and test script has a task, whatever the workspace count
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* test(daemon): split the copied-run boot spec so its real boots run side by side
+
+main.copied-run.boot.spec.ts held ten serial boots of the real daemon, 163 of
+the 174 seconds the daemon's test run took after an edit there. Its three
+groups now sit in three files that share a fixtures module, so vitest runs
+them on separate workers. The ten tests and their titles are unchanged.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(turbo): hash the tsconfigs, Storybook files and light palette a cached check reads
+
+A warm cache replayed a pass after a workspace's tsconfig stopped resolving
+(lint), after the Storybook preview lost its stub-first import order (the UI
+test) and after light.css changed a token the daemon's artifact fallback must
+match (the daemon test). The three are inputs now, and turbo-inputs.test.mjs no
+longer lists files by hand: it enumerates each workspace's tsconfigs and
+.storybook folder, and finds the files a spec reads by following what it joins
+onto __dirname or the working folder, whether or not they sit beside its source.
+
+full-check-steps.mjs read the first user and sys lines of a step's log instead of
+the timing the step ends with, and counted a missing timing as zero. The code
+map's links are checked from the folder each table names, and three wrong ones
+are fixed with the rule for the execute tool.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(turbo): hash a package's own eslint config, and find config files by kind in the guard
+
+A package's own eslint.config.mjs (common, http-server, metrics) was not a lint
+input, so a rule added there replayed a green lint from a warm cache while
+eslint --force failed. Lint now hashes eslint.config.*, the Prettier config
+files and .editorconfig of the workspace and of the root, whatever their
+extension; test hashes every vitest.* file of the workspace; build hashes
+.swcrc and the bundler config files.
+
+turbo-inputs.test.mjs no longer names those files. For each task it takes the
+config files of the tool by kind (the nearest eslint config and the formatter's
+files, the workspace's vitest files, its bundler config), follows what they
+import or point at, and takes every path the task's script names, then fails on
+any that the task does not hash.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(turbo): hash what a config's plugin reads from the repository root, and find those files in the guard
+
+The UI's vitest, electron-vite and Storybook configs hand the repository root to the changelog plugin, which reads CHANGELOG.md and changelog/ by names of its own. The guard followed each config's imports but not the folder a config passes to a function it imports, so removing CHANGELOG.md or changelog/** from a task's inputs went unnoticed. It now reads those names from the module's own join and resolve calls and fails on any the task does not hash, and it follows the Storybook config for build-storybook as it follows the bundler config for build.
+
+The Storybook build now hashes scripts/changelog.ts, CHANGELOG.md and changelog/**.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+[3:13:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is patch
+[3:13:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analysis of 3 commits complete: patch release
+[3:13:37 PM] [semantic-release] › ✔  Completed step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[3:13:37 PM] [semantic-release] › ℹ  The next release version is 1.450.0-beta.34
+[3:13:40 PM] [semantic-release] › ✔  Created tag v1.450.0-beta.34
+[3:13:40 PM] [semantic-release] › ✔  Published release 1.450.0-beta.34 on beta channel

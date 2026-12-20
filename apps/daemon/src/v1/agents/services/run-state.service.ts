@@ -15,6 +15,7 @@ import type {
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { foldActions } from '../utils/action-fold';
+import { CARD_KINDS, chatCardHeldMs } from '../utils/card-holds';
 import { readDelegateSpend } from '../utils/delegate-spend';
 import { rowsWithId, workflowEdgeRows } from '../utils/history-anchors';
 import { itemToWire } from '../utils/item-wire';
@@ -295,6 +296,16 @@ export class RunStateService {
       surfaces: (await this.surfaces?.index(runId)) ?? [],
       turnStartedAt,
       turnHeldMs: Math.round(hold?.heldMs ?? 0),
+      turnCardHeldMs:
+        turnStartedAt === null
+          ? 0
+          : Math.round(
+              chatCardHeldMs(
+                await this.kindRows.rowsOf(runId, CARD_KINDS, throughSeq),
+                Date.parse(turnStartedAt),
+                Date.now(),
+              ),
+            ),
       turnHeldSince:
         hold?.heldSince === null || hold?.heldSince === undefined
           ? null

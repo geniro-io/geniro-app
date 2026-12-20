@@ -110,7 +110,7 @@ export const CLAUDE_DESCRIPTOR: CliAgentDescriptor = {
   // vendor's manifest would be an outbound call of geniro's own.
   latestProbe: {
     unavailableReason:
-      'claude has no check of its own — it looks for a new version only while installing one.',
+      'Claude has no check of its own — it looks for a new version only while installing one.',
   },
   // "Check for updates and install if available" — its own `--help`.
   updateArgs: ['update'],

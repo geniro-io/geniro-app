@@ -416,7 +416,9 @@ describe('FreshSessionBaseService', () => {
       project: { projectId: null, name: 'scratch-folder' },
       baseTokens: 119_207,
       repoFiles: null,
-      repoFilesUnavailableReason: expect.stringContaining('cursor-agent'),
+      repoFilesUnavailableReason: expect.stringContaining(
+        'Cursor picks its rules',
+      ),
       cliRemainderTokens: 119_207 - 18_000,
       mcpServers: null,
       mcpServersUnavailableReason: expect.any(String),

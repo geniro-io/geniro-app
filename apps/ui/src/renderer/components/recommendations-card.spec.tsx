@@ -21,6 +21,7 @@ import {
   TEAM_STATS,
   TIMING,
 } from '../__fixtures__/recommendations';
+import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { ProjectRef } from '../projects/use-projects';
 import type { MeasureTextChange } from './recommendation-text-change';
@@ -1060,6 +1061,68 @@ describe('RecommendationsCard', () => {
     },
   );
 
+  it.each([
+    [
+      'many runs left',
+      TEAM_STATS,
+      32,
+      'Based on 8 of 40 runs: the other 32 were not read in time.',
+    ],
+    [
+      'one run left',
+      TEAM_STATS,
+      1,
+      'Based on 8 of 9 runs: the other run was not read in time.',
+    ],
+    [
+      'none read, so no figures at all',
+      null,
+      140,
+      'Based on 0 of 140 runs: none were read in time, so the card has no figures.',
+    ],
+  ])(
+    'says in words how many of the analysed runs its figures are over when the daemon ran out of time (%s)',
+    (_, teamStats, notFolded, sentence) => {
+      const el = render(
+        <RecommendationsCard
+          look={LOOK}
+          summary={null}
+          timing={null}
+          teamStats={teamStats}
+          notFolded={notFolded}
+          team
+          items={ITEMS}
+          applied={null}
+          outcomes={{}}
+        />,
+      );
+
+      expect(
+        el.querySelector('[data-slot="analysis-not-folded"]')?.textContent,
+      ).toBe(sentence);
+      expect(
+        el.querySelectorAll('[data-slot="analysis-scorecard"]'),
+      ).toHaveLength(teamStats === null ? 0 : 1);
+    },
+  );
+
+  it('draws no not-read note for a card whose runs were all folded', () => {
+    const el = render(
+      <RecommendationsCard
+        look={LOOK}
+        summary={null}
+        timing={null}
+        teamStats={SAMPLED_TEAM_STATS}
+        team
+        items={ITEMS}
+        applied={null}
+        outcomes={{}}
+      />,
+    );
+
+    expect(el.querySelector('[data-slot="analysis-not-folded"]')).toBeNull();
+  });
+
   it('draws no population line for a card whose figures carry none', () => {
     const el = render(
       <RecommendationsCard
@@ -1239,6 +1302,29 @@ describe('RecommendationsCard with system actions', () => {
     expect(el.querySelector('[data-slot="split-button"]')).not.toBeNull();
     expect(el.textContent).not.toMatch(/Apply( \d+)? selected/);
     expect(splitMain(el).textContent).toBe('Create cards');
+  });
+
+  it('spins on the split button, keeping its label, while its action is being sent', () => {
+    const props = {
+      look: LOOK,
+      summary: null,
+      timing: null,
+      team: false,
+      items: SYSTEM_ITEMS,
+      applied: null,
+      outcomes: {},
+      actions: { projects: PROJECTS, onAction: vi.fn<OnAction>() },
+    };
+    const el = render(<RecommendationsCard {...props} />);
+    click(button(el, 'G-1'));
+
+    act(() => {
+      root!.render(<RecommendationsCard {...props} sending />);
+    });
+
+    expect(isBusyButton(splitMain(el))).toBe(true);
+    expect(splitMain(el).textContent).toBe('Create cards');
+    expect((splitMenu(el) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('needs a picked item to create cards, then opens the dialog with no project chosen', () => {

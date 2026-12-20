@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 
 import type { HostRowWire, HostWake, HostWakeOwner } from '../chat.types';
+import { lateResultNotice } from '../utils/late-script-result';
 import { callSessionKey, nodeSessionKey } from '../utils/session-keys';
 
 /**
@@ -47,21 +48,31 @@ export class HostWakeBus {
 export function lateResultWake(
   owner: HostWakeOwner,
   text: string,
-  notice: string,
+  tool: string,
 ): HostWake {
   return {
     key: `script-result:${randomUUID()}`,
     owner,
     prompt: text,
     note: text,
-    row: lateResultRow(notice, true),
+    row: lateResultRow(tool, text, true),
     onDelivered: () => undefined,
   };
 }
 
-/** The geniro row a late script result arrives under, woke when it opens a turn rather than joins one. */
-export function lateResultRow(notice: string, woke: boolean): HostRowWire {
-  return { severity: 'info', message: notice, woke, lateResult: true };
+/** The geniro row the late result of `tool` arrives under, woke when it opens a turn rather than joins one. */
+export function lateResultRow(
+  tool: string,
+  text: string,
+  woke: boolean,
+): HostRowWire {
+  return {
+    severity: 'info',
+    message: lateResultNotice(tool, text),
+    woke,
+    lateResult: true,
+    lateResultTools: [tool],
+  };
 }
 
 /** The session key a wake's note is owed under: a chat's run, a member, or a callee conversation. */
@@ -98,6 +109,9 @@ export function joinHostWakes(wakes: readonly HostWake[]): {
     ?.row.threadWake;
   const threadDone = wakes.flatMap((wake) => wake.row.threadDone ?? []);
   const shown = wakes.filter((wake) => wake.row.lateResult !== true);
+  const lateResultTools = [
+    ...new Set(wakes.flatMap((wake) => wake.row.lateResultTools ?? [])),
+  ];
   return {
     prompt: wakes.map((wake) => wake.prompt).join('\n\n'),
     row: {
@@ -107,7 +121,12 @@ export function joinHostWakes(wakes: readonly HostWake[]): {
           (shown.length === 0 ? wakes : shown).map((wake) => wake.row.message),
         ),
       ].join(' '),
-      ...(shown.length === 0 ? { lateResult: true as const } : {}),
+      ...(shown.length === 0
+        ? {
+            lateResult: true as const,
+            ...(lateResultTools.length === 0 ? {} : { lateResultTools }),
+          }
+        : {}),
       ...(wakes.every((wake) => wake.row.commandEnd === true)
         ? { commandEnd: true as const }
         : {}),

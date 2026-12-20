@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   ThreadArchiveContext,
@@ -688,7 +689,7 @@ describe('TimelinePanel — loading and errors', () => {
     const button = el.querySelector<HTMLButtonElement>(
       '[data-slot="timeline-load-older"]',
     )!;
-    expect(button.disabled).toBe(true);
+    expect(isBusyButton(button)).toBe(true);
     expect(button.querySelector('svg')).not.toBeNull();
   });
 

@@ -7,6 +7,7 @@ import { ChatService } from './chat.service';
 import { HostWakeChatDelivery } from './host-wake-chat-delivery.service';
 import { MonitorRegistry } from './monitor.registry';
 import { MonitorChatDelivery } from './monitor-chat-delivery.service';
+import { ScriptWaits } from './script-waits.registry';
 
 /** Whether one kind of work outside a turn still holds a run. */
 export type RunLiveWorkSource = (runId: string) => boolean;
@@ -14,7 +15,8 @@ export type RunLiveWorkSource = (runId: string) => boolean;
 /**
  * The one answer to "does this run still have work going outside a turn" —
  * a monitor, a command action, a detached command or background sub-agent,
- * output or a wake waiting to start a turn. Each of them runs in, or wakes
+ * a script call its `execute` stopped waiting on, output or a wake waiting
+ * to start a turn. Each of them runs in, or wakes
  * the agent into, the run's folder, so nothing may take that folder away
  * while one holds the run. A kept CLI with nothing going is not work.
  *
@@ -33,6 +35,7 @@ export class RunLiveWork implements OnModuleInit {
     private readonly chats: ChatService,
     private readonly monitorOutput: MonitorChatDelivery,
     private readonly hostWakes: HostWakeChatDelivery,
+    private readonly scriptWaits: ScriptWaits,
   ) {}
 
   onModuleInit(): void {
@@ -45,6 +48,10 @@ export class RunLiveWork implements OnModuleInit {
       this.monitorOutput.owesOutput(runId),
     );
     this.register('host wake', (runId) => this.hostWakes.owesWake(runId));
+    this.register(
+      'script call',
+      (runId) => this.scriptWaits.toolsOf(runId).length > 0,
+    );
     this.monitors.subscribe((event) => {
       if (event.type === 'end') {
         this.released.next(event.monitor.owner.runId);

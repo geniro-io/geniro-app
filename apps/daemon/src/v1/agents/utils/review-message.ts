@@ -44,6 +44,14 @@ function cutQuote(quote: string): string {
   ].join('\n');
 }
 
+const PULL_REQUEST_PLACE = 'pull-request:';
+
+function placeOf(folder: string): string {
+  return folder.startsWith(PULL_REQUEST_PLACE)
+    ? `pull request ${folder.slice(PULL_REQUEST_PLACE.length)} (read from its host)`
+    : folder;
+}
+
 function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
@@ -70,6 +78,7 @@ export function composeReviewText(
   note: string | null,
   comments: readonly ReviewSnapshot[],
   primaryFolder: string,
+  outdated: ReadonlySet<number> = new Set(),
 ): string {
   const byFile = new Map<string, ReviewSnapshot[]>();
   for (const comment of comments) {
@@ -100,10 +109,12 @@ export function composeReviewText(
     lines.push(
       first.folder === primaryFolder
         ? first.path
-        : `${first.folder}: ${first.path}`,
+        : `${placeOf(first.folder)}: ${first.path}`,
     );
     for (const comment of [...file].sort((a, b) => a.number - b.number)) {
-      lines.push(`  #${comment.number} · ${lineLabel(comment)}:`);
+      lines.push(
+        `  #${comment.number} · ${lineLabel(comment)}${outdated.has(comment.number) ? ' · outdated, no longer in the diff' : ''}:`,
+      );
       if (comment.side !== 'file' && comment.quote !== '') {
         lines.push(...indented(comment.quote, 6));
       }

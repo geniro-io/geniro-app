@@ -14,6 +14,7 @@ import type { ItemDao } from '../../../agents/dao/item.dao';
 import { AgentAdapterRegistry } from '../../../agents/services/agent-adapter.registry';
 import { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import {
+  LIFECYCLE_READ_MARGIN_MS,
   PAGE_BYTES,
   type ThreadReaderService,
 } from '../../../agents/services/thread-reader.service';
@@ -108,6 +109,7 @@ function tool(
     {
       readSourceOf: (turn, runId) =>
         Promise.resolve(analysedSourceOf(turn, runId)),
+      readDeadline: (startedAt: number) => startedAt + 60_000,
       ...reader,
     } as ThreadReaderService,
     teams as TeamChangeService,
@@ -463,7 +465,85 @@ describe('ReadAnalyzedThreadTool', () => {
         ),
       ),
     );
-    expect(whole).toEqual({ team: 'dev-team', changeLog: [] });
+    expect(whole).toEqual({
+      pageKind: 'value',
+      team: 'dev-team',
+      changeLog: [],
+    });
+  });
+
+  it('marks what each history page holds: a summary value, a section of records, the JSON parts of one long record or old offset, and the plain-text parts of a diff', async () => {
+    const big = {
+      version: { version: 'hash-2', number: 2, current: false },
+      changes: { added: 1, removed: 0, diff: 'z\n'.repeat(PAGE_BYTES) },
+      note: 'b'.repeat(PAGE_BYTES * 2),
+    };
+    const reading = historyReader({
+      team: 'dev-team',
+      versions: [
+        { version: { version: 'hash-1', number: 1, current: false } },
+        big,
+      ],
+      changeLog: [],
+      recommendations: [],
+      members: [],
+    });
+    const read = async (query: Record<string, unknown>) =>
+      pageOf(
+        textOf(
+          await reading.call(
+            'read_analyzed_thread',
+            { view: 'history', ...query },
+            CONTEXT,
+          ),
+        ),
+      );
+    const partsOf = async (query: Record<string, unknown>) => {
+      const pages = [await read(query)];
+      while (pages.at(-1)!.lastPart !== true && pages.length < 50) {
+        pages.push(
+          await read({
+            ...query,
+            ...(pages.at(-1)!.next as Record<string, unknown>),
+          }),
+        );
+      }
+      return pages;
+    };
+
+    expect((await read({})).pageKind).toBe('value');
+    expect(await read({ section: 'versions', offset: 0 })).toMatchObject({
+      pageKind: 'records',
+      next: { section: 'versions', offset: 1 },
+    });
+
+    const record = await partsOf({ section: 'versions', offset: 1, part: 0 });
+    expect(record.length).toBeGreaterThan(1);
+    expect(record.map((page) => page.pageKind)).toEqual(
+      record.map(() => 'jsonChunk'),
+    );
+    expect(record.map((page) => page.lastPart)).toEqual([
+      ...record.slice(1).map(() => false),
+      true,
+    ]);
+    expect(
+      JSON.parse(record.map((page) => page.text as string).join('')),
+    ).toEqual({ ...big, changes: { added: 1, removed: 0 } });
+
+    const diff = await partsOf({ section: 'diff', version: 2 });
+    expect(diff.length).toBeGreaterThan(1);
+    expect(new Set(diff.map((page) => page.pageKind))).toEqual(
+      new Set(['textChunk']),
+    );
+    expect(diff.map((page) => page.text as string).join('')).toBe(
+      big.changes.diff,
+    );
+
+    const old = await partsOf({ offset: 1 });
+    expect(new Set(old.map((page) => page.pageKind))).toEqual(
+      new Set(['jsonChunk']),
+    );
+    expect(old.at(-1)!.lastPart).toBe(true);
   });
 
   it('answers a long history section by section, each page parsing alone within a page, every record once and in order, masked', async () => {
@@ -1124,7 +1204,7 @@ describe('ReadAnalyzedThreadTool', () => {
 
   it('puts the data line in front of every answer', () => {
     expect(analyzedThreadResultText({ a: 1 })).toBe(
-      `${HISTORY_RESULT_PREFACE}\n{"a":1}`,
+      `${HISTORY_RESULT_PREFACE}\n{"pageKind":"value","a":1}`,
     );
   });
 });
@@ -1389,5 +1469,52 @@ describe('read_analyzed_thread view=instructions', () => {
         )
       ).page,
     ).toMatchObject({ error: 'NOT_A_TEAM' });
+  });
+});
+
+describe('ReadAnalyzedThreadTool — one budget for the call', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('answers READ_TIME_SPENT by half the margin past the read deadline when a read is still out, and starts nothing after it', async () => {
+    const start = 3_000_000;
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+      now: start,
+    });
+    const otherRuns = vi.fn(
+      () =>
+        new Promise<never>(() => {
+          setTimeout(() => undefined, 60_000);
+        }),
+    );
+    const totalsOf = vi.fn();
+    const reader = tool(
+      { readDeadline: (startedAt: number) => startedAt + 100 },
+      {},
+      true,
+      { otherRuns, totalsOf } as unknown as Partial<TeamHistoryService>,
+      ['newest'],
+    );
+
+    let answeredAt: number | null = null;
+    const answering = reader
+      .call(
+        'read_analyzed_thread',
+        { view: 'runs', section: 'otherRuns' },
+        CONTEXT,
+      )
+      .then((result) => {
+        answeredAt = Date.now();
+        return result;
+      });
+    await vi.advanceTimersByTimeAsync(10_000);
+    const result = await answering;
+
+    expect(answeredAt).toBe(start + 100 + LIFECYCLE_READ_MARGIN_MS / 2);
+    expect(JSON.stringify(result)).toContain('READ_TIME_SPENT');
+    expect(otherRuns).toHaveBeenCalledTimes(1);
+    expect(totalsOf).not.toHaveBeenCalled();
   });
 });

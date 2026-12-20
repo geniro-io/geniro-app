@@ -134,13 +134,41 @@ describe('WaitingMessagesStrip', () => {
     );
   });
 
-  it('holds the buttons once a turn was opened for it', async () => {
+  it('spins on Deliver now, keeping its label, once a turn was opened for it, and holds Remove', async () => {
     await render([waiting('w1')]);
 
     await act(async () => buttons('Deliver now')[0]!.click());
 
-    expect(buttons('Delivering…')[0]?.disabled).toBe(true);
+    const deliver = buttons('Deliver now')[0]!;
+    expect(deliver.getAttribute('aria-busy')).toBe('true');
+    expect(deliver.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    expect(deliver.disabled).toBe(false);
+    expect(buttons('Delivering…')).toHaveLength(0);
     expect(buttons('Remove')[0]?.disabled).toBe(true);
+    expect(buttons('Remove')[0]?.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('spins on Remove while its request runs, and holds Deliver now', async () => {
+    let finish!: () => void;
+    const view = await render(
+      [waiting('w1')],
+      undefined,
+      () =>
+        new Promise<void>((done) => {
+          finish = done;
+        }),
+    );
+
+    await act(async () => buttons('Remove')[0]!.click());
+
+    const remove = buttons('Remove')[0]!;
+    expect(remove.getAttribute('aria-busy')).toBe('true');
+    expect(remove.querySelector('[data-slot="spinner"]')).not.toBeNull();
+    expect(remove.disabled).toBe(false);
+    expect(buttons('Deliver now')[0]?.disabled).toBe(true);
+    expect(buttons('Deliver now')[0]?.hasAttribute('aria-busy')).toBe(false);
+    expect(view.textContent).toContain('Remove');
+    await act(async () => finish());
   });
 
   it('shows the refusal when a removal fails', async () => {

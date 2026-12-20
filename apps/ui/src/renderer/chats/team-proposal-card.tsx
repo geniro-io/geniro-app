@@ -780,8 +780,10 @@ function RunMemberRow({
             run: [
               agentShortName(identities, member.agent),
               member.model ?? 'default',
-              ...(member.profile ? [`Profile ${member.profile}`] : []),
-            ].join(' · '),
+              ...(member.profile === undefined
+                ? []
+                : [`Profile ${member.profile ?? 'default'}`]),
+            ],
           })}
       {...(member.approval === undefined
         ? {}
@@ -1041,6 +1043,9 @@ function RunTeamCard({
                                 : {
                                     agent: face.agent,
                                     model: face.model ?? null,
+                                    ...(change.profile === undefined
+                                      ? {}
+                                      : { profile: change.profile }),
                                     approval: face.approval,
                                   }),
                               role: face?.role ?? null,

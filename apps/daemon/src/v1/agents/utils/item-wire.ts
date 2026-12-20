@@ -1,5 +1,6 @@
 import type { ItemWire, WireRow } from '../chat.types';
 import { OUTSIDE_ANY_CALL } from './call-membership';
+import { callStartedTitle } from './call-title';
 import { parseJsonColumn } from './json-util';
 import { asLateResultRow } from './late-script-result';
 
@@ -17,10 +18,22 @@ export function itemToWire(item: WireRow): ItemWire {
     seq: item.seq,
     kind: item.kind,
     role: item.role,
-    payload: parseJsonColumn(item.payload),
+    payload: withReadableCallTitle(item.kind, parseJsonColumn(item.payload)),
     createdAt: item.createdAt.toISOString(),
     inCall: inCallWire(item.inCall),
   });
+}
+
+/** A `call_started` row's title as every client shows it (`callStartedTitle`), so no client reads a stored title itself. */
+export function withReadableCallTitle(kind: string, payload: unknown): unknown {
+  if (
+    kind !== 'call_started' ||
+    payload === null ||
+    typeof payload !== 'object'
+  ) {
+    return payload;
+  }
+  return { ...payload, title: callStartedTitle(payload) };
 }
 
 /** `Item.inCall` as the wire states it: absent while unstamped, null outside every call. */

@@ -6,7 +6,36 @@ import {
   goalsResultText,
   readGoals,
 } from './goals.reader';
-import { goalsSchema } from './goals.schema';
+import { goalsIndexHint, goalsSchema } from './goals.schema';
+import { GoalsTool } from './goals.tool';
+
+describe('goals in the execute catalog', () => {
+  it('shows the call that closes a goal beside the goals line, with its statuses and the evidence it needs', () => {
+    expect(goalsIndexHint()).toEqual({
+      note: 'close each goal with goals({action:"complete",id,status,evidence}): status "achieved", "not_achieved" or "dropped", evidence non-empty; on a schema error fix the call before applying it to the remaining goals',
+    });
+  });
+
+  it('is what the tool lists its own function with, and no other name', () => {
+    const tool = new GoalsTool({} as never, {} as never);
+    expect(tool.indexHint('goals')).toEqual(goalsIndexHint());
+    expect(tool.indexHint('record_outcome')).toBeNull();
+  });
+
+  it('shows a call the reader takes for each status it names, and refuses the first guess that lost a status', () => {
+    for (const status of ['achieved', 'not_achieved', 'dropped']) {
+      expect(
+        readGoals({ action: 'complete', id: 'g1', status, evidence: 'ran it' }),
+      ).toEqual({ action: 'complete', id: 'g1', status, evidence: 'ran it' });
+    }
+    expect(readGoals({ action: 'close', id: 'g1' })).toMatchObject({
+      error: expect.stringContaining('action'),
+    });
+    expect(
+      readGoals({ action: 'complete', id: 'g1', evidence: 'ran it' }),
+    ).toEqual({ error: 'complete needs "id" and "status"' });
+  });
+});
 
 describe('readGoals', () => {
   it('reads each action into its call', () => {

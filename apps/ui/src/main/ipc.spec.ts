@@ -1626,3 +1626,97 @@ describe('registerIpc browser channels', () => {
     ).toThrow(ZodError);
   });
 });
+
+describe('registerIpc daemon start and the autopilot', () => {
+  const daemonHandle = {
+    host: '127.0.0.1',
+    port: 47615,
+    token: 'tok',
+    version: '0.1.0',
+    startedAt: '2026-12-18T12:00:00.000Z',
+  };
+
+  const register = (
+    start: () => Promise<typeof daemonHandle>,
+    nudgeAutopilot?: () => void,
+    remoteAccess?: () => RemoteAccess,
+  ): ReturnType<typeof registerIpc> => {
+    vi.clearAllMocks();
+    mocks.handlers.clear();
+    return registerIpc(
+      { start, getHandle: () => null } as unknown as DaemonSupervisor,
+      {} as UpdateService,
+      {} as SearchModelService,
+      noTerminals,
+      remoteAccess,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      nudgeAutopilot,
+    );
+  };
+
+  const startPhases = (): unknown[] =>
+    mocks.sendToWindow.mock.calls
+      .filter(([channel]) => channel === IPC.onDaemonStarting)
+      .map((call: unknown[]) => call[1]);
+
+  it('tells every window a start began and that it started, whoever asked for it', async () => {
+    register(() => Promise.resolve(daemonHandle));
+
+    await expect(handler(IPC.ensureDaemon)({})).resolves.toEqual(daemonHandle);
+
+    expect(startPhases()).toEqual([
+      'starting',
+      'starting',
+      'started',
+      'started',
+    ]);
+  });
+
+  it('tells every window a start failed, and still hands the caller the reason', async () => {
+    register(() => Promise.reject(new Error('the daemon exited (code 1)')));
+
+    await expect(handler(IPC.ensureDaemon)({})).rejects.toThrow(
+      'the daemon exited (code 1)',
+    );
+
+    expect(startPhases()).toEqual(['starting', 'starting', 'failed', 'failed']);
+  });
+
+  it('tells paired devices the same start phases it tells the windows', async () => {
+    const told: string[] = [];
+    const remoteAccess = {
+      daemonStarting: (phase: string) => told.push(phase),
+    } as unknown as RemoteAccess;
+    register(
+      () => Promise.resolve(daemonHandle),
+      undefined,
+      () => remoteAccess,
+    );
+    await handler(IPC.ensureDaemon)({});
+
+    register(
+      () => Promise.reject(new Error('the daemon exited (code 1)')),
+      undefined,
+      () => remoteAccess,
+    );
+    await expect(handler(IPC.ensureDaemon)({})).rejects.toThrow();
+
+    expect(told).toEqual(['starting', 'started', 'starting', 'failed']);
+  });
+
+  it('sweeps the autopilot when the window asks, a channel a paired device may not call', async () => {
+    const nudgeAutopilot = vi.fn();
+    const registry = register(
+      () => Promise.resolve(daemonHandle),
+      nudgeAutopilot,
+    );
+
+    await handler(IPC.nudgeAutopilot)({});
+
+    expect(nudgeAutopilot).toHaveBeenCalledOnce();
+    expect(registry.get(IPC.nudgeAutopilot)?.policy.remote).toBe('deny');
+  });
+});

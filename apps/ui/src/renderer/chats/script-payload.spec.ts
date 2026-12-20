@@ -138,6 +138,9 @@ describe('waitingLine', () => {
     expect(waitingLine({ tool: 'message_thread', card: null })).toBe(
       'waiting for geniro.message_thread',
     );
+    expect(waitingLine({ tool: 'sh.run', card: null })).toBe(
+      'waiting for sh.run',
+    );
   });
 });
 

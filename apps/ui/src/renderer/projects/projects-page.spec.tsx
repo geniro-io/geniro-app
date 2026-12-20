@@ -1580,7 +1580,7 @@ describe('Projects page', () => {
 
     await pressChangeWithChat();
     expect(control().getAttribute('aria-busy')).toBe('true');
-    expect(control().disabled).toBe(true);
+    expect(control().getAttribute('aria-disabled')).toBe('true');
     await act(async () => {
       fail(new Error('boom'));
     });
@@ -2006,6 +2006,47 @@ describe('Projects page', () => {
       ).toBe('Instructions');
     });
 
+    it('writes nothing for an instruction added for one member until it has text', async () => {
+      await mountOpen();
+
+      await addInstructionFor('Lead');
+      await afterAutosave();
+
+      expect(field('block-block-1-text')).not.toBeNull();
+      expect(teamsApi.saveTeamOverlay).not.toHaveBeenCalled();
+
+      type(field('block-block-1-text'), 'Run tests.');
+      await afterAutosave();
+
+      expect(teamsApi.saveTeamOverlay).toHaveBeenCalledTimes(1);
+      expect(lastOverlay()).toEqual({
+        instructionBlocks: [
+          { id: 'block-1', title: '', text: 'Run tests.', audience: ['lead'] },
+        ],
+      });
+    });
+
+    it('does not list a block that has no text yet as a change the project makes', async () => {
+      teamsApi.getTeamOverlay.mockResolvedValue(
+        overlayWire(
+          {
+            instructionBlocks: [
+              { id: 'ob1', title: '', text: '', audience: ['lead'] },
+            ],
+          },
+          'o-1',
+        ),
+      );
+      const el = await mountOpen();
+
+      expect(
+        el.querySelector('[data-slot="project-team-block-changes"]'),
+      ).toBeNull();
+      expect(
+        el.querySelector('[data-slot="project-team-no-changes"]'),
+      ).not.toBeNull();
+    });
+
     it('says there are no changes, with no Undo all, for a project that runs the team as it is', async () => {
       const el = await mountOpen();
 
@@ -2289,7 +2330,7 @@ describe('Projects page', () => {
               {
                 ...CREW.members[0],
                 configDir: '/Users/me/.claude-manifest',
-                pool: [{ agent: 'claude' }],
+                pool: [{ agent: 'claude', model: 'claude-opus-5' }],
               },
             ],
           },

@@ -4,12 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { countComments } from './review-comments-mark';
 import { ACTION_RETRY_MS } from './use-chat-actions';
 import {
   type ReviewComment,
   type ReviewCommentInput,
   type ReviewController,
-  unsentCommentCount,
   unsentCommentsPhrase,
   useReviewComments,
 } from './use-review-comments';
@@ -100,15 +100,16 @@ function comment(id: string, status: ReviewComment['status']): ReviewComment {
   };
 }
 
-describe('unsentCommentCount', () => {
-  it('counts only the drafts', () => {
+describe('countComments', () => {
+  it('counts the drafts and the sent ones apart, leaving the resolved out', () => {
     expect(
-      unsentCommentCount([
+      countComments([
         comment('c1', 'draft'),
         comment('c2', 'sent'),
         comment('c3', 'draft'),
+        comment('c4', 'resolved'),
       ]),
-    ).toBe(2);
+    ).toEqual({ drafts: 2, sent: 1 });
   });
 
   it('words one and several', () => {
@@ -249,5 +250,32 @@ describe('useReviewComments', () => {
     );
     expect(ids[1]).toBe(ids[0]);
     expect(seen!.sending).toBe('idle');
+  });
+});
+
+describe('useReviewComments — sending the outdated drafts', () => {
+  it('names the outdated drafts in the send, and leaves the field out when there are none', async () => {
+    const api = chatApi();
+    await render({
+      api,
+      teamApi: null,
+      client: EVENTS,
+      runId: 'run-1',
+      agentWorking: false,
+    });
+
+    await act(async () => {
+      await seen!.send(null, ['c2']);
+    });
+    await act(async () => {
+      await seen!.send('note');
+    });
+
+    const calls = vi.mocked(api.sendChatReview).mock.calls as unknown as [
+      { sendReviewDto: Record<string, unknown> },
+    ][];
+    const dtos = calls.map(([request]) => request.sendReviewDto);
+    expect(dtos[0]).toMatchObject({ note: null, outdated: ['c2'] });
+    expect(dtos[1]).not.toHaveProperty('outdated');
   });
 });

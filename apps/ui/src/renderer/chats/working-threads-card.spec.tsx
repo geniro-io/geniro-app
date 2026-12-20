@@ -164,7 +164,10 @@ describe('WorkingThreadsCard', () => {
     render([
       thread({ runId: 'a' }),
       thread({ runId: 'b' }),
-      thread({ runId: 'c', status: 'monitoring' }),
+      thread({
+        runId: 'c',
+        background: { held: false, subagents: 0, commands: 0, monitors: 1 },
+      }),
       thread({ runId: 'd', status: 'waiting' }),
     ]);
 
@@ -173,17 +176,14 @@ describe('WorkingThreadsCard', () => {
     const summary = slot(el, 'working-threads-tile-summary')!;
 
     expect([...summary.children].map((part) => part.textContent)).toEqual([
-      '2 working ·',
-      '1 on a monitor ·',
+      '3 working ·',
       '1 waiting on you',
     ]);
     for (const part of summary.children) {
       expect(part.classList.contains('whitespace-nowrap')).toBe(true);
     }
     expect(summary.classList.contains('whitespace-nowrap')).toBe(false);
-    expect(summary.textContent).toBe(
-      '2 working · 1 on a monitor · 1 waiting on you',
-    );
+    expect(summary.textContent).toBe('3 working · 1 waiting on you');
   });
 
   it('lets the pill narrow to the room it has, keeping its faces whole', () => {
@@ -249,41 +249,28 @@ describe('WorkingThreadsCard', () => {
     );
   });
 
-  it('lists a thread on a monitor under its own group and names it in the summary', async () => {
+  it('lists a thread on a monitor under Working and counts it there, as a command is', async () => {
     const el = render([
-      thread({ runId: 'a' }),
-      thread({ runId: 'b', status: 'monitoring' }),
+      thread({
+        runId: 'a',
+        background: { held: false, subagents: 0, commands: 1, monitors: 0 },
+      }),
+      thread({
+        runId: 'b',
+        background: { held: false, subagents: 0, commands: 0, monitors: 1 },
+      }),
     ]);
 
     expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
-      '1 working · 1 on a monitor',
+      '2 working',
     );
     await openPanel(el);
 
     const groups = Array.from(
       el.querySelectorAll<HTMLElement>('[data-slot="working-threads-group"]'),
     );
-    expect(groups.map((group) => group.dataset.status)).toEqual([
-      'working',
-      'monitoring',
-    ]);
-    expect(groups[1]!.querySelector('h3')!.textContent).toBe('On a monitor1');
+    expect(groups.map((group) => group.dataset.status)).toEqual(['working']);
     expect(rowsOf(el).map((row) => row.dataset.run)).toEqual(['a', 'b']);
-  });
-
-  it('still draws the card for threads that are all on a monitor, not as working', () => {
-    const el = render([
-      thread({ runId: 'a', status: 'monitoring' }),
-      thread({ runId: 'b', status: 'monitoring' }),
-    ]);
-
-    expect(slot(el, 'working-threads-card')).not.toBeNull();
-    expect(slot(el, 'working-threads-tile-summary')!.textContent).toBe(
-      '2 on a monitor',
-    );
-    expect(
-      el.querySelector('[data-activity]')!.getAttribute('data-activity'),
-    ).not.toBe('working');
   });
 
   it('leaves out the waiting count in the label when nobody waits', () => {
@@ -526,6 +513,27 @@ describe('WorkingThreadsCard', () => {
       '2 monitors',
     );
     expect(slot(plain!, 'working-thread-background')).toBeNull();
+  });
+
+  it('names the call a thread’s script still waits for', async () => {
+    const el = render([
+      thread({
+        runId: 'a',
+        background: {
+          held: false,
+          subagents: 0,
+          commands: 0,
+          monitors: 0,
+          scripts: ['read_analyzed_thread'],
+        },
+      }),
+    ]);
+
+    await openPanel(el);
+
+    expect(slot(rowsOf(el)[0]!, 'working-thread-scripts')!.textContent).toBe(
+      'geniro.read_analyzed_thread',
+    );
   });
 
   it('draws the latest message on a rail, and no rail without one', async () => {

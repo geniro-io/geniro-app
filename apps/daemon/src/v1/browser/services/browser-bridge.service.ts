@@ -143,6 +143,7 @@ export class BrowserBridgeService {
         ...(reply.png === undefined ? {} : { png: reply.png }),
         ...(reply.viewPng === undefined ? {} : { viewPng: reply.viewPng }),
         ...(reply.tab === undefined ? {} : { tab: reply.tab }),
+        ...(reply.shots === undefined ? {} : { shots: reply.shots }),
       });
     } else {
       entry.settle({

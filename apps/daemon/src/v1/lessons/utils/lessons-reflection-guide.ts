@@ -19,7 +19,9 @@ import {
   type LessonPlaces,
   LESSONS_PER_REFLECTION_MAX,
   type LessonSignal,
+  LessonSignalKindSchema,
 } from '../lessons.types';
+import { PROPOSE_LESSONS_EXAMPLE } from './propose-lessons-example';
 
 /**
  * The method a lessons reflection follows, as its `taskInstructions`: the five
@@ -68,7 +70,13 @@ Your brief lists the shared-memory entries this thread's agents had in front of 
 Your brief lists lessons kept out of memory in this project or team — rejected or undone by the user, dropped by a second-model check, or forgotten because agents marked them not useful or nobody confirmed them — with their reasons. Do not propose one of them again unless this stretch holds new evidence the rejection did not weigh — and then say so in "why".`,
     `## What to send
 
-Call \`${HOST_LESSONS_TOOL}\` exactly once with the lessons you keep — an empty list when none passes — and the effects you saw. A reply that says none passed without that call records nothing. When it refuses with a code, correct what it names and call it again. Then reply in one or two sentences: how many lessons you proposed and why, or why none passed.
+Call \`${HOST_LESSONS_TOOL}\` exactly once with the lessons you keep — an empty list when none passes — and the effects you saw. A reply that says none passed without that call records nothing. Where your tools are called through \`execute\`, \`${HOST_LESSONS_TOOL}\` and \`describe\` are functions of \`geniro\` inside a script, not tools of their own; otherwise call \`${HOST_LESSONS_TOOL}\` directly with the same object as its arguments. A call the schema accepts:
+
+\`\`\`js
+await geniro.${HOST_LESSONS_TOOL}(${JSON.stringify(PROPOSE_LESSONS_EXAMPLE)})
+\`\`\`
+
+The values are a shape, never defaults: \`target\` and \`dedup\` are your own verdict for each lesson — a target your brief lists, and for the verdict \`refines\` or \`broken_again\` the memory entry’s handle instead of null. \`signalKind\` is one of: ${LessonSignalKindSchema.options.join(', ')}. For any other shape (another target, \`effects\`): where your tools go through \`execute\`, run \`await geniro.describe("${HOST_LESSONS_TOOL}")\` in a script before drafting; otherwise read the schema of the \`${HOST_LESSONS_TOOL}\` tool you were given, which states every field. When the call refuses with a code, correct what it names and call it again. Then reply in one or two sentences: how many lessons you proposed and why, or why none passed.
 
 Write every lesson in English. Never edit a file, write memory or instructions, or call any tool that changes anything: geniro files your lessons itself.`,
   ].join('\n\n');

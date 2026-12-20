@@ -205,6 +205,22 @@ const panelHeadings = (): string[] =>
     .map((node) => node.textContent ?? '');
 
 describe('WhoChip', () => {
+  it('names the CLI by its published name while its models load, never by its wire id', () => {
+    const el = render({
+      defaultOpen: false,
+      target: 'cursor-agent',
+      settings: {
+        ...settings(),
+        agentKind: 'cursor-agent',
+        models: [],
+        loading: true,
+      },
+    });
+    expect(
+      el.querySelector('[data-slot="select-chip"]')?.getAttribute('title'),
+    ).toBe('Loading models for Cursor…');
+  });
+
   it('in a one-line composer drops the model, and below sm the name too, keeping the glyph', () => {
     const full = render({ defaultOpen: false });
     expect(hiddenBy(full, 'hidden')).toBe('');

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { betaRefusal } from '../release/guard-beta.mjs';
 import {
@@ -13,6 +14,7 @@ import {
 } from '../release/guard-stable.mjs';
 import { betasToDelete } from '../release/prune-betas.mjs';
 import { releaseJson } from '../release/release-json.mjs';
+import { semanticOutcome } from '../release/semantic-outcome.mjs';
 import { newestStableTag } from '../release/stable-tag.mjs';
 
 let root;
@@ -184,5 +186,66 @@ describe('prune-betas', () => {
       'v1.1.0-beta.2',
       'v1.1.0-beta.1',
     ]);
+  });
+});
+
+describe('semantic-outcome', () => {
+  const FIXTURES = fileURLToPath(new URL('./fixtures/semantic-release/', import.meta.url));
+  const SCRIPT = fileURLToPath(new URL('../release/semantic-outcome.mjs', import.meta.url));
+  const fixture = (name) => readFileSync(join(FIXTURES, `${name}.txt`), 'utf8');
+  const BEHIND = "The local branch develop is behind the remote one, therefore a new version won't be published.";
+
+  it('reads a run queued behind a newer push as nothing to release', () => {
+    for (const run of ['50639595690', '50642101290', '50642173295']) {
+      assert.deepEqual(semanticOutcome(fixture(`${run}-behind-develop`)), { released: false, reason: BEHIND });
+    }
+  });
+
+  it('reads a run with no relevant commits as nothing to release', () => {
+    assert.deepEqual(semanticOutcome(fixture('49015917869-no-relevant-changes')), {
+      released: false,
+      reason: 'There are no relevant changes, so no new version is released.',
+    });
+  });
+
+  it('reads a branch semantic-release does not publish from as nothing to release', () => {
+    const output =
+      '[1:00:00 PM] [semantic-release] › ℹ  This test run was triggered on the branch feat/x, while semantic-release is configured to only publish from main, develop, therefore a new version won’t be published.\n';
+    assert.equal(semanticOutcome(output).released, false);
+  });
+
+  it('reads the tag a beta or a stable release created', () => {
+    assert.deepEqual(semanticOutcome(fixture('50642201021-released-beta')), { released: true, tag: 'v1.450.0-beta.34' });
+    assert.deepEqual(semanticOutcome(fixture('50639642786-released-beta')), { released: true, tag: 'v1.450.0-beta.33' });
+    assert.deepEqual(semanticOutcome(fixture('50087258679-released-stable')), { released: true, tag: 'v1.449.0' });
+  });
+
+  it('reads only semantic-release log lines, never a commit message quoting one', () => {
+    const quoted = `${fixture('50642173295-behind-develop')}Created tag v9.9.9\n  [1:00:00 PM] [semantic-release] › ✔  Created tag v9.9.9\n`;
+    assert.deepEqual(semanticOutcome(quoted), { released: false, reason: BEHIND });
+  });
+
+  it('fails on output that shows neither a created tag nor a known reason to skip', () => {
+    assert.throws(() => semanticOutcome(''), /without a "Created tag" line or a known reason/);
+    const dryRun =
+      '[1:00:00 PM] [semantic-release] › ⚠  Skip v1.2.3 tag creation in dry-run mode\n[1:00:00 PM] [semantic-release] › ✔  Published release 1.2.3 on default channel\n';
+    assert.throws(() => semanticOutcome(dryRun), /without a "Created tag" line/);
+  });
+
+  it('prints the step output, and exits 1 with an error annotation on unknown output', () => {
+    const run = (path) =>
+      execFileSync(process.execPath, ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', SCRIPT, path], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    assert.equal(run(join(FIXTURES, '50639595690-behind-develop.txt')), 'released=false\n');
+    assert.equal(run(join(FIXTURES, '50642201021-released-beta.txt')), 'released=true\n');
+
+    const unknown = join(root, 'unknown.log');
+    writeFileSync(unknown, '$ ./scripts/up-versions.sh\n');
+    assert.throws(
+      () => run(unknown),
+      (err) => err.status === 1 && err.stdout === '' && /^::error::semantic-release exited 0/.test(err.stderr),
+    );
   });
 });

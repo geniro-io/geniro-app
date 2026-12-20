@@ -22,6 +22,8 @@ import {
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
+import { RunScripts } from '../../agents/services/run-scripts.registry';
+import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import {
   carriesBrowserCookies,
   maskBrowserCookies,
@@ -30,11 +32,13 @@ import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { hostToolCallNames } from '../../agents/utils/host-tool';
 import {
+  handBackText,
   lateRefusalText,
-  lateResultNotice,
   lateResultText,
+  scriptCallName,
 } from '../../agents/utils/late-script-result';
 import { mcpGrantOptions } from '../../agents/utils/mcp-gateway';
+import { scriptReadRoots } from '../../agents/utils/read-roots';
 import { runTagEnv } from '../../agents/utils/run-process-scan';
 import {
   commandGrantOptions,
@@ -47,6 +51,7 @@ import {
 } from '../../agents/utils/script-action-policy';
 import { runScriptHooks } from '../../agents/utils/script-hooks';
 import { scriptRowId } from '../../agents/utils/script-row-id';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import { unanswerablePayload } from '../../agents/utils/unanswerable';
 import type {
   McpCallContext,
@@ -57,12 +62,16 @@ import type {
 import { ToolFailureFlagsService } from '../services/tool-failure-flags.service';
 import { serveToolCall } from '../utils/serve-tool-call';
 import {
+  READ_ANALYZED_VALUE,
+  READ_ANALYZED_VALUE_DESCRIBE,
+  readAnalyzedValueSetup,
+} from './analyzed-value';
+import {
   type ApiFunction,
   describeFunction,
   offeredFunctions,
 } from './api-catalog';
 import { FilesCapability } from './files/files.capability';
-import { scriptReadRoots } from './files/read-roots';
 import { McpCapability } from './mcp/mcp.capability';
 import {
   describeCapabilityFunction,
@@ -85,13 +94,6 @@ import {
 import { ShellCapability } from './shell/shell.capability';
 
 const GENIRO_NAMESPACE = 'geniro';
-
-/**
- * The share of the CLI's own tool-call deadline a script may spend before
- * `execute` answers with what is done — the call-broker's ceiling, for the
- * same reason: an answer that lands after the client gave up reaches nobody.
- */
-const HAND_BACK_FRACTION = 0.8;
 
 /** How much of a call's input the agent is shown when told which call settled. */
 const CALL_LABEL_INPUT_CHARS = 200;
@@ -177,7 +179,24 @@ export interface ScriptEffects {
   mcpCalls: number;
   /** Acting calls refused — by the policy or the user — as the script wrote them. */
   refused: string[];
+  /**
+   * Each command server the script's calls reached, with the connection that
+   * served its last call, marked when a call found it started again since
+   * this agent's previous call to it.
+   */
+  mcpSessions?: McpSessionEffect[];
 }
+
+export interface McpSessionEffect {
+  server: string;
+  generation: number;
+  sessionChanged?: true;
+  warning?: string;
+}
+
+/** Told with a command server found started again: what it held is gone. */
+export const MCP_SESSION_CHANGED_WARNING =
+  'Previous page and refs may be gone. Inspect current state before resuming; do not replay actions';
 
 /** One call the script made that has not settled yet. */
 interface PendingCall {
@@ -229,6 +248,8 @@ interface ScriptCall {
   effects: ScriptEffects;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
   stopScript: AbortController;
+  /** Lets the run's archive or delete go of this script once nothing of it runs. */
+  leave: () => void;
   /**
    * Set once the hand-back time passed: the script's next call of any kind
    * hands back at once, since whether it would wait is known only after it ran.
@@ -410,8 +431,14 @@ function answerStart(text: string): string {
 
 /** The effects of a script, when it made any acting call. */
 function effectsOf(script: ScriptCall): Pick<ExecuteAnswer, 'effects'> {
-  const { filesChanged, commands, mcpCalls, refused } = script.effects;
-  return filesChanged.length + commands + mcpCalls + refused.length === 0
+  const { filesChanged, commands, mcpCalls, refused, mcpSessions } =
+    script.effects;
+  return filesChanged.length +
+    commands +
+    mcpCalls +
+    refused.length +
+    (mcpSessions?.length ?? 0) ===
+    0
     ? {}
     : { effects: { ...script.effects } };
 }
@@ -455,6 +482,8 @@ export class CodeModeService {
     shell: ShellCapability,
     private readonly processes: ProcessRegistry,
     @Optional() private readonly grants?: ChatGrants,
+    @Optional() private readonly scriptWaits?: ScriptWaits,
+    @Optional() private readonly runScripts?: RunScripts,
   ) {
     this.capabilities = [files, mcp, shell];
   }
@@ -532,6 +561,12 @@ export class CodeModeService {
       mcpCalls: 0,
       refused: [],
     };
+    const stopScript = new AbortController();
+    const leave =
+      this.runScripts?.hold(context.runId, () => {
+        innerStop.abort();
+        stopScript.abort();
+      }) ?? (() => undefined);
     const script: ScriptCall = {
       context,
       sink,
@@ -566,6 +601,19 @@ export class CodeModeService {
             effects.filesChanged.push(path);
           }
         },
+        mcpSession: (server, { generation, changed }) => {
+          const sessions = (effects.mcpSessions ??= []);
+          const known = sessions.find((one) => one.server === server);
+          const effect = known ?? { server, generation };
+          effect.generation = generation;
+          if (changed) {
+            effect.sessionChanged = true;
+            effect.warning = MCP_SESSION_CHANGED_WARNING;
+          }
+          if (known === undefined) {
+            sessions.push(effect);
+          }
+        },
         oneAtATime: oneAtATime(),
       },
       rowLimit: limit,
@@ -595,7 +643,8 @@ export class CodeModeService {
         return read;
       },
       effects,
-      stopScript: new AbortController(),
+      stopScript,
+      leave,
       deadlinePassed: false,
     };
     const answer = await context.whileCancellable(async (cancelled) => {
@@ -610,15 +659,12 @@ export class CodeModeService {
       context.gone?.addEventListener('abort', stopAll);
       let handBack: ReturnType<typeof setTimeout> | null = null;
       if (deadlineMs !== null) {
-        handBack = setTimeout(
-          () => {
-            script.deadlinePassed = true;
-            if (script.pending.size > 0) {
-              this.handBackNow(script);
-            }
-          },
-          Math.floor(deadlineMs * HAND_BACK_FRACTION),
-        );
+        handBack = setTimeout(() => {
+          script.deadlinePassed = true;
+          if (script.pending.size > 0) {
+            this.handBackNow(script);
+          }
+        }, toolCallHandBackMs(deadlineMs));
       }
       try {
         const outcome = await this.sandbox.run({
@@ -670,6 +716,7 @@ export class CodeModeService {
         // the agent was told the script is over: its card closes, its wait ends.
         if (!script.handedBack) {
           script.innerStop.abort();
+          script.leave();
         }
         cancelled.removeEventListener('abort', stopAll);
         context.gone?.removeEventListener('abort', stopAll);
@@ -699,28 +746,43 @@ export class CodeModeService {
         call === first
           ? 'The script stopped at this call: nothing it had after it ran. Do not make this call again.'
           : 'Do not make this call again.';
-      void call.settled.then((text) =>
-        text === null
-          ? undefined
-          : script.sink
-              .deliverLater(
-                script.context.caller,
-                `${text}\n${tail}${alreadyRanText(script)}`,
-                lateResultNotice(call.tool, text),
-              )
-              .catch((err: unknown) =>
-                this.logger.error(
-                  `run ${script.context.runId}: the result of geniro.${call.tool} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+      const waited =
+        this.scriptWaits?.begin(script.context.runId, call.tool) ??
+        (() => undefined);
+      void call.settled
+        .then((text) =>
+          text === null
+            ? undefined
+            : script.sink
+                .deliverLater(
+                  script.context.caller,
+                  `${text}\n${tail}${alreadyRanText(script)}`,
+                  call.tool,
+                )
+                .catch((err: unknown) =>
+                  this.logger.error(
+                    `run ${script.context.runId}: the result of ${scriptCallName(call.tool)} could not be handed to the agent: ${err instanceof Error ? err.message : String(err)}`,
+                  ),
                 ),
-              ),
-      );
+        )
+        .finally(waited);
     }
+    void Promise.allSettled(waiting.map((call) => call.settled)).then(
+      script.leave,
+    );
     return {
       logs,
       calls: script.calls,
       error: {
         kind: 'waiting',
-        message: `waiting for ${first?.card === null ? `${first?.call ?? ''} to finish` : `the user's decision on ${first?.call ?? ''}`}: the script stopped at that call, and nothing it had after it ran. Each pending call goes on by itself and its result arrives as your next message, so end your turn now and do not make a pending call again; after it, do only what the script had left after ${first?.call ?? 'it'}.${alreadyRanText(script)}`,
+        message: `${handBackText({
+          waitingFor:
+            first?.card === null
+              ? `${first?.call ?? ''} to finish`
+              : `the user's decision on ${first?.call ?? ''}`,
+          call: first?.call ?? 'it',
+          joins: script.sink.lateResultJoinsTurn(script.context.caller),
+        })}${alreadyRanText(script)}`,
       },
       waiting: { tool: first?.tool ?? '', card: first?.card ?? null },
       ...describedOf(script),
@@ -810,13 +872,16 @@ export class CodeModeService {
         );
       if (!ran) {
         const kind = state === 'refused' ? 'denied' : 'tool';
-        return { ok: false, error: { kind, message: text } };
+        return { ok: false, error: { kind, message: text, callId: rowId } };
       }
       if (result !== null && result.images !== undefined) {
         script.images.push(...result.images);
       }
       if (result !== null && result.isError) {
-        return { ok: false, error: { kind: 'tool', message: text } };
+        return {
+          ok: false,
+          error: { kind: 'tool', message: text, callId: rowId },
+        };
       }
       const { value, note } = readScriptResult(text);
       if (note !== null) {
@@ -1326,7 +1391,7 @@ export class CodeModeService {
             }
             void sink
               .persist(context.caller, 'unanswerable', null, {
-                ...unanswerablePayload(dropped),
+                ...unanswerablePayload(dropped, 'withdrawn'),
               })
               .catch(() => {});
             sink.announceAwaiting();
@@ -1396,16 +1461,24 @@ export class CodeModeService {
 
 /** The script's globals: `geniro`, then each namespace beside it. */
 function namespacesOf(script: ScriptCall): ScriptNamespace[] {
+  const functions = [...script.functions.keys()];
+  const setup = readAnalyzedValueSetup(functions);
   return [
     {
       name: GENIRO_NAMESPACE,
-      functions: [...script.functions.keys()],
-      describes: Object.fromEntries(
-        [...script.functions].map(([name, fn]) => [
-          name,
-          describeFunction(name, fn),
-        ]),
-      ),
+      functions,
+      describes: {
+        ...Object.fromEntries(
+          [...script.functions].map(([name, fn]) => [
+            name,
+            describeFunction(name, fn),
+          ]),
+        ),
+        ...(setup === undefined
+          ? {}
+          : { [READ_ANALYZED_VALUE]: READ_ANALYZED_VALUE_DESCRIBE }),
+      },
+      ...(setup === undefined ? {} : { setup }),
     },
     ...[...script.capabilities].map(([namespace, view]) => ({
       name: namespace,

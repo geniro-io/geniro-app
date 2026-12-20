@@ -1,9 +1,15 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import {
+  mountIntoDocument,
+  mountRoots,
+} from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type * as buttonModule from '../components/ui/button';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
 import { agentStanding } from './agent-standing';
@@ -90,7 +96,12 @@ describe('ChatHeader', () => {
       <ChatHeader
         {...baseProps}
         systemKind="Team builder"
-        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen }}
+        systemSource={{
+          prefix: 'Team',
+          label: 'Dev Team',
+          action: 'Open the team',
+          onOpen,
+        }}
       />,
     );
     expect(
@@ -100,7 +111,7 @@ describe('ChatHeader', () => {
       '[data-slot="system-source-chip"]',
     );
     expect(chip?.getAttribute('aria-label')).toBe('Team: Dev Team');
-    expect(chip?.textContent).toContain('Open the thread');
+    expect(chip?.textContent).toBe('Open the team');
     act(() => {
       chip!.click();
     });
@@ -109,6 +120,372 @@ describe('ChatHeader', () => {
     const plain = render(<ChatHeader {...baseProps} />);
     expect(plain.querySelector('[data-slot="system-source-chip"]')).toBeNull();
     expect(plain.querySelector('[data-slot="system-chat-kind"]')).toBeNull();
+  });
+
+  it("draws a system chat's worked time and spend in the same readout as any thread, between the source chip and the actions", () => {
+    const on = {
+      onNewAnalysis: vi.fn<() => void>(),
+      onNewSystemAnalysis: vi.fn<() => void>(),
+      onStartOver: vi.fn<() => void>(),
+    };
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        systemKind="Team analysis"
+        systemSource={{
+          prefix: 'Team',
+          label: 'Dev Team',
+          action: 'Open the team',
+          onOpen: vi.fn(),
+        }}
+        systemActions={systemChatActions('team_analysis', on)}
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={1.25}
+        costedTurns={6}
+      />,
+    );
+
+    expect(metrics(el)).toContain('4m 12s');
+    expect(metrics(el)).toContain('$1.25');
+    expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost $1.25');
+    const chip = el.querySelector('[data-slot="system-source-chip"]')!;
+    const readout = el.querySelector('[data-slot="thread-metrics"]')!;
+    const actions = el.querySelector('[data-slot="chat-header-actions"]')!;
+    expect(
+      chip.compareDocumentPosition(readout) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+    expect(
+      readout.compareDocumentPosition(actions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).not.toBe(0);
+  });
+
+  it('says nothing but why on a system chat whose agent reports no cost, and never draws a zero', () => {
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        systemKind="Team analysis"
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={null}
+        costedTurns={0}
+      />,
+    );
+
+    expect(metrics(el)).toContain('4m 12s');
+    expect(metrics(el)).not.toContain('$');
+    expect(metricsTitle(el)).toBe('Worked 4m 12s · 6 turns\nCost not reported');
+  });
+
+  it("keeps a running system chat's readout counting", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-04T00:01:00Z'));
+    try {
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          systemKind="System analysis"
+          workedMs={600_000}
+          turnCount={5}
+          costUsd={0.5}
+          costedTurns={5}
+          openTurns={[
+            {
+              agentKey: CHAT_AGENT_KEY,
+              startedAt: Date.parse('2026-08-04T00:00:00.000Z'),
+              parkedMs: 0,
+              openSince: [],
+            },
+          ]}
+        />,
+      );
+
+      expect(metrics(el)).toContain('11m 0s');
+      expect(metrics(el)).toContain('$0.50');
+      act(() => {
+        vi.advanceTimersByTime(30_000);
+      });
+      expect(metrics(el)).toContain('11m 30s');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  describe("a system chat's readout and the room its title keeps", () => {
+    const openRoot = mountRoots();
+    const PADDING = 32;
+    const GAP = 10;
+    const READOUT = 92.13;
+    const PART_WIDTHS: Record<string, number> = {
+      'system-chat-kind': 148,
+      'system-source-chip': 142,
+      'chat-header-actions': 113,
+      'chat-header-menu': 28,
+    };
+    const geometry = { header: 0, pill: 86, readout: READOUT };
+    const resizeCallbacks: ((entries: unknown[]) => void)[] = [];
+    let layoutReads = 0;
+
+    const slotOf = (el: Element): string =>
+      (el as HTMLElement).dataset.slot ?? '';
+    const inFlow = (el: Element): boolean =>
+      slotOf(el) !== 'thread-metrics-probe';
+    const widthOf = (el: Element): number => {
+      const slot = slotOf(el);
+      if (slot === 'chat-header') {
+        return geometry.header;
+      }
+      if (slot === 'thread-status') {
+        return geometry.pill;
+      }
+      if (slot === 'thread-metrics' || slot === 'thread-metrics-probe') {
+        return geometry.readout;
+      }
+      if (slot === 'chat-header-aside') {
+        const parts = [...el.children].filter(inFlow);
+        return (
+          parts.reduce((sum, part) => sum + widthOf(part), 0) +
+          GAP * Math.max(parts.length - 1, 0)
+        );
+      }
+      if (slot === 'chat-header-lead') {
+        const header = el.parentElement!;
+        const aside = header.querySelector('[data-slot="chat-header-aside"]')!;
+        return (
+          geometry.header -
+          PADDING -
+          GAP * (header.children.length - 1) -
+          widthOf(aside)
+        );
+      }
+      if (slotOf(el.firstElementChild ?? el) === 'chat-header-menu') {
+        return PART_WIDTHS['chat-header-menu']!;
+      }
+      return PART_WIDTHS[slot] ?? 0;
+    };
+    const headerFor = (room: number, pill: number): number =>
+      room +
+      PADDING +
+      GAP +
+      (PART_WIDTHS['system-chat-kind']! + pill + 2 * GAP) +
+      (PART_WIDTHS['system-source-chip']! +
+        READOUT +
+        PART_WIDTHS['chat-header-actions']! +
+        PART_WIDTHS['chat-header-menu']! +
+        3 * GAP);
+
+    beforeEach(() => {
+      geometry.pill = 86;
+      geometry.readout = READOUT;
+      resizeCallbacks.length = 0;
+      layoutReads = 0;
+      const realStyle = globalThis.getComputedStyle.bind(globalThis);
+      vi.spyOn(globalThis, 'getComputedStyle').mockImplementation(
+        (el: Element, pseudo?: string | null) => {
+          const slot = slotOf(el);
+          if (slot === 'chat-header') {
+            return {
+              columnGap: '10px',
+              paddingLeft: '20px',
+              paddingRight: '12px',
+            } as CSSStyleDeclaration;
+          }
+          if (slot === 'chat-header-lead' || slot === 'chat-header-aside') {
+            return { columnGap: '10px' } as CSSStyleDeclaration;
+          }
+          return realStyle(el, pseudo);
+        },
+      );
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: Element) {
+          layoutReads += 1;
+          return { width: widthOf(this) } as DOMRect;
+        },
+      );
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(
+        function (this: HTMLElement) {
+          return Math.round(widthOf(this));
+        },
+      );
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(
+        function (this: Element) {
+          return Math.round(widthOf(this));
+        },
+      );
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: (entries: unknown[]) => void) {
+            this.callback = callback;
+          }
+          callback: (entries: unknown[]) => void;
+          observe(el: Element): void {
+            if (slotOf(el) === 'chat-header') {
+              resizeCallbacks.push(this.callback);
+            }
+          }
+          unobserve(): void {}
+          disconnect(): void {}
+        },
+      );
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    });
+
+    const systemHeader = (
+      props: Partial<React.ComponentProps<typeof ChatHeader>> = {},
+    ): React.JSX.Element => (
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        systemKind="System analysis"
+        systemSource={{
+          prefix: 'System',
+          label: 'Dev Team',
+          action: 'Open the team',
+          onOpen: vi.fn(),
+        }}
+        systemActions={systemChatActions('system_analysis', {
+          onNewAnalysis: vi.fn<() => void>(),
+          onNewSystemAnalysis: vi.fn<() => void>(),
+          onStartOver: vi.fn<() => void>(),
+        })}
+        onSearch={vi.fn()}
+        workedMs={252_000}
+        turnCount={6}
+        costUsd={1.25}
+        costedTurns={6}
+        {...props}
+      />
+    );
+
+    const mountSystemHeader = (
+      header: number,
+      pill = 86,
+      props: Partial<React.ComponentProps<typeof ChatHeader>> = {},
+    ): { el: HTMLElement; rerender: (next?: typeof props) => void } => {
+      geometry.header = header;
+      geometry.pill = pill;
+      const { root, container } = openRoot();
+      act(() => {
+        root.render(systemHeader(props));
+      });
+      return {
+        el: container,
+        rerender: (next = props) => {
+          act(() => {
+            root.render(systemHeader(next));
+          });
+        },
+      };
+    };
+
+    const resizeHeaderTo = (header: number): void => {
+      geometry.header = header;
+      act(() => {
+        for (const callback of resizeCallbacks) {
+          callback([{ contentRect: { width: header - PADDING, height: 46 } }]);
+        }
+      });
+    };
+
+    const drawn = (el: HTMLElement): 'beside' | 'menu' =>
+      el.querySelector('[data-slot="thread-metrics"]') === null
+        ? 'menu'
+        : 'beside';
+
+    it.each([86, 146, 183, 191])(
+      'keeps the readout beside the buttons while the title keeps 96px, under a %ipx status pill',
+      (pill) => {
+        expect(drawn(mountSystemHeader(headerFor(96.13, pill), pill).el)).toBe(
+          'beside',
+        );
+        expect(drawn(mountSystemHeader(headerFor(95.87, pill), pill).el)).toBe(
+          'menu',
+        );
+      },
+    );
+
+    it("moves the readout into the menu's note when the title would have no room, and draws it beside the buttons again once it has", () => {
+      const { el } = mountSystemHeader(headerFor(60, 146), 146);
+      expect(
+        el.querySelector('[data-slot="thread-metrics-probe"]'),
+      ).not.toBeNull();
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      const panel = document.querySelector('[data-slot="menu-panel"]');
+      expect(panel?.textContent).toContain('4m 12s');
+      expect(panel?.textContent).toContain('$1.25');
+
+      const wide = mountSystemHeader(headerFor(140, 146), 146).el;
+      expect(
+        wide.querySelector('[data-slot="thread-metrics-probe"]'),
+      ).toBeNull();
+    });
+
+    it('brings a readout that left back only once the title has 98px, and takes it out again under 96', () => {
+      const { el } = mountSystemHeader(headerFor(120, 86));
+      const at = (room: number): 'beside' | 'menu' => {
+        resizeHeaderTo(headerFor(room, 86));
+        return drawn(el);
+      };
+      expect(at(97)).toBe('beside');
+      expect(at(95.9)).toBe('menu');
+      expect(at(97)).toBe('menu');
+      expect(at(97.9)).toBe('menu');
+      expect(at(98.1)).toBe('beside');
+      expect(at(96.1)).toBe('beside');
+      expect(at(95.9)).toBe('menu');
+    });
+
+    it('settles on one decision at the pixel where the in-flow and the out-of-flow measures used to disagree', () => {
+      expect(() => {
+        const { el } = mountSystemHeader(893.54, 183);
+        expect(drawn(el)).toBe('menu');
+        resizeHeaderTo(893.54);
+        expect(drawn(el)).toBe('menu');
+      }).not.toThrow();
+    });
+
+    it.each([86, 146, 183, 191])(
+      'flips a %ipx-pill header once going up and once going down through the boundary, never twice',
+      (pill) => {
+        const { el } = mountSystemHeader(headerFor(90, pill), pill);
+        const flips = (rooms: number[]): number => {
+          let last = drawn(el);
+          let count = 0;
+          for (const room of rooms) {
+            resizeHeaderTo(headerFor(room, pill));
+            if (drawn(el) !== last) {
+              count += 1;
+              last = drawn(el);
+            }
+          }
+          return count;
+        };
+        const rooms = Array.from({ length: 160 }, (_, i) => 90 + i * 0.1);
+        expect(flips(rooms)).toBe(1);
+        expect(flips([...rooms].reverse())).toBe(1);
+      },
+    );
+
+    it("reads the layout again only when something that changes a part's width has changed", () => {
+      const { rerender } = mountSystemHeader(headerFor(120, 86));
+      layoutReads = 0;
+      rerender({ workedMs: 253_000 });
+      expect(layoutReads).toBe(0);
+      rerender({ workedMs: 4_000_000 });
+      expect(layoutReads).toBeGreaterThan(0);
+    });
   });
 
   it('says what a thread waiting on the user waits for, and only then', () => {
@@ -292,6 +669,62 @@ describe('ChatHeader', () => {
     },
   );
 
+  it.each([560, 720])(
+    "keeps the Open the thread chip worded at a system chat's header %ipx wide",
+    (width) => {
+      const widthSpy = vi
+        .spyOn(Element.prototype, 'clientWidth', 'get')
+        .mockReturnValue(width);
+      try {
+        const el = render(
+          <ChatHeader
+            {...baseProps}
+            status="completed"
+            systemKind="Team analysis"
+            systemSource={{
+              prefix: 'Team',
+              label: 'Dev Team',
+              action: 'Open the thread',
+              onOpen: vi.fn(),
+            }}
+          />,
+        );
+        const chip = el.querySelector<HTMLElement>(
+          '[data-slot="system-source-chip"]',
+        )!;
+        expect(chip.textContent).toBe('Open the thread');
+        expect(chip.getAttribute('aria-label')).toBe('Team: Dev Team');
+        expect(chip.dataset.size).toBe('default');
+      } finally {
+        widthSpy.mockRestore();
+      }
+    },
+  );
+
+  it("clips a system chat header's title side, so its status never paints under the buttons, and leaves an ordinary thread's alone", () => {
+    const system = render(
+      <ChatHeader
+        {...baseProps}
+        status="completed"
+        systemKind="Team analysis"
+        systemSource={{
+          prefix: 'Team',
+          label: 'Dev Team',
+          action: 'Open the thread',
+          onOpen: vi.fn(),
+        }}
+      />,
+    );
+    expect(
+      system.querySelector('[data-slot="chat-header-lead"]')!.className,
+    ).toContain('overflow-hidden');
+
+    const plain = render(<ChatHeader {...baseProps} />);
+    expect(
+      plain.querySelector('[data-slot="chat-header-lead"]')!.className,
+    ).not.toContain('overflow-hidden');
+  });
+
   it('offers Browser and Terminal from the menu of a narrow header, marked while open, and toggles them from there', () => {
     const widthSpy = vi
       .spyOn(Element.prototype, 'clientWidth', 'get')
@@ -335,6 +768,47 @@ describe('ChatHeader', () => {
           .click();
       });
       expect(onToggleBrowser).toHaveBeenCalledTimes(1);
+    } finally {
+      widthSpy.mockRestore();
+    }
+  });
+
+  it('names the agent by its published short name when the thread has no folder, never by its wire id', () => {
+    const el = render(
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <ChatHeader {...baseProps} isTeam={false} agentKind="cursor-agent" />
+      </AgentIdentityContext.Provider>,
+    );
+    const identity = el.querySelector('[data-slot="thread-identity"]')!;
+    expect(identity.textContent).toBe('Cursor');
+    expect(identity.querySelector('button')!.getAttribute('aria-label')).toBe(
+      'Thread identity: Cursor',
+    );
+  });
+
+  it('names the agent by its short name in the narrow menu’s where note when the thread has no folder', () => {
+    const widthSpy = vi
+      .spyOn(Element.prototype, 'clientWidth', 'get')
+      .mockReturnValue(480);
+    try {
+      const el = render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <ChatHeader
+            {...baseProps}
+            isTeam={false}
+            agentKind="cursor-agent"
+            onSearch={vi.fn()}
+          />
+        </AgentIdentityContext.Provider>,
+      );
+      act(() => {
+        el.querySelector<HTMLButtonElement>(
+          '[data-slot="chat-header-menu"]',
+        )!.click();
+      });
+      const menu = document.body.textContent ?? '';
+      expect(menu).toContain('Cursor');
+      expect(menu).not.toContain('cursor-agent');
     } finally {
       widthSpy.mockRestore();
     }
@@ -1263,6 +1737,15 @@ describe('ChatHeader — the phone sheet and the desktop header’s changes', ()
     vi.unstubAllGlobals();
   });
 
+  it("spreads the phone header's waiting pill, faces and ⋯ 12px apart, so their 40px press boxes meet without overlapping", () => {
+    stubPhoneViewport();
+    const el = render(<ChatHeader {...baseProps} agentKind="claude" />);
+    const cluster = el.querySelector(
+      '[data-slot="chat-header-phone-actions"]',
+    )!;
+    expect(cluster.className.split(/\s+/)).toContain('gap-[12px]');
+  });
+
   it('lists Timeline in the phone sheet, with its summary, and no Context row', () => {
     stubPhoneViewport();
     const el = render(
@@ -1535,6 +2018,42 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
       waiting.compareDocumentPosition(members) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it('stretches the phone header’s back, members and ⋯ buttons to 40px tall by the shared tight box', () => {
+    stubPhoneViewport();
+    const el = render(
+      <ChatHeader
+        {...baseProps}
+        agentKind="claude"
+        onBack={vi.fn()}
+        onArchive={vi.fn()}
+        members={[
+          {
+            id: 'lead',
+            name: 'Lead',
+            colorIndex: 0,
+            standing: null,
+            lead: false,
+            called: false,
+          },
+        ]}
+        onOpenAgents={vi.fn()}
+      />,
+    );
+    const reach = PHONE_TOUCH_REACH_TIGHT_CLASS.split(' ');
+
+    for (const selector of [
+      '[data-slot="chat-back"]',
+      'button[aria-label="Agents"]',
+      '[data-slot="chat-header-menu"]',
+    ]) {
+      const button = el.querySelector<HTMLButtonElement>(selector);
+      expect(button, selector).not.toBeNull();
+      expect(button!.className.split(/\s+/), selector).toEqual(
+        expect.arrayContaining(reach),
+      );
+    }
   });
 
   it('draws no waiting count in the desktop header', () => {

@@ -273,12 +273,18 @@ function LastActivity({ at }: { at: number }): React.JSX.Element {
   );
 }
 
+/** What a message to a callee busy in a tool call says until that call ends. */
+export const SENT_WAITS_FOR_STEP = 'reaches it when its current step ends';
+
 const CallStepLine = memo(function CallStepLine({
   step,
   running,
+  waitsForStep = false,
 }: {
   step: CallStep;
   running: boolean;
+  /** A sent message the callee cannot read yet: a tool call of it still runs. */
+  waitsForStep?: boolean;
 }): React.JSX.Element {
   const durations = useContext(TurnDurationContext);
   if (step.kind === 'turn-end' && step.item !== undefined) {
@@ -301,7 +307,7 @@ const CallStepLine = memo(function CallStepLine({
     step.kind === 'tool'
       ? `${step.tool} ${step.text}`.trim()
       : step.kind === 'sent'
-        ? `${SENT_STEP_LABEL}: ${step.text}`
+        ? `${SENT_STEP_LABEL}: ${step.text}${waitsForStep ? ` — ${SENT_WAITS_FOR_STEP}` : ''}`
         : step.text;
   return (
     <li data-slot="call-step" data-kind={step.kind} title={whole}>
@@ -347,6 +353,13 @@ const CallStepLine = memo(function CallStepLine({
             <>
               <span className="text-muted-foreground">{SENT_STEP_LABEL}</span>
               <span className="ml-[6px] text-foreground">{step.text}</span>
+              {waitsForStep ? (
+                <span
+                  data-slot="call-step-waits"
+                  className="ml-[6px] text-hint">
+                  · {SENT_WAITS_FOR_STEP}
+                </span>
+              ) : null}
             </>
           ) : (
             <span
@@ -404,6 +417,10 @@ export const CallSteps = memo(function CallSteps({
   if (steps.length === 0 && lastOutputAt === null) {
     return null;
   }
+  const newest = steps.at(-1);
+  const stepRunning = steps.some(
+    (step) => step.kind === 'tool' && runningCalls.has(step.id),
+  );
   return (
     <div data-slot="call-steps" ref={fold.rootRef}>
       <SectionLabel>
@@ -433,6 +450,9 @@ export const CallSteps = memo(function CallSteps({
               key={step.id}
               step={step}
               running={step.kind === 'tool' && runningCalls.has(step.id)}
+              waitsForStep={
+                step === newest && step.kind === 'sent' && stepRunning
+              }
             />
           ))}
         </ol>

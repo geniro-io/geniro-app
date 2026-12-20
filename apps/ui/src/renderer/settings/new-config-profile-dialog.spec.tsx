@@ -3,7 +3,10 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { AgentIdentityContext } from '../agent-identity';
 import type { McpSource, McpSourceDocument } from './new-config-profile';
 import {
   NewConfigProfileDialog,
@@ -28,14 +31,16 @@ async function render(
   root = openRoot().root;
   await act(async () => {
     root.render(
-      <NewConfigProfileDialog
-        agent="claude"
-        open
-        sources={SOURCES}
-        readSource={read}
-        onCreate={onCreate}
-        onClose={() => undefined}
-      />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <NewConfigProfileDialog
+          agent="claude"
+          open
+          sources={SOURCES}
+          readSource={read}
+          onCreate={onCreate}
+          onClose={() => undefined}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
 }
@@ -67,6 +72,24 @@ const click = async (el: HTMLElement): Promise<void> => {
 };
 
 describe('NewConfigProfileDialog', () => {
+  it('names the CLI by its published short name in its title and the Create button', async () => {
+    await render(
+      () =>
+        Promise.resolve({
+          path: '/home/.claude.json',
+          servers: {},
+          raw: '{}',
+        } as unknown as McpSourceDocument),
+      () => Promise.resolve(),
+    );
+
+    expect(document.body.textContent).toContain('New Claude configuration');
+    expect(document.body.textContent).not.toContain('New claude');
+    expect(button('Create and sign in').getAttribute('title')).toContain(
+      'opens the Claude sign-in there',
+    );
+  });
+
   it('creates with the typed name and only the servers ticked', async () => {
     const onCreate = vi.fn(() => Promise.resolve());
     await render((source) => {
@@ -139,6 +162,53 @@ describe('NewConfigProfileDialog', () => {
         b.textContent?.includes('notion'),
       ),
     ).toBe(false);
+  });
+
+  it('spins on Create and sign in, keeping its label and its focus, while the configuration is made', async () => {
+    const pending = unsettled();
+    const onCreate = vi.fn(() => pending.promise);
+    await render(
+      () =>
+        Promise.resolve({ path: '/p', servers: {}, unavailableReason: null }),
+      onCreate,
+    );
+    type(
+      document.querySelector<HTMLInputElement>('#new-config-profile-name')!,
+      'Work',
+    );
+    const create = button('Create and sign in');
+    create.focus();
+
+    await click(create);
+
+    expect(isBusyButton(create)).toBe(true);
+    expect(create.textContent).toBe('Create and sign in');
+    expect(document.activeElement).toBe(create);
+    await click(create);
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(undefined));
+  });
+
+  it('keeps Create and sign in busy when the name is cleared while the configuration is made', async () => {
+    const pending = unsettled();
+    await render(
+      () =>
+        Promise.resolve({ path: '/p', servers: {}, unavailableReason: null }),
+      vi.fn(() => pending.promise),
+    );
+    const name = document.querySelector<HTMLInputElement>(
+      '#new-config-profile-name',
+    )!;
+    type(name, 'Work');
+    const create = button('Create and sign in');
+    create.focus();
+
+    await click(create);
+    type(name, '');
+
+    expect(isBusyButton(create)).toBe(true);
+    expect(document.activeElement).toBe(create);
+    await act(async () => pending.settle(undefined));
   });
 
   it('keeps the dialog open with the reason when creating fails', async () => {

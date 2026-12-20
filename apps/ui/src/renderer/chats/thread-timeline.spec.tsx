@@ -122,13 +122,6 @@ const rows = (): HTMLElement[] => [
 ];
 const kinds = (): (string | undefined)[] =>
   rows().map((row) => row.dataset.kind);
-const press = (label: string): void =>
-  act(() =>
-    [...document.querySelectorAll<HTMLButtonElement>('button')]
-      .find((button) => button.textContent === label)
-      ?.click(),
-  );
-
 const choose = (label: string): void => {
   act(() =>
     document.querySelector<HTMLButtonElement>('[data-menu-trigger]')?.click(),

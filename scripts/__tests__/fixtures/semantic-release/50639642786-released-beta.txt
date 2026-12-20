@@ -1,0 +1,379 @@
+$ ./scripts/up-versions.sh
+[2:49:33 PM] [semantic-release] › ℹ  Running semantic-release version 25.0.9
+[2:49:33 PM] [semantic-release] › ✔  Loaded plugin "analyzeCommits" from "@semantic-release/commit-analyzer"
+[2:49:36 PM] [semantic-release] › ✔  Run automated release from branch develop on repository https://github.com/geniro-io/geniro-app
+[2:49:37 PM] [semantic-release] › ✔  Allowed to push to the Git repository
+[2:49:37 PM] [semantic-release] › ℹ  Found git tag v1.450.0-beta.32 associated with version 1.450.0-beta.32 on branch develop
+[2:49:37 PM] [semantic-release] › ℹ  Found 3 commits since last release
+[2:49:37 PM] [semantic-release] › ℹ  Start step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[2:49:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: fix(ui): give every phone control a 40px press through the shared components (#1073)
+
+* feat(stand): add a reach command listing controls under 40px and boxes that take a neighbour's press
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): give the shared buttons, chips, tabs, folds and list rows a 40px press on a phone
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): make phone header actions 40px tiles and fold the new-chat split into one tile
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* docs(ui): the phone press rules, the reach command and a changelog fragment
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): give the small icons of a phone card, row and bar a 40px press
+
+On a phone the icon clusters of a Command Center thread card, a request card's
+head, an agent card (message, terminal, MCP, fold toggle, context ring), the
+thread find bar and a label's remove button stand 40px apart, each in a 40px
+press box, with the glyphs and the desktop look unchanged. The copy icon, the
+context ring, a pill that is a press and the composer's fast-actions button
+take their box in their own component.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): keep a short callee name whole and fold the system chat's source chip on a narrow header
+
+The Team activity row's callee name is no longer capped at 45% of a box that is
+only as wide as its own text, so "Reviewer" is not cut to "Revie…" while the
+role beside it still has room: the role gives way first. On a system chat whose
+header is under 640px wide the "Open the thread" chip folds to its glyph (its
+tooltip and label stay) and the title side clips, so the status never paints
+under the buttons.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): clear the remaining phone press overlaps the reach sheet found
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): let a member row's setup mark take a 40px press on a phone
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): keep the callee name's 45% cap from sm up, so only the phone row changes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): give the command center titles, the task Attach and folder a 40px phone press
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): phone press boxes that keep to their own control, after QA round 1
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): keep phone task tabs off the autopilot chips and Open the thread worded
+
+After QA round 2: the phone autopilot row stands under the status tabs'
+press boxes and over the board's padding; the desktop source chip keeps
+its label at every header width.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+[2:49:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is patch
+[2:49:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: feat(daemon): close small agent tool gaps in await_agent, flag_issue and run_team (#1071)
+
+* feat(daemon): await_agent answers an already collected call with a status, not an error
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* feat(daemon): flag_issue says whose instructions a flag is about
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* feat(daemon): run_team turns a model away from a profile that does not offer it
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* feat(ui): the run_team card says which profile each agent runs on, the default one included
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* test(daemon): pin the team_notes word search beside its filters and runs
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs(changelog): agent tool gaps batch
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs(rules): sync the agent rules and feature pages with the tool changes
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* test(daemon): the system digest carries a flag's instruction source
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* style(daemon): format with lint:fix
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): stop refusing a run_team model by the picker's list and name the profile on an update
+
+The list a profile's model picker shows is not an answer about what the CLI will launch (hidden models start, lists go stale), so the refusal at start, add and update is removed with the model reads it needed. The Update row of a change card now names the profile the agent runs on, also when only its model changes.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(ui): keep the dot between an agent's run parts off the ends of a wrapped line
+
+The right column of a member row joined its parts with a dot in the text, so a narrow card could end a line on one or start the next with one ("Profile default" made it common). Each part now carries its own dot and the list sits a dot's width past the edge its lines hang from inside a clipping box, so the dot of the part standing first or last on a line is never drawn.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): label a flag's instruction source as the raising agent's own claim
+
+The source and its reference now ride the digest and the overview as one sourceClaim, so the key itself says they are the agent's words, never checked. The tool's receipt says the same, and no longer suggests a recorded flag can be completed later (a flag is not edited and the same summary is refused).
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs(daemon): say what can_receive_new on an already collected call means
+
+It only says a result with that id is not necessarily its last; an agent never polls a call on it.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs: drop the model refusal claim and rename the team-notes search spec
+
+The team-notes spec no longer poses as a test for the unread cursor: it pins that a word search reaches an older page within its run and beside every filter.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* style(ui): format the run line with lint:fix
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* chore(daemon): seed a run-change update that names its profile
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* feat(ui): the transcript's flag row names the source of an instruction flag
+
+A flag about instructions no longer reads "Your agent instructions" whatever its source: the row names the source the agent claimed (the user's file, the team, the project, the repository, Geniro or the knowledge store), reads a flag that named none, or one that named a source without a reference, as unknown, and marks the reference as the agent's own claim, unverified.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* chore(daemon): seed flags that name each source in the rich thread
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(ui): keep the dots of the transcript's flag row off the ends of a wrapped line
+
+The flag row's parts were flex items with a dot between them, so a narrow thread could end a line on a dot or start the next with one, and the source and reference a flag now names made it common. Each dotted part now carries its own dot in the padding at its left edge, inside a clipping box the row is shifted past, so the dot of the part that starts a wrapped line is never drawn.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* test(ui): type the flag row's dot spec for unchecked indexed access
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(daemon): say on every flag receipt that the source is unverified and the flag is not amended
+
+The receipt of a flag with a named source stopped at "geniro does not check it"; only an unknown source said a recorded flag cannot be edited, and an unknown source that came with a reference was blamed for having none. Every flag with a recorded source now gets the one sentence the tool's description reads too (FLAG_SOURCE_CLAIM_NOTE), and a missing reference is named only when there was none.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(ui): show why a flag was refused for its arguments in the transcript's flag row
+
+A validation refusal arrives as the JSON list zod made of the problems, and the row took its first line, a lone bracket. The row now reads the list and shows each argument with what is wrong with it. The rich thread seeds one such refused flag.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(ui): read a validation refusal as its problems in every tool row, not only the flag row
+
+refusalReason took a refusal's first line, which for a validation refusal is the lone bracket that opens the JSON list zod made of the problems, so the memory, knowledge, browser, thread-start and flag rows all drew a bracket as the reason. The shared function now reads the list as each argument with what is wrong with it, joined with semicolons, and an unparsable list as one collapsed line; the flag row's own copy of the reading is gone. The rich thread seeds one refused memory save.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* chore(daemon): give the seeded refused memory save a short title
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* docs(changelog): say the refusal reason is shown by every tool row that reads one
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(ui): let a refused memory or knowledge row wrap on a phone so its reason can be read
+
+The transcript's event rows cut their line with an ellipsis, so on a phone the reason of a refused memory or knowledge save sat behind the entry's title and was never shown. EventRow takes wrapOnPhone (the RowText option the settings rows already use), and the memory and knowledge rows set it while their call ended in an error; a successful row stays one cut line and a desktop row is unchanged. The rich thread seeds refused saves with a short and a long title and one saved.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* fix(ui): draw the focus ring of a saved memory or knowledge row whole
+
+RowText clipped its words with overflow hidden and lifted that only for a press that was its direct child, but the memory and knowledge rows wrap their press in HoverPopover, so the keyboard focus ring was cut at the row's edge. RowText now lifts the clip for a focused press at any depth. The memory row's words are cut with an ellipsis and its trigger width is capped like the knowledge row's, so a focused row neither spills over its time nor loses text, and both rows read their trigger and words classes from one place beside EventRow. The rich thread seeds a saved knowledge save beside the saved memory save.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+[2:49:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is minor
+[2:49:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: fix: stop archived scripts, bound the runs fold, name card models, a gateway Origin check and small UI fixes (#1065)
+
+* fix(ui): refuse a gateway Origin that names another host than the request's
+
+The Origin check admitted any host the Host guard admits on the gateway's
+port, so a page another machine on the LAN served on port 47616 could reach
+/v1, /ws and the bridge with a paired phone's cookie. The Origin's host must
+now be the one the request's Host header names.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): stop a run's execute scripts when it is archived or deleted
+
+A script that handed back while sh.run still ran kept the command going after
+the chat was archived, until the command's own timeout; nothing the archive
+ends reached it. Every working script is now held per run (RunScripts), and
+the archive's teardown stops it with its calls, handed-back ones included.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* docs(rules): say the archive's teardown stops the run's execute scripts
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): give view=runs' fold of a team's runs the read's own time
+
+Folding 140 runs took 22-40 s with no limit of its own, so a team analysis
+could answer after the CLI gave up on the call. The fold now stops at the
+same deadline the GitHub read keeps; the runs it had no time for carry
+notFolded and the answer names them in runsNotFolded.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix: name the model in a project or run configuration card by its menu label
+
+A project's Model row and change, and a run configuration's Model line, were
+written by the daemon with the raw model id and carried no agent, so the card
+could not look a name up. They now carry the agent whose model list names the
+id (per side for a change), and the card shows the label the model menu shows.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* style: order imports and wrap lines the way lint:fix leaves them
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* test(stand): give the answered project card a Model row named by its agent
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* docs(changelog): add the fragment for this batch of small fixes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): say a pull request that does not exist on its host was not found
+
+A pull request the host answers "Could not resolve to a PullRequest" for (a GitHub NOT_FOUND error on its alias; a GitLab project that answers with no merge request) now comes back with unread "not-found" instead of "failed". Its row reads Not found with the tooltip "No such pull request on <host>", keeps no earlier state, and is not polled. The same gh/glab request as before.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): drop a brief's closing code fence instead of showing a lone backtick
+
+A fenced block in a call's brief or a thread's latest words showed its opening line (```sh) but its closing fence as a single backtick. plainMarkdownText now drops both fence lines, with or without a language, and keeps the lines between them exactly as written; plainPreview reuses it instead of its own fence filter.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): show no command-line name for an agent before any identity is known
+
+A device that had been told no identity yet (first load, nothing kept) showed an agent by its command-line name (claude, codex, cursor-agent) until capabilities answered. App now provides IDENTITIES_NOT_KNOWN in that window, and agentShortName / agentDisplayName read "Agent" for it; a kind the daemon did not report still reads as itself.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): spin on the button whose own request runs, not on its siblings
+
+Deliver now / Remove (waiting messages), Pause / Resume and Resume after failures (schedules), Continue all / Continue selected / Don't continue (held runs) and Close setup / the finishing button (setup) now use Button's own busy: the spinner stands over the unchanged label, the width stays, focus is kept, and only the sibling buttons are plainly disabled. Deliver now no longer swaps its label to "Delivering…".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): one vocabulary request per question for the lookup and the pickers
+
+The model-name lookup and a model picker mounted after it asked GET /v1/agents/vocabulary twice for the same agent, model and account. A complete answer is now handed to the next ask of that question for ten seconds (under the pickers' 30 s refresh), on top of sharing a request in flight; an answer with a part the daemon could not read is not held, so the pickers' retry still asks again.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* docs(ui): say which pull request refs read not-found apart from failed
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* test(ui): type the Origin spec's host and origin pairs as tuples
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* docs(changelog): add the renderer fixes to this batch's fragment
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): answer a runs fold by its deadline even while one run is still folding
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): keep a not-found pull request out of the timer's reads beside open ones
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): spin only on the Resume that was pressed, not on its twin in the paused banner
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): read code fences and code spans in a brief by the CommonMark rules
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): read a GitLab merge request as not found only for a clean null answer
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): share one daemon client per launch so screens ask a question once
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* docs: say when a pull request reads Not found and what a cut-short runs comparison names
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* style: type the GitLab error path and wrap lines the way lint:fix leaves them
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): bound a runs fold's rows, steps and late values by the read's deadline
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): keep every read of a runs comparison inside the tool call's one budget
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): give every read_analyzed_thread call one budget that no later read outlives
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* style: order the waterfall service's imports the way lint:fix leaves them
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* test(daemon): build the MCP tool list in specs from the read tool's real dependency shapes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(daemon): pin the read deadline under the answer's grace; drop the readMany wrapper
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+[2:49:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is patch
+[2:49:37 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analysis of 3 commits complete: minor release
+[2:49:37 PM] [semantic-release] › ✔  Completed step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[2:49:37 PM] [semantic-release] › ℹ  The next release version is 1.450.0-beta.33
+[2:49:40 PM] [semantic-release] › ✔  Created tag v1.450.0-beta.33
+[2:49:40 PM] [semantic-release] › ✔  Published release 1.450.0-beta.33 on beta channel

@@ -596,6 +596,32 @@ describe('ApprovalCard', () => {
     expect(el.textContent).not.toContain(SECRET_HINT);
   });
 
+  it('draws a screenshot the question names by its bare path as a picture', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              question:
+                'Step 3 passed. Screenshot: /tmp/pr-shots/step1/s1-case-page.png',
+              options: [{ label: 'Go on' }, { label: 'Stop' }],
+              multiSelect: false,
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const question = el.querySelector('[data-slot="question-card-question"]');
+
+    expect(
+      question?.querySelector('[data-slot="markdown-image-loading"]')
+        ?.textContent,
+    ).toBe('/tmp/pr-shots/step1/s1-case-page.png');
+  });
+
   it('renders the question as markdown, not literal asterisks/backticks', () => {
     const el = render(
       <ApprovalCard
@@ -3982,6 +4008,20 @@ describe('ApprovalCard — a move of MCP servers', () => {
     );
     expect(tickOf(el)?.textContent).toContain('Copy keys from the CLI config');
     expect(tickOf(el)?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('draws the copy-keys tick as a 40px row on a phone', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="move_mcp_servers"
+        input={moveInput}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const names = tickOf(el)!.className.split(/\s+/);
+    expect(names).toContain('max-sm:min-h-touch');
+    expect(names).not.toContain('max-sm:after:h-touch');
   });
 
   it('draws no tick on a move that offers no option', () => {

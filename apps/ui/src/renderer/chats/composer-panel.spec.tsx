@@ -137,6 +137,22 @@ function submenuBox(): void {
   );
 }
 
+describe('ComposerPanel rows on a phone', () => {
+  it('stands every row 40px tall below sm and 30px from sm up', () => {
+    const el = renderPanel();
+    const panelRows = [
+      ...el.querySelectorAll<HTMLElement>('[data-slot="composer-panel-row"]'),
+    ];
+
+    expect(panelRows.length).toBeGreaterThan(0);
+    for (const row of panelRows) {
+      const names = row.className.split(/\s+/);
+      expect(names).toContain('min-h-menu-item');
+      expect(names).toContain('max-sm:min-h-touch');
+    }
+  });
+});
+
 describe('ComposerPanel rows on hover', () => {
   it("opens each row's submenu as the pointer moves down the rows, with no click", () => {
     const el = renderPanel();
@@ -423,6 +439,41 @@ describe('ComposerPanel — settings that stay open on a pick', () => {
       await vi.waitFor(() => {
         expect(onClose).toHaveBeenCalledTimes(1);
       });
+    } finally {
+      Reflect.deleteProperty(window, 'matchMedia');
+    }
+  });
+
+  it('on a phone, keeps focus in the sheet when the pressed row leaves for its level and back', () => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      value: (query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      }),
+    });
+    try {
+      mount(vi.fn());
+      const sheet = document.querySelector('[data-slot="bottom-sheet"]')!;
+
+      const effort = rowOf(document.body, 'effort');
+      act(() => {
+        effort.focus();
+      });
+      click(effort);
+      expect(effort.isConnected).toBe(false);
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      expect(document.activeElement).not.toBe(document.body);
+
+      const high = rowOf(document.body, 'high');
+      act(() => {
+        high.focus();
+      });
+      click(high);
+      expect(high.isConnected).toBe(false);
+      expect(sheet.contains(document.activeElement)).toBe(true);
     } finally {
       Reflect.deleteProperty(window, 'matchMedia');
     }

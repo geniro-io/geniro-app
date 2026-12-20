@@ -26,7 +26,6 @@ import { Button } from '../components/ui/button';
 import { ProgressBar } from '../components/ui/progress-bar';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Skeleton } from '../components/ui/skeleton';
-import { Spinner } from '../components/ui/spinner';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { describeDaemonError } from '../daemon-api';
 import { formatBytes } from '../format-bytes';
@@ -1081,9 +1080,9 @@ function InUse({
               MEASURE_HELP.how,
               MEASURE_HELP.worth,
             ].join(' ')}
-            disabled={loading}
+            busy={loading}
             onClick={onMeasure}>
-            {loading ? <Spinner /> : <RefreshCw />} Measure again
+            <RefreshCw /> Measure again
           </Button>
         </span>
       </div>

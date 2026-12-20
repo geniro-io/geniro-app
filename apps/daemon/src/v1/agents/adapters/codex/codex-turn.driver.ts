@@ -34,6 +34,7 @@ import {
   CODEX_OPENAI_PROVIDER,
   CODEX_REASONING_SUMMARY,
   CODEX_SERVER_REQUESTS,
+  CODEX_SKILL_LOOKUP_TIMEOUT_MS,
   CODEX_STEER_ANSWER_GRACE_MS,
   CODEX_STEER_PREVIEW_MAX_CHARS,
   CODEX_STOP_CLOSE_GRACE_MS,
@@ -56,13 +57,16 @@ import {
 } from './utils/codex-approval.utils';
 import { codexPermissionHookOverrides } from './utils/codex-hooks.utils';
 import {
+  type CodexSkill,
   codexUserInput,
   finishedAgentsOf,
   firstLine,
   itemCompletedEvents,
   itemStartedEvents,
   readCodexItem,
+  readCodexSkills,
   receiverThreadsOf,
+  skillCommandName,
   spawnsSubagent,
   subAgentActivityOf,
   subagentOutcomeOf,
@@ -93,6 +97,7 @@ export type CodexPendingKind =
   | 'initialize'
   | 'config_read'
   | 'hooks_list'
+  | 'skills_list'
   | 'thread_start'
   | 'thread_resume'
   | 'account_read'
@@ -251,6 +256,13 @@ export class CodexTurnDriver {
    * hooks, once codex has listed its hooks — null until then.
    */
   private hookOverrides: Record<string, unknown> | null = null;
+  /**
+   * The skill this turn's `/name` prompt invokes, once `skills/list` has
+   * been asked — null for none, undefined until the prompt has been read.
+   */
+  private skill: CodexSkill | null | undefined = undefined;
+  /** The name `skills/list` is being asked about, until it answers or times out. */
+  private skillLookup: string | null = null;
 
   constructor(
     private readonly session: CodexSession,
@@ -367,6 +379,26 @@ export class CodexTurnDriver {
       );
       return;
     }
+    if (this.skill === undefined) {
+      this.skill = null;
+      const name = skillCommandName(this.input.prompt);
+      if (name !== null) {
+        if (
+          this.session.request(
+            CODEX_METHODS.skillsList,
+            { cwds: [this.input.cwd] },
+            'skills_list',
+            events,
+          )
+        ) {
+          this.skillLookup = name;
+          this.session.schedule(this, CODEX_SKILL_LOOKUP_TIMEOUT_MS, (later) =>
+            this.useSkill(null, later),
+          );
+        }
+        return;
+      }
+    }
     const { policy } = this.options;
     const model = this.input.model
       ? (ollamaModelName(this.input.model) ?? this.input.model)
@@ -382,7 +414,7 @@ export class CodexTurnDriver {
       CODEX_METHODS.turnStart,
       {
         threadId,
-        input: codexUserInput(this.input.prompt, this.input.images),
+        input: codexUserInput(this.input.prompt, this.input.images, this.skill),
         cwd: this.input.cwd,
         approvalPolicy: policy.approvalPolicy,
         sandboxPolicy: policy.sandboxPolicy,
@@ -416,7 +448,7 @@ export class CodexTurnDriver {
           ? []
           : this.stillRunningNotices(
               detail === null ? [] : [detail],
-              'codex reported it could not end it',
+              'Codex reported it could not end it',
             );
       case 'config_read': {
         const { config, unreachable } = codexTurnMcpOverrides(
@@ -439,6 +471,16 @@ export class CodexTurnDriver {
         this.hookOverrides = codexPermissionHookOverrides(result);
         this.openThread(events);
         break;
+      case 'skills_list': {
+        const name = this.skillLookup;
+        this.useSkill(
+          readCodexSkills(result).find(
+            (skill) => skill.name === name && skill.path !== null,
+          ) ?? null,
+          events,
+        );
+        break;
+      }
       case 'thread_start':
       case 'thread_resume': {
         const record = asRecord(result);
@@ -446,7 +488,7 @@ export class CodexTurnDriver {
         if (threadId === null) {
           events.push({
             type: 'error',
-            message: `codex: the ${kind === 'thread_start' ? 'new' : 'resumed'} thread came back without an id`,
+            message: `Codex: the ${kind === 'thread_start' ? 'new' : 'resumed'} thread came back without an id`,
           });
           this.settled = true;
           break;
@@ -680,10 +722,16 @@ export class CodexTurnDriver {
         const events: AgentEvent[] = [
           {
             type: 'notice',
-            message: `codex could not read its own config (${message}), so the MCP servers switched off for this member stay on for this turn.`,
+            message: `Codex could not read its own config (${message}), so the MCP servers switched off for this member stay on for this turn.`,
           },
         ];
         this.openThread(events);
+        return events;
+      }
+      case 'skills_list': {
+        this.session.log(`codex: skills/list was refused (${message})`);
+        const events: AgentEvent[] = [];
+        this.useSkill(null, events);
         return events;
       }
       case 'hooks_list': {
@@ -691,7 +739,7 @@ export class CodexTurnDriver {
         const events: AgentEvent[] = [
           {
             type: 'notice',
-            message: `codex could not list its hooks (${message}), so your own PermissionRequest hooks stay on in this conversation and run before each approval it asks for.`,
+            message: `Codex could not list its hooks (${message}), so your own PermissionRequest hooks stay on in this conversation and run before each approval it asks for.`,
           },
         ];
         this.openThread(events);
@@ -716,7 +764,7 @@ export class CodexTurnDriver {
           return [
             {
               type: 'error',
-              message: `codex could not open this conversation: another codex process has it open — for example \`codex resume\` in a terminal (${message}). Close that one, then send the message again.`,
+              message: `Codex could not open this conversation: another Codex process has it open — for example \`codex resume\` in a terminal (${message}). Close that one, then send the message again.`,
             },
           ];
         }
@@ -726,7 +774,7 @@ export class CodexTurnDriver {
         return [
           {
             type: 'error',
-            message: `codex could not reopen this conversation: ${message}`,
+            message: `Codex could not reopen this conversation: ${message}`,
           },
         ];
       }
@@ -747,7 +795,7 @@ export class CodexTurnDriver {
             : [
                 {
                   type: 'notice',
-                  message: `codex did not take your message${detail ? ` "${detail}"` : ''} into the turn it was sent during (${message}) — send it again.`,
+                  message: `Codex did not take your message${detail ? ` "${detail}"` : ''} into the turn it was sent during (${message}) — send it again.`,
                 },
               ];
         this.session.log(`codex: turn/steer was refused (${message})`);
@@ -761,13 +809,13 @@ export class CodexTurnDriver {
         this.stoppedCommands.clear();
         return this.stillRunningNotices(
           commands,
-          `codex refused to list its running commands (${message})`,
+          `Codex refused to list its running commands (${message})`,
         );
       }
       case 'terminal_terminate':
         return this.stillRunningNotices(
           detail === null ? [] : [detail],
-          `codex refused to end it (${message})`,
+          `Codex refused to end it (${message})`,
         );
       default:
         // A failed handshake fails every frame pipelined behind it; the first
@@ -779,7 +827,7 @@ export class CodexTurnDriver {
         return [
           {
             type: 'error',
-            message: `codex: ${this.describe(kind)} failed: ${message}`,
+            message: `Codex: ${this.describe(kind)} failed: ${message}`,
           },
         ];
     }
@@ -805,6 +853,19 @@ export class CodexTurnDriver {
       return;
     }
     this.session.request(CODEX_METHODS.accountRead, {}, 'account_read', events);
+  }
+
+  /**
+   * Send the turn with the skill `skills/list` found, or as plain text — once,
+   * whichever of the reply and the timeout comes first.
+   */
+  private useSkill(skill: CodexSkill | null, events: AgentEvent[]): void {
+    if (this.skillLookup === null || this.settled) {
+      return;
+    }
+    this.skillLookup = null;
+    this.skill = skill;
+    this.beginTurn(events);
   }
 
   /** What `thread/start` and `thread/resume` both carry about this turn. */
@@ -840,6 +901,8 @@ export class CodexTurnDriver {
         return 'reading its config';
       case 'hooks_list':
         return 'listing its hooks';
+      case 'skills_list':
+        return 'listing its skills';
       case 'thread_start':
         return 'starting the conversation';
       case 'thread_resume':
@@ -886,7 +949,7 @@ export class CodexTurnDriver {
           {
             type: 'notice',
             message:
-              'An MCP server asked for input geniro cannot show yet, so the request was declined.',
+              'An MCP server asked for input Geniro cannot show yet, so the request was declined.',
           },
         ];
       }
@@ -894,7 +957,7 @@ export class CodexTurnDriver {
         encodeError(
           id,
           JSONRPC_METHOD_NOT_FOUND,
-          `geniro does not handle ${method}`,
+          `Geniro does not handle ${method}`,
         ),
       );
       return [];
@@ -1729,13 +1792,13 @@ export class CodexTurnDriver {
 
   private onError(record: Record<string, unknown>): AgentEvent[] {
     const message =
-      asString(asRecord(record.error)?.message) ?? 'codex reported an error';
+      asString(asRecord(record.error)?.message) ?? 'Codex reported an error';
     if (record.willRetry === true) {
       return [
         {
           type: 'notice',
           severity: 'warning',
-          message: `codex: ${message} — retrying`,
+          message: `Codex: ${message} — retrying`,
         },
       ];
     }
@@ -1758,7 +1821,7 @@ export class CodexTurnDriver {
       notices.push({
         type: 'notice',
         severity: 'info',
-        message: `codex ran this turn on ${to}${from ? ` instead of ${from}` : ''}${reason ? ` (${reason})` : ''}.`,
+        message: `Codex ran this turn on ${to}${from ? ` instead of ${from}` : ''}${reason ? ` (${reason})` : ''}.`,
       });
     }
     return [...notices, { type: 'turn_model', model: to }];
@@ -1871,7 +1934,7 @@ export class CodexTurnDriver {
     }
     const commands = [...this.stoppedCommands.values()];
     this.stoppedCommands.clear();
-    return this.stillRunningNotices(commands, 'geniro could not ask codex');
+    return this.stillRunningNotices(commands, 'Geniro could not ask Codex');
   }
 
   private onTerminalsListed(result: unknown): AgentEvent[] {
@@ -1900,7 +1963,7 @@ export class CodexTurnDriver {
       );
       if (!sent) {
         events.push(
-          ...this.stillRunningNotices([command], 'geniro could not ask codex'),
+          ...this.stillRunningNotices([command], 'Geniro could not ask Codex'),
         );
       }
     }
@@ -1922,7 +1985,7 @@ export class CodexTurnDriver {
     this.stoppedCommands.clear();
     return [
       ...events,
-      ...this.stillRunningNotices(unlisted, 'codex did not list it as running'),
+      ...this.stillRunningNotices(unlisted, 'Codex did not list it as running'),
     ];
   }
 
@@ -2017,7 +2080,7 @@ export class CodexTurnDriver {
       const message = withModelRefusalHint(
         asString(asRecord(turn?.error)?.message) ??
           this.pendingError ??
-          'codex: the turn failed',
+          'Codex: the turn failed',
         asString(asRecord(turn?.error)?.codexErrorInfo),
         Boolean(this.input.model),
       );

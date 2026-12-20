@@ -113,7 +113,7 @@ export function useCommandCenterBoard(
   const [reloading, setReloading] = useState(false);
   const [pulses, setPulses] = useState<CommandCenterContactEvent[]>([]);
   const generation = useRef(0);
-  const stale = useRef(true);
+  const readFor = useRef<DaemonApis | null>(null);
   const reads = useRef(0);
   const wholeAppliedAt = useRef<number | null>(null);
   const runAppliedAt = useRef(new Map<string, number>());
@@ -174,7 +174,7 @@ export function useCommandCenterBoard(
       if (apis === null) {
         return;
       }
-      stale.current = false;
+      readFor.current = apis;
       const mine = ++generation.current;
       const issued = ++reads.current;
       if (asked) {
@@ -295,13 +295,15 @@ export function useCommandCenterBoard(
     [rereadSome],
   );
 
+  // A daemon that came back sends nothing on its socket's first connect, so new
+  // apis are read like a reconnect.
   useEffect(() => {
     if (!active) {
-      stale.current = true;
-    } else if (stale.current) {
+      readFor.current = null;
+    } else if (readFor.current !== apis) {
       readWhole();
     }
-  }, [active, readWhole]);
+  }, [active, apis, readWhole]);
 
   useEffect(() => {
     const timer = setInterval(reload, FULL_REFRESH_MS);

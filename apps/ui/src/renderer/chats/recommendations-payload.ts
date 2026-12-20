@@ -51,6 +51,8 @@ export interface RecommendationsCardData {
   summary: string | null;
   timing: RecommendationsTimingView | null;
   teamStats: TeamStatsView | null;
+  /** Analysed runs the daemon had no time to fold; `teamStats` is over the rest. */
+  notFolded: number;
   hotspots: RecommendationHotspotView[];
   members: MemberAssessmentView[];
   sourceKind: 'team' | 'chat' | 'system';
@@ -707,6 +709,10 @@ export function readRecommendations(
     summary: text(row.summary),
     timing: readTiming(row.timing),
     teamStats: readTeamStats(row.teamStats ?? row.workflowStats),
+    notFolded:
+      typeof row.notFolded === 'number' && Number.isInteger(row.notFolded)
+        ? Math.max(0, row.notFolded)
+        : 0,
     hotspots: list(row.hotspots, readHotspot),
     members: list(row.members, readMember),
     sourceKind:

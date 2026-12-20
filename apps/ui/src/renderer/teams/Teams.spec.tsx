@@ -1176,7 +1176,7 @@ describe('Teams — the Change with chat control', () => {
 
     await press('Change with chat');
     expect(control().getAttribute('aria-busy')).toBe('true');
-    expect(control().disabled).toBe(true);
+    expect(control().getAttribute('aria-disabled')).toBe('true');
     await press('Change with chat');
     expect(listTeamChats).toHaveBeenCalledTimes(1);
 
@@ -4740,6 +4740,32 @@ describe('Teams — a member’s model from its row, and its sheet in one scroll
       document.querySelector('[data-slot="member-sheet"]')?.textContent ?? '';
     expect(sheetText).toContain('· Sonnet');
     expect(sheetText).not.toContain('· sonnet');
+  });
+
+  it('words the sheet’s subtitle with the loading text until the CLI’s models land, never the model’s id', async () => {
+    const listing = deferred<AgentModel[]>();
+    listAgentModels.mockImplementation(() => listing.promise);
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      hash: 'h-1',
+      team: teamOf({ members: [{ ...LEAD, model: 'sonnet' }] }),
+    }));
+    await openBuilder();
+    await press('Open Lead');
+    const subtitle = (): string =>
+      document.querySelector(
+        '[data-slot="member-sheet"] [data-slot="side-sheet-head"]',
+      )?.textContent ?? '';
+
+    expect(subtitle()).toContain('Loading models…');
+    expect(subtitle()).not.toContain('sonnet');
+
+    await act(async () => {
+      listing.resolve([{ id: 'sonnet', label: 'Sonnet', source: 'cli' }]);
+    });
+
+    await vi.waitFor(() => expect(subtitle()).toContain('· Sonnet'));
+    expect(subtitle()).not.toContain('Loading models…');
   });
 
   it('draws the member sheet with no tab strip: one scroll of Runs on, Instructions, Tools and Results, and a jump row to each', async () => {

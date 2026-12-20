@@ -5,6 +5,7 @@ import { StateMark } from '../components/state-mark';
 import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
+import { PHONE_TOUCH_ROW_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { RunNowButton } from './run-now-button';
 import {
@@ -26,10 +27,13 @@ export const SCHEDULE_MENU_ITEMS = [
   { value: 'delete', label: 'Delete', tone: 'destructive' as const },
 ];
 
+/** Where a Pause or Resume was pressed: the row, its paused-after-failures banner or the side panel. */
+export type TogglePlace = 'row' | 'banner' | 'panel';
+
 export interface ScheduleActions {
   onOpen: (schedule: Schedule) => void;
   onRunNow: (schedule: Schedule) => void;
-  onToggle: (schedule: Schedule) => void;
+  onToggle: (schedule: Schedule, place: TogglePlace) => void;
   onDismissMissed: (schedule: Schedule) => void;
   onMenu: (schedule: Schedule, action: ScheduleMenuAction) => void;
 }
@@ -39,12 +43,15 @@ export function ScheduleButtons({
   schedule,
   pressed,
   pending,
+  toggling,
   onRunNow,
   onToggle,
 }: {
   schedule: Schedule;
   pressed: boolean;
   pending: boolean;
+  /** The Pause or Resume request of this schedule is still on its way. */
+  toggling: boolean;
   onRunNow: (schedule: Schedule) => void;
   onToggle: (schedule: Schedule) => void;
 }): React.JSX.Element {
@@ -63,7 +70,8 @@ export function ScheduleButtons({
           type="button"
           variant="ghost"
           size="sm"
-          disabled={pending || pressed}
+          busy={toggling}
+          disabled={pressed || (pending && !toggling)}
           aria-label={`${schedule.enabled ? 'Pause' : 'Resume'} ${schedule.name}`}
           onClick={() => onToggle(schedule)}>
           {schedule.enabled ? 'Pause' : 'Resume'}
@@ -97,6 +105,7 @@ export function ScheduleRow({
   selected,
   pressed,
   pending,
+  toggling,
   actions,
 }: {
   schedule: Schedule;
@@ -104,6 +113,8 @@ export function ScheduleRow({
   selected: boolean;
   pressed: boolean;
   pending: boolean;
+  /** Where this schedule's Pause or Resume request still on its way was pressed. */
+  toggling: TogglePlace | null;
   actions: ScheduleActions;
 }): React.JSX.Element {
   const attention = attentionOf(schedule);
@@ -123,7 +134,10 @@ export function ScheduleRow({
           aria-label={schedule.name}
           aria-current={selected ? 'true' : undefined}
           onClick={() => actions.onOpen(schedule)}
-          className="focus-outline flex min-w-0 flex-1 basis-[220px] flex-col gap-[3px] rounded-md text-left max-sm:flex-none max-sm:basis-auto">
+          className={cn(
+            'focus-outline flex min-w-0 flex-1 basis-[220px] flex-col gap-[3px] rounded-md text-left max-sm:flex-none max-sm:basis-auto max-sm:justify-center',
+            PHONE_TOUCH_ROW_CLASS,
+          )}>
           <Row gap={2.5}>
             <RowText className="text-[13px] font-medium text-foreground">
               {schedule.name}
@@ -157,8 +171,9 @@ export function ScheduleRow({
             schedule={schedule}
             pressed={pressed}
             pending={pending}
+            toggling={toggling === 'row'}
             onRunNow={actions.onRunNow}
-            onToggle={actions.onToggle}
+            onToggle={(shown) => actions.onToggle(shown, 'row')}
           />
           <RowActionsMenu
             label={`Actions for ${schedule.name}`}
@@ -207,9 +222,10 @@ export function ScheduleRow({
                 type="button"
                 variant="secondary"
                 size="sm"
-                disabled={changing}
+                busy={toggling === 'banner'}
+                disabled={pressed || (pending && toggling !== 'banner')}
                 aria-label={`Resume ${schedule.name} after failures`}
-                onClick={() => actions.onToggle(schedule)}>
+                onClick={() => actions.onToggle(schedule, 'banner')}>
                 Resume
               </Button>
             </>

@@ -69,6 +69,15 @@ describe('FastActionBar', () => {
     expect(container.querySelector('[data-slot="fast-action-bar"]')).toBeNull();
   });
 
+  it('leaves 8px between wrapped rows on a phone, so each chip keeps its 40px press', () => {
+    render([action({ id: 'a', name: 'Review the branch' })]);
+    expect(
+      container
+        .querySelector('[data-slot="fast-action-bar"]')!
+        .className.split(/\s+/),
+    ).toContain('max-sm:gap-y-[8px]');
+  });
+
   it('is one button per action, labelled by the NAME alone', () => {
     // The name is the whole label: an action carries no folder and no agent, so
     // there is no second fact to tell two of them apart by.

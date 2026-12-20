@@ -531,6 +531,11 @@ export interface RunStatusEvent {
   /** Monitors the user stopped that their agents were not told about yet, beside {@link monitorsOpen}. */
   monitorsStopped?: number;
   /**
+   * The geniro tools whose results this run's handed-back scripts still wait
+   * for, or `undefined` when this event says nothing about them.
+   */
+  scriptWaits?: string[];
+  /**
    * What this team run waits on while nobody in it works, null once somebody
    * does, or absent when the event says nothing about it.
    */
@@ -800,6 +805,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     monitorsChangedAt,
     monitorsOpen,
     monitorsStopped,
+    scriptWaits,
     callsWaiting,
     pullRequests,
     taskList,
@@ -931,6 +937,10 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
       : {}),
     ...(typeof monitorsStopped === 'number' && Number.isFinite(monitorsStopped)
       ? { monitorsStopped: Math.max(0, Math.trunc(monitorsStopped)) }
+      : {}),
+    ...(Array.isArray(scriptWaits) &&
+    scriptWaits.every((tool) => typeof tool === 'string')
+      ? { scriptWaits: scriptWaits }
       : {}),
     ...(callsWaiting === null || isCallsWait(callsWaiting)
       ? { callsWaiting }
@@ -1750,6 +1760,7 @@ export class DaemonClient {
   private readonly runsChangedListeners = new Set<(runs: RunDto[]) => void>();
   private readonly groupsChangedListeners = new Set<() => void>();
   private readonly signInsChangedListeners = new Set<() => void>();
+  private readonly appSettingsChangedListeners = new Set<() => void>();
   private readonly standingsChangedListeners = new Set<() => void>();
   private readonly resourceAlertsChangedListeners = new Set<() => void>();
   private readonly taskChangedListeners = new Set<
@@ -1989,6 +2000,13 @@ export class DaemonClient {
         // TWIN PARSER of `notifications.gateway.ts`'s `sign_ins_changed`
         // emit: no payload — the listener re-reads the sign-ins it needs.
         for (const listener of this.signInsChangedListeners) {
+          listener();
+        }
+      }
+      if (event === 'app_settings_changed') {
+        // TWIN PARSER of `notifications.gateway.ts`'s `app_settings_changed`
+        // emit: no payload — the listener re-reads the settings it draws.
+        for (const listener of this.appSettingsChangedListeners) {
           listener();
         }
       }
@@ -2269,6 +2287,14 @@ export class DaemonClient {
     this.signInsChangedListeners.add(listener);
     return () => {
       this.signInsChangedListeners.delete(listener);
+    };
+  }
+
+  /** Subscribe to every move of the Mac's settings, whichever window or device wrote them. */
+  onAppSettingsChanged(listener: () => void): () => void {
+    this.appSettingsChangedListeners.add(listener);
+    return () => {
+      this.appSettingsChangedListeners.delete(listener);
     };
   }
 
@@ -2622,6 +2648,20 @@ export class DaemonClient {
   /** Connected or reconnecting on its own; false once closed or ended by the daemon. */
   isActive(): boolean {
     return this.socket?.active === true;
+  }
+
+  /**
+   * Try the socket again now rather than after its back-off: the daemon behind
+   * it was just started again, and a paired device's address never changes, so
+   * it keeps this socket instead of opening a new one.
+   */
+  reconnectNow(): void {
+    const socket = this.socket;
+    if (socket === null || socket.connected) {
+      return;
+    }
+    socket.disconnect();
+    socket.connect();
   }
 
   close(): void {

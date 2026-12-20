@@ -41,7 +41,7 @@ export class FlagIssueTool extends BaseMcpTool {
     const outcome = await this.flags.raise(runId, memberId, caller, input);
     return this.answerTo(
       outcome,
-      flagIssueResultText(outcome),
+      flagIssueResultText(outcome, input.sourceRef),
       outcome.status !== 'recorded',
     );
   }

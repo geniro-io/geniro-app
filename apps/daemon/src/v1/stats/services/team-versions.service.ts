@@ -7,6 +7,7 @@ import {
 } from '@packages/common';
 
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
@@ -57,13 +58,19 @@ export class TeamVersionsService {
 
   constructor(
     private readonly em: EntityManager,
-    private readonly activityDao: UsageActivityDao,
-    private readonly usageDao: UsageEventDao,
-    private readonly versionDao: TeamVersionDao,
+    private activityDao: UsageActivityDao,
+    private usageDao: UsageEventDao,
+    private versionDao: TeamVersionDao,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly store: TeamStoreService,
-    private readonly changeLog: TeamChangeLogService,
-  ) {}
+    private store: TeamStoreService,
+    private changeLog: TeamChangeLogService,
+  ) {
+    this.activityDao = budgetedReads(activityDao);
+    this.usageDao = budgetedReads(usageDao);
+    this.versionDao = budgetedReads(versionDao);
+    this.store = budgetedReads(store);
+    this.changeLog = budgetedReads(changeLog);
+  }
 
   async read(slug: string): Promise<TeamVersionsWire> {
     const em = this.em.fork();

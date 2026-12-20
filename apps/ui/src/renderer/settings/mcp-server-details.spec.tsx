@@ -414,12 +414,7 @@ describe('McpServerDetails', () => {
       [...document.querySelectorAll('[data-slot="mcp-copy-group"]')].map(
         (group) => group.querySelector('.type-group-title')?.textContent,
       ),
-    ).toEqual([
-      'Claude (long name)',
-      'Codex (long name)',
-      'gemini',
-      'zeta-cli',
-    ]);
+    ).toEqual(['Claude', 'Codex', 'gemini', 'zeta-cli']);
   });
 
   it('names a profile once, without the CLI in front of it', () => {
@@ -590,9 +585,7 @@ describe('McpServerDetails', () => {
     expect(loaded?.querySelector(':scope > p')?.textContent).toBe(
       'These also load their own linear, so they get it twice.',
     );
-    expect(loaded?.textContent).toContain(
-      'Claude (long name) · Default profile',
-    );
+    expect(loaded?.textContent).toContain('Claude · Default profile');
     expect(buttonIn(loaded, 'Switch off all')).toBeUndefined();
     act(() => buttonIn(loaded, 'Switch off')?.click());
     expect(actions.setCopy).toHaveBeenCalledTimes(1);
@@ -660,9 +653,7 @@ describe('McpServerDetails', () => {
     });
     const loaded = groupNamed('Loaded twice');
 
-    expect(loaded?.textContent).toContain(
-      'Claude (long name) · Default profile',
-    );
+    expect(loaded?.textContent).toContain('Claude · Default profile');
     act(() => buttonIn(loaded, 'Switch off')?.click());
     expect(actions.moveCopy).toHaveBeenCalledWith(found);
   });
@@ -685,7 +676,7 @@ describe('McpServerDetails', () => {
     });
 
     const loaded = groupNamed('Loaded twice');
-    expect(loaded?.textContent).toContain('Claude (long name) · claude-work');
+    expect(loaded?.textContent).toContain('Claude · claude-work');
     expect(loaded?.textContent).not.toContain('Default profile');
   });
 
@@ -731,7 +722,7 @@ describe('McpServerDetails', () => {
     const codexSwitch =
       copies?.querySelector<HTMLButtonElement>('[role="switch"]');
     expect(codexSwitch?.getAttribute('title')).toBe(
-      'Let Codex (long name) load its own linear in Geniro’s chats too',
+      'Let Codex load its own linear in Geniro’s chats too',
     );
     act(() => codexSwitch?.click());
     expect(actions.setCopy).toHaveBeenCalledWith(
@@ -751,11 +742,9 @@ describe('McpServerDetails', () => {
       { identities: PUBLISHED_IDENTITIES },
     );
 
-    expect(factValue('Moved from').textContent).toBe(
-      'Claude (long name) and Cursor (long name)',
-    );
+    expect(factValue('Moved from').textContent).toBe('Claude and Cursor');
     expect(groupNamed('Loaded twice')?.textContent).toContain(
-      'Claude (long name) · Default profile',
+      'Claude · Default profile',
     );
     expect(document.body.textContent).not.toContain('cursor-agent');
   });
@@ -784,11 +773,7 @@ describe('McpServerDetails', () => {
       groups.map(
         (group) => group.querySelector('.type-group-title')?.textContent,
       ),
-    ).toEqual([
-      'Claude (long name)',
-      'Cursor (long name)',
-      'Codex (long name)',
-    ]);
+    ).toEqual(['Claude', 'Cursor', 'Codex']);
     expect(
       groups.map((group) =>
         [...group.querySelectorAll('[data-slot="mcp-copy-row"]')].map(

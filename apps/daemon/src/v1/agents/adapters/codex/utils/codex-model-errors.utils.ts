@@ -13,5 +13,5 @@ export function withModelRefusalHint(
   if (modelChosen || errorInfo !== CODEX_MODEL_NOT_FOUND_ERROR) {
     return message;
   }
-  return `${message} This chat runs on codex's default model, which the \`model\` line of codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`;
+  return `${message} This chat runs on Codex's default model, which the \`model\` line of Codex's config.toml sets. Pick a model in the chat's model menu, which lists the ones this sign-in can use, or change that line.`;
 }

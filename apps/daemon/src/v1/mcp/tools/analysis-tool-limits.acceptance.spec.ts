@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { HISTORY_RESULT_PREFACE } from '../../agents/chat.types';
+import {
+  HISTORY_RESULT_PREFACE,
+  RecommendationsReportSchema,
+} from '../../agents/chat.types';
 import { AgentFlagDao } from '../../agents/dao/agent-flag.dao';
 import { GoalDao } from '../../agents/dao/goal.dao';
 import { ItemDao } from '../../agents/dao/item.dao';
@@ -102,7 +105,22 @@ describe('a schema limit is shown before a call is sent', () => {
     const described = describedAs(report);
 
     expect(docOf(described, 'confidence')).toContain('integer, 1–5');
+    expect(docOf(described, 'confidence')).toContain(
+      '1 (a guess) to 5 (certain)',
+    );
     expect(docOf(described, 'hotspots')).toContain('at most 6 items');
+  });
+
+  it('answers a fractional confidence with the scale it takes', () => {
+    const parsed = RecommendationsReportSchema.safeParse({
+      items: [{ impact: { confidence: 0.8 } }],
+    });
+    const problem = parsed.error?.issues.find(
+      (issue) => issue.path.join('.') === 'items.0.impact.confidence',
+    );
+
+    expect(problem?.message).toContain('integer 1..5, not a percentage');
+    expect(problem?.message).toContain('1 (a guess) to 5 (certain)');
   });
 
   it('spells out the signal kinds a lesson accepts', () => {
@@ -218,7 +236,7 @@ describe('read_analyzed_thread', () => {
       new RunDao(em),
       new ItemDao(em),
       {} as never,
-      {} as never,
+      { shortestToolCallDeadlineMs: () => 60_000 } as never,
       {} as never,
       {} as never,
       {} as never,

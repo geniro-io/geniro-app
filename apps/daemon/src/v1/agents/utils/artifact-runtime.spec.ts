@@ -1827,3 +1827,470 @@ describe('the page runtime', () => {
     });
   });
 });
+
+/**
+ * The component pass of a version of the new format, RUN against a page built
+ * from every component, as the page carries it.
+ */
+describe('the component pass', () => {
+  type Win = Window & Record<string, unknown>;
+  const win = window as unknown as Win;
+  const observers: MutationObserver[] = [];
+  const listeners: [string, EventListenerOrEventListenerObject][] = [];
+  const documentListeners: [
+    string,
+    EventListenerOrEventListenerObject,
+    boolean,
+  ][] = [];
+  const flush = (): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  const run = async (
+    body: string,
+    format: 'legacy' | 'components' = 'components',
+  ): Promise<void> => {
+    document.body.innerHTML = body;
+    (new Function(artifactRuntimeScript('report', format)) as () => void)();
+    await flush();
+    await flush();
+  };
+
+  beforeEach(() => {
+    const Native = window.MutationObserver;
+    vi.stubGlobal(
+      'MutationObserver',
+      class extends Native {
+        constructor(callback: MutationCallback) {
+          super(callback);
+          observers.push(this);
+        }
+      },
+    );
+    const add = window.addEventListener.bind(window);
+    vi.spyOn(window, 'addEventListener').mockImplementation(
+      (type: string, handler: EventListenerOrEventListenerObject) => {
+        listeners.push([type, handler]);
+        add(type, handler);
+      },
+    );
+    const addToDocument = document.addEventListener.bind(document);
+    vi.spyOn(document, 'addEventListener').mockImplementation(((
+      type: string,
+      handler: EventListenerOrEventListenerObject,
+      capture?: boolean,
+    ) => {
+      documentListeners.push([type, handler, capture === true]);
+      addToDocument(type, handler, capture);
+    }) as typeof document.addEventListener);
+  });
+
+  afterEach(async () => {
+    await flush();
+    observers.splice(0).forEach((observer) => observer.disconnect());
+    await flush();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    for (const [type, handler] of listeners.splice(0)) {
+      window.removeEventListener(type, handler);
+    }
+    for (const [type, handler, capture] of documentListeners.splice(0)) {
+      document.removeEventListener(type, handler, capture);
+    }
+    Reflect.deleteProperty(win, 'geniro');
+    Reflect.deleteProperty(win, 'echarts');
+    document.head.innerHTML = '';
+    document.body.innerHTML = '';
+  });
+
+  const EVERY_COMPONENT = [
+    '<g-header><h1>Release</h1><g-badge tone="warning">Waiting</g-badge><span>v3</span></g-header>',
+    '<g-stats><g-stat label="Open" value="42" delta="+3" tone="good"></g-stat><g-stat label="Spend" value="$12,480.75"></g-stat></g-stats>',
+    '<g-table><table><thead><tr><th>Run</th><th>Rows</th></tr></thead><tbody><tr><td>a</td><td>1 204</td></tr></tbody></table></g-table>',
+    '<g-table matrix><table><tr><th>Region</th><th>Q1</th></tr><tr><td>EU</td><td>4</td></tr></table></g-table>',
+    '<g-grid cols="2"><g-card><h3>A</h3><g-card><p>nested</p></g-card></g-card></g-grid>',
+    '<g-steps><g-step state="done" title="Build">ok</g-step><g-step state="now" title="Check"></g-step></g-steps>',
+    '<g-details summary="More" open><p>x</p></g-details>',
+    '<g-tabs><g-tab label="One"><p>1</p></g-tab><g-tab label="Two"><p>2</p></g-tab></g-tabs>',
+    '<g-board><g-column title="Todo"><g-item>a</g-item></g-column><g-column title="Done"></g-column></g-board>',
+    '<g-progress value="39" max="54" label="Checks" note="39 of 54"></g-progress>',
+    '<g-chart height="200" label="Spend"><script type="application/json">{"series":[]}</script></g-chart>',
+    '<g-code lang="text">a &lt; b</g-code>',
+    '<g-compare><g-option title="Ship" pick><dl><dt>Risk</dt><dd>low</dd></dl></g-option></g-compare>',
+    '<g-choice name="when" label="When"><option value="A">Now</option><option value="B">Later</option></g-choice>',
+    '<g-field name="note" label="Note" type="textarea"></g-field>',
+    '<g-button href="https://example.com/pr/1">PR</g-button><g-button open="/tmp/out" variant="secondary">Folder</g-button>',
+    '<g-custom label="Mine"><style>p { color: red } body { margin: 0 }</style><p style="color: red; border-radius: 4px">own</p></g-custom>',
+  ].join('');
+
+  it('upgrades every component and writes no colour, radius or radius-named property into a style attribute outside g-custom', async () => {
+    await run(EVERY_COMPONENT);
+
+    expect(document.querySelectorAll('[data-g-ready]').length).toBeGreaterThan(
+      15,
+    );
+    const styled = Array.from(document.querySelectorAll('[style]')).filter(
+      (element) => !element.closest('g-custom'),
+    );
+    expect(styled.length).toBeGreaterThan(0);
+    for (const element of styled) {
+      const style = (element as HTMLElement).style;
+      for (let i = 0; i < style.length; i++) {
+        const property = style[i]!;
+        expect(property, element.outerHTML).not.toMatch(
+          /color|background|border|shadow|outline|fill|stroke|radius/,
+        );
+      }
+    }
+    expect(
+      (document.querySelector('g-custom p') as HTMLElement).style.borderRadius,
+    ).toBe('4px');
+  });
+
+  it('builds each component’s parts from what the agent wrote', async () => {
+    await run(EVERY_COMPONENT);
+
+    const stat = document.querySelector('g-stat')!;
+    expect(stat.querySelector('[data-g="label"]')!.textContent).toBe('Open');
+    expect(stat.querySelector('[data-g="value"]')!.textContent).toBe('42');
+    expect(
+      document.querySelectorAll('g-stat')[1]!.hasAttribute('data-g-long'),
+    ).toBe(true);
+    const marks = Array.from(
+      document.querySelectorAll('g-step [data-g="mark"]'),
+      (m) => m.textContent,
+    );
+    expect(marks).toEqual(['✓', '2']);
+    expect(
+      document
+        .querySelector('g-step[state="now"]')!
+        .getAttribute('aria-current'),
+    ).toBe('step');
+    expect(document.querySelector('g-step')!.hasAttribute('title')).toBe(false);
+    expect(
+      document.querySelector('g-details > details')!.hasAttribute('open'),
+    ).toBe(true);
+    expect(document.querySelector('g-details summary')!.textContent).toBe(
+      'More',
+    );
+    const heads = Array.from(
+      document.querySelectorAll('g-column [data-g="head"]'),
+      (h) => h.textContent,
+    );
+    expect(heads).toEqual(['Todo1', 'Done0']);
+    expect(
+      document.querySelector('g-column:last-child [data-g="empty"]'),
+    ).not.toBeNull();
+    const bar = document.querySelector('g-progress [role="progressbar"]')!;
+    expect(bar.getAttribute('aria-valuenow')).toBe('39');
+    expect(
+      (bar.querySelector('[data-g="fill"]') as HTMLElement).style.width,
+    ).toMatch(/^72\.2/);
+    expect(
+      document.querySelector('g-progress [data-g="label"]')!.textContent,
+    ).toBe('Checks39 of 54');
+    expect(
+      (document.querySelector('g-chart [data-g="canvas"]') as HTMLElement).style
+        .height,
+    ).toBe('200px');
+    expect(
+      document
+        .querySelector('g-chart [data-g="canvas"]')!
+        .getAttribute('aria-label'),
+    ).toBe('Spend');
+    expect(document.querySelector('g-code pre code')!.textContent).toBe(
+      'a < b',
+    );
+    expect(document.querySelector('g-code [data-g="copy"]')).not.toBeNull();
+    expect(
+      document
+        .querySelector('g-option [data-g="title"] g-badge')!
+        .getAttribute('tone'),
+    ).toBe('success');
+    expect(document.querySelector('g-button a')!.getAttribute('href')).toBe(
+      'https://example.com/pr/1',
+    );
+    expect(
+      document
+        .querySelector('g-button button')!
+        .getAttribute('data-geniro-open'),
+    ).toBe('/tmp/out');
+    expect(document.querySelector('g-custom [data-g="tag"]')!.textContent).toBe(
+      'Mine',
+    );
+  });
+
+  it('marks a table’s labels, its title cell, its numeric columns and an empty table', async () => {
+    await run(
+      '<g-table><table><thead><tr><th>Run</th><th>Owner</th><th>Rows</th></tr></thead><tbody><tr><td>a</td><td>Ann</td><td>1 204</td></tr><tr><td>b</td><td>Bo</td><td>12%</td></tr></tbody></table></g-table>' +
+        '<g-table id="empty"><table><thead><tr><th>A</th><th>B</th></tr></thead></table></g-table>',
+    );
+
+    const cells = document.querySelectorAll(
+      'g-table:first-child tbody tr:first-child td',
+    );
+    expect(cells[0]!.hasAttribute('data-g-key')).toBe(true);
+    expect(cells[1]!.getAttribute('data-g-label')).toBe('Owner');
+    expect(cells[1]!.hasAttribute('data-g-num')).toBe(false);
+    expect(cells[2]!.hasAttribute('data-g-num')).toBe(true);
+    expect(
+      document.querySelector('th:last-child')!.hasAttribute('data-g-num'),
+    ).toBe(true);
+    const empty = document.getElementById('empty')!;
+    expect(empty.hasAttribute('data-g-empty')).toBe(true);
+    expect(empty.querySelector('[data-g="note"]')!.textContent).toBe(
+      'No rows yet',
+    );
+  });
+
+  describe('when a table does not fit its box', () => {
+    beforeEach(() => {
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(
+        function (this: Element) {
+          return this.localName === 'g-table' ||
+            this.getAttribute('data-g') === 'scroll'
+            ? 320
+            : 0;
+        },
+      );
+      vi.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(
+        function (this: Element) {
+          return this.localName === 'table' ? 750 : 0;
+        },
+      );
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(
+        function (this: HTMLElement) {
+          return this.localName === 'th' || this.localName === 'td' ? 150 : 0;
+        },
+      );
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+        function (this: Element) {
+          const right =
+            this.localName === 'th' || this.localName === 'td'
+              ? 150 *
+                (Array.prototype.indexOf.call(
+                  this.parentElement!.children,
+                  this,
+                ) +
+                  1)
+              : 320;
+          return DOMRect.fromRect({ x: right - 150, width: 150 });
+        },
+      );
+    });
+    const FIVE =
+      '<table><thead><tr><th>Case</th><th>Run</th><th>Owner</th><th>Status</th><th>Blocked</th></tr></thead><tbody><tr><td>Payments</td><td>2</td><td>Ann</td><td>Done</td><td>no</td></tr></tbody></table>';
+
+    it('turns each row into a card, keeping every value', async () => {
+      await run(`<g-table>${FIVE}</g-table>`);
+
+      const box = document.querySelector('g-table')!;
+      expect(box.getAttribute('data-g-mode')).toBe('cards');
+      expect(box.querySelectorAll('td[data-g-label]')).toHaveLength(5);
+      expect(box.querySelector('[data-g="cue"]')).toBeNull();
+    });
+
+    it('scrolls a matrix instead, with its first column held to 40 % and a line naming the columns out of sight', async () => {
+      await run(`<g-table matrix>${FIVE}</g-table>`);
+
+      const box = document.querySelector('g-table')!;
+      expect(box.getAttribute('data-g-mode')).toBe('scroll');
+      expect(box.hasAttribute('data-g-wrap')).toBe(true);
+      expect(box.querySelector('[data-g="cue"]')!.textContent).toBe(
+        '3 more columns to the right — scroll sideways →',
+      );
+    });
+
+    it('leaves a table inside g-table to the component, never to the legacy fit', async () => {
+      await run(`<g-table>${FIVE}</g-table>`);
+
+      expect(
+        document.querySelector('table')!.hasAttribute('data-geniro-wide'),
+      ).toBe(false);
+    });
+  });
+
+  it('switches tabs by click and by arrow key, hiding every other panel', async () => {
+    await run(
+      '<g-tabs><g-tab label="One"><p>1</p></g-tab><g-tab label="Two"><p>2</p></g-tab></g-tabs>',
+    );
+
+    const tabs = Array.from(
+      document.querySelectorAll<HTMLButtonElement>('[role="tab"]'),
+    );
+    const panels = Array.from(document.querySelectorAll<HTMLElement>('g-tab'));
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['One', 'Two']);
+    expect(panels.map((panel) => panel.hidden)).toEqual([false, true]);
+    expect(panels[0]!.getAttribute('aria-labelledby')).toBe(tabs[0]!.id);
+    tabs[1]!.click();
+    expect(panels.map((panel) => panel.hidden)).toEqual([true, false]);
+    tabs[1]!.focus();
+    tabs[1]!.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
+    );
+    expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[0]);
+  });
+
+  describe('the words of the components', () => {
+    const PAGE =
+      '<g-table><table><thead><tr><th>A</th></tr></thead></table></g-table><g-code lang="text">x</g-code><g-compare><g-option title="One" pick></g-option></g-compare><g-chart></g-chart>';
+    const wordsOn = async (lang: string | null): Promise<string[]> => {
+      document.documentElement.removeAttribute('lang');
+      document.body.innerHTML = PAGE;
+      (
+        new Function(
+          artifactRuntimeScript('report', 'components'),
+        ) as () => void
+      )();
+      if (lang !== null) {
+        document.documentElement.setAttribute('lang', lang);
+      }
+      await flush();
+      await flush();
+      return [
+        document.querySelector('g-table [data-g="note"]')!.textContent,
+        document.querySelector('g-code [data-g="copy"]')!.textContent,
+        document.querySelector('g-option g-badge')!.textContent,
+        document.querySelector('g-chart [data-g="state"]')!.textContent,
+      ];
+    };
+
+    afterEach(() => {
+      document.documentElement.removeAttribute('lang');
+    });
+
+    it('follows the page’s lang, read once the page is parsed, so a lang the parser meets after the runtime still counts', async () => {
+      expect(await wordsOn('ru')).toEqual([
+        'Строк пока нет',
+        'Копировать',
+        'Рекомендую',
+        'График не загрузился',
+      ]);
+    });
+
+    it('is English for a language it has no words for, and for a page with no lang, whatever the browser’s language', async () => {
+      vi.spyOn(navigator, 'language', 'get').mockReturnValue('ru-RU');
+      const english = [
+        'No rows yet',
+        'Copy',
+        'Recommended',
+        'The chart could not load',
+      ];
+      expect(await wordsOn('de')).toEqual(english);
+      expect(await wordsOn(null)).toEqual(english);
+    });
+  });
+
+  it('shows a diagram mermaid cannot parse as a failed state of its own height, and never hands it to mermaid to draw', async () => {
+    win.mermaid = {
+      initialize: vi.fn(),
+      run: vi.fn(() => Promise.resolve()),
+      parse: (text: string) =>
+        text.includes('-->')
+          ? Promise.resolve({ diagramType: 'flowchart' })
+          : Promise.reject(new Error('Syntax error in text')),
+    };
+    try {
+      await run(
+        '<g-diagram id="bad">flowchart LR\n  a -- b ==</g-diagram><g-diagram id="good">flowchart LR\n  a --> b</g-diagram>',
+      );
+      await flush();
+      await flush();
+
+      const bad = document.querySelector('#bad')!;
+      const state = bad.querySelector<HTMLElement>('[data-g="state"]')!;
+      expect(state.textContent).toBe('The diagram could not load');
+      expect(parseInt(state.style.height, 10)).toBeGreaterThanOrEqual(160);
+      expect(bad.querySelector('pre, svg')).toBeNull();
+      expect(
+        Array.from(document.querySelectorAll('.mermaid')).map(
+          (node) => node.parentElement!.id,
+        ),
+      ).toEqual(['good']);
+    } finally {
+      Reflect.deleteProperty(win, 'mermaid');
+    }
+  });
+
+  it('keeps a chart’s height when it cannot be drawn, so the page does not jump', async () => {
+    await run(
+      '<g-chart height="200"><script type="application/json">{not json</script></g-chart><g-chart></g-chart>',
+    );
+
+    const states = Array.from(
+      document.querySelectorAll<HTMLElement>('g-chart [data-g="state"]'),
+    );
+    expect(states.map((state) => state.style.height)).toEqual([
+      '200px',
+      '240px',
+    ]);
+    expect(document.querySelector('g-chart [data-g="canvas"]')).toBeNull();
+  });
+
+  it('empties a callout that holds only white space, so it matches :empty and is not drawn, and leaves one with words', async () => {
+    await run(
+      '<g-callout id="blank">\n   \n</g-callout><g-callout id="said"><b>Note</b></g-callout><g-callout id="plain">Text</g-callout>',
+    );
+
+    expect(document.querySelector('#blank')!.matches(':empty')).toBe(true);
+    expect(document.querySelector('#said')!.textContent).toBe('Note');
+    expect(document.querySelector('#plain')!.textContent).toBe('Text');
+  });
+
+  it('saves a g-choice pick as a page answer, and fills a kept one in', async () => {
+    const saved: unknown[] = [];
+    const hear = (event: Event): void => {
+      saved.push((event as CustomEvent).detail);
+    };
+    window.addEventListener(ARTIFACT_ANSWER_EVENT, hear);
+    document.body.innerHTML =
+      '<g-choice name="when" label="When"><option value="A">Now</option><option value="B">Later</option></g-choice>';
+    (
+      new Function(artifactRuntimeScript('report', 'components')) as () => void
+    )();
+    window.dispatchEvent(
+      new CustomEvent(ARTIFACT_ANSWERS_EVENT, {
+        detail: { values: { when: 'B' } },
+      }),
+    );
+    await flush();
+    await flush();
+
+    const radios = Array.from(
+      document.querySelectorAll<HTMLInputElement>('g-choice input'),
+    );
+    expect(radios.map((radio) => radio.checked)).toEqual([false, true]);
+    expect(saved).toEqual([]);
+    radios[0]!.click();
+    expect(saved).toEqual([{ name: 'when', value: 'A', seq: 1 }]);
+  });
+
+  it('scopes a g-custom block’s own rules to the block, the page’s own root to the block itself', async () => {
+    await run(
+      '<g-custom><style>p { color: red } body, :root { margin: 0 } html .x { color: blue }</style><p>own</p></g-custom><p>page</p>',
+    );
+
+    const style = document.querySelector('g-custom style')!;
+    const text = style.textContent;
+    expect(text).toContain('g-custom[data-g-scope="1"] p');
+    expect(text).toMatch(
+      /g-custom\[data-g-scope="1"\],\s*g-custom\[data-g-scope="1"\]\s*\{/,
+    );
+    expect(text).toContain('g-custom[data-g-scope="1"] .x');
+    expect(style.hasAttribute('media')).toBe(false);
+  });
+
+  it('adds none of it to a legacy version', () => {
+    expect(artifactRuntimeScript('report')).toBe(
+      artifactRuntimeScript('report', 'legacy'),
+    );
+    expect(artifactRuntimeScript('report')).not.toContain(
+      '---- Components ----',
+    );
+    expect(artifactRuntimeScript('report')).not.toContain("closest('g-table')");
+    expect(artifactRuntimeScript('report', 'components')).toContain(
+      '---- Components ----',
+    );
+  });
+});

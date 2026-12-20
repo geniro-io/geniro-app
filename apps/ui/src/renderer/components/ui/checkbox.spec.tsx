@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../../__tests__/mount-into-document';
 import { Checkbox, CheckIndicator, Radio } from './checkbox';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -215,5 +216,48 @@ describe('Checkbox description', () => {
     act(() => description.click());
 
     expect(onCheckedChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('a compact checkbox on a phone', () => {
+  it('keeps its own height and stretches only its press target to 40px', () => {
+    const compact = checkboxOf(
+      render(
+        <Checkbox compact checked onCheckedChange={() => {}} label="Viewed" />,
+      ),
+    );
+
+    const names = compact.className.split(' ');
+    expect(names).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+    expect(names.filter((name) => name.includes('min-h-touch'))).toEqual([]);
+  });
+
+  it('stays a 40px row when it stands in a list of its own', () => {
+    const row = checkboxOf(
+      render(<Checkbox checked onCheckedChange={() => {}} label="Digest" />),
+    );
+
+    expect(row.className.split(' ')).not.toContain('max-sm:after:h-touch');
+  });
+});
+
+describe('a phone row', () => {
+  it('stands 40px tall below sm and keeps its size from sm up, a checkbox and a radio alike', () => {
+    const checkbox = checkboxOf(
+      render(<Checkbox checked onCheckedChange={() => {}} label="Digest" />),
+    );
+    const radio = render(
+      <Radio checked onSelect={() => {}} label="Daily" />,
+    ).querySelector('[role="radio"]')!;
+
+    for (const row of [checkbox, radio]) {
+      const classes = row.className.split(' ');
+      expect(classes).toContain('max-sm:min-h-touch');
+      expect(classes.filter((name) => name.includes('min-h-touch'))).toEqual([
+        'max-sm:min-h-touch',
+      ]);
+    }
   });
 });

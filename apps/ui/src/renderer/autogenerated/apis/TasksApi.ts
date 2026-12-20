@@ -20,6 +20,7 @@ import type {
   CreateTaskDto,
   FindFinishedTasksDto,
   FinishedTasksDto,
+  LocalFileDto,
   LocalImageDto,
   MoveTaskStatusDto,
   ReconcileTasksDto,
@@ -73,6 +74,13 @@ export interface TasksApiMoveTaskStatusRequest {
 
 export interface TasksApiReadTaskRequest {
     taskId: string;
+}
+
+export interface TasksApiReadTaskFileRequest {
+    taskId: string;
+    path: string;
+    confirm?: string;
+    head?: string;
 }
 
 export interface TasksApiReadTaskImageRequest {
@@ -602,6 +610,70 @@ export class TasksApi extends runtime.BaseAPI {
      */
     async readTask(requestParameters: TasksApiReadTaskRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<TaskDto> {
         const response = await this.readTaskRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async readTaskFileRaw(requestParameters: TasksApiReadTaskFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<LocalFileDto>> {
+        if (requestParameters['taskId'] == null) {
+            throw new runtime.RequiredError(
+                'taskId',
+                'Required parameter "taskId" was null or undefined when calling readTaskFile().'
+            );
+        }
+
+        if (requestParameters['path'] == null) {
+            throw new runtime.RequiredError(
+                'path',
+                'Required parameter "path" was null or undefined when calling readTaskFile().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['path'] != null) {
+            queryParameters['path'] = requestParameters['path'];
+        }
+
+        if (requestParameters['confirm'] != null) {
+            queryParameters['confirm'] = requestParameters['confirm'];
+        }
+
+        if (requestParameters['head'] != null) {
+            queryParameters['head'] = requestParameters['head'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/tasks/{taskId}/file`;
+        urlPath = urlPath.replace(`{${"taskId"}}`, encodeURIComponent(String(requestParameters['taskId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async readTaskFile(requestParameters: TasksApiReadTaskFileRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<LocalFileDto> {
+        const response = await this.readTaskFileRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

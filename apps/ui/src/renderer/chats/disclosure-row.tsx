@@ -5,6 +5,7 @@ import { Fragment } from 'react';
 import { CopyButton } from '../components/copy-button';
 import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useThreadFlag } from './thread-ui-memory';
 
@@ -374,7 +375,7 @@ export function DisclosureRow({
           // — a left-aligned header then slid from the middle of the transcript
           // to its left edge, and the line the user pressed was no longer under
           // the pointer that pressed it.
-          quiet && 'justify-center',
+          quiet && cn('justify-center', PHONE_TOUCH_REACH_TALL_CLASS),
           quiet
             ? // No padding, no fill, no italic — a system line, indistinguishable
               // from the plain notes around it until you point at it. Hover moves
@@ -395,7 +396,9 @@ export function DisclosureRow({
         )}
         <span
           className={cn(
-            'max-w-[80%] shrink-0 truncate',
+            quiet && detail !== undefined
+              ? 'min-w-0 truncate'
+              : 'max-w-[80%] shrink-0 truncate',
             // The advisory's caption is a LABEL on a panel; the quiet row's is
             // the sentence itself, and uppercase small-caps beside the plain
             // notes around it read as a different kind of row.
@@ -406,7 +409,10 @@ export function DisclosureRow({
           {caption}
         </span>
         {detail !== undefined ? (
-          <span className={cn('min-w-0', quiet ? null : 'flex-1 text-xs')}>
+          <span
+            className={cn(
+              quiet ? 'shrink-0 whitespace-nowrap' : 'min-w-0 flex-1 text-xs',
+            )}>
             {quiet ? `· ${detail}` : detail}
           </span>
         ) : !open ? (

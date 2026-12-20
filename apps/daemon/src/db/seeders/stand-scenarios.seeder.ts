@@ -1,4 +1,10 @@
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 
@@ -37,6 +43,8 @@ import {
 } from '../../v1/agents/utils/usage-figures';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
@@ -51,6 +59,7 @@ import { ArtifactShare } from '../../v1/shares/entity/artifact-share.entity';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { TeamLedgerService } from '../../v1/stats/services/team-ledger.service';
 import { Task } from '../../v1/tasks/entity/task.entity';
@@ -60,7 +69,11 @@ import {
   readTeamSnapshot,
   teamSnapshotOf,
 } from '../../v1/teams/utils/team-snapshot';
-import { ARTIFACT_LOOK_PAGES } from './artifact-looks-pages';
+import {
+  ARTIFACT_COMPONENT_PAGES,
+  ARTIFACT_LOOK_PAGES,
+} from './artifact-looks-pages';
+import { writeChangesRepo } from './fixture-changes-repo';
 import {
   finishReadme,
   README_RELEASE_RUN_ID,
@@ -93,6 +106,7 @@ import {
   gallery,
   gitlabMergeRequestRef,
   glabMrCreate,
+  type PullRequestRef,
   reply,
   REPO_ROOT,
   say,
@@ -168,9 +182,13 @@ export const STAND_SCENARIO_NAMES = [
   'relay-thread',
   'crowded-threads',
   'pinned-cards',
+  'question-above-page',
   'artifact-looks',
+  'file-links',
   'long-lists',
+  'agent-authored',
   'team-analysis-runs',
+  'changes-by-pr',
   'readme',
 ] as const;
 
@@ -258,6 +276,15 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
       id: { $like: `${STAND_PREFIX}%` },
     });
     await em.nativeDelete(Schedule, { id: { $like: `${STAND_PREFIX}%` } });
+    await em.nativeDelete(KnowledgeRevision, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(KnowledgeDocument, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
+    await em.nativeDelete(MemberAssessmentRecord, {
+      id: { $like: `${STAND_PREFIX}%` },
+    });
     const cwd = seedCwd();
     const userDataDir = context.userDataDir ?? environment.userDataDir;
     for (const store of ['attachments', 'artifacts']) {
@@ -288,7 +315,10 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     if (context.scenarios.includes('crowded-threads')) {
       await saveLibraryTeam(context.teamsDir, CROWDED_TEAM_ID, CROWDED_TEAM);
     }
-    if (context.scenarios.includes('team-analysis-runs')) {
+    if (
+      context.scenarios.includes('team-analysis-runs') ||
+      context.scenarios.includes('agent-authored')
+    ) {
       await saveLibraryTeam(context.teamsDir, ANALYSIS_TEAM_ID, ANALYSIS_TEAM);
     }
     if (context.scenarios.includes('readme')) {
@@ -423,8 +453,12 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'relay-thread': writeRelayThread,
   'crowded-threads': writeCrowdedThreads,
   'pinned-cards': writePinnedCards,
+  'question-above-page': writeQuestionAbovePage,
   'artifact-looks': writeArtifactLooks,
+  'file-links': writeFileLinks,
   'long-lists': writeLongLists,
+  'agent-authored': writeAgentAuthored,
+  'changes-by-pr': writeChangesByPullRequest,
   readme: writeReadme,
 };
 
@@ -2525,12 +2559,14 @@ function writeSeededPage(
   pageId: string,
   html: string,
   kind: ArtifactKind,
+  formatFrom?: number,
 ): string {
   const key = mintToken();
   writePage(join(userDataDir, 'artifacts', runId, pageId), html, {
     key,
     version: 1,
     kind,
+    ...(formatFrom === undefined ? {} : { formatFrom }),
   });
   return key;
 }
@@ -2872,14 +2908,17 @@ function writeInboxCards(
 
 /**
  * One finished thread publishing the same kind of content in three looks, and
- * the journal once more as a prototype, for judging the house style side by side.
+ * the journal once more as a prototype, for judging the house style side by side;
+ * then three pages of the component format (`formatFrom: 1`, as the store marks
+ * a whole page published once the set existed): every component with long
+ * content, every one empty, and the five-column release table.
  */
 function writeArtifactLooks(
   em: EntityManager,
   cwd: string,
   userDataDir: string,
 ): void {
-  const pages: [string, string, string, ArtifactKind][] = [
+  const pages: [string, string, string, ArtifactKind, number?][] = [
     ['looks-journal', 'Quarterly notes', ARTIFACT_LOOK_PAGES.journal, 'report'],
     ['looks-neon', 'Deploy 142', ARTIFACT_LOOK_PAGES.neon, 'report'],
     [
@@ -2894,6 +2933,27 @@ function writeArtifactLooks(
       ARTIFACT_LOOK_PAGES.journal,
       'prototype',
     ],
+    [
+      'components-catalog',
+      'Каталог компонентов',
+      ARTIFACT_COMPONENT_PAGES.catalog,
+      'report',
+      1,
+    ],
+    [
+      'components-empty',
+      'Каталог — пусто',
+      ARTIFACT_COMPONENT_PAGES.empty,
+      'report',
+      1,
+    ],
+    [
+      'components-release',
+      'Проверка релиза',
+      ARTIFACT_COMPONENT_PAGES.release,
+      'acceptance',
+      1,
+    ],
   ];
   writeFinishedThread(em, cwd, {
     id: 'stand-artifact-looks',
@@ -2904,14 +2964,23 @@ function writeArtifactLooks(
       say(
         'Publish the quarterly notes, the deploy status and the sprint board.',
       ),
-      ...pages.map(([id, title, html, kind]) =>
+      ...pages.map(([id, title, html, kind, formatFrom]) =>
         pageRow(
           id,
           title,
-          kind === 'prototype'
-            ? 'The journal look, kept as a mockup.'
-            : 'Written in a look of its own.',
-          writeSeededPage(userDataDir, ARTIFACT_LOOKS_RUN_ID, id, html, kind),
+          formatFrom !== undefined
+            ? 'Built from the page components.'
+            : kind === 'prototype'
+              ? 'The journal look, kept as a mockup.'
+              : 'Written in a look of its own.',
+          writeSeededPage(
+            userDataDir,
+            ARTIFACT_LOOKS_RUN_ID,
+            id,
+            html,
+            kind,
+            formatFrom,
+          ),
           kind,
         ),
       ),
@@ -2920,6 +2989,257 @@ function writeArtifactLooks(
     needsYou: '',
     report: 'The three pages are up, with the journal once more as a mockup.',
   });
+}
+
+/** A system file outside every seeded folder, plain text and harmless, for the viewer's question. */
+const FILE_LINKS_OUTSIDE = '/etc/shells';
+
+const LINK_LONG_PATH =
+  '/Users/someone/Desktop/Projects/Geniro/geniro-app/apps/daemon/src/v1/agents/services/long-directory-name-for-the-wrap-check/gateway-client.ts';
+const LINK_LONG_URL =
+  'https://ticktick.com/webapp/#p/69981be521481104e25a00d1/tasks/6a744fe9556d915e8f3c2a6d/details/long-address-with-no-space-in-it';
+
+/**
+ * One finished thread whose last reply links a file of every kind the viewer
+ * draws or hands to Finder, in its own folder, and a Done card on a board
+ * whose report links the same report: Markdown, code, JSON, YAML, CSV, a log,
+ * a diff, HTML, SVG, a picture, a video, a folder, an `.env`, a file past
+ * the viewer's size limit, a missing file and one outside the folders. Two
+ * more chats stand beside it: long labels, a long path and URL, files and a
+ * folder with no extension and blanked addresses; and a reply whose preview
+ * holds links.
+ */
+function writeFileLinks(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const at = new Date();
+  const folder = standProjectFolder(userDataDir, 'file-links');
+  const file = writeFileLinkFiles(folder);
+  const project = writeBoardProject(
+    em,
+    {
+      key: 'files',
+      name: 'Release notes',
+      taskKey: 'REL',
+      folder,
+      taskCounter: 1,
+      autopilotEnabled: false,
+    },
+    at,
+  );
+  const links = [
+    '## Release 4.2 — files',
+    '',
+    `- [Release report](${file('release report.md')})`,
+    `- [Gateway client](${file('src/gateway-client.ts')})`,
+    `- [Retry settings](${file('config/retry.json')})`,
+    `- [Deploy config](${file('config/deploy.yaml')})`,
+    `- [Latency table](${file('data/latency.csv')})`,
+    `- [Test run log](${file('logs/test-run.log')})`,
+    `- [Patch](${file('changes.diff')})`,
+    `- [Preview page](${file('preview/index.html')})`,
+    `- [Logo](${file('assets/logo.svg')})`,
+    `- [Sign-in screenshot](${file('assets/sign-in.png')})`,
+    `- [Old screenshot](${file('assets/old-screenshot.png')})`,
+    `- [Demo video](${file('assets/demo.mp4')})`,
+    `- [Assets folder](${file('assets')}/)`,
+    `- [Full trace, in the app](open:${file('logs/trace.log')})`,
+    `- [Server log, 1.9 MB](${file('logs/server.log')})`,
+    `- [Release notes, 250 KB](${file('docs/release-notes.md')})`,
+    `- [Long release notes, 1.9 MB](${file('docs/release-notes-long.md')})`,
+    `- [Report, in Finder](reveal:${join(folder, 'release report.md')})`,
+    `- [Environment](${file('.env')})`,
+    `- [Old notes](${file('notes/removed.md')})`,
+    `- [Shells list](open:${FILE_LINKS_OUTSIDE})`,
+    `- [Geniro settings](${join(userDataDir, 'settings.json')})`,
+  ].join('\n');
+  writeChat(em, {
+    id: 'stand-board-files',
+    title: 'Release 4.2 files',
+    minutesAgo: 3,
+    cwd: folder,
+    items: [
+      say('Write the release report and link every file you made.'),
+      reply(links),
+      turnComplete(),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-board-link-text',
+    title: 'Link labels and no-extension files',
+    minutesAgo: 4,
+    cwd: folder,
+    items: [
+      say(
+        'Link the logs, the deploy script, the build folder and the pull request.',
+      ),
+      reply(
+        [
+          `- [Test run log of the nightly release candidate build with every suite included and the retries](${file('logs/test-run.log')})`,
+          `- [${LINK_LONG_PATH}](${file('src/gateway-client.ts')})`,
+          `- ${LINK_LONG_URL}`,
+          '- [PR 752: fix(ui): open text files agents link inside the app](https://github.com/geniro-io/geniro-app/pull/752)',
+          `- [Deploy script, no extension](${file('bin/deploy')})`,
+          `- [Build folder, no extension](${file('build')})`,
+          `- [Shells list, no prefix](${FILE_LINKS_OUTSIDE})`,
+          '- [Sanitised script](javascript:alert(1))',
+          '- [Sanitised host](open://example.host/x)',
+        ].join('\n'),
+      ),
+      turnComplete(),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-board-link-preview',
+    title: 'Preview of a message with links',
+    minutesAgo: 5,
+    cwd: folder,
+    items: [
+      say('Write the report and link it.'),
+      reply(
+        [
+          '## Release 4.2 report',
+          '',
+          'The retry policy is in and the suites are green, so the release can go out once the checks below are read.',
+          '',
+          `- [Release report](${file('release report.md')}) with the numbers`,
+          `- [\`gateway-client.ts\`](${file('src/gateway-client.ts')}), the change itself`,
+          '- [PR 752](https://github.com/geniro-io/geniro-app/pull/752) and the CI run',
+          '',
+          '```bash',
+          'pnpm test',
+          '```',
+          '',
+          `Last, the [demo video](${file('assets/demo.mp4')}) and the [test run log](${file('logs/test-run.log')}).`,
+        ].join('\n'),
+      ),
+      turnComplete(),
+    ],
+  });
+  writeBoardCard(
+    em,
+    project,
+    {
+      key: 'files',
+      number: 1,
+      title: 'Write the release 4.2 report',
+      status: 'done',
+      report: {
+        markdown: `The report is written: [release report](${file('release report.md')}), with the [test run log](${file('logs/test-run.log')}) and the [demo video](${file('assets/demo.mp4')}).`,
+        reportedAt: new Date(at.getTime() - 2 * 60_000),
+      },
+    },
+    at,
+  );
+}
+
+/** Writes the linked files into `folder`; answers each one's path, the angle-bracket form for one with a space. */
+/** `sections` Markdown sections of release notes, about 220 bytes each, for the viewer's long-file checks. */
+function releaseNotes(sections: number): string {
+  return Array.from({ length: sections }, (_, index) =>
+    [
+      `## Change ${index + 1}`,
+      '',
+      'The gateway client **retries** on 429 and 503 with backoff, and logs each wait.',
+      '',
+      '- one retry policy for every endpoint',
+      '- waits of 1, 4 and 16 seconds',
+      '',
+      '```ts',
+      'await client.send(request, { retries: 3 });',
+      '```',
+      '',
+    ].join('\n'),
+  ).join('\n');
+}
+
+function writeFileLinkFiles(folder: string): (name: string) => string {
+  const files: Record<string, string | Buffer> = {
+    'release report.md': [
+      '# Release 4.2',
+      '',
+      'The gateway client now **retries** on 429 with backoff.',
+      '',
+      '## Checks',
+      '',
+      '| Check | Result |',
+      '| --- | --- |',
+      '| Unit tests | 412 passed |',
+      '| Smoke run | green |',
+      '',
+      '```ts',
+      'await client.send(request, { retries: 3 });',
+      '```',
+      '',
+    ].join('\n'),
+    'src/gateway-client.ts': [
+      "import { setTimeout as wait } from 'node:timers/promises';",
+      '',
+      'export async function send(request: Request, retries = 3): Promise<Response> {',
+      '  for (let attempt = 0; ; attempt += 1) {',
+      '    const response = await fetch(request);',
+      '    if (response.status !== 429 || attempt === retries) {',
+      '      return response;',
+      '    }',
+      '    await wait(1000 * 4 ** attempt);',
+      '  }',
+      '}',
+      '',
+    ].join('\n'),
+    'config/retry.json': `${JSON.stringify({ retries: 3, backoffMs: [1000, 4000, 16000], on: [429, 503] }, null, 2)}\n`,
+    'config/deploy.yaml':
+      'service: gateway\nreplicas: 3\nprobe:\n  path: /health\n  intervalSeconds: 10\n',
+    'data/latency.csv':
+      'endpoint,p50_ms,p95_ms\n/v1/send,42,118\n/v1/status,8,21\n',
+    'logs/test-run.log': Array.from(
+      { length: 60 },
+      (_, index) =>
+        `2026-12-17T10:${String(index).padStart(2, '0')}:00Z info suite ${index + 1} passed`,
+    ).join('\n'),
+    'logs/trace.log': `${'trace line with nothing secret in it\n'.repeat(80_000)}`,
+    'logs/server.log': Array.from(
+      { length: 34_000 },
+      (_, index) =>
+        `2026-12-17T10:00:00Z info request ${index + 1} /v1/send 200 42ms`,
+    ).join('\n'),
+    'docs/release-notes.md': releaseNotes(1_150),
+    'docs/release-notes-long.md': releaseNotes(9_000),
+    'changes.diff': [
+      '--- a/src/gateway-client.ts',
+      '+++ b/src/gateway-client.ts',
+      '@@ -1,3 +1,4 @@',
+      "+import { setTimeout as wait } from 'node:timers/promises';",
+      ' export async function send(request: Request): Promise<Response> {',
+      '-  return fetch(request);',
+      '+  return retry(request);',
+      ' }',
+      '',
+    ].join('\n'),
+    'preview/index.html':
+      '<!doctype html>\n<title>Preview</title>\n<script>document.title = "ran"</script>\n<p>Release 4.2</p>\n',
+    'assets/logo.svg':
+      '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>\n',
+    'assets/sign-in.png': syntheticScreenshot(480, 300),
+    'assets/demo.mp4': Buffer.from([0, 0, 0, 24, 102, 116, 121, 112]),
+    'bin/deploy': '#!/bin/sh\necho deploying the gateway\n',
+    'build/app.js': 'console.log("built");\n',
+    '.env': 'API_KEY=demo-not-a-real-key\n',
+  };
+  for (const [name, contents] of Object.entries(files)) {
+    const path = join(folder, name);
+    mkdirSync(join(path, '..'), { recursive: true });
+    writeFileSync(path, contents);
+  }
+  rmSync(join(folder, 'notes'), { recursive: true, force: true });
+  const notAPicture = join(folder, 'assets', 'old-screenshot.png');
+  rmSync(notAPicture, { force: true });
+  symlinkSync(join(folder, 'logs', 'test-run.log'), notAPicture);
+  return (name) => {
+    const path = join(folder, name);
+    return /\s/.test(path) ? `<${path}>` : path;
+  };
 }
 
 /** A `show_artifact` row announcing a page of a solo thread, with the kind it was published as. */
@@ -3026,6 +3346,61 @@ function writeCrowdedThreads(
       },
       at,
     );
+  });
+}
+
+const geniroPullRequest = (number: number): PullRequestRef => ({
+  owner: 'geniro-io',
+  repo: 'geniro-app',
+  number,
+  url: `https://github.com/geniro-io/geniro-app/pull/${number}`,
+});
+
+/**
+ * A thread with two merged pull requests of the public geniro-app repository,
+ * a merge request on a GitLab host nobody is signed in to and work of its own
+ * in its folder, and an archived thread whose folder is gone: the review
+ * screen's roots, read from the user's own `gh` and `glab`.
+ */
+function writeChangesByPullRequest(
+  em: EntityManager,
+  _cwd: string,
+  userDataDir: string,
+): void {
+  const folder = standProjectFolder(userDataDir, 'changes-by-pr');
+  const startSha = writeChangesRepo(folder);
+  writeChat(em, {
+    id: 'stand-changes-by-pr',
+    title: 'Changes by pull request',
+    minutesAgo: 1,
+    cwd: folder,
+    pullRequests: [
+      geniroPullRequest(1014),
+      geniroPullRequest(1015),
+      gitlabMergeRequestRef(),
+    ],
+    extra: { startSha },
+    items: [
+      say('Ship the two Stop fixes and the merge request.'),
+      reply('Both pull requests are merged; the merge request waits.'),
+      turnComplete(),
+    ],
+  });
+  writeChat(em, {
+    id: 'stand-changes-gone-folder',
+    title: 'Changes of a pull request whose folder is gone',
+    minutesAgo: 90,
+    cwd: standProjectFolder(userDataDir, 'removed-worktree'),
+    pullRequests: [geniroPullRequest(1013)],
+    extra: { startSha },
+    items: [
+      say('Keep the unfinished message when Stop is pressed.'),
+      reply('Merged.'),
+      turnComplete(),
+    ],
+  });
+  patchSeededRun(em, 'stand-changes-gone-folder', {
+    archivedAt: new Date(),
   });
 }
 
@@ -3232,6 +3607,34 @@ function writePinnedCards(em: EntityManager, cwd: string): void {
     items,
   });
 }
+
+/** The question-above-page chat's id, before {@link fixtureId}. */
+const QUESTION_ABOVE_PAGE_CHAT = 'stand-question-above-page';
+
+/**
+ * A chat whose two-question card waits on the user above a tail longer than a
+ * page, answerable after a boot: answered from the dock, the card leaves it for
+ * a row the window does not hold.
+ */
+function writeQuestionAbovePage(em: EntityManager, cwd: string): void {
+  const requestId = fixtureId(`${QUESTION_ABOVE_PAGE_CHAT}-question`);
+  const items = waitingQuestionItems(requestId);
+  for (let step = 1; step <= QUESTION_TAIL_STEPS; step += 1) {
+    items.push(say(`Check step ${step}.`), reply(`Step ${step} is clean.`));
+  }
+  items.push(reply('The question above still waits on you.'));
+  writeChat(em, {
+    id: QUESTION_ABOVE_PAGE_CHAT,
+    title: 'Question far above',
+    minutesAgo: 4,
+    cwd,
+    items,
+    extra: waitingQuestionExtra(requestId, WAITING_QUESTIONS),
+  });
+}
+
+/** More rows than the largest transcript page a phone reads (250). */
+const QUESTION_TAIL_STEPS = 150;
 
 /** The release card's knowledge document beside one repository instruction. */
 function pinnedRecommendations(): SeedItem {
@@ -3626,6 +4029,185 @@ function writeTeamAnalysisRuns(em: EntityManager, cwd: string): void {
       ],
     });
   }
+}
+
+const AGENT_AUTHORED_BODY = [
+  '# Release checklist',
+  '',
+  '- Run `pnpm full-check` on the release branch.',
+  '- Read the changelog fragments before the tag.',
+].join('\n');
+
+/**
+ * What an agent wrote, so every place that names the agent that wrote or judged
+ * it has a row: a knowledge document with a pending change from another CLI, a
+ * new document waiting on review, two past system analyses and a member's mark
+ * from a judge on a third CLI. The analysis team stands in the library for the mark.
+ */
+function writeAgentAuthored(em: EntityManager, cwd: string): void {
+  const text = (body: string) => ({
+    body,
+    bodyBytes: Buffer.byteLength(body),
+  });
+  const written = {
+    placeKey: 'global',
+    sourceActor: 'agent' as const,
+    sourceRunId: null,
+    approvedAt: null,
+  };
+  const checklistId = fixtureId('stand-knowledge-checklist');
+  const checklist = {
+    handle: 'release-checklist',
+    title: 'Release checklist',
+    whenToRead: 'Before cutting a release.',
+  };
+  em.create(
+    KnowledgeDocument,
+    {
+      ...written,
+      ...checklist,
+      ...text(AGENT_AUTHORED_BODY),
+      id: checklistId,
+      status: 'active',
+      rev: 1,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+    },
+    { partial: true },
+  );
+  em.create(
+    KnowledgeRevision,
+    {
+      ...written,
+      ...checklist,
+      ...text(AGENT_AUTHORED_BODY),
+      id: fixtureId('stand-knowledge-checklist-rev-1'),
+      documentId: checklistId,
+      rev: 1,
+      status: 'applied',
+      baseRev: 0,
+      sourceMemberId: null,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+      decidedAt: new Date(),
+    },
+    { partial: true },
+  );
+  em.create(
+    KnowledgeRevision,
+    {
+      ...written,
+      ...checklist,
+      ...text(
+        `${AGENT_AUTHORED_BODY}\n- Check that the release note names every new feature.`,
+      ),
+      id: fixtureId('stand-knowledge-checklist-rev-2'),
+      documentId: checklistId,
+      rev: null,
+      status: 'pending',
+      baseRev: 1,
+      sourceMemberId: null,
+      sourceAgentKind: AgentKind.CursorAgent,
+      sourceModel: 'gpt-5',
+    },
+    { partial: true },
+  );
+  const commitStyle = {
+    handle: 'commit-style',
+    title: 'Commit style',
+    whenToRead: 'Before writing a commit message.',
+    ...text('# Commit style\n\nUse type(scope): subject.'),
+  };
+  em.create(
+    KnowledgeDocument,
+    {
+      ...written,
+      ...commitStyle,
+      id: fixtureId('stand-knowledge-commit-style'),
+      status: 'active',
+      rev: 1,
+      sourceAgentKind: AgentKind.CursorAgent,
+      sourceModel: 'gpt-5',
+    },
+    { partial: true },
+  );
+  const proposedId = fixtureId('stand-knowledge-proposed');
+  const proposed = {
+    handle: 'review-etiquette',
+    title: 'Review etiquette',
+    whenToRead: 'When answering review comments.',
+    ...text('# Review etiquette\n\nAnswer every comment, then resolve it.'),
+  };
+  em.create(
+    KnowledgeDocument,
+    {
+      ...written,
+      ...proposed,
+      id: proposedId,
+      status: 'proposed',
+      rev: 0,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+    },
+    { partial: true },
+  );
+  em.create(
+    KnowledgeRevision,
+    {
+      ...written,
+      ...proposed,
+      id: fixtureId('stand-knowledge-proposed-rev'),
+      documentId: proposedId,
+      rev: null,
+      status: 'pending',
+      baseRev: 0,
+      sourceMemberId: null,
+      sourceAgentKind: AgentKind.Claude,
+      sourceModel: 'opus',
+    },
+    { partial: true },
+  );
+  for (const [key, agentKind, minutesAgo, usage] of [
+    ['claude', AgentKind.Claude, 90, { costUsd: 1.84, durationMs: 252_000 }],
+    ['cursor', AgentKind.CursorAgent, 200, { durationMs: 252_000 }],
+  ] as const) {
+    const id = `stand-system-analysis-${key}`;
+    writeChat(em, {
+      id,
+      title: 'System analysis',
+      minutesAgo,
+      cwd,
+      agentKind,
+      items: [
+        say('Read the last week and file what Geniro should fix.'),
+        reply('Filed what the last week showed, most costly first.'),
+        { kind: 'turn_complete', payload: { usage } },
+      ],
+    });
+    patchSeededRun(em, id, { analysisPurpose: 'system' });
+  }
+  em.create(
+    MemberAssessmentRecord,
+    {
+      id: fixtureId('stand-assessment-lead'),
+      slug: ANALYSIS_TEAM_ID,
+      chatRunId: fixtureId('stand-assessment-chat'),
+      chatKind: 'analysis',
+      cardSeq: 1,
+      filedAt: new Date(Date.now() - 45 * 60_000),
+      runs: 3,
+      memberId: 'lead',
+      usefulness: 4,
+      quality: 3,
+      verdict: 'tune',
+      summary: 'Answers fast, but skips the checklist before it says done.',
+      evidence: '[]',
+      items: '[]',
+      judgeAgent: AgentKind.CursorAgent,
+      judgeModel: 'gpt-5',
+    },
+    { partial: true },
+  );
 }
 
 /** The popup's run starts this many minutes before now; every time in the timeline counts minutes from that start. */
@@ -5248,8 +5830,13 @@ function writeRelayThread(em: EntityManager, cwd: string): void {
   });
 }
 
-/** What `meta.json` holds beside a page's version: its key, its version and, when it has one, its kind. */
-type PageMeta = { key: string; version: number; kind?: ArtifactKind };
+/** What `meta.json` holds beside a page's version: its key, its version, its kind and the version its component format starts from, when it has them. */
+type PageMeta = {
+  key: string;
+  version: number;
+  kind?: ArtifactKind;
+  formatFrom?: number;
+};
 
 function writePage(dir: string, html: string, meta: PageMeta): void {
   mkdirSync(dir, { recursive: true });
@@ -5311,6 +5898,8 @@ function richThreadItems(
     ...richToolRows(),
     ...richDelegateRows(),
     ...richScriptRows(),
+    ...richFlagRows(),
+    ...richSaveRows(),
     ...richWorkflowRows(),
     ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
     ...detached(
@@ -5771,6 +6360,160 @@ function richScriptRows(): SeedItem[] {
   return rows.map(leadOf);
 }
 
+const RICH_FLAG_RECEIPT =
+  ' Every analysis of this thread reads it first. This conversation may raise 6 more.';
+
+/** Flags about instructions, one per way the row names its source. */
+function richFlagRows(): SeedItem[] {
+  const flags = [
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'The team rule demanded a fresh confirmation',
+        instructionSource: 'team',
+        sourceRef: 'stand-working-team',
+      },
+      receipt: 'Flag F-8d60c7 recorded.',
+    },
+    {
+      input: {
+        cost: 'work',
+        minutesLost: 12,
+        category: 'user_instructions',
+        summary: 'The project says to file every larger or unrelated defect',
+        detail: 'Three cards were filed that nobody asked for.',
+        instructionSource: 'project',
+        sourceRef:
+          '/Users/someone/Projects/a-project-with-a-very-long-name/.claude/rules/filing-larger-or-unrelated-defects-as-board-cards.md',
+      },
+      receipt: 'Flag F-7e4a22 recorded.',
+    },
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'Used npm after the instructions said pnpm',
+      },
+      receipt:
+        'Flag F-0a1b2c recorded. Its instruction source is recorded as unknown: a source counts only with a sourceRef.',
+    },
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'The reply language line was ignored',
+        instructionSource: 'user_file',
+        sourceRef: '~/.claude/CLAUDE.md',
+      },
+      receipt: 'Flag F-3fa9c1 recorded.',
+    },
+    {
+      input: { cost: 'disagreement', category: 'user_instructions' },
+      receipt:
+        'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "summary"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+      refused: true,
+    },
+  ];
+  return flags
+    .flatMap(({ input, receipt, refused }, at): SeedItem[] => {
+      const id = `rich-flag-${at + 1}`;
+      return [
+        {
+          kind: 'tool_call',
+          payload: { id, name: 'mcp__geniro__flag_issue', input },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id,
+            name: null,
+            result:
+              refused === true ? receipt : `${receipt}${RICH_FLAG_RECEIPT}`,
+            isError: refused === true,
+          },
+        },
+      ];
+    })
+    .map(leadOf);
+}
+
+const RICH_ARGUMENT_REFUSAL = (path: string): string =>
+  `INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "${path}"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]`;
+
+/** Memory and knowledge saves, refused for their arguments with a short and a long title, and one saved of each. */
+function richSaveRows(): SeedItem[] {
+  const saves = [
+    {
+      tool: 'memory_save',
+      input: { title: 'Use pnpm for installs' },
+      result: RICH_ARGUMENT_REFUSAL('body'),
+      isError: true,
+    },
+    {
+      tool: 'memory_save',
+      input: {
+        title:
+          'Run the payment tests against the gateway fake and keep retries off in tests',
+      },
+      result: RICH_ARGUMENT_REFUSAL('body'),
+      isError: true,
+    },
+    {
+      tool: 'memory_save',
+      input: {
+        title: 'Use pnpm for installs',
+        body: 'Installs go through pnpm.',
+      },
+      result: 'Saved m7 (rev 1, this project, project) — Use pnpm for installs',
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title: 'Commit format',
+        whenToRead: 'Writing a commit.',
+        body: 'Commits are conventional.',
+        reason: 'Agents kept guessing the format.',
+      },
+      result:
+        'Saved `commit-format` at rev 1. Agents read it now, marked unreviewed.',
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: { title: 'Commit format' },
+      result: RICH_ARGUMENT_REFUSAL('whenToRead'),
+      isError: true,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title:
+          'How a release is cut, checked and rolled back on the staging cluster',
+      },
+      result: RICH_ARGUMENT_REFUSAL('whenToRead'),
+      isError: true,
+    },
+  ];
+  const rows: SeedItem[] = saves.flatMap(
+    ({ tool, input, result, isError }, at): SeedItem[] => {
+      const id = `rich-save-${at + 1}`;
+      return [
+        {
+          kind: 'tool_call',
+          payload: { id, name: `mcp__geniro__${tool}`, input },
+        },
+        {
+          kind: 'tool_result',
+          payload: { id, name: null, result, isError },
+        },
+      ];
+    },
+  );
+  return rows.map(leadOf);
+}
+
 /** A dynamic workflow with three agents, one of them failed. */
 function richWorkflowRows(): SeedItem[] {
   const id = 'rich-workflow';
@@ -5891,7 +6634,12 @@ function richMemberNoteRows(afterSecondsAgo: number): SeedItem[] {
         },
       ],
     }),
-    builder('system', { ...late, woke: true, lateResult: true }),
+    builder('system', {
+      ...late,
+      woke: true,
+      lateResult: true,
+      lateResultTools: ['call_agent'],
+    }),
   ];
   return rows.map((row, index) => ({
     ...row,
@@ -5930,6 +6678,14 @@ function richBuilderCall(): SeedItem[] {
       'message',
       { text: 'Reading the charge path before I touch it.' },
       'assistant',
+    ),
+    builder(
+      'task_list',
+      taskList([
+        { id: '1', title: 'Read the charge path', status: 'completed' },
+        { id: '2', title: 'Reuse the order key', status: 'completed' },
+        { id: '3', title: 'Test the parked order', status: 'completed' },
+      ]).payload as Record<string, unknown>,
     ),
     builder('tool_call', {
       id: 'rich-builder-read',

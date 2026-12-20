@@ -231,7 +231,7 @@ async function folderOf(
 
 /**
  * The script's `fs` namespace, served by the daemon under the turn's folders
- * (`read-roots.ts`): reading and searching files while its switch,
+ * (`agents/utils/read-roots.ts`): reading and searching files while its switch,
  * `codeModeBridges.files`, is on, and changing them — each change held to the
  * run's policy like a command (`CodeModeService`) — while
  * `codeModeBridges.edits` is.

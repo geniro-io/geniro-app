@@ -1,6 +1,7 @@
 import { Folder } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 
+import { AgentIdentityContext } from '../agent-identity';
 import {
   type CreateTaskDto,
   type ProjectDto,
@@ -229,8 +230,13 @@ export function NewTaskDialog({
   };
 
   const phone = useNarrowViewport();
+  const identities = useContext(AgentIdentityContext);
   const own = targetOf(draft);
-  const who = targetLabel(own ?? context.project.target, context.teams ?? []);
+  const who = targetLabel(
+    own ?? context.project.target,
+    context.teams ?? [],
+    identities,
+  );
   const where = draft.folder ?? context.project.folder;
   const attachedCount = files.length + uploads.length;
   const submitButton = (

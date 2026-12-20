@@ -43,14 +43,26 @@ import { GoalDao } from '../dao/goal.dao';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
+import { agentFlagSourceClaim } from '../utils/agent-flags';
 import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
+import {
+  beforeDeadline,
+  budgetedReads,
+  pastDeadline,
+  RUN_OUT_OF_TIME,
+} from '../utils/before-deadline';
 import { callWorkedMsByStart } from '../utils/call-worked';
 import { collapseImageBlocks } from '../utils/collapse-image-blocks';
 import { shownToolUsage, toolUsageIn } from '../utils/digest-tool-usage';
 import { eventLoopSlicer } from '../utils/event-loop-slices';
-import { failedCallErrors } from '../utils/failed-call-errors';
-import { type FailedCall, groupFailures } from '../utils/failure-groups';
+import { failedCallReadings } from '../utils/failed-call-errors';
+import {
+  errorCodeOf,
+  type FailedCall,
+  groupFailures,
+} from '../utils/failure-groups';
+import { handedOnCallOf, handsOnCall } from '../utils/failure-incidents';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { payloadFieldText, toolResultText } from '../utils/payload-field-text';
 import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
@@ -80,6 +92,7 @@ import {
   versionRef,
 } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
+import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import { toolMetricOf } from '../utils/tool-metric';
 import { USAGE_ITEM_KINDS } from '../utils/usage-figures';
 import { sizedUserInstructionFiles } from '../utils/user-instruction-files';
@@ -91,6 +104,7 @@ import {
   type RunAtSnapshot,
   type RunPullRequestLife,
 } from './pull-request-after-done.service';
+import { OPEN_LIFECYCLE_TTL_MS } from './pull-request-lifecycle.service';
 import { RunKindRowsCache } from './run-kind-rows.cache';
 import {
   type RunOutcomeHistory,
@@ -100,6 +114,16 @@ import { ThreadTimelineService } from './thread-timeline.service';
 
 /** The overview's byte budget — small enough to read whole, first. */
 export const OVERVIEW_BYTES = 12_000;
+
+/**
+ * What is left of the shortest tool-call window after GitHub is asked about
+ * the pull requests of a read: the answer is assembled, masked and carried
+ * back, and a `gh` call cut at the deadline is killed, in that time.
+ */
+export const LIFECYCLE_READ_MARGIN_MS = 6_000;
+
+/** How many of the pull requests an answer could not read it names one by one. */
+const NOT_READ_LISTED = 30;
 
 /** A goal's evidence as an overview past its budget quotes it. */
 const OVERVIEW_GOAL_EVIDENCE_CHARS = 300;
@@ -135,7 +159,7 @@ const SPAN_TEXT_WINDOW = 40;
 const USER_MESSAGE_CHARS = 400;
 
 const FAILURES_NOTE =
-  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
+  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. An execute is signed by what its script ended in, never by the answer that carries it: its group names errorCode and rootTool — the tool whose refusal the script handed on (read even when tool= narrows the answer; null when that call left no failed result), or execute itself for the script's own error — and the same words from two causes are two groups. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
 
 const USER_MESSAGES_NOTE = `Every message the user sent in the threads read, oldest first per thread, each clipped to ${USER_MESSAGE_CHARS} characters with a pointer to view=item for the rest. Cards the user answered and approvals are not messages: view=items runId=… reads around one.`;
 
@@ -172,19 +196,28 @@ function iso(ms: number): string {
  * recognises), a message reduced to what it said.
  */
 function payloadText(payload: string): string {
+  return payloadPage(payload).text;
+}
+
+/** {@link payloadText}, and whether that text is JSON or what a message said. */
+function payloadPage(payload: string): {
+  text: string;
+  pageKind: AnalysisChunkKind;
+} {
   let parsed: unknown;
   try {
     parsed = JSON.parse(payload);
   } catch {
-    return redactSecrets(payload);
+    return { text: redactSecrets(payload), pageKind: 'textChunk' };
   }
   const collapsed = collapseImageBlocks(parsed);
   const record = asRecord(collapsed);
-  const text =
-    record !== null && typeof record.text === 'string'
-      ? record.text
-      : JSON.stringify(collapsed);
-  return redactSecrets(text);
+  return record !== null && typeof record.text === 'string'
+    ? { text: redactSecrets(record.text), pageKind: 'textChunk' }
+    : {
+        text: redactSecrets(JSON.stringify(collapsed)),
+        pageKind: 'jsonChunk',
+      };
 }
 
 /** A JSON answer with every registered secret masked in its values. */
@@ -277,6 +310,66 @@ function pullRequestAsked(named: string): PullRequestAsked | null {
 }
 
 /**
+ * Which pull requests an answer could not read in its time, and how to go on;
+ * null when it read every one it could.
+ */
+function notReadPullRequests(
+  lives: ReadonlyMap<string, readonly RunPullRequestLife[]>,
+): Answer | null {
+  const spent = new Map<string, string>();
+  for (const [runId, entries] of lives) {
+    for (const { key, read } of entries) {
+      if (
+        'unavailable' in read &&
+        read.unavailable === 'read-budget-spent' &&
+        !spent.has(key)
+      ) {
+        spent.set(key, runId);
+      }
+    }
+  }
+  if (spent.size === 0) {
+    return null;
+  }
+  return {
+    count: spent.size,
+    listed: [...spent]
+      .slice(0, NOT_READ_LISTED)
+      .map(([pullRequest, runId]) => ({ pullRequest, runId })),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so GitHub and GitLab were not asked about these pull requests in time: their entries read lifecycle: null, lifecycleUnavailable: read-budget-spent. Not read is not zero — report them as not read, never as having no events.',
+    next: `Read the same view again: every pull request already read is kept in memory (a merged one while the daemon runs, an open one for ${OPEN_LIFECYCLE_TTL_MS / 60_000} minutes), so the next read spends its time on the rest. view=pr runId=<runId> pullRequest=<pullRequest> reads one of them alone.`,
+  };
+}
+
+/** Which runs view=runs could not fold in its time, and how to go on. */
+type NotReadPart = 'versions' | 'population' | 'flags';
+
+const NOT_READ_PARTS: Record<NotReadPart, string> = {
+  versions:
+    'the team’s version numbers: each version is named by its hash alone',
+  population:
+    'the team’s population: population is null here, which means unknown, not none',
+  flags:
+    'the runs’ flags: no run carries a flags field, which means unknown, not zero',
+};
+
+function notReadInTime(parts: readonly NotReadPart[]): Answer {
+  return {
+    parts: parts.map((part) => NOT_READ_PARTS[part]),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so these were not read in time. Not read is not empty: read view=runs again for them.',
+  };
+}
+
+function notFoldedRuns(runIds: readonly string[]): Answer {
+  return {
+    count: runIds.length,
+    listed: runIds.slice(0, NOT_READ_LISTED),
+    why: 'This answer had to come back inside the shortest tool-call window of the agents geniro drives, so these runs were not folded in time: their entries carry notFolded: true and no figures, and versions, nodes, calls and models count only the runs folded. Not folded is not zero — report them as not read, never as runs that did nothing.',
+    next: 'view=overview runId=<runId> reads one of them alone.',
+  };
+}
+
+/**
  * A run's pull requests for view=runs: each recorded one with its newest
  * outcome's figures, then each one it only opened or touched, every one with
  * its GitHub life when that was read.
@@ -347,20 +440,32 @@ export class ThreadReaderService {
 
   constructor(
     private readonly em: EntityManager,
-    private readonly runDao: RunDao,
-    private readonly itemDao: ItemDao,
-    private readonly timelines: ThreadTimelineService,
+    private runDao: RunDao,
+    private itemDao: ItemDao,
+    private timelines: ThreadTimelineService,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly wallTurns: WallTurnDao,
-    private readonly outcomes: RunOutcomeHistoryService,
-    private readonly kindRows: RunKindRowsCache,
-    private readonly projectScope: ProjectScopeService,
-    private readonly projectChanges: ProjectInstructionChangeDao,
-    @Optional() private readonly goalDao?: GoalDao,
+    private wallTurns: WallTurnDao,
+    private outcomes: RunOutcomeHistoryService,
+    private kindRows: RunKindRowsCache,
+    private projectScope: ProjectScopeService,
+    private projectChanges: ProjectInstructionChangeDao,
+    @Optional() private goalDao?: GoalDao,
     @Optional() private readonly pullRequestLives?: PullRequestAfterDoneService,
-    @Optional() private readonly flagDao?: AgentFlagDao,
-    @Optional() private readonly heldWork?: HeldWorkService,
-  ) {}
+    @Optional() private flagDao?: AgentFlagDao,
+    @Optional() private heldWork?: HeldWorkService,
+  ) {
+    this.runDao = budgetedReads(runDao);
+    this.itemDao = budgetedReads(itemDao);
+    this.timelines = budgetedReads(timelines);
+    this.wallTurns = budgetedReads(wallTurns);
+    this.outcomes = budgetedReads(outcomes);
+    this.kindRows = budgetedReads(kindRows);
+    this.projectScope = budgetedReads(projectScope);
+    this.projectChanges = budgetedReads(projectChanges);
+    this.goalDao = goalDao && budgetedReads(goalDao);
+    this.flagDao = flagDao && budgetedReads(flagDao);
+    this.heldWork = heldWork && budgetedReads(heldWork);
+  }
 
   /**
    * What the run's agents, and geniro itself, flagged at or before the snapshot, oldest first —
@@ -374,21 +479,25 @@ export class ThreadReaderService {
       source.sourceRunId,
       source.snapshotSeq,
     );
-    return flags.map((flag) => ({
-      handle: flag.handle,
-      seq: flag.seq,
-      at: flag.occurredAt.toISOString(),
-      ...(flag.automatic && flag.memberId === null
-        ? {}
-        : { node: laneOf(flag.memberId) }),
-      ...(flag.callId === null ? {} : { callId: flag.callId }),
-      cost: flag.cost,
-      category: flag.category,
-      ...(flag.minutesLost === null ? {} : { minutesLost: flag.minutesLost }),
-      summary: flag.summary,
-      ...(flag.detail === null ? {} : { detail: flag.detail }),
-      automatic: flag.automatic,
-    }));
+    return flags.map((flag) => {
+      const claim = agentFlagSourceClaim(flag);
+      return {
+        handle: flag.handle,
+        seq: flag.seq,
+        at: flag.occurredAt.toISOString(),
+        ...(flag.automatic && flag.memberId === null
+          ? {}
+          : { node: laneOf(flag.memberId) }),
+        ...(flag.callId === null ? {} : { callId: flag.callId }),
+        cost: flag.cost,
+        category: flag.category,
+        ...(flag.minutesLost === null ? {} : { minutesLost: flag.minutesLost }),
+        summary: flag.summary,
+        ...(flag.detail === null ? {} : { detail: flag.detail }),
+        automatic: flag.automatic,
+        ...(claim === null ? {} : { sourceClaim: claim }),
+      };
+    });
   }
 
   /**
@@ -419,6 +528,8 @@ export class ThreadReaderService {
     versionIndex: TeamVersionIndexReader | null = null,
     /** Every run the team has, which the stats module measures. */
     population: TeamPopulationReader | null = null,
+    /** When the tool call began: view=runs and view=pr answer inside its window. */
+    startedAt: number = Date.now(),
   ): Promise<Answer> {
     if (args.view === 'history' || args.view === 'spend') {
       return {
@@ -464,19 +575,41 @@ export class ThreadReaderService {
             'That comparison is no longer held — read view=runs again from offset 0.',
         };
       }
+      if (kept !== null) {
+        return pagedAnswer(kept, offset);
+      }
+      const { slug, runs: analysedRuns } = turn.team;
+      const deadline = this.lifecycleDeadline(startedAt);
+      const unread: NotReadPart[] = [];
+      const optional = async <T>(
+        part: NotReadPart,
+        reader: ((slug: string) => Promise<T>) | null,
+      ): Promise<T | null> => {
+        if (reader === null) {
+          return null;
+        }
+        const value = await beforeDeadline(
+          () => reader(slug).catch(() => null),
+          deadline,
+        );
+        if (value === RUN_OUT_OF_TIME) {
+          unread.push(part);
+          return null;
+        }
+        return value;
+      };
+      const index = await optional('versions', versionIndex);
+      const counted = await optional('population', population);
       return pagedAnswer(
-        kept ??
-          (await this.runs(
-            key,
-            turn.team.slug,
-            turn.team.runs,
-            versionIndex === null
-              ? null
-              : await versionIndex(turn.team.slug).catch(() => null),
-            population === null
-              ? null
-              : await population(turn.team.slug).catch(() => null),
-          )),
+        await this.runs(
+          key,
+          slug,
+          analysedRuns,
+          index,
+          counted,
+          deadline,
+          unread,
+        ),
         offset,
       );
     }
@@ -508,7 +641,13 @@ export class ThreadReaderService {
         return this.item(source, args, em);
       case 'pr':
         return pagedAnswer(
-          await this.pullRequest(source, run, args.pullRequest, em),
+          await this.pullRequest(
+            source,
+            run,
+            args.pullRequest,
+            em,
+            this.lifecycleDeadline(startedAt),
+          ),
           args.offset ?? 0,
         );
       case 'team':
@@ -741,49 +880,127 @@ export class ThreadReaderService {
     });
   }
 
-  async foldRuns(analysedRuns: readonly AnalysedRun[]): Promise<RunFold[]> {
+  /**
+   * Each analysed run's row, null for one that is gone. Past `deadline` the
+   * rest are not read and come back late, with no row.
+   */
+  async analysedRows(
+    analysedRuns: readonly AnalysedRun[],
+    deadline?: number,
+  ): Promise<Pick<RunFold, 'analysed' | 'run' | 'late'>[]> {
+    const em = this.em.fork();
+    const rows: Pick<RunFold, 'analysed' | 'run' | 'late'>[] = [];
+    let spent = false;
+    for (const analysed of analysedRuns) {
+      const run: Run | null | typeof RUN_OUT_OF_TIME = spent
+        ? RUN_OUT_OF_TIME
+        : await beforeDeadline(
+            () => this.runDao.getById(analysed.runId, em),
+            deadline,
+          );
+      spent = run === RUN_OUT_OF_TIME;
+      rows.push(
+        run === RUN_OUT_OF_TIME
+          ? { analysed, run: null, late: true }
+          : { analysed, run },
+      );
+    }
+    return rows;
+  }
+
+  /**
+   * Each analysed run folded at its snapshot; `rows`, when given, are the runs
+   * already read. With a `deadline`, the clock is read before every step and
+   * no step starts past it; a wait ends at it, and a value that comes after it
+   * is dropped. The run then being read and every run after it come back
+   * late (`run` null when its row was not read either). A step that holds
+   * the event loop (a synchronous database read) cannot be cut short, so the
+   * answer can come one such step after `deadline`, never with its value.
+   */
+  async foldRuns(
+    analysedRuns: readonly AnalysedRun[],
+    rows?: readonly Pick<RunFold, 'analysed' | 'run' | 'late'>[],
+    deadline?: number,
+  ): Promise<RunFold[]> {
     const em = this.em.fork();
     const folds: RunFold[] = [];
-    for (const analysed of analysedRuns) {
-      const run = await this.runDao.getById(analysed.runId, em);
+    let spent = false;
+    for (const [at, analysed] of analysedRuns.entries()) {
+      const given =
+        rows?.[at]?.analysed.runId === analysed.runId ? rows[at] : undefined;
+      const run: Run | null | typeof RUN_OUT_OF_TIME =
+        spent || given?.late === true
+          ? RUN_OUT_OF_TIME
+          : given !== undefined
+            ? given.run
+            : await beforeDeadline(
+                () => this.runDao.getById(analysed.runId, em),
+                deadline,
+              );
       if (run === null) {
         folds.push({ analysed, run: null, folded: null });
         continue;
       }
-      const reading = await this.timelines.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        analysed.working,
+      if (run === RUN_OUT_OF_TIME) {
+        spent = true;
+        folds.push({ analysed, run: null, folded: null, late: true });
+        continue;
+      }
+      const folded = await beforeDeadline(
+        () => this.foldRun(analysed, run, em, deadline),
+        deadline,
       );
-      folds.push({
-        analysed,
-        run,
-        folded:
-          reading === null
-            ? null
-            : {
-                runId: run.id,
-                turns: reading.fold.turns,
-                lanes: reading.fold.lanes,
-                calls: reading.fold.calls,
-                wallWorkedMs: await this.wallTurns.nodeSums(
-                  analysed.runId,
-                  em,
-                  analysed.snapshotSeq,
-                ),
-                callWorkedMs: await this.callWorkedMs(
-                  analysed.runId,
-                  analysed.snapshotSeq,
-                  em,
-                ),
-                costUsd: reading.fold.totals.costUsd,
-                version: snapshotVersion(baseTeamSnapshotOf(run)),
-                ...configuredModels(run.teamSnapshot),
-                timeline: reading.timeline,
-              },
-      });
+      if (folded === RUN_OUT_OF_TIME) {
+        spent = true;
+        folds.push({ analysed, run, folded: null, late: true });
+        continue;
+      }
+      folds.push({ analysed, run, folded });
     }
     return folds;
+  }
+
+  private async foldRun(
+    analysed: AnalysedRun,
+    run: Run,
+    em: EntityManager,
+    deadline: number | undefined,
+  ): Promise<FoldedRun | null | typeof RUN_OUT_OF_TIME> {
+    const reading = await this.timelines.read(
+      analysed.runId,
+      analysed.snapshotSeq,
+      analysed.working,
+    );
+    if (reading === null) {
+      return null;
+    }
+    if (pastDeadline(deadline)) {
+      return RUN_OUT_OF_TIME;
+    }
+    const wallWorkedMs = await this.wallTurns.nodeSums(
+      analysed.runId,
+      em,
+      analysed.snapshotSeq,
+    );
+    if (pastDeadline(deadline)) {
+      return RUN_OUT_OF_TIME;
+    }
+    return {
+      runId: run.id,
+      turns: reading.fold.turns,
+      lanes: reading.fold.lanes,
+      calls: reading.fold.calls,
+      wallWorkedMs,
+      callWorkedMs: await this.callWorkedMs(
+        analysed.runId,
+        analysed.snapshotSeq,
+        em,
+      ),
+      costUsd: reading.fold.totals.costUsd,
+      version: snapshotVersion(baseTeamSnapshotOf(run)),
+      ...configuredModels(run.teamSnapshot),
+      timeline: reading.timeline,
+    };
   }
 
   /**
@@ -797,6 +1014,7 @@ export class ThreadReaderService {
     run: Run,
     named: string | undefined,
     em: EntityManager,
+    deadline: number,
   ): Promise<Answer> {
     if (this.pullRequestLives === undefined) {
       return {
@@ -815,26 +1033,28 @@ export class ThreadReaderService {
       outcomes: outcomes.pullRequests,
     };
     if (named === undefined) {
-      const lives = await this.livesOf([atSnapshot]);
+      const lives = await this.livesOf([atSnapshot], deadline);
+      const notRead = notReadPullRequests(lives);
       return maskedAnswer({
         runId: run.id,
         pullRequests: pullRequestEntries(
           outcomes.pullRequests,
           lives.get(run.id) ?? [],
         ),
+        ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
         next: 'view=pr pullRequest=<owner/repo#N> (GitLab: <host/group/project!N>) is one of them as a timeline beside the run.',
       });
     }
     const candidates =
-      (await this.pullRequestLives.forRuns([atSnapshot], () => false)).get(
-        run.id,
-      ) ?? [];
+      (
+        await this.pullRequestLives.forRuns([atSnapshot], deadline, () => false)
+      ).get(run.id) ?? [];
     const asked = pullRequestAsked(named);
     const match = asked === null ? null : matchPullRequest(asked, candidates);
     const mentioned =
       asked === null || match !== null
         ? null
-        : await this.pullRequestLives.mentioned(atSnapshot, asked);
+        : await this.pullRequestLives.mentioned(atSnapshot, asked, deadline);
     if (match === null && mentioned === null) {
       return {
         error: 'UNKNOWN_PULL_REQUEST',
@@ -847,6 +1067,7 @@ export class ThreadReaderService {
       (
         await this.pullRequestLives.forRuns(
           [atSnapshot],
+          deadline,
           (key) => key === match!.key,
         )
       )
@@ -904,10 +1125,15 @@ export class ThreadReaderService {
     });
   }
 
-  /** Each folded run's recorded outcomes, and its pull requests with their done marks and GitHub life. */
+  /**
+   * Each run's recorded outcomes, and its pull requests with their done marks
+   * and GitHub life. Past `deadline` no more outcomes are read: a run left
+   * without them has none in `recorded`.
+   */
   private async outcomesAndLives(
-    folds: readonly RunFold[],
+    folds: readonly Pick<RunFold, 'analysed' | 'run'>[],
     em: EntityManager,
+    deadline: number,
   ): Promise<{
     recorded: Map<string, RunOutcomeHistory>;
     lives: Map<string, RunPullRequestLife[]>;
@@ -918,11 +1144,13 @@ export class ThreadReaderService {
       if (run === null) {
         continue;
       }
-      const history = await this.outcomes.read(
-        analysed.runId,
-        analysed.snapshotSeq,
-        em,
+      const history = await beforeDeadline(
+        () => this.outcomes.read(analysed.runId, analysed.snapshotSeq, em),
+        deadline,
       );
+      if (history === RUN_OUT_OF_TIME) {
+        break;
+      }
       recorded.set(analysed.runId, history);
       runs.push({
         run,
@@ -930,14 +1158,97 @@ export class ThreadReaderService {
         outcomes: history.pullRequests,
       });
     }
-    return { recorded, lives: await this.livesOf(runs) };
+    return { recorded, lives: await this.livesOf(runs, deadline) };
   }
 
-  /** The folded runs' pull requests with their GitHub life, for the card's figures. */
+  /**
+   * The analysed runs' rows for the card, in the time a read that began at
+   * `startedAt` has: the rows it had no time for come back late.
+   */
+  cardRows(
+    analysedRuns: readonly AnalysedRun[],
+    startedAt: number,
+  ): Promise<Pick<RunFold, 'analysed' | 'run' | 'late'>[]> {
+    return this.analysedRows(analysedRuns, this.lifecycleDeadline(startedAt));
+  }
+
+  /**
+   * The analysed runs folded for the card's figures, in the same time: the
+   * runs it had no time for come back late, each with the row `rows` read for
+   * it, so a late run has no `run` only when its row was not read either.
+   */
+  async cardFolds(
+    analysedRuns: readonly AnalysedRun[],
+    rows: readonly Pick<RunFold, 'analysed' | 'run' | 'late'>[],
+    startedAt: number,
+  ): Promise<RunFold[]> {
+    const folds = await this.foldRuns(
+      analysedRuns,
+      rows,
+      this.lifecycleDeadline(startedAt),
+    );
+    return folds.map((fold, at) => {
+      const row = rows[at];
+      return fold.late === true &&
+        fold.run === null &&
+        row?.analysed.runId === fold.analysed.runId
+        ? { ...fold, run: row.run }
+        : fold;
+    });
+  }
+
+  /**
+   * What `work` answers for the card, or null when it is not started or not
+   * answered in the same time: the card's other reads end at the instant its
+   * rows, its fold and its GitHub reads end at.
+   */
+  async withinCardTime<T>(
+    work: () => Promise<T>,
+    startedAt: number,
+  ): Promise<T | null> {
+    const answer = await beforeDeadline(
+      work,
+      this.lifecycleDeadline(startedAt),
+    );
+    return answer === RUN_OUT_OF_TIME ? null : answer;
+  }
+
+  /**
+   * The analysed runs' pull requests with their GitHub life, for the card's
+   * figures, read in the time a read that began at `startedAt` has.
+   */
   async cardPullRequests(
-    folds: readonly RunFold[],
+    folds: readonly Pick<RunFold, 'analysed' | 'run'>[],
+    startedAt: number,
   ): Promise<Map<string, RunPullRequestLife[]>> {
-    return (await this.outcomesAndLives(folds, this.em.fork())).lives;
+    return (
+      await this.outcomesAndLives(
+        folds,
+        this.em.fork(),
+        this.lifecycleDeadline(startedAt),
+      )
+    ).lives;
+  }
+
+  /**
+   * The instant by which an analysis read that began at `startedAt` must have
+   * asked GitHub about every pull request it will, and folded every run it
+   * will: the shortest tool-call window any CLI geniro drives holds a call
+   * open for, less the margin the rest of the answer needs. GitHub is read
+   * beside the fold, never after it, so a slow fold leaves GitHub its whole
+   * window.
+   */
+  /** The read deadline of an analysis tool call that began at `startedAt`. */
+  readDeadline(startedAt: number): number {
+    return this.lifecycleDeadline(startedAt);
+  }
+
+  private lifecycleDeadline(startedAt: number): number {
+    return (
+      startedAt +
+      toolCallHandBackMs(this.adapters.shortestToolCallDeadlineMs()) -
+      LIFECYCLE_READ_MARGIN_MS
+    );
   }
 
   /**
@@ -946,10 +1257,11 @@ export class ThreadReaderService {
    */
   private async livesOf(
     runs: readonly RunAtSnapshot[],
+    deadline: number,
   ): Promise<Map<string, RunPullRequestLife[]>> {
     return this.pullRequestLives === undefined || runs.length === 0
       ? new Map()
-      : this.pullRequestLives.forRuns(runs);
+      : this.pullRequestLives.forRuns(runs, deadline);
   }
 
   /**
@@ -963,28 +1275,48 @@ export class ThreadReaderService {
     analysedRuns: readonly AnalysedRun[],
     index: TeamVersionIndex | null,
     population: RecommendationsTeamPopulation | null,
+    deadline: number,
+    unread: NotReadPart[],
   ): Promise<Answer> {
     const em = this.em.fork();
     const folded: FoldedRun[] = [];
     const runs: Answer[] = [];
-    const sampled = await this.foldRuns(analysedRuns);
-    const { recorded, lives } = await this.outcomesAndLives(sampled, em);
-    const flagCounts =
-      (await this.flagDao?.countsByRun(
-        analysedRuns.map((analysed) => analysed.runId),
-        em,
-      )) ?? new Map<string, number>();
-    for (const { analysed, run, folded: entry } of sampled) {
-      const flags = flagCounts.get(analysed.runId) ?? 0;
-      if (run === null) {
-        runs.push({ runId: analysed.runId, gone: true, flags });
+    const rows = await this.analysedRows(analysedRuns, deadline);
+    const [sampled, { recorded, lives }] = await Promise.all([
+      this.foldRuns(analysedRuns, rows, deadline),
+      this.outcomesAndLives(rows, em, deadline),
+    ]);
+    const notRead = notReadPullRequests(lives);
+    const counts =
+      this.flagDao === undefined
+        ? new Map<string, number>()
+        : await beforeDeadline(
+            () =>
+              this.flagDao!.countsByRun(
+                analysedRuns.map((analysed) => analysed.runId),
+                em,
+              ),
+            deadline,
+          );
+    if (counts === RUN_OUT_OF_TIME) {
+      unread.push('flags');
+    }
+    const flagsOf = (runId: string): { flags?: number } =>
+      counts === RUN_OUT_OF_TIME ? {} : { flags: counts.get(runId) ?? 0 };
+    const late: string[] = [];
+    for (const { analysed, run, folded: entry, late: cutShort } of sampled) {
+      const flags = flagsOf(analysed.runId);
+      if (cutShort === true && run === null) {
+        late.push(analysed.runId);
+        runs.push({ runId: analysed.runId, notFolded: true, ...flags });
         continue;
       }
-      const outcomes = recorded.get(analysed.runId)!;
-      const pullRequests = pullRequestEntries(
-        outcomes.pullRequests,
-        lives.get(analysed.runId) ?? null,
-      );
+      if (run === null) {
+        runs.push({ runId: analysed.runId, gone: true, ...flags });
+        continue;
+      }
+      const outcomes = recorded.get(analysed.runId);
+      const notFolded = cutShort === true || outcomes === undefined;
       const header = {
         runId: run.id,
         title: run.title,
@@ -998,9 +1330,20 @@ export class ThreadReaderService {
         ),
         snapshotSeq: analysed.snapshotSeq,
         workingAtSnapshot: analysed.working,
-        questionsAsked: outcomes.questionsAsked,
-        flags,
+        ...(outcomes === undefined
+          ? {}
+          : { questionsAsked: outcomes.questionsAsked }),
+        ...flags,
       };
+      if (notFolded) {
+        late.push(run.id);
+        runs.push({ ...header, notFolded: true });
+        continue;
+      }
+      const pullRequests = pullRequestEntries(
+        outcomes.pullRequests,
+        lives.get(analysed.runId) ?? null,
+      );
       if (entry === null) {
         runs.push({ ...header, note: 'The run has no rows yet.' });
         continue;
@@ -1020,6 +1363,9 @@ export class ThreadReaderService {
       currentVersion: index === null ? null : versionRef(index.current, index),
       runsRead: runs.length,
       population,
+      ...(notRead === null ? {} : { pullRequestsNotRead: notRead }),
+      ...(late.length === 0 ? {} : { runsNotFolded: notFoldedRuns(late) }),
+      ...(unread.length === 0 ? {} : { notReadInTime: notReadInTime(unread) }),
       runs,
       versions: versionFigures(folded, index),
       nodes: nodeFigures(folded),
@@ -1603,6 +1949,7 @@ export class ThreadReaderService {
       used += size;
     }
     return {
+      pageKind: 'records',
       total: filtered.length,
       from: start,
       spans: page,
@@ -1758,11 +2105,9 @@ export class ThreadReaderService {
           metric.server === null
             ? metric.tool
             : `mcp__${metric.server}__${metric.tool}`;
-        return named === undefined || label.toLowerCase().includes(named)
-          ? [{ span, label, resultSeq: span.resultSeq }]
-          : [];
+        return [{ span, label, resultSeq: span.resultSeq }];
       });
-      const errors = await failedCallErrors(
+      const readings = await failedCallReadings(
         this.itemDao,
         analysed.runId,
         failed.map((entry) => entry.resultSeq),
@@ -1770,14 +2115,47 @@ export class ThreadReaderService {
         em,
         yieldTurn,
       );
-      for (const { span, label, resultSeq } of failed) {
+      const read = failed.map((entry) => ({
+        ...entry,
+        reading: readings.get(entry.resultSeq) ?? null,
+      }));
+      const madeIn = new Map<
+        string,
+        { callId: string | null; error: string; label: string }[]
+      >();
+      for (const { label, reading } of read) {
+        if (reading !== null && reading.parentCallId !== null) {
+          const made = madeIn.get(reading.parentCallId) ?? [];
+          made.push({ callId: reading.callId, error: reading.error, label });
+          madeIn.set(reading.parentCallId, made);
+        }
+      }
+      for (const { span, label, resultSeq, reading } of read) {
+        if (named !== undefined && !label.toLowerCase().includes(named)) {
+          continue;
+        }
+        const failure = reading?.scriptFailure ?? null;
+        const handedOn =
+          failure === null || reading === null || reading.callId === null
+            ? undefined
+            : handedOnCallOf(failure, madeIn.get(reading.callId) ?? []);
         calls.push({
           runId: analysed.runId,
           seq: span.seq,
           resultSeq,
           at: iso(span.startMs),
           tool: label,
-          error: errors.get(resultSeq) ?? '',
+          error: failure?.message ?? reading?.error ?? '',
+          ...(failure === null
+            ? {}
+            : {
+                cause: handsOnCall(failure)
+                  ? {
+                      rootTool: handedOn?.label ?? null,
+                      errorCode: errorCodeOf(failure.message),
+                    }
+                  : { rootTool: label, errorCode: failure.kind },
+              }),
         });
       }
     }
@@ -1890,6 +2268,7 @@ export class ThreadReaderService {
       (page.length < rows.length ||
         (rows.length === ITEMS_READ_LIMIT && last < source.snapshotSeq));
     return {
+      pageKind: 'records',
       snapshotSeq: source.snapshotSeq,
       items: page,
       next: more ? { afterSeq: last } : null,
@@ -1914,6 +2293,7 @@ export class ThreadReaderService {
     if (row === null) {
       return { error: 'NOT_FOUND', message: `no row at seq ${args.seq}.` };
     }
+    const { text, pageKind } = payloadPage(row.payload);
     return chunkOf(
       {
         seq: row.seq,
@@ -1922,19 +2302,34 @@ export class ThreadReaderService {
         node: laneOf(row.memberId),
         at: row.createdAt.toISOString(),
       },
-      payloadText(row.payload),
+      text,
       args.offset ?? 0,
+      pageKind,
     );
   }
 }
+
+/**
+ * What a page of `read_analyzed_thread` holds: a whole answer (`value`), a
+ * page of records whose `next` reads the following records (`records`), or
+ * one part of one document whose `text` parts join, following `next` until
+ * `lastPart`, into JSON (`jsonChunk`) or plain text (`textChunk`).
+ */
+export type AnalysisPageKind = 'value' | 'records' | AnalysisChunkKind;
+export type AnalysisChunkKind = 'jsonChunk' | 'textChunk';
 
 /**
  * One page-sized chunk of a long text from `offset`, under `header`. JSON
  * escaping can grow text past its length in characters, so the chunk shrinks
  * until the encoded answer fits a page.
  */
-export function chunkOf(header: Answer, text: string, offset: number): Answer {
-  const head = { ...header, total: text.length, offset };
+export function chunkOf(
+  header: Answer,
+  text: string,
+  offset: number,
+  pageKind: AnalysisChunkKind,
+): Answer {
+  const head = { pageKind, ...header, total: text.length, offset };
   let size = PAGE_BYTES - bytes(head) - ENVELOPE_BYTES;
   for (;;) {
     const chunk = text.slice(offset, offset + size);
@@ -1942,6 +2337,7 @@ export function chunkOf(header: Answer, text: string, offset: number): Answer {
     const answer = {
       ...head,
       text: chunk,
+      lastPart: end >= text.length,
       next: end < text.length ? { offset: end } : null,
     };
     if (bytes(answer) <= PAGE_BYTES || size <= 1_000) {
@@ -1962,6 +2358,7 @@ export function pagedAnswer(answer: Answer, offset: number): Answer {
     },
     JSON.stringify(answer),
     offset,
+    'jsonChunk',
   );
 }
 
@@ -1986,6 +2383,7 @@ function recordsPage(answer: Answer, listKey: string, cursor: number): Answer {
     used += size;
   }
   return {
+    pageKind: 'records',
     ...(cursor === 0 ? header : {}),
     from: cursor,
     total: records.length,

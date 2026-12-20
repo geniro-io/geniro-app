@@ -10,7 +10,12 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { IpcRegistry } from '../ipc-registry';
+import {
+  REMOTE_CSRF_HEADER,
+  REMOTE_ROUTE_BRIDGE,
+  REMOTE_SESSION_COOKIE,
+} from '../../shared/remote';
+import { ALLOW_REMOTELY, IpcRegistry } from '../ipc-registry';
 import { DeviceRegistry } from './device-registry';
 import { type GatewayOptions, RemoteGateway } from './gateway';
 import { Pairing } from './pairing';
@@ -839,6 +844,40 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
     expect(daemonRequests()).toBe(0);
   });
 
+  it('refuses /v1 from a page another LAN machine serves on the gateway’s port, without reaching the daemon', async () => {
+    const { port, daemonRequests } = await pairedGatewayWithDaemon();
+
+    for (const [host, origin] of [
+      [`${ALLOWED_HOST_NAME}:${port}`, `http://192.168.1.99:${port}`],
+      [`${ALLOWED_HOST_NAME}:${port}`, `http://other-mac.local:${port}`],
+      [`192.168.1.5:${port}`, `http://192.168.1.99:${port}`],
+      [`192.168.1.5:${port}`, `http://${ALLOWED_HOST_NAME}:${port}`],
+    ] as const) {
+      const refused = await requestWithCookie(port, {
+        path: '/v1/chats',
+        host,
+        cookie: 'geniro_remote=origin-session',
+        origin,
+      });
+      expect(refused.status, `${host} ← ${origin}`).toBe(403);
+    }
+    expect(daemonRequests()).toBe(0);
+  });
+
+  it('admits /v1 from the page the gateway served at its own LAN address', async () => {
+    const { port, daemonRequests } = await pairedGatewayWithDaemon();
+
+    const own = await requestWithCookie(port, {
+      path: '/v1/chats',
+      host: `192.168.1.5:${port}`,
+      cookie: 'geniro_remote=origin-session',
+      origin: `http://192.168.1.5:${port}`,
+    });
+
+    expect(own.status).toBe(200);
+    expect(daemonRequests()).toBe(1);
+  });
+
   it('admits /v1 from the gateway’s own origin, from an open tunnel’s public origin, and with no Origin at all', async () => {
     const { port, daemonRequests } = await pairedGatewayWithDaemon({
       extraAllowedHosts: () => ['*.trycloudflare.com'],
@@ -929,6 +968,9 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
       });
 
     await upgrade(`http://${ALLOWED_HOST_NAME}`);
+    expect(daemonConnections).toBe(0);
+
+    await upgrade(`http://192.168.1.99:${port}`);
     expect(daemonConnections).toBe(0);
 
     await upgrade(`http://${ALLOWED_HOST_NAME}:${port}`);
@@ -1209,5 +1251,78 @@ describe('RemoteGateway: a proxied /ws that stays open', () => {
       stolenSocket.socket.destroy();
       keptSocket.socket.destroy();
     }
+  });
+});
+
+describe('RemoteGateway: the Origin check on its own routes', () => {
+  function postBridge(
+    port: number,
+    options: { host: string; origin?: string },
+  ): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const body = JSON.stringify({ channel: 'geniro:ensureDaemon', args: [] });
+      const headers: Record<string, string> = {
+        host: options.host,
+        cookie: `${REMOTE_SESSION_COOKIE}=bridge-session`,
+        [REMOTE_CSRF_HEADER]: '1',
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(body)),
+      };
+      if (options.origin !== undefined) {
+        headers.origin = options.origin;
+      }
+      const req = httpRequest(
+        {
+          host: '127.0.0.1',
+          port,
+          path: REMOTE_ROUTE_BRIDGE,
+          method: 'POST',
+          headers,
+        },
+        (res) => {
+          res.resume();
+          res.on('end', () => resolve(res.statusCode ?? 0));
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  }
+
+  it('refuses the bridge from a foreign Origin even with a paired cookie, and runs nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-gateway-registry-'));
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(dir, 'remote-devices.json'),
+    });
+    deviceRegistry.add({ token: 'bridge-session', label: 'phone' });
+    const ipcRegistry = new IpcRegistry();
+    let starts = 0;
+    ipcRegistry.register('geniro:ensureDaemon', ALLOW_REMOTELY, () => {
+      starts += 1;
+      return null;
+    });
+    const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));
+    const gateway = new RemoteGateway(
+      makeGatewayOptions(staticRoot, { deviceRegistry, ipcRegistry }),
+    );
+    gateways.push(gateway);
+    await gateway.start();
+    const port = gateway.port()!;
+    const host = `${ALLOWED_HOST_NAME}:${port}`;
+
+    for (const origin of [
+      'http://evil.example.com',
+      `http://${ALLOWED_HOST_NAME}:8080`,
+      'null',
+    ]) {
+      expect(await postBridge(port, { host, origin }), origin).toBe(403);
+    }
+    expect(starts).toBe(0);
+
+    expect(await postBridge(port, { host, origin: `http://${host}` })).toBe(
+      200,
+    );
+    expect(await postBridge(port, { host })).toBe(200);
+    expect(starts).toBe(2);
   });
 });

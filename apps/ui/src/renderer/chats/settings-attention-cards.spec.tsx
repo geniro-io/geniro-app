@@ -4,13 +4,16 @@ import type { Root } from 'react-dom/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliDetection, CliUpdates } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   detection as det,
   updateAvailable as withUpdate,
   waitingShare as share,
 } from '../__tests__/settings-attention-fixtures';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
+  AgentIdentityCapability,
   MemoryFinding,
   SettingsNotice,
   SettingsNoticeKind,
@@ -165,6 +168,7 @@ async function draw(
     onOpenMemoryConflicts: (() => void) | null;
     rows: SettingsNotice[];
     gallery: boolean;
+    identities: readonly AgentIdentityCapability[];
   }> = {},
 ): Promise<void> {
   theApis.current ??= apis();
@@ -175,14 +179,17 @@ async function draw(
         active={props.active ?? true}
         remote={props.remote ?? false}
         onOpenMemoryConflicts={props.onOpenMemoryConflicts ?? null}>
-        <CardLayoutProvider value={props.gallery === true ? 'gallery' : 'chat'}>
-          {rows.map((row) => (
-            <SettingsNoticeCard
-              key={row.id}
-              row={{ noticeId: row.id, kind: row.kind, key: row.key }}
-            />
-          ))}
-        </CardLayoutProvider>
+        <AgentIdentityContext.Provider value={props.identities ?? []}>
+          <CardLayoutProvider
+            value={props.gallery === true ? 'gallery' : 'chat'}>
+            {rows.map((row) => (
+              <SettingsNoticeCard
+                key={row.id}
+                row={{ noticeId: row.id, kind: row.kind, key: row.key }}
+              />
+            ))}
+          </CardLayoutProvider>
+        </AgentIdentityContext.Provider>
       </Scoped>,
     );
   });
@@ -626,6 +633,7 @@ describe('SettingsNoticeCard in the gallery', () => {
     detections = [det('claude', { loggedIn: false })];
     await draw({
       gallery: true,
+      identities: PUBLISHED_IDENTITIES,
       rows: [notice('agent-sign-in', 'agent-sign-in:claude:')],
     });
     const card = cards('agent-sign-in')[0] as HTMLElement;
@@ -633,12 +641,14 @@ describe('SettingsNoticeCard in the gallery', () => {
       card.querySelector('[data-slot="settings-attention-sign-in"]'),
     ).toBeNull();
     expect(card.textContent).toContain('cannot start a turn until you sign in');
+    expect(card.textContent).toContain('Threads that use Claude');
+    expect(card.textContent).toContain('Claude is signed out');
     const footer = card.querySelector<HTMLElement>(
       '[data-slot="transcript-card-footer"]',
     )!;
     expect(
       [...footer.querySelectorAll('button')].map((b) => b.textContent),
-    ).toEqual(['Sign in to claude', 'Dismiss']);
+    ).toEqual(['Sign in to Claude', 'Dismiss']);
   });
 
   it('keeps the account rows in the manager chat, with no footer', async () => {

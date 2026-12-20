@@ -43,6 +43,10 @@ export const Running: Story = {
   args: { sort: sort({ running: true, done: 12, total: 30 }) },
 };
 
+export const ReadingEntries: Story = {
+  args: { startBusy: true },
+};
+
 export const Sorted: Story = {
   args: {
     sorted: true,

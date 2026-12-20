@@ -24,7 +24,7 @@ export function callAgentSchema(): Record<string, unknown> {
         },
         title: {
           type: 'string',
-          description: `Always give one: a short headline for this call in plain words, as the user would say what the callee is doing (e.g. "Get concrete UAT links from the DB"), shown on the call's card and in the history. Never the language, a ticket or PR number, a commit SHA, a branch or a path. At most ${MAX_CALL_TITLE_LENGTH} characters. Left out, Geniro writes one from \`message\`, skipping its setup lines, which reads worse than yours.`,
+          description: `Always give one: a short headline for this call in plain words, as the user would say what the callee is doing (e.g. "Get concrete UAT links from the DB"), shown on the call's card and in the history. Never the language, a commit SHA, a branch or a path; a pull request or ticket number only when the call is about it. At most ${MAX_CALL_TITLE_LENGTH} characters. Left out, Geniro writes one from \`message\`, skipping its setup lines, which reads worse than yours.`,
         },
         thread: {
           type: 'string',

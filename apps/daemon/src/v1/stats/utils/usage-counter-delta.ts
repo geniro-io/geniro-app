@@ -3,6 +3,7 @@ import type {
   UsageCounterKey,
   UsageCounterRow,
 } from '../stats.types';
+import type { CapabilityId } from './capability-catalog';
 
 export function usageCounterKeyOf(key: UsageCounterKey): string {
   return [
@@ -28,6 +29,20 @@ export function usageKey(
     origin,
     projectId: projectId ?? '',
   };
+}
+
+/** The counter row of one capability as one agent in one project used it. */
+export function capabilityKey(
+  capability: CapabilityId,
+  agentKind: string | null,
+  projectId: string | null,
+): UsageCounterKey {
+  return usageKey(
+    { subjectKind: 'capability', subject: capability, source: '' },
+    agentKind,
+    'direct',
+    projectId,
+  );
 }
 
 /** One use at `at`, failed or not. */

@@ -32,6 +32,7 @@ import {
 import { installContextMenu } from '../context-menu';
 import { raiseWindow } from '../headless';
 import { type AgentOp } from './browser-agent-op';
+import type { ArtifactPreviewPages, PreviewShot } from './browser-agent-wire';
 import {
   chatPartition,
   configureBrowserSession,
@@ -124,6 +125,8 @@ export interface BrowserServiceOptions {
   log?: (message: string) => void;
   /** Whether a chat's jar folder is on disk from an earlier launch. */
   hasJarOnDisk?: (runId: string) => boolean;
+  /** Draws a page `show_artifact` previews; absent where no window can be made. */
+  previewArtifact?: (pages: ArtifactPreviewPages) => Promise<PreviewShot[]>;
 }
 
 export interface OpenTabOptions {
@@ -481,6 +484,13 @@ export class BrowserService {
 
   userHosts(runId: string): string[] {
     return [...(this.chats.get(runId)?.userHosts ?? [])];
+  }
+
+  previewArtifact(pages: ArtifactPreviewPages): Promise<PreviewShot[]> {
+    const preview = this.options.previewArtifact;
+    return preview === undefined
+      ? Promise.reject(new Error('pages cannot be previewed in this launch'))
+      : preview(pages);
   }
 
   history(runId: string, tabId: string, action: BrowserHistoryAction): void {

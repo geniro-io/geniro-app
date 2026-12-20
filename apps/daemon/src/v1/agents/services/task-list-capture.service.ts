@@ -1,6 +1,7 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, type OnModuleInit } from '@nestjs/common';
 
+import type { RunTaskGroup } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { RunDao } from '../dao/run.dao';
 import { asRecord } from '../utils/json-util';
@@ -10,6 +11,9 @@ import {
   writeRunTaskList,
 } from '../utils/task-list-fold';
 import { AgentEventBus } from './agent-events.bus';
+
+/** How many runs' newest folds are kept for {@link TaskListCaptureService.hasOpenTasks}. */
+const REMEMBERED_RUNS = 200;
 
 /**
  * One `Item.payload` as an object, or null.
@@ -52,6 +56,9 @@ function parseRow(payload: string): Record<string, unknown> | null {
 export class TaskListCaptureService implements OnModuleInit {
   private readonly logger = new Logger(TaskListCaptureService.name);
 
+  /** Each run's newest fold, read synchronously by a team lead's wake. */
+  private readonly latest = new Map<string, readonly RunTaskGroup[]>();
+
   constructor(
     private readonly itemDao: ItemDao,
     private readonly runDao: RunDao,
@@ -72,6 +79,34 @@ export class TaskListCaptureService implements OnModuleInit {
       }
       void this.captureAndAnnounce(event.runId);
     });
+  }
+
+  /**
+   * Whether one conversation's list, as last folded since the daemon started,
+   * holds a task not yet completed. False for a run not folded since then.
+   */
+  hasOpenTasks(
+    runId: string,
+    memberId: string | null,
+    callId: string | null,
+  ): boolean {
+    return (this.latest.get(runId) ?? []).some(
+      (group) =>
+        group.memberId === memberId &&
+        group.callId === callId &&
+        group.tasks.some((task) => task.status !== 'completed'),
+    );
+  }
+
+  private remember(runId: string, folded: readonly RunTaskGroup[]): void {
+    this.latest.delete(runId);
+    this.latest.set(runId, folded);
+    if (this.latest.size > REMEMBERED_RUNS) {
+      const oldest = this.latest.keys().next().value;
+      if (oldest !== undefined) {
+        this.latest.delete(oldest);
+      }
+    }
   }
 
   /**
@@ -100,6 +135,7 @@ export class TaskListCaptureService implements OnModuleInit {
           payload: parseRow(row.payload),
         })),
       );
+      this.remember(runId, folded);
       const taskList = writeRunTaskList(folded);
       if (taskList === run.taskList) {
         return;

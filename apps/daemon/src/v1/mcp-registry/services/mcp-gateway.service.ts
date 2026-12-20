@@ -15,7 +15,11 @@ import {
 } from '../../agents/services/mcp-gateway-directory';
 import { noteReason } from '../../agents/utils/mcp-gateway';
 import { ProjectsService } from '../../projects/services/projects.service';
-import type { McpMovedFrom, McpServerStatus } from '../mcp-registry.types';
+import type {
+  McpMovedFrom,
+  McpServerStatus,
+  McpSessionReading,
+} from '../mcp-registry.types';
 import { connectionProblem, gotNoAnswer } from '../utils/connection-problem';
 import { discoveredKeyOf } from '../utils/mcp-cli-definition';
 import {
@@ -94,6 +98,8 @@ const REMEMBERED_LIMIT = 500;
 @Injectable()
 export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   private readonly offered = new Map<string, Offered>();
+  /** The connection of each command server each agent's last call was served by. */
+  private readonly sessionsSeen = new Map<string, number>();
   /** Each run's members' latest problems (see `problemKeys`), so a run is told of one once. */
   private readonly problems = new Map<
     string,
@@ -478,12 +484,29 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
     memberId: string,
     name: string,
     work: (client: Client, launch: McpServerLaunch) => Promise<T>,
-  ): Promise<{ value: T } | null> {
+  ): Promise<{ value: T; session?: McpSessionReading } | null> {
     const launch = await this.launchFor(runId, memberId, name);
     if (launch === null) {
       return null;
     }
-    return { value: await this.reach(name, launch, work) };
+    let generation: number | null = null;
+    const value = await this.reach(name, launch, (client, served) => {
+      generation = served;
+      return work(client, launch);
+    });
+    if (launch.command === undefined || generation === null) {
+      return { value };
+    }
+    const seenKey = `${keyOf(runId, memberId)}\u0000${name}`;
+    const seen = this.sessionsSeen.get(seenKey);
+    rememberBounded(this.sessionsSeen, seenKey, generation);
+    return {
+      value,
+      session: {
+        generation,
+        changed: seen !== undefined && seen !== generation,
+      },
+    };
   }
 
   /**
@@ -611,11 +634,11 @@ export class McpGatewayService implements McpGatewayProvider, OnModuleInit {
   private async reach<T>(
     name: string,
     launch: McpServerLaunch,
-    work: (client: Client, launch: McpServerLaunch) => Promise<T>,
+    work: (client: Client, generation: number) => Promise<T>,
     listOnly = false,
   ): Promise<T> {
     try {
-      return await this.runtime.use(launch, (client) => work(client, launch), {
+      return await this.runtime.use(launch, work, {
         listOnly,
       });
     } catch (error) {

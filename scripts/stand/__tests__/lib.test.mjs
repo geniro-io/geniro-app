@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -26,7 +32,12 @@ import {
   splitSeedList,
   sameProcess,
   scrubbedEnv,
+  STAND_AGENT_KINDS,
+  STAND_AGENTS_OFF_SCRIPT,
   STAND_RENDERER_SETTLE,
+  assertWorkingAgentRunnable,
+  standAgentsOffPath,
+  writeStandAgentsOff,
   standSettings,
   standUiEnv,
   slotPorts,
@@ -36,6 +47,7 @@ import {
 } from '../lib.mjs';
 
 const HOME = '/Users/dev';
+const PROFILE = '/var/tmp/geniro-stands/stand-slot0';
 const WT = '/Users/dev/Library/Application Support/Geniro/worktrees/0b22';
 
 describe('slots', () => {
@@ -91,10 +103,7 @@ describe('profiles', () => {
     assert.equal(isScratchProfile(join(STANDS_ROOT, 'a-slot0')), true);
     assert.equal(isScratchProfile(STANDS_ROOT), false);
     assert.equal(isScratchProfile(`${STANDS_ROOT}-other/a-slot0`), false);
-    assert.equal(
-      isScratchProfile(join(STANDS_ROOT, '..', 'elsewhere')),
-      false,
-    );
+    assert.equal(isScratchProfile(join(STANDS_ROOT, '..', 'elsewhere')), false);
     assert.equal(
       isScratchProfile(`${HOME}/Library/Application Support/Geniro`),
       false,
@@ -483,26 +492,188 @@ describe('resolveWorktree on a real repository', () => {
 
 describe('standSettings', () => {
   it('marks onboarding done, LAN off and the after-onboarding popups shown', () => {
-    const written = standSettings({});
+    const written = standSettings({}, PROFILE);
     assert.equal(written.onboardingComplete, true);
     assert.equal(written.remoteAccessEnabled, false);
     assert.equal(written.featureGuideShown, true);
     assert.equal(written.mcpMigrationOffered, true);
   });
 
-  it('keeps every other key the profile already holds and overrides a popup it had pending', () => {
-    const written = standSettings({
-      cliPaths: { claude: '/stand-cli/claude' },
-      mcpMigrationOffered: false,
-      featureGuideShown: false,
-      mcpMigrationDismissed: ['url:https://example.invalid/mcp'],
+  it('pins every agent CLI to a stub in the profile by default', () => {
+    assert.deepEqual(STAND_AGENT_KINDS, [
+      'claude',
+      'cursor-agent',
+      'codex',
+      'grok',
+    ]);
+    assert.deepEqual(standSettings({}, PROFILE).cliPaths, {
+      claude: `${PROFILE}/stand-agents-off/claude`,
+      'cursor-agent': `${PROFILE}/stand-agents-off/cursor-agent`,
+      codex: `${PROFILE}/stand-agents-off/codex`,
+      grok: `${PROFILE}/stand-agents-off/grok`,
     });
-    assert.deepEqual(written.cliPaths, { claude: '/stand-cli/claude' });
+  });
+
+  it('pins an agent CLI whatever else the settings hold, including a cliPaths that is not an object', () => {
+    for (const cliPaths of [undefined, null, 'claude', ['claude']]) {
+      assert.equal(
+        standSettings({ cliPaths }, PROFILE).cliPaths.claude,
+        standAgentsOffPath(PROFILE, 'claude'),
+      );
+    }
+  });
+
+  it('leaves a CLI the profile already pins, so a seed stub is not overwritten', () => {
+    const written = standSettings(
+      {
+        cliPaths: { claude: `${PROFILE}/stand-cli/claude`, grok: '/opt/grok' },
+      },
+      PROFILE,
+    );
+    assert.deepEqual(written.cliPaths, {
+      claude: `${PROFILE}/stand-cli/claude`,
+      'cursor-agent': standAgentsOffPath(PROFILE, 'cursor-agent'),
+      codex: standAgentsOffPath(PROFILE, 'codex'),
+      grok: '/opt/grok',
+    });
+  });
+
+  it('is the same on a second boot of the same profile', () => {
+    const once = standSettings({}, PROFILE);
+    assert.deepEqual(standSettings(once, PROFILE), once);
+  });
+
+  it('with realAgents pins nothing', () => {
+    assert.deepEqual(standSettings({}, PROFILE, true).cliPaths, {});
+  });
+
+  it('with realAgents unpins only what an earlier boot of this profile pinned', () => {
+    const written = standSettings(
+      {
+        cliPaths: {
+          claude: standAgentsOffPath(PROFILE, 'claude'),
+          'cursor-agent': `${PROFILE}/stand-cli/cursor-agent`,
+          codex: standAgentsOffPath('/other/profile', 'codex'),
+          other: standAgentsOffPath(PROFILE, 'other'),
+        },
+      },
+      PROFILE,
+      true,
+    );
+    assert.deepEqual(written.cliPaths, {
+      'cursor-agent': `${PROFILE}/stand-cli/cursor-agent`,
+      codex: standAgentsOffPath('/other/profile', 'codex'),
+      other: standAgentsOffPath(PROFILE, 'other'),
+    });
+  });
+
+  it('keeps every other key the profile already holds and overrides a popup it had pending', () => {
+    const written = standSettings(
+      {
+        cliPaths: { claude: '/stand-cli/claude' },
+        mcpMigrationOffered: false,
+        featureGuideShown: false,
+        mcpMigrationDismissed: ['url:https://example.invalid/mcp'],
+      },
+      PROFILE,
+    );
+    assert.equal(written.cliPaths.claude, '/stand-cli/claude');
     assert.deepEqual(written.mcpMigrationDismissed, [
       'url:https://example.invalid/mcp',
     ]);
     assert.equal(written.mcpMigrationOffered, true);
     assert.equal(written.featureGuideShown, true);
+  });
+});
+
+describe('writeStandAgentsOff', () => {
+  const profile = mkdtempSync(join(tmpdir(), 'stand agents off '));
+  after(() => rmSync(profile, { recursive: true, force: true }));
+  writeStandAgentsOff(profile);
+
+  const run = (kind, ...args) => {
+    try {
+      return {
+        status: 0,
+        stdout: execFileSync(standAgentsOffPath(profile, kind), args, {
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'pipe'],
+        }),
+        stderr: '',
+      };
+    } catch (error) {
+      return {
+        status: error.status,
+        stdout: String(error.stdout),
+        stderr: String(error.stderr),
+      };
+    }
+  };
+
+  it('writes one executable stub for every agent CLI the stand pins', () => {
+    for (const kind of STAND_AGENT_KINDS) {
+      assert.equal(
+        readFileSync(standAgentsOffPath(profile, kind), 'utf8'),
+        STAND_AGENTS_OFF_SCRIPT,
+      );
+      assert.notEqual(
+        statSync(standAgentsOffPath(profile, kind)).mode & 0o111,
+        0,
+      );
+    }
+  });
+
+  it('answers the version probe, so Settings reads the agent as installed', () => {
+    for (const flag of ['--version', '-v', 'version']) {
+      assert.deepEqual(run('claude', flag), {
+        status: 0,
+        stdout: '0.0.0-stand\n',
+        stderr: '',
+      });
+    }
+  });
+
+  it('refuses every other call with the reason on stderr and exit 1', () => {
+    for (const args of [
+      ['-p', '--output-format', 'stream-json'],
+      ['acp'],
+      ['app-server'],
+      ['agent', '--no-leader', 'stdio'],
+      [],
+    ]) {
+      const result = run('codex', ...args);
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /real agents are off.*--real-agents/);
+    }
+  });
+});
+
+describe('assertWorkingAgentRunnable', () => {
+  it('refuses an agent the stand pins to its stub and says how to allow it', () => {
+    assert.throws(
+      () =>
+        assertWorkingAgentRunnable(
+          { cliPaths: { claude: standAgentsOffPath(PROFILE, 'claude') } },
+          'claude',
+          PROFILE,
+        ),
+      /working-threads.*claude.*--real-agents/,
+    );
+  });
+
+  it('accepts an agent a seed stubbed, one the user pinned, and one nobody pinned', () => {
+    const settings = {
+      cliPaths: { claude: `${PROFILE}/stand-cli/claude`, codex: '/opt/codex' },
+    };
+    for (const agent of ['claude', 'codex', 'grok']) {
+      assert.doesNotThrow(() =>
+        assertWorkingAgentRunnable(settings, agent, PROFILE),
+      );
+    }
+    assert.doesNotThrow(() =>
+      assertWorkingAgentRunnable({}, 'claude', PROFILE),
+    );
   });
 });
 
@@ -638,7 +809,10 @@ describe('scrubbedEnv', () => {
 describe('withStandMode', () => {
   it('sets GENIRO_STAND in stand mode and drops it otherwise', () => {
     assert.equal(withStandMode({}, true).GENIRO_STAND, '1');
-    assert.equal('GENIRO_STAND' in withStandMode({ GENIRO_STAND: '1' }, false), false);
+    assert.equal(
+      'GENIRO_STAND' in withStandMode({ GENIRO_STAND: '1' }, false),
+      false,
+    );
   });
 
   it('leaves the base env untouched', () => {
@@ -668,6 +842,16 @@ describe('parseBootArgs', () => {
     assert.equal(values.fresh, true);
   });
 
+  it('pins the agent CLIs unless --real-agents is given', () => {
+    assert.equal(parseBootArgs([WT]).values['real-agents'], false);
+    assert.equal(
+      parseBootArgs([WT, '--real-agents', '--no-stand-mode']).values[
+        'real-agents'
+      ],
+      true,
+    );
+  });
+
   it('refuses an unknown option', () => {
     assert.throws(() => parseBootArgs([WT, '--real-profile']));
   });
@@ -675,7 +859,11 @@ describe('parseBootArgs', () => {
 
 describe('click target', () => {
   const box = (top) => ({ left: 0, top, width: 100, height: 20 });
-  const overlay = { tagName: 'DIV', className: 'overlay sheet', closest: () => null };
+  const overlay = {
+    tagName: 'DIV',
+    className: 'overlay sheet',
+    closest: () => null,
+  };
 
   async function probe(el, hitAt) {
     const saved = {
@@ -720,6 +908,8 @@ describe('click target', () => {
       getBoundingClientRect: () => box(300),
     };
 
-    assert.deepEqual(await probe(el, () => overlay), { covered: 'div.overlay' });
+    assert.deepEqual(await probe(el, () => overlay), {
+      covered: 'div.overlay',
+    });
   });
 });

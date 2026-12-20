@@ -1,6 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -178,20 +185,90 @@ export function isScratchProfile(profile) {
   return resolve(profile).startsWith(`${STANDS_ROOT}/`);
 }
 
+export const STAND_AGENT_KINDS = ['claude', 'cursor-agent', 'codex', 'grok'];
+
+/** The profile folder of the agent CLIs a stand pins by default (`standAgentsOffPath`). */
+export const STAND_AGENTS_OFF_DIR = 'stand-agents-off';
+
+export function standAgentsOffPath(profile, kind) {
+  return join(profile, STAND_AGENTS_OFF_DIR, kind);
+}
+
+/**
+ * What a pinned agent CLI runs. It answers the desktop's `--version` probe, so
+ * Settings → Agents reads Ready rather than Not installed beside an Install
+ * button that runs the vendor's installer on the Mac, and it refuses every
+ * other call with a message the chat shows, so no turn reaches a model.
+ */
+export const STAND_AGENTS_OFF_SCRIPT = `#!/bin/sh
+case "$1" in
+  --version|-v|version) echo "0.0.0-stand"; exit 0 ;;
+esac
+echo "Geniro stand: real agents are off. Boot the stand with --real-agents to run one." >&2
+exit 1
+`;
+
+export function writeStandAgentsOff(profile) {
+  mkdirSync(join(profile, STAND_AGENTS_OFF_DIR), { recursive: true });
+  for (const kind of STAND_AGENT_KINDS) {
+    const path = standAgentsOffPath(profile, kind);
+    writeFileSync(path, STAND_AGENTS_OFF_SCRIPT);
+    chmodSync(path, 0o755);
+  }
+}
+
+/**
+ * The profile's `cliPaths` for a boot. By default every agent CLI the profile
+ * does not already pin (a seed's stub stays) is pinned to `standAgentsOffPath`,
+ * so nothing a user presses on a stand can start a real agent. `realAgents`
+ * unpins only what a previous boot pinned there and leaves the rest.
+ */
+function standCliPaths(current, profile, realAgents) {
+  const paths =
+    current !== null && typeof current === 'object' && !Array.isArray(current)
+      ? { ...current }
+      : {};
+  for (const kind of STAND_AGENT_KINDS) {
+    const off = standAgentsOffPath(profile, kind);
+    if (realAgents && paths[kind] === off) {
+      delete paths[kind];
+    } else if (!realAgents && paths[kind] === undefined) {
+      paths[kind] = off;
+    }
+  }
+  return paths;
+}
+
 /**
  * What a boot writes over the profile's `settings.json`: onboarding done, LAN
  * off, and the one-time popups after onboarding — the Geniro guide and the
  * offer to move the Mac's own CLI MCP servers, which lists their real names —
- * already shown.
+ * already shown, and no real agent CLI (`standCliPaths`) unless `realAgents`.
  */
-export function standSettings(settings) {
+export function standSettings(settings, profile, realAgents = false) {
   return {
     ...settings,
     onboardingComplete: true,
     remoteAccessEnabled: false,
     featureGuideShown: true,
     mcpMigrationOffered: true,
+    cliPaths: standCliPaths(settings.cliPaths, profile, realAgents),
   };
+}
+
+/**
+ * `working-threads` starts real turns on `agentKind`, which a stand cannot run
+ * while its profile pins that CLI to `standAgentsOffPath` (a seed's stub, as
+ * `all` writes for claude, is not pinned there): refused before the stand starts.
+ */
+export function assertWorkingAgentRunnable(settings, agentKind, profile) {
+  if (
+    settings.cliPaths?.[agentKind] === standAgentsOffPath(profile, agentKind)
+  ) {
+    throw new Error(
+      `--seed ${LIVE_SCENARIO} starts real ${agentKind} turns on your own account, and this stand pins ${agentKind} to a stub that refuses them: add --real-agents`,
+    );
+  }
 }
 
 /**
@@ -223,6 +300,7 @@ export function parseBootArgs(args) {
       timeout: { type: 'string', default: '300' },
       'no-build': { type: 'boolean', default: false },
       'no-stand-mode': { type: 'boolean', default: false },
+      'real-agents': { type: 'boolean', default: false },
       headed: { type: 'boolean', default: false },
       'working-agent': { type: 'string', default: 'claude' },
       help: { type: 'boolean' },
@@ -648,7 +726,10 @@ export async function pointerClick(call, box) {
 
 export async function tap(call, box) {
   const point = [{ x: box.x, y: box.y }];
-  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
+  await call('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: point,
+  });
   await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
@@ -835,7 +916,8 @@ export async function cdpSession(target) {
   ws.onmessage = (event) => {
     const message = JSON.parse(String(event.data));
     if (message.method) {
-      for (const listener of listeners.get(message.method) ?? []) listener(message.params);
+      for (const listener of listeners.get(message.method) ?? [])
+        listener(message.params);
       return;
     }
     pending.get(message.id)?.(message);
@@ -843,7 +925,11 @@ export async function cdpSession(target) {
   };
   const on = (method, listener) => {
     listeners.set(method, [...(listeners.get(method) ?? []), listener]);
-    return () => listeners.set(method, (listeners.get(method) ?? []).filter((l) => l !== listener));
+    return () =>
+      listeners.set(
+        method,
+        (listeners.get(method) ?? []).filter((l) => l !== listener),
+      );
   };
   await new Promise((done, fail) => {
     ws.onopen = done;

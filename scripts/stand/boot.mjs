@@ -16,6 +16,7 @@ import { betterSqliteUnderElectron } from '../check-native.mjs';
 import {
   LIVE_SCENARIO,
   STAND_BACKGROUND_SUBAGENT_PROMPT,
+  STAND_AGENTS_OFF_DIR,
   STAND_RENDERER_SETTLE,
   STAND_SUBAGENTS_PROMPT,
   STAND_TERMINALS_PROMPT,
@@ -24,6 +25,7 @@ import {
   SUBAGENTS_SCENARIO,
   TEAM_SCENARIO,
   TERMINALS_SCENARIO,
+  assertWorkingAgentRunnable,
   buildKillList,
   callerProcesses,
   cdpSession,
@@ -53,6 +55,7 @@ import {
   standStatePath,
   standUiEnv,
   withStandMode,
+  writeStandAgentsOff,
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [options]
@@ -71,6 +74,11 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
                     the unstamped runs it finds as its own, runs continue after a restart, the autopilot and
                     schedules run; the profile must still be a scratch one under ${STANDS_ROOT}, never a real
                     user's profile
+  --real-agents     leave the agent CLIs real. By default the profile's cliPaths pins claude, cursor-agent,
+                    codex and grok that a seed has not stubbed to a stub in <profile>/${STAND_AGENTS_OFF_DIR}/
+                    that answers --version and fails every turn with a message, so nothing pressed on the
+                    stand (a message, Move stage, Run now) starts a real agent on your account; this flag
+                    spends it, and working-threads needs it unless a seed stubs that agent
   --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken`;
 
 const tail = (path, lines = 25) => {
@@ -164,8 +172,11 @@ function prepareProfile(worktree, slot, values) {
   }
   writeFileSync(
     settingsPath,
-    `${JSON.stringify(standSettings(settings), null, 2)}\n`,
+    `${JSON.stringify(standSettings(settings, profile, values['real-agents']), null, 2)}\n`,
   );
+  if (!values['real-agents']) {
+    writeStandAgentsOff(profile);
+  }
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;
 }
@@ -313,6 +324,14 @@ async function startWorkingThreads(
   };
 }
 
+function readProfileSettings(profile) {
+  try {
+    return JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
 /**
  * The command-center seed's stub claude, and only that: the profile's claude
  * whose cliPaths entry is the stub, so a stand never reaches a model or the
@@ -320,14 +339,7 @@ async function startWorkingThreads(
  */
 function assertStubClaude(profile, scenario) {
   const stub = join(profile, 'stand-cli', 'claude');
-  let cliPath = null;
-  try {
-    cliPath =
-      JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8')).cliPaths
-        ?.claude ?? null;
-  } catch {
-    cliPath = null;
-  }
+  const cliPath = readProfileSettings(profile).cliPaths?.claude ?? null;
   if (cliPath !== stub || !existsSync(stub)) {
     fail(
       `${scenario} needs the command-center seed's stub claude: add command-center to --seed`,
@@ -489,9 +501,27 @@ const STAND_TEAM = {
   name: 'Working team',
   mode: 'lead',
   members: [
-    { id: 'lead', name: 'Lead', role: 'Splits the work and answers the user', agent: 'claude', approval: 'auto' },
-    { id: 'builder', name: 'Builder', role: 'Makes the change', agent: 'claude', approval: 'auto' },
-    { id: 'reviewer', name: 'Reviewer', role: 'Reviews the change', agent: 'claude', approval: 'auto' },
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Splits the work and answers the user',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'builder',
+      name: 'Builder',
+      role: 'Makes the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Reviews the change',
+      agent: 'claude',
+      approval: 'auto',
+    },
   ],
   triggers: [{ kind: 'first-message', member: 'lead' }],
   instructionBlocks: [],
@@ -501,7 +531,14 @@ const STAND_TEAM = {
  * One team run of the stub claude: the lead calls the builder and the reviewer
  * and ends its turn, and both keep working until the release file exists.
  */
-async function startTeamThread(daemonUrl, token, profile, deadline, parentPid, log) {
+async function startTeamThread(
+  daemonUrl,
+  token,
+  profile,
+  deadline,
+  parentPid,
+  log,
+) {
   assertStubClaude(profile, TEAM_SCENARIO);
   const dir = join(profile, LIVE_SCENARIO);
   mkdirSync(dir, { recursive: true });
@@ -651,6 +688,13 @@ async function main() {
       what: 'the seed',
     });
   }
+  if (seed.live) {
+    assertWorkingAgentRunnable(
+      readProfileSettings(profile),
+      values['working-agent'],
+      profile,
+    );
+  }
 
   const out = openSync(log, 'a');
   const child = spawn(
@@ -778,6 +822,7 @@ async function main() {
       worktree,
       profile,
       standMode,
+      realAgents: values['real-agents'],
       log,
       pids: { parent: parentPid, electron: electronPid, daemon: daemon.pid },
       ports: {

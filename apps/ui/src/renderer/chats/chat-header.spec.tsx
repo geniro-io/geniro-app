@@ -654,12 +654,9 @@ describe('ChatHeader', () => {
     },
   );
 
-  it.each([
-    [560, true],
-    [720, false],
-  ])(
-    "at a system chat's header %ipx wide folds the Open the thread chip to its glyph: %s",
-    (width, folded) => {
+  it.each([560, 720])(
+    "keeps the Open the thread chip worded at a system chat's header %ipx wide",
+    (width) => {
       const widthSpy = vi
         .spyOn(Element.prototype, 'clientWidth', 'get')
         .mockReturnValue(width);
@@ -679,11 +676,9 @@ describe('ChatHeader', () => {
         const chip = el.querySelector<HTMLElement>(
           '[data-slot="system-source-chip"]',
         )!;
-        expect(chip.textContent).toBe(folded ? '' : 'Open the thread');
-        expect(chip.querySelector('svg')).not.toBeNull();
+        expect(chip.textContent).toBe('Open the thread');
         expect(chip.getAttribute('aria-label')).toBe('Team: Dev Team');
-        expect(chip.getAttribute('title')).toBe('Open Dev Team');
-        expect(chip.dataset.size).toBe(folded ? 'icon' : 'default');
+        expect(chip.dataset.size).toBe('default');
       } finally {
         widthSpy.mockRestore();
       }

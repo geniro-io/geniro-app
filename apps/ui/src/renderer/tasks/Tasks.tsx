@@ -817,7 +817,7 @@ export function Tasks({
                       className={cn(
                         'flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[8px]',
                         PHONE_TOUCH_REACH_ROW_CLASS,
-                        'max-sm:pt-[14px]',
+                        'max-sm:relative max-sm:z-[1] max-sm:mt-[5px]',
                       )}>
                       {pausedChips}
                     </div>

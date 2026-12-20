@@ -1517,13 +1517,12 @@ export function ChatHeader({
             <Button
               type="button"
               variant="secondary"
-              size={narrow ? 'icon' : 'default'}
               data-slot="system-source-chip"
               title={`Open ${systemSource.label}`}
               aria-label={`${systemSource.prefix}: ${systemSource.label}`}
               onClick={systemSource.onOpen}>
               <Undo2 aria-hidden="true" />
-              {narrow ? null : 'Open the thread'}
+              Open the thread
             </Button>
           )}
           {whereShown ? (

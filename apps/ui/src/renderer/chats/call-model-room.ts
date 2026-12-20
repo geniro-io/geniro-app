@@ -110,9 +110,16 @@ const roomOf = (cluster: HTMLElement): CallModelRoom => {
 /**
  * Where the model of the call row's chip stands on a phone's one line (always
  * `beside` off a phone). `words` is what the chip and the readings say, so a
- * change of either measures again. A change the observer sees, the readings
- * growing with the clock or the screen turning, is drawn before the frame, not
- * after it.
+ * change of either measures again.
+ *
+ * The readings grow with the clock, whose text is written outside React: a
+ * change of that text is judged in the microtask after it, before the frame, so
+ * the row is never drawn with the old decision. A change of the line's width
+ * (the screen turning) is judged at the start of the next frame. Neither is
+ * judged inside a `ResizeObserver` callback: a row that grows there resizes
+ * boxes other observers watch higher up the page, and the browser reports
+ * "ResizeObserver loop completed with undelivered notifications" as an
+ * uncaught error, which the debug log would keep.
  */
 export function useCallModelRoom(
   cluster: RefObject<HTMLElement | null>,
@@ -126,27 +133,43 @@ export function useCallModelRoom(
     if (element === null) {
       return;
     }
-    setRoom(roomOf(element));
-    if (typeof ResizeObserver === 'undefined') {
-      return;
-    }
-    const observer = new ResizeObserver(() => {
+    const judge = (): void => {
       const next = roomOf(element);
       if (next !== drawn.current) {
         flushSync(() => setRoom(next));
       }
-    });
-    const line = element.closest('[data-slot="work-row-header"]');
-    if (line) {
-      observer.observe(line);
-    }
+    };
+    setRoom(roomOf(element));
     const readings = element.querySelector(
       '[data-slot="call-header-readings"]',
     );
+    const mutations = new MutationObserver(judge);
     if (readings) {
-      observer.observe(readings);
+      mutations.observe(readings, {
+        characterData: true,
+        childList: true,
+        subtree: true,
+      });
     }
-    return () => observer.disconnect();
+    let frame = 0;
+    const lineBreak = element
+      .closest('[data-slot="work-row-header"]')
+      ?.querySelector(':scope > [data-slot="phone-line-break"]');
+    const sizes =
+      typeof ResizeObserver === 'undefined' || !lineBreak
+        ? null
+        : new ResizeObserver(() => {
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(judge);
+          });
+    if (lineBreak) {
+      sizes?.observe(lineBreak);
+    }
+    return () => {
+      mutations.disconnect();
+      sizes?.disconnect();
+      cancelAnimationFrame(frame);
+    };
   }, [cluster, words]);
   return room;
 }

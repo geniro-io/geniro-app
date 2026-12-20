@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { installLoopResizeObserver } from '../__tests__/loop-resize-observer';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
@@ -4702,6 +4703,7 @@ describe('the model a call’s callee runs on', () => {
     };
     const MODEL_TEXT = 65.45;
     const restores: (() => void)[] = [];
+    let headerNow = 0;
 
     afterEach(() => {
       for (const restore of restores.splice(0)) {
@@ -4724,6 +4726,7 @@ describe('the model a call’s callee runs on', () => {
 
     /** A phone's layout under jsdom: the row's header `header` px wide, the badge and the readings of the user's own call. */
     function stubPhoneLayout(header: number): void {
+      headerNow = header;
       const bounding = vi
         .spyOn(Element.prototype, 'getBoundingClientRect')
         .mockImplementation(function (this: Element) {
@@ -4732,7 +4735,7 @@ describe('the model a call’s callee runs on', () => {
       const client = vi
         .spyOn(Element.prototype, 'clientWidth', 'get')
         .mockImplementation(function (this: Element) {
-          return slotOf(this) === 'work-row-header' ? header : 0;
+          return slotOf(this) === 'work-row-header' ? headerNow : 0;
         });
       const realStyle = window.getComputedStyle.bind(window);
       const style = vi
@@ -4817,6 +4820,137 @@ describe('the model a call’s callee runs on', () => {
         expect(modelShown()).toBe('· Sonnet 5.5');
       },
     );
+
+    describe('as the clock grows and the screen turns', () => {
+      const READINGS = 'call-header-readings';
+      const wraps = (): boolean =>
+        classes('[data-slot="call-header-figures"]').contains(
+          'max-sm:flex-wrap',
+        );
+      const modelGone = (): boolean =>
+        classes('[data-slot="call-model"]').contains('max-sm:max-w-0');
+
+      async function renderWithObservers(phone: number): Promise<{
+        engine: ReturnType<typeof installLoopResizeObserver>;
+        nextFrame: () => Promise<void>;
+        growClock: () => Promise<void>;
+      }> {
+        const { api } = agentsApiStub();
+        stubPhoneLayout(phone - 32);
+        const frames = new Map<number, FrameRequestCallback>();
+        let lastFrame = 0;
+        const raf = vi
+          .spyOn(window, 'requestAnimationFrame')
+          .mockImplementation((callback) => {
+            lastFrame += 1;
+            frames.set(lastFrame, callback);
+            return lastFrame;
+          });
+        const caf = vi
+          .spyOn(window, 'cancelAnimationFrame')
+          .mockImplementation((id) => {
+            frames.delete(id);
+          });
+        const engine = installLoopResizeObserver((element) => {
+          switch (slotOf(element)) {
+            case 'phone-line-break':
+              return { width: headerNow - 24, height: 0 };
+            case READINGS:
+              return { width: WIDTHS[READINGS] ?? 0, height: 16 };
+            case 'work-row-header':
+              return { width: headerNow, height: wraps() ? 44 : 32 };
+            case 'work-row':
+              return { width: headerNow, height: wraps() ? 325 : 313 };
+            default:
+              return { width: 0, height: 0 };
+          }
+        });
+        restores.push(
+          () => raf.mockRestore(),
+          () => caf.mockRestore(),
+          engine.restore,
+          () => {
+            WIDTHS[READINGS] = 239.01;
+          },
+        );
+        await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
+        new ResizeObserver(() => undefined).observe(
+          container.querySelector('[data-slot="work-row"]')!,
+        );
+        const nextFrame = async (): Promise<void> => {
+          await act(async () => {
+            const due = [...frames.values()];
+            frames.clear();
+            for (const callback of due) {
+              callback(0);
+            }
+          });
+        };
+        const growClock = async (): Promise<void> => {
+          await act(async () => {
+            container.querySelector(
+              `[data-slot="${READINGS}"]`,
+            )!.firstElementChild!.textContent += ' ';
+          });
+        };
+        await act(async () => engine.run());
+        await nextFrame();
+        return { engine, nextFrame, growClock };
+      }
+
+      it('moves the chip above the readings and back in the frame the clock grew, with no ResizeObserver loop error', async () => {
+        const { engine, growClock } = await renderWithObservers(390);
+        expect(modelGone()).toBe(true);
+        expect(wraps()).toBe(false);
+
+        WIDTHS[READINGS] = 275;
+        await growClock();
+        expect(wraps(), 'drawn before the frame, not after it').toBe(true);
+        expect(modelGone()).toBe(false);
+        await act(async () => engine.run());
+
+        WIDTHS[READINGS] = 239.01;
+        await growClock();
+        expect(wraps()).toBe(false);
+        expect(modelGone()).toBe(true);
+        await act(async () => engine.run());
+
+        expect(
+          engine.loopErrors,
+          'the row grows as the chip wraps, and a box watched higher up grows with it',
+        ).toEqual([]);
+      });
+
+      it("judges a turned screen at the next frame, never inside the observer's callback", async () => {
+        const { engine, nextFrame } = await renderWithObservers(390);
+
+        headerNow = 360 - 32;
+        WIDTHS[READINGS] = 275;
+        await act(async () => engine.run());
+        expect(wraps(), 'not changed while the browser delivers').toBe(false);
+        await nextFrame();
+        expect(wraps()).toBe(true);
+        await act(async () => engine.run());
+
+        headerNow = 440 - 32;
+        WIDTHS[READINGS] = 239.01;
+        await act(async () => engine.run());
+        await nextFrame();
+        expect(wraps()).toBe(false);
+        expect(modelGone()).toBe(false);
+        await act(async () => engine.run());
+
+        expect(engine.loopErrors).toEqual([]);
+      });
+
+      it('watches the line break of the header for its width, never the header whose height the wrap changes', async () => {
+        const { engine } = await renderWithObservers(390);
+        const slots = engine.observed().map(slotOf);
+        expect(slots).toContain('phone-line-break');
+        expect(slots).not.toContain('work-row-header');
+        expect(slots).not.toContain(READINGS);
+      });
+    });
 
     it('lets a chip that names the model alone take a line above the readings, never hides it', async () => {
       const { api } = agentsApiStub();

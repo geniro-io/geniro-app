@@ -16,6 +16,7 @@ import {
   type ContrastFinding,
   type PreviewShot,
   UNREADABLE_CONTRAST,
+  type UnscoredTexts,
 } from '../../../browser/browser.types';
 import type { AgentShareOutcome } from '../../../shares/shares.types';
 
@@ -233,9 +234,11 @@ function shotLines(shot: PreviewShot, path: string | null): string[] {
     : '';
   const head = `${capitalized(shot.theme)} theme${where}.${cut}`;
   const total = shot.findings.length + shot.more;
+  const unscored = unscoredLines(shot.unscored);
   if (total === 0) {
     return [
-      `${head} No text reads below ${UNREADABLE_CONTRAST}:1 against the ground behind it.`,
+      `${head} No text${unscored.length === 0 ? '' : ' it scored'} reads below ${UNREADABLE_CONTRAST}:1 against the ground behind it.`,
+      ...unscored,
     ];
   }
   const lines = [
@@ -248,7 +251,22 @@ function shotLines(shot: PreviewShot, path: string | null): string[] {
   if (unlisted > 0) {
     lines.push(`  …and ${unlisted} more.`);
   }
-  return lines;
+  return [...lines, ...unscored];
+}
+
+/** The texts the scan could not score, named so the agent checks them on the picture instead of reading the scan as clean. */
+function unscoredLines({ count: unscored, examples }: UnscoredTexts): string[] {
+  if (unscored === 0) {
+    return [];
+  }
+  const reasons = examples.map((example) => example.why).join('; ');
+  const quoted = examples
+    .filter((example) => example.text !== '')
+    .map((example) => `"${example.text}"`)
+    .join(', ');
+  return [
+    `${count(unscored, 'text element')} ${unscored === 1 ? 'was' : 'were'} not scored${reasons === '' ? '' : ` (${reasons})`}; check ${unscored === 1 ? 'it' : 'them'} on the pictures${quoted === '' ? '' : ` — for example ${quoted}`}.`,
+  ];
 }
 
 function findingLine(finding: ContrastFinding): string {

@@ -1876,6 +1876,7 @@ describe('artifact previews', () => {
       clipped: false,
       findings: [],
       more: 0,
+      unscored: { count: 0, examples: [] },
     };
     previewArtifact.mockResolvedValue([shot]);
 

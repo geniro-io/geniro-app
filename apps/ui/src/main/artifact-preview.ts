@@ -17,6 +17,7 @@ import {
   type ContrastFinding,
   type PreviewShot,
   UNREADABLE_CONTRAST,
+  type UnscoredTexts,
 } from './browser/browser-agent-wire';
 import { pinTopFrame } from './navigation-policy';
 
@@ -157,6 +158,7 @@ async function shoot(
       clipped: drawn.height > ARTIFACT_PREVIEW_MAX_HEIGHT,
       findings: scan.findings,
       more: scan.more,
+      unscored: scan.unscored,
     };
   } finally {
     if (!win.isDestroyed()) {
@@ -231,9 +233,13 @@ function pageFrame(contents: WebContents, src: string): WebFrameMain | null {
 /** A scan as the page answered it, every field checked: the page could have changed what the scan returns. */
 export function readScan(raw: unknown): ContrastScan {
   if (typeof raw !== 'object' || raw === null) {
-    return { findings: [], more: 0 };
+    return { findings: [], more: 0, unscored: { count: 0, examples: [] } };
   }
-  const { findings, more } = raw as { findings?: unknown; more?: unknown };
+  const { findings, more, unscored } = raw as {
+    findings?: unknown;
+    more?: unknown;
+    unscored?: unknown;
+  };
   const read = Array.isArray(findings)
     ? findings.flatMap((entry): ContrastFinding[] => {
         if (typeof entry !== 'object' || entry === null) {
@@ -269,6 +275,35 @@ export function readScan(raw: unknown): ContrastScan {
       (typeof more === 'number' && Number.isInteger(more) && more > 0
         ? more
         : 0),
+    unscored: readUnscored(unscored),
+  };
+}
+
+function readUnscored(raw: unknown): UnscoredTexts {
+  if (typeof raw !== 'object' || raw === null) {
+    return { count: 0, examples: [] };
+  }
+  const { count, examples } = raw as { count?: unknown; examples?: unknown };
+  const read = Array.isArray(examples)
+    ? examples.flatMap((entry): UnscoredTexts['examples'] => {
+        if (typeof entry !== 'object' || entry === null) {
+          return [];
+        }
+        const { text, why } = entry as Record<string, unknown>;
+        return typeof text === 'string' && typeof why === 'string'
+          ? [{ text: text.slice(0, 200), why: why.slice(0, 80) }]
+          : [];
+      })
+    : [];
+  const listed = read.slice(0, 4);
+  return {
+    count: Math.max(
+      listed.length,
+      typeof count === 'number' && Number.isInteger(count) && count > 0
+        ? count
+        : 0,
+    ),
+    examples: listed,
   };
 }
 

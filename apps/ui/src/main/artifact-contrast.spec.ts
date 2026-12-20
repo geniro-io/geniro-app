@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { contrastScanScript, scanContrast } from './artifact-contrast';
 
@@ -19,8 +19,34 @@ let unhit: (text: Node) => boolean = () => false;
  * jsdom lays nothing out, so each text gets a box of its own, and the stack at
  * a point is the text's element, every absolutely positioned box beside it in
  * a container around it (inset over that container, as the pages write it),
- * then the ancestors.
+ * then the ancestors — leaving out what `pointer-events: none` takes out of a
+ * browser's hit test, read from the nearest element that sets it. jsdom's
+ * cascade does not put an `!important` sheet rule over an inline style, so an
+ * `!important` `pointer-events` rule in a sheet the page holds is applied here.
  */
+function hitTestable(element: Element): boolean {
+  const forced = Array.from(document.querySelectorAll('style')).find((sheet) =>
+    /pointer-events:\s*auto\s*!important/.test(sheet.textContent ?? ''),
+  );
+  if (forced !== undefined) {
+    return true;
+  }
+  for (
+    let node: Element | null = element;
+    node !== null;
+    node = node.parentElement
+  ) {
+    const value = getComputedStyle(node).pointerEvents;
+    if (value === 'none') {
+      return false;
+    }
+    if (value === 'auto') {
+      return true;
+    }
+  }
+  return true;
+}
+
 function stackAt(x: number): Element[] {
   const text = placed[Math.floor(x / 10)];
   const element = text?.parentElement;
@@ -46,7 +72,7 @@ function stackAt(x: number): Element[] {
       box.parentElement?.contains(text) === true &&
       getComputedStyle(box).position === 'absolute',
   );
-  return [element, ...overlays, ...ancestors];
+  return [element, ...overlays, ...ancestors].filter(hitTestable);
 }
 
 beforeEach(() => {
@@ -77,6 +103,8 @@ afterEach(() => {
   document.body.innerHTML = '';
   Reflect.deleteProperty(Range.prototype, 'getClientRects');
   Reflect.deleteProperty(document, 'elementsFromPoint');
+  document.head.innerHTML = '';
+  vi.restoreAllMocks();
 });
 
 describe('scanContrast', () => {
@@ -99,6 +127,7 @@ describe('scanContrast', () => {
         },
       ],
       more: 0,
+      unscored: { count: 0, examples: [] },
     });
   });
 
@@ -111,6 +140,7 @@ describe('scanContrast', () => {
     expect(scanContrast(document, LIGHT_GROUND, 3, 40)).toEqual({
       findings: [],
       more: 0,
+      unscored: { count: 0, examples: [] },
     });
   });
 
@@ -241,7 +271,15 @@ describe('scanContrast', () => {
         'color: #111111',
       );
 
-      expect(scanContrast(document, LIGHT_GROUND, 3, 40).findings).toEqual([]);
+      expect(scanContrast(document, LIGHT_GROUND, 3, 40)).toMatchObject({
+        findings: [],
+        unscored: {
+          count: 1,
+          examples: [
+            { text: 'Launch day', why: 'over a picture or another box' },
+          ],
+        },
+      });
       expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
     },
   );
@@ -290,13 +328,112 @@ describe('scanContrast', () => {
   };
 
   it.each(Object.entries(REPAINTED))(
-    'leaves out a text that %s repaints, which no colour sum can follow',
+    'leaves out a text that %s recolours, which no colour sum can follow, and counts it',
     (_, html) => {
       page(html, 'color: #111111');
 
-      expect(scanContrast(document, LIGHT_GROUND, 3, 40).findings).toEqual([]);
+      expect(scanContrast(document, LIGHT_GROUND, 3, 40)).toMatchObject({
+        findings: [],
+        unscored: {
+          count: 1,
+          examples: [{ why: 'recoloured by a filter or blend mode' }],
+        },
+      });
     },
   );
+
+  it.each([
+    [
+      'a drop shadow on its panel',
+      '<section style="background:white;filter:drop-shadow(0 2px 6px rgba(0,0,0,.25))"><strong>Inherited on a shadowed panel</strong></section>',
+    ],
+    [
+      'a blurred backdrop behind its glass panel',
+      '<div style="background:#ffffff"><section style="background:rgba(255,255,255,.8);backdrop-filter:blur(8px)"><strong>Inherited on glass</strong></section></div>',
+    ],
+  ])(
+    'still finds the dark theme’s inherited light text on a white panel with %s, which keeps the colours',
+    (_, html) => {
+      page(html, 'color: #ededed');
+
+      expect(scanContrast(document, DARK_GROUND, 3, 40)).toMatchObject({
+        findings: [{ color: '#ededed', ratio: 1.17 }],
+        unscored: { count: 0 },
+      });
+    },
+  );
+
+  it('leaves out white text over a dark ::before layer its section draws over a white ground, which the frame draws readable', () => {
+    page(
+      '<g-custom label="Hero"><section class="hero" style="position:relative;background:#ffffff"><span style="position:relative;color:#ffffff">Launch day</span></section></g-custom>',
+      'color: #111111',
+    );
+    const hero = document.querySelector('.hero');
+    const own = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation(
+      (element, pseudo) =>
+        element === hero && pseudo === '::before'
+          ? ({
+              content: '""',
+              position: 'absolute',
+              backgroundColor: 'rgb(0, 0, 0)',
+              backgroundImage: 'none',
+            } as CSSStyleDeclaration)
+          : own(element, pseudo),
+    );
+
+    expect(scanContrast(document, LIGHT_GROUND, 3, 40)).toMatchObject({
+      findings: [],
+      unscored: {
+        count: 1,
+        examples: [
+          { text: 'Launch day', why: 'over a ::before or ::after layer' },
+        ],
+      },
+    });
+  });
+
+  it('scores a text that pointer-events: none takes out of the hit test, as it is drawn all the same', () => {
+    page(
+      '<section style="background:#ffffff"><p style="color:#f5f5f5;pointer-events:none">Faint and unclickable</p></section>',
+    );
+
+    expect(
+      scanContrast(document, LIGHT_GROUND, 3, 40).findings.map(
+        (finding) => finding.text,
+      ),
+    ).toEqual(['Faint and unclickable']);
+    expect(document.querySelector('style')).toBeNull();
+  });
+
+  it('leaves out white text over a dark overlay that pointer-events: none takes out of the hit test', () => {
+    page(
+      '<div style="position:relative;background:#ffffff"><div style="position:absolute;inset:0;background:#000000;pointer-events:none"></div><span style="position:relative;color:#ffffff">Launch day</span></div>',
+    );
+
+    expect(scanContrast(document, LIGHT_GROUND, 3, 40)).toMatchObject({
+      findings: [],
+      unscored: { count: 1 },
+    });
+  });
+
+  it('counts every unscored text and gives one example per reason', () => {
+    page(
+      '<div style="position:relative;background:#ffffff"><img alt="" src="data:image/png;base64,AA==" style="position:absolute;inset:0"><span style="position:relative;color:#ffffff">Hero one</span><span style="position:relative;color:#ffffff">Hero two</span></div>' +
+        '<div style="background-image:linear-gradient(#000,#fff)"><p>Banner</p></div>' +
+        '<section style="background:#ffffff;filter:invert(1)"><p style="color:#f0f0f0">Inverted</p></section>',
+      'color: #111111',
+    );
+
+    expect(scanContrast(document, LIGHT_GROUND, 3, 40).unscored).toEqual({
+      count: 4,
+      examples: [
+        { text: 'Hero one', why: 'over a picture or another box' },
+        { text: 'Banner', why: 'over a background image or gradient' },
+        { text: 'Inverted', why: 'recoloured by a filter or blend mode' },
+      ],
+    });
+  });
 
   it('lists the worst first and counts the rest past the cap', () => {
     page(

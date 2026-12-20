@@ -44,6 +44,7 @@ function shot(theme: 'light' | 'dark'): PreviewShot {
           ]
         : [],
     more: 0,
+    unscored: { count: 0, examples: [] },
   };
 }
 

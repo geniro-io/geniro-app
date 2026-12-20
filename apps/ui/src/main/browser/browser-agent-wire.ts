@@ -182,6 +182,12 @@ export interface ContrastFinding {
   where: string | null;
 }
 
+/** The texts a preview could not score: how many, and one example per reason. TWIN PARSER: `UnscoredTextsSchema` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export interface UnscoredTexts {
+  count: number;
+  examples: { text: string; why: string }[];
+}
+
 /** Each theme's one-time address of a previewed page. */
 export type ArtifactPreviewPages = Record<
   (typeof ARTIFACT_PREVIEW_THEMES)[number],
@@ -196,6 +202,7 @@ export interface PreviewShot {
   clipped: boolean;
   findings: ContrastFinding[];
   more: number;
+  unscored: UnscoredTexts;
 }
 
 export type BrowserReply =

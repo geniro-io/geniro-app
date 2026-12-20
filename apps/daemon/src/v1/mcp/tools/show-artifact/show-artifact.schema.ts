@@ -82,8 +82,9 @@ export function showArtifactSchema(
           "The page (html, or edits to the latest version) is drawn in the frame the user's chat shows pages in, " +
           'with the house style, once in the light and once in the dark theme; the result carries both pictures ' +
           `and the texts it measures below ${UNREADABLE_CONTRAST}:1 against the ground behind them ` +
-          '(not judged, so check them on the pictures: text over a background image, a gradient, a picture or an overlay, ' +
-          'and text a filter, mix-blend-mode or backdrop-filter repaints). Then call again without preview to publish.',
+          '(text over a background image, a gradient, a picture, an overlay or a ::before/::after layer, and text a ' +
+          'colour-changing filter, blend mode or backdrop filter recolours, is not scored: the result counts those texts, ' +
+          'with examples — check them on the pictures). Then call again without preview to publish.',
       },
       summary: {
         type: 'string',

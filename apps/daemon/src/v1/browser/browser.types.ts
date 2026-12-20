@@ -118,7 +118,19 @@ const ContrastFindingSchema = z.strictObject({
 
 export type ContrastFinding = z.infer<typeof ContrastFindingSchema>;
 
-/** A page drawn in one theme by the frame the user sees: its picture and what reads badly in it. */
+/** The texts a preview could not score: how many, and one example per reason. TWIN PARSER: `UnscoredTexts` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+const UnscoredTextsSchema = z.strictObject({
+  count: z.number().int().nonnegative(),
+  examples: z
+    .array(
+      z.strictObject({ text: z.string().max(200), why: z.string().max(80) }),
+    )
+    .max(4),
+});
+
+export type UnscoredTexts = z.infer<typeof UnscoredTextsSchema>;
+
+/** A page drawn in one theme by the frame the user sees: its picture, what reads badly in it and what it could not score. */
 const PreviewShotSchema = z.strictObject({
   theme: z.enum(ARTIFACT_PREVIEW_THEMES),
   png: z.string(),
@@ -126,6 +138,7 @@ const PreviewShotSchema = z.strictObject({
   clipped: z.boolean(),
   findings: z.array(ContrastFindingSchema).max(100),
   more: z.number().int().nonnegative(),
+  unscored: UnscoredTextsSchema,
 });
 
 export type PreviewShot = z.infer<typeof PreviewShotSchema>;

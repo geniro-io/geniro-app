@@ -208,6 +208,13 @@ describe('readScan', () => {
           { text: 'bad', ratio: 'low' },
         ],
         more: 2,
+        unscored: {
+          count: 3,
+          examples: [
+            { text: 'Launch day', why: 'over a picture or another box' },
+            { text: 'odd', why: 7 },
+          ],
+        },
       }),
     ).toEqual({
       findings: [
@@ -220,6 +227,19 @@ describe('readScan', () => {
         },
       ],
       more: 2,
+      unscored: {
+        count: 3,
+        examples: [
+          { text: 'Launch day', why: 'over a picture or another box' },
+        ],
+      },
+    });
+  });
+
+  it('reads a scan that left out its unscored texts as having none', () => {
+    expect(readScan({ findings: [], more: 0 }).unscored).toEqual({
+      count: 0,
+      examples: [],
     });
   });
 });

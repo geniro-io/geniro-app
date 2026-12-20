@@ -1,9 +1,13 @@
-import type { ContrastFinding } from './browser/browser-agent-wire';
+import type {
+  ContrastFinding,
+  UnscoredTexts,
+} from './browser/browser-agent-wire';
 
-/** What a contrast scan of one page answers: its worst texts first, and how many more there were. */
+/** What a contrast scan of one page answers: its worst texts first, how many more there were, and the texts it could not score. */
 export interface ContrastScan {
   findings: ContrastFinding[];
   more: number;
+  unscored: UnscoredTexts;
 }
 
 /**
@@ -19,12 +23,14 @@ export interface ContrastScan {
  * it, the text included, as one group, which is then blended at that opacity
  * over what lies behind it; the text and the ground beside it are both read off
  * that result. A text over a background image or a
- * gradient is left out: no one colour is behind it. So is a text with anything
- * drawn under or over it that is not one of its own boxes (a picture, a canvas,
- * a positioned overlay), as the frame hit-tests the middle of its lines, and a
- * text a `filter`, `mix-blend-mode` or `backdrop-filter` on it or around it
- * repaints: neither is measured, and only the picture tells. So is a text
- * nobody is meant to see: transparent, or at opacity 0.
+ * gradient is not scored: no one colour is behind it. Nor is a text with
+ * anything at the middle of its lines that is not one of its own boxes (a
+ * picture, a canvas, a positioned overlay), as the frame hit-tests it with
+ * every element made hittable, a text under a positioned `::before` or
+ * `::after` layer that paints, or a text a filter, blend mode or backdrop
+ * filter recolours (a blur or a drop shadow does not): those are counted, one
+ * example per reason, for the agent to check on the picture. A text nobody is
+ * meant to see — transparent, or at opacity 0 — is neither scored nor counted.
  */
 export function scanContrast(
   doc: Document,
@@ -35,8 +41,14 @@ export function scanContrast(
   type Rgba = [number, number, number, number];
   const view = doc.defaultView;
   if (view === null || doc.body === null) {
-    return { findings: [], more: 0 };
+    return { findings: [], more: 0, unscored: { count: 0, examples: [] } };
   }
+  const UNSCORED = {
+    covered: 'over a picture or another box',
+    image: 'over a background image or gradient',
+    layer: 'over a ::before or ::after layer',
+    recoloured: 'recoloured by a filter or blend mode',
+  };
   let paint: CanvasRenderingContext2D | null | undefined;
   const painter = (): CanvasRenderingContext2D | null => {
     if (paint === undefined) {
@@ -146,24 +158,48 @@ export function scanContrast(
           colour[3],
         ];
   const unset = (value: string): boolean => value === '' || value === 'none';
-  const repaints = (style: CSSStyleDeclaration): boolean =>
-    !unset(style.filter) ||
-    !unset(style.backdropFilter) ||
+  const recolouring =
+    /\b(?:invert|hue-rotate|grayscale|sepia|brightness|contrast|opacity|saturate)\(|url\(/;
+  const recolours = (style: CSSStyleDeclaration): boolean =>
+    recolouring.test(style.filter) ||
+    recolouring.test(style.backdropFilter) ||
     (style.mixBlendMode !== '' && style.mixBlendMode !== 'normal');
+  const layered = new Map<Element, boolean>();
+  const paintsLayer = (node: Element): boolean => {
+    const known = layered.get(node);
+    if (known !== undefined) {
+      return known;
+    }
+    const found = ['::before', '::after'].some((pseudo) => {
+      const layer = view.getComputedStyle(node, pseudo);
+      return (
+        layer.content !== 'none' &&
+        layer.content !== 'normal' &&
+        (layer.position === 'absolute' || layer.position === 'fixed') &&
+        ((colourOf(layer.backgroundColor || 'transparent')?.[3] ?? 1) > 0 ||
+          !unset(layer.backgroundImage))
+      );
+    });
+    layered.set(node, found);
+    return found;
+  };
   const paintOf = (
     element: Element,
     ink: Rgba,
-  ): { ground: Rgba; text: Rgba } | null => {
+  ): { ground: Rgba; text: Rgba } | string | null => {
     const chain: { fill: Rgba | null; opacity: number }[] = [];
+    let unscored: string | null = null;
     for (
       let node: Element | null = element;
       node !== null;
       node = node.parentElement
     ) {
       const style = view.getComputedStyle(node);
-      if (repaints(style)) {
-        return null;
-      }
+      unscored ??= recolours(style)
+        ? UNSCORED.recoloured
+        : paintsLayer(node)
+          ? UNSCORED.layer
+          : null;
       const image =
         style.backgroundImage !== '' && style.backgroundImage !== 'none';
       chain.push({
@@ -173,6 +209,9 @@ export function scanContrast(
     }
     if (chain.some((entry) => entry.opacity === 0)) {
       return null;
+    }
+    if (unscored !== null) {
+      return unscored;
     }
     let cover = -1;
     let faded = false;
@@ -188,7 +227,7 @@ export function scanContrast(
     }
     const layers = cover === -1 ? chain : chain.slice(0, cover + 1);
     if (layers.some((entry) => entry.fill === null)) {
-      return null;
+      return UNSCORED.image;
     }
     const paint = (withInk: boolean): Rgba => {
       const groups: { backdrop: Premultiplied; opacity: number }[] = [];
@@ -252,6 +291,14 @@ export function scanContrast(
       })
     );
   };
+  const ownTextOf = (element: Element): string =>
+    Array.from(element.childNodes)
+      .filter((child) => child.nodeType === 3)
+      .map((child) => child.textContent ?? '')
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 80);
   const placeOf = (element: Element): string => {
     const tag = element.tagName.toLowerCase();
     const custom = element.closest('g-custom');
@@ -272,61 +319,84 @@ export function scanContrast(
   const skipped = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE']);
   const seen = new Set<Element>();
   const found: ContrastFinding[] = [];
-  const walker = doc.createTreeWalker(doc.body, 4);
-  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    const element = node.parentElement;
-    if (
-      element === null ||
-      seen.has(element) ||
-      skipped.has(element.tagName) ||
-      element.closest('svg') !== null ||
-      (node.textContent ?? '').trim() === ''
+  const unscored: UnscoredTexts = { count: 0, examples: [] };
+  const passOver = (why: string, element: Element): void => {
+    unscored.count += 1;
+    if (!unscored.examples.some((example) => example.why === why)) {
+      unscored.examples.push({ text: ownTextOf(element), why });
+    }
+  };
+  const hittable = doc.createElement('style');
+  hittable.setAttribute('data-geniro', '');
+  hittable.textContent =
+    '*, *::before, *::after { pointer-events: auto !important; }';
+  (doc.head ?? doc.documentElement).append(hittable);
+  try {
+    const walker = doc.createTreeWalker(doc.body, 4);
+    for (
+      let node = walker.nextNode();
+      node !== null;
+      node = walker.nextNode()
     ) {
-      continue;
-    }
-    seen.add(element);
-    const visible = (
-      element as Element & {
-        checkVisibility?: (options: object) => boolean;
+      const element = node.parentElement;
+      if (
+        element === null ||
+        seen.has(element) ||
+        skipped.has(element.tagName) ||
+        element.closest('svg') !== null ||
+        (node.textContent ?? '').trim() === ''
+      ) {
+        continue;
       }
-    ).checkVisibility?.({ opacityProperty: true, visibilityProperty: true });
-    if (visible === false) {
-      continue;
+      seen.add(element);
+      const visible = (
+        element as Element & {
+          checkVisibility?: (options: object) => boolean;
+        }
+      ).checkVisibility?.({ opacityProperty: true, visibilityProperty: true });
+      if (visible === false) {
+        continue;
+      }
+      const style = view.getComputedStyle(element);
+      const ink = colourOf(
+        style.getPropertyValue('-webkit-text-fill-color') || style.color,
+      );
+      if (ink === null || ink[3] === 0) {
+        continue;
+      }
+      const painted = paintOf(element, ink);
+      if (painted === null) {
+        continue;
+      }
+      if (typeof painted === 'string') {
+        passOver(painted, element);
+        continue;
+      }
+      if (!drawnAlone(node, element)) {
+        passOver(UNSCORED.covered, element);
+        continue;
+      }
+      const { ground, text: seenInk } = painted;
+      const ratio = contrast(seenInk, ground);
+      if (ratio >= limit) {
+        continue;
+      }
+      found.push({
+        text: ownTextOf(element),
+        color: hexOf(seenInk),
+        ground: hexOf(ground),
+        ratio: Math.round(ratio * 100) / 100,
+        where: placeOf(element),
+      });
     }
-    const style = view.getComputedStyle(element);
-    const ink = colourOf(
-      style.getPropertyValue('-webkit-text-fill-color') || style.color,
-    );
-    if (ink === null || ink[3] === 0) {
-      continue;
-    }
-    const painted = paintOf(element, ink);
-    if (painted === null) {
-      continue;
-    }
-    const { ground, text: seenInk } = painted;
-    const ratio = contrast(seenInk, ground);
-    if (ratio >= limit || !drawnAlone(node, element)) {
-      continue;
-    }
-    found.push({
-      text: Array.from(element.childNodes)
-        .filter((child) => child.nodeType === 3)
-        .map((child) => child.textContent ?? '')
-        .join(' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 80),
-      color: hexOf(seenInk),
-      ground: hexOf(ground),
-      ratio: Math.round(ratio * 100) / 100,
-      where: placeOf(element),
-    });
+  } finally {
+    hittable.remove();
   }
   found.sort((a, b) => a.ratio - b.ratio);
   return {
     findings: found.slice(0, cap),
     more: Math.max(0, found.length - cap),
+    unscored,
   };
 }
 

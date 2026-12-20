@@ -9320,6 +9320,16 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
             clipped: false,
             findings: [],
             more: 0,
+            unscored: {
+              count: 2,
+              examples: [
+                { text: 'Launch day', why: 'over a picture or another box' },
+                {
+                  text: 'Glow',
+                  why: 'recoloured by a filter or blend mode',
+                },
+              ],
+            },
           },
           {
             theme: 'dark',
@@ -9336,6 +9346,7 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
               },
             ],
             more: 0,
+            unscored: { count: 0, examples: [] },
           },
         ],
       }),
@@ -9396,8 +9407,10 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
     const text = result.content.find((part) => part.type === 'text')?.text;
     expect(text).toContain('NOT published');
     expect(text).toContain(
-      'Light theme — /attachments/run-1/shot-1.png. No text reads below 3:1 against the ground behind it.',
+      'Light theme — /attachments/run-1/shot-1.png. No text it scored reads below 3:1 against the ground behind it.\n' +
+        '2 text elements were not scored (over a picture or another box; recoloured by a filter or blend mode); check them on the pictures — for example "Launch day", "Glow".',
     );
+    expect(text).not.toContain('No text reads below');
     expect(text).toContain(
       'Dark theme — /attachments/run-1/shot-2.png. Unreadable: 1 text below 3:1 against the ground behind it:',
     );

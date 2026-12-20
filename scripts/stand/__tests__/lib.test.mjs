@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -33,11 +35,13 @@ import {
   sameProcess,
   scrubbedEnv,
   STAND_AGENT_KINDS,
+  STAND_AGENTS_OFF_DIR,
   STAND_AGENTS_OFF_SCRIPT,
   STAND_RENDERER_SETTLE,
   assertWorkingAgentRunnable,
   standAgentsOffPath,
   writeStandAgentsOff,
+  writeStandProfileSettings,
   standSettings,
   standUiEnv,
   slotPorts,
@@ -103,7 +107,10 @@ describe('profiles', () => {
     assert.equal(isScratchProfile(join(STANDS_ROOT, 'a-slot0')), true);
     assert.equal(isScratchProfile(STANDS_ROOT), false);
     assert.equal(isScratchProfile(`${STANDS_ROOT}-other/a-slot0`), false);
-    assert.equal(isScratchProfile(join(STANDS_ROOT, '..', 'elsewhere')), false);
+    assert.equal(
+      isScratchProfile(join(STANDS_ROOT, '..', 'elsewhere')),
+      false,
+    );
     assert.equal(
       isScratchProfile(`${HOME}/Library/Application Support/Geniro`),
       false,
@@ -649,31 +656,123 @@ describe('writeStandAgentsOff', () => {
   });
 });
 
-describe('assertWorkingAgentRunnable', () => {
-  it('refuses an agent the stand pins to its stub and says how to allow it', () => {
-    assert.throws(
-      () =>
-        assertWorkingAgentRunnable(
-          { cliPaths: { claude: standAgentsOffPath(PROFILE, 'claude') } },
-          'claude',
-          PROFILE,
-        ),
-      /working-threads.*claude.*--real-agents/,
-    );
-  });
+describe('writeStandProfileSettings', () => {
+  const roots = [];
+  const profile = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand profile '));
+    roots.push(dir);
+    return dir;
+  };
+  const settingsOf = (dir) =>
+    JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'));
+  after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
-  it('accepts an agent a seed stubbed, one the user pinned, and one nobody pinned', () => {
-    const settings = {
-      cliPaths: { claude: `${PROFILE}/stand-cli/claude`, codex: '/opt/codex' },
-    };
-    for (const agent of ['claude', 'codex', 'grok']) {
-      assert.doesNotThrow(() =>
-        assertWorkingAgentRunnable(settings, agent, PROFILE),
+  it('writes the stand settings and the stubs they pin on a fresh profile', () => {
+    const dir = profile();
+    writeStandProfileSettings(dir);
+    const written = settingsOf(dir);
+    assert.equal(written.onboardingComplete, true);
+    assert.deepEqual(
+      written.cliPaths,
+      Object.fromEntries(
+        STAND_AGENT_KINDS.map((kind) => [kind, standAgentsOffPath(dir, kind)]),
+      ),
+    );
+    for (const kind of STAND_AGENT_KINDS) {
+      assert.equal(
+        execFileSync(written.cliPaths[kind], ['--version'], {
+          encoding: 'utf8',
+        }),
+        '0.0.0-stand\n',
       );
     }
-    assert.doesNotThrow(() =>
-      assertWorkingAgentRunnable({}, 'claude', PROFILE),
+  });
+
+  it('keeps the profile keys and a seed stub, and writes the same file on a second boot', () => {
+    const dir = profile();
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        theme: 'light',
+        cliPaths: { claude: join(dir, 'stand-cli', 'claude') },
+      }),
     );
+    writeStandProfileSettings(dir);
+    const once = readFileSync(join(dir, 'settings.json'), 'utf8');
+    assert.equal(settingsOf(dir).theme, 'light');
+    assert.equal(
+      settingsOf(dir).cliPaths.claude,
+      join(dir, 'stand-cli', 'claude'),
+    );
+    assert.equal(settingsOf(dir).cliPaths.codex, standAgentsOffPath(dir, 'codex'));
+    writeStandProfileSettings(dir);
+    assert.equal(readFileSync(join(dir, 'settings.json'), 'utf8'), once);
+  });
+
+  it('starts from empty settings when the file cannot be read', () => {
+    const dir = profile();
+    writeFileSync(join(dir, 'settings.json'), '{ not json');
+    writeStandProfileSettings(dir);
+    assert.equal(settingsOf(dir).cliPaths.claude, standAgentsOffPath(dir, 'claude'));
+  });
+
+  it('with realAgents pins nothing and writes no stub', () => {
+    const dir = profile();
+    writeStandProfileSettings(dir, true);
+    assert.deepEqual(settingsOf(dir).cliPaths, {});
+    assert.equal(settingsOf(dir).onboardingComplete, true);
+    assert.equal(existsSync(join(dir, STAND_AGENTS_OFF_DIR)), false);
+  });
+
+  it('with realAgents unpins what an earlier boot of the same profile pinned', () => {
+    const dir = profile();
+    writeStandProfileSettings(dir);
+    writeStandProfileSettings(dir, true);
+    assert.deepEqual(settingsOf(dir).cliPaths, {});
+  });
+});
+
+describe('assertWorkingAgentRunnable', () => {
+  it('refuses an agent the stand pinned to its stub and says how to allow it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand profile '));
+    after(() => rmSync(dir, { recursive: true, force: true }));
+    writeStandProfileSettings(dir);
+    for (const kind of STAND_AGENT_KINDS) {
+      assert.throws(
+        () => assertWorkingAgentRunnable(dir, kind),
+        new RegExp(`working-threads.*${kind}.*--real-agents`),
+      );
+    }
+  });
+
+  it('accepts every agent once --real-agents unpinned them', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand profile '));
+    after(() => rmSync(dir, { recursive: true, force: true }));
+    writeStandProfileSettings(dir, true);
+    for (const kind of STAND_AGENT_KINDS) {
+      assert.doesNotThrow(() => assertWorkingAgentRunnable(dir, kind));
+    }
+  });
+
+  it('accepts an agent a seed stubbed or the user pinned, and still refuses the others', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand profile '));
+    after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(
+      join(dir, 'settings.json'),
+      JSON.stringify({
+        cliPaths: { claude: join(dir, 'stand-cli', 'claude'), codex: '/opt/codex' },
+      }),
+    );
+    writeStandProfileSettings(dir);
+    assert.doesNotThrow(() => assertWorkingAgentRunnable(dir, 'claude'));
+    assert.doesNotThrow(() => assertWorkingAgentRunnable(dir, 'codex'));
+    assert.throws(() => assertWorkingAgentRunnable(dir, 'grok'), /--real-agents/);
+  });
+
+  it('accepts an agent of a profile with no settings at all', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand profile '));
+    after(() => rmSync(dir, { recursive: true, force: true }));
+    assert.doesNotThrow(() => assertWorkingAgentRunnable(dir, 'claude'));
   });
 });
 
@@ -809,10 +908,7 @@ describe('scrubbedEnv', () => {
 describe('withStandMode', () => {
   it('sets GENIRO_STAND in stand mode and drops it otherwise', () => {
     assert.equal(withStandMode({}, true).GENIRO_STAND, '1');
-    assert.equal(
-      'GENIRO_STAND' in withStandMode({ GENIRO_STAND: '1' }, false),
-      false,
-    );
+    assert.equal('GENIRO_STAND' in withStandMode({ GENIRO_STAND: '1' }, false), false);
   });
 
   it('leaves the base env untouched', () => {
@@ -859,11 +955,7 @@ describe('parseBootArgs', () => {
 
 describe('click target', () => {
   const box = (top) => ({ left: 0, top, width: 100, height: 20 });
-  const overlay = {
-    tagName: 'DIV',
-    className: 'overlay sheet',
-    closest: () => null,
-  };
+  const overlay = { tagName: 'DIV', className: 'overlay sheet', closest: () => null };
 
   async function probe(el, hitAt) {
     const saved = {
@@ -908,8 +1000,6 @@ describe('click target', () => {
       getBoundingClientRect: () => box(300),
     };
 
-    assert.deepEqual(await probe(el, () => overlay), {
-      covered: 'div.overlay',
-    });
+    assert.deepEqual(await probe(el, () => overlay), { covered: 'div.overlay' });
   });
 });

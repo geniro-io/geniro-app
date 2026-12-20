@@ -6,10 +6,12 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { betterSqliteUnderElectron } from '../check-native.mjs';
 
@@ -44,6 +46,7 @@ import {
   pause,
   pickSlot,
   readAllStandStates,
+  readProfileSettings,
   readProcessTable,
   readStandState,
   resolveWorktree,
@@ -51,11 +54,10 @@ import {
   signalList,
   slotPorts,
   splitSeedList,
-  standSettings,
   standStatePath,
   standUiEnv,
   withStandMode,
-  writeStandAgentsOff,
+  writeStandProfileSettings,
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [options]
@@ -140,7 +142,7 @@ function checkInstall(worktree) {
   return { electronVite, electron };
 }
 
-function prepareProfile(worktree, slot, values) {
+export function prepareProfile(worktree, slot, values) {
   const profile = values.profile
     ? resolve(values.profile)
     : defaultProfile(worktree, slot);
@@ -163,20 +165,7 @@ function prepareProfile(worktree, slot, values) {
     rmSync(profile, { recursive: true, force: true });
   }
   mkdirSync(profile, { recursive: true });
-  const settingsPath = join(profile, 'settings.json');
-  let settings = {};
-  try {
-    settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
-  } catch {
-    settings = {};
-  }
-  writeFileSync(
-    settingsPath,
-    `${JSON.stringify(standSettings(settings, profile, values['real-agents']), null, 2)}\n`,
-  );
-  if (!values['real-agents']) {
-    writeStandAgentsOff(profile);
-  }
+  writeStandProfileSettings(profile, values['real-agents']);
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;
 }
@@ -322,14 +311,6 @@ async function startWorkingThreads(
     runIds,
     stopFile,
   };
-}
-
-function readProfileSettings(profile) {
-  try {
-    return JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8'));
-  } catch {
-    return {};
-  }
 }
 
 /**
@@ -501,27 +482,9 @@ const STAND_TEAM = {
   name: 'Working team',
   mode: 'lead',
   members: [
-    {
-      id: 'lead',
-      name: 'Lead',
-      role: 'Splits the work and answers the user',
-      agent: 'claude',
-      approval: 'auto',
-    },
-    {
-      id: 'builder',
-      name: 'Builder',
-      role: 'Makes the change',
-      agent: 'claude',
-      approval: 'auto',
-    },
-    {
-      id: 'reviewer',
-      name: 'Reviewer',
-      role: 'Reviews the change',
-      agent: 'claude',
-      approval: 'auto',
-    },
+    { id: 'lead', name: 'Lead', role: 'Splits the work and answers the user', agent: 'claude', approval: 'auto' },
+    { id: 'builder', name: 'Builder', role: 'Makes the change', agent: 'claude', approval: 'auto' },
+    { id: 'reviewer', name: 'Reviewer', role: 'Reviews the change', agent: 'claude', approval: 'auto' },
   ],
   triggers: [{ kind: 'first-message', member: 'lead' }],
   instructionBlocks: [],
@@ -531,14 +494,7 @@ const STAND_TEAM = {
  * One team run of the stub claude: the lead calls the builder and the reviewer
  * and ends its turn, and both keep working until the release file exists.
  */
-async function startTeamThread(
-  daemonUrl,
-  token,
-  profile,
-  deadline,
-  parentPid,
-  log,
-) {
+async function startTeamThread(daemonUrl, token, profile, deadline, parentPid, log) {
   assertStubClaude(profile, TEAM_SCENARIO);
   const dir = join(profile, LIVE_SCENARIO);
   mkdirSync(dir, { recursive: true });
@@ -689,11 +645,7 @@ async function main() {
     });
   }
   if (seed.live) {
-    assertWorkingAgentRunnable(
-      readProfileSettings(profile),
-      values['working-agent'],
-      profile,
-    );
+    assertWorkingAgentRunnable(profile, values['working-agent']);
   }
 
   const out = openSync(log, 'a');
@@ -856,13 +808,18 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.log(
-    JSON.stringify({
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-      ...(error?.details ?? {}),
-    }),
-  );
-  process.exitCode = 1;
-});
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main().catch((error) => {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error?.details ?? {}),
+      }),
+    );
+    process.exitCode = 1;
+  });
+}

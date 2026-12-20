@@ -239,6 +239,14 @@ function standCliPaths(current, profile, realAgents) {
   return paths;
 }
 
+export function readProfileSettings(profile) {
+  try {
+    return JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
 /**
  * What a boot writes over the profile's `settings.json`: onboarding done, LAN
  * off, and the one-time popups after onboarding — the Geniro guide and the
@@ -257,13 +265,28 @@ export function standSettings(settings, profile, realAgents = false) {
 }
 
 /**
+ * A boot's write to the profile: `standSettings` over its `settings.json`, and,
+ * unless `realAgents`, the stubs those settings pin.
+ */
+export function writeStandProfileSettings(profile, realAgents = false) {
+  writeFileSync(
+    join(profile, 'settings.json'),
+    `${JSON.stringify(standSettings(readProfileSettings(profile), profile, realAgents), null, 2)}\n`,
+  );
+  if (!realAgents) {
+    writeStandAgentsOff(profile);
+  }
+}
+
+/**
  * `working-threads` starts real turns on `agentKind`, which a stand cannot run
  * while its profile pins that CLI to `standAgentsOffPath` (a seed's stub, as
  * `all` writes for claude, is not pinned there): refused before the stand starts.
  */
-export function assertWorkingAgentRunnable(settings, agentKind, profile) {
+export function assertWorkingAgentRunnable(profile, agentKind) {
   if (
-    settings.cliPaths?.[agentKind] === standAgentsOffPath(profile, agentKind)
+    readProfileSettings(profile).cliPaths?.[agentKind] ===
+    standAgentsOffPath(profile, agentKind)
   ) {
     throw new Error(
       `--seed ${LIVE_SCENARIO} starts real ${agentKind} turns on your own account, and this stand pins ${agentKind} to a stub that refuses them: add --real-agents`,
@@ -726,10 +749,7 @@ export async function pointerClick(call, box) {
 
 export async function tap(call, box) {
   const point = [{ x: box.x, y: box.y }];
-  await call('Input.dispatchTouchEvent', {
-    type: 'touchStart',
-    touchPoints: point,
-  });
+  await call('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point });
   await call('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 }
 
@@ -916,8 +936,7 @@ export async function cdpSession(target) {
   ws.onmessage = (event) => {
     const message = JSON.parse(String(event.data));
     if (message.method) {
-      for (const listener of listeners.get(message.method) ?? [])
-        listener(message.params);
+      for (const listener of listeners.get(message.method) ?? []) listener(message.params);
       return;
     }
     pending.get(message.id)?.(message);
@@ -925,11 +944,7 @@ export async function cdpSession(target) {
   };
   const on = (method, listener) => {
     listeners.set(method, [...(listeners.get(method) ?? []), listener]);
-    return () =>
-      listeners.set(
-        method,
-        (listeners.get(method) ?? []).filter((l) => l !== listener),
-      );
+    return () => listeners.set(method, (listeners.get(method) ?? []).filter((l) => l !== listener));
   };
   await new Promise((done, fail) => {
     ws.onopen = done;

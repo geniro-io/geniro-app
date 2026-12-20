@@ -1128,7 +1128,10 @@ export class KnowledgeService implements OnModuleInit {
       ...(await this.documents.handlesIn(target.key, em)),
       ...visible.map((head) => head.handle),
     ]);
-    const sameTitle = await this.sameTitleAs(title, target.key, visible, em);
+    const sameText = await this.sameTextReadBy(place, target.key, body, em);
+    const sameTitle = (
+      await this.sameTitleAs(title, target.key, visible, em)
+    ).filter((head) => !sameText.some((copy) => copy.id === head.id));
     const created = await this.createRow(
       actor,
       text,
@@ -1137,10 +1140,35 @@ export class KnowledgeService implements OnModuleInit {
       reason,
       em,
     );
-    return sameTitle.length > 0 &&
-      (created.kind === 'applied' || created.kind === 'proposed')
-      ? { ...created, sameTitle }
-      : created;
+    if (created.kind !== 'applied' && created.kind !== 'proposed') {
+      return created;
+    }
+    return {
+      ...created,
+      ...(sameText.length > 0 ? { sameText } : {}),
+      ...(sameTitle.length > 0 ? { sameTitle } : {}),
+    };
+  }
+
+  /**
+   * Live documents holding `body` in the places this call reads other than the
+   * one it files in: a copy filed wider than its source, which the save lets
+   * through and names. Places the call does not read are never looked at.
+   */
+  private async sameTextReadBy(
+    place: RunPlace,
+    targetKey: string,
+    body: string,
+    em: EntityManager,
+  ): Promise<KnowledgeHeadDto[]> {
+    const keys = placeKeysOf(place).filter((key) => key !== targetKey);
+    if (keys.length === 0) {
+      return [];
+    }
+    const live = (await this.documents.sameBodyIn(keys, body, em)).filter(
+      (head) => head.status === 'active',
+    );
+    return this.toHeads(live, em);
   }
 
   /**

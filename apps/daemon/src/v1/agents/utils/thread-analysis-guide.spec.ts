@@ -747,7 +747,8 @@ describe('the cost decomposition of a team and a system analysis', () => {
         'repeated work',
         'idle time',
         'a different price per unit',
-        'say which cause is still unknown',
+        'say which of the four is still unknown',
+        'The split says where the cost went, never why',
       ]) {
         expect(guide).toContain(part);
       }

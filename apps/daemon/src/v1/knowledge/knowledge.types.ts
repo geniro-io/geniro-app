@@ -325,12 +325,14 @@ export type KnowledgeSaveOutcome =
       kind: 'applied';
       document: KnowledgeDocumentDto;
       created: boolean;
+      sameText?: KnowledgeHeadDto[];
       sameTitle?: KnowledgeHeadDto[];
     }
   | {
       kind: 'proposed';
       document: KnowledgeHeadDto;
       created: boolean;
+      sameText?: KnowledgeHeadDto[];
       sameTitle?: KnowledgeHeadDto[];
     }
   | { kind: 'stale'; current: KnowledgeDocumentDto }

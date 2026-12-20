@@ -293,7 +293,10 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       reason: 'The user asked to move it to the team.',
       place: 'team',
     });
-    expect(target.isError).toBe(false);
+    expect(target).toEqual({
+      isError: false,
+      text: `Saved \`crew-stand-notes\` at rev 1. Agents read it now, marked unreviewed.\n\`stand-notes\` (project \`p-alpha\`, rev 1) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`stand-notes\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+    });
     expect(
       (
         await call(WORLD_RUNS.teamInB, 'knowledge_read', {
@@ -305,6 +308,43 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       [`project:${PROJECT_A}`, 'stand-notes', 1, 'active'],
       [`team:${SHARED_TEAM}`, 'crew-stand-notes', 1, 'active'],
     ]);
+  });
+
+  it('B8b files a team document again in Global, and names the team copy it repeats', async () => {
+    const { call, knowledge, places } = await open();
+    await knowledge.create({
+      ...GUIDE,
+      place: `team:${SHARED_TEAM}`,
+      handle: 'crew-release',
+      title: 'Crew release',
+    });
+    expect(
+      await call(WORLD_RUNS.teamInA, 'knowledge_save', {
+        ...GUIDE,
+        place: 'global',
+      }),
+    ).toEqual({
+      isError: false,
+      text: `Saved \`release-steps\` at rev 1. Agents read it now, marked unreviewed.\n\`crew-release\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`crew-release\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+    });
+    expect(await places()).toEqual([
+      ['global', 'release-steps', 1, 'active'],
+      [`team:${SHARED_TEAM}`, 'crew-release', 1, 'active'],
+    ]);
+  });
+
+  it('B8c names a copy under the same title and text once, as a copy', async () => {
+    const { call, knowledge } = await open();
+    await knowledge.create({ ...GUIDE, place: `team:${SHARED_TEAM}` });
+    expect(
+      await call(WORLD_RUNS.teamInA, 'knowledge_save', {
+        ...GUIDE,
+        place: 'global',
+      }),
+    ).toEqual({
+      isError: false,
+      text: `Saved \`release-steps-2\` at rev 1. Agents read it now, marked unreviewed.\n\`release-steps\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`release-steps\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+    });
   });
 
   it('B9 a move repeated after it stopped half way leaves one copy and the source in place', async () => {
@@ -538,11 +578,28 @@ describe('knowledge duplicates stopped before the write', () => {
         { ...GUIDE, body: 'Sign the notes first.', place: 'team' },
       ],
       ['no place', { ...GUIDE, body: 'Something new.' }],
+      [
+        'a project text filed again for the team',
+        {
+          title: 'Stand',
+          whenToRead: 'Starting the stand.',
+          body: 'Boot the stand first.',
+          place: 'team',
+          reason: 'r',
+        },
+      ],
     ];
     const runAll = async (via: 'direct' | 'script') => {
       const opened = await world();
       try {
         await opened.knowledge.create({ ...GUIDE, place: 'global' });
+        await opened.knowledge.create({
+          place: `project:${PROJECT_A}`,
+          handle: 'stand-boot',
+          title: 'Stand boot',
+          whenToRead: 'Starting the stand.',
+          body: 'Boot the stand first.',
+        });
         const answers: { text: string; isError: boolean }[] = [];
         for (const [, args] of steps) {
           answers.push(
@@ -563,7 +620,11 @@ describe('knowledge duplicates stopped before the write', () => {
       false,
       false,
       true,
+      false,
     ]);
+    expect(direct.answers.at(-1)?.text).toContain(
+      '`stand-boot` (project `p-alpha`, rev 1) already holds this text',
+    );
     expect(await runAll('script')).toEqual(direct);
   });
 

@@ -134,6 +134,16 @@ export function readKnowledgeSaveArgs(
   return read;
 }
 
+/** One line per live document a call reads that already held the new one's text: a second copy, right only as a move the user asked for. */
+function sameTextLines(copies: readonly KnowledgeHeadDto[]): string {
+  return copies
+    .map(
+      ({ handle, place, rev }) =>
+        `\n\`${handle}\` (${knowledgePlaceWords(place)}, rev ${rev}) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`${handle}\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+    )
+    .join('');
+}
+
 /** One line per live document with the new one's title, so two alike are told apart or one is kept. */
 function sameTitleLines(alike: readonly KnowledgeHeadDto[]): string {
   return alike
@@ -171,7 +181,10 @@ export function knowledgeSaveResultText(
 ): string {
   const filed = outcome.kind === 'applied' || outcome.kind === 'proposed';
   const where = elsewhere && filed ? savedWhere(outcome) : '';
-  const alike = filed ? sameTitleLines(outcome.sameTitle ?? []) : '';
+  const alike = filed
+    ? sameTextLines(outcome.sameText ?? []) +
+      sameTitleLines(outcome.sameTitle ?? [])
+    : '';
   switch (outcome.kind) {
     case 'applied':
       return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.${where}${alike}`;

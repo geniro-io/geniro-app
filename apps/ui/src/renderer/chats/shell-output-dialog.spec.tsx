@@ -430,6 +430,58 @@ describe('ShellOutputDialog', () => {
     expect(load).toHaveBeenCalledTimes(reads);
   });
 
+  it('keeps the state word apart from the detached mark, exit code and start time that follow it', async () => {
+    const load = vi.fn().mockResolvedValue(output(''));
+    await render(
+      <ShellOutputDialog
+        shell={shell({ status: 'failed', exitCode: 2 })}
+        onClose={vi.fn()}
+        load={load}
+      />,
+    );
+
+    const title = document.body.querySelector('[data-slot="dialog-title"]')!;
+    const spans = [...title.querySelectorAll('span')].map(
+      (span) => span.textContent,
+    );
+    expect(spans).toContain('failed');
+    expect(title.textContent).toContain('failed · detached · exit 2 · started');
+  });
+
+  it('moves focus to the dialog’s own controls when the Stop button it was on goes', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={vi.fn()}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={load}
+        onStop={vi.fn()}
+      />,
+    );
+    const stop = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stop',
+    )!;
+    act(() => stop.focus());
+    expect(document.activeElement).toBe(stop);
+
+    await draw(shell({ status: 'killed' }));
+
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'Copy the command',
+    );
+  });
+
   it('states the daemon’s reason instead of an empty terminal', async () => {
     const load = vi
       .fn()

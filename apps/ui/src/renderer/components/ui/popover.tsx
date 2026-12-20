@@ -274,7 +274,11 @@ export function Popover({
   }, [open, onClose, triggerRef]);
 
   useReportOverlayOpen(open);
-  useReturnFocus(open, () => triggerRef?.current);
+  useReturnFocus(
+    open,
+    () => triggerRef?.current,
+    () => panelRef.current,
+  );
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;

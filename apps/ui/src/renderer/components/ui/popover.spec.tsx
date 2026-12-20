@@ -872,3 +872,87 @@ describe('Popover — giving focus back', () => {
     expect(document.activeElement).toBe(trigger);
   });
 });
+
+describe('Popover — a dialog opened from one of its rows', () => {
+  function RowOpeningDialog(): React.JSX.Element {
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const [open, setOpen] = React.useState(false);
+    const [dialog, setDialog] = React.useState(false);
+    const [listed, setListed] = React.useState(true);
+    return (
+      <>
+        <span className="relative">
+          <button
+            ref={trigger}
+            type="button"
+            onClick={() => setOpen((was) => !was)}>
+            2 running
+          </button>
+          <Popover
+            open={open}
+            onClose={() => setOpen(false)}
+            triggerRef={trigger}
+            label="Shells">
+            {listed ? (
+              <button type="button" onClick={() => setDialog(true)}>
+                Output
+              </button>
+            ) : null}
+            <button type="button">Other</button>
+          </Popover>
+        </span>
+        <Dialog open={dialog} onClose={() => setDialog(false)} title="Output">
+          <button type="button" onClick={() => setListed(false)}>
+            Stop
+          </button>
+        </Dialog>
+      </>
+    );
+  }
+
+  function openFromRow(): { trigger: HTMLButtonElement; row: HTMLElement } {
+    const el = render(<RowOpeningDialog />);
+    const trigger = el.querySelector<HTMLButtonElement>('button')!;
+    trigger.focus();
+    act(() => {
+      trigger.click();
+    });
+    const row = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        `${POPOVER_PANEL_SELECTOR} button`,
+      ),
+    ).find((button) => button.textContent === 'Output')!;
+    row.focus();
+    act(() => {
+      row.click();
+    });
+    return { trigger, row };
+  }
+
+  function press(label: string): void {
+    const button = Array.from(
+      document.querySelectorAll<HTMLElement>('button'),
+    ).find((each) => each.textContent === label || each.ariaLabel === label)!;
+    act(() => {
+      button.click();
+    });
+  }
+
+  it('gives focus back to the row once the dialog closes', () => {
+    const { row } = openFromRow();
+
+    press('Close');
+
+    expect(document.activeElement).toBe(row);
+  });
+
+  it('gives focus back to the popover’s trigger once the dialog closes and the row has left the list', () => {
+    const { trigger } = openFromRow();
+    press('Stop');
+
+    press('Close');
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});

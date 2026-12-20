@@ -381,6 +381,55 @@ describe('ShellOutputDialog', () => {
     expect(el.textContent).not.toContain('killed');
   });
 
+  it('says how the open command ended, keeps its output on screen and stops polling once it settles', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready in 812ms\n'));
+    const onStop = vi.fn();
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    const stopButton = (): HTMLButtonElement | undefined =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      );
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    expect(stopButton()).toBeDefined();
+    expect(document.body.textContent).toContain('running');
+
+    const finalRead = unsettled<ReturnType<typeof output>>();
+    load.mockReturnValue(finalRead.promise);
+    await draw(shell({ status: 'killed' }));
+
+    expect(stopButton()).toBeUndefined();
+    expect(document.body.textContent).toContain('cancelled');
+    expect(document.body.textContent).not.toContain('running');
+    expect(
+      document.body.querySelector('[data-slot="shell-output"]')?.textContent,
+    ).toContain('Ready in 812ms');
+    await act(async () =>
+      finalRead.settle(output('Ready in 812ms\nstopped\n')),
+    );
+    const reads = load.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(load).toHaveBeenCalledTimes(reads);
+  });
+
   it('states the daemon’s reason instead of an empty terminal', async () => {
     const load = vi
       .fn()

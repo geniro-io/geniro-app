@@ -686,6 +686,7 @@ import type { TaskReader } from './use-live-task';
 import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
+import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { useReviewComments } from './use-review-comments';
@@ -11322,16 +11323,29 @@ export function Chats({
    * it was opened from.
    */
   const [detailSubagentId, setDetailSubagentId] = useState<string | null>(null);
+  const liveShellIds = useMemo(
+    () =>
+      new Set(
+        [...shellsByAgent.values()].flatMap((shells) =>
+          shells.map((shell) => shell.id),
+        ),
+      ),
+    [shellsByAgent],
+  );
   /**
    * The command whose output is open, or null.
    *
    * The ROW rather than its id, unlike the sub-agent detail beside it: a shell
    * leaves the running list the moment it settles, so following the live fold
    * would close the dialog under the reader at exactly the moment they came to
-   * see how it ended. The command, its clock and its status are a snapshot; the
-   * OUTPUT is what stays live, and that is re-read from the daemon.
+   * see how it ended. The command and its clock are a snapshot; its status
+   * follows the live list, and the OUTPUT is re-read from the daemon.
    */
-  const [openShell, setOpenShell] = useState<ShellRun | null>(null);
+  const {
+    shell: openShell,
+    open: setOpenShell,
+    stop: stopOpenShell,
+  } = useOpenShell(liveShellIds);
   const detailSubagent = useMemo(
     (): SubagentBlockEntry | null =>
       detailSubagentId === null
@@ -15410,7 +15424,10 @@ export function Chats({
                           openShell === null
                             ? undefined
                             : async () => {
-                                const failure = await stopShell(openShell);
+                                const failure = await stopOpenShell(
+                                  openShell.id,
+                                  () => stopShell(openShell),
+                                );
                                 return failure === null
                                   ? null
                                   : shellStopText(failure);

@@ -68,16 +68,20 @@ export function ShellOutputDialog({
   const now = useSecondNow(shell !== null);
 
   useEffect(() => {
-    if (callId === null) {
-      return;
-    }
-    let cancelled = false;
-    // Blank between commands only: a poll refreshes what is on screen.
+    // Blank between commands only: a poll, or the command settling, refreshes
+    // what is on screen.
     setText('');
     setTruncated(false);
     setReason(null);
     setError(null);
     setPinned(true);
+  }, [callId]);
+
+  useEffect(() => {
+    if (callId === null) {
+      return;
+    }
+    let cancelled = false;
     const read = async (): Promise<void> => {
       setLoading(true);
       try {
@@ -179,8 +183,11 @@ export function ShellOutputDialog({
             {shell.command}
           </span>
           <CopyButton text={shell.command} label="Copy the command" />
-          <span className="min-w-0 truncate text-[12px] font-normal whitespace-nowrap text-muted-foreground">
-            {statusParts.join(' · ')}
+          <span className="min-w-0 truncate text-[12px] font-normal whitespace-nowrap text-muted-foreground max-sm:shrink-0">
+            {statusParts[0]}
+            <span className="max-sm:hidden">
+              {statusParts.slice(1).map((part) => ` · ${part}`)}
+            </span>
           </span>
           {live && onStop !== undefined ? (
             <Button

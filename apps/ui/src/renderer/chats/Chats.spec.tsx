@@ -135,6 +135,8 @@ const api = vi.hoisted(() => ({
   removeWaitingMessage: vi.fn(),
   readRunWaterfall: vi.fn(),
   readRunProcesses: vi.fn(),
+  killChatShell: vi.fn(),
+  readShellOutput: vi.fn(),
   getThreadAnalysis: vi.fn(),
   analyzeThread: vi.fn(),
   applyRecommendations: vi.fn(),
@@ -1378,6 +1380,14 @@ beforeEach(() => {
     processes: 0,
     cpuPercent: 0,
     rssBytes: 0,
+    unavailableReason: null,
+  });
+  api.killChatShell
+    .mockReset()
+    .mockResolvedValue({ killed: true, reason: null });
+  api.readShellOutput.mockReset().mockResolvedValue({
+    text: 'ok\n',
+    truncated: false,
     unavailableReason: null,
   });
   api.readChatTotals.mockReset().mockResolvedValue({
@@ -26103,6 +26113,72 @@ describe('Chats — running shells', () => {
     expect(
       container.querySelector('[data-slot="agent-shell-list"]')?.textContent,
     ).toContain('pnpm build');
+  });
+
+  describe('the open output window', () => {
+    const openOutput = async (container: HTMLElement): Promise<void> => {
+      await act(async () => {
+        container
+          .querySelector<HTMLElement>(
+            '[data-slot="agent-shell-list"] button[data-slot="shell-output"]',
+          )!
+          .click();
+      });
+    };
+    const outputDialog = (): HTMLElement =>
+      [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')].find(
+        (dialog) => dialog.querySelector('pre[data-slot="shell-output"]'),
+      )!;
+    const stopIn = (dialog: HTMLElement): HTMLButtonElement | undefined =>
+      [...dialog.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      );
+
+    it('says the command was stopped, and drops its Stop, once the daemon answers a Stop', async () => {
+      api.listChats.mockResolvedValue([run1]);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'build it'),
+        bashCall(1, 'pnpm build'),
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      setInspectorOpen('r1', true);
+      await clickRun(container, 'My chat');
+      await openOutput(container);
+      expect(outputDialog().textContent).toContain('running');
+
+      await act(async () => {
+        stopIn(outputDialog())!.click();
+      });
+
+      expect(api.killChatShell).toHaveBeenCalledWith({
+        runId: 'r1',
+        callId: 'sh-1',
+      });
+      expect(outputDialog().textContent).toContain('cancelled');
+      expect(outputDialog().textContent).not.toContain('running');
+      expect(stopIn(outputDialog())).toBeUndefined();
+    });
+
+    it('says the command completed, and drops its Stop, when it ends by itself', async () => {
+      api.listChats.mockResolvedValue([run1]);
+      api.listRunItems.mockResolvedValue([
+        msg(0, 'user', 'build it'),
+        bashCall(1, 'pnpm build'),
+      ]);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      setInspectorOpen('r1', true);
+      await clickRun(container, 'My chat');
+      await openOutput(container);
+      expect(stopIn(outputDialog())).toBeDefined();
+
+      await act(async () => emitItem(bashReply(2)));
+
+      expect(outputDialog().textContent).toContain('completed');
+      expect(outputDialog().textContent).not.toContain('running');
+      expect(stopIn(outputDialog())).toBeUndefined();
+    });
   });
 
   it('follows the run’s LIVE shells — the announce re-reads the whole-run list the chip counts', async () => {

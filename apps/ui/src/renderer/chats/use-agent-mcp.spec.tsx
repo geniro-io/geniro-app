@@ -1097,6 +1097,47 @@ describe('useAgentMcp — copying a plugin server', () => {
     expect(refused).toBe('mcp.json already has a server named datadog');
   });
 
+  it('raises no loading while a copy is out, so the list stays and only its row shows progress', async () => {
+    let releaseCopy!: (value: unknown) => void;
+    const get = mount(
+      copyApi(
+        () =>
+          new Promise<unknown>((resolve) => {
+            releaseCopy = resolve;
+          }),
+      ),
+      [cursorScope],
+      '/proj',
+    );
+    await settle();
+    const before = get().byScope.get(scopeKey('cursor-agent'));
+    expect(before).toBeDefined();
+    expect(get().loading).toBe(false);
+
+    let copying!: Promise<string | null>;
+    act(() => {
+      copying = get().addPluginServer(cursorScope, 'datadog', 'datadog', {});
+    });
+
+    expect(get().loading).toBe(false);
+    expect(get().byScope.get(scopeKey('cursor-agent'))).toBe(before);
+
+    releaseCopy({
+      servers: [{ name: 'datadog', status: 'needs_auth' }],
+      unavailableReason: null,
+      pending: false,
+      plugins: [],
+    });
+    await act(async () => {
+      await copying;
+    });
+
+    expect(get().loading).toBe(false);
+    expect(get().byScope.get(scopeKey('cursor-agent'))?.servers[0]?.name).toBe(
+      'datadog',
+    );
+  });
+
   it('keeps the copied server, and stops loading, when an older read finally answers', async () => {
     // A copy is a write like the toggle, and needs the same guard: a read the
     // daemon composed before the copy must not land after it. That read is

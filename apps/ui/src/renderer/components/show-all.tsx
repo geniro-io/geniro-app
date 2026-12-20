@@ -1,6 +1,7 @@
 import { useThreadFlag } from '../chats/thread-ui-memory';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
+import { PHONE_TOUCH_ROW_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
@@ -32,7 +33,8 @@ export function useShowAll<T>(
  * With `limit` 0 the list is hidden whole and the button reads "Show 12
  * entries"; otherwise it reads "Show all 12 entries". A `total` of null is a
  * list whose size nobody counted: the button reads "Show entries" and is
- * always drawn.
+ * always drawn. A `row` press spans its list's width, in the hint colour, and
+ * is 40px tall on a phone.
  */
 export function ShowAllButton({
   total,
@@ -43,6 +45,8 @@ export function ShowAllButton({
   nounOne = noun,
   label: labelOverride,
   controls,
+  row = false,
+  slot = 'show-all',
   className,
 }: {
   total: number | null;
@@ -57,6 +61,9 @@ export function ShowAllButton({
   label?: string;
   /** The id of the region the press opens and closes. */
   controls?: string;
+  /** Drawn as a full-width row of its list rather than a button. */
+  row?: boolean;
+  slot?: string;
   className?: string;
 }): React.JSX.Element | null {
   if (total !== null && total <= limit) {
@@ -77,10 +84,17 @@ export function ShowAllButton({
       type="button"
       variant="ghost"
       size="sm"
-      data-slot="show-all"
+      data-slot={slot}
       aria-expanded={expanded}
       aria-controls={controls}
-      className={cn('gap-1.5 self-start text-muted-foreground', className)}
+      reach={!row}
+      className={cn(
+        'gap-1.5 self-start text-muted-foreground',
+        row &&
+          'h-auto w-full justify-start rounded-none py-[5px] text-[12px] font-normal text-hint',
+        row && PHONE_TOUCH_ROW_CLASS,
+        className,
+      )}
       onClick={onToggle}>
       <FoldChevron open={expanded} className="size-3.5" />
       {label}

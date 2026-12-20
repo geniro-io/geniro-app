@@ -712,6 +712,98 @@ export function clickTargetProbe(finder) {
 })()`;
 }
 
+export const REACH_MIN_PX = 40;
+
+/**
+ * The page-side probe behind `cdp.mjs reach`: every visible control's press
+ * area, measured by hit-testing along its centre lines (so an invisible
+ * `::after` box counts and whatever lies over it does not), and every point
+ * of a control's own box that another control's invisible box takes.
+ */
+export const REACH_PROBE = `(() => {
+  const SEL = 'button, a[href], [role=button], [role=tab], [role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [role=switch], [role=checkbox], [role=radio], [role=link], input:not([type=hidden]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+  const FIELD = 'input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button]):not([type=submit]), textarea, select, [contenteditable=""], [contenteditable=true]';
+  const W = innerWidth, H = innerHeight, SPAN = 60;
+  const shown = (el) => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+  const controls = [...document.querySelectorAll(SEL)].filter((el) => {
+    if (!shown(el) || el.disabled || el.closest('[inert], [aria-hidden="true"]')) return false;
+    const r = el.getBoundingClientRect();
+    return r.width >= 1 && r.height >= 1 && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W;
+  });
+  const controlAt = (x, y) => {
+    if (x < 0 || y < 0 || x >= W || y >= H) return null;
+    return document.elementFromPoint(x, y)?.closest(SEL) ?? null;
+  };
+  const owns = (el, x, y) => {
+    const hit = controlAt(x, y);
+    return hit !== null && (hit === el || el.contains(hit));
+  };
+  const nameOf = (el) => (el.getAttribute('aria-label') || el.getAttribute('title') || el.innerText || el.value || el.placeholder || el.tagName.toLowerCase()).trim().replace(/\\s+/g, ' ').slice(0, 48);
+  const inside = (r, x, y) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+  const items = controls.map((el) => {
+    const r = el.getBoundingClientRect();
+    const cx = Math.min(Math.max(r.left + r.width / 2, 0), W - 1);
+    const cy = Math.min(Math.max(r.top + r.height / 2, 0), H - 1);
+    const covered = !owns(el, cx, cy);
+    let left = 0, right = 0, up = 0, down = 0;
+    if (!covered) {
+      while (left < SPAN && owns(el, cx - left - 1, cy)) left++;
+      while (right < SPAN && owns(el, cx + right + 1, cy)) right++;
+      while (up < SPAN && owns(el, cx, cy - up - 1)) up++;
+      while (down < SPAN && owns(el, cx, cy + down + 1)) down++;
+    }
+    const takenBy = [];
+    if (!covered) {
+      const xs = [r.left + 1, cx, r.right - 1], ys = [r.top + 1, cy, r.bottom - 1];
+      for (const x of xs) for (const y of ys) {
+        const hit = controlAt(x, y);
+        if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
+        if (inside(hit.getBoundingClientRect(), x, y)) continue;
+        const who = nameOf(hit);
+        if (!takenBy.includes(who)) takenBy.push(who);
+      }
+    }
+    return {
+      name: nameOf(el),
+      slot: el.getAttribute('data-slot') ?? el.closest('[data-slot]')?.getAttribute('data-slot') ?? null,
+      field: el.matches(FIELD),
+      x: Math.round(r.left), y: Math.round(r.top),
+      w: Math.round(r.width * 10) / 10, h: Math.round(r.height * 10) / 10,
+      pressW: covered ? 0 : left + right + 1,
+      pressH: covered ? 0 : up + down + 1,
+      covered,
+      takenBy,
+    };
+  });
+  return { url: location.hash, theme: document.documentElement.dataset.theme ?? null, vw: W, vh: H, items };
+})()`;
+
+/** What `cdp.mjs reach` prints: the controls whose press area is under 40px either way, the fields apart, and every box that takes a neighbour's. */
+export function summarizeReach(probe, min = REACH_MIN_PX) {
+  const open = probe.items.filter((item) => !item.covered);
+  const short = (item) => item.pressW < min - 0.5 || item.pressH < min - 0.5;
+  const line = (item) => ({
+    name: item.name,
+    slot: item.slot,
+    at: `${item.x},${item.y}`,
+    seen: `${item.w}x${item.h}`,
+    press: `${item.pressW}x${item.pressH}`,
+  });
+  return {
+    url: probe.url,
+    theme: probe.theme,
+    viewport: `${probe.vw}x${probe.vh}`,
+    controls: open.filter((item) => !item.field).length,
+    fields: open.filter((item) => item.field).length,
+    covered: probe.items.length - open.length,
+    under: open.filter((item) => !item.field && short(item)).map(line),
+    fieldsUnder: open.filter((item) => item.field && short(item)).map(line),
+    overlaps: open
+      .filter((item) => item.takenBy.length > 0)
+      .map((item) => ({ ...line(item), takenBy: item.takenBy })),
+  };
+}
+
 export const CLICK_SETTLE_STEP_MS = 50;
 export const CLICK_SETTLE_READS = 40;
 

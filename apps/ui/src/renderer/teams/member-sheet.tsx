@@ -29,6 +29,8 @@ import { Label } from '../components/ui/label';
 import { Menu, type MenuItem } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_ROW_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import {
   TABLET_MAX_WIDTH_PX,
@@ -285,7 +287,11 @@ function SectionJumps({
     <nav
       aria-label="Member sections"
       data-slot="member-sheet-jumps"
-      className="-mx-[16px] flex gap-[6px] overflow-x-auto px-[16px] pb-[10px] [scrollbar-width:none]">
+      className={cn(
+        '-mx-[16px] flex gap-[6px] overflow-x-auto px-[16px] pb-[10px] [scrollbar-width:none]',
+        PHONE_TOUCH_REACH_ROW_CLASS,
+        'max-sm:pb-[16px]',
+      )}>
       {sections.map((section) => (
         <Button
           key={section}

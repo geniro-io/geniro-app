@@ -3,6 +3,7 @@ import { cva, type VariantProps } from 'class-variance-authority';
 import { ChevronDown } from 'lucide-react';
 import * as React from 'react';
 
+import { PHONE_TOUCH_REACH_CLASS } from './touch-reach';
 import { cn } from './utils';
 
 /**
@@ -34,7 +35,10 @@ const chipVariants = cva(
   {
     variants: {
       interactive: {
-        true: 'cursor-pointer focus-outline transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-45',
+        true: cn(
+          'cursor-pointer focus-outline transition-colors duration-fast ease-standard is-hover:bg-accent is-hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-45',
+          PHONE_TOUCH_REACH_CLASS,
+        ),
         false: '',
       },
       /**

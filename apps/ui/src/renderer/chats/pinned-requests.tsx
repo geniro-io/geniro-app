@@ -13,6 +13,7 @@ import { CardLayoutProvider } from '../components/transcript-card';
 import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { focusOnNothing } from '../components/ui/return-focus';
+import { PHONE_TOUCH_ROW_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { DOCK_COLUMN_GUTTER } from './chat-column';
 import { threadQuestionRelayOfRow } from './thread-question-card';
@@ -389,6 +390,7 @@ export function PinnedRequests<T extends DockCard>({
           onClick={() => setFolded((value) => !value)}
           className={cn(
             'flex h-[32px] w-full shrink-0 items-center gap-[6px] px-[12px] text-left text-[12.5px] font-medium text-attention is-hover:bg-accent',
+            PHONE_TOUCH_ROW_CLASS,
             !folded && 'rounded-lg',
           )}>
           <Glyph aria-hidden="true" className="size-[14px] shrink-0" />

@@ -5,6 +5,7 @@ import { StateMark } from '../components/state-mark';
 import { StatusDot } from '../components/status-dot';
 import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
+import { PHONE_TOUCH_ROW_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { RunNowButton } from './run-now-button';
 import {
@@ -133,7 +134,10 @@ export function ScheduleRow({
           aria-label={schedule.name}
           aria-current={selected ? 'true' : undefined}
           onClick={() => actions.onOpen(schedule)}
-          className="focus-outline flex min-w-0 flex-1 basis-[220px] flex-col gap-[3px] rounded-md text-left max-sm:flex-none max-sm:basis-auto">
+          className={cn(
+            'focus-outline flex min-w-0 flex-1 basis-[220px] flex-col gap-[3px] rounded-md text-left max-sm:flex-none max-sm:basis-auto max-sm:justify-center',
+            PHONE_TOUCH_ROW_CLASS,
+          )}>
           <Row gap={2.5}>
             <RowText className="text-[13px] font-medium text-foreground">
               {schedule.name}

@@ -43,6 +43,25 @@ describe('MemberRow', () => {
     expect(marks?.classList.contains('min-w-0')).toBe(true);
   });
 
+  it("lets a mark's 40px phone press stand above and below the name line, still cutting the marks sideways", () => {
+    const host = mount(
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={null}
+        name="Mira"
+        marks={<span data-slot="mark">Sign in</span>}
+      />,
+    );
+    const marks = host.querySelector('[data-slot="mark"]')!.parentElement!;
+    expect([...marks.classList]).toEqual(
+      expect.arrayContaining([
+        'max-sm:overflow-x-clip',
+        'max-sm:overflow-y-visible',
+      ]),
+    );
+  });
+
   it('opens the member from its press', () => {
     const onOpen = vi.fn();
     const host = mount(

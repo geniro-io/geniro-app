@@ -6,9 +6,18 @@ import { ErrorText } from '../components/error-text';
 import { NoteBox } from '../components/note-box';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
+import {
+  PHONE_TOUCH_CLUSTER_WRAP_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { formatClockTime } from './relative-time';
 import type { ChatSearchState } from './use-chat-search';
+
+const FIND_BUTTON_CLASS = cn(
+  'size-[24px] text-muted-foreground max-sm:size-control',
+  PHONE_TOUCH_REACH_CLASS,
+);
 
 const FOOTER_NOTE =
   'Searched over the whole conversation, including what this window has not loaded.';
@@ -129,38 +138,42 @@ export function ThreadFindBar({
             {current + 1} of {hits.length}
           </span>
         )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-[24px] text-muted-foreground"
-          aria-label="Previous match"
-          title="Previous match"
-          disabled={hits.length === 0}
-          onClick={() => go(current - 1)}>
-          <ChevronUp className="size-[14px]" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-[24px] text-muted-foreground"
-          aria-label="Next match"
-          title="Next match"
-          disabled={hits.length === 0}
-          onClick={() => go(current + 1)}>
-          <ChevronDown className="size-[14px]" />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="size-[24px] text-muted-foreground"
-          aria-label="Close search"
-          title="Close search"
-          onClick={onClose}>
-          <X className="size-[14px]" />
-        </Button>
+        <span
+          data-slot="thread-find-bar-controls"
+          className={PHONE_TOUCH_CLUSTER_WRAP_CLASS}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={FIND_BUTTON_CLASS}
+            aria-label="Previous match"
+            title="Previous match"
+            disabled={hits.length === 0}
+            onClick={() => go(current - 1)}>
+            <ChevronUp className="size-[14px]" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={FIND_BUTTON_CLASS}
+            aria-label="Next match"
+            title="Next match"
+            disabled={hits.length === 0}
+            onClick={() => go(current + 1)}>
+            <ChevronDown className="size-[14px]" />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className={FIND_BUTTON_CLASS}
+            aria-label="Close search"
+            title="Close search"
+            onClick={onClose}>
+            <X className="size-[14px]" />
+          </Button>
+        </span>
       </div>
       {query.trim() === '' ? null : (
         <div className="mt-[8px] flex flex-col overflow-hidden rounded-dialog bg-background shadow-[0_0_0_1px_var(--border)]">

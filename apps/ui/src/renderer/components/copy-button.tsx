@@ -2,6 +2,7 @@ import { Check, Copy, X } from 'lucide-react';
 
 import { writeClipboard } from '../clipboard';
 import { Button } from './ui/button';
+import { PHONE_TOUCH_REACH_TIGHT_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useFlash } from './use-flash';
 
@@ -53,7 +54,11 @@ export function CopyButton({
       size={showLabel ? 'sm' : 'icon'}
       aria-label={failed ? `${label} failed` : label}
       title={failed ? `${label} failed` : label}
-      className={cn('text-muted-foreground', className)}
+      className={cn(
+        'text-muted-foreground',
+        !showLabel && PHONE_TOUCH_REACH_TIGHT_CLASS,
+        className,
+      )}
       onClick={() => void handleClick()}
       {...rest}>
       {copied ? (

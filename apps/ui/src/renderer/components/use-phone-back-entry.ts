@@ -472,7 +472,7 @@ export function usePhoneBackEntry(
       if (!openRef.current || pushedRef.current) {
         return;
       }
-      const current = entryState();
+      const current = withoutHoldMarks(entryState());
       const adopted = current?.[PAGE];
       const stack = stackOf(current);
       const under =

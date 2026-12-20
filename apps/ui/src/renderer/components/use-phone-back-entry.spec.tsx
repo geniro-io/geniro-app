@@ -564,6 +564,32 @@ describe('usePhoneBackHold', () => {
     expect(closeTeam).toHaveBeenCalledTimes(1);
   });
 
+  it('gives a page opened over a spare none of the hold’s marks, so its own Back closes only it', async () => {
+    const closeTeam = vi.fn();
+    const closeMember = vi.fn();
+    function Stack({ member, hold }: { member: boolean; hold: boolean }): null {
+      usePhoneBackEntry('team', true, closeTeam, { stackedOwners: ['member'] });
+      usePhoneBackEntry('member', member, closeMember);
+      usePhoneBackHold(hold);
+      return null;
+    }
+    const drawStack = async (member: boolean, hold: boolean): Promise<void> => {
+      await act(async () => {
+        root.render(<Stack member={member} hold={hold} />);
+      });
+    };
+    await drawStack(false, false);
+    await drawStack(false, true);
+
+    await drawStack(true, true);
+
+    expect(state()).not.toHaveProperty('geniroPhoneHeld');
+    expect(state()).not.toHaveProperty('geniroPhoneHeldUnder');
+    await systemBack();
+    expect(closeMember).toHaveBeenCalledTimes(1);
+    expect(closeTeam).not.toHaveBeenCalled();
+  });
+
   it('lets the page’s own back close it while held, past every spare in one go', async () => {
     const onBack = vi.fn();
     await drawHeld(false, onBack);

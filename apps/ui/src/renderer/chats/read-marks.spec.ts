@@ -8,6 +8,7 @@ import {
   firstNewEntry,
   forgetReadMark,
   holdsNewMessage,
+  isNewToReader,
   lastSeqOnScreen,
   laterReadFrom,
   MAX_READ_MARKS,
@@ -171,6 +172,73 @@ describe('the entry the New messages line stands above', () => {
 
   it('is none while new rows may stand above the loaded window', () => {
     expect(firstNewEntry(entries, 1, true)).toBeNull();
+  });
+});
+
+describe('what is news to a reader who was away', () => {
+  const at = (seq: number, item: Partial<ChatItem>): ChatItem => ({
+    ...row(seq, 'assistant'),
+    ...item,
+  });
+
+  it('is an assistant message past the mark, a failure, a tool step, and nothing else', () => {
+    expect(isNewToReader(row(5, 'assistant'), 4)).toBe(true);
+    expect(
+      isNewToReader(
+        at(5, { kind: 'status', role: null, payload: { status: 'failed' } }),
+        4,
+      ),
+    ).toBe(true);
+    expect(
+      isNewToReader(
+        at(5, { kind: 'tool_call', payload: { id: 'c', name: 'Bash' } }),
+        4,
+      ),
+    ).toBe(true);
+  });
+
+  it('is not the reader’s own message, a turn’s end, a standing status, a compaction’s row or step, a row at or before the mark, or a live row', () => {
+    expect(isNewToReader(row(5, 'user'), 4)).toBe(false);
+    expect(
+      isNewToReader(
+        at(5, { kind: 'turn_complete', role: null, payload: { usage: null } }),
+        4,
+      ),
+    ).toBe(false);
+    expect(
+      isNewToReader(
+        at(5, { kind: 'status', role: null, payload: { status: 'running' } }),
+        4,
+      ),
+    ).toBe(false);
+    expect(
+      isNewToReader(
+        at(5, {
+          kind: 'system',
+          role: null,
+          payload: {
+            message: 'plan B',
+            severity: 'info',
+            compaction: { preTokens: 21_000, postTokens: null },
+            conversationReplaced: true,
+          },
+        }),
+        4,
+      ),
+    ).toBe(false);
+    expect(
+      isNewToReader(
+        at(5, {
+          kind: 'tool_call',
+          payload: { id: 'c', name: 'Bash', compactionTurn: true },
+        }),
+        4,
+      ),
+    ).toBe(false);
+    expect(isNewToReader(row(4, 'assistant'), 4)).toBe(false);
+    expect(isNewToReader(row(Number.MAX_SAFE_INTEGER, 'assistant'), 4)).toBe(
+      false,
+    );
   });
 });
 

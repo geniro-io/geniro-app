@@ -145,11 +145,7 @@ export function holdsNewRow(entry: TranscriptEntry, newFrom: number): boolean {
 }
 
 function isOwnMessage(entry: TranscriptEntry): boolean {
-  return (
-    entry.type === 'item' &&
-    entry.item.kind === 'message' &&
-    entry.item.role === 'user'
-  );
+  return entry.type === 'item' && isOwnMessageRow(entry.item);
 }
 
 const STANDING_STATUSES = new Set(['running', 'completed']);
@@ -172,6 +168,15 @@ function isHousekeeping(item: ChatItem): boolean {
 
 function isNewMessageRow(item: ChatItem, newFrom: number): boolean {
   return item.seq > newFrom && item.seq < LIVE_SEQ && !isHousekeeping(item);
+}
+
+function isOwnMessageRow(item: ChatItem): boolean {
+  return item.kind === 'message' && item.role === 'user';
+}
+
+/** Whether `item` is a stored row past `newFrom` that is news to the reader: not their own message, not housekeeping. */
+export function isNewToReader(item: ChatItem, newFrom: number): boolean {
+  return isNewMessageRow(item, newFrom) && !isOwnMessageRow(item);
 }
 
 function pairHoldsNewMessage(pair: ToolPair, newFrom: number): boolean {

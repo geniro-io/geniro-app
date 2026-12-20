@@ -4169,6 +4169,159 @@ describe('Chats transcript auto-scroll', () => {
         expect(viewTop(5)).toBe(before);
       });
     });
+
+    const withResizeObserverStub = async (
+      body: (resize: () => Promise<void>) => Promise<void>,
+    ): Promise<void> => {
+      const globals = globalThis as { ResizeObserver?: unknown };
+      const previousObserver = globals.ResizeObserver;
+      const resized: ((entries: unknown[]) => void)[] = [];
+      globals.ResizeObserver = class {
+        constructor(callback: (entries: unknown[]) => void) {
+          resized.push(callback);
+        }
+        observe(): void {}
+        unobserve(): void {}
+        disconnect(): void {}
+      };
+      try {
+        await body(async () => {
+          await act(async () => {
+            for (const callback of resized) {
+              callback([]);
+            }
+          });
+        });
+      } finally {
+        globals.ResizeObserver = previousObserver;
+      }
+    };
+
+    it('puts a reader who was above the tail exactly back when a tab shown again lays the scroller out collapsed first and at its size later, whatever came meanwhile', async () => {
+      await withResizeObserverStub(async (resize) => {
+        const { container, scroller, emitItem } = await openWithStoredMark(10);
+        const state = { top: 0, height: 1000, view: 400 };
+        wireScroller(scroller, state);
+        await withLayoutModel(container, scroller, state, async (viewTop) => {
+          readerGoesTo(scroller, state, 600);
+          const before = viewTop(9);
+          scrollToCalls().mockClear();
+
+          await showPage('hidden');
+          state.view = 40;
+          state.height = 700;
+          state.top = 660;
+          await act(async () => {
+            emitItem(msg(11, 'assistant', 'row 11'));
+          });
+          await showPage('visible');
+          await resize();
+
+          expect(state.top).toBe(660);
+          expect(scrollToCalls()).not.toHaveBeenCalled();
+
+          state.view = 400;
+          state.height = 1100;
+          await resize();
+
+          expect(viewTop(9)).toBe(before);
+          expect(rowAfterLine(container)).toContain('row 11');
+          expect(scrollToCalls()).not.toHaveBeenCalled();
+
+          await act(async () => {
+            emitItem(msg(12, 'assistant', 'row 12'));
+          });
+          expect(scrollToCalls()).not.toHaveBeenCalled();
+          expect(viewTop(9)).toBe(before);
+        });
+      });
+    });
+
+    it('puts a reader who was at the tail exactly back when nothing came and the browser clamped the scroll in the collapsed layout, and the tail is followed again after', async () => {
+      await withResizeObserverStub(async (resize) => {
+        const { container, scroller, emitItem } = await openWithStoredMark(10);
+        const state = { top: 0, height: 1000, view: 400 };
+        wireScroller(scroller, state);
+        await withLayoutModel(container, scroller, state, async (viewTop) => {
+          readerGoesTo(scroller, state, 600);
+          const before = viewTop(9);
+          scrollToCalls().mockClear();
+
+          await showPage('hidden');
+          state.view = 40;
+          state.height = 500;
+          state.top = 460;
+          await showPage('visible');
+          await resize();
+          expect(scrollToCalls()).not.toHaveBeenCalled();
+
+          state.view = 400;
+          state.height = 1000;
+          await resize();
+
+          expect(viewTop(9)).toBe(before);
+          expect(state.top).toBe(600);
+          expect(scrollToCalls()).not.toHaveBeenCalled();
+
+          state.height = 1100;
+          await act(async () => {
+            emitItem(msg(11, 'assistant', 'row 11'));
+          });
+          expect(scrollToCalls()).toHaveBeenCalledWith(
+            expect.objectContaining({ top: 1100 }),
+          );
+        });
+      });
+    });
+
+    const compactionSummary = (seq: number): ChatItem => ({
+      ...msg(seq, 'assistant', 'plan B'),
+      kind: 'system',
+      role: null,
+      payload: {
+        message: 'plan B',
+        severity: 'info',
+        compaction: { preTokens: 21_000, postTokens: null, trigger: 'manual' },
+        conversationReplaced: true,
+      },
+    });
+    const turnEnd = (seq: number): ChatItem => ({
+      ...msg(seq, 'assistant', ''),
+      kind: 'turn_complete',
+      role: null,
+      payload: { usage: null },
+    });
+    const dividers = (container: HTMLElement): number =>
+      container.querySelectorAll('[data-slot="new-messages-divider"]').length;
+
+    it('keeps the line that stood and puts none on a compaction’s rows when only a /compact turn came while the reader was away', async () => {
+      const { container, emitItem } = await openWithStoredMark(6);
+
+      await showPage('hidden');
+      await act(async () => {
+        emitItem(compactionSummary(7));
+        emitItem(turnEnd(8));
+      });
+      await showPage('visible');
+
+      expect(dividers(container)).toBe(1);
+      expect(rowAfterLine(container)).toContain('row 3');
+    });
+
+    it('puts the line on the reply that came after a compaction, never on the compaction’s own rows', async () => {
+      const { container, emitItem } = await openWithStoredMark(6);
+
+      await showPage('hidden');
+      await act(async () => {
+        emitItem(compactionSummary(7));
+        emitItem(turnEnd(8));
+        emitItem(msg(9, 'assistant', 'row 9'));
+      });
+      await showPage('visible');
+
+      expect(dividers(container)).toBe(1);
+      expect(rowAfterLine(container)).toContain('row 9');
+    });
   });
 
   const jumpControl = (container: HTMLElement): HTMLButtonElement | null =>

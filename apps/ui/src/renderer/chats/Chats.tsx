@@ -381,6 +381,7 @@ import { QueuedStrip, QueueSummary } from './queued-strip';
 import {
   firstNewEntry,
   forgetReadMark,
+  isNewToReader,
   lastSeqOnScreen,
   laterReadFrom,
   newFromOf,
@@ -768,6 +769,8 @@ const NEW_MESSAGES_MARGIN_PX = 8;
 const LAND_ON_NEW_WINDOW_MS = 3_000;
 
 const RETURN_GRACE_MS = 2_000;
+// A page shown again lays its scroller out at its own min-height first, and nothing it measures then is the reader's place.
+const COLLAPSED_VIEW_PX = 40;
 
 const noRosterRefresh = (): void => {};
 
@@ -1777,6 +1780,9 @@ export function Chats({
   const followingRef = useRef(true);
   /** Whether this screen shows the open thread to the reader right now: shown and the page visible. */
   const shownRef = useRef(active && document.visibilityState === 'visible');
+  const settlingRef = useRef<ReadingPlace | null>(null);
+  const leavePlaceRef = useRef<ReadingPlace | null>(null);
+  const settleRef = useRef<() => void>(() => {});
   /**
    * A landing on the New messages line that still owns the scroll position:
    * from the landing until `LAND_ON_NEW_WINDOW_MS` later, the reader's own
@@ -3849,6 +3855,7 @@ export function Chats({
     }
     if (
       !shownRef.current ||
+      settlingRef.current !== null ||
       !followingRef.current ||
       touchGuardRef.current.active(Date.now())
     ) {
@@ -3893,6 +3900,7 @@ export function Chats({
           !scroller ||
           pendingScrollRef.current ||
           !shownRef.current ||
+          settlingRef.current !== null ||
           !followingRef.current ||
           touchGuardRef.current.active(Date.now())
         ) {
@@ -4002,6 +4010,7 @@ export function Chats({
 
   /** Ends a landing's hold; at its natural end a reader left at the tail follows it again. */
   const letGoOfLanding = useLatestCallback((atEnd: boolean): void => {
+    settlingRef.current = null;
     const held = landingHeldRef.current;
     if (held === null) {
       return;
@@ -4231,6 +4240,10 @@ export function Chats({
       typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver(() => {
+            if (settlingRef.current !== null) {
+              settleRef.current();
+              return;
+            }
             if (relandOnNewMessages()) {
               return;
             }
@@ -8734,6 +8747,7 @@ export function Chats({
       !active ||
       threadOpening ||
       !scroller ||
+      settlingRef.current !== null ||
       document.visibilityState !== 'visible'
     ) {
       return;
@@ -8774,6 +8788,7 @@ export function Chats({
   const pendingFromRef = useRef<{ runId: string; seq: number } | null>(null);
   /** The row the reader looks at, kept across the commit that moves the line. */
   const placeRef = useRef<ReadingPlace | null>(null);
+  const [returnTick, setReturnTick] = useState(0);
   const newMessagesKeyRef = useRef<string | null>(null);
   newMessagesKeyRef.current = newMessagesKey;
   const threadOpeningRef = useRef(threadOpening);
@@ -8785,7 +8800,9 @@ export function Chats({
   }, [threadOpening, activeRunId]);
   const moveNewFrom = useLatestCallback((seq: number): void => {
     const scroller = transcriptEndRef.current?.parentElement;
-    placeRef.current = scroller ? readReadingPlace(scroller) : null;
+    if (settlingRef.current === null) {
+      placeRef.current = scroller ? readReadingPlace(scroller) : null;
+    }
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
       return {
@@ -8800,7 +8817,12 @@ export function Chats({
     }
     const inGrace = Date.now() < graceUntilRef.current;
     const pending = pendingFromRef.current;
-    if (pending !== null && !live && inGrace && row.seq > pending.seq) {
+    if (
+      pending !== null &&
+      !live &&
+      inGrace &&
+      isNewToReader(row, pending.seq)
+    ) {
       pendingFromRef.current = null;
       moveNewFrom(pending.seq);
       return;
@@ -8827,7 +8849,12 @@ export function Chats({
   const returnToThread = useLatestCallback(
     (away: { runId: string; seq: number; at: number } | null): void => {
       const scroller = transcriptEndRef.current?.parentElement;
-      if (scroller) {
+      const place = leavePlaceRef.current;
+      leavePlaceRef.current = null;
+      settlingRef.current = place;
+      if (place !== null) {
+        setReturnTick((tick) => tick + 1);
+      } else if (scroller) {
         const atTail = isScrolledToBottom(scroller);
         followingRef.current = atTail;
         setAboveTail(!atTail);
@@ -8851,7 +8878,7 @@ export function Chats({
       if (seq === null) {
         return;
       }
-      if (newestSeqRef.current > away.seq) {
+      if (items.some((item) => isNewToReader(item, seq))) {
         moveNewFrom(seq);
       } else {
         pendingFromRef.current = { runId: activeRunId, seq };
@@ -8879,6 +8906,11 @@ export function Chats({
         activeRunId === null
           ? null
           : { runId: activeRunId, seq: newestSeqRef.current, at: Date.now() };
+      const scroller = transcriptEndRef.current?.parentElement;
+      leavePlaceRef.current =
+        scroller && scroller.clientHeight > COLLAPSED_VIEW_PX
+          ? readReadingPlace(scroller)
+          : null;
       return;
     }
     shownRef.current = true;
@@ -8979,7 +9011,27 @@ export function Chats({
       landOnNewAtRef.current = null;
     }
   }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
+  settleRef.current = (): void => {
+    const place = settlingRef.current;
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (
+      place === null ||
+      !scroller ||
+      scroller.clientHeight <= COLLAPSED_VIEW_PX
+    ) {
+      return;
+    }
+    settlingRef.current = null;
+    restoreReadingPlace(scroller, place);
+    const atTail = isScrolledToBottom(scroller);
+    followingRef.current = atTail;
+    setAboveTail(!atTail);
+  };
   useLayoutEffect(() => {
+    if (settlingRef.current !== null) {
+      settleRef.current();
+      return;
+    }
     const place = placeRef.current;
     if (place === null) {
       return;
@@ -8989,7 +9041,7 @@ export function Chats({
     if (scroller) {
       restoreReadingPlace(scroller, place);
     }
-  }, [readFrom]);
+  }, [readFrom, returnTick]);
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.

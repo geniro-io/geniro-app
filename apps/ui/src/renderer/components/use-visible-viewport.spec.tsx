@@ -1,0 +1,175 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import type { Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { mountRoots } from '../__tests__/mount-into-document';
+import { useVisibleViewport } from './use-visible-viewport';
+
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+/** jsdom ships no `matchMedia`: answer the touch and the phone-width queries. */
+function stubDevice({
+  touch,
+  phone,
+}: {
+  touch: boolean;
+  phone: boolean;
+}): void {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches:
+        (query === '(pointer: coarse)' && touch) ||
+        (query === '(max-width: 639px)' && phone),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })),
+  );
+}
+
+/** jsdom has no `visualViewport`: a stand-in that counts its listeners. */
+class FakeViewport extends EventTarget {
+  offsetTop = 0;
+  height = 844;
+  listeners = 0;
+  override addEventListener(
+    ...args: Parameters<EventTarget['addEventListener']>
+  ): void {
+    this.listeners += 1;
+    super.addEventListener(...args);
+  }
+  override removeEventListener(
+    ...args: Parameters<EventTarget['removeEventListener']>
+  ): void {
+    this.listeners -= 1;
+    super.removeEventListener(...args);
+  }
+}
+
+let root: Root | null = null;
+let container: HTMLDivElement | null = null;
+const openRoot = mountRoots();
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.documentElement.style.removeProperty('--visible-viewport-top');
+  document.documentElement.style.removeProperty('--visible-viewport-height');
+});
+
+function Probe(): null {
+  useVisibleViewport();
+  return null;
+}
+
+function mountWith(viewport: FakeViewport): HTMLTextAreaElement {
+  vi.stubGlobal('visualViewport', viewport);
+  ({ root, container } = openRoot());
+  act(() => {
+    root!.render(<Probe />);
+  });
+  const field = document.createElement('textarea');
+  container.appendChild(field);
+  return field;
+}
+
+const published = (): { top: string; height: string } => ({
+  top: document.documentElement.style.getPropertyValue(
+    '--visible-viewport-top',
+  ),
+  height: document.documentElement.style.getPropertyValue(
+    '--visible-viewport-height',
+  ),
+});
+
+describe('useVisibleViewport', () => {
+  it('publishes the visible part of the window while the keyboard is up on a phone', () => {
+    stubDevice({ touch: true, phone: true });
+    const viewport = new FakeViewport();
+    const field = mountWith(viewport);
+    viewport.offsetTop = 131;
+    viewport.height = 449;
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(published()).toEqual({ top: '131px', height: '449px' });
+  });
+
+  it('follows the visible part as the browser moves or resizes it', () => {
+    stubDevice({ touch: true, phone: true });
+    const viewport = new FakeViewport();
+    const field = mountWith(viewport);
+    act(() => {
+      field.focus();
+    });
+
+    viewport.offsetTop = 146;
+    viewport.dispatchEvent(new Event('scroll'));
+    viewport.height = 481;
+    viewport.dispatchEvent(new Event('resize'));
+
+    expect(published()).toEqual({ top: '146px', height: '481px' });
+  });
+
+  it('takes the values back and stops listening once the keyboard goes down', () => {
+    stubDevice({ touch: true, phone: true });
+    const viewport = new FakeViewport();
+    const field = mountWith(viewport);
+    act(() => {
+      field.focus();
+    });
+    expect(viewport.listeners).toBe(2);
+
+    act(() => {
+      field.blur();
+    });
+
+    expect(viewport.listeners).toBe(0);
+    expect(published()).toEqual({ top: '', height: '' });
+  });
+
+  it('stops listening when the app unmounts with the keyboard up', () => {
+    stubDevice({ touch: true, phone: true });
+    const viewport = new FakeViewport();
+    const field = mountWith(viewport);
+    act(() => {
+      field.focus();
+    });
+
+    act(() => {
+      root!.unmount();
+    });
+
+    expect(viewport.listeners).toBe(0);
+    expect(published()).toEqual({ top: '', height: '' });
+  });
+
+  it.each([
+    ['a desktop window, where no on-screen keyboard rises', false, true],
+    ['a touch screen at sm and wider (a tablet)', true, false],
+  ])('publishes nothing on %s', (_name, touch, phone) => {
+    stubDevice({ touch, phone });
+    const viewport = new FakeViewport();
+    const field = mountWith(viewport);
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(viewport.listeners).toBe(0);
+    expect(published()).toEqual({ top: '', height: '' });
+  });
+
+  it('publishes nothing on a phone while no field takes typing', () => {
+    stubDevice({ touch: true, phone: true });
+    const viewport = new FakeViewport();
+    mountWith(viewport);
+
+    expect(viewport.listeners).toBe(0);
+    expect(published()).toEqual({ top: '', height: '' });
+  });
+});

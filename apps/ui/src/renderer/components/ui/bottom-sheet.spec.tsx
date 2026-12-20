@@ -142,6 +142,9 @@ describe('BottomSheet — the phone tab bar', () => {
 
     expect(sheet.classList).toContain('max-sm:bottom-tab-bar');
     expect(sheet.classList).toContain('max-sm:h-auto');
+    expect(sheet.classList).not.toContain(
+      'max-sm:top-[var(--visible-viewport-top,0px)]',
+    );
     expect(
       sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.className,
     ).toContain('max-sm:pb-[22px]');
@@ -178,6 +181,15 @@ describe('BottomSheet — the phone tab bar', () => {
         '[data-slot="bottom-sheet"]',
       )!;
       expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
+      expect(sheet.classList).toContain(
+        'max-sm:top-[var(--visible-viewport-top,0px)]',
+      );
+      expect(sheet.classList).toContain(
+        'max-sm:h-[var(--visible-viewport-height,100%)]',
+      );
+      expect(
+        sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.classList,
+      ).toContain('max-sm:max-h-full');
       field.remove();
     } finally {
       vi.unstubAllGlobals();

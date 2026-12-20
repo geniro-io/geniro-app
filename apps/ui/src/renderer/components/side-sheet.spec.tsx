@@ -461,6 +461,9 @@ describe('SideSheet', () => {
 
     expect(sheet.classList).toContain('max-sm:bottom-tab-bar');
     expect(sheet.classList).not.toContain('max-sm:inset-0');
+    expect(sheet.classList).not.toContain(
+      'max-sm:top-[var(--visible-viewport-top,0px)]',
+    );
   });
 
   it('lets a phone page reach the bottom edge while the keyboard is up', () => {
@@ -494,6 +497,12 @@ describe('SideSheet', () => {
 
       expect(sheet.classList).toContain('max-sm:bottom-0');
       expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
+      expect(sheet.classList).toContain(
+        'max-sm:top-[var(--visible-viewport-top,0px)]',
+      );
+      expect(sheet.classList).toContain(
+        'max-sm:h-[var(--visible-viewport-height,100%)]',
+      );
     } finally {
       vi.unstubAllGlobals();
     }

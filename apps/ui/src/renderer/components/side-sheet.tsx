@@ -12,6 +12,7 @@ import { PANEL_EXIT_MS, usePresence } from './ui/use-presence';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 import { useNarrowViewport } from './use-narrow-viewport';
+import { VISIBLE_VIEWPORT_BOX } from './use-visible-viewport';
 
 /**
  * The sheet at a page's right edge: the side columns' ground with a hairline
@@ -171,6 +172,7 @@ export function SideSheet({
           page &&
             'max-sm:fixed max-sm:inset-x-0 max-sm:top-0 max-sm:z-40 max-sm:!w-full max-sm:border-l-0 max-sm:bg-background',
           page && (tabBarShown ? 'max-sm:bottom-tab-bar' : 'max-sm:bottom-0'),
+          page && !tabBarShown && VISIBLE_VIEWPORT_BOX,
           className,
         )}>
         {resizeHandle}

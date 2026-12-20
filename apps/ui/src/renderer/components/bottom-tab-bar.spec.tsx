@@ -79,6 +79,25 @@ describe('BottomTabBar', () => {
     forget.mockRestore();
   });
 
+  it('gives the view it switches to an entry over the open page, and none for the tab on show pressed again', () => {
+    const push = vi.spyOn(backEntry, 'pushViewOverPage');
+    const order: string[] = [];
+    push.mockImplementation(() => order.push('push'));
+    const el = render('chats', {
+      onNavigate: (next) => order.push(`navigate ${next}`),
+    });
+
+    act(() => {
+      tabNamed(el, 'Chats').click();
+    });
+    act(() => {
+      tabNamed(el, 'Tasks').click();
+    });
+
+    expect(order).toEqual(['navigate chats', 'push', 'navigate tasks']);
+    push.mockRestore();
+  });
+
   it('offers exactly five tabs in order, each with its visible label', () => {
     const visible = tabs(render('chats')).map(
       (tab) => tab.querySelector('span[aria-hidden="true"]')?.textContent,

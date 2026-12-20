@@ -84,7 +84,7 @@ function readResetWakes(wakes: readonly unknown[]): RunResetWake[] {
     if (wake === null || typeof wake !== 'object') {
       continue;
     }
-    const { instant, continuesAt, resetsAt, callIds } = wake as Record<
+    const { instant, continuesAt, resetsAt, callIds, members } = wake as Record<
       string,
       unknown
     >;
@@ -101,6 +101,17 @@ function readResetWakes(wakes: readonly unknown[]): RunResetWake[] {
       continuesAt,
       resetsAt,
       callIds: callIds.filter((id): id is string => typeof id === 'string'),
+      members: (Array.isArray(members) ? members : []).flatMap(
+        (member: unknown) => {
+          if (member === null || typeof member !== 'object') {
+            return [];
+          }
+          const { memberId, name } = member as Record<string, unknown>;
+          return typeof memberId === 'string' && typeof name === 'string'
+            ? [{ memberId, name }]
+            : [];
+        },
+      ),
     });
   }
   return out;

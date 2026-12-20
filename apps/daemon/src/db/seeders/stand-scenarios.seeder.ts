@@ -1900,7 +1900,9 @@ const usageLimitTurn = (message) => {
     send(initLine(['Bash']));
     send(replayLine(next));
     if (limited()) {
-      send({ type: 'result', subtype: 'success', is_error: true, session_id: SESSION_ID, result: "You've hit your session limit · resets 11:59pm (stand)", num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const resets = new Date(Date.now() + 2 * 60 * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: zone }).replace(' ', '').replace('\u202f', '').toLowerCase();
+      send({ type: 'result', subtype: 'success', is_error: true, session_id: SESSION_ID, result: "You've hit your session limit · resets " + resets + ' (' + zone + ')', num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
       return;
     }
     const where = process.env.CLAUDE_CONFIG_DIR ? 'the other profile' : 'haiku';

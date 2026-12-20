@@ -12,6 +12,10 @@ import { CallAnswerPairsContext, pairCallAnswers } from './call-answers';
 import { CliLoginContext, type RowAccount } from './cli-login-context';
 import { NotSentMessagesContext } from './not-sent-messages';
 import { formatClockTime } from './relative-time';
+import {
+  MemberSettingsContext,
+  type MemberSettingsOffer,
+} from './run-member-settings';
 import { RunOutcomesContext } from './run-outcome';
 import { signInResolverFor } from './sign-in-resolver';
 import { RunStagesContext } from './stage-change-row';
@@ -90,6 +94,73 @@ describe('TranscriptItem — message text', () => {
       (el) => el.textContent === 'Ship it.',
     )?.parentElement;
     expect(prose?.className.split(' ')).toContain('max-sm:text-[16px]');
+  });
+});
+
+describe('TranscriptItem — a member’s failed turn in a team run', () => {
+  const limit = {
+    ...item('error', {
+      message: "You've hit your session limit · resets 6:10pm (UTC)",
+    }),
+    seq: 10,
+  };
+  const offer = (over: Partial<MemberSettingsOffer>): MemberSettingsOffer => ({
+    open: vi.fn(),
+    settingsChanges: new Map(),
+    resetWakes: [],
+    ...over,
+  });
+  const note = (): string | null =>
+    container.querySelector('[data-slot="change-member-settings-note"]')
+      ?.textContent ?? null;
+
+  it('offers both ways on: another CLI, model or profile now, or waiting for the reset geniro promised, with when', () => {
+    const continuesAt = new Date(2026, 11, 21, 18, 11).getTime();
+    const settings = offer({
+      resetWakes: [
+        {
+          instant: continuesAt - 60_000,
+          continuesAt,
+          resetsAt: '6:10pm (UTC)',
+          callIds: [],
+          members: [{ memberId: 'orch', name: 'Orchestrator' }],
+        },
+      ],
+    });
+    render(
+      <MemberSettingsContext.Provider value={settings}>
+        <TranscriptItem item={limit} nodes={NODES} />
+      </MemberSettingsContext.Provider>,
+    );
+
+    expect(container.textContent).toContain('Change CLI, model or profile');
+    expect(note()).toContain('Or wait: geniro starts it again at');
+    expect(note()).toContain(
+      formatClockTime(new Date(continuesAt).toISOString()),
+    );
+  });
+
+  it('says the change is for this run only while nothing is promised', () => {
+    render(
+      <MemberSettingsContext.Provider value={offer({})}>
+        <TranscriptItem item={limit} nodes={NODES} />
+      </MemberSettingsContext.Provider>,
+    );
+
+    expect(note()).toBe('For this run only; the conversation carries on.');
+  });
+
+  it('offers no change on a failure the member’s settings were changed after', () => {
+    render(
+      <MemberSettingsContext.Provider
+        value={offer({ settingsChanges: new Map([['orch', 11]]) })}>
+        <TranscriptItem item={limit} nodes={NODES} />
+      </MemberSettingsContext.Provider>,
+    );
+
+    expect(
+      container.querySelector('[data-slot="change-member-settings"]'),
+    ).toBeNull();
   });
 });
 

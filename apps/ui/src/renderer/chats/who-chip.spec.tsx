@@ -739,6 +739,51 @@ describe('WhoChip', () => {
     expect(panelHeadings()).not.toContain('Teams');
   });
 
+  it('searches agents only where no team can be picked', () => {
+    const el = render({ teams: [] });
+    expect(
+      el.querySelector('input[placeholder="Search agents…"]'),
+    ).not.toBeNull();
+  });
+
+  it('gives focus back to the chip after a pick whose models load in its place', () => {
+    const props = (
+      target: 'claude' | 'cursor-agent',
+      loading: boolean,
+    ): React.ComponentProps<typeof WhoChip> => ({
+      target,
+      teams: [],
+      cliDetections: DETECTIONS,
+      onTargetChange: () => {},
+      settings: {
+        ...settings(),
+        agentKind: target,
+        models: loading ? [] : MODELS,
+        loading,
+      },
+    });
+    const el = render({ ...props('claude', false), defaultOpen: true });
+    const picked = row(el, 'cursor-agent');
+    act(() => {
+      picked.focus();
+      picked.click();
+      root!.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <WhoChip {...props('cursor-agent', true)} />
+        </AgentIdentityContext.Provider>,
+      );
+    });
+    act(() => {
+      root!.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <WhoChip {...props('cursor-agent', false)} />
+        </AgentIdentityContext.Provider>,
+      );
+    });
+
+    expect(document.activeElement).toBe(chip(el));
+  });
+
   it('draws the Teams heading over the teams it lists', () => {
     render();
     expect(panelHeadings()).toContain('Teams');

@@ -1,16 +1,22 @@
 import { SlidersHorizontal } from 'lucide-react';
 
 import { Button } from '../components/ui/button';
+import { formatContinueTime } from './composer-shelf';
 
 /**
- * The way on from a member's failed turn in a team run — a spent usage limit,
+ * The ways on from a member's failed turn in a team run — a spent usage limit,
  * a lapsed sign-in, a model that no longer answers: run it on another CLI,
- * model or profile, from its next turn.
+ * model or profile from its next turn, or, where geniro promised it, wait for
+ * the usage limit to reset and have its turn started again then.
  */
 export function ChangeMemberSettingsAction({
   onOpen,
+  continuesAt = null,
+  now = Date.now(),
 }: {
   onOpen: () => void;
+  continuesAt?: number | null;
+  now?: number;
 }): React.JSX.Element {
   return (
     <div
@@ -28,8 +34,12 @@ export function ChangeMemberSettingsAction({
           Change CLI, model or profile
         </span>
       </Button>
-      <span className="min-w-0 flex-1 wrap-anywhere max-sm:basis-full">
-        For this run only; the conversation carries on.
+      <span
+        data-slot="change-member-settings-note"
+        className="min-w-0 flex-1 wrap-anywhere max-sm:basis-full">
+        {continuesAt === null
+          ? 'For this run only; the conversation carries on.'
+          : `Or wait: geniro starts it again at ${formatContinueTime(continuesAt, now)}, when the usage limit resets. The conversation carries on either way.`}
       </span>
     </div>
   );

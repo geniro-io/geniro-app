@@ -68,6 +68,7 @@ function titledElement(node: EventTarget | null): Element | null {
 }
 
 function titledBeneath(hit: Element, x: number, y: number): Element | null {
+  const layer = hit.closest('[popover]');
   let scope: Element | null = hit;
   for (let depth = 0; scope !== null && depth < 3; depth += 1) {
     let best: Element | null = null;
@@ -78,6 +79,9 @@ function titledBeneath(hit: Element, x: number, y: number): Element | null {
         continue;
       }
       if (element.closest('[aria-hidden="true"]') !== null) {
+        continue;
+      }
+      if (layer !== null && !layer.contains(element)) {
         continue;
       }
       if (
@@ -98,7 +102,7 @@ function titledBeneath(hit: Element, x: number, y: number): Element | null {
     if (best !== null) {
       return best;
     }
-    scope = scope.parentElement;
+    scope = scope === layer ? null : scope.parentElement;
   }
   return null;
 }

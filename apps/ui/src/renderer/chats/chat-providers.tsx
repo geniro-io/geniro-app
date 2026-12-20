@@ -86,7 +86,10 @@ import {
 } from './recommendations-apply-context';
 import { RetryContext } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
-import { MemberSettingsContext } from './run-member-settings';
+import {
+  MemberSettingsContext,
+  type MemberSettingsOffer,
+} from './run-member-settings';
 import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
 import {
   type RunningMonitors,
@@ -281,7 +284,7 @@ export function ChatProviders({
   /** The refusals a press on Trust this folder answers — see `FolderTrust`. */
   folderTrust?: FolderTrust | null;
   /** Opens the change of a team member's CLI settings; null outside a live team run. */
-  memberSettings?: ((memberId: string) => void) | null;
+  memberSettings?: MemberSettingsOffer | null;
   /**
    * How a call block resolves its callee's context window while the call is
    * still open — see `CalleeContextResolverContext`. Provided HERE rather than

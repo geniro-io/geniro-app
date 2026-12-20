@@ -1469,6 +1469,8 @@ export type HeldRunsAnswered = z.infer<typeof HeldRunsAnsweredSchema>;
  */
 export const RunTeamSnapshotWireSchema = z.object({
   team: TeamSchema,
+  /** What a card calls each profile folder the copy names, by the folder as the copy holds it. */
+  profileNames: z.record(z.string(), z.string()),
 });
 export type RunTeamSnapshotWire = z.infer<typeof RunTeamSnapshotWireSchema>;
 

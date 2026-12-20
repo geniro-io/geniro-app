@@ -3051,6 +3051,7 @@ describe('useChatRun', () => {
         continuesAt: 61_000,
         resetsAt: '6:10pm (UTC)',
         callIds: ['call-11'],
+        members: [],
       },
     ];
 

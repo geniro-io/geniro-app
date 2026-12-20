@@ -6759,6 +6759,29 @@ describe('TeamExecutorService — a usage-limit continue a restart carried over'
     expect(runDao.runs.get(run.id)?.resetWakes).toBeNull();
   });
 
+  it('starts the root’s own turn again at the reset when its own turn was what the limit stopped', async () => {
+    const { callBroker, claude, itemDao, run, walked } = await settledRun();
+    const ownTurn = {
+      ...promised('a'),
+      owners: [{ owner: 'a', calls: [], ownTurn: 'A' }],
+    };
+
+    callBroker.restoreResetWakes(run.id, [ownTurn]);
+    await elapse();
+    await drain();
+
+    expect(claude.starts[walked]!.input.prompt).toContain(
+      'Carry on with the request that turn was answering',
+    );
+    const said = itemDao.items.find(
+      (item) =>
+        item.runId === run.id &&
+        item.kind === 'system' &&
+        item.payload.includes('"fired"'),
+    );
+    expect(said?.payload).toContain('continuing its turn');
+  });
+
   it('SAYS, rather than keeps, a promise to an agent no walk can reach', async () => {
     // 'b' answers only when 'a' hands it work — a walk opens no turn of its own.
     const { callBroker, claude, itemDao, run, walked } = await settledRun();
@@ -29727,6 +29750,45 @@ describe('TeamExecutorService — chat teams', () => {
       expect(back.input.resumeSessionId ?? null).toBeNull();
       expect(back.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
       expect(back.input.prompt).toContain('hit the usage limit');
+    });
+
+    it('promises to start a lead whose own turn hit its usage limit again at the reset, until it goes on first', async () => {
+      const { service, claude, runDao, itemDao, run } = await settledLead();
+      const at = new Date(Date.now() + 30 * 60_000);
+      const hours = at.getUTCHours();
+      const resetsAt = `${((hours + 11) % 12) + 1}:${String(at.getUTCMinutes()).padStart(2, '0')}${hours < 12 ? 'am' : 'pm'} (UTC)`;
+
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+      const limited = claude.starts.at(-1)!;
+      limited.emit({
+        type: 'error',
+        message: `You've hit your session limit · resets ${resetsAt}`,
+      });
+      limited.finish();
+      await drain();
+
+      expect(
+        JSON.parse(runDao.runs.get(run.id)!.resetWakes ?? '[]'),
+      ).toMatchObject([
+        { resetsAt, owners: [{ owner: 'lead', calls: [], ownTurn: 'lead' }] },
+      ]);
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes("lead's turn stopped at the usage limit"),
+        ),
+      ).toBe(true);
+
+      await service.sendMessage(run.id, 'carry on on another profile');
+      await drain();
+
+      expect(JSON.parse(runDao.runs.get(run.id)!.resetWakes ?? '[]')).toEqual(
+        [],
+      );
+      const calledOff = itemDao.items.find((item) =>
+        item.payload.includes('because it went on before the reset'),
+      );
+      expect(calledOff?.payload).not.toContain('send this agent a message');
     });
 
     it('keeps the same session for a new model on the same profile', async () => {

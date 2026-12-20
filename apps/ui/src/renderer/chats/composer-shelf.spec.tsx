@@ -992,6 +992,7 @@ describe('ResetWakeChip', () => {
     continuesAt: at,
     resetsAt: '6:10pm (UTC)',
     callIds: ['call-11'],
+    members: [],
   };
 
   it('draws nothing while geniro has promised no continue', () => {
@@ -1373,6 +1374,7 @@ describe('the shelf — separate chips, one per kind', () => {
               continuesAt: 60_000,
               resetsAt: '5pm',
               callIds: ['call-1'],
+              members: [],
             },
           ]}
           onCancel={() => {}}

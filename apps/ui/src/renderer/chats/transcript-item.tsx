@@ -53,7 +53,7 @@ import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
 import { readReviewPayload } from './review-payload';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
-import { MemberSettingsContext } from './run-member-settings';
+import { MemberSettingsContext, memberWayOn } from './run-member-settings';
 import { ChangeMemberSettingsAction } from './run-member-settings-action';
 import { pullRequestOutcomeKey, RunOutcomesContext } from './run-outcome';
 import { readRunOutcomePayload } from './run-outcome-payload';
@@ -429,6 +429,10 @@ export const TranscriptItem = memo(function TranscriptItem({
       const account = resolveSignIn?.(item) ?? null;
       const untrusted = readUntrustedFolder(item);
       const failedMember = item.memberId;
+      const wayOn =
+        failedMember === null || changeMemberSettings === null
+          ? null
+          : memberWayOn(changeMemberSettings, failedMember, item.seq);
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
@@ -456,9 +460,11 @@ export const TranscriptItem = memo(function TranscriptItem({
               />
             ) : untrusted === null &&
               changeMemberSettings !== null &&
-              failedMember !== null ? (
+              failedMember !== null &&
+              wayOn !== null ? (
               <ChangeMemberSettingsAction
-                onOpen={() => changeMemberSettings(failedMember)}
+                onOpen={() => changeMemberSettings.open(failedMember)}
+                continuesAt={wayOn.continuesAt}
               />
             ) : undefined
           }

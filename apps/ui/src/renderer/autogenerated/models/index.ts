@@ -20287,6 +20287,31 @@ export interface RunResetWake {
      * @memberof RunResetWake
      */
     callIds: Array<string>;
+    /**
+     * 
+     * @type {Array<RunResetWakeMembersInner>}
+     * @memberof RunResetWake
+     */
+    members: Array<RunResetWakeMembersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface RunResetWakeMembersInner
+ */
+export interface RunResetWakeMembersInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    name: string;
 }
 /**
  * 
@@ -20608,6 +20633,12 @@ export interface RunTeamSnapshotDto {
      * @memberof RunTeamSnapshotDto
      */
     team: Team;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof RunTeamSnapshotDto
+     */
+    profileNames: { [key: string]: string; };
 }
 /**
  * 

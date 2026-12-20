@@ -460,7 +460,7 @@ import {
   statedTtlOf,
   type TurnCacheClock,
 } from '../utils/prompt-cache-standing';
-import { resetWakePrompt } from '../utils/reset-wake-prompt';
+import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
 import {
   accountOf,
   canonicalAccount,
@@ -1947,15 +1947,18 @@ export class TeamExecutorService
     const ids = wake.owners.flatMap((owner) =>
       owner.calls.map((call) => call.callId),
     );
+    const ownTurn = wake.owners.some((owner) => owner.ownTurn !== undefined);
     const unreachable = async (why: string): Promise<void> => {
       for (const owner of wake.owners) {
+        const callIds = owner.calls.map((call) => call.callId);
         await this.noteOnRun(runId, callerNodeOf(owner.owner), {
           severity: 'info',
-          message: `The usage limit reset (${wake.resetsAt}), but ${why} — send this agent a message to pick up ${owner.calls.map((call) => call.callId).join(', ')}.`,
+          message: `The usage limit reset (${wake.resetsAt}), but ${why} — send this agent a message to pick up ${resetWakeSubject(callIds, owner.ownTurn !== undefined)}.`,
           resetWake: {
             phase: 'unreachable',
             instant: wake.instant,
-            callIds: owner.calls.map((call) => call.callId),
+            callIds,
+            ...(owner.ownTurn === undefined ? {} : { ownTurn: true }),
           },
         });
       }
@@ -1988,16 +1991,23 @@ export class TeamExecutorService
         em,
         assertTeamRun(run, runId),
         wake.owners
-          .map((owner) => resetWakePrompt(wake.resetsAt, owner.calls))
+          .map((owner) =>
+            resetWakePrompt(
+              wake.resetsAt,
+              owner.calls,
+              owner.ownTurn !== undefined,
+            ),
+          )
           .join('\n\n'),
         [],
         {
           severity: 'info',
-          message: `The usage limit reset (${wake.resetsAt}) — continuing ${ids.join(', ')}.`,
+          message: `The usage limit reset (${wake.resetsAt}) — continuing ${resetWakeSubject(ids, ownTurn)}.`,
           resetWake: {
             phase: 'fired',
             instant: wake.instant,
             callIds: ids,
+            ...(ownTurn ? { ownTurn: true } : {}),
           },
         },
       );
@@ -10513,6 +10523,35 @@ export class TeamExecutorService
       }
     };
 
+    /**
+     * A lead whose own turn failed on a usage limit, its pool spent: promise to
+     * start it again at the reset the CLI named, beside the way on of moving it
+     * to another profile or model.
+     */
+    const promiseResetAfterLimit = (
+      node: TeamMember,
+      turn: NodeTurnResult,
+    ): void => {
+      if (turn.outcome !== 'failed' || !leadIds.has(node.id)) {
+        return;
+      }
+      const failure = readCalleeFailure(turn.error, (message) =>
+        this.adapterFor(node.agent).failureFrom(message),
+      );
+      if (
+        failure.failureClass !== 'rate_limited' ||
+        failure.resetsAt === null
+      ) {
+        return;
+      }
+      this.callBroker.promiseOwnTurnReset(
+        runId,
+        node.id,
+        node.name ?? node.id,
+        failure.resetsAt,
+      );
+    };
+
     /** One member turn keeps its pass slot and caller identity across attempts. */
     const beginNodeTurn = async (
       node: TeamMember,
@@ -10524,6 +10563,7 @@ export class TeamExecutorService
       },
     ): Promise<Awaited<ReturnType<typeof beginAgentTurn>>> => {
       const sessionKey = nodeSessionKey(runId, node.id);
+      this.callBroker.dropOwnTurnReset(runId, node.id);
       const movedFrom = sessionMoves.get(node.id);
       if (movedFrom !== undefined) {
         sessionMoves.delete(node.id);
@@ -10985,6 +11025,7 @@ export class TeamExecutorService
               });
             }
             settled.set(node.id, outcome);
+            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);
@@ -12089,6 +12130,7 @@ export class TeamExecutorService
               nodeId: node.id,
               status: outcome,
             });
+            promiseResetAfterLimit(node, settledTurn);
           } catch (err) {
             persistenceFailed = true;
             this.writeFailures?.note(runId, err);

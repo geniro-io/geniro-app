@@ -1883,10 +1883,14 @@ function AgentFigures({
   return (
     <span
       data-slot="agent-figures"
-      className="flex min-w-0 items-center gap-1 truncate tabular-nums">
+      className="block min-w-0 truncate tabular-nums">
       {figures.map((figure, index) => (
         <Fragment key={index}>
-          {index === 0 ? null : <span aria-hidden="true">·</span>}
+          {index === 0 ? null : (
+            <span aria-hidden="true" className="mx-1">
+              ·
+            </span>
+          )}
           {figure}
         </Fragment>
       ))}

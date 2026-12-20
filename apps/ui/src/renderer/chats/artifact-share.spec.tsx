@@ -15,6 +15,7 @@ import {
 } from './artifact-share';
 import type { PublishedArtifact } from './published-artifact';
 import {
+  type ArtifactSharing,
   latestShowArtifactResultSeq,
   useArtifactSharing,
 } from './use-artifact-sharing';
@@ -129,20 +130,30 @@ const socket = {
   },
 };
 
+interface HarnessOptions {
+  /** The run the page belongs to. */
+  run?: string;
+  /** A second control for the same page, as the card and its full-screen dialog each draw one. */
+  twin?: boolean;
+}
+
 function Harness({
   api,
   refreshKey = 1,
   artifact = ARTIFACT,
+  run = RUN,
+  twin = false,
 }: {
   api: ReturnType<typeof fakeApi>['api'] | null;
   refreshKey?: number;
   artifact?: PublishedArtifact;
-}): React.JSX.Element {
-  const sharing = useArtifactSharing(api, RUN, refreshKey, socket);
+} & HarnessOptions): React.JSX.Element {
+  const sharing = useArtifactSharing(api, run, refreshKey, socket);
   return (
     <ArtifactShareContext.Provider value={sharing}>
       <ArtifactShareStrip artifact={artifact} />
       <ArtifactShareButton artifact={artifact} />
+      {twin ? <ArtifactShareButton artifact={artifact} /> : null}
     </ArtifactShareContext.Provider>
   );
 }
@@ -166,16 +177,28 @@ async function render(
   api: ReturnType<typeof fakeApi>['api'] | null,
   refreshKey = 1,
   artifact?: PublishedArtifact,
+  options: HarnessOptions = {},
 ) {
   await act(async () => {
     root.render(
-      <Harness api={api} refreshKey={refreshKey} artifact={artifact} />,
+      <Harness
+        api={api}
+        refreshKey={refreshKey}
+        artifact={artifact}
+        {...options}
+      />,
     );
   });
 }
 
 const trigger = (): HTMLButtonElement | null =>
   document.querySelector('button[aria-haspopup="dialog"]');
+
+const triggers = (): HTMLButtonElement[] => [
+  ...document.querySelectorAll<HTMLButtonElement>(
+    'button[aria-haspopup="dialog"]',
+  ),
+];
 
 function button(text: string): HTMLButtonElement {
   const found = [...document.querySelectorAll('button')].find(
@@ -399,6 +422,48 @@ describe('a share panel closed and opened again', () => {
     expect(linkField()).toBeNull();
   });
 
+  it('shows a create started from one control as held in the page’s other control, with one upload', async () => {
+    const fake = fakeApi();
+    const upload = unsettled<{ share: Share; url: string }>();
+    fake.calls.shareArtifact.mockImplementation(() => upload.promise);
+    await render(fake.api, 1, undefined, { twin: true });
+    const [fromDialog, fromCard] = triggers();
+    await press(fromDialog!);
+    await press(button('Create link'));
+    await press(fromDialog!);
+
+    await press(fromCard!);
+
+    expect(isBusyButton(button('Create link'))).toBe(true);
+    await press(button('Create link'));
+    expect(fake.calls.shareArtifact).toHaveBeenCalledTimes(1);
+
+    fake.calls.setShares([share()]);
+    await act(async () => {
+      upload.settle({ share: share(), url: URL_WITH_KEY });
+    });
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+    await press(fromCard!);
+    await press(fromDialog!);
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+    expect(fake.calls.shareArtifact).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a page of one run apart from a page of another run that has the same id', async () => {
+    const fake = fakeApi();
+    fake.calls.shareArtifact.mockImplementation(() => new Promise(() => {}));
+    await render(fake.api);
+    await press(trigger()!);
+    await press(button('Create link'));
+    expect(isBusyButton(button('Create link'))).toBe(true);
+
+    await render(fake.api, 1, undefined, {
+      run: '99999999-2222-4333-8444-555555555555',
+    });
+
+    expect(button('Create link').hasAttribute('aria-busy')).toBe(false);
+  });
+
   it('starts over for another page, with none of the first page’s failure or wait', async () => {
     const fake = fakeApi();
     fake.calls.shareArtifact.mockImplementation(() =>
@@ -417,6 +482,29 @@ describe('a share panel closed and opened again', () => {
 
     expect(document.body.textContent).not.toContain('upload refused');
     expect(button('Create link')).toBeTruthy();
+  });
+});
+
+describe('the page’s share panel state', () => {
+  it('hands its readers a new share control for a change and the same one for a patch that changes nothing', async () => {
+    const fake = fakeApi();
+    let sharing: ArtifactSharing | null = null;
+    function Probe(): null {
+      sharing = useArtifactSharing(fake.api, RUN, 1, socket);
+      return null;
+    }
+    await act(async () => {
+      root.render(<Probe />);
+    });
+    const held = sharing!;
+    const { key } = held.panelOf('report');
+
+    await act(async () => held.patchPanel(key, { url: null, busy: false }));
+    expect(sharing).toBe(held);
+
+    await act(async () => held.patchPanel(key, { busy: true }));
+    expect(sharing).not.toBe(held);
+    expect(sharing!.panelOf('report').busy).toBe(true);
   });
 });
 

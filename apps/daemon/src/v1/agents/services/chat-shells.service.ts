@@ -1,5 +1,6 @@
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
+import { BadRequestException } from '@packages/common';
 
 import type { Item } from '../../runs/entity/item.entity';
 import type { ChatShellsWire, OpenShell, ShellKillWire } from '../chat.types';
@@ -13,8 +14,10 @@ import {
 } from '../utils/open-shells';
 import { persistItemAndEmit } from '../utils/persist-item';
 import {
+  commandNeedles,
   commandTargets,
   descendantsOf,
+  groupSubtree,
   isGroupAnchored,
   listProcesses,
   pidsRunningCommand,
@@ -27,10 +30,17 @@ import { ChatService } from './chat.service';
 import { ItemCallIndexService } from './item-call-index.service';
 import { ItemSeqAllocator } from './item-seq.allocator';
 import { RunKindRowsCache } from './run-kind-rows.cache';
+import { RunProcessReaper } from './run-process-reaper.service';
 
 /** A Stop's answer for a listed command that nothing on the machine runs. */
 const ALREADY_STOPPED =
   'that command had already stopped — the list is now up to date';
+
+/** A Stop's answer when a process runs that command but none is known to be the run's. */
+const NOT_CONFIRMED =
+  'geniro could not confirm that the process running this command is this thread’s own, so it stopped nothing — ask the agent to stop it';
+
+const TABLE_UNREADABLE = 'could not safely read the process table; try again';
 
 /**
  * What a run still has RUNNING in a terminal, over the whole conversation.
@@ -69,11 +79,14 @@ export class ChatShellsService {
     /**
      * The run's own CLI processes — the only place a FOREGROUND command is
      * looked for ({@link killForeground}) — and where each command's session
-     * recorded it running, which narrows every Stop ({@link recordedScope}).
+     * recorded it running, which narrows every Stop ({@link recordedScope},
+     * {@link stopOwned}).
      */
     private readonly sessions: AgentSessionRegistry,
     private readonly calls: ItemCallIndexService,
     private readonly kindRows: RunKindRowsCache,
+    /** Signals only what a fresh reading confirms, each re-checked by start time. */
+    private readonly reaper: RunProcessReaper,
   ) {}
 
   async read(runId: string): Promise<ChatShellsWire> {
@@ -186,24 +199,17 @@ export class ChatShellsService {
    * ran until they found it in Activity Monitor — and the six this run still
    * held had been up for a day.
    *
-   * The process table is what makes it possible, and it is the same reading
-   * `sweepDetachedShells` already takes: the command is OURS, so it is in the
-   * table with its own arguments. It cannot be reached as a DESCENDANT of the
-   * CLI child, which is the whole point — these outlive the process that
-   * started them and are reparented to launchd.
+   * Only processes known to be this run's are signalled ({@link stopOwned}):
+   * the groups the command's session recorded while it lives, else the run's
+   * own processes, found by the tag its CLI was spawned with. Its written text
+   * alone cannot tell it from a command written alike — the agent's second
+   * `pnpm dev` in another folder, or the user's own — so a match elsewhere in
+   * the table stops nothing, and the row stays listed with that reason.
    *
-   * SIGTERM, then SIGKILL after {@link GROUP_KILL_GRACE_MS}. A `pnpm dev` holds
-   * child processes of its own and writes files; asking it to stop before
-   * making it is the same courtesy every other kill path here extends.
-   *
-   * The GROUP rather than the pid, for the reason `pidsRunningCommand`'s doc
-   * gives: a CLI wraps what it runs, so one command is routinely two rows, and
-   * killing the leaf would leave the wrapper holding the terminal.
-   *
-   * Matched among the processes the command's session recorded running it while
-   * that session lives ({@link recordedScope}): its written text alone cannot
-   * tell it from a command written alike — the agent's second `pnpm dev` in
-   * another folder, or the user's own.
+   * Explicit pids, each re-confirmed by its start time, SIGTERM and then
+   * SIGKILL after {@link GROUP_KILL_GRACE_MS}, through the reaper: the wrapper
+   * a CLI puts in front of a command and what the command started are stopped
+   * with it.
    *
    * It writes the CLOSE itself. Nothing else will — the row that would have
    * announced it is the CLI's own bracket, and the CLI is gone — so without it
@@ -263,31 +269,87 @@ export class ChatShellsService {
           'geniro cannot tell which process this is — the call that started it is no longer readable',
       };
     }
-    const table = await listProcesses();
-    const written = pidsRunningCommand(
-      this.recordedScope(runId, callId, table, table),
-      shell.command,
-    );
-    // A heredoc's text is nowhere in the table; its recorded group still is.
-    const pids =
-      written.length > 0 ? written : await this.recordedGroups(runId, callId);
-    if (pids.length === 0) {
-      // The transcript says open and the machine says otherwise — a command
-      // that died with no one to write its close. Recording it is the useful
-      // answer, and it is what takes the row off the list.
-      await this.close(runId, shell);
-      return { killed: false, reason: ALREADY_STOPPED };
-    }
-    for (const pid of pids) {
-      killProcessGroup(pid, 'SIGTERM', () => process.kill(pid, 'SIGTERM'));
-    }
-    setTimeout(() => {
-      for (const pid of pids) {
-        killProcessGroup(pid, 'SIGKILL', () => process.kill(pid, 'SIGKILL'));
+    let pids: number[];
+    try {
+      pids = await this.stopOwned(runId, callId, shell.command);
+    } catch (err) {
+      if (err instanceof BadRequestException) {
+        return { killed: false, reason: err.message };
       }
-    }, GROUP_KILL_GRACE_MS).unref();
+      throw err;
+    }
+    if (pids.length > 0) {
+      await this.close(runId, shell);
+      return { killed: true, reason: null };
+    }
+    const table = await scanPlainTable();
+    if (table === null) {
+      return { killed: false, reason: TABLE_UNREADABLE };
+    }
+    if (
+      commandNeedles(shell.command).some(
+        (needle) => pidsRunningCommand(table, needle).length > 0,
+      )
+    ) {
+      return { killed: false, reason: NOT_CONFIRMED };
+    }
+    // The transcript says open and the machine says otherwise — a command
+    // that died with no one to write its close. Recording it is the useful
+    // answer, and it is what takes the row off the list.
     await this.close(runId, shell);
-    return { killed: true, reason: null };
+    return { killed: false, reason: ALREADY_STOPPED };
+  }
+
+  /**
+   * Stops what a detached command runs among the processes known to be this
+   * run's: the groups its live session recorded for it, anchored by a recorded
+   * member's start time, with everything they started; otherwise the run's own
+   * {@link RunProcessReaper.stopCandidates} its text matches. Never a match in
+   * the rest of the table: a command written alike there is someone else's.
+   */
+  private async stopOwned(
+    runId: string,
+    callId: string,
+    command: string,
+  ): Promise<number[]> {
+    const recorded = this.sessions.recordedGroupsOf(runId, callId) ?? [];
+    if (recorded.length > 0) {
+      const table = await scanPlainTable();
+      if (table === null) {
+        throw new BadRequestException(
+          'PROCESS_TABLE_UNREADABLE',
+          TABLE_UNREADABLE,
+        );
+      }
+      const anchored = recorded.filter((group) =>
+        isGroupAnchored(group, table),
+      );
+      if (anchored.length > 0) {
+        const owned = groupSubtree(table, anchored);
+        return this.reaper.stopConfirmed(
+          runId,
+          table.filter((row) => owned.has(row.pid)),
+        );
+      }
+    }
+    const candidates = await this.reaper.stopCandidates(runId);
+    const others = (await this.fold(runId)).flatMap((row) =>
+      row.id === callId || row.command === null ? [] : [row.command],
+    );
+    const tops = commandTargets(candidates, command, others);
+    if (tops.length === 0) {
+      return [];
+    }
+    const chosen = new Set(
+      tops.flatMap((pid) => [
+        pid,
+        ...descendantsOf(candidates, pid).map((row) => row.pid),
+      ]),
+    );
+    return this.reaper.stopConfirmed(
+      runId,
+      candidates.filter((row) => chosen.has(row.pid)),
+    );
   }
 
   /**
@@ -429,23 +491,6 @@ export class ChatShellsService {
       ]),
     );
     return rows.filter((row) => scope.has(row.pid));
-  }
-
-  /** The group ids still anchored by a recorded member: {@link kill} signals groups. */
-  private async recordedGroups(
-    runId: string,
-    callId: string,
-  ): Promise<number[]> {
-    const groups = this.sessions.recordedGroupsOf(runId, callId) ?? [];
-    if (groups.length === 0) {
-      return [];
-    }
-    const rows = await scanPlainTable();
-    return rows === null
-      ? []
-      : groups
-          .filter((group) => isGroupAnchored(group, rows))
-          .map((group) => group.pgid);
   }
 
   /** The call that started a command, and its result once answered. */

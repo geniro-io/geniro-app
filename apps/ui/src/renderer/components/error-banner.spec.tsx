@@ -362,5 +362,25 @@ describe('ErrorBanner detail', () => {
         0,
       );
     });
+
+    it('leaves a path under the home folder as ordinary text', () => {
+      const text =
+        'Could not read ~/my-config.json, then cd ~/work-tree and open ~/Library/x-y/z';
+      render({ message: text });
+
+      expect(commands()).toEqual([]);
+      expect(message().textContent).toBe(text);
+    });
+
+    it('leaves a command too long for a phone line as ordinary text, and keeps the longest one that fits', () => {
+      const fits = '/' + 'a'.repeat(31);
+      const tooLong = '/' + 'a'.repeat(32);
+      render({ message: `No ${fits} here, nor ${tooLong} there` });
+
+      expect(commands()).toEqual([fits]);
+      expect(message().textContent).toBe(
+        `No ${fits} here, nor ${tooLong} there`,
+      );
+    });
   });
 });

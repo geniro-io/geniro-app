@@ -15936,6 +15936,43 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).not.toHaveBeenCalled();
   });
 
+  it('leaves a different error on the screen when the command changes after a refusal', async () => {
+    agentsApi.listAgentSkills.mockResolvedValue([
+      {
+        name: 'compact',
+        description: 'Compact the conversation',
+        kind: 'command' as const,
+        source: 'geniro' as const,
+      },
+    ]);
+    const { client, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await vi.waitFor(() =>
+      expect(agentsApi.listAgentSkills).toHaveBeenCalled(),
+    );
+
+    await type(container, '/nope now');
+    await clickButton(container, 'Queue');
+    expect(container.textContent).toContain('No /nope command');
+
+    api.listChats.mockRejectedValue(new Error('daemon down'));
+    await act(async () => {
+      fireReconnect();
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(container.textContent).not.toContain('No /nope command');
+    expect(container.textContent).toContain('load your chats');
+
+    await type(container, '/compact now');
+    expect(container.textContent).toContain('load your chats');
+    expect(container.querySelector('textarea')?.value).toBe('/compact now');
+  });
+
   it('says why a command a non-lead member’s CLI withholds is refused in a team run, as the daemon refuses it', async () => {
     const base = (await capabilitiesApi.getCapabilities()) as Record<
       string,

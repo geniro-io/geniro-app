@@ -19,13 +19,19 @@ import { cn } from './ui/utils';
 export type BannerTone = 'error' | 'warning';
 
 const SLASH_COMMAND =
-  /(^|[^\w/:.-])(\/[A-Za-z0-9](?:[\w:.-]*[A-Za-z0-9_])?)(?![\w/-]|[:.]\w)/g;
+  /(^|[^\w/:.~-])(\/[A-Za-z0-9](?:[\w:.-]*[A-Za-z0-9_])?)(?![\w/-]|[:.]\w)/g;
 
-/** Each slash command moves to the next line whole instead of splitting at its hyphen; one wider than a line still breaks there. */
+const WHOLE_COMMAND_MAX = 32;
+
+/** A slash command that fits a phone line moves to the next line whole instead of splitting at its hyphen; a longer one wraps as plain text. */
 function withCommandsWhole(message: string): React.ReactNode {
   const parts: React.ReactNode[] = [];
   let from = 0;
   for (const match of message.matchAll(SLASH_COMMAND)) {
+    const command = match[2]!;
+    if (command.length > WHOLE_COMMAND_MAX) {
+      continue;
+    }
     const at = match.index + match[1]!.length;
     parts.push(message.slice(from, at));
     parts.push(
@@ -33,10 +39,10 @@ function withCommandsWhole(message: string): React.ReactNode {
         key={at}
         data-slot="banner-command"
         className="inline-block max-w-full [overflow-wrap:anywhere]">
-        {match[2]}
+        {command}
       </span>,
     );
-    from = at + match[2]!.length;
+    from = at + command.length;
   }
   if (from === 0) {
     return message;

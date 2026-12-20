@@ -734,6 +734,8 @@ interface TeamReaderOptions {
   teamCopy?: string | null;
   /** Held until the fold may answer, so a read that starts beside it can be seen to. */
   foldTakes?: Promise<unknown>;
+  /** The card's time is gone: no read beside the fold starts or answers. */
+  outOfTime?: boolean;
   /** The instants the card's reads were told the call began at, and what ran in which order. */
   startedAt?: number[];
   events?: string[];
@@ -803,7 +805,7 @@ function teamReporter(
       },
       withinCardTime: <T>(work: () => Promise<T>, startedAt: number) => {
         options.startedAt?.push(startedAt);
-        return work();
+        return options.outOfTime === true ? Promise.resolve(null) : work();
       },
       cardPullRequests,
     } as unknown as ThreadReaderService,
@@ -1056,9 +1058,69 @@ describe('AnalysisReportsService — a team card', () => {
       ).toMatchObject({
         status: 'recorded',
         members: 2,
-        notes: [expect.stringContaining('1 of 2 analysed runs were not read')],
+        notes: [
+          expect.stringMatching(
+            /1 of 2 analysed runs were not read.*tail-only was accepted without being checked against the unread runs/,
+          ),
+        ],
       });
       expect(written).toHaveLength(1);
+    });
+
+    it('says no member went unchecked when every member the card names was in the runs it read', async () => {
+      const { report } = teamReporter(undefined, undefined, undefined, ['r1']);
+
+      expect(
+        await report(card([REVIEWER], 'reviewer'), index, null),
+      ).toMatchObject({
+        status: 'recorded',
+        notes: [expect.stringContaining('1 of 2 analysed runs were not read')],
+      });
+      const filed = await report(card([REVIEWER]), index, null);
+      expect(filed).toMatchObject({ status: 'recorded' });
+      expect(
+        (filed as Extract<AnalysisFiled, { status: 'recorded' }>).notes?.join(
+          ' ',
+        ),
+      ).not.toContain('without being checked');
+    });
+
+    it('names a read beside the fold that the time ran out before, and says nothing of one that failed or was never offered', async () => {
+      const cut = teamReporter(undefined, undefined, undefined, [], {
+        outOfTime: true,
+      });
+      expect(
+        await cut.report(card([REVIEWER]), index, () =>
+          Promise.resolve(POPULATION),
+        ),
+      ).toMatchObject({
+        status: 'recorded',
+        notes: [
+          "Not read in time, so left off the card: the team's version numbers and the count of every run the team has",
+        ],
+      });
+      expect(
+        await cut.report(card([REVIEWER]), null, () =>
+          Promise.resolve(POPULATION),
+        ),
+      ).toMatchObject({
+        notes: [
+          'Not read in time, so left off the card: the count of every run the team has',
+        ],
+      });
+      expect(cut.written).toHaveLength(2);
+
+      const failing = teamReporter();
+      const filed = await failing.report(
+        card([REVIEWER]),
+        () => Promise.reject(new Error('library unreadable')),
+        () => Promise.reject(new Error('stats unreadable')),
+      );
+      expect(filed).toMatchObject({ status: 'recorded' });
+      expect(filed).not.toHaveProperty('notes');
+      expect(
+        await failing.report(card([REVIEWER]), null, null),
+      ).not.toHaveProperty('notes');
     });
 
     it('still refuses a member that no unread run’s team had, and a hotspot naming one', async () => {

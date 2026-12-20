@@ -2312,7 +2312,7 @@ export type AnalysisFiled =
       members?: number;
       /** A mark: every item the Apply selected now has one. */
       allMarked?: boolean;
-      /** What the receipt tells the agent beside the card: what a patch named that was not on it, and the runs the card had no time to read. */
+      /** What the receipt tells the agent beside the card: what a patch named that was not on it, and the runs and reads the card had no time for. */
       notes?: string[];
     }
   | { status: 'refused'; reason: string };

@@ -47,6 +47,8 @@ import type {
   AgentTurnInput,
   AgentUsage,
   ApprovalResolution,
+  CarrySessionInput,
+  CarrySessionResult,
   DelegateFigures,
   InstalledApprovalSupport,
   LiveStreamSupport,
@@ -221,6 +223,7 @@ import { teamInstructionsHashOf } from '../utils/conversation-instructions';
 import { foldFreshStarts } from '../utils/fresh-session-base';
 import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import { turnsLeftForContinuation } from '../utils/open-call-work';
+import { SETTINGS_MOVE_TRANSCRIPT_LEAD } from '../utils/run-member-settings';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { membersThatAsk } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
@@ -756,6 +759,7 @@ interface FakeNodeRow {
   error: string | null;
   /** The CLI a turn start stamped, as the real column holds it. */
   agentKind?: string | null;
+  sessionMovedFrom?: string | null;
 }
 
 class FakeNodeStateDao {
@@ -791,6 +795,31 @@ class FakeNodeStateDao {
       row.agentSessionId = null;
       row.contextTokens = null;
       row.contextWindowTokens = null;
+    }
+  }
+  async noteSessionMove(
+    runId: string,
+    memberId: string,
+    from: string,
+  ): Promise<void> {
+    const row = this.row(runId, memberId);
+    if (row && (row.sessionMovedFrom ?? null) === null) {
+      row.sessionMovedFrom = from;
+    }
+  }
+  async takeSessionMove(
+    runId: string,
+    memberId: string,
+    fresh: boolean,
+  ): Promise<void> {
+    const row = this.row(runId, memberId);
+    if (row) {
+      row.sessionMovedFrom = null;
+      if (fresh) {
+        row.agentSessionId = null;
+        row.contextTokens = null;
+        row.contextWindowTokens = null;
+      }
     }
   }
   /**
@@ -1016,6 +1045,18 @@ class FakeAdapter {
   readonly briefLessSessions = new Set<string>();
   /** Every `sessionResumable` the executor asked, in order. */
   readonly resumableAsked: SessionResumableInput[] = [];
+  /** Every session the executor asked this CLI to move to another profile. */
+  readonly carried: CarrySessionInput[] = [];
+  /** When set, a move to another profile is refused with this reason. */
+  carryRefusal: string | null = null;
+  async carrySessionToConfigDir(
+    input: CarrySessionInput,
+  ): Promise<CarrySessionResult> {
+    this.carried.push(input);
+    return this.carryRefusal === null
+      ? { carried: true }
+      : { carried: false, reason: this.carryRefusal };
+  }
   /** When set, `sessionResumable` rejects with it. */
   resumableFailure: Error | null = null;
   async sessionResumable(
@@ -29162,6 +29203,120 @@ describe('TeamExecutorService — chat teams', () => {
       expect.objectContaining({ memberId: 'b' }),
     ]);
     expect(after.teamBaseSnapshot).toBe(baseBefore);
+  });
+
+  describe('moving a member to another CLI or profile for the run', () => {
+    async function settledLead() {
+      const t = setup();
+      const run = await t.service.startRun({
+        slug: 'one',
+        team: teamOf([member('lead'), member('b')], { name: 'one' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      t.claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-1' });
+      completeTurn(t.claude.starts[0]!, 'hit the usage limit');
+      await drain();
+      const moveLead = async (patch: Partial<TeamMember>) => {
+        const before = t.runDao.runs.get(run.id)!;
+        const team = JSON.parse(before.teamSnapshot!) as Team;
+        return t.service.changeRunTeam(
+          run.id,
+          {
+            ...team,
+            members: team.members.map((entry) =>
+              entry.id === 'lead' ? { ...entry, ...patch } : entry,
+            ),
+          },
+          runTeamHashOf(before.teamSnapshot),
+          [],
+        );
+      };
+      return { ...t, run, moveLead };
+    }
+
+    it('carries the lead’s session to the new profile, so its next turn resumes the whole conversation there', async () => {
+      const { service, claude, itemDao, nodeDao, run, moveLead } =
+        await settledLead();
+      const work = mkdtempSync(join(tmpdir(), 'geniro-profile-'));
+
+      const applied = await moveLead({ configDir: work });
+
+      expect(applied).toMatchObject({
+        status: 'changed',
+        freshSessions: ['lead'],
+      });
+      expect(
+        [...nodeDao.rows.values()].find((row) => row.memberId === 'lead')
+          ?.sessionMovedFrom,
+      ).toBe(JSON.stringify({ agent: 'claude', configDir: null }));
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('moves its conversation to that profile'),
+        ),
+      ).toBe(true);
+
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const resumed = claude.starts.at(-1)!;
+      expect(claude.carried).toEqual([
+        { sessionId: 'sess-1', from: null, to: realpathSync(work) },
+      ]);
+      expect(resumed.input.resumeSessionId).toBe('sess-1');
+      expect(resumed.input.configDir).toBe(realpathSync(work));
+      expect(resumed.input.prompt).not.toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+    });
+
+    it('starts a new session from the transcript when the CLI cannot move the conversation', async () => {
+      const { service, claude, itemDao, run, moveLead } = await settledLead();
+      claude.carryRefusal = 'the session file is gone';
+
+      await moveLead({
+        configDir: mkdtempSync(join(tmpdir(), 'geniro-profile-')),
+      });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const fresh = claude.starts.at(-1)!;
+      expect(fresh.input.resumeSessionId ?? null).toBeNull();
+      expect(fresh.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      expect(fresh.input.prompt).toContain('hit the usage limit');
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('the session file is gone'),
+        ),
+      ).toBe(true);
+    });
+
+    it('opens the lead on another CLI in a new session carrying its transcript', async () => {
+      const { service, claude, cursor, run, moveLead } = await settledLead();
+
+      await moveLead({ agent: 'cursor-agent' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const fresh = cursor.starts.at(-1)!;
+      expect(claude.carried).toEqual([]);
+      expect(fresh.input.resumeSessionId ?? null).toBeNull();
+      expect(fresh.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      expect(fresh.input.prompt).toContain('hit the usage limit');
+    });
+
+    it('keeps the same session for a new model on the same profile', async () => {
+      const { service, claude, run, moveLead } = await settledLead();
+
+      const applied = await moveLead({ model: 'sonnet' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      expect(applied).toMatchObject({ status: 'changed', freshSessions: [] });
+      const resumed = claude.starts.at(-1)!;
+      expect(resumed.input.resumeSessionId).toBe('sess-1');
+      expect(resumed.input.model).toBe('sonnet');
+      expect(claude.carried).toEqual([]);
+    });
   });
 
   it('puts the members of a settled run in auto for its next turn, in the same session, and leaves its base copy alone', async () => {

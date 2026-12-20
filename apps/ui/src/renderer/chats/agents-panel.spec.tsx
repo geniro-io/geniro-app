@@ -579,6 +579,30 @@ describe('AgentsTab', () => {
     expect(onSetPoolMember).toHaveBeenCalledWith(agents[1]!.id, 1);
   });
 
+  it('opens the change of an agent’s CLI, model or profile from its card, the lead’s included, never a departed one’s', () => {
+    const onChangeMemberSettings = vi.fn();
+    const el = render(
+      <AgentsTab
+        terminalReasons={TERMINALS}
+        agents={[agents[0]!, agents[1]!]}
+        leadId={agents[0]!.id}
+        departedMembers={[agents[1]!.id]}
+        onOpenThread={vi.fn()}
+        onChangeMemberSettings={onChangeMemberSettings}
+      />,
+    );
+    const buttons = el.querySelectorAll<HTMLButtonElement>(
+      '[data-slot="agent-change-settings"]',
+    );
+    expect(buttons).toHaveLength(1);
+
+    act(() => {
+      buttons[0]!.click();
+    });
+
+    expect(onChangeMemberSettings).toHaveBeenCalledWith(agents[0]!.id);
+  });
+
   it('prices a card’s model under the slot its conversation runs on, with that slot’s profile', async () => {
     const rates = (input: number) => ({
       input,

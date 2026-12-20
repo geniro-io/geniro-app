@@ -33,6 +33,7 @@ import {
 import { ProjectChatService } from './services/project-chat.service';
 import { ProjectInstructionSizesService } from './services/project-instruction-sizes.service';
 import { RestartContinuationService } from './services/restart-continuation.service';
+import { RunMemberSettingsService } from './services/run-member-settings.service';
 import { RunTeamService } from './services/run-team.service';
 import { StageService } from './services/stage.service';
 import { StageWakeService } from './services/stage-wake.service';
@@ -129,6 +130,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     CallBroker,
     TaskBoardBroker,
     RunTeamService,
+    RunMemberSettingsService,
     StageService,
     StageWakeService,
     TeamChatService,

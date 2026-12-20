@@ -11,6 +11,7 @@ import {
   NotebookPen,
   Plug,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Terminal as TerminalIcon,
   Timer,
@@ -2049,6 +2050,7 @@ export function AgentsTab({
   onOpenSubagent,
   onResolveHandoff,
   onSetPoolMember,
+  onChangeMemberSettings,
   terminalReasons,
   metricsRunId = null,
   metricsByNode = false,
@@ -2317,6 +2319,11 @@ export function AgentsTab({
     memberId: string,
     member: number,
   ) => Promise<SetPoolMemberResultDto>;
+  /**
+   * Open the change of an agent's CLI, model, effort or profile for this run.
+   * Absent where the run is not a team run.
+   */
+  onChangeMemberSettings?: (memberId: string) => void;
   /**
    * Per CLI kind: `null` if it can reopen a conversation INTERACTIVELY
    * (`--resume`), else the daemon's own sentence for why it cannot.
@@ -2797,6 +2804,20 @@ export function AgentsTab({
                             openTurns={openTurns}
                           />
                           <span className="ml-auto flex shrink-0 items-center gap-[2px]">
+                            {onChangeMemberSettings === undefined ||
+                            departedMembers.includes(agent.id) ? null : (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                data-slot="agent-change-settings"
+                                aria-label={`Change ${agent.name}'s agent, model or profile`}
+                                title={`Change ${agent.name}'s CLI, model or profile for this run`}
+                                onClick={() => onChangeMemberSettings(agent.id)}
+                                className="size-[22px] shrink-0 text-muted-foreground">
+                                <SlidersHorizontal className="size-3.5" />
+                              </Button>
+                            )}
                             {onMessageMember === undefined ? null : (
                               <Button
                                 type="button"

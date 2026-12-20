@@ -450,6 +450,21 @@ import {
   type TurnCacheClock,
 } from '../utils/prompt-cache-standing';
 import { resetWakePrompt } from '../utils/reset-wake-prompt';
+import {
+  accountOf,
+  canonicalAccount,
+  cliSettingsChanged,
+  cliSettingsLabel,
+  cliSettingsOf,
+  type MemberAccount,
+  memberAccountJson,
+  memberSettingsNotice,
+  readMemberAccount,
+  sameAccount,
+  sessionCarryFailedNotice,
+  sessionMoveOf,
+  SETTINGS_MOVE_TRANSCRIPT_LEAD,
+} from '../utils/run-member-settings';
 import { initialStageProgress } from '../utils/stage-fold';
 import { stageLabel, stageMapOf, stageNotice } from '../utils/stage-text';
 import { teamApprovesHostTool } from '../utils/team-host-approvals';
@@ -458,7 +473,11 @@ import {
   onDemandMemberIds,
   triggerMemberId,
 } from '../utils/team-roster';
-import { runTeamHashOf, teamSnapshotOf } from '../utils/team-snapshot';
+import {
+  readTeamSnapshot,
+  runTeamHashOf,
+  teamSnapshotOf,
+} from '../utils/team-snapshot';
 import { assertValidTeam } from '../utils/team-validate';
 import { createTurnSemaphore, type TurnSlot } from '../utils/turn-semaphore';
 import {
@@ -467,6 +486,7 @@ import {
   membersThatAsk,
 } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
+import { CliProfilesService } from './cli-profiles.service';
 import { RunTeamService } from './run-team.service';
 import { StageService } from './stage.service';
 import { TeamHealthService } from './team-health.service';
@@ -765,6 +785,12 @@ interface RunContext {
   resumeSessions: ReadonlyMap<string, string>;
   /** The pool member holding each member's own conversation after a hand-off. */
   nodePoolMembers: ReadonlyMap<string, number>;
+  /**
+   * Members moved to another CLI or profile for this run, each with where its
+   * session lives, until its next own turn takes the move
+   * (`NodeState.sessionMovedFrom`).
+   */
+  sessionMoves?: ReadonlyMap<string, MemberAccount>;
   /**
    * Members whose own conversation the user pinned to its pool member, each
    * with whether the pin moved it off another member.
@@ -1246,6 +1272,8 @@ export class TeamExecutorService
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
     /** Stopped monitors no agent was told about. Optional for the positional specs. */
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    /** Names a member's profile in the transcript. Optional for the positional specs. */
+    @Optional() private readonly cliProfiles?: CliProfilesService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -1655,7 +1683,11 @@ export class TeamExecutorService
    */
   private readonly liveRosters = new Map<
     string,
-    (next: Team, departed: ReadonlySet<string>) => 'now' | 'next-pass'
+    (
+      next: Team,
+      departed: ReadonlySet<string>,
+      sessionMoves: ReadonlyMap<string, MemberAccount>,
+    ) => 'now' | 'next-pass'
   >();
 
   /** The members removed from each run's team while it ran, read off the run each pass. */
@@ -3305,11 +3337,14 @@ export class TeamExecutorService
         reaches: 'now' | 'next-pass';
         team: Team;
         departed: string[];
+        /** Members moved to another CLI or profile, whose next own turn takes the move. */
+        freshSessions: string[];
       }
     | { status: 'refused'; reason: string }
   > {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    const before = readTeamSnapshot(run.teamSnapshot);
     if (run.archivedAt !== null) {
       return { status: 'refused', reason: 'the run is archived' };
     }
@@ -3359,9 +3394,67 @@ export class TeamExecutorService
         );
       }
     }
+    const resettled = (before?.members ?? []).flatMap((was) => {
+      const now = next.members.find((member) => member.id === was.id);
+      return now !== undefined &&
+        !departedIds.includes(was.id) &&
+        cliSettingsChanged(was, now)
+        ? [{ was, now, move: sessionMoveOf(was, now) }]
+        : [];
+    });
+    for (const { was, now, move } of resettled) {
+      if (move !== 'same') {
+        await this.nodeStateDao.noteSessionMove(
+          runId,
+          now.id,
+          memberAccountJson(canonicalAccount(accountOf(was))),
+          em,
+        );
+      }
+      const settings = cliSettingsOf(now);
+      await this.persist(
+        em,
+        runId,
+        now.id,
+        await this.seqs.reserve(runId),
+        'system',
+        null,
+        {
+          severity: 'info',
+          memberSettingsChange: true,
+          sessionMove: move,
+          message: memberSettingsNotice(
+            now.name ?? now.id,
+            cliSettingsLabel(
+              settings,
+              settings.configDir === null
+                ? null
+                : (this.cliProfiles?.cardNameOf(settings.configDir) ??
+                    settings.configDir),
+            ),
+            move,
+          ),
+        },
+      );
+    }
+    const moved = resettled.filter((entry) => entry.move !== 'same');
+    const freshSessions = moved.map((entry) => entry.now.id);
     const reaches =
-      this.liveRosters.get(runId)?.(resolved, new Set(departedIds)) ??
-      'next-pass';
+      this.liveRosters.get(runId)?.(
+        resolved,
+        new Set(departedIds),
+        new Map(
+          moved.map((entry) => [
+            entry.now.id,
+            canonicalAccount(accountOf(entry.was)),
+          ]),
+        ),
+      ) ?? 'next-pass';
+    for (const { now } of resettled) {
+      if (now.pool?.length) {
+        await this.setOwnPoolMember(runId, now.id, 1);
+      }
+    }
     const fresh = await this.runDao.getById(runId, this.em.fork());
     if (fresh !== null) {
       this.bus.publishRunsChanged([runToWire(fresh)]);
@@ -3371,6 +3464,7 @@ export class TeamExecutorService
       reaches,
       team: resolved,
       departed: departedIds,
+      freshSessions,
     };
   }
 
@@ -3755,8 +3849,13 @@ export class TeamExecutorService
       }
     }
     const nodeWindows = new Map<string, number>();
+    const sessionMoves = new Map<string, MemberAccount>();
     const states = await this.nodeStateDao.listByRun(run.id, em);
     for (const state of states) {
+      const movedFrom = readMemberAccount(state.sessionMovedFrom);
+      if (movedFrom !== null) {
+        sessionMoves.set(state.memberId, movedFrom);
+      }
       if (state.agentSessionId) {
         resumeSessions.set(state.memberId, state.agentSessionId);
       }
@@ -3827,6 +3926,7 @@ export class TeamExecutorService
         resumeSessions,
         nodePoolMembers,
         nodePoolPins,
+        sessionMoves,
         nodeWindows,
         callSeed,
         seedPersisted: true,
@@ -6392,6 +6492,12 @@ export class TeamExecutorService
         .filter(([id, moved]) => moved && !resumeSessions.has(id))
         .map(([id]) => id),
     );
+    /**
+     * Members moved to another CLI or profile for this run, each with where its
+     * session lives, until its next own turn carries the session over or opens
+     * a new one with a transcript excerpt.
+     */
+    const sessionMoves = new Map(run.sessionMoves ?? []);
     /**
      * Members whose own turn in this pass, or a follow-up of it, ended other
      * than completed, until a later follow-up of their own completes. A woken
@@ -10252,6 +10358,55 @@ export class TeamExecutorService
       },
     ): Promise<Awaited<ReturnType<typeof beginAgentTurn>>> => {
       const sessionKey = nodeSessionKey(runId, node.id);
+      const movedFrom = sessionMoves.get(node.id);
+      if (movedFrom !== undefined) {
+        sessionMoves.delete(node.id);
+        const to = accountOf(node);
+        const sessionId = extras.resumeSessionId ?? null;
+        this.sessions.retire(
+          sessionKey,
+          'its CLI or profile changed for this run',
+        );
+        this.compactionBaselines.delete(sessionKey);
+        let fresh = !sameAccount(movedFrom, to);
+        if (fresh && sessionId !== null && movedFrom.agent === to.agent) {
+          const carried = await this.adapterFor(
+            to.agent,
+          ).carrySessionToConfigDir({
+            sessionId,
+            from: movedFrom.configDir,
+            to: to.configDir,
+          });
+          if (carried.carried) {
+            fresh = false;
+          } else {
+            const row = {
+              severity: 'info',
+              message: sessionCarryFailedNotice(
+                node.name ?? node.id,
+                carried.reason,
+              ),
+            };
+            enqueue(async () => {
+              await persistItem(node.id, 'system', null, row);
+            });
+          }
+        }
+        await this.nodeStateDao.takeSessionMove(runId, node.id, fresh, em);
+        nodeWindows.delete(node.id);
+        if (fresh && sessionId !== null) {
+          nodeSessionIds.delete(node.id);
+          resumeSessions.delete(node.id);
+          nodePoolExcerpts.delete(node.id);
+          prompt = nodePoolHandOffPrompt(
+            prompt,
+            node.id,
+            await this.itemDao.nodePoolContextRows(runId, node.id, em),
+            SETTINGS_MOVE_TRANSCRIPT_LEAD,
+          );
+          extras = { ...extras, resumeSessionId: null };
+        }
+      }
       if (!node.pool?.length) {
         persistTurnStart(node, sessionKey);
         return beginAgentTurn(node, prompt, undefined, extras);
@@ -12638,7 +12793,12 @@ export class TeamExecutorService
     // or after it ended and before the next one: a wake continues the lead in
     // this pass, so its members, callees, blocks and tools move together, and a
     // pass that started with nobody to call registers its calls now.
-    this.liveRosters.set(runId, (next, left) => {
+    this.liveRosters.set(runId, (next, left, moves) => {
+      for (const [id, from] of moves) {
+        if (!sessionMoves.has(id)) {
+          sessionMoves.set(id, from);
+        }
+      }
       for (const member of next.members) {
         const at = nodes.findIndex((node) => node.id === member.id);
         if (at === -1) {

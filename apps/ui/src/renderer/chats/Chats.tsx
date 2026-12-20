@@ -397,6 +397,10 @@ import {
   splitPinnedRuns,
 } from './run-group';
 import { inScope } from './run-list-pages';
+import {
+  RunMemberSettingsDialog,
+  type RunMemberSettingsTarget,
+} from './run-member-settings-dialog';
 import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
@@ -6778,6 +6782,16 @@ export function Chats({
     jumpToSeq(hit.seq);
     setGlobalSearchTarget(null);
   }, [globalSearchTarget, activeRunId, threadOpening, jumpToSeq]);
+  const [memberSettingsFor, setMemberSettingsFor] = useState<string | null>(
+    null,
+  );
+  const openMemberSettings = useLatestCallback(
+    (memberId: string): void => setMemberSettingsFor(memberId),
+    [],
+  );
+  useEffect(() => {
+    setMemberSettingsFor(null);
+  }, [activeRunId]);
   const setOwnPoolMember = useLatestCallback(
     async (
       memberId: string,
@@ -7912,6 +7926,21 @@ export function Chats({
       cancelled = true;
     };
   }, [activeRun?.id, activeRun?.teamId, activeTeamHash, teamApi]);
+  const memberSettingsTarget = useMemo((): RunMemberSettingsTarget | null => {
+    const member = wfNodes.agents.find((node) => node.id === memberSettingsFor);
+    return member === undefined
+      ? null
+      : {
+          id: member.id,
+          name: member.name ?? member.id,
+          settings: {
+            agent: member.agent,
+            model: member.model ?? null,
+            effort: member.effort ?? null,
+            configDir: member.configDir ?? null,
+          },
+        };
+  }, [wfNodes.agents, memberSettingsFor]);
 
   /**
    * Why THIS run's CLI cannot be handed a message mid-turn, or null when it
@@ -12498,6 +12527,11 @@ export function Chats({
           signIn={resolveSignIn}
           retry={retryActiveRun}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}
+          memberSettings={
+            activeRun?.teamId && activeRun.archivedAt === null
+              ? openMemberSettings
+              : null
+          }
           callContext={resolveCallReading}
           approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}
@@ -14498,6 +14532,10 @@ export function Chats({
                             onSetPoolMember: activeRun.teamId
                               ? setOwnPoolMember
                               : undefined,
+                            onChangeMemberSettings:
+                              activeRun.teamId && activeRun.archivedAt === null
+                                ? openMemberSettings
+                                : undefined,
                           }}
                           timeline={{
                             goals: runGoals,
@@ -14692,6 +14730,16 @@ export function Chats({
                         onDelete={deleteRunConfig}
                         onReorder={reorderRunConfigs}
                         onClose={() => setRunConfigPickerOpen(false)}
+                      />
+                      <RunMemberSettingsDialog
+                        apis={apis}
+                        runId={activeRun?.teamId ? activeRun.id : null}
+                        target={memberSettingsTarget}
+                        onClose={() => setMemberSettingsFor(null)}
+                        onChanged={() => {
+                          setMemberSettingsFor(null);
+                          setNodeReadingsNonce((nonce) => nonce + 1);
+                        }}
                       />
                       <AnalyzeThreadDialog
                         subject={analysisSetup?.subject ?? null}

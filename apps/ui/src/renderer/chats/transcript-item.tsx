@@ -51,6 +51,8 @@ import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
 import { readReviewPayload } from './review-payload';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
+import { MemberSettingsContext } from './run-member-settings';
+import { ChangeMemberSettingsAction } from './run-member-settings-action';
 import { pullRequestOutcomeKey, RunOutcomesContext } from './run-outcome';
 import { readRunOutcomePayload } from './run-outcome-payload';
 import { RunOutcomeRow } from './run-outcome-row';
@@ -215,6 +217,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   const resolveSignIn = useContext(CliLoginContext);
   const retry = useContext(RetryContext);
   const openRefusedTurn = useContext(FolderTrustContext)?.turnSeq ?? null;
+  const changeMemberSettings = useContext(MemberSettingsContext);
   const nested = useContext(NestedThreadContext);
   const memberTurnEnds = useContext(MemberTurnEndsContext);
   const durations = useContext(TurnDurationContext);
@@ -423,6 +426,7 @@ export const TranscriptItem = memo(function TranscriptItem({
       // account to sign in.
       const account = resolveSignIn?.(item) ?? null;
       const untrusted = readUntrustedFolder(item);
+      const failedMember = item.memberId;
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
@@ -443,12 +447,18 @@ export const TranscriptItem = memo(function TranscriptItem({
               : undefined
           }
           action={
-            untrusted === null || openRefusedTurn !== item.seq ? undefined : (
+            untrusted !== null && openRefusedTurn === item.seq ? (
               <FolderTrustAction
                 target={{ kind: 'turn', seq: item.seq }}
                 folder={untrusted}
               />
-            )
+            ) : untrusted === null &&
+              changeMemberSettings !== null &&
+              failedMember !== null ? (
+              <ChangeMemberSettingsAction
+                onOpen={() => changeMemberSettings(failedMember)}
+              />
+            ) : undefined
           }
         />
       );

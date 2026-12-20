@@ -92,6 +92,7 @@ export interface ProposalProject {
 const RUN_CHANGE_FIELDS = [
   'role',
   'instructions',
+  'agent',
   'model',
   'effort',
   'profile',

@@ -346,6 +346,20 @@ describe('recommendations payload readers', () => {
     expect(unreadable?.teamStats?.population).toBeNull();
   });
 
+  it('reads how many analysed runs the daemon had no time to fold, none for a card that names none or an unreadable count', () => {
+    const read = (notFolded: unknown, teamStats: unknown = sampled) =>
+      readRecommendations(
+        item(5, 'recommendations', { ...CARD, teamStats, notFolded }),
+      );
+
+    expect(read(32)?.notFolded).toBe(32);
+    expect(read(undefined)?.notFolded).toBe(0);
+    expect(read(-1)?.notFolded).toBe(0);
+    expect(read(1.5)?.notFolded).toBe(0);
+    expect(read('many')?.notFolded).toBe(0);
+    expect(read(140, null)).toMatchObject({ teamStats: null, notFolded: 140 });
+  });
+
   it("reads each team version's pull requests after done, averages of none as null, and drops an entry that does not read", () => {
     const measured = {
       version: 5,

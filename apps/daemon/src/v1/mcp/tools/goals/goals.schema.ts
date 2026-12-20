@@ -1,10 +1,21 @@
 import { withSynonymProperties } from '../../../../utils/tool-arg-synonyms';
+import {
+  GOAL_MEND_RULE,
+  goalClosingStatusesText,
+} from '../../../agents/utils/goal-closing-text';
+import type { McpToolIndexHint } from '../../mcp.types';
 import { toolInputSchema } from '../tool-args';
 import {
   GOAL_ENDING_SYNONYMS,
   GOAL_SYNONYMS,
   GoalsArgsSchema,
 } from './goals.reader';
+
+export function goalsIndexHint(): McpToolIndexHint {
+  return {
+    note: `close each goal with goals({action:"complete",id,status,evidence}): status ${goalClosingStatusesText()}, evidence non-empty; ${GOAL_MEND_RULE}`,
+  };
+}
 
 /** `goals`' arguments, generated from the schema the reader holds them to. */
 export function goalsSchema(): Record<string, unknown> {

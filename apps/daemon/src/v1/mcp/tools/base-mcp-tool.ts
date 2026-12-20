@@ -7,6 +7,7 @@ import type {
   McpListContext,
   McpTool,
   McpToolImage,
+  McpToolIndexHint,
   McpToolListing,
   McpToolResult,
 } from '../mcp.types';
@@ -52,8 +53,16 @@ export abstract class BaseMcpTool implements McpTool {
     context: McpCallContext,
   ): Promise<McpToolResult>;
 
+  protected catalogHint(): McpToolIndexHint | null {
+    return null;
+  }
+
   names(): readonly string[] {
     return [this.name];
+  }
+
+  indexHint(name: string): McpToolIndexHint | null {
+    return name === this.name ? this.catalogHint() : null;
   }
 
   handles(name: string): boolean {

@@ -4,6 +4,7 @@ import {
   type AnswerMarkOutcome,
   type AnswerMessage,
   AnswerMessageSchema,
+  COMPACTION_RECORDS_NOTHING,
   RunOutcomeAcceptanceSchema,
   type RunOutcomeInput,
   type RunOutcomeWriteOutcome,
@@ -107,14 +108,11 @@ const ThreadOutcomeArgsSchema = z
         'needs_you holds a control or format character',
       )
       .optional(),
-    main_page: z
-      .string()
-      .trim()
-      .min(
-        1,
-        'main_page is empty: name the artifact_id of a page you published, or leave it out',
-      )
-      .optional(),
+    main_page: z.preprocess(
+      (page) =>
+        typeof page === 'string' && page.trim() === '' ? undefined : page,
+      z.string().trim().optional(),
+    ),
   })
   .strict();
 
@@ -147,6 +145,9 @@ export function answerMarkResultText(
 ): string {
   if (outcome.status === 'unavailable') {
     return `Answer not marked: ${outcome.reason}.`;
+  }
+  if (outcome.status === 'compacting') {
+    return `Answer not marked: ${COMPACTION_RECORDS_NOTHING}.`;
   }
   if (outcome.status === 'in-call') {
     return "Nothing to mark: you are answering another agent's call, so your reply goes to your caller as its result. End your turn with your full answer.";

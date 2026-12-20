@@ -4,9 +4,29 @@ import {
   TeamNoteKindSchema,
 } from '../../../agents/chat.types';
 import {
+  needsSubject,
+  SUBJECT_FORMS,
+  SUBJECT_TYPED_FORM,
+  TEAM_NOTE_SUBJECT_EXAMPLES,
+} from '../../../agents/utils/team-note-subject';
+import type { McpToolIndexHint } from '../../mcp.types';
+import {
   TEAM_NOTE_SYNONYMS,
   TEAM_NOTE_WRITE_ACTIONS,
 } from './team-note.reader';
+
+export function teamNoteIndexHint(): McpToolIndexHint {
+  const { pullRequest, ticket, typed } = TEAM_NOTE_SUBJECT_EXAMPLES;
+  return {
+    note: TeamNoteKindSchema.options
+      .filter(needsSubject)
+      .map(
+        (kind) =>
+          `${kind} needs subject (${pullRequest}, ${ticket} or ${SUBJECT_TYPED_FORM}): team_note({kind:"${kind}",subject:"${typed[0]}",text:"…"})`,
+      )
+      .join('; '),
+  };
+}
 
 /** `team_note`'s arguments. */
 export function teamNoteSchema(): Record<string, unknown> {
@@ -26,8 +46,7 @@ export function teamNoteSchema(): Record<string, unknown> {
         },
         subject: {
           type: 'string',
-          description:
-            'What the note is about: "pr:971" (or the pull request\'s URL), "ticket:ABC-12", or "type:name" for anything else ("stand:checkout-fix", "file:docs/api.md"). Required for a pointer.',
+          description: `What the note is about: ${SUBJECT_FORMS}. Required for a pointer.`,
         },
         title: {
           type: 'string',

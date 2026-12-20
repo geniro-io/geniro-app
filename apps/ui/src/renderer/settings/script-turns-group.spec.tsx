@@ -261,9 +261,9 @@ describe('ScriptTurnsGroup', () => {
   it('asks again with the new days when the window changes', async () => {
     stateOf(turns([group('claude', 'none')]));
     await render(7);
-    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 7);
+    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 7, false);
     await render(30);
-    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 30);
+    expect(hook.useScriptTurns).toHaveBeenLastCalledWith(null, null, 30, false);
   });
 
   it('notes the day the journal starts when the window reaches before it', async () => {

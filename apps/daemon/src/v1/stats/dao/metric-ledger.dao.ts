@@ -200,7 +200,11 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
     }));
   }
 
-  /** Every journaled tool call of these runs. */
+  /**
+   * Every journaled tool call of these runs. A window of runs holds hundreds
+   * of thousands of journal rows on a large profile, so it is read off the
+   * event loop.
+   */
   async turnCalls(
     runIds: readonly string[],
     txEm?: EntityManager,
@@ -208,7 +212,7 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
     if (runIds.length === 0) {
       return [];
     }
-    const rows = await this.db(txEm)
+    const query = this.db(txEm)
       .selectFrom('tool_call_events')
       .select([
         'run_id',
@@ -220,8 +224,8 @@ export class MetricLedgerDao extends BaseDao<ToolCallEvent> {
         'origin',
       ])
       .where('deleted_at', 'is', null)
-      .where('run_id', 'in', [...runIds])
-      .execute();
+      .where('run_id', 'in', [...runIds]);
+    const rows = await readOffThread(txEm ?? this.em, query);
     return rows.map((row) => ({
       runId: row.run_id,
       memberId: row.member_id,

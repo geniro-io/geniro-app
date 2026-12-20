@@ -38,5 +38,6 @@ export function gatedForHiddenLessons(
         : listed;
     },
     call: (name, args, context) => tool.call(name, args, context),
+    indexHint: (name) => tool.indexHint?.(name) ?? null,
   };
 }

@@ -1,4 +1,5 @@
 import { GROUP_KILL_GRACE_MS } from '../../utils/kill-tree';
+import type { AgentGeniroCommand } from '../adapter.types';
 
 /**
  * The named facts about OpenAI's `codex` CLI — every one but a static fact the
@@ -251,9 +252,24 @@ export const CODEX_TOOL_NAMES = {
 /**
  * The prompt a `/compact` turn carries — codex's own slash command, which this
  * adapter answers with `thread/compact/start` instead of sending it as text.
- * Also the `prompt` of the `compact` entry in `AdapterConfig.geniroCommands`.
+ * Also the `prompt` of the `compact` entry in {@link CODEX_GENIRO_COMMANDS}.
  */
 export const CODEX_COMPACT_PROMPT = '/compact';
+
+/**
+ * The slash commands geniro adds to codex (`AdapterConfig.geniroCommands`).
+ * Their names are reserved: a skill of the same name is never looked up for
+ * them, with or without words after the name.
+ */
+export const CODEX_GENIRO_COMMANDS: readonly AgentGeniroCommand[] = [
+  {
+    name: 'compact',
+    description:
+      'Compact the conversation so far — Codex summarises it and carries on in the same thread',
+    prompt: CODEX_COMPACT_PROMPT,
+    replacesSession: false,
+  },
+];
 
 /**
  * The config key codex compacts its own context at — a token count, with no
@@ -295,6 +311,12 @@ export const CODEX_STEER_PREVIEW_MAX_CHARS = 60;
  * notice quoting the message.
  */
 export const CODEX_STEER_ANSWER_GRACE_MS = 5000;
+
+/**
+ * How long a `/name` turn waits on `skills/list` before it is sent as plain
+ * text, as every turn was before codex was handed the skill itself.
+ */
+export const CODEX_SKILL_LOOKUP_TIMEOUT_MS = 5000;
 
 /**
  * How long a turn stays announced held after its last `wait` on sub-agents

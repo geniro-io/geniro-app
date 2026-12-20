@@ -1,7 +1,16 @@
-import { type RefObject, useLayoutEffect, useState } from 'react';
+import { type RefObject, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 /** What a model keeps at least, in the em of its own type: «· Son…». Narrower than this it goes whole. */
 export const MODEL_LEAST_EM = 3.5;
+
+/**
+ * Where a phone call row's model stands: `beside` the readings on one line (cut
+ * with an ellipsis down to a few letters), `badge` when only the CLI and pool
+ * number fit beside them (the model goes whole), `above` when even those do
+ * not, and the chip takes a line of its own with its model.
+ */
+export type CallModelRoom = 'beside' | 'badge' | 'above';
 
 /** The widths a phone call row's model room is judged by, all in CSS px. */
 export interface ModelRoomFigures {
@@ -24,19 +33,23 @@ export interface ModelRoomFigures {
 }
 
 /**
- * Whether the model keeps its least room beside the badge and the readings on
- * one line. A box that wraps or shrinks leaves its slack inside the chip, so the
- * model is either drawn with room to read or not drawn at all.
+ * Where the model stands on a line of `line` px. A box that wraps or shrinks
+ * leaves its slack inside the chip, so the model is either drawn with room to
+ * read or not drawn at all; and it is taken off only to keep the chip beside the
+ * readings, never when the chip goes to a line of its own anyway.
  */
-export function modelHasRoom(figures: ModelRoomFigures): boolean {
-  const readings = figures.readings > 0 ? figures.readings + figures.gap : 0;
+export function modelRoomOf(figures: ModelRoomFigures): CallModelRoom {
+  const free =
+    figures.line - (figures.readings > 0 ? figures.readings + figures.gap : 0);
   const least = Math.min(figures.model, MODEL_LEAST_EM * figures.em);
-  const chip =
-    figures.chipPadding +
-    figures.badge +
-    (figures.badge > 0 ? figures.chipGap : 0) +
-    least;
-  return figures.line - readings >= chip;
+  if (figures.badge === 0) {
+    return free >= figures.chipPadding + least ? 'beside' : 'above';
+  }
+  const badgeChip = figures.chipPadding + figures.badge;
+  if (free >= badgeChip + figures.chipGap + least) {
+    return 'beside';
+  }
+  return free >= badgeChip ? 'badge' : 'above';
 }
 
 const pixels = (value: string): number => Number.parseFloat(value) || 0;
@@ -89,30 +102,40 @@ export function measureModelRoom(
   };
 }
 
+const roomOf = (cluster: HTMLElement): CallModelRoom => {
+  const figures = measureModelRoom(cluster);
+  return figures === null ? 'beside' : modelRoomOf(figures);
+};
+
 /**
- * Whether the model of the call row's chip keeps room to read beside the badge
- * and the readings on a phone's one line (always true off a phone). `words` is
- * what the chip and the readings say, so a change of either measures again.
+ * Where the model of the call row's chip stands on a phone's one line (always
+ * `beside` off a phone). `words` is what the chip and the readings say, so a
+ * change of either measures again. A change the observer sees, the readings
+ * growing with the clock or the screen turning, is drawn before the frame, not
+ * after it.
  */
 export function useCallModelRoom(
   cluster: RefObject<HTMLElement | null>,
   words: string,
-): boolean {
-  const [room, setRoom] = useState(true);
+): CallModelRoom {
+  const [room, setRoom] = useState<CallModelRoom>('beside');
+  const drawn = useRef(room);
+  drawn.current = room;
   useLayoutEffect(() => {
     const element = cluster.current;
     if (element === null) {
       return;
     }
-    const measure = (): void => {
-      const figures = measureModelRoom(element);
-      setRoom(figures === null ? true : modelHasRoom(figures));
-    };
-    measure();
+    setRoom(roomOf(element));
     if (typeof ResizeObserver === 'undefined') {
       return;
     }
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      const next = roomOf(element);
+      if (next !== drawn.current) {
+        flushSync(() => setRoom(next));
+      }
+    });
     const line = element.closest('[data-slot="work-row-header"]');
     if (line) {
       observer.observe(line);

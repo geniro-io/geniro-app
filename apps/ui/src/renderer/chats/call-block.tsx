@@ -905,9 +905,10 @@ function CallTotals({
  * the title line beside the state, the readings on the detail line under both;
  * on a phone they share one line under the title: a model too long for it gives
  * way to the readings with an ellipsis, and goes whole once it would keep less
- * than a few letters (`useCallModelRoom`); only a badge that does not fit
- * beside the readings either wraps above them. The clock ends its line at the
- * row's right edge, so the context and the spend arriving never move it.
+ * than a few letters (`useCallModelRoom`); only a chip that does not fit beside
+ * the readings even without its model takes a line above them, model and all.
+ * The clock ends its line at the row's right edge, so the context and the spend
+ * arriving never move it.
  */
 function CallStatsCluster({
   block,
@@ -968,7 +969,8 @@ function CallStatsCluster({
   if (!chipDrawn && !clockDrawn && readings.contextFigures === null) {
     return null;
   }
-  const modelGone = modelName !== null && !modelRoom;
+  const modelGone = modelName !== null && modelRoom === 'badge';
+  const chipAbove = modelName !== null && modelRoom === 'above';
   return (
     <span
       ref={clusterRef}
@@ -978,7 +980,7 @@ function CallStatsCluster({
         // One 20px line on a phone: the model gives way, the readings never do.
         modelName !== null &&
           'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:justify-end',
-        modelGone && 'max-sm:flex-wrap max-sm:content-center max-sm:gap-y-0',
+        chipAbove && 'max-sm:flex-wrap max-sm:content-center max-sm:gap-y-0',
       )}>
       <span
         data-slot="call-header-agent-line"
@@ -990,12 +992,7 @@ function CallStatsCluster({
             className={
               modelName === null
                 ? undefined
-                : cn(
-                    'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px] max-sm:overflow-hidden',
-                    modelGone &&
-                      agentBadge === null &&
-                      'max-sm:invisible max-sm:absolute',
-                  )
+                : 'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px] max-sm:overflow-hidden'
             }>
             {agentBadge === null ? null : (
               <span data-slot="call-badge" className="shrink-0">

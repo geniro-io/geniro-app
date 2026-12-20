@@ -4787,27 +4787,30 @@ describe('the model a call’s callee runs on', () => {
       container.querySelector(selector)!.classList;
 
     it.each([
-      [440, true],
-      [430, true],
-      [414, false],
-      [390, false],
-      [360, false],
+      [440, 'beside'],
+      [430, 'beside'],
+      [414, 'badge'],
+      [390, 'badge'],
+      [375, 'above'],
+      [360, 'above'],
     ])(
-      'at %i px lets the model go whole once it would keep less than a few letters (kept: %s)',
-      async (phone, kept) => {
+      'at %i px draws a call row\'s chip as "%s": beside the readings with its model cut, beside them with the model off, or above them with the model',
+      async (phone, where) => {
         const { api } = agentsApiStub();
         stubPhoneLayout(phone - 32);
         await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
 
         const model = classes('[data-slot="call-model"]');
-        expect(model.contains('max-sm:max-w-0')).toBe(!kept);
-        expect(model.contains('max-sm:-ml-[3px]')).toBe(!kept);
+        expect(model.contains('max-sm:max-w-0'), 'the model goes whole').toBe(
+          where === 'badge',
+        );
+        expect(model.contains('max-sm:-ml-[3px]')).toBe(where === 'badge');
         expect(
           classes('[data-slot="call-header-figures"]').contains(
             'max-sm:flex-wrap',
           ),
-          'only a badge that has no room beside the readings may wrap',
-        ).toBe(!kept);
+          'only a chip with no room beside the readings wraps',
+        ).toBe(where === 'above');
         expect(chip()!.getAttribute('title')).toBe(
           'Pool member 3 of 3 · Sonnet 5.5',
         );
@@ -4815,7 +4818,7 @@ describe('the model a call’s callee runs on', () => {
       },
     );
 
-    it('draws a chip that names the model alone only while the model keeps room', async () => {
+    it('lets a chip that names the model alone take a line above the readings, never hides it', async () => {
       const { api } = agentsApiStub();
       const modelOnly: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
         ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
@@ -4834,8 +4837,14 @@ describe('the model a call’s callee runs on', () => {
         contextTokens: 436_100,
         contextWindowTokens: 1_000_000,
       });
-      expect(chip()!.classList.contains('max-sm:invisible')).toBe(true);
-      expect(chip()!.classList.contains('max-sm:absolute')).toBe(true);
+      expect(
+        classes('[data-slot="call-header-figures"]').contains(
+          'max-sm:flex-wrap',
+        ),
+      ).toBe(true);
+      expect(chip()!.classList.contains('max-sm:invisible')).toBe(false);
+      expect(chip()!.textContent).toBe('Opus 5.5');
+      expect(chip()!.getAttribute('title')).toBe('Opus 5.5');
 
       for (const restore of restores.splice(0)) {
         restore();
@@ -4845,7 +4854,12 @@ describe('the model a call’s callee runs on', () => {
         contextTokens: 436_100,
         contextWindowTokens: 1_000_000,
       });
-      expect(chip()!.classList.contains('max-sm:invisible')).toBe(false);
+      expect(
+        classes('[data-slot="call-header-figures"]').contains(
+          'max-sm:flex-wrap',
+        ),
+      ).toBe(false);
+      expect(chip()!.textContent).toBe('Opus 5.5');
     });
   });
 

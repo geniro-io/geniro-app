@@ -409,7 +409,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(line()).toBe(
-      'Proposed a change to commit-format — waits for review',
+      'Proposed a change to commit-format · waits for review',
     );
   });
 
@@ -428,7 +428,7 @@ describe('knowledge_save', () => {
         },
       ),
     );
-    expect(line()).toBe('Knowledge not saved — changed since it was read');
+    expect(line()).toBe('Knowledge not saved · changed since it was read');
   });
 
   it('says a refusal and quotes its reason', () => {
@@ -532,9 +532,54 @@ describe('knowledge_save', () => {
         },
       ),
     );
-    expect(line()).toBe(
-      'Already in release-notes — Release notes · nothing new written',
+    expect(line()).toBe('Already in release-notes · nothing new written');
+  });
+
+  it('keeps the result beside the words, out of the part a narrow row cuts', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: 'Already saved: `release-notes` (rev 3, team `crew`) holds this text. Nothing new was written; use that handle.',
+        },
+      ),
     );
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '· nothing new written',
+    );
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.textContent,
+    ).not.toContain('nothing new written');
+  });
+
+  it('keeps a proposal waiting for review beside the words as well', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'project',
+          reason: 'r',
+        },
+        {
+          text: "Proposed a new document `release-notes`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.",
+        },
+      ),
+    );
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent).toContain('waits for review');
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
   });
 
   it('names the proposal a new document sent again already waits as', () => {
@@ -554,7 +599,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(line()).toBe(
-      'Already proposed as release-notes — Release notes · nothing new written',
+      'Already proposed as release-notes · nothing new written',
     );
   });
 
@@ -574,7 +619,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(line()).toBe(
-      'Change already proposed for commit-format — nothing new written',
+      'Change already proposed for commit-format · nothing new written',
     );
   });
 

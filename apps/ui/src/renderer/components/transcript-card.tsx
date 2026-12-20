@@ -271,17 +271,20 @@ export function CardAge({
  * goal: one quiet line, icon, what happened, the time. Never a card.
  * `wrapOnPhone` lets the line wrap below `sm` instead of being cut, for an
  * event whose words a phone must be able to read (a refusal's reason).
+ * `result` stands after the words and is never cut: the words give way first.
  */
 export function EventRow({
   icon,
   children,
   time,
+  result,
   wrapOnPhone = false,
   className,
   ...props
 }: {
   icon: React.ReactNode;
   time?: React.ReactNode;
+  result?: React.ReactNode;
   wrapOnPhone?: boolean;
 } & Omit<React.ComponentProps<'div'>, 'children'> & {
     children: React.ReactNode;
@@ -299,6 +302,13 @@ export function EventRow({
         {icon}
       </span>
       <RowText wrapOnPhone={wrapOnPhone}>{children}</RowText>
+      {result === undefined || result === null ? null : (
+        <span
+          data-slot="event-row-result"
+          className="-ml-[4px] shrink-0 whitespace-nowrap">
+          {result}
+        </span>
+      )}
       {time === undefined || time === null ? null : (
         <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
           {time}

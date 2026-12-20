@@ -74,6 +74,16 @@ export const Kinds: Story = {
         <EventRow icon={<Flag />} time="15:02">
           Milestone · <b>Reproduced the double charge</b>
         </EventRow>
+        <div className="w-[280px]">
+          <EventRow
+            icon={<Flag />}
+            time="15:04"
+            result={
+              <span className="text-warning">· nothing new written</span>
+            }>
+            <b>Already in release-checklist-for-staging-and-production</b>
+          </EventRow>
+        </div>
         <ReceiptRow
           outcome="no"
           verb="You denied"

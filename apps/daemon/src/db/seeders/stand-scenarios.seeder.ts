@@ -6495,6 +6495,57 @@ function richSaveRows(): SeedItem[] {
       result: RICH_ARGUMENT_REFUSAL('whenToRead'),
       isError: true,
     },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title: 'Release notes',
+        whenToRead: 'Tagging a release.',
+        body: 'Each release lists what changed.',
+        place: 'project',
+        reason: 'Agents kept rewriting the notes.',
+      },
+      result:
+        "Proposed a new document `release-notes`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.",
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title: 'Staging smoke checks',
+        whenToRead: 'Verifying a release on staging.',
+        body: 'Commits are conventional.',
+        place: 'project',
+        reason: 'Sent again after a failure.',
+      },
+      result:
+        'Already saved: `commit-format-and-release-checks-for-staging-and-production-hosts` (rev 1, Global) holds this text. Nothing new was written; use that handle.',
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title: 'Notes for releases',
+        whenToRead: 'Tagging a release.',
+        body: 'Each release lists what changed.',
+        place: 'project',
+        reason: 'Sent again.',
+      },
+      result:
+        "Already proposed: `release-notes` (rev 0, Global) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.",
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        handle: 'commit-format',
+        rev: 1,
+        edits: [{ find: 'conventional', replace: 'conventional, in English' }],
+        reason: 'Sent again.',
+      },
+      result:
+        "Already proposed: the same change to `commit-format` waits for the user's review. Nothing new was written.",
+      isError: false,
+    },
   ];
   const rows: SeedItem[] = saves.flatMap(
     ({ tool, input, result, isError }, at): SeedItem[] => {

@@ -684,6 +684,7 @@ describe('ChatHeader', () => {
             systemSource={{
               prefix: 'Team',
               label: 'Dev Team',
+              action: 'Open the thread',
               onOpen: vi.fn(),
             }}
           />,
@@ -706,7 +707,12 @@ describe('ChatHeader', () => {
         {...baseProps}
         status="completed"
         systemKind="Team analysis"
-        systemSource={{ prefix: 'Team', label: 'Dev Team', onOpen: vi.fn() }}
+        systemSource={{
+          prefix: 'Team',
+          label: 'Dev Team',
+          action: 'Open the thread',
+          onOpen: vi.fn(),
+        }}
       />,
     );
     expect(

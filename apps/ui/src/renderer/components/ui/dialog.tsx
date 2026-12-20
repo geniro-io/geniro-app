@@ -340,7 +340,11 @@ export function Dialog({
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
       )}
       onMouseDown={(event) => {
-        if (!cardRef.current?.contains(event.target as Node)) {
+        const target = event.target as Node;
+        if (
+          event.currentTarget.contains(target) &&
+          !cardRef.current?.contains(target)
+        ) {
           event.preventDefault();
         }
       }}

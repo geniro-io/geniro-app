@@ -704,6 +704,27 @@ describe('Dialog — closeHeld', () => {
     expect(press(closeButton())).toBe(true);
   });
 
+  it('lets a press reach a field of a dialog opened from inside another one, whose events bubble through the outer one', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={vi.fn()} title="MCP servers">
+          <Dialog open onClose={vi.fn()} title="Sign in">
+            <input aria-label="Client ID" />
+          </Dialog>
+        </Dialog>,
+      );
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Client ID"]',
+    )!;
+
+    expect(
+      field.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      ),
+    ).toBe(true);
+  });
+
   it('keeps an open thread, and the held dialog on it, through the platform’s Back, and lets Back close the thread once released', async () => {
     const leaveThread = vi.fn();
     function Thread({ held }: { held: boolean }): React.JSX.Element {

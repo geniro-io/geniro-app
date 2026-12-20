@@ -154,13 +154,14 @@ export function sessionLeftBehind(
   return !sameAccount(accountOf(before), accountOf(after));
 }
 
-/** `claude · opus · effort high · Work`: what a member now runs on, for the transcript. */
+/** `Claude · opus · effort high · profile Work`: what a member now runs on, for the transcript. */
 export function cliSettingsLabel(
   settings: MemberCliSettings,
+  cliName: string,
   profileName: string | null,
 ): string {
   return [
-    settings.agent,
+    cliName,
     settings.model ?? 'default model',
     settings.effort === null ? null : `effort ${settings.effort}`,
     profileName === null ? 'default profile' : `profile ${profileName}`,

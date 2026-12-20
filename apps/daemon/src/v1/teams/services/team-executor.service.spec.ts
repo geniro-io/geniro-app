@@ -29692,9 +29692,15 @@ describe('TeamExecutorService — chat teams', () => {
     });
 
     it('opens the lead on another CLI in a new session carrying its transcript', async () => {
-      const { service, claude, cursor, run, moveLead } = await settledLead();
+      const { service, claude, cursor, itemDao, run, moveLead } =
+        await settledLead();
 
       await moveLead({ agent: 'cursor-agent' });
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('lead now runs on Cursor · default model'),
+        ),
+      ).toBe(true);
       await service.sendMessage(run.id, 'go on');
       await drain();
 

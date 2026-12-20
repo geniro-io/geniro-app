@@ -3492,6 +3492,7 @@ export class TeamExecutorService
             now.name ?? now.id,
             cliSettingsLabel(
               settings,
+              this.adapterFor(settings.agent).getConfig().identity.shortName,
               settings.configDir === null
                 ? null
                 : (this.cliProfiles?.cardNameOf(settings.configDir) ??

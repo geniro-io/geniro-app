@@ -96,7 +96,7 @@ import { LESSONS_BUTTON, type ThreadLessonsMark } from './use-thread-lessons';
 
 /** The header's own width under which where, worked and cost move into the menu. */
 const NARROW_HEADER_PX = 640;
-/** The title room a system header must keep for its readout to stay beside the buttons. */
+/** The title room a system header must keep for its readout to stay beside the buttons, and then for its kind badge to stay before the title. */
 const MIN_SYSTEM_TITLE_PX = 96;
 /** A readout moved into the menu comes back only with this much room, so a fraction of a pixel never flips it twice. */
 const SHOW_SYSTEM_TITLE_PX = MIN_SYSTEM_TITLE_PX + 2;
@@ -108,12 +108,16 @@ const figureShape = (text: string | null): string =>
   text?.replace(/\d/g, '0') ?? '';
 
 /**
- * The room the title has with the readout drawn beside the buttons, from the
- * parts' own widths alone: the readout counts in the buttons' row whether it
- * stands there or waits out of the flow, so the answer never depends on where
- * it is drawn.
+ * The room the title has with the readout drawn beside the buttons and without
+ * it, from the parts' own widths alone: the readout and the kind badge count
+ * in their rows whether they stand there or wait out of the flow, so the
+ * answers never depend on where they are drawn.
  */
-function titleRoomWithReadout(header: HTMLElement): number {
+function titleRoom(header: HTMLElement): {
+  withReadout: number;
+  withoutReadout: number;
+  withoutKind: number;
+} {
   const lead = header.querySelector<HTMLElement>(
     '[data-slot="chat-header-lead"]',
   );
@@ -121,7 +125,11 @@ function titleRoomWithReadout(header: HTMLElement): number {
     '[data-slot="chat-header-aside"]',
   );
   if (lead === null || aside === null) {
-    return Number.POSITIVE_INFINITY;
+    return {
+      withReadout: Number.POSITIVE_INFINITY,
+      withoutReadout: Number.POSITIVE_INFINITY,
+      withoutKind: Number.POSITIVE_INFINITY,
+    };
   }
   const px = (value: string): number => Number.parseFloat(value) || 0;
   const widthOf = (el: Element): number => el.getBoundingClientRect().width;
@@ -135,7 +143,17 @@ function titleRoomWithReadout(header: HTMLElement): number {
   const leadOthers = [...lead.children].filter(
     (child) => child.tagName !== 'H2',
   );
-  return (
+  const readout = asideParts.find(
+    (part) =>
+      part instanceof HTMLElement &&
+      (part.dataset.slot === 'thread-metrics' ||
+        part.dataset.slot === 'thread-metrics-probe'),
+  );
+  const kind = leadOthers.find(
+    (part) =>
+      part instanceof HTMLElement && part.dataset.slot === 'system-chat-kind',
+  );
+  const withReadout =
     widthOf(header) -
     px(padding.paddingLeft) -
     px(padding.paddingRight) -
@@ -144,8 +162,19 @@ function titleRoomWithReadout(header: HTMLElement): number {
     sum(asideParts) -
     gapOf(aside) * Math.max(asideParts.length - 1, 0) -
     sum(leadOthers) -
-    gapOf(lead) * leadOthers.length
-  );
+    gapOf(lead) * leadOthers.length;
+  const withoutReadout =
+    readout === undefined
+      ? withReadout
+      : withReadout + widthOf(readout) + gapOf(aside);
+  return {
+    withReadout,
+    withoutReadout,
+    withoutKind:
+      kind === undefined
+        ? withoutReadout
+        : withoutReadout + widthOf(kind) + gapOf(lead),
+  };
 }
 
 /**
@@ -1123,6 +1152,8 @@ export function ChatHeader({
     useElementSize<HTMLElement>();
   const narrow = headerSize.width > 0 && headerSize.width < NARROW_HEADER_PX;
   const [roomForReadout, setRoomForReadout] = React.useState(true);
+  const [roomForKind, setRoomForKind] = React.useState(true);
+  const [roomForTitle, setRoomForTitle] = React.useState(true);
   const [readoutShape, setReadoutShape] = React.useState('');
   const compact = headerSize.width > 0 && headerSize.width <= COMPACT_HEADER_PX;
   const metrics: MetricsInputs = {
@@ -1167,14 +1198,16 @@ export function ChatHeader({
     ) {
       return;
     }
-    const room = titleRoomWithReadout(headerElement);
-    setRoomForReadout((held) =>
-      room >= SHOW_SYSTEM_TITLE_PX
+    const room = titleRoom(headerElement);
+    const keeps = (held: boolean, title: number): boolean =>
+      title >= SHOW_SYSTEM_TITLE_PX
         ? true
-        : room < MIN_SYSTEM_TITLE_PX
+        : title < MIN_SYSTEM_TITLE_PX
           ? false
-          : held,
-    );
+          : held;
+    setRoomForReadout((held) => keeps(held, room.withReadout));
+    setRoomForKind((held) => keeps(held, room.withoutReadout));
+    setRoomForTitle((held) => keeps(held, room.withoutKind));
   }, [headerElement, headerSize.width, systemKind, titleRoomKey]);
   const readoutInMenu = narrow || (systemKind !== null && !roomForReadout);
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
@@ -1478,19 +1511,25 @@ export function ChatHeader({
           className={cn(
             'flex min-w-0 flex-1 items-center gap-[10px]',
             systemKind !== null && 'overflow-hidden',
+            !roomForTitle && 'invisible',
           )}>
           {systemKind === null ? null : (
             <Tag
               variant="neutral"
               data-slot="system-chat-kind"
-              className="shrink-0">
+              aria-hidden={roomForKind ? undefined : true}
+              className={cn(
+                'shrink-0',
+                !roomForKind && 'pointer-events-none invisible absolute',
+              )}>
               System · {systemKind}
             </Tag>
           )}
           <h2
             className={cn(
               'min-w-0 truncate text-[14px] font-semibold text-foreground',
-              hideTitle && 'sr-only',
+              (hideTitle || !roomForTitle) && 'sr-only',
+              !roomForTitle && 'visible',
             )}>
             {label}
           </h2>

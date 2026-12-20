@@ -218,6 +218,7 @@ describe('ChatHeader', () => {
     const openRoot = mountRoots();
     const PADDING = 32;
     const GAP = 10;
+    const MIN_TITLE = 96;
     const READOUT = 92.13;
     const PART_WIDTHS: Record<string, number> = {
       'system-chat-kind': 148,
@@ -475,6 +476,115 @@ describe('ChatHeader', () => {
         const rooms = Array.from({ length: 160 }, (_, i) => 90 + i * 0.1);
         expect(flips(rooms)).toBe(1);
         expect(flips([...rooms].reverse())).toBe(1);
+      },
+    );
+
+    const kindDrawn = (el: HTMLElement): 'badge' | 'none' =>
+      el
+        .querySelector('[data-slot="system-chat-kind"]')
+        ?.getAttribute('aria-hidden') === 'true'
+        ? 'none'
+        : 'badge';
+    const titleDrawn = (el: HTMLElement): 'title' | 'none' =>
+      el
+        .querySelector('[data-slot="chat-header-lead"]')!
+        .classList.contains('invisible')
+        ? 'none'
+        : 'title';
+    const READOUT_ROW = READOUT + GAP;
+    const KIND_ROW = PART_WIDTHS['system-chat-kind']! + GAP;
+    const KEEPS_KIND = MIN_TITLE - READOUT_ROW;
+    const KEEPS_TITLE = MIN_TITLE - READOUT_ROW - KIND_ROW;
+
+    it.each([86, 146, 191])(
+      'drops the kind badge once the title would keep under 96px even with the readout in the menu, under a %ipx status pill',
+      (pill) => {
+        const keeps = mountSystemHeader(
+          headerFor(KEEPS_KIND + 0.01, pill),
+          pill,
+        ).el;
+        expect([drawn(keeps), kindDrawn(keeps)]).toEqual(['menu', 'badge']);
+        const drops = mountSystemHeader(
+          headerFor(KEEPS_KIND - 0.01, pill),
+          pill,
+        ).el;
+        expect([drawn(drops), kindDrawn(drops)]).toEqual(['menu', 'none']);
+        expect(titleDrawn(drops)).toBe('title');
+      },
+    );
+
+    it('draws the badge out of the flow, unseen and hidden from a screen reader, so its width is still measured', () => {
+      const { el } = mountSystemHeader(headerFor(KEEPS_KIND - 20, 86), 86);
+      const badge = el.querySelector('[data-slot="system-chat-kind"]')!;
+
+      expect(badge.textContent).toBe('System · System analysis');
+      expect(badge.getAttribute('aria-hidden')).toBe('true');
+      expect(badge.classList.contains('invisible')).toBe(true);
+      expect(badge.classList.contains('absolute')).toBe(true);
+    });
+
+    it.each([86, 146, 191])(
+      'clears the whole title side, as a heading only a screen reader meets, when even without the badge the title would keep under 96px, under a %ipx status pill',
+      (pill) => {
+        const fits = mountSystemHeader(
+          headerFor(KEEPS_TITLE + 0.01, pill),
+          pill,
+        ).el;
+        expect([kindDrawn(fits), titleDrawn(fits)]).toEqual(['none', 'title']);
+        const cleared = mountSystemHeader(
+          headerFor(KEEPS_TITLE - 0.01, pill),
+          pill,
+        ).el;
+        expect([kindDrawn(cleared), titleDrawn(cleared)]).toEqual([
+          'none',
+          'none',
+        ]);
+        const heading = cleared.querySelector('h2')!;
+        expect(heading.textContent).not.toBe('');
+        expect(heading.classList.contains('sr-only')).toBe(true);
+        expect(heading.classList.contains('visible')).toBe(true);
+      },
+    );
+
+    it('leaves the source chip and the actions as they are while the title side is cleared', () => {
+      const { el } = mountSystemHeader(headerFor(KEEPS_TITLE - 60, 86), 86);
+      const aside = el.querySelector('[data-slot="chat-header-aside"]')!;
+      const chip = aside.querySelector<HTMLElement>(
+        '[data-slot="system-source-chip"]',
+      )!;
+
+      expect(titleDrawn(el)).toBe('none');
+      expect(chip.textContent).toBe('Open the team');
+      expect(aside.querySelector('[data-slot="chat-header-actions"]')).not.toBe(
+        null,
+      );
+      expect(aside.closest('.invisible')).toBeNull();
+    });
+
+    it.each([86, 191])(
+      'flips the badge and the title side once each going up through their boundaries and once each going down, never twice, under a %ipx status pill',
+      (pill) => {
+        const { el } = mountSystemHeader(headerFor(-220, pill), pill);
+        const sweep = (rooms: number[]): { kind: number; title: number } => {
+          let kind = kindDrawn(el);
+          let title = titleDrawn(el);
+          const flips = { kind: 0, title: 0 };
+          for (const room of rooms) {
+            resizeHeaderTo(headerFor(room, pill));
+            if (kindDrawn(el) !== kind) {
+              flips.kind += 1;
+              kind = kindDrawn(el);
+            }
+            if (titleDrawn(el) !== title) {
+              flips.title += 1;
+              title = titleDrawn(el);
+            }
+          }
+          return flips;
+        };
+        const rooms = Array.from({ length: 2400 }, (_, i) => -220 + i * 0.1);
+        expect(sweep(rooms)).toEqual({ kind: 1, title: 1 });
+        expect(sweep([...rooms].reverse())).toEqual({ kind: 1, title: 1 });
       },
     );
 

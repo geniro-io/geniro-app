@@ -99,7 +99,8 @@ export function McpAddDialog({
   return (
     <Dialog
       open={open}
-      onClose={writing ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={writing}
       title={title}
       className="max-w-xl">
       <div className="flex flex-col gap-3">

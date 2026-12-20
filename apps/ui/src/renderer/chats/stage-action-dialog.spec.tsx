@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   isBusyButton,
   isHeldButton,
+  isHeldClose,
   unsettled,
 } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
@@ -342,6 +343,9 @@ describe('StageActionDialog', () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect(el.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(isHeldClose(el.querySelector('button[aria-label="Close"]'))).toBe(
+      true,
+    );
     expect(isBusyButton(submitButton(el))).toBe(true);
     await submit(el);
     expect(onMove).toHaveBeenCalledTimes(1);

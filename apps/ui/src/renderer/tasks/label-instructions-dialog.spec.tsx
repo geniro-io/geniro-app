@@ -3,7 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
+import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   LabelInstructionDto,
@@ -333,6 +333,9 @@ describe('LabelInstructionsDialog — beside Done while it saves', () => {
     expect(isBusyButton(done)).toBe(true);
     expect(button('Add instructions').disabled).toBe(true);
     expect(button('Actions for bug').disabled).toBe(true);
+    expect(
+      isHeldClose(document.querySelector('button[aria-label="Close"]')),
+    ).toBe(true);
     await act(async () => {
       document.dispatchEvent(
         new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),

@@ -418,7 +418,8 @@ function CloseGoalDialog({
   return (
     <Dialog
       open={goal !== null}
-      onClose={busy ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={busy}
       title={goal === null ? 'Close goal' : `Close ${goal.id}`}
       className="max-w-md">
       <form

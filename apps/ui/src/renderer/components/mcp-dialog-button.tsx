@@ -204,7 +204,8 @@ export function McpDialogButton({
       )}
       <Dialog
         open={open}
-        onClose={pluginAdds > 0 ? () => undefined : () => onOpenChange(false)}
+        onClose={() => onOpenChange(false)}
+        closeHeld={pluginAdds > 0}
         title={
           <span className="flex min-w-0 items-center gap-[8px]">
             <span className="min-w-0 truncate">{title}</span>

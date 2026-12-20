@@ -16,6 +16,17 @@ export function isHeldButton(button: Element | null | undefined): boolean {
   );
 }
 
+export function isHeldClose(button: Element | null | undefined): boolean {
+  return (
+    button instanceof HTMLButtonElement &&
+    button.getAttribute('aria-label') === 'Close' &&
+    button.getAttribute('aria-disabled') === 'true' &&
+    !button.disabled &&
+    !button.hasAttribute('aria-busy') &&
+    button.querySelector('[data-slot="spinner"]') === null
+  );
+}
+
 export function unsettled<T = void>(): {
   promise: Promise<T>;
   settle: (value: T) => void;

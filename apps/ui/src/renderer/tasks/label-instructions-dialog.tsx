@@ -188,7 +188,8 @@ export function LabelInstructionsDialog({
   return (
     <Dialog
       open={open}
-      onClose={saving ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={saving}
       title="Label instructions"
       className="max-w-[540px]">
       <div className="flex flex-col gap-3">

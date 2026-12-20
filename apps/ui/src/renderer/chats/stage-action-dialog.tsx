@@ -73,7 +73,8 @@ export function StageActionDialog({
   return (
     <Dialog
       open={request !== null && stage !== undefined}
-      onClose={moving ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={moving}
       title={
         request === null || stage === undefined
           ? undefined

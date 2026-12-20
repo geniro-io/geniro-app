@@ -21,6 +21,7 @@ const FORMAT_CONFIG =
   /^(\.prettierrc(\..+)?|\.prettierignore|prettier\.config\.[cm]?[jt]s|\.editorconfig)$/;
 const VITEST_CONFIG = /^vitest\..+\.[cm]?[jt]s$/;
 const BUNDLER_CONFIG = /^((electron\.vite|vite)\.config\.[cm]?[jt]s|\.swcrc)$/;
+const STORYBOOK_CONFIG = /^(main|preview)\.[cm]?[jt]sx?$/;
 const SPEC = /\.(spec|test)\.tsx?$/;
 
 const dryRun = () =>
@@ -62,24 +63,15 @@ const trackedFiles = () =>
     .filter(Boolean)
     .map((file) => join(REPO, file));
 
-/**
- * Every absolute path a spec builds from `__dirname`, `import.meta.dirname` or
- * `process.cwd()` with `join` and `resolve`, following the constants it keeps
- * them in. A path built from a temp folder is not rooted, so a spec writing a
- * fixture named like a repository file is not mistaken for one reading it.
- */
-const rootedPaths = (spec, workspace) => {
-  const text = readFileSync(spec, 'utf8');
-  if (
-    !/\b(join|resolve)\(/.test(text) ||
-    !/__dirname|import\.meta\.dirname|process\.cwd\(\)/.test(text)
-  ) {
-    return [];
-  }
-  const source = ts.createSourceFile(spec, text, ts.ScriptTarget.Latest, true);
+/** Evaluates a file's `join` and `resolve` expressions, following the constants it keeps paths in. */
+const pathEvaluator = (spec, workspace) => {
+  const source = ts.createSourceFile(
+    spec,
+    readFileSync(spec, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
   const constants = new Map();
-  const found = new Set();
-  const directoriesRead = new Set();
   const nameOf = (call) =>
     ts.isIdentifier(call.expression)
       ? call.expression.text
@@ -139,6 +131,26 @@ const rootedPaths = (spec, workspace) => {
     ts.forEachChild(node, visit);
   };
   visit(source);
+  return { source, nameOf, evaluate };
+};
+
+/**
+ * Every absolute path a spec builds from `__dirname`, `import.meta.dirname` or
+ * `process.cwd()` with `join` and `resolve`. A path built from a temp folder
+ * is not rooted, so a spec writing a fixture named like a repository file is
+ * not mistaken for one reading it.
+ */
+const rootedPaths = (spec, workspace) => {
+  const text = readFileSync(spec, 'utf8');
+  if (
+    !/\b(join|resolve)\(/.test(text) ||
+    !/__dirname|import\.meta\.dirname|process\.cwd\(\)/.test(text)
+  ) {
+    return [];
+  }
+  const { source, nameOf, evaluate } = pathEvaluator(spec, workspace);
+  const found = new Set();
+  const directoriesRead = new Set();
   const collect = (node) => {
     if (ts.isCallExpression(node)) {
       const name = nameOf(node);
@@ -254,10 +266,88 @@ const withWhatTheyRead = (files, workspace, tracked) => {
   return [...seen];
 };
 
+/**
+ * Each local function a config calls with a folder it names by path, with that
+ * folder. The function reads files from that folder by paths of its own, which
+ * no import of the config leads to.
+ */
+const foldersHandedOn = (file, workspace) => {
+  const { source, evaluate } = pathEvaluator(file, workspace);
+  const modules = new Map();
+  for (const { importClause, moduleSpecifier } of source.statements.filter(
+    ts.isImportDeclaration,
+  )) {
+    if (
+      moduleSpecifier.text.startsWith('.') &&
+      importClause?.namedBindings &&
+      ts.isNamedImports(importClause.namedBindings)
+    ) {
+      for (const { name } of importClause.namedBindings.elements) {
+        modules.set(
+          name.text,
+          fileNamed(resolve(dirname(file), moduleSpecifier.text)),
+        );
+      }
+    }
+  }
+  const handed = [];
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      modules.get(node.expression.text)
+    ) {
+      for (const argument of node.arguments) {
+        const folder = evaluate(argument);
+        if (
+          folder !== null &&
+          isAbsolute(folder) &&
+          existsSync(folder) &&
+          statSync(folder).isDirectory()
+        ) {
+          handed.push({ module: modules.get(node.expression.text), folder });
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return handed;
+};
+
+/** The files and folders that exist under `folder` by a name the module passes to `join` or `resolve`, as a literal or through a constant. */
+const readFromFolder = (module, folder, workspace) => {
+  const { source, nameOf, evaluate } = pathEvaluator(module, workspace);
+  const named = new Set();
+  const visit = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ['join', 'resolve'].includes(nameOf(node))
+    ) {
+      for (const argument of node.arguments) {
+        const name = evaluate(argument);
+        if (name !== null && !isAbsolute(name)) {
+          named.add(name);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return [...named].map((name) => resolve(folder, name)).filter(existsSync);
+};
+
 const namedIn = (dir, pattern) =>
   readdirSync(dir)
     .filter((name) => pattern.test(name))
     .map((name) => join(dir, name));
+
+const bundlerConfigs = (workspace) => namedIn(workspace, BUNDLER_CONFIG);
+
+const storybookConfigs = (workspace) =>
+  existsSync(join(workspace, '.storybook'))
+    ? namedIn(join(workspace, '.storybook'), STORYBOOK_CONFIG)
+    : [];
 
 /** The folder ESLint takes its config from: the nearest one up from the workspace. */
 const nearestEslintConfigs = (workspace) => {
@@ -267,6 +357,13 @@ const nearestEslintConfigs = (workspace) => {
       return found;
     }
   }
+};
+
+const CONFIGS_RUN = {
+  lint: nearestEslintConfigs,
+  'test:unit': (workspace) => namedIn(workspace, VITEST_CONFIG),
+  build: bundlerConfigs,
+  'build-storybook': storybookConfigs,
 };
 
 describe('what a cached turbo task hashes', () => {
@@ -434,21 +531,54 @@ describe('what a cached turbo task hashes', () => {
       assert.deepEqual([...new Set(unhashed)], []);
     });
 
-    it('hashes the bundler config of the workspace and what it imports, in the tasks that build or type-check it', () => {
+    it('hashes the bundler config of the workspace and what it imports, in the tasks that build or type-check it, and the Storybook config in the task that builds the catalog', () => {
       const unhashed = [];
-      for (const id of [...tasksOf('build'), ...tasksOf('check-types')]) {
+      for (const id of [
+        ...tasksOf('build'),
+        ...tasksOf('check-types'),
+        ...tasksOf('build-storybook'),
+      ]) {
         const workspace = workspaceOf(id);
+        const configs =
+          tasks.get(id).task === 'build-storybook'
+            ? storybookConfigs(workspace)
+            : bundlerConfigs(workspace);
         unhashed.push(
-          ...missing(
-            id,
-            withWhatTheyRead(
-              namedIn(workspace, BUNDLER_CONFIG),
-              workspace,
-              tracked,
-            ),
-          ),
+          ...missing(id, withWhatTheyRead(configs, workspace, tracked)),
         );
       }
+      assert.deepEqual([...new Set(unhashed)], []);
+    });
+
+    it('hashes what a module reads from a folder that a config of the task hands it', () => {
+      const unhashed = [];
+      let handed = 0;
+      for (const [task, configsOf] of Object.entries(CONFIGS_RUN)) {
+        for (const id of tasksOf(task)) {
+          const workspace = workspaceOf(id);
+          for (const config of withWhatTheyRead(
+            configsOf(workspace),
+            workspace,
+            tracked,
+          ).filter((file) => SOURCE.test(file))) {
+            for (const { module, folder } of foldersHandedOn(
+              config,
+              workspace,
+            )) {
+              handed += 1;
+              for (const path of readFromFolder(module, folder, workspace)) {
+                const notHashed = hashesAll(id, path);
+                if (notHashed.length > 0) {
+                  unhashed.push(
+                    `${id} does not hash ${relative(REPO, path)} (${notHashed.length} unhashed), which ${relative(REPO, module)} reads from ${relative(REPO, folder) || '.'}`,
+                  );
+                }
+              }
+            }
+          }
+        }
+      }
+      assert.ok(handed > 0);
       assert.deepEqual([...new Set(unhashed)], []);
     });
 

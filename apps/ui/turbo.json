@@ -18,6 +18,16 @@
         "$TURBO_ROOT$/changelog/**"
       ]
     },
+    // `.storybook/main.ts` loads the changelog plugin, which reads these files
+    // for any story that reaches the changelog.
+    "build-storybook": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "scripts/changelog.ts",
+        "$TURBO_ROOT$/CHANGELOG.md",
+        "$TURBO_ROOT$/changelog/**"
+      ]
+    },
     "check-types": {
       "dependsOn": [],
       "inputs": [

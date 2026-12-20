@@ -1596,7 +1596,7 @@ export function CommandCenter({
                       </div>
                       <TimelinePanel
                         events={timeline.events}
-                        loading={timeline.loading}
+                        loadingOlder={timeline.loadingOlder}
                         answered={timeline.answered}
                         error={timeline.error}
                         hasMore={timeline.hasMore}

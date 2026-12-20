@@ -409,6 +409,9 @@ function PreviewArtifactCard({
                             label: 'Save as an HTML file',
                             icon: <Download aria-hidden="true" />,
                             action: true,
+                            disabled: saver.savingFrom !== null,
+                            hint:
+                              saver.savingFrom === null ? undefined : 'Saving…',
                           },
                         ]
                       : []),

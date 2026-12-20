@@ -109,6 +109,11 @@ export function ArtifactShareButton({
 /**
  * The share panel, anchored to the control that opened it: the icon's own on a
  * desktop, the page's ⋯ menu on a phone, where the icon is not drawn.
+ *
+ * What the panel knows — the link it read, a create still on its way, the
+ * last failure — lives here, above the open and close, so closing it and
+ * opening it again finds the same panel, not a fresh one. A different page
+ * starts over.
  */
 export function ArtifactSharePopover({
   artifact,
@@ -126,6 +131,32 @@ export function ArtifactSharePopover({
     return null;
   }
   return (
+    <SharePopover
+      key={artifact.artifactId}
+      artifact={artifact}
+      sharing={sharing}
+      open={open}
+      triggerRef={triggerRef}
+      onClose={onClose}
+    />
+  );
+}
+
+function SharePopover({
+  artifact,
+  sharing,
+  open,
+  triggerRef,
+  onClose,
+}: {
+  artifact: PublishedArtifact;
+  sharing: ArtifactSharing;
+  open: boolean;
+  triggerRef: React.RefObject<HTMLElement | null>;
+  onClose: () => void;
+}): React.JSX.Element {
+  const panel = useSharePanel(artifact, sharing, open);
+  return (
     <Popover
       open={open}
       onClose={onClose}
@@ -135,18 +166,18 @@ export function ArtifactSharePopover({
       align="end"
       label={`Share ${artifact.title}`}
       className="w-80 p-3">
-      {open && <SharePanel artifact={artifact} sharing={sharing} />}
+      {open && (
+        <SharePanel artifact={artifact} sharing={sharing} panel={panel} />
+      )}
     </Popover>
   );
 }
 
-function SharePanel({
-  artifact,
-  sharing,
-}: {
-  artifact: PublishedArtifact;
-  sharing: ArtifactSharing;
-}): React.JSX.Element {
+function useSharePanel(
+  artifact: PublishedArtifact,
+  sharing: ArtifactSharing,
+  open: boolean,
+) {
   const share = sharing.shareOf(artifact.artifactId);
   // Only a share that was uploaded has a link to read.
   const shareId = share !== null && hasLink(share) ? share.id : null;
@@ -161,8 +192,17 @@ function SharePanel({
   // A share changed on the Mac is announced to the Mac's own windows only, so
   // every opening reads the list again.
   useEffect(() => {
-    refresh();
-  }, [refresh]);
+    if (open) {
+      refresh();
+    }
+  }, [open, refresh]);
+
+  // A link revoked meanwhile leaves no link to show, opened or not.
+  useEffect(() => {
+    if (shareId === null) {
+      setUrl(null);
+    }
+  }, [shareId]);
 
   // A link or revoke answered SHARE_NOT_FOUND names a share the Mac revoked
   // meanwhile: the list read again says what stands now.
@@ -179,9 +219,9 @@ function SharePanel({
   );
 
   // The link's key lives in the Keychain, never in the list this panel was
-  // drawn from, so an existing share's link is read when the panel opens.
+  // drawn from, so an existing share's link is read on each opening.
   useEffect(() => {
-    if (shareId === null) {
+    if (!open || shareId === null) {
       return;
     }
     let cancelled = false;
@@ -200,7 +240,7 @@ function SharePanel({
     return () => {
       cancelled = true;
     };
-  }, [link, shareId, gone]);
+  }, [open, link, shareId, gone]);
 
   const run = (work: () => Promise<void>): void => {
     setBusy(true);
@@ -236,6 +276,18 @@ function SharePanel({
     }
   };
 
+  return { share, url, linkError, busy, error, createOrUpdate, revoke };
+}
+
+function SharePanel({
+  artifact,
+  sharing,
+  panel: { share, url, linkError, busy, error, createOrUpdate, revoke },
+}: {
+  artifact: PublishedArtifact;
+  sharing: ArtifactSharing;
+  panel: ReturnType<typeof useSharePanel>;
+}): React.JSX.Element {
   return (
     <div className="flex flex-col gap-2 text-sm" data-slot="artifact-share">
       {share !== null &&

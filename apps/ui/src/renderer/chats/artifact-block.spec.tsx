@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
+import { unsettled } from '../__tests__/busy-button';
 import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
@@ -701,5 +702,59 @@ describe('ArtifactCard — preview', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('ArtifactCard — the phone menu’s Save while a save is on its way', () => {
+  const saveRow = (): HTMLButtonElement | undefined =>
+    [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((item) => item.textContent?.includes('Save as an HTML file'));
+
+  async function openMenu(): Promise<void> {
+    await act(async () => {
+      button(/^More for Migration plan$/).click();
+    });
+  }
+
+  it('holds the row, naming why, so a second press cannot start a second save, and offers it again once the file is written', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(max-width: 639px)',
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    const { fetched } = stubSaving();
+    const panel = unsettled<{ saved: boolean; path: string | null }>();
+    const saveArtifact = vi.fn(() => panel.promise);
+    vi.stubGlobal('geniro', { saveArtifact });
+    await render();
+
+    await openMenu();
+    await act(async () => {
+      saveRow()!.click();
+    });
+    expect(saveArtifact).toHaveBeenCalledTimes(1);
+
+    await openMenu();
+    expect(saveRow()!.disabled).toBe(true);
+    expect(saveRow()!.textContent).toContain('Saving…');
+    await act(async () => {
+      saveRow()!.click();
+    });
+    expect(fetched).toHaveLength(1);
+    expect(saveArtifact).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      panel.settle({ saved: true, path: '/tmp/Migration-plan.html' });
+    });
+    expect(saveRow()!.disabled).toBe(false);
+    expect(saveRow()!.textContent).not.toContain('Saving…');
+    await act(async () => {
+      saveRow()!.click();
+    });
+    expect(saveArtifact).toHaveBeenCalledTimes(2);
   });
 });

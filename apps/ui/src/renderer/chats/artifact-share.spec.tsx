@@ -132,15 +132,17 @@ const socket = {
 function Harness({
   api,
   refreshKey = 1,
+  artifact = ARTIFACT,
 }: {
   api: ReturnType<typeof fakeApi>['api'] | null;
   refreshKey?: number;
+  artifact?: PublishedArtifact;
 }): React.JSX.Element {
   const sharing = useArtifactSharing(api, RUN, refreshKey, socket);
   return (
     <ArtifactShareContext.Provider value={sharing}>
-      <ArtifactShareStrip artifact={ARTIFACT} />
-      <ArtifactShareButton artifact={ARTIFACT} />
+      <ArtifactShareStrip artifact={artifact} />
+      <ArtifactShareButton artifact={artifact} />
     </ArtifactShareContext.Provider>
   );
 }
@@ -163,9 +165,12 @@ afterEach(() => {
 async function render(
   api: ReturnType<typeof fakeApi>['api'] | null,
   refreshKey = 1,
+  artifact?: PublishedArtifact,
 ) {
   await act(async () => {
-    root.render(<Harness api={api} refreshKey={refreshKey} />);
+    root.render(
+      <Harness api={api} refreshKey={refreshKey} artifact={artifact} />,
+    );
   });
 }
 
@@ -289,6 +294,129 @@ describe('ArtifactShareButton', () => {
     expect(document.body.textContent).toContain(
       'The link could not be removed: network unreachable. It may still work',
     );
+  });
+});
+
+describe('a share panel closed and opened again', () => {
+  const closeAndOpenAgain = async (): Promise<void> => {
+    await press(trigger()!);
+    await press(trigger()!);
+  };
+
+  it('shows the link it already read at once, not an empty field while the Keychain is read again', async () => {
+    const fake = fakeApi([share()]);
+    await render(fake.api);
+    await press(trigger()!);
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+    await press(trigger()!);
+    expect(linkField()).toBeNull();
+    const reread = unsettled<{ url: string }>();
+    fake.calls.readShareLink.mockImplementation(() => reread.promise);
+
+    await press(trigger()!);
+
+    expect(fake.calls.readShareLink).toHaveBeenCalledTimes(2);
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+    expect(
+      document.querySelector('button[aria-label="Copy link"]'),
+    ).not.toBeNull();
+  });
+
+  it('keeps a create still on its way held, takes no second press, and shows its link once it lands', async () => {
+    const fake = fakeApi();
+    const upload = unsettled<{ share: Share; url: string }>();
+    fake.calls.shareArtifact.mockImplementation(() => upload.promise);
+    await render(fake.api);
+    await press(trigger()!);
+    await press(button('Create link'));
+    expect(isBusyButton(button('Create link'))).toBe(true);
+
+    await closeAndOpenAgain();
+
+    expect(isBusyButton(button('Create link'))).toBe(true);
+    await press(button('Create link'));
+    expect(fake.calls.shareArtifact).toHaveBeenCalledTimes(1);
+
+    fake.calls.setShares([share()]);
+    await act(async () => {
+      upload.settle({ share: share(), url: URL_WITH_KEY });
+    });
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+    expect(button('Revoke')).toBeTruthy();
+  });
+
+  it('keeps the link of a create that landed while it was closed', async () => {
+    const fake = fakeApi();
+    const upload = unsettled<{ share: Share; url: string }>();
+    fake.calls.shareArtifact.mockImplementation(() => upload.promise);
+    await render(fake.api);
+    await press(trigger()!);
+    await press(button('Create link'));
+    await press(trigger()!);
+
+    fake.calls.setShares([share()]);
+    await act(async () => {
+      upload.settle({ share: share(), url: URL_WITH_KEY });
+    });
+    fake.calls.readShareLink.mockImplementation(() => new Promise(() => {}));
+    await press(trigger()!);
+
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+  });
+
+  it('keeps the failure of a create it was closed over, until the next press', async () => {
+    const fake = fakeApi();
+    const upload = unsettled<{ share: Share; url: string }>();
+    fake.calls.shareArtifact.mockImplementation(() => {
+      return upload.promise;
+    });
+    await render(fake.api);
+    await press(trigger()!);
+    await press(button('Create link'));
+    await press(trigger()!);
+
+    await act(async () => {
+      upload.settle(Promise.reject(new Error('upload refused')) as never);
+    });
+    await press(trigger()!);
+
+    expect(document.body.textContent).toContain('upload refused');
+    expect(button('Create link')).toBeTruthy();
+  });
+
+  it('shows Create link, not the old link, when the link was revoked while the panel was closed', async () => {
+    const fake = fakeApi([share()]);
+    await render(fake.api);
+    await press(trigger()!);
+    expect(linkField()?.value).toBe(URL_WITH_KEY);
+    await press(trigger()!);
+
+    fake.calls.setShares([]);
+    await render(fake.api, 2);
+    await press(trigger()!);
+
+    expect(button('Create link')).toBeTruthy();
+    expect(linkField()).toBeNull();
+  });
+
+  it('starts over for another page, with none of the first page’s failure or wait', async () => {
+    const fake = fakeApi();
+    fake.calls.shareArtifact.mockImplementation(() =>
+      Promise.reject(new Error('upload refused')),
+    );
+    await render(fake.api);
+    await press(trigger()!);
+    await press(button('Create link'));
+    expect(document.body.textContent).toContain('upload refused');
+
+    await render(fake.api, 1, {
+      ...ARTIFACT,
+      artifactId: 'other',
+      title: 'Other',
+    });
+
+    expect(document.body.textContent).not.toContain('upload refused');
+    expect(button('Create link')).toBeTruthy();
   });
 });
 

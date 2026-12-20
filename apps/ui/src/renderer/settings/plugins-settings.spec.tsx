@@ -511,6 +511,37 @@ describe('PluginsSettings', () => {
     });
   });
 
+  it('holds the folders dialog’s ✕ while its save is on the way, and lets it go once the save fails', async () => {
+    api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
+    let fail: (error: Error) => void = () => undefined;
+    api.updatePlugin.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        fail = reject;
+      }),
+    );
+    await mount();
+    const close = (): HTMLButtonElement =>
+      document.querySelector<HTMLButtonElement>(
+        '[role="dialog"] button[aria-label="Close"]',
+      )!;
+
+    await openMenu('Prod deploys');
+    await pressOption('Edit folders');
+    await pressDialogButton('Save');
+
+    expect(close().getAttribute('aria-disabled')).toBe('true');
+    await act(async () => {
+      close().click();
+    });
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await act(async () => {
+      fail(new Error('daemon PATCH /v1/plugins/deploys failed (500): boom'));
+    });
+    await settle();
+    expect(close().hasAttribute('aria-disabled')).toBe(false);
+  });
+
   it('shows the daemon message on a conflicting save and reads the list again', async () => {
     api.listPlugins.mockResolvedValue({ plugins: [aPlugin()] });
     api.updatePlugin.mockRejectedValue(

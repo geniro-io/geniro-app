@@ -518,7 +518,8 @@ function FoldersDialog({
   return (
     <Dialog
       open
-      onClose={saving ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={saving}
       title={`Folders for ${plugin.name ?? plugin.slug}`}>
       <div className="flex flex-col gap-4">
         {folders.length === 0 ? (

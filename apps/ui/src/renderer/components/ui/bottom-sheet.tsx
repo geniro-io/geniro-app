@@ -27,7 +27,8 @@ const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
  *
  * Back, Escape, a press on the scrim, a swipe down and its Done (`done`) close
  * it, each once: it holds a browser history entry while open and every way out
- * pops that entry, a pick that closes it from its caller included.
+ * pops that entry; a pick that closes it from its caller leaves the entry,
+ * and the Back that later pops it goes on to the page under it.
  *
  * Modal for the keyboard too: it takes focus as it opens (unless a control
  * inside already took it), keeps Tab inside, and gives focus back once it has
@@ -55,7 +56,7 @@ export function BottomSheet({
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
   const tabBarShown = useBottomTabBarShown();
   const close = usePhoneBackEntry(BOTTOM_SHEET_BACK_OWNER, open, onClose, {
-    popWhenClosed: true,
+    passWhenClosed: true,
   });
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;

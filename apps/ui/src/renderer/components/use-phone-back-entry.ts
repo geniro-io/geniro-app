@@ -225,13 +225,11 @@ export function usePhoneBackHold(active: boolean): void {
     }
     queueMicrotask(() => {
       const current = entryState();
-      const page = current?.[PAGE];
       if (
         !activeRef.current ||
         tokenRef.current !== null ||
         holding !== null ||
-        typeof page !== 'string' ||
-        !held.has(page)
+        !stackOf(current).some((page) => held.has(page))
       ) {
         return;
       }
@@ -285,6 +283,33 @@ function endHold(token: string): void {
   if (current?.[HELD_UNDER] === token) {
     history.replaceState(withoutHoldMarks(current), '');
   }
+}
+
+/**
+ * The tokens of sheets their caller closed while their entry was current. A
+ * pop that lands on the entry under one of them (its mark is that token) goes
+ * one step further, so the Back that popped the closed sheet's entry closes
+ * the page under it.
+ */
+const passing = new Set<string>();
+let passingHeard = false;
+
+function hearPassing(): void {
+  if (passingHeard) {
+    return;
+  }
+  passingHeard = true;
+  window.addEventListener('popstate', () => {
+    const state = entryState();
+    const under = state?.[UNDER];
+    if (typeof under !== 'string' || !passing.has(under)) {
+      return;
+    }
+    passing.delete(under);
+    if (!holdsEntry(state)) {
+      goBack(1);
+    }
+  });
 }
 
 function entryState(): EntryState {
@@ -344,18 +369,16 @@ export function usePhoneBackEntry(
     stackedOwners = [],
     overFrame = false,
     onLeaving,
-    popWhenClosed = false,
+    passWhenClosed = false,
   }: {
     stackedOwners?: readonly string[];
     /**
-     * Closed by its caller (a pick in a sheet) while its entry is still the
-     * current one, it pops that entry too, so the next Back is not spent on
-     * it. Checked a task later, after the commit's other effects and the
-     * pushes they defer: a close that came with a view switch has had the
-     * shell rewrite the address by then, and a page or dialog the pick opened
-     * has pushed its own entry, so nothing is popped from under either.
+     * Closed by its caller (a pick in a sheet) while its entry is current, it
+     * leaves the entry where it is, and the Back that later pops it goes one
+     * step further, so that Back closes the page under it instead of doing
+     * nothing. Popping it at the close would race whatever the pick opens.
      */
-    popWhenClosed?: boolean;
+    passWhenClosed?: boolean;
     /**
      * A frame inside the page may add entries above the page's own. Where the
      * browser has no Navigation API, every way back steps back over as many
@@ -368,11 +391,13 @@ export function usePhoneBackEntry(
   } = {},
 ): () => void {
   const stacked = stackedOwners.join(' ');
-  const popWhenClosedRef = useRef(popWhenClosed);
-  popWhenClosedRef.current = popWhenClosed;
-  /** A pop this hook asked for after its caller closed it: the close already ran. */
-  const quietRef = useRef(false);
-  const closeRef = useRef<() => void>(() => undefined);
+  const passWhenClosedRef = useRef(passWhenClosed);
+  passWhenClosedRef.current = passWhenClosed;
+  useEffect(() => {
+    if (passWhenClosed) {
+      hearPassing();
+    }
+  }, [passWhenClosed]);
   const openRef = useRef(open);
   const pushedRef = useRef(false);
   /** The token the entry under the page carries. */
@@ -411,10 +436,6 @@ export function usePhoneBackEntry(
       }
     }
     letGo();
-    if (quietRef.current) {
-      quietRef.current = false;
-      return;
-    }
     onBackRef.current();
   };
   const stepBack = (): void => {
@@ -456,11 +477,9 @@ export function usePhoneBackEntry(
 
   /** The history's length when the page took its entry: no frame's entries above it can outnumber what it grew by since. */
   const heldLengthRef = useRef(0);
-  /** The address when the page took its entry. */
-  const hrefRef = useRef('');
   const hold = (token: string): void => {
     tokenRef.current = token;
-    hrefRef.current = location.href;
+    passing.delete(token);
     pushedRef.current = true;
     heldLengthRef.current = history.length;
     held.add(token);
@@ -484,36 +503,18 @@ export function usePhoneBackEntry(
   useEffect(() => {
     openRef.current = open;
     if (!open) {
-      aboveRef.current = null;
       const token = tokenRef.current;
       if (
-        !popWhenClosedRef.current ||
-        !pushedRef.current ||
-        poppingRef.current ||
-        token === null
+        passWhenClosedRef.current &&
+        pushedRef.current &&
+        !poppingRef.current &&
+        token !== null &&
+        entryState()?.[PAGE] === token
       ) {
-        letGo();
-        return;
+        passing.add(token);
       }
-      setTimeout(() => {
-        if (
-          openRef.current ||
-          !pushedRef.current ||
-          poppingRef.current ||
-          tokenRef.current !== token
-        ) {
-          return;
-        }
-        if (
-          entryState()?.[PAGE] !== token ||
-          location.href !== hrefRef.current
-        ) {
-          letGo();
-          return;
-        }
-        quietRef.current = true;
-        closeRef.current();
-      }, 0);
+      letGo();
+      aboveRef.current = null;
       return;
     }
     queueMicrotask(() => {
@@ -600,6 +601,12 @@ export function usePhoneBackEntry(
         }
         return;
       }
+      if (
+        tokenRef.current !== null &&
+        stackOf(entryState()).includes(tokenRef.current)
+      ) {
+        return;
+      }
       letGo();
       if (landedUnder) {
         onBackRef.current();
@@ -656,6 +663,5 @@ export function usePhoneBackEntry(
       onBackRef.current();
     }
   }, []);
-  closeRef.current = close;
   return close;
 }

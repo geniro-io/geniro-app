@@ -609,16 +609,18 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     onPage,
     onSheet,
     other = false,
+    onOther = () => undefined,
   }: {
     sheet: boolean;
     hold?: boolean;
     onPage: () => void;
     onSheet: () => void;
     other?: boolean;
+    onOther?: () => void;
   }): null {
     back = usePhoneBackEntry('editor', true, onPage);
-    usePhoneBackEntry('bottom-sheet', sheet, onSheet, { popWhenClosed: true });
-    usePhoneBackEntry('full-screen-dialog', other, vi.fn());
+    usePhoneBackEntry('bottom-sheet', sheet, onSheet, { passWhenClosed: true });
+    usePhoneBackEntry('full-screen-dialog', other, onOther);
     usePhoneBackHold(hold);
     return null;
   }
@@ -629,73 +631,101 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
       root.render(<Sheet {...props} />);
     });
   };
-  const page = (): unknown =>
-    (history.state as Record<string, unknown> | null)?.geniroPhonePage;
+  /** The platform back, and the step further it may lead to. */
+  const backAndSettle = async (): Promise<void> => {
+    await systemBack();
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+  };
 
-  it('pops its own entry, so the next Back closes the page under it rather than being spent on nothing', async () => {
+  it('closes the page under it on the first Back after the pick, rather than spending that Back on its entry', async () => {
     const onPage = vi.fn();
     const onSheet = vi.fn();
     await drawSheet({ sheet: false, onPage, onSheet });
-    const editor = page();
     await drawSheet({ sheet: true, onPage, onSheet });
+    await drawSheet({ sheet: false, onPage, onSheet });
 
-    await thenPopstate(() => drawSheet({ sheet: false, onPage, onSheet }));
+    await backAndSettle();
 
-    expect(page()).toBe(editor);
+    expect(onPage).toHaveBeenCalledTimes(1);
     expect(onSheet).not.toHaveBeenCalled();
-    await systemBack();
+  });
+
+  it('leaves its entry under a viewer the pick opened later, so Back closes the viewer alone, and the next Back the page', async () => {
+    const onPage = vi.fn();
+    const onOther = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: true, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+    await drawSheet({
+      sheet: false,
+      other: true,
+      onPage,
+      onOther,
+      onSheet: vi.fn(),
+    });
+
+    await backAndSettle();
+    expect(onOther).toHaveBeenCalledTimes(1);
+    expect(onPage).not.toHaveBeenCalled();
+
+    await drawSheet({
+      sheet: false,
+      other: false,
+      onPage,
+      onOther,
+      onSheet: vi.fn(),
+    });
+    await backAndSettle();
     expect(onPage).toHaveBeenCalledTimes(1);
   });
 
-  it('pops nothing when the close came with an address change, which a pop would undo', async () => {
-    const onSheet = vi.fn();
-    await drawSheet({ sheet: false, onPage: vi.fn(), onSheet });
-    await drawSheet({ sheet: true, onPage: vi.fn(), onSheet });
-    const go = vi.spyOn(history, 'back');
-
-    history.replaceState(history.state, '', '#/tasks');
-    await drawSheet({ sheet: false, onPage: vi.fn(), onSheet });
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 10);
-      });
-    });
-
-    expect(go).not.toHaveBeenCalled();
-  });
-
-  it('pops nothing from under a page the pick opened, which pushed its own entry', async () => {
-    const onSheet = vi.fn();
-    await drawSheet({ sheet: false, onPage: vi.fn(), onSheet });
-    await drawSheet({ sheet: true, onPage: vi.fn(), onSheet });
-    const go = vi.spyOn(history, 'back');
-
-    await drawSheet({ sheet: false, other: true, onPage: vi.fn(), onSheet });
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 10);
-      });
-    });
-
-    expect(go).not.toHaveBeenCalled();
-    expect(String(page())).toMatch(/^full-screen-dialog:/);
-  });
-
-  it('leaves the page’s entry current, so a dialog held right after the pick takes the Back', async () => {
+  it('lets a dialog held right after the pick take its Backs, and the Back after the hold closes the page', async () => {
     const onPage = vi.fn();
-    const onSheet = vi.fn();
-    await drawSheet({ sheet: false, onPage, onSheet });
-    await drawSheet({ sheet: true, onPage, onSheet });
-    await thenPopstate(() => drawSheet({ sheet: false, onPage, onSheet }));
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: true, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
 
-    await drawSheet({ sheet: false, hold: true, onPage, onSheet });
-    await systemBack();
-    await systemBack();
-
+    await drawSheet({ sheet: false, hold: true, onPage, onSheet: vi.fn() });
+    await backAndSettle();
+    await backAndSettle();
     expect(onPage).not.toHaveBeenCalled();
     expect(
       (history.state as Record<string, unknown> | null)?.geniroPhoneHeld,
     ).toBeDefined();
+
+    await thenPopstate(() =>
+      drawSheet({ sheet: false, hold: false, onPage, onSheet: vi.fn() }),
+    );
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an entry its next sheet adopted to that sheet, so Back closes the sheet alone', async () => {
+    const onPage = vi.fn();
+    const onSheet = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet });
+    await drawSheet({ sheet: true, onPage, onSheet });
+    await drawSheet({ sheet: false, onPage, onSheet });
+    await drawSheet({ sheet: true, onPage, onSheet });
+
+    await backAndSettle();
+
+    expect(onSheet).toHaveBeenCalledTimes(1);
+    expect(onPage).not.toHaveBeenCalled();
   });
 });
 

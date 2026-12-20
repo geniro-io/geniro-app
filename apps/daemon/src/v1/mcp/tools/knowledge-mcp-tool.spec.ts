@@ -233,6 +233,7 @@ describe('a knowledge tool naming another place', () => {
 
     expect(service.save).toHaveBeenCalledWith(AGENT_SCOPE.actor, body, OTHER, {
       teamOnly: undefined,
+      elsewhere: true,
     });
   });
 

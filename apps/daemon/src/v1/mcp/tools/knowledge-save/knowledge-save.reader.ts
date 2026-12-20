@@ -192,7 +192,7 @@ export function knowledgeSaveResultText(
       return `Proposed ${outcome.created ? `a new document \`${outcome.document.handle}\`` : `a change to \`${outcome.document.handle}\``}: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.${where}${alike}`;
     case 'existing':
       return outcome.document.status === 'proposed'
-        ? `Already proposed: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text and waits for the user's review. Nothing new was written; use that handle.`
+        ? `Already proposed: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.`
         : `Already saved: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text. Nothing new was written; use that handle.`;
     case 'pending':
       return `Already proposed: the same change to \`${outcome.document.handle}\` waits for the user's review. Nothing new was written.`;

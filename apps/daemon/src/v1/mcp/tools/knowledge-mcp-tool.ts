@@ -139,9 +139,6 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
             place,
             elsewhere: true,
             ...(nameable === 'team' ? { teamOnly: true as const } : {}),
-            ...(place.teamSlug !== null && place.projectId === null
-              ? { namedTeam: true as const }
-              : {}),
           },
           context,
         );

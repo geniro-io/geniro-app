@@ -80,6 +80,7 @@ import {
   type KnowledgeSaveInput,
   type KnowledgeSaveOutcome,
   type KnowledgeSearchResult,
+  type KnowledgeWriteOutcome,
 } from '../knowledge.types';
 import {
   knowledgeEmbeddingChunks,
@@ -108,8 +109,34 @@ import { KnowledgeEventBus } from './knowledge-events.bus';
 
 const USER: KnowledgeActor = { kind: 'user' };
 
-const PLACE_REQUIRED =
-  'say who reads it — place: "project" (whoever works in this run\'s project), "team" (this run\'s team in every project) or "global" (every agent everywhere). A document\'s place does not change later.';
+/** The places a call can file a new document in, and who reads each: "A", "A or B", "A, B or C". */
+function placeLevels(place: RunPlace, elsewhere: boolean): string {
+  const levels = [
+    ...(place.projectId === null
+      ? []
+      : [
+          elsewhere
+            ? `"project" (whoever works in ${knowledgePlaceWords(placeKeyOf({ projectId: place.projectId, teamSlug: null }))})`
+            : `"project" (whoever works in this run's project)`,
+        ]),
+    ...(place.teamSlug === null
+      ? []
+      : [
+          elsewhere
+            ? `"team" (${knowledgePlaceWords(placeKeyOf({ projectId: null, teamSlug: place.teamSlug }))} in every project)`
+            : `"team" (this run's team in every project)`,
+        ]),
+    '"global" (every agent everywhere)',
+  ];
+  return levels.length === 1
+    ? (levels[0] ?? '')
+    : `${levels.slice(0, -1).join(', ')} or ${levels.at(-1) ?? ''}`;
+}
+
+/** Why a new document that names no place is refused. */
+function placeRequired(place: RunPlace, elsewhere: boolean): string {
+  return `say who reads it — place: ${placeLevels(place, elsewhere)}. A document's place does not change later.`;
+}
 
 /** A title as two documents are compared by: case and spacing aside. */
 function titleKey(title: string): string {
@@ -118,6 +145,9 @@ function titleKey(title: string): string {
 
 /** Why a document that would repeat another is refused, naming the one it repeats. */
 function copyReason(document: KnowledgeHeadDto): string {
+  if (document.status === 'proposed') {
+    return `\`${document.handle}\` in ${knowledgePlaceWords(document.place)} (rev ${document.rev}) already holds this text and waits for the user's review: no agent can read or change it until they approve it. Add no copy and name it in no instruction yet; say in your reply that it waits for the user.`;
+  }
   return `\`${document.handle}\` in ${knowledgePlaceWords(document.place)} (rev ${document.rev}) already holds this text: change that document instead of adding a copy.`;
 }
 
@@ -368,11 +398,11 @@ export class KnowledgeService implements OnModuleInit {
     place: RunPlace,
     {
       teamOnly = false,
-      namedTeam = false,
-    }: { teamOnly?: boolean; namedTeam?: boolean } = {},
+      elsewhere = false,
+    }: { teamOnly?: boolean; elsewhere?: boolean } = {},
   ): Promise<KnowledgeSaveOutcome> {
     return this.serialize(() =>
-      this.saveNow(actor, input, place, teamOnly, namedTeam),
+      this.saveNow(actor, input, place, teamOnly, elsewhere),
     );
   }
 
@@ -621,6 +651,14 @@ export class KnowledgeService implements OnModuleInit {
   /** The user's own new document, filed where the user chose. */
   create(
     raw: KnowledgeCreateInput,
+    origin?: 'user',
+  ): Promise<KnowledgeWriteOutcome>;
+  create(
+    raw: KnowledgeCreateInput,
+    origin: 'lesson',
+  ): Promise<KnowledgeSaveOutcome>;
+  create(
+    raw: KnowledgeCreateInput,
     origin: 'user' | 'lesson' = 'user',
   ): Promise<KnowledgeSaveOutcome> {
     return this.serialize(async () => {
@@ -667,7 +705,7 @@ export class KnowledgeService implements OnModuleInit {
    * The user's edit at the `rev` it was read at. A proposed document is
    * approved or rejected first, and an archived one restored first.
    */
-  edit(id: string, raw: KnowledgePatch): Promise<KnowledgeSaveOutcome> {
+  edit(id: string, raw: KnowledgePatch): Promise<KnowledgeWriteOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
       const patch = withoutHiddenCharacters(raw);
@@ -827,7 +865,7 @@ export class KnowledgeService implements OnModuleInit {
    * Publish a proposal, refused when the document has moved past what it was
    * made against: approving it would overwrite newer text unseen.
    */
-  approve(revisionId: string): Promise<KnowledgeSaveOutcome> {
+  approve(revisionId: string): Promise<KnowledgeWriteOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
       const found = await this.pendingRevision(revisionId, em);
@@ -903,7 +941,7 @@ export class KnowledgeService implements OnModuleInit {
   restoreRevision(
     revisionId: string,
     rev: number,
-  ): Promise<KnowledgeSaveOutcome> {
+  ): Promise<KnowledgeWriteOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
       const old = await this.revisionRows.getById(revisionId, em);
@@ -1035,7 +1073,7 @@ export class KnowledgeService implements OnModuleInit {
     input: KnowledgeSaveInput,
     place: RunPlace,
     teamOnly: boolean,
-    namedTeam: boolean,
+    elsewhere: boolean,
   ): Promise<KnowledgeSaveOutcome> {
     if (!this.config.enabled) {
       return refused('KNOWLEDGE_DISABLED', 'the user has turned knowledge off');
@@ -1071,7 +1109,7 @@ export class KnowledgeService implements OnModuleInit {
     }
     const em = this.em.fork();
     return input.handle === undefined
-      ? this.proposeNew(actor, input, reason, place, namedTeam, em)
+      ? this.proposeNew(actor, input, reason, place, elsewhere, em)
       : this.changeVisible(
           actor,
           input,
@@ -1088,7 +1126,7 @@ export class KnowledgeService implements OnModuleInit {
     input: KnowledgeSaveInput,
     reason: string,
     place: RunPlace,
-    namedTeam: boolean,
+    elsewhere: boolean,
     em: EntityManager,
   ): Promise<KnowledgeSaveOutcome> {
     const { title, whenToRead, body } = input;
@@ -1103,10 +1141,12 @@ export class KnowledgeService implements OnModuleInit {
     if (invalid) {
       return invalid;
     }
+    const namedTeam =
+      elsewhere && place.projectId === null && place.teamSlug !== null;
     if (input.place === undefined && !namedTeam) {
-      return refused('INVALID_DOCUMENT', PLACE_REQUIRED);
+      return refused('INVALID_DOCUMENT', placeRequired(place, elsewhere));
     }
-    const target = targetKey(input, place);
+    const target = targetKey(input, place, elsewhere);
     if ('code' in target) {
       return target;
     }
@@ -1117,13 +1157,13 @@ export class KnowledgeService implements OnModuleInit {
     if (unknown) {
       return unknown;
     }
-    // Visible handles too: an agent's nearer document must not take over a
-    // handle the run's instructions already cite.
     const copy = await this.copyOf(body, target.key, em);
     if (copy) {
       return copy;
     }
     const visible = await this.visibleHeads(place, em);
+    // Visible handles too: an agent's nearer document must not take over a
+    // handle the run's instructions already cite.
     const taken = new Set([
       ...(await this.documents.handlesIn(target.key, em)),
       ...visible.map((head) => head.handle),
@@ -1221,11 +1261,8 @@ export class KnowledgeService implements OnModuleInit {
     head: KnowledgeHead,
     em: EntityManager,
   ): Promise<KnowledgeHeadDto> {
-    const [dto] = await this.toHeads([head], em);
-    if (dto === undefined) {
-      throw new Error(`knowledge head ${head.id} did not convert`);
-    }
-    return dto;
+    const pending = await this.revisionRows.pendingCounts([head.id], em);
+    return toHeadWire(head, pending.get(head.id) ?? 0);
   }
 
   private async changeVisible(
@@ -1342,14 +1379,7 @@ export class KnowledgeService implements OnModuleInit {
     reason: string | null,
     em: EntityManager,
     approved = false,
-  ): Promise<KnowledgeSaveOutcome> {
-    const duplicate =
-      actor.kind === 'user'
-        ? null
-        : await this.duplicateDocument(placeKey, text, null, em);
-    if (duplicate) {
-      return duplicate;
-    }
+  ): Promise<KnowledgeWriteOutcome> {
     const place = placeOfKey(placeKey) ?? { projectId: null, teamSlug: null };
     const review =
       !approved &&
@@ -1404,7 +1434,7 @@ export class KnowledgeService implements OnModuleInit {
     em: EntityManager,
     restored: KnowledgeRevision | null = null,
     approved = false,
-  ): Promise<KnowledgeSaveOutcome> {
+  ): Promise<KnowledgeWriteOutcome> {
     if (restored === null) {
       const duplicate = await this.duplicateDocument(
         row.placeKey,
@@ -1731,18 +1761,13 @@ function refuseBadHandle(
     : null;
 }
 
-/** Where a new document is filed: the level asked for, else the nearest the run has. */
+/** Where a new document is filed: the level asked for, else the team the call named. */
 function targetKey(
   input: KnowledgeSaveInput,
   place: RunPlace,
+  elsewhere: boolean,
 ): { key: string } | KnowledgeRefusal {
-  const level =
-    input.place ??
-    (place.projectId !== null
-      ? 'project'
-      : place.teamSlug !== null
-        ? 'team'
-        : 'global');
+  const level = input.place ?? 'team';
   if (level === 'project') {
     return place.projectId === null
       ? refused(
@@ -1755,7 +1780,7 @@ function targetKey(
     return place.teamSlug === null
       ? refused(
           'NO_TEAM',
-          'this run is not a team run — save it with place: project or global',
+          `no team here — save it with place: ${placeLevels(place, elsewhere)}`,
         )
       : { key: placeKeyOf({ projectId: null, teamSlug: place.teamSlug }) };
   }

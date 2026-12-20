@@ -537,6 +537,27 @@ describe('knowledge_save', () => {
     );
   });
 
+  it('names the proposal a new document sent again already waits as', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: "Already proposed: `release-notes` (rev 0, team `crew`) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.",
+        },
+      ),
+    );
+    expect(line()).toBe(
+      'Already proposed as release-notes — Release notes · nothing new written',
+    );
+  });
+
   it('names the document a change already waiting on review was for', () => {
     draw(
       pair(
@@ -552,7 +573,9 @@ describe('knowledge_save', () => {
         },
       ),
     );
-    expect(line()).toBe('Already in commit-format — nothing new written');
+    expect(line()).toBe(
+      'Change already proposed for commit-format — nothing new written',
+    );
   });
 
   it('names the document a refused copy repeats', () => {

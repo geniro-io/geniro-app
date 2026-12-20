@@ -137,8 +137,6 @@ export interface KnowledgeCallScope {
   elsewhere?: true;
   /** A write reaches the named team's own documents alone, never Global. */
   teamOnly?: true;
-  /** The call named a team: a new document goes to it without `place`. */
-  namedTeam?: true;
 }
 
 /** The longest project id or team slug a knowledge call may name. */
@@ -349,9 +347,15 @@ export type KnowledgeCopyOutcome =
   | { kind: 'duplicate'; document: KnowledgeHeadDto }
   | { kind: 'pending'; document: KnowledgeHeadDto };
 
+/** A write that went through to a row or was refused: never a copy found first. */
+export type KnowledgeWriteOutcome = Exclude<
+  KnowledgeSaveOutcome,
+  KnowledgeCopyOutcome
+>;
+
 /** What writing a recommendation came to. */
 export type KnowledgeItemOutcome =
-  KnowledgeSaveOutcome | { kind: 'archived'; document: KnowledgeHeadDto };
+  KnowledgeWriteOutcome | { kind: 'archived'; document: KnowledgeHeadDto };
 
 export type KnowledgeRead =
   | { kind: 'found'; document: KnowledgeDocumentDto }

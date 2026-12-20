@@ -39,6 +39,12 @@ const GUIDE = {
 const PLACE_REFUSAL =
   'INVALID_DOCUMENT: say who reads it — place: "project" (whoever works in this run\'s project), "team" (this run\'s team in every project) or "global" (every agent everywhere). A document\'s place does not change later.';
 
+const PLACE_REFUSAL_NO_TEAM =
+  'INVALID_DOCUMENT: say who reads it — place: "project" (whoever works in this run\'s project) or "global" (every agent everywhere). A document\'s place does not change later.';
+
+const PLACE_REFUSAL_GLOBAL_ONLY =
+  'INVALID_DOCUMENT: say who reads it — place: "global" (every agent everywhere). A document\'s place does not change later.';
+
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
 
@@ -203,13 +209,37 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
   });
 
   it('B4 refuses a new document that names no place, writes nothing, and files one in a team the call names', async () => {
-    const { call, places } = await open();
-    for (const run of [WORLD_RUNS.teamInA, WORLD_RUNS.chatInA]) {
-      expect(await call(run, 'knowledge_save', GUIDE)).toEqual({
-        isError: true,
-        text: PLACE_REFUSAL,
-      });
-    }
+    const { call, knowledge, places } = await open();
+    expect(await call(WORLD_RUNS.teamInA, 'knowledge_save', GUIDE)).toEqual({
+      isError: true,
+      text: PLACE_REFUSAL,
+    });
+    expect(await call(WORLD_RUNS.chatInA, 'knowledge_save', GUIDE)).toEqual({
+      isError: true,
+      text: PLACE_REFUSAL_NO_TEAM,
+    });
+    expect(await call(WORLD_RUNS.chatNowhere, 'knowledge_save', GUIDE)).toEqual(
+      { isError: true, text: PLACE_REFUSAL_GLOBAL_ONLY },
+    );
+    expect(
+      await knowledge.save(
+        {
+          kind: 'agent',
+          runId: WORLD_RUNS.chatInA,
+          memberId: MEMBER_ID,
+          agentKind: 'claude',
+          model: null,
+        },
+        { ...GUIDE },
+        { projectId: 'p-beta', teamSlug: null },
+        { elsewhere: true },
+      ),
+    ).toEqual({
+      kind: 'refused',
+      code: 'INVALID_DOCUMENT',
+      reason:
+        'say who reads it — place: "project" (whoever works in project `p-beta`) or "global" (every agent everywhere). A document\'s place does not change later.',
+    });
     expect(await places()).toEqual([]);
 
     const named = await call(WORLD_RUNS.chatInA, 'knowledge_save', {
@@ -229,9 +259,9 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
         ...GUIDE,
         place: 'team',
       }),
-    ).toMatchObject({
+    ).toEqual({
       isError: true,
-      text: expect.stringContaining('NO_TEAM'),
+      text: 'NO_TEAM: no team here — save it with place: "project" (whoever works in this run\'s project) or "global" (every agent everywhere)',
     });
     expect(await places()).toEqual([]);
   });
@@ -514,7 +544,7 @@ describe('knowledge duplicates stopped before the write', () => {
       }),
     ).toEqual({
       isError: false,
-      text: "Already proposed: `release-steps` (rev 0, team `crew`) holds this text and waits for the user's review. Nothing new was written; use that handle.",
+      text: "Already proposed: `release-steps` (rev 0, team `crew`) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.",
     });
 
     const live = await knowledge.create({
@@ -543,6 +573,41 @@ describe('knowledge duplicates stopped before the write', () => {
     ).revisions.filter((revision) => revision.status === 'pending');
     expect(pending).toHaveLength(1);
     expect(await places()).toHaveLength(2);
+  });
+
+  it('D-6b a save of what another run already proposed names that proposal, which no agent can read yet', async () => {
+    const { call, knowledge, places } = await open('review');
+    await call(WORLD_RUNS.teamInB, 'knowledge_save', {
+      ...GUIDE,
+      place: 'team',
+    });
+    const repeated = await call(WORLD_RUNS.teamInA, 'knowledge_save', {
+      ...GUIDE,
+      title: 'How the crew releases',
+      place: 'team',
+    });
+    expect(repeated).toEqual({
+      isError: false,
+      text: "Already proposed: `release-steps` (rev 0, team `crew`) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.",
+    });
+    expect(await places()).toEqual([
+      [`team:${SHARED_TEAM}`, 'release-steps', 0, 'proposed'],
+    ]);
+    expect(
+      await knowledge.checkRecommended({
+        kind: 'add',
+        place: `team:${SHARED_TEAM}`,
+        title: 'Crew release',
+        whenToRead: 'Before tagging.',
+        body: GUIDE.body,
+        reason: 'r',
+      }),
+    ).toEqual({
+      kind: 'refused',
+      code: 'DUPLICATE_DOCUMENT',
+      reason:
+        "`release-steps` in team `crew` (rev 0) already holds this text and waits for the user's review: no agent can read or change it until they approve it. Add no copy and name it in no instruction yet; say in your reply that it waits for the user.",
+    });
   });
 
   it('D-7 refuses a knowledge item that adds what a document its readers see already holds, before any card', async () => {

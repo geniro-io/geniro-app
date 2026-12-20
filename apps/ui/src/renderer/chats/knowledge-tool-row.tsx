@@ -116,7 +116,14 @@ export interface KnowledgeDocLine {
   reviewed: boolean | null;
 }
 
-type SaveOutcome = 'saved' | 'proposed' | 'existing' | 'stale' | 'refused';
+type SaveOutcome =
+  | 'saved'
+  | 'proposed'
+  | 'existing'
+  | 'existingProposed'
+  | 'pendingChange'
+  | 'stale'
+  | 'refused';
 
 /** What a knowledge tool call said and got back, read off its untyped payloads. */
 export type KnowledgeToolEntry = KnowledgeToolKind & {
@@ -171,7 +178,7 @@ const SAVED = /^Saved `([^`]+)` at rev \d+\./;
 const PROPOSED = /^Proposed (a new document|a change to) `([^`]+)`:/;
 const SAVE_STALE = /^Not saved: `([^`]+)` is at rev \d+ now\./;
 const SAVE_EXISTING =
-  /^Already (?:saved|proposed): (?:the same change to )?`([^`]+)`/;
+  /^Already (saved|proposed): (the same change to )?`([^`]+)`/;
 const SAVE_DUPLICATE = /^Not saved: `([^`]+)` in .+ already holds this text,/;
 
 /** A string argument, trimmed; null when it is absent or blank. */
@@ -321,7 +328,16 @@ function saveReadingOf(text: string | null, failed: boolean): SaveReading {
     }
     const existing = SAVE_EXISTING.exec(text);
     if (existing !== null) {
-      return { ...none, outcome: 'existing', named: existing[1] ?? null };
+      return {
+        ...none,
+        outcome:
+          existing[2] !== undefined
+            ? 'pendingChange'
+            : existing[1] === 'proposed'
+              ? 'existingProposed'
+              : 'existing',
+        named: existing[3] ?? null,
+      };
     }
   }
   const duplicate = SAVE_DUPLICATE.exec(text);
@@ -360,7 +376,9 @@ function saveEntry(
   const filed =
     reading.outcome === 'saved' ||
     reading.outcome === 'proposed' ||
-    reading.outcome === 'existing';
+    reading.outcome === 'existing' ||
+    reading.outcome === 'existingProposed' ||
+    reading.outcome === 'pendingChange';
   return {
     tool: 'knowledge_save',
     handle,
@@ -463,6 +481,12 @@ function saveLabel(entry: SaveEntry, running: boolean): string {
   if (entry.outcome === 'existing' && entry.handle !== null) {
     return `Already in ${entry.handle}`;
   }
+  if (entry.outcome === 'existingProposed' && entry.handle !== null) {
+    return `Already proposed as ${entry.handle}`;
+  }
+  if (entry.outcome === 'pendingChange' && entry.handle !== null) {
+    return `Change already proposed for ${entry.handle}`;
+  }
   if (entry.outcome === 'stale' || entry.outcome === 'refused') {
     return 'Knowledge not saved';
   }
@@ -501,7 +525,9 @@ function SaveOutcomeTag({
         ? (entry.note ?? 'refused')
         : entry.outcome === 'proposed'
           ? 'waits for review'
-          : entry.outcome === 'existing'
+          : entry.outcome === 'existing' ||
+              entry.outcome === 'existingProposed' ||
+              entry.outcome === 'pendingChange'
             ? 'nothing new written'
             : null;
   if (text === null) {

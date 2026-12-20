@@ -372,6 +372,22 @@ describe('McpPluginList — where keyboard focus goes', () => {
     expect(document.activeElement).toBe(submit);
   });
 
+  it('does not pull focus to the status when the copy it was refused shows up later', async () => {
+    const pending = unsettled<string | null>();
+    const onAdd = vi.fn<AddPluginServer>(() => pending.promise);
+    const view = render([plugin()], onAdd);
+    button(view, 'Add').focus();
+    act(() => button(view, 'Add').click());
+    await act(async () => pending.settle('mcp.json already has that server'));
+
+    land([copiedPlugin()], onAdd);
+
+    expect(view.querySelector('[role="status"]')?.textContent).toContain(
+      'in config as datadog',
+    );
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it('moves focus into the form when Add opens it, instead of dropping it to the page', () => {
     const view = render([plugin({ variables: [REGION] })], vi.fn());
     const add = button(view, 'Add');

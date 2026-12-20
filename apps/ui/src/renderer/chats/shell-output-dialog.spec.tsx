@@ -227,6 +227,43 @@ describe('ShellOutputDialog', () => {
     ).toContain('pnpm dev: the process refused to stop');
   });
 
+  it('drops a failed Stop’s message once the command has ended on its own', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const onStop = vi.fn().mockResolvedValue('pnpm dev: the process refused');
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Stop')!
+        .click(),
+    );
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('the process refused');
+
+    await draw(shell({ status: 'completed' }));
+
+    expect(document.body.textContent).toContain('completed');
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  });
+
   it('clears a shown failure when a repeated Stop answers none', async () => {
     const answers = [
       Promise.resolve<string | null>('pnpm dev: not yet'),

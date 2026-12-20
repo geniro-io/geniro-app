@@ -184,7 +184,8 @@ export function ShellOutputDialog({
       setStoppingIds((held) => withoutId(held, stopped));
     }
   };
-  const shownError = error ?? (callId === null ? null : stopErrors.get(callId));
+  const shownError =
+    error ?? (callId === null || !live ? null : stopErrors.get(callId));
 
   return (
     <Dialog
@@ -200,11 +201,15 @@ export function ShellOutputDialog({
             {shell.command}
           </span>
           <CopyButton text={shell.command} label="Copy the command" />
-          <span className="flex min-w-0 text-[12px] font-normal whitespace-nowrap text-muted-foreground max-sm:contents">
+          <span
+            aria-hidden="true"
+            className="hidden h-0 basis-full max-sm:block"
+          />
+          <span className="flex min-w-0 text-[12px] font-normal whitespace-nowrap text-muted-foreground sm:shrink-0 max-sm:flex-1 max-sm:basis-0 max-sm:pl-[22px]">
             <span className="shrink-0">{state}</span>
             {details.length === 0 ? null : (
-              <span className="min-w-0 truncate max-sm:order-last max-sm:basis-full max-sm:pl-[22px]">
-                <span className="whitespace-pre max-sm:hidden"> · </span>
+              <span className="min-w-0 truncate">
+                <span className="whitespace-pre"> · </span>
                 {details.join(' · ')}
               </span>
             )}

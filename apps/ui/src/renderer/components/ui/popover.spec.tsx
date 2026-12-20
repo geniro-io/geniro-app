@@ -874,33 +874,40 @@ describe('Popover — giving focus back', () => {
 });
 
 describe('Popover — a dialog opened from one of its rows', () => {
-  function RowOpeningDialog(): React.JSX.Element {
+  function RowOpeningDialog({
+    chipLeaves = false,
+  }: {
+    chipLeaves?: boolean;
+  }): React.JSX.Element {
     const trigger = React.useRef<HTMLButtonElement>(null);
     const [open, setOpen] = React.useState(false);
     const [dialog, setDialog] = React.useState(false);
     const [listed, setListed] = React.useState(true);
     return (
       <>
-        <span className="relative">
-          <button
-            ref={trigger}
-            type="button"
-            onClick={() => setOpen((was) => !was)}>
-            2 running
-          </button>
-          <Popover
-            open={open}
-            onClose={() => setOpen(false)}
-            triggerRef={trigger}
-            label="Shells">
-            {listed ? (
-              <button type="button" onClick={() => setDialog(true)}>
-                Output
-              </button>
-            ) : null}
-            <button type="button">Other</button>
-          </Popover>
-        </span>
+        <main data-focus-home />
+        {chipLeaves && !listed ? null : (
+          <span className="relative">
+            <button
+              ref={trigger}
+              type="button"
+              onClick={() => setOpen((was) => !was)}>
+              2 running
+            </button>
+            <Popover
+              open={open}
+              onClose={() => setOpen(false)}
+              triggerRef={trigger}
+              label="Shells">
+              {listed ? (
+                <button type="button" onClick={() => setDialog(true)}>
+                  Output
+                </button>
+              ) : null}
+              <button type="button">Other</button>
+            </Popover>
+          </span>
+        )}
         <Dialog open={dialog} onClose={() => setDialog(false)} title="Output">
           <button type="button" onClick={() => setListed(false)}>
             Stop
@@ -910,8 +917,11 @@ describe('Popover — a dialog opened from one of its rows', () => {
     );
   }
 
-  function openFromRow(): { trigger: HTMLButtonElement; row: HTMLElement } {
-    const el = render(<RowOpeningDialog />);
+  function openFromRow(chipLeaves = false): {
+    trigger: HTMLButtonElement;
+    row: HTMLElement;
+  } {
+    const el = render(<RowOpeningDialog chipLeaves={chipLeaves} />);
     const trigger = el.querySelector<HTMLButtonElement>('button')!;
     trigger.focus();
     act(() => {
@@ -954,5 +964,17 @@ describe('Popover — a dialog opened from one of its rows', () => {
 
     expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('gives focus to the content region when the trigger left with the row', () => {
+    openFromRow(true);
+    press('Stop');
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+
+    press('Close');
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-focus-home]'),
+    );
   });
 });

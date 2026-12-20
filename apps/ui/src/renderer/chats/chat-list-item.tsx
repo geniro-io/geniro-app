@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  Circle,
   Ellipsis,
   FolderInput,
   FolderPlus,
@@ -47,6 +48,10 @@ import {
   threadRowPhrase,
   type ThreadWaits,
 } from './run-status';
+import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
+
+/** The row's second line for a thread the manager awaits a reply from, lower-cased as every row phrase is. */
+const AWAITING_REPLY_ROW_TEXT = AWAITING_REPLY_TEXT.toLowerCase();
 import { notesPreview } from './thread-notes';
 import {
   ArchivedMark,
@@ -113,6 +118,7 @@ export const ChatListItem = memo(function ChatListItem({
   chatTeamSize = null,
   status: rowStatus,
   deciding = false,
+  awaitingReply = false,
   lastMessage,
   lastActivityAt,
   createdAt,
@@ -186,6 +192,8 @@ export const ChatListItem = memo(function ChatListItem({
    * live state, which the row draws as it would without one.
    */
   deciding?: boolean;
+  /** The command center manager waits on this thread's reply, as its card says. */
+  awaitingReply?: boolean;
   lastMessage: string | null;
   /** ISO time of the run's last activity — see `lastActivityOf`. */
   lastActivityAt: string;
@@ -349,19 +357,24 @@ export const ChatListItem = memo(function ChatListItem({
   const flagBeside = deciding && isWorkingFilterStatus(rowStatus);
   const flagAlone = deciding && !flagBeside;
   const status = flagAlone ? WAIT_META.deciding.status : rowStatus;
+  const awaitsReply =
+    !flagAlone &&
+    threadStateOf({ status, awaitingReply }).kind === 'awaiting-reply';
   const subline = flagAlone
     ? WAIT_META.deciding.label
-    : (threadRowPhrase({
-        status,
-        awaiting,
-        activity,
-        commands,
-        monitors,
-        subagents,
-        waitsFor,
-        unit,
-        scripts,
-      }) ?? (lastMessage ? plainPreview(lastMessage) : null));
+    : awaitsReply
+      ? AWAITING_REPLY_ROW_TEXT
+      : (threadRowPhrase({
+          status,
+          awaiting,
+          activity,
+          commands,
+          monitors,
+          subagents,
+          waitsFor,
+          unit,
+          scripts,
+        }) ?? (lastMessage ? plainPreview(lastMessage) : null));
   const identities = useContext(AgentIdentityContext);
   const [editing, setEditing] = useState(false);
   const draft = useOwnLiveValue(label);
@@ -719,7 +732,7 @@ export const ChatListItem = memo(function ChatListItem({
       <Row gap={2} className="min-h-[18px]">
         <span
           data-slot="chat-row-glyph"
-          data-status={status}
+          data-status={awaitsReply ? 'awaiting-reply' : status}
           className="relative flex w-[14px] shrink-0 items-center justify-center">
           {naming && !unseen ? (
             <Sparkles aria-hidden="true" className="size-[12px] text-hint" />
@@ -729,6 +742,13 @@ export const ChatListItem = memo(function ChatListItem({
               aria-label={WAIT_META.deciding.label}
               title={WAIT_META.deciding.label}>
               <DecisionGlyph className="size-[12px]" />
+            </span>
+          ) : awaitsReply ? (
+            <span
+              role="img"
+              aria-label={AWAITING_REPLY_TEXT}
+              title={AWAITING_REPLY_TEXT}>
+              <Circle className="size-[12px] text-hint" />
             </span>
           ) : (
             <RunStatusGlyph status={status} />

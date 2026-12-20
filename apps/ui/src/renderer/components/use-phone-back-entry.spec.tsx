@@ -5,7 +5,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
-import { usePhoneBackEntry } from './use-phone-back-entry';
+import {
+  FRAME_STEP_MS,
+  HISTORY_CAP,
+  usePhoneBackEntry,
+} from './use-phone-back-entry';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -400,6 +404,127 @@ describe('usePhoneBackEntry', () => {
     expect(push).toHaveBeenCalledTimes(2);
     await systemBack();
     expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('usePhoneBackEntry — a close over a frame in a history at the browser’s cap', () => {
+  const closeThread = vi.fn();
+  const closeView = vi.fn();
+  let closeOver: () => void = () => undefined;
+
+  function ThreadWithView({ view }: { view: boolean }): null {
+    usePhoneBackEntry('thread', true, closeThread);
+    closeOver = usePhoneBackEntry('full-screen-dialog', view, closeView, {
+      overFrame: true,
+    });
+    return null;
+  }
+
+  async function openViewOverThread(): Promise<void> {
+    closeThread.mockClear();
+    closeView.mockClear();
+    await act(async () => {
+      root.render(<ThreadWithView view={false} />);
+    });
+    await act(async () => {
+      root.render(<ThreadWithView view />);
+    });
+  }
+
+  async function closeAndSettle(): Promise<void> {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      act(() => closeOver());
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FRAME_STEP_MS * (HISTORY_CAP + 6));
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => {
+      root.render(<ThreadWithView view={false} />);
+    });
+  }
+
+  const pageOf = (): unknown =>
+    (history.state as Record<string, unknown> | null)?.geniroPhonePage;
+
+  it('writes back the thread’s entry and the one under it once no step lands, so one Back closes the thread', async () => {
+    await openViewOverThread();
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
+    const steps = vi.spyOn(history, 'back').mockImplementation(() => {});
+
+    await closeAndSettle();
+
+    expect(closeView).toHaveBeenCalledTimes(1);
+    expect(steps).toHaveBeenCalledTimes(HISTORY_CAP + 1);
+    expect(String(pageOf())).toMatch(/^thread:/);
+    steps.mockRestore();
+    await systemBack();
+    expect(closeThread).toHaveBeenCalledTimes(1);
+  });
+
+  it('steps down to the bottom with a Navigation API that kept no entry under the view, then writes the thread back', async () => {
+    await openViewOverThread();
+    const traverseTo = vi.fn();
+    stubNavigation(['view'], traverseTo);
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
+    const steps = vi.spyOn(history, 'back').mockImplementation(() => {});
+
+    await closeAndSettle();
+
+    expect(traverseTo).not.toHaveBeenCalled();
+    expect(closeView).toHaveBeenCalledTimes(1);
+    expect(steps).toHaveBeenCalledTimes(HISTORY_CAP + 1);
+    expect(String(pageOf())).toMatch(/^thread:/);
+    steps.mockRestore();
+    await systemBack();
+    expect(closeThread).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes back the entry under the thread when a Navigation API landed on the thread with none left under it', async () => {
+    await openViewOverThread();
+    let index = 1;
+    Object.defineProperty(window, 'navigation', {
+      configurable: true,
+      value: {
+        get currentEntry() {
+          return { index, key: index === 0 ? 'thread' : 'view' };
+        },
+        entries: () => [
+          { key: 'thread', index: 0 },
+          { key: 'view', index: 1 },
+        ],
+        traverseTo: () => {
+          index = 0;
+          history.back();
+          return {};
+        },
+      },
+    });
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
+    const push = vi.spyOn(history, 'pushState');
+
+    await afterPopstate(() => closeOver(), 'the traversal');
+    await act(async () => {
+      root.render(<ThreadWithView view={false} />);
+    });
+
+    expect(closeView).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(String(pageOf())).toMatch(/^thread:/);
+  });
+
+  it('writes nothing back under the cap, where every entry under the view is still kept', async () => {
+    await openViewOverThread();
+    const push = vi.spyOn(history, 'pushState');
+
+    act(() => closeOver());
+    await vi.waitFor(() => expect(closeView).toHaveBeenCalledTimes(1), {
+      timeout: FRAME_STEP_MS * 8,
+    });
+
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

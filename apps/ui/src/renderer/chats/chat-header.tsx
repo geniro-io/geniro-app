@@ -5,6 +5,7 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
+  Circle,
   Cpu,
   Download,
   Ellipsis,
@@ -81,6 +82,7 @@ import {
 import type { SystemChatSource } from './system-chat';
 import type { SystemChatAction } from './system-chat-actions';
 import { leadFirst } from './team-root';
+import { AWAITING_REPLY_TEXT, threadStateOf } from './thread-state';
 import {
   clockMs,
   formatDuration,
@@ -370,11 +372,12 @@ function flagBesideOf(
   return deciding && !archived && isWorkingFilterStatus(status);
 }
 
-function pillReadingOf({
+export function pillReadingOf({
   status,
   awaiting,
   archived,
   deciding,
+  awaitingReply,
   waits,
   activity,
 }: {
@@ -382,6 +385,7 @@ function pillReadingOf({
   awaiting: RowAwaiting | null;
   archived: boolean;
   deciding: boolean;
+  awaitingReply: boolean;
   waits: ThreadWaits;
   activity: string | null;
 }): PillReading {
@@ -397,6 +401,16 @@ function pillReadingOf({
   }
   if (deciding && status !== 'needs-input' && !isWorkingFilterStatus(status)) {
     return DECIDING_PILL;
+  }
+  if (threadStateOf({ status, awaitingReply }).kind === 'awaiting-reply') {
+    return {
+      label: AWAITING_REPLY_TEXT,
+      icon: Circle,
+      glyphClass: 'text-hint',
+      spin: false,
+      ground: null,
+      settled: true,
+    };
   }
   const label = threadStatusPhrase({ ...waits, status, awaiting, activity });
   const meta = RUN_STATUS_META[status];
@@ -975,6 +989,7 @@ export function ChatHeader({
   activity = null,
   archived = false,
   deciding = false,
+  awaitingReply = false,
   onUnarchive,
   onSearch,
   onTimeline,
@@ -1072,6 +1087,8 @@ export function ChatHeader({
   archived?: boolean;
   /** A decision waits on the user (`deciding`), as the Chats list and the Inbox read it: the pill alone once nothing runs, a flag beside the live pill while something does. */
   deciding?: boolean;
+  /** The manager waits on this thread's reply, as its command center card says. */
+  awaitingReply?: boolean;
   onUnarchive?: () => void;
   onSearch?: () => void;
   onTimeline?: () => void;
@@ -1124,6 +1141,7 @@ export function ChatHeader({
     awaiting,
     archived,
     deciding,
+    awaitingReply,
     waits,
     activity,
   });
@@ -1522,7 +1540,7 @@ export function ChatHeader({
               aria-label={`${systemSource.prefix}: ${systemSource.label}`}
               onClick={systemSource.onOpen}>
               <Undo2 aria-hidden="true" />
-              Open the thread
+              {systemSource.action}
             </Button>
           )}
           {whereShown ? (

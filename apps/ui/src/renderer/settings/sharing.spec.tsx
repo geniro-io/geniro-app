@@ -421,6 +421,59 @@ describe('Settings → Sharing', () => {
     expect(api.listShares.mock.calls.length).toBeGreaterThan(listsBefore);
   });
 
+  it('keeps the state column as wide as its widest word while a check runs, so nothing beside it moves', async () => {
+    install({
+      destinations: [GCS],
+      defaultDestinationId: 'company',
+      agentsMayShare: false,
+      autoRevokeAfterDays: null,
+    });
+    let answer: (value: ShareCheckResultDto) => void = () => undefined;
+    const api = fakeApi();
+    api.checkShareDestination.mockImplementation(
+      () =>
+        new Promise<ShareCheckResultDto>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await render(api);
+    const reserved = (): string[] =>
+      [
+        ...container.querySelectorAll<HTMLElement>(
+          '[data-slot="sharing-place-status-word"] [data-word]',
+        ),
+      ].map((word) => word.dataset.word ?? '');
+    const glyphBox = (): string =>
+      container.querySelector('[role="status"] > span')?.className ?? '';
+    const every = [
+      'Not checked',
+      'Checking…',
+      'Signed in',
+      'Sign-in required',
+      'Check failed',
+      'Sign-in not set up',
+    ];
+
+    expect(reserved().sort()).toEqual([...every].sort());
+    const idle = glyphBox();
+    expect(idle).toContain('size-[14px]');
+
+    await press(button('Check'));
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Checking…',
+    );
+    expect(reserved().sort()).toEqual([...every].sort());
+    expect(glyphBox()).toBe(idle);
+
+    await act(async () => {
+      answer({ state: 'check-failed', detail: 'gone', signIn: null });
+    });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe(
+      'Check failed',
+    );
+    expect(glyphBox()).toBe(idle);
+  });
+
   it('says a failed check without offering a sign-in that could not help', async () => {
     install({
       destinations: [GCS],

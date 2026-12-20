@@ -446,6 +446,9 @@ export function App(): React.JSX.Element {
     string,
     BoardWait
   > | null>(null);
+  const [awaitingReply, setAwaitingReply] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   // The app's ONE capabilities read, provided around every view — the whole
   // answer, and the agent identities out of it — so no screen reads it again.
   const capabilities = useCapabilities(apis?.capabilities ?? null);
@@ -1607,6 +1610,7 @@ export function App(): React.JSX.Element {
                                 onActiveRunChange={setOpenRunId}
                                 heldRunIds={heldRuns.runIds}
                                 boardWaits={boardWaits}
+                                awaitingReplyRunIds={awaitingReply}
                                 onDismissDecision={(runId) =>
                                   dismissBoardFinish(commandCenterStore, runId)
                                 }
@@ -1787,6 +1791,7 @@ export function App(): React.JSX.Element {
                                 client={clientRef.current}
                                 store={commandCenterStore}
                                 onBoardWaits={setBoardWaits}
+                                onAwaitingReply={setAwaitingReply}
                               />
                             )}
                             {commandCenterMounted && handle !== null ? (

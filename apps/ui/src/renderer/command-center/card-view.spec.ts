@@ -75,14 +75,14 @@ function cardOf(
 }
 
 describe('attentionOf', () => {
-  it('puts a failed thread or one held at an approval among the blocked', () => {
+  it('puts a failed thread among the blocked and one held at an approval among those waiting on the user', () => {
     expect(attentionOf(cardOf({ status: 'failed' }), NOW)).toBe('blocked');
     expect(
       attentionOf(
         cardOf({ awaiting: 'approval', column: 'waiting', status: 'running' }),
         NOW,
       ),
-    ).toBe('blocked');
+    ).toBe('question');
   });
 
   it('puts a running thread among the working', () => {
@@ -91,10 +91,10 @@ describe('attentionOf', () => {
     ).toBe('working');
   });
 
-  it('puts a finished thread with only monitors out in the working column among the monitoring', () => {
+  it('counts a finished thread with only monitors out under Working, as its chat-list row does', () => {
     expect(
       attentionOf(cardOf({ column: 'working', monitorsOpen: 1 }), NOW),
-    ).toBe('monitoring');
+    ).toBe('working');
   });
 
   it('keeps a thread in the working column with a sub-agent or a held turn among the working', () => {
@@ -125,13 +125,13 @@ describe('attentionOf', () => {
     ).toBe('question');
   });
 
-  it('puts a still thread the manager awaits a reply from among the working', () => {
+  it('puts a still thread the manager awaits a reply from among the quiet, never the working', () => {
     expect(
       attentionOf(
         cardOf({ awaitingReply: true, lastAt: NOW - 25 * HOUR }),
         NOW,
       ),
-    ).toBe('working');
+    ).toBe('quiet');
   });
 
   it('calls a still thread quiet within a day and inactive after', () => {
@@ -169,15 +169,16 @@ describe('ATTENTION_ORDER', () => {
     expect(ATTENTION_ORDER[ATTENTION_ORDER.length - 1]).toBe('done');
   });
 
-  it('stands monitoring right after working', () => {
-    expect(
-      ATTENTION_ORDER.indexOf('monitoring') -
-        ATTENTION_ORDER.indexOf('working'),
-    ).toBe(1);
-    expect(BLOCK_ATTENTION_ORDER.slice(0, 2)).toEqual([
+  it('gives a monitor or a command no band of its own: both wait under Working', () => {
+    expect(ATTENTION_ORDER).toEqual([
+      'blocked',
+      'question',
       'working',
-      'monitoring',
+      'quiet',
+      'inactive',
+      'done',
     ]);
+    expect(BLOCK_ATTENTION_ORDER[0]).toBe('working');
   });
 });
 
@@ -208,15 +209,6 @@ describe('orderByAttention', () => {
       'middle-start',
       'old-start-just-spoke',
     ]);
-  });
-
-  it('stands monitoring threads newest started first, whichever spoke last', () => {
-    expect(
-      orderByAttention([
-        entry('old-start-just-spoke', 'monitoring', 0, 9),
-        entry('new-start-quiet-a-while', 'monitoring', 2, 1),
-      ]).map((item) => item.id),
-    ).toEqual(['new-start-quiet-a-while', 'old-start-just-spoke']);
   });
 
   it('keeps working threads started at the same moment in one fixed order, whichever spoke last', () => {
@@ -286,12 +278,12 @@ describe('statusTextOf', () => {
       'Failed',
     );
     expect(
-      statusTextOf(card({ awaiting: 'approval' }), 'waiting', 'blocked'),
+      statusTextOf(card({ awaiting: 'approval' }), 'waiting', 'question'),
     ).toBe('Needs your approval');
     expect(
       statusTextOf(card({ awaiting: 'question' }), 'waiting', 'question'),
     ).toBe('Needs your answer');
-    expect(statusTextOf(card({ awaitingReply: true }), 'idle', 'working')).toBe(
+    expect(statusTextOf(card({ awaitingReply: true }), 'idle', 'quiet')).toBe(
       'Awaiting reply',
     );
     expect(
@@ -359,15 +351,15 @@ describe('threadCardViewOf — a run live in the working column', () => {
   const viewOf = (over: Parameters<typeof cardOf>[0]) =>
     threadCardViewOf(live(over), null, [], new Map(), NOW);
 
-  it('reads a finished run with only monitors out as on a monitor', () => {
+  it('reads a finished run with only monitors out as on a monitor, counted under Working', () => {
     const view = viewOf({ monitorsOpen: 1 });
     expect(view).toMatchObject({
       status: 'monitoring',
       statusText: 'On a monitor',
-      attention: 'monitoring',
+      attention: 'working',
       glyph: 'monitoring',
     });
-    expect(isWorkingThread(view)).toBe(false);
+    expect(isWorkingThread(view)).toBe(true);
     expect(viewOf({ monitorsOpen: 2 }).statusText).toBe('On 2 monitors');
   });
 
@@ -815,10 +807,16 @@ describe('sameThreadIdentities', () => {
 });
 
 describe('isWorkingThread', () => {
-  it('counts a thread only in the working status', () => {
-    expect(isWorkingThread({ status: 'working' })).toBe(true);
-    for (const status of ['waiting', 'idle', 'done', 'failed'] as const) {
-      expect(isWorkingThread({ status })).toBe(false);
+  it('counts a thread only in the Working band', () => {
+    expect(isWorkingThread({ attention: 'working' })).toBe(true);
+    for (const attention of [
+      'question',
+      'quiet',
+      'inactive',
+      'done',
+      'blocked',
+    ] as const) {
+      expect(isWorkingThread({ attention })).toBe(false);
     }
   });
 });

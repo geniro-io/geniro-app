@@ -2026,3 +2026,32 @@ describe('ChatListItem — the freeze log names a press on the row', () => {
     expect(controlOf(row)).toBe('chat-row');
   });
 });
+
+describe('ChatListItem — a thread the manager awaits a reply from', () => {
+  it('reads Awaiting reply on its glyph and second line, as its header and card say, not its finished state', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ status: 'completed', awaitingReply: true })} />,
+    );
+    const glyph = container.querySelector<HTMLElement>(
+      '[data-slot="chat-row-glyph"]',
+    )!;
+    expect(glyph.dataset.status).toBe('awaiting-reply');
+    expect(
+      glyph.querySelector('[role="img"]')!.getAttribute('aria-label'),
+    ).toBe('Awaiting reply');
+    expect(container.textContent).toContain('awaiting reply');
+    expect(container.textContent).not.toContain(
+      'All checks passed on the auth module.',
+    );
+  });
+
+  it('keeps a working thread’s own state though the manager awaits its reply', async () => {
+    const container = await mount(
+      <ChatListItem {...props({ status: 'running', awaitingReply: true })} />,
+    );
+    expect(
+      container.querySelector<HTMLElement>('[data-slot="chat-row-glyph"]')!
+        .dataset.status,
+    ).toBe('running');
+  });
+});

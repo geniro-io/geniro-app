@@ -4824,15 +4824,16 @@ describe('the model a call’s callee runs on', () => {
     describe('as the clock grows and the screen turns', () => {
       const READINGS = 'call-header-readings';
       const wraps = (): boolean =>
-        classes('[data-slot="call-header-figures"]').contains(
-          'max-sm:flex-wrap',
-        );
+        container
+          .querySelector('[data-slot="call-header-figures"]')
+          ?.classList.contains('max-sm:flex-wrap') ?? false;
       const modelGone = (): boolean =>
         classes('[data-slot="call-model"]').contains('max-sm:max-w-0');
 
       async function renderWithObservers(phone: number): Promise<{
         engine: ReturnType<typeof installLoopResizeObserver>;
         nextFrame: () => Promise<void>;
+        pendingFrames: () => number;
         growClock: () => Promise<void>;
       }> {
         const { api } = agentsApiStub();
@@ -4895,7 +4896,12 @@ describe('the model a call’s callee runs on', () => {
         };
         await act(async () => engine.run());
         await nextFrame();
-        return { engine, nextFrame, growClock };
+        return {
+          engine,
+          nextFrame,
+          pendingFrames: () => frames.size,
+          growClock,
+        };
       }
 
       it('moves the chip above the readings and back in the frame the clock grew, with no ResizeObserver loop error', async () => {
@@ -4941,6 +4947,48 @@ describe('the model a call’s callee runs on', () => {
         await act(async () => engine.run());
 
         expect(engine.loopErrors).toEqual([]);
+      });
+
+      const measuredClusters = (cluster: Element): number =>
+        vi
+          .mocked(window.getComputedStyle)
+          .mock.calls.filter(([element]) => element === cluster).length;
+
+      it('stops watching the readings when the row goes', async () => {
+        await renderWithObservers(390);
+        const readings = container.querySelector(`[data-slot="${READINGS}"]`)!;
+        const cluster = container.querySelector(
+          '[data-slot="call-header-figures"]',
+        )!;
+        await act(async () => root.unmount());
+        vi.mocked(window.getComputedStyle).mockClear();
+
+        readings.firstElementChild!.textContent += ' ';
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(measuredClusters(cluster)).toBe(0);
+      });
+
+      it('takes back the frame it asked for and watches nothing when the row goes', async () => {
+        const { engine, nextFrame, pendingFrames } =
+          await renderWithObservers(390);
+        const cluster = container.querySelector(
+          '[data-slot="call-header-figures"]',
+        )!;
+        headerNow = 360 - 32;
+        await act(async () => engine.run());
+        expect(pendingFrames(), 'the turned screen asked for a frame').toBe(1);
+
+        await act(async () => root.unmount());
+        expect(pendingFrames(), 'the frame goes with the row').toBe(0);
+        vi.mocked(window.getComputedStyle).mockClear();
+        await nextFrame();
+        headerNow = 440 - 32;
+        await act(async () => engine.run());
+
+        expect(pendingFrames(), 'a turned screen asks for nothing').toBe(0);
+        expect(measuredClusters(cluster)).toBe(0);
       });
 
       it('watches the line break of the header for its width, never the header whose height the wrap changes', async () => {

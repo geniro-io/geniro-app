@@ -724,7 +724,13 @@ function cardNotes({
     ...(notFolded === 0
       ? []
       : [
-          `${notFolded} of ${folded + notFolded} analysed runs were not read in time, so the card's figures cover only the rest${
+          `${
+            folded > 0
+              ? `${notFolded} of ${folded + notFolded} analysed runs ${notFolded === 1 ? 'was' : 'were'} not read in time, so the card's figures cover only the rest`
+              : notFolded === 1
+                ? 'The analysed run was not read in time, so the card has no figures'
+                : `None of the ${notFolded} analysed runs were read in time, so the card has no figures`
+          }${
             unseen.length === 0
               ? ''
               : `, and ${unseen.join(', ')} ${unseen.length === 1 ? 'was' : 'were'} accepted without being checked against the unread runs, which the runs it read do not show`

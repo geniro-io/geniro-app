@@ -1060,7 +1060,7 @@ describe('AnalysisReportsService — a team card', () => {
         members: 2,
         notes: [
           expect.stringMatching(
-            /1 of 2 analysed runs were not read.*tail-only was accepted without being checked against the unread runs/,
+            /1 of 2 analysed runs was not read.*tail-only was accepted without being checked against the unread runs/,
           ),
         ],
       });
@@ -1074,7 +1074,9 @@ describe('AnalysisReportsService — a team card', () => {
         await report(card([REVIEWER], 'reviewer'), index, null),
       ).toMatchObject({
         status: 'recorded',
-        notes: [expect.stringContaining('1 of 2 analysed runs were not read')],
+        notes: [
+          "1 of 2 analysed runs was not read in time, so the card's figures cover only the rest",
+        ],
       });
       const filed = await report(card([REVIEWER]), index, null);
       expect(filed).toMatchObject({ status: 'recorded' });
@@ -1173,10 +1175,17 @@ describe('AnalysisReportsService — a team card', () => {
 
       expect(await report(card([REVIEWER]), index, null)).toMatchObject({
         status: 'recorded',
-        notes: [expect.stringContaining('2 of 2 analysed runs were not read')],
+        notes: [
+          expect.stringMatching(
+            /^None of the 2 analysed runs were read in time, so the card has no figures, and reviewer was accepted without being checked/,
+          ),
+        ],
       });
       expect(await report(card([]), index, null)).toMatchObject({
         status: 'recorded',
+        notes: [
+          'None of the 2 analysed runs were read in time, so the card has no figures',
+        ],
       });
       for (const { payload } of written) {
         expect(payload).toMatchObject({ teamStats: null, notFolded: 2 });
@@ -2932,6 +2941,9 @@ describe('AnalysisReportsService — a card whose runs stopped folding partway t
 
     expect(await report(card([assessed('reviewer')]))).toMatchObject({
       status: 'recorded',
+      notes: [
+        "138 of 140 analysed runs were not read in time, so the card's figures cover only the rest",
+      ],
     });
     expect(written[0]?.payload).toMatchObject({
       notFolded: RUNS - FOLDED,

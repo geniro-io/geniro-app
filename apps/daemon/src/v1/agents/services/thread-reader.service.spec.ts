@@ -3997,6 +3997,43 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(clock - START).toBeLessThanOrEqual(window + 1_000);
     });
 
+    it('hands back the row of every run it had no time to fold, so the team copy of each one stays readable', async () => {
+      foldTakes(1_000);
+
+      const folds = await reader.cardFolds(analysed, rows, START);
+
+      const late = folds.filter(({ late: unread }) => unread === true);
+      expect(late.length).toBeGreaterThan(1);
+      for (const fold of late) {
+        expect(fold.folded).toBeNull();
+        expect(fold.run).toBe(
+          rows.find((row) => row.analysed.runId === fold.analysed.runId)?.run,
+        );
+      }
+    });
+
+    it('leaves a run without its row when the row was not read either, and a deleted run as it was', async () => {
+      foldTakes(1_000);
+      const unreadRows = rows.map((row, at) =>
+        at === 0
+          ? { analysed: row.analysed, run: null }
+          : at < 50
+            ? row
+            : { analysed: row.analysed, run: null, late: true as const },
+      );
+
+      const folds = await reader.cardFolds(analysed, unreadRows, START);
+
+      expect(folds[0]).toEqual({
+        analysed: analysed[0],
+        run: null,
+        folded: null,
+      });
+      expect(folds.slice(1, 50).some(({ late }) => late === true)).toBe(true);
+      expect(folds.slice(50).every(({ late }) => late === true)).toBe(true);
+      expect(folds.slice(50).filter(({ run }) => run !== null)).toEqual([]);
+    });
+
     it('hands the fold the instant the card’s GitHub reads end at', async () => {
       const fold = vi
         .spyOn(ThreadReaderService.prototype, 'foldRuns')

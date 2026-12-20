@@ -2,6 +2,7 @@ import type { EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { MemoryService } from '../../memory/services/memory.service';
+import type { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import type { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { Item } from '../../runs/entity/item.entity';
 import type { Run } from '../../runs/entity/run.entity';
@@ -33,14 +34,22 @@ import {
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
+import type { WallTurnDao } from '../dao/wall-turn.dao';
 import type { CardPullRequest } from '../utils/team-runs-fold';
+import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
+import type { AgentAdapterRegistry } from './agent-adapter.registry';
 import {
   AnalysisReportsService,
   checkItems,
   checkMembers,
   checkToolItems,
 } from './analysis-reports.service';
-import type { ThreadReaderService } from './thread-reader.service';
+import type { RunKindRowsCache } from './run-kind-rows.cache';
+import type { RunOutcomeHistoryService } from './run-outcome-history.service';
+import {
+  LIFECYCLE_READ_MARGIN_MS,
+  ThreadReaderService,
+} from './thread-reader.service';
 import type { ThreadTimelineService } from './thread-timeline.service';
 
 const PATCH_NOT_KEPT =
@@ -2735,5 +2744,169 @@ describe('AnalysisReportsService — the instruction review', () => {
 
     expect(await report({})).toMatchObject({ status: 'recorded' });
     expect(written[0]?.payload).not.toHaveProperty('instructionReview');
+  });
+});
+
+describe('AnalysisReportsService — a card whose runs stopped folding partway through many', () => {
+  const BEGAN = 30_000_000;
+  const RUNS = 140;
+  const FOLDED = 2;
+  const window = toolCallHandBackMs(60_000) - LIFECYCLE_READ_MARGIN_MS;
+  const LAST = `run-${RUNS - 1}`;
+  const analysed = Array.from({ length: RUNS }, (_, at) => ({
+    runId: `run-${at}`,
+    snapshotSeq: 10,
+    working: false,
+  }));
+  const assessed = (name: string): MemberAssessment => ({
+    ...REVIEWER,
+    member: name,
+    evidence: [{ runId: 'run-0', seq: 3, quote: 'reading the diff again' }],
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function reporter(copyOfLastRun: string) {
+    let clock = BEGAN;
+    vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    const shape = folded('shape');
+    const threads = new ThreadReaderService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      {
+        getById: (runId: string) =>
+          Promise.resolve({
+            id: runId,
+            title: `Run ${runId}`,
+            createdAt: new Date(1_000),
+            teamSnapshot: runId === LAST ? copyOfLastRun : TEAM_COPY,
+          } as Run),
+      } as unknown as RunDao,
+      {} as ItemDao,
+      {
+        read: () => {
+          clock += Math.ceil(window / (FOLDED + 1));
+          return Promise.resolve({
+            fold: {
+              turns: shape.turns,
+              lanes: shape.lanes,
+              calls: [],
+              totals: { costUsd: 2 },
+            },
+            timeline: shape.timeline,
+          });
+        },
+      } as unknown as ThreadTimelineService,
+      {
+        shortestToolCallDeadlineMs: () => 60_000,
+      } as unknown as AgentAdapterRegistry,
+      {
+        nodeSums: () => Promise.resolve(new Map()),
+        nodeTurnsBySeq: () => Promise.resolve(new Map()),
+      } as unknown as WallTurnDao,
+      {} as RunOutcomeHistoryService,
+      { rowsOf: () => Promise.resolve([]) } as unknown as RunKindRowsCache,
+      {} as ProjectScopeService,
+      {} as ProjectInstructionChangeDao,
+    );
+    vi.spyOn(threads, 'cardPullRequests').mockResolvedValue(new Map());
+    const written: { kind: string; payload: object }[] = [];
+    const service = new AnalysisReportsService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      {} as RunDao,
+      {
+        existingSeqs: (_runId: string, seqs: number[]) =>
+          Promise.resolve(new Set(seqs)),
+      } as unknown as ItemDao,
+      {} as ThreadTimelineService,
+      { enabled: true } as MemoryService,
+      threads,
+      {} as ProjectScopeService,
+    );
+    return {
+      written,
+      report: (call: RecommendationsCall) => {
+        clock = BEGAN;
+        return reportOf(
+          service.sinkFor(
+            {
+              analysisRunId: 'analysis',
+              sourceRunId: 'run-0',
+              snapshotSeq: 10,
+              sourceWorking: false,
+              team: { slug: 'dev-team', runs: analysed },
+            },
+            (kind, payload) => {
+              written.push({ kind, payload });
+              return Promise.resolve({ seq: 40 } as ItemWire);
+            },
+          ),
+        )(call, null, null);
+      },
+    };
+  }
+
+  const card = (members: MemberAssessment[], node?: string) => ({
+    whole: {
+      hotspots:
+        node === undefined
+          ? []
+          : [
+              {
+                title: 'It holds a run',
+                node,
+                why: 'It is slow',
+                items: ['W-1'],
+              },
+            ],
+      items: [ITEM],
+      members,
+    },
+  });
+
+  it('stops the real fold after the runs it had time for and files the card on those', async () => {
+    const { report, written } = reporter(TEAM_COPY);
+
+    expect(await report(card([assessed('reviewer')]))).toMatchObject({
+      status: 'recorded',
+    });
+    expect(written[0]?.payload).toMatchObject({
+      notFolded: RUNS - FOLDED,
+      teamStats: { runs: FOLDED },
+    });
+  });
+
+  it('still refuses a member, and a hotspot naming one, that no run’s team had, however many runs were left unread', async () => {
+    const { report, written } = reporter(TEAM_COPY);
+
+    expect(
+      await report(card([assessed('reviewer'), assessed('ghost')])),
+    ).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('member ghost took no turn'),
+    });
+    expect(await report(card([assessed('reviewer')], 'ghost'))).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        'hotspot "It holds a run" names member ghost',
+      ),
+    });
+    expect(written).toEqual([]);
+  });
+
+  it('accepts a member, and a hotspot naming it, that only the team copy of the last unread run has', async () => {
+    const lastOnly = teamSnapshotOf(
+      teamOf([member('reviewer'), member('last-run-only')]),
+    );
+    const { report, written } = reporter(lastOnly);
+
+    expect(
+      await report(card([assessed('reviewer'), assessed('last-run-only')])),
+    ).toMatchObject({ status: 'recorded', members: 2 });
+    expect(
+      await report(card([assessed('reviewer')], 'last-run-only')),
+    ).toMatchObject({ status: 'recorded' });
+    expect(written).toHaveLength(2);
   });
 });

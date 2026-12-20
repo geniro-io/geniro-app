@@ -1174,14 +1174,27 @@ export class ThreadReaderService {
 
   /**
    * The analysed runs folded for the card's figures, in the same time: the
-   * runs it had no time for come back late.
+   * runs it had no time for come back late, each with the row `rows` read for
+   * it, so a late run has no `run` only when its row was not read either.
    */
-  cardFolds(
+  async cardFolds(
     analysedRuns: readonly AnalysedRun[],
     rows: readonly Pick<RunFold, 'analysed' | 'run' | 'late'>[],
     startedAt: number,
   ): Promise<RunFold[]> {
-    return this.foldRuns(analysedRuns, rows, this.lifecycleDeadline(startedAt));
+    const folds = await this.foldRuns(
+      analysedRuns,
+      rows,
+      this.lifecycleDeadline(startedAt),
+    );
+    return folds.map((fold, at) => {
+      const row = rows[at];
+      return fold.late === true &&
+        fold.run === null &&
+        row?.analysed.runId === fold.analysed.runId
+        ? { ...fold, run: row.run }
+        : fold;
+    });
   }
 
   /**

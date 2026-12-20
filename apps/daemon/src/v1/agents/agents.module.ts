@@ -81,6 +81,7 @@ import { ApprovalRegistry } from './services/approval-registry';
 import { ArchiveLessonsRegistry } from './services/archive-lessons.registry';
 import { ArtifactBroker } from './services/artifact.broker';
 import { ArtifactPageService } from './services/artifact-page.service';
+import { ArtifactPreviewService } from './services/artifact-preview.service';
 import { ArtifactStoreService } from './services/artifact-store.service';
 import { AttachmentStoreService } from './services/attachment-store.service';
 import { AutopilotSlotHolds } from './services/autopilot-slot-holds.service';
@@ -429,6 +430,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunLiveWork,
     AutopilotSlotHolds,
     ArtifactPageService,
+    ArtifactPreviewService,
     PlanBroker,
     NotifyBroker,
     CacheResetService,
@@ -920,6 +922,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     QuestionAttachmentsService,
     // For v1/shares, which encrypts the same document a saved file carries.
     ArtifactPageService,
+    ArtifactPreviewService,
     PlanBroker,
     NotifyBroker,
     PartialStreamService,

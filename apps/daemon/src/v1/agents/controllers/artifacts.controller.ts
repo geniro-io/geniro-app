@@ -3,6 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import type { FastifyReply } from 'fastify';
 
 import { ArtifactPageService } from '../services/artifact-page.service';
+import { ArtifactPreviewService } from '../services/artifact-preview.service';
 import {
   ARTIFACT_PAGE_CSP,
   ARTIFACT_RESPONSE_HEADERS,
@@ -38,7 +39,23 @@ import {
 @ApiExcludeController()
 @Controller('v1/artifacts')
 export class ArtifactsController {
-  constructor(private readonly pages: ArtifactPageService) {}
+  constructor(
+    private readonly pages: ArtifactPageService,
+    private readonly previews: ArtifactPreviewService,
+  ) {}
+
+  /**
+   * A page `show_artifact` previews: held in memory under a one-time key while
+   * the Mac's window draws it, served as the framed page is, then gone.
+   */
+  @Get('preview/:previewId')
+  preview(
+    @Param('previewId') previewId: string,
+    @Query('key') key: string | undefined,
+    @Res() reply: FastifyReply,
+  ): void {
+    this.send(reply, this.previews.page(previewId, key ?? ''), false);
+  }
 
   @Get(':runId/:artifactId')
   page(
@@ -63,6 +80,38 @@ export class ArtifactsController {
           key ?? '',
         )
       : this.pages.page(runId, artifactId, Number(version ?? '1'), key ?? '');
+    this.send(reply, html, wantsRaw);
+  }
+
+  /**
+   * One audio or video file a page plays, a range at a time — see
+   * `ArtifactPageService.mediaResponse` for what is sent.
+   */
+  @Get(':runId/:artifactId/media/:file')
+  media(
+    @Param('runId') runId: string,
+    @Param('artifactId') artifactId: string,
+    @Param('file') file: string,
+    @Query('key') key: string | undefined,
+    @Headers('range') range: string | undefined,
+    @Res() reply: FastifyReply,
+  ): void {
+    const { status, headers, body } = this.pages.mediaResponse(
+      runId,
+      artifactId,
+      key ?? '',
+      file,
+      range,
+    );
+    void reply.code(status).headers(headers).send(body);
+  }
+
+  /** A page, or the one 404 every failure answers, under the page's own headers. */
+  private send(
+    reply: FastifyReply,
+    html: string | null,
+    wantsRaw: boolean,
+  ): void {
     if (html === null) {
       // Plain text, and the same answer for every way this can fail — see
       // `ArtifactPageService.page`.
@@ -102,28 +151,5 @@ export class ArtifactsController {
         wantsRaw ? ARTIFACT_PAGE_CSP : ARTIFACT_SERVED_PAGE_CSP,
       )
       .send(html);
-  }
-
-  /**
-   * One audio or video file a page plays, a range at a time — see
-   * `ArtifactPageService.mediaResponse` for what is sent.
-   */
-  @Get(':runId/:artifactId/media/:file')
-  media(
-    @Param('runId') runId: string,
-    @Param('artifactId') artifactId: string,
-    @Param('file') file: string,
-    @Query('key') key: string | undefined,
-    @Headers('range') range: string | undefined,
-    @Res() reply: FastifyReply,
-  ): void {
-    const { status, headers, body } = this.pages.mediaResponse(
-      runId,
-      artifactId,
-      key ?? '',
-      file,
-      range,
-    );
-    void reply.code(status).headers(headers).send(body);
   }
 }

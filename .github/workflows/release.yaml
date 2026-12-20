@@ -99,17 +99,16 @@ jobs:
           git fetch origin develop:refs/remotes/origin/develop || echo "No develop branch yet: the merge-shape check does not apply."
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/guard-stable.mjs origin/develop
 
+      # released=true only on semantic-release's "Created tag" line. A run queued
+      # behind a newer push finds the branch moved on and publishes nothing
+      # ("behind the remote one"): green, and the newest run releases every
+      # commit since the last tag. A line it does not know fails the step.
       - name: Up version
         id: semantic
         run: |
-          OUTPUT=$(pnpm run up-versions)
-          echo "$OUTPUT"
-
-          if echo "$OUTPUT" | grep -q "no new version is released"; then
-            echo "released=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "released=true" >> "$GITHUB_OUTPUT"
-          fi
+          set -euo pipefail
+          pnpm run up-versions 2>&1 | tee "$RUNNER_TEMP/up-versions.log"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/release/semantic-outcome.mjs "$RUNNER_TEMP/up-versions.log" >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

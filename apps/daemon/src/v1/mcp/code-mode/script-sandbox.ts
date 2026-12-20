@@ -41,12 +41,17 @@ export interface ScriptError {
   kind: ScriptErrorKind;
   message: string;
   line?: number;
+  /** The row id of the call whose error answer the script handed on (kind `tool` or `denied`). */
+  callId?: string;
 }
 
 /** How a call the script made ended, as the script sees it. */
 export type ScriptCallAnswer =
   | { ok: true; value: unknown }
-  | { ok: false; error: { kind: 'tool' | 'denied'; message: string } };
+  | {
+      ok: false;
+      error: { kind: 'tool' | 'denied'; message: string; callId?: string };
+    };
 
 export type ScriptOutcome =
   { ok: true; value: unknown } | { ok: false; error: ScriptError };
@@ -246,14 +251,15 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     } else if (error.name === 'SyntaxError') {
       kind = compiling ? 'syntax' : 'runtime';
       if (!compiling && /at parse \\(native\\)/.test(stack)) {
-        text = 'JSON.parse: ' + message + ' — JSON.parse was given something that is not JSON text; geniro.<tool>() already resolves with parsed data, so its result needs no JSON.parse';
+        text = 'JSON.parse: ' + message + ' — JSON.parse was given something that is not whole JSON text. geniro.<tool>() already resolves with parsed data; only the joined text of every part of one document (pageKind "jsonChunk", read by its next until lastPart) is JSON, and a "textChunk" is plain text; in an analysis, geniro.readAnalyzedValue(input) joins and parses them';
       }
     } else if (['tool', 'denied', 'calls'].includes(error.kind)) {
       kind = error.kind;
     }
     const quoted = (kind === 'runtime' || kind === 'syntax') && line !== undefined;
     const full = quoted ? text + lineNote(line) : text;
-    finish({ t: 'fail', error: line === undefined ? { kind, message: full } : { kind, message: full, line } });
+    const handedOn = (kind === 'tool' || kind === 'denied') && typeof error.callId === 'string' ? { callId: error.callId } : {};
+    finish({ t: 'fail', error: line === undefined ? { kind, message: full, ...handedOn } : { kind, message: full, line, ...handedOn } });
   };
   let waitingLine = () => undefined;
   const failIfStuck = () => {
@@ -406,7 +412,11 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
         handle.dispose();
       }
     } else {
-      const handle = errorHandle(error.message, { name: 'GeniroToolError', kind: error.kind });
+      const fields = { name: 'GeniroToolError', kind: error.kind };
+      const handle = errorHandle(
+        error.message,
+        typeof error.callId === 'string' ? { ...fields, callId: error.callId } : fields,
+      );
       deferred.reject(handle);
       handle.dispose();
     }

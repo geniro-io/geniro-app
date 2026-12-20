@@ -209,6 +209,10 @@ import {
   adapterQuestionOf,
   asksForSecret,
 } from '../../agents/utils/card-questions';
+import {
+  CarriedCompactionRows,
+  withCompactionTurnMark,
+} from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
@@ -331,6 +335,7 @@ import {
 } from '../../agents/utils/session-replacement-notes';
 import { createSessionIdSaver } from '../../agents/utils/session-saver';
 import {
+  snapshotAgentKinds,
   snapshotNodePoolProfiles,
   snapshotPoolKinds,
 } from '../../agents/utils/snapshot-config-dirs';
@@ -368,6 +373,7 @@ import {
   endsCliTimedTurn,
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
+import { refuseWithheldCommand } from '../../agents/utils/withheld-commands';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -1548,6 +1554,51 @@ export class TeamExecutorService
    */
   private readonly carriedSummaries = new Map<string, string>();
 
+  /** Per run, the callers whose conversation a carried compaction is summarising. */
+  private readonly compactingCallers = new Map<string, Set<string>>();
+
+  /** Per run, the conversations (member, call) whose `/compact` turn is still writing rows. */
+  private readonly compactingRowOwners = new Map<string, Set<string>>();
+
+  private compactingRowsKey(payload: unknown): string | null {
+    if (typeof payload !== 'object' || payload === null) {
+      return null;
+    }
+    const { nodeId, callId } = payload as {
+      nodeId?: unknown;
+      callId?: unknown;
+    };
+    return typeof nodeId === 'string'
+      ? JSON.stringify([nodeId, typeof callId === 'string' ? callId : null])
+      : null;
+  }
+
+  private noteCompactingRows(runId: string, key: string, on: boolean): void {
+    const owners = this.compactingRowOwners.get(runId) ?? new Set<string>();
+    if (on) {
+      owners.add(key);
+      this.compactingRowOwners.set(runId, owners);
+      return;
+    }
+    owners.delete(key);
+    if (owners.size === 0) {
+      this.compactingRowOwners.delete(runId);
+    }
+  }
+
+  private noteCompacting(runId: string, caller: string, on: boolean): void {
+    const callers = this.compactingCallers.get(runId) ?? new Set<string>();
+    if (on) {
+      callers.add(caller);
+      this.compactingCallers.set(runId, callers);
+      return;
+    }
+    callers.delete(caller);
+    if (callers.size === 0) {
+      this.compactingCallers.delete(runId);
+    }
+  }
+
   /**
    * Per session key, the context a conversation held when it was first
    * measured after an automatic compaction ('pending' until then) — the member
@@ -2549,6 +2600,7 @@ export class TeamExecutorService
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
+    this.refuseWithheldCommandIn(teamSnapshotOf(runTeam), input.prompt);
     await this.assertMembersReady(runTeam);
     // Member settings are resolved HERE rather than per turn, for the same two
     // reasons `cwd` is: a bad config directory is a configuration mistake, so
@@ -3647,7 +3699,19 @@ export class TeamExecutorService
         'this run is archived — unarchive it to send a message',
       );
     }
+    if (run.teamSnapshot === null) {
+      await this.runTeams.teamOf(run, em);
+    }
+    this.refuseWithheldCommandIn(run.teamSnapshot, text);
     return run;
+  }
+
+  /** {@link refuseWithheldCommand} over every CLI a member or pool member of the team runs. */
+  private refuseWithheldCommandIn(snapshot: string | null, text: string): void {
+    refuseWithheldCommand(
+      text,
+      [...snapshotAgentKinds(snapshot)].map((kind) => this.adapterFor(kind)),
+    );
   }
 
   /**
@@ -3946,6 +4010,8 @@ export class TeamExecutorService
     this.approvals.sweepDeferred(runId);
     this.teamNotes?.forgetRun(runId);
     this.runOutcomes?.forgetRun(runId);
+    this.compactingCallers.delete(runId);
+    this.compactingRowOwners.delete(runId);
     this.flags?.forgetRun(runId);
     this.milestones?.forgetRun(runId);
     this.stages?.forget(runId);
@@ -4764,6 +4830,8 @@ export class TeamExecutorService
         conversationId: callerConversationOf(caller),
         callId: this.callBroker.callAnsweredBy(runId, caller),
       }),
+      compacting: (caller: string) =>
+        this.compactingCallers.get(runId)?.has(caller) === true,
     };
     const brokers = [this.runOutcomes, this.milestones].filter(
       (broker) => broker !== undefined,
@@ -7628,6 +7696,8 @@ export class TeamExecutorService
         images?: TurnImage[];
         poolMember?: number;
         compaction?: boolean;
+        /** Written ahead of a carried compaction's summary row, once it has one. */
+        compactionNotice?: string;
         trustedFolder?: string;
       } = {},
     ): Promise<{
@@ -8312,6 +8382,11 @@ export class TeamExecutorService
       // This turn's compaction, until the row recording it is written — the
       // chat path's `compactions`, for a member's or a callee's own window.
       const compactions = new CompactionRows();
+      const carriedRows =
+        extras.compaction === true &&
+        adapter.geniroCommandFor(AUTO_COMPACT_COMMAND)?.replacesSession === true
+          ? new CarriedCompactionRows()
+          : null;
       let compactingAnnounced = false;
       const announceCompacting = (on: boolean): void => {
         if (compactingAnnounced === on) {
@@ -8631,7 +8706,10 @@ export class TeamExecutorService
           // arms. Ephemeral: the durable row retires the tail below, and a
           // delegate's stream never reaches the member's tail.
           if (isLiveWordsEvent(event)) {
-            if (event.parentToolUseId === undefined) {
+            if (
+              event.parentToolUseId === undefined &&
+              !(carriedRows !== null && event.type === 'text_delta')
+            ) {
               this.partials.feed(runId, ownerKey, node.id, event);
             }
             return;
@@ -9034,7 +9112,32 @@ export class TeamExecutorService
               ...(callContext ? { callId: callContext.callId } : {}),
             });
           }
-          if (mapped) {
+          const rowOwner = {
+            nodeId: node.id,
+            ...(callContext ? { callId: callContext.callId } : {}),
+          };
+          if (carriedRows !== null && ended) {
+            for (const row of carriedRows.endingRows(
+              arrived === 'completed',
+              finalText,
+              { preTokens: lastContextTokens, trigger: 'auto' },
+            )) {
+              if (row.kind === 'system' && extras.compactionNotice) {
+                await persistItem(node.id, 'system', null, {
+                  message: extras.compactionNotice,
+                  severity: 'info',
+                  ...rowOwner,
+                });
+              }
+              await persistItem(node.id, row.kind, row.role, {
+                ...row.payload,
+                ...rowOwner,
+              });
+            }
+          }
+          if (carriedRows?.holds(event, mapped) === true) {
+            this.partials.retire(runId, ownerKey, node.id);
+          } else if (mapped) {
             // A callee sub-turn tags every streamed item with its callId so
             // the renderer can nest the whole sub-turn under its call block —
             // unambiguous even when parallel calls hit the SAME member.
@@ -10100,6 +10203,7 @@ export class TeamExecutorService
         | undefined,
       onStart: () => void,
     ): Promise<void> => {
+      let compactingRows: string | null = null;
       try {
         const percent = node.autoCompactPercent ?? null;
         const command = this.adapterFor(node.agent).geniroCommandFor(
@@ -10175,25 +10279,40 @@ export class TeamExecutorService
             }).catch(() => {});
           });
         };
-        const compaction = await beginAgentTurn(
-          node,
-          command.prompt,
-          callContext
-            ? { ...callContext, resumeSessionId: turn.sessionId }
-            : undefined,
-          {
-            ...(callContext ? {} : { resumeSessionId: turn.sessionId }),
-            compaction: true,
-          },
+        const compactingCaller = callerKey(
+          node.id,
+          callContext?.conversationId ?? null,
         );
-        compactionHandles.add(compaction.handle);
-        try {
-          await compaction.handle.done;
-          await drained();
-        } finally {
-          compactionHandles.delete(compaction.handle);
+        this.noteCompacting(runId, compactingCaller, true);
+        compactingRows = this.compactingRowsKey(owner);
+        if (compactingRows !== null) {
+          this.noteCompactingRows(runId, compactingRows, true);
         }
-        const result = compaction.finish();
+        let result: NodeTurnResult;
+        try {
+          const compaction = await beginAgentTurn(
+            node,
+            command.prompt,
+            callContext
+              ? { ...callContext, resumeSessionId: turn.sessionId }
+              : undefined,
+            {
+              ...(callContext ? {} : { resumeSessionId: turn.sessionId }),
+              compaction: true,
+              compactionNotice: autoCompactNotice(percent, turn.reading),
+            },
+          );
+          compactionHandles.add(compaction.handle);
+          try {
+            await compaction.handle.done;
+            await drained();
+          } finally {
+            compactionHandles.delete(compaction.handle);
+          }
+          result = compaction.finish();
+        } finally {
+          this.noteCompacting(runId, compactingCaller, false);
+        }
         if (result.outcome !== 'completed') {
           // Stopped or failed: nothing shrank, so the rule stays armed.
           return;
@@ -10216,7 +10335,6 @@ export class TeamExecutorService
             turn.sessionKey,
             'its conversation was compacted',
           );
-          sayCompacted();
           enqueue(async () => {
             // The CONVERSATION's figure: a call's own row for a callee, the
             // member's for its own conversation — never the other one.
@@ -10229,15 +10347,6 @@ export class TeamExecutorService
                   )
                 : this.nodeStateDao.forgetContext(runId, node.id, em)
             ).catch(() => {});
-            await persistItem(node.id, 'system', null, {
-              message:
-                'Conversation compacted. The agent starts fresh from the summary above; everything before it is no longer in its context.',
-              severity: 'info',
-              // TWIN PARSER: `apps/ui/src/renderer/chats/compaction-payload.ts`'s
-              // `conversationReplaced` — the chat twin is `commitCarriedCompaction`.
-              conversationReplaced: true,
-              ...owner,
-            }).catch(() => {});
           });
         } else {
           /**
@@ -10287,6 +10396,13 @@ export class TeamExecutorService
         this.logger.warn(
           `team run ${runId} member ${node.id} auto-compaction failed: ${err instanceof Error ? err.message : String(err)}`,
         );
+      } finally {
+        const written = compactingRows;
+        if (written !== null) {
+          enqueue(async () => {
+            this.noteCompactingRows(runId, written, false);
+          });
+        }
       }
     };
 
@@ -12894,9 +13010,18 @@ export class TeamExecutorService
         seq,
         kind,
         role,
-        payload,
+        payload: this.writesCompaction(runId, payload)
+          ? withCompactionTurnMark(kind, role, payload)
+          : payload,
         createdAt,
       },
+    );
+  }
+
+  private writesCompaction(runId: string, payload: unknown): boolean {
+    const key = this.compactingRowsKey(payload);
+    return (
+      key !== null && this.compactingRowOwners.get(runId)?.has(key) === true
     );
   }
 }

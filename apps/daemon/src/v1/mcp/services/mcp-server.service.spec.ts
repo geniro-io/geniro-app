@@ -227,7 +227,10 @@ import { attachTaskResultText } from '../tools/attach-task/attach-task.reader';
 import { PAGE_CONTENT_PREFACE } from '../tools/browser-shared/browser-outcome';
 import { createBrowserTools } from '../tools/browser-shared/browser-tools';
 import { detachTaskResultText } from '../tools/detach-task/detach-task.reader';
-import { EXECUTE_INDEX_BUDGET_CHARS } from '../tools/execute/execute.instructions';
+import {
+  EXECUTE_INDEX_BUDGET_CHARS,
+  GENIRO_PREFIX_RULE,
+} from '../tools/execute/execute.instructions';
 import { ExecuteTool } from '../tools/execute/execute.tool';
 import { GoalsTool } from '../tools/goals/goals.tool';
 import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
@@ -496,6 +499,14 @@ function service(
  * the boundary claims came to be missing from one side of a pair.
  */
 async function everyHostTool(): Promise<ToolListing[]> {
+  return (await everyHostEntries()).listings;
+}
+
+/** `everyHostTool`'s listings beside the index hint the real tools word for `execute`'s catalog. */
+async function everyHostEntries(): Promise<{
+  listings: ToolListing[];
+  indexHint: NonNullable<McpTool['indexHint']>;
+}> {
   const noop = async (): Promise<never> => {
     throw new Error('not called');
   };
@@ -618,11 +629,17 @@ async function everyHostTool(): Promise<ToolListing[]> {
     ).tools;
   const review = await listedOn('run-1');
   const reflection = await listedOn('run-lessons');
-  return [
-    ...new Map(
-      [...review, ...reflection].map((tool) => [tool.name, tool]),
-    ).values(),
-  ];
+  const entries = (server as unknown as { tools: readonly McpTool[] }).tools;
+  return {
+    listings: [
+      ...new Map(
+        [...review, ...reflection].map((tool) => [tool.name, tool]),
+      ).values(),
+    ],
+    indexHint: (name) =>
+      entries.map((entry) => entry.indexHint?.(name) ?? null).find(Boolean) ??
+      null,
+  };
 }
 
 function stageService(
@@ -9500,6 +9517,7 @@ describe('show_ui description', () => {
 
 describe("execute's function index", () => {
   const ON_OFF = [false, true] as const;
+  const HINTED_TOOLS = ['goals', 'memory_save', 'team_note'] as const;
 
   /** The call tools a member with callees is listed, as this endpoint lists them. */
   async function callTools(): Promise<ToolListing[]> {
@@ -9513,12 +9531,16 @@ describe("execute's function index", () => {
     );
   }
 
-  function listedAs(listings: readonly ToolListing[]): McpTool {
+  function listedAs(
+    listings: readonly ToolListing[],
+    indexHint?: McpTool['indexHint'],
+  ): McpTool {
     return {
       names: () => listings.map((listing) => listing.name),
       handles: (name) => listings.some((listing) => listing.name === name),
       list: () => listings as unknown as McpToolListing[],
       call: () => Promise.resolve({ content: [], isError: false }),
+      ...(indexHint === undefined ? {} : { indexHint }),
     };
   }
 
@@ -9529,8 +9551,8 @@ describe("execute's function index", () => {
     } as unknown as McpGatewayService;
   }
 
-  it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered', async () => {
-    const hostTools = await everyHostTool();
+  it('lies wholly inside the part of the description Claude Code keeps, with every tool and namespace offered, and still shows the hints of goals, memory_save and team_note', async () => {
+    const { listings: hostTools, indexHint } = await everyHostEntries();
     const teamTools = await callTools();
     expect(teamTools.map((tool) => tool.name).sort()).toEqual(
       [...GENIRO_MCP_CALL_TOOLS].sort(),
@@ -9566,7 +9588,7 @@ describe("execute's function index", () => {
           offeredCapabilities: () => capabilities,
         } as unknown as CodeModeService,
         modes,
-        () => [listedAs(api)],
+        () => [listedAs(api, indexHint)],
       );
       const description = execute.list(context)[0]?.description ?? '';
       const indexEnd = description.indexOf('\n\n');
@@ -9580,11 +9602,12 @@ describe("execute's function index", () => {
       expect(index, combo).toContain(
         `Last call before answering the user: \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
       );
+      expect(index, combo).toContain(GENIRO_PREFIX_RULE);
       expect(index.length, combo).toBeLessThanOrEqual(
         EXECUTE_INDEX_BUDGET_CHARS,
       );
       const lines = [
-        ...api.map((tool) => `geniro.${tool.name}(`),
+        ...api.map((tool) => `${tool.name}(`),
         ...capabilities.flatMap((capability) =>
           [...capability.functions.keys()].map(
             (name) => `${capability.namespace}.${name}(`,
@@ -9594,10 +9617,18 @@ describe("execute's function index", () => {
       for (const line of lines) {
         expect(index, combo).toContain(`\n${line}`);
       }
+      for (const name of HINTED_TOOLS) {
+        const hint = indexHint(name);
+        expect(hint, name).not.toBeNull();
+        expect(index, `${name} in ${combo}`).toContain(
+          `\n${name}(${hint?.input ?? '{'}`,
+        );
+        expect(index, `${name} in ${combo}`).toContain(hint?.note ?? '');
+      }
     }
   });
 
-  it('tells a conversation answering a call nothing about marking the answer', async () => {
+  it('tells a conversation answering a call to report to its caller instead of marking an answer', async () => {
     const modes = {
       mode: 'code',
       bridges: { files: false, shell: false, edits: false },
@@ -9618,7 +9649,10 @@ describe("execute's function index", () => {
       'Last call before answering the user',
     );
     expect(execute.list(inCall)[0]?.description).toContain(
-      `geniro.${HOST_RECORD_OUTCOME_TOOL}(`,
+      'Return your report to the caller. Do not mark a user answer.',
+    );
+    expect(execute.list(inCall)[0]?.description).toContain(
+      `\n${HOST_RECORD_OUTCOME_TOOL}(`,
     );
   });
 

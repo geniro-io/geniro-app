@@ -2441,6 +2441,25 @@ export type AgentMcpAllowListCapability = z.infer<
   typeof AgentMcpAllowListCapabilitySchema
 >;
 
+/** One of a CLI's own commands Geniro never passes on, and the sentence the user is told instead. */
+export const AgentWithheldCommandSchema = z
+  .object({
+    name: z.string().describe('The name after /, as the CLI reports it'),
+    reason: z.string(),
+  })
+  .meta({ id: 'AgentWithheldCommand' });
+
+/** The commands of ONE CLI that Geniro never offers or passes on. */
+export const AgentWithheldCommandsCapabilitySchema = z
+  .object({
+    agent: AgentKindSchema,
+    commands: z.array(AgentWithheldCommandSchema),
+  })
+  .meta({ id: 'AgentWithheldCommandsCapability' });
+export type AgentWithheldCommandsCapability = z.infer<
+  typeof AgentWithheldCommandsCapabilitySchema
+>;
+
 /** GET /v1/capabilities — machine-level feature availability the builder reads. */
 export const CapabilitiesWireSchema = z.object({
   agents: z
@@ -2525,6 +2544,11 @@ export const CapabilitiesWireSchema = z.object({
     .min(1)
     .describe(
       'The machine ceiling on callee turns working at once in one run (sized from total memory)',
+    ),
+  withheldCommands: z
+    .array(AgentWithheldCommandsCapabilitySchema)
+    .describe(
+      'Per-CLI commands of its own that Geniro never offers or passes on, each with the sentence the user is told, one entry per known agent',
     ),
 });
 export type CapabilitiesWire = z.infer<typeof CapabilitiesWireSchema>;

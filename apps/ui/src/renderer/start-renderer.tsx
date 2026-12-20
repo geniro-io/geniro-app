@@ -5,7 +5,10 @@ import { parseBrowserWindowHash } from '../shared/browser-window-route';
 import { renderLoadedApp } from './boot-app';
 import { ErrorBoundary } from './components/error-boundary';
 import { PairingScreen } from './components/pairing-screen';
-import { installRemoteBridge } from './remote/install-remote-bridge';
+import {
+  installRemoteBridge,
+  onRemotePairingLost,
+} from './remote/install-remote-bridge';
 import { isRemoteRuntime, readSession } from './remote/remote-session';
 import { recoverFromStaleBundles } from './stale-bundle';
 import { initTheme, setThemePreference } from './theme/apply-theme';
@@ -70,6 +73,16 @@ export function startRenderer(): void {
 
     const browserWindow = parseBrowserWindowHash(window.location.hash);
 
+    function showPairing(): void {
+      root.render(
+        <StrictMode>
+          <ErrorBoundary>
+            <PairingScreen onPaired={renderApp} />
+          </ErrorBoundary>
+        </StrictMode>,
+      );
+    }
+
     function renderApp(): void {
       applyStoredTheme();
       window.geniro.onSettingsChanged(applyStoredTheme);
@@ -91,18 +104,13 @@ export function startRenderer(): void {
       // A phone's browser has no preload bridge and therefore no daemon
       // token either — it has to ask the gateway whether this browser was
       // already let in before it can show anything else.
+      onRemotePairingLost(showPairing);
       void readSession().then((session) => {
         if (session.paired) {
           renderApp();
           return;
         }
-        root.render(
-          <StrictMode>
-            <ErrorBoundary>
-              <PairingScreen onPaired={renderApp} />
-            </ErrorBoundary>
-          </StrictMode>,
-        );
+        showPairing();
       });
     } else {
       renderApp();

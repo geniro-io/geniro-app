@@ -10,7 +10,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { clearSecrets, redactSecrets } from '../../../diagnostics/utils/redact';
 import { AgentKind } from '../../../runs/runs.types';
@@ -216,6 +216,18 @@ describe('CodexAdapter config', () => {
 
   it('is called Codex, one capitalised word, in a row of chrome', () => {
     expect(config.identity.shortName).toBe('Codex');
+  });
+
+  it('keeps a withheld command out of the / list beside its own loose rule', () => {
+    const adapter = adapterWith();
+    expect(adapter.reservesCommandName('Compact')).toBe(true);
+    expect(adapter.reservesCommandName('always-approve')).toBe(false);
+    const config = adapter.getConfig();
+    vi.spyOn(adapter, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    expect(adapter.reservesCommandName('Always-Approve')).toBe(true);
   });
 
   it('tells a call its code mode made by the call id alone', () => {

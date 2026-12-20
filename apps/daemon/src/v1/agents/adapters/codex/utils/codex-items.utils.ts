@@ -11,7 +11,11 @@ import type {
   ToolCallMetric,
   TurnImage,
 } from '../../adapter.types';
-import { CODEX_MCP_TOOL_PREFIX, CODEX_TOOL_NAMES } from '../codex.const';
+import {
+  CODEX_GENIRO_COMMANDS,
+  CODEX_MCP_TOOL_PREFIX,
+  CODEX_TOOL_NAMES,
+} from '../codex.const';
 import type { CodexItem } from '../codex.types';
 
 /** A `ThreadItem` off a notification's `item`, or null when it is not one. */
@@ -154,16 +158,89 @@ export function firstLine(text: string, maxChars?: number): string {
     : line;
 }
 
-/** One user message as `UserInput` items: its pictures, then its words. */
+/** A skill as codex lists it in `skills/list`. */
+export interface CodexSkill {
+  name: string;
+  description: string | null;
+  path: string | null;
+}
+
+/** Every enabled skill a `skills/list` reply lists, in its own order. */
+export function readCodexSkills(result: unknown): CodexSkill[] {
+  return asArray(asRecord(result)?.data).flatMap((group) =>
+    asArray(asRecord(group)?.skills).flatMap((skill) => {
+      const record = asRecord(skill);
+      const name = record ? asString(record.name) : null;
+      return record && name && record.enabled !== false
+        ? [
+            {
+              name,
+              description: asString(record.description),
+              path: asString(record.path),
+            },
+          ]
+        : [];
+    }),
+  );
+}
+
+/**
+ * The command a prompt opens with as `/name [arguments]`, or null — the
+ * composer's own rule, whose name excludes `/` so an absolute path is no command.
+ */
+export function slashCommandName(prompt: string): string | null {
+  return (
+    /^\/([A-Za-z0-9][\w:.-]*)(?:\s[\s\S]*)?$/.exec(prompt.trim())?.[1] ?? null
+  );
+}
+
+/**
+ * Whether `name` is one of `reserved` matched in any case and with `:` and
+ * `-` alike, so no spelling of a reserved command passes for another name.
+ */
+export function foldsToReserved(
+  name: string,
+  reserved: readonly string[],
+): boolean {
+  const folded = (value: string) => value.toLowerCase().replace(/:/g, '-');
+  return reserved.some((command) => folded(command) === folded(name));
+}
+
+/**
+ * Whether codex keeps `name` for one of geniro's own commands — the one rule
+ * both the `/` list and a turn's skill lookup follow.
+ */
+export function codexReservesCommandName(name: string): boolean {
+  return foldsToReserved(
+    name,
+    CODEX_GENIRO_COMMANDS.map((command) => command.name),
+  );
+}
+
+/** The skill a prompt may invoke as `/name [arguments]`, or null. */
+export function skillCommandName(prompt: string): string | null {
+  const name = slashCommandName(prompt);
+  return name === null || codexReservesCommandName(name) ? null : name;
+}
+
+/**
+ * One user message as `UserInput` items: its pictures, the skill it invokes,
+ * then its words. codex loads a skill's body only from a `skill` item whose
+ * path is the one `skills/list` reported.
+ */
 export function codexUserInput(
   text: string,
   images: readonly TurnImage[] | undefined,
+  skill: CodexSkill | null = null,
 ): unknown[] {
   return [
     ...(images ?? []).map((image) => ({
       type: 'localImage',
       path: image.path,
     })),
+    ...(skill?.path
+      ? [{ type: 'skill', name: skill.name, path: skill.path }]
+      : []),
     { type: 'text', text, text_elements: [] },
   ];
 }

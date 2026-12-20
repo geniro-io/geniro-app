@@ -44,6 +44,8 @@ import { matchSessions } from '../utils/session-search.utils';
 import {
   GROK_ACP_ARGS,
   GROK_ACP_CLIENT_NAME,
+  GROK_ALWAYS_APPROVE_COMMAND,
+  GROK_ALWAYS_APPROVE_REASON,
   GROK_ASK_USER_QUESTION_ENV,
   GROK_AUTO_COMPACT_REASON,
   GROK_AUTOUPDATER_ENV,
@@ -220,6 +222,12 @@ export class GrokAdapter extends AgentAdapter {
             'Summarise the conversation so far and continue from the summary',
           prompt: GROK_COMPACT_PROMPT,
           replacesSession: true,
+        },
+      ],
+      withheldCommands: [
+        {
+          name: GROK_ALWAYS_APPROVE_COMMAND,
+          reason: GROK_ALWAYS_APPROVE_REASON,
         },
       ],
       mcp: {

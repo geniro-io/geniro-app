@@ -10,7 +10,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import { Item } from '../../runs/entity/item.entity';
 import { NodeState } from '../../runs/entity/node-state.entity';
 import { Run } from '../../runs/entity/run.entity';
-import type { ItemWire, RunStatusEvent, WireRow } from '../chat.types';
+import type { ItemWire, RunStatusEvent } from '../chat.types';
 import { ItemDao } from '../dao/item.dao';
 import { itemToWire } from './item-wire';
 import { persistItemAndEmit, runToWire } from './persist-item';

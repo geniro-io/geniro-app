@@ -490,6 +490,12 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     expect(code).toContain(
       `\`return await geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "final"})\``,
     );
+    expect(classic).toContain(
+      `send \`${HOST_RECORD_OUTCOME_TOOL}({answer: "previous"})\``,
+    );
+    expect(code).toContain(
+      `send \`geniro.${HOST_RECORD_OUTCOME_TOOL}({answer: "previous"})\``,
+    );
     for (const section of [classic, code]) {
       expect(section).toContain('on EVERY turn that gives the user');
       expect(section).toContain('Nothing comes after it.');
@@ -498,12 +504,32 @@ describe("GENIRO_UI_PREAMBLE — geniro's own tools", () => {
     }
   });
 
+  it('shows the call that closes a goal, its status values and the rule to mend a refused call before repeating it', () => {
+    const sentence = (call: string): string =>
+      `For each goal, use \`${call}({action:"complete",id,status,evidence})\`, where status is "achieved", "not_achieved" or "dropped" and evidence is non-empty. Do not batch untested shapes: on a schema error fix the call before applying it to the remaining goals.`;
+    const goalsLineOf = (preamble: string): string =>
+      preamble.split('\n').find((line) => line.startsWith('- `goals`')) ?? '';
+
+    expect(goalsLineOf(GENIRO_UI_PREAMBLE)).toContain(sentence('goals'));
+    expect(goalsLineOf(GENIRO_UI_PREAMBLE_CODE_MODE)).toContain(
+      sentence('await geniro.goals'),
+    );
+    expect(goalsLineOf(GENIRO_UI_PREAMBLE)).not.toContain(
+      'Close each — achieved, not achieved or dropped',
+    );
+  });
+
   it('has goals kept current and the agent’s own task list kept while work runs in parallel', () => {
     const goals = lineStartingWith('- `goals`');
     expect(goals).toContain(
       'add one the moment the user asks for a new outcome',
     );
-    expect(goals).toContain('as soon as that holds');
+    expect(goals).not.toContain('that holds');
+    expect(goals).toContain('Leave none open when you finish.');
+    expect(goals).toContain(
+      '(an empty string when nothing is needed), and leave `main_page` out unless you published a page they should open first.',
+    );
+    expect(goals).not.toContain('name the page to open first');
 
     const list = lineStartingWith('- If your CLI has a task list');
     expect(list).toContain('runs in parallel');
@@ -1026,6 +1052,133 @@ describe('the composed block — answering a call', () => {
     expect(withheld).toContain('ANSWERING');
     expect(withheld).not.toContain('MAY_CALL');
   });
+});
+
+describe('the closing block on marking the answer, by where the reply goes', () => {
+  const CALL = 'Return your report to the caller. Do not mark a user answer.';
+  const REFLECTION =
+    'After a successful `propose_lessons` receipt, end with the required short reply; do not call `record_outcome`.';
+  const CHECK =
+    'After a successful `check_lessons` receipt, end with the required short reply; do not call `record_outcome`.';
+  const sectionOf = (preamble: string): string =>
+    preamble.includes('## Marking your answer')
+      ? answerSectionOf(preamble).trim()
+      : '';
+  const RECIPE = 'on EVERY turn that gives the user what they asked for';
+  const OUTCOME_LINE = '`record_outcome`: once, at the very end';
+  const POINTS_AT_RECIPE = 'It also marks your answer';
+
+  it.each(['classic', 'code'] as const)(
+    '%s: a turn answering a call is told to report to its caller and nothing of marking a user answer',
+    (mode) => {
+      const preamble = geniroUiPreamble(mode, undefined, 'call');
+
+      expect(sectionOf(preamble)).toBe(`## Marking your answer\n\n${CALL}`);
+      expect(preamble).not.toContain(RECIPE);
+      expect(preamble).not.toContain('({answer: "final"})');
+      expect(preamble).not.toContain(POINTS_AT_RECIPE);
+      expect(preamble).toContain(OUTCOME_LINE);
+    },
+  );
+
+  it.each(['classic', 'code'] as const)(
+    '%s: a turn answering a call with no endpoint reports to its caller too, and is not told to call record_outcome for the thread',
+    (mode) => {
+      const preamble = geniroUiPreamble(mode, undefined, 'call_without_tools');
+
+      expect(sectionOf(preamble)).toBe(`## Marking your answer\n\n${CALL}`);
+      expect(preamble).not.toContain(RECIPE);
+      expect(preamble).not.toContain(POINTS_AT_RECIPE);
+      expect(preamble).not.toContain(OUTCOME_LINE);
+      expect(preamble).toContain('- `goals`: a task with a clear end.');
+    },
+  );
+
+  it.each([
+    ['lessons', REFLECTION],
+    ['lessons_check', CHECK],
+  ] as const)(
+    '%s: a hidden lessons turn is told to end with its short reply and is told nowhere else to call record_outcome',
+    (lane, note) => {
+      for (const mode of ['classic', 'code'] as const) {
+        const preamble = geniroUiPreamble(mode, undefined, lane);
+
+        expect(sectionOf(preamble)).toBe(`## Marking your answer\n\n${note}`);
+        expect(preamble).not.toContain(RECIPE);
+        expect(preamble).not.toContain(POINTS_AT_RECIPE);
+        expect(preamble).not.toContain(OUTCOME_LINE);
+        expect(preamble).not.toContain('({answer: "final"})');
+      }
+    },
+  );
+
+  it.each(['classic', 'code'] as const)(
+    '%s: a turn where record_outcome is not offered reads no recipe and no record_outcome line, and the rest of the preamble as it was',
+    (mode) => {
+      const preamble = geniroUiPreamble(mode, undefined, 'none');
+
+      expect(preamble).not.toContain('## Marking your answer');
+      expect(preamble).not.toContain('({answer: "final"})');
+      expect(preamble).not.toContain(OUTCOME_LINE);
+      expect(preamble.startsWith('## Questions to the user\n')).toBe(true);
+      expect(preamble).toContain('## How your response is displayed');
+      expect(preamble).toContain("## Geniro's own tools");
+      expect(preamble).toContain('- `goals`: a task with a clear end.');
+    },
+  );
+
+  it('keeps the recipe for an ordinary reply to the user, without a word about answering a call', () => {
+    expect(geniroUiPreamble('classic', undefined, 'user')).toBe(
+      GENIRO_UI_PREAMBLE,
+    );
+    expect(geniroUiPreamble('code', undefined, 'user')).toBe(
+      GENIRO_UI_PREAMBLE_CODE_MODE,
+    );
+    expect(geniroUiPreamble('classic')).toBe(GENIRO_UI_PREAMBLE);
+    expect(GENIRO_UI_PREAMBLE).toContain(RECIPE);
+    expect(GENIRO_UI_PREAMBLE).toContain(POINTS_AT_RECIPE);
+    expect(GENIRO_UI_PREAMBLE).not.toContain(
+      "When you answer another agent's call",
+    );
+  });
+
+  it.each([
+    ['claude', new ClaudeAdapter()],
+    ['codex', new CodexAdapter({ clientVersion: '1.0.0' })],
+  ])('%s: composes the lane the turn is in', (_agent, adapter) => {
+    const input = { ...TURN, answeringACallPrompt: 'ANSWERING' };
+
+    expect(composedBy(adapter, TURN)).toContain(RECIPE);
+    expect(composedBy(adapter, input)).toContain(CALL);
+    expect(composedBy(adapter, input)).toContain(OUTCOME_LINE);
+    expect(composedBy(adapter, input)).not.toContain(RECIPE);
+    expect(composedBy(adapter, input, false)).toContain(CALL);
+    expect(composedBy(adapter, input, false)).not.toContain(OUTCOME_LINE);
+    expect(composedBy(adapter, input, false)).not.toContain(RECIPE);
+    expect(composedBy(adapter, { ...TURN, lessonsLane: 'lessons' })).toContain(
+      REFLECTION,
+    );
+    expect(
+      composedBy(adapter, { ...TURN, lessonsLane: 'lessons_check' }),
+    ).toContain(CHECK);
+  });
+
+  it.each([
+    ['claude', new ClaudeAdapter()],
+    ['codex', new CodexAdapter({ clientVersion: '1.0.0' })],
+  ])(
+    '%s: a turn handed no tools reads no recipe, and a call still reports to its caller',
+    (_agent, adapter) => {
+      const withoutTools = composedBy(adapter, TURN, false);
+
+      expect(withoutTools).not.toContain('## Marking your answer');
+      expect(withoutTools).not.toContain(OUTCOME_LINE);
+      expect(withoutTools).toContain('## How your response is displayed');
+      expect(
+        composedBy(adapter, { ...TURN, answeringACallPrompt: 'A' }, false),
+      ).toContain(CALL);
+    },
+  );
 });
 
 describe('the composed block — task instructions', () => {

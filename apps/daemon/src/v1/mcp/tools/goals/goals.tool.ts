@@ -11,6 +11,7 @@ import { ALWAYS_LOADED_TOOL_META } from '../../../teams/teams.types';
 import type {
   McpCallContext,
   McpListContext,
+  McpToolIndexHint,
   McpToolResult,
 } from '../../mcp.types';
 import { BaseMcpTool } from '../base-mcp-tool';
@@ -22,7 +23,7 @@ import {
   goalsResultText,
   readGoals,
 } from './goals.reader';
-import { goalsSchema } from './goals.schema';
+import { goalsIndexHint, goalsSchema } from './goals.schema';
 
 /**
  * `goals` — record a task's goals and close each with evidence. Offered in
@@ -51,6 +52,10 @@ export class GoalsTool extends BaseMcpTool {
 
   protected inputSchema(): Record<string, unknown> {
     return goalsSchema();
+  }
+
+  protected catalogHint(): McpToolIndexHint {
+    return goalsIndexHint();
   }
 
   protected async run(

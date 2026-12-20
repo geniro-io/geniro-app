@@ -20,6 +20,7 @@ import type { AgentVersionService } from '../services/agent-version.service';
 import type { HostToolResultLedger } from '../services/host-tool-result.ledger';
 import type { ModelVocabularyStore } from '../services/model-vocabulary.store';
 import type { ProcessRegistry } from '../services/process-registry';
+import type { LessonsLane } from '../utils/answer-lane';
 import type {
   ModelPriceLookup,
   ModelPriceProvider,
@@ -2520,6 +2521,20 @@ export interface AgentGeniroCommand {
 }
 
 /**
+ * One of a CLI's own slash commands that would take a decision Geniro owns
+ * away from it (grok's `/always-approve` turns its permission prompts off
+ * under whatever approval mode the chat is in). It is never offered in the
+ * composer's popup, a user message invoking it is refused with `reason`, and
+ * any other prompt that opens with it reaches the CLI as prose.
+ */
+export interface AgentWithheldCommand {
+  /** The name after `/`, as the CLI reports it. */
+  readonly name: string;
+  /** The sentence the user is told instead. */
+  readonly reason: string;
+}
+
+/**
  * Where one MCP change reaches — see `AdapterConfig.mcp.changeReach`.
  *
  * `where`: only the folder it was made in, every folder of the same repository
@@ -3733,6 +3748,7 @@ export interface AgentTurnInput {
    * tools are not delivered, while this text names no tool.
    */
   answeringACallPrompt?: string | null;
+  lessonsLane?: LessonsLane;
   /**
    * Tool-approval mode. `ask` blocks each permission-gated tool call on a
    * user verdict (elicitation card); `acceptEdits` auto-approves file edits
@@ -3925,6 +3941,7 @@ export type TurnInstructionInput = Pick<
   | 'systemPrompt'
   | 'characterPrompt'
   | 'answeringACallPrompt'
+  | 'lessonsLane'
   | 'callSurfacePrompt'
   | 'geniroTools'
   | 'codeModeBridges'
@@ -5244,6 +5261,9 @@ export interface AdapterConfig {
    * nothing added.
    */
   readonly geniroCommands: readonly AgentGeniroCommand[];
+
+  /** This CLI's own commands Geniro never passes on — see {@link AgentWithheldCommand}. */
+  readonly withheldCommands: readonly AgentWithheldCommand[];
 
   // ── Agent-to-agent calls (MCP) ──────────────────────────────────────────
   readonly mcp: {

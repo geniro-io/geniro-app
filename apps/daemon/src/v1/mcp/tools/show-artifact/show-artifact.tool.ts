@@ -123,7 +123,8 @@ export class ShowArtifactTool extends BaseMcpTool {
       return this.answerTo(
         outcome,
         artifactPreviewResultText(outcome, []),
-        outcome.status === 'rejected' && outcome.failure === undefined,
+        (outcome.status === 'rejected' && outcome.failure === undefined) ||
+          outcome.failure === 'timeout',
       );
     }
     let saved: string[];

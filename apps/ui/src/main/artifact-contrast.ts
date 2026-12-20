@@ -19,8 +19,12 @@ export interface ContrastScan {
  * it, the text included, as one group, which is then blended at that opacity
  * over what lies behind it; the text and the ground beside it are both read off
  * that result. A text over a background image or a
- * gradient is left out: no one colour is behind it. So is a text nobody is
- * meant to see: transparent, or at opacity 0.
+ * gradient is left out: no one colour is behind it. So is a text with anything
+ * drawn under or over it that is not one of its own boxes (a picture, a canvas,
+ * a positioned overlay), as the frame hit-tests the middle of its lines, and a
+ * text a `filter`, `mix-blend-mode` or `backdrop-filter` on it or around it
+ * repaints: neither is measured, and only the picture tells. So is a text
+ * nobody is meant to see: transparent, or at opacity 0.
  */
 export function scanContrast(
   doc: Document,
@@ -141,6 +145,11 @@ export function scanContrast(
           colour[2] / colour[3],
           colour[3],
         ];
+  const unset = (value: string): boolean => value === '' || value === 'none';
+  const repaints = (style: CSSStyleDeclaration): boolean =>
+    !unset(style.filter) ||
+    !unset(style.backdropFilter) ||
+    (style.mixBlendMode !== '' && style.mixBlendMode !== 'normal');
   const paintOf = (
     element: Element,
     ink: Rgba,
@@ -152,6 +161,9 @@ export function scanContrast(
       node = node.parentElement
     ) {
       const style = view.getComputedStyle(node);
+      if (repaints(style)) {
+        return null;
+      }
       const image =
         style.backgroundImage !== '' && style.backgroundImage !== 'none';
       chain.push({
@@ -214,6 +226,32 @@ export function scanContrast(
     };
     return { ground: paint(false), text: paint(true) };
   };
+  const drawnAlone = (text: Node, element: Element): boolean => {
+    const range = doc.createRange();
+    range.selectNodeContents(text);
+    const lines = Array.from(range.getClientRects()).filter(
+      (rect) => rect.width > 0 && rect.height > 0,
+    );
+    const probed = lines.filter(
+      (_, index) =>
+        index === 0 ||
+        index === lines.length - 1 ||
+        index === Math.floor(lines.length / 2),
+    );
+    return (
+      probed.length > 0 &&
+      probed.every((line) => {
+        const stack = doc.elementsFromPoint(
+          line.left + line.width / 2,
+          line.top + line.height / 2,
+        );
+        return (
+          stack.includes(element) &&
+          stack.every((found) => found.contains(text))
+        );
+      })
+    );
+  };
   const placeOf = (element: Element): string => {
     const tag = element.tagName.toLowerCase();
     const custom = element.closest('g-custom');
@@ -268,7 +306,7 @@ export function scanContrast(
     }
     const { ground, text: seenInk } = painted;
     const ratio = contrast(seenInk, ground);
-    if (ratio >= limit) {
+    if (ratio >= limit || !drawnAlone(node, element)) {
       continue;
     }
     found.push({

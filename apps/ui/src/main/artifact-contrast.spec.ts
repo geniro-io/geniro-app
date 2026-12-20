@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { contrastScanScript, scanContrast } from './artifact-contrast';
 
@@ -11,9 +11,72 @@ function page(html: string, bodyStyle = ''): void {
   document.body.innerHTML = html;
 }
 
+const placed: Node[] = [];
+let unplaced: (text: Node) => boolean = () => false;
+let unhit: (text: Node) => boolean = () => false;
+
+/**
+ * jsdom lays nothing out, so each text gets a box of its own, and the stack at
+ * a point is the text's element, every absolutely positioned box beside it in
+ * a container around it (inset over that container, as the pages write it),
+ * then the ancestors.
+ */
+function stackAt(x: number): Element[] {
+  const text = placed[Math.floor(x / 10)];
+  const element = text?.parentElement;
+  if (
+    text === undefined ||
+    element === undefined ||
+    element === null ||
+    unhit(text)
+  ) {
+    return [];
+  }
+  const ancestors: Element[] = [];
+  for (
+    let node = element.parentElement;
+    node !== null;
+    node = node.parentElement
+  ) {
+    ancestors.push(node);
+  }
+  const overlays = Array.from(document.body.querySelectorAll('*')).filter(
+    (box) =>
+      !box.contains(text) &&
+      box.parentElement?.contains(text) === true &&
+      getComputedStyle(box).position === 'absolute',
+  );
+  return [element, ...overlays, ...ancestors];
+}
+
+beforeEach(() => {
+  placed.length = 0;
+  unplaced = () => false;
+  unhit = () => false;
+  Object.defineProperty(Range.prototype, 'getClientRects', {
+    configurable: true,
+    value(this: Range) {
+      const text = this.startContainer;
+      if (unplaced(text)) {
+        return [];
+      }
+      const at = placed.includes(text)
+        ? placed.indexOf(text)
+        : placed.push(text) - 1;
+      return [{ left: at * 10, top: 0, width: 10, height: 10 }];
+    },
+  });
+  Object.defineProperty(document, 'elementsFromPoint', {
+    configurable: true,
+    value: stackAt,
+  });
+});
+
 afterEach(() => {
   document.body.removeAttribute('style');
   document.body.innerHTML = '';
+  Reflect.deleteProperty(Range.prototype, 'getClientRects');
+  Reflect.deleteProperty(document, 'elementsFromPoint');
 });
 
 describe('scanContrast', () => {
@@ -163,6 +226,77 @@ describe('scanContrast', () => {
 
     expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
   });
+
+  const HERO_UNDER = {
+    picture:
+      '<img alt="" src="data:image/png;base64,AA==" style="position:absolute;inset:0;width:100%;height:100%">',
+    overlay: '<div style="position:absolute;inset:0;background:#000000"></div>',
+  };
+
+  it.each(Object.entries(HERO_UNDER))(
+    'leaves out white text over a dark %s laid over a white panel, which the frame draws readable',
+    (_, under) => {
+      page(
+        `<g-custom label="Hero"><div style="position:relative;background:#ffffff">${under}<span style="position:relative;color:#ffffff">Launch day</span></div></g-custom>`,
+        'color: #111111',
+      );
+
+      expect(scanContrast(document, LIGHT_GROUND, 3, 40).findings).toEqual([]);
+      expect(scanContrast(document, DARK_GROUND, 3, 40).findings).toEqual([]);
+    },
+  );
+
+  it('still measures a text whose panel holds a positioned box elsewhere, not under it', () => {
+    page(
+      '<div style="position:relative;background:#ffffff"><div><img alt="" src="data:image/png;base64,AA==" style="position:absolute;inset:0"></div><p style="color:#f5f5f5">Caption</p></div>',
+    );
+
+    expect(
+      scanContrast(document, LIGHT_GROUND, 3, 40).findings.map(
+        (finding) => finding.text,
+      ),
+    ).toEqual(['Caption']);
+  });
+
+  it.each([
+    ['has no line box', (text: Node) => (unplaced = (at) => at === text)],
+    ['hit-tests to nothing', (text: Node) => (unhit = (at) => at === text)],
+  ])('leaves out a text that %s in the frame', (_, lose) => {
+    page(
+      '<div style="background:#ffffff"><p style="color:#f5f5f5">Off the page</p><p style="color:#f5f5f5">Placed</p></div>',
+    );
+    const lost = document.querySelector('p')?.firstChild;
+    if (lost === null || lost === undefined) {
+      throw new Error('the page has no text');
+    }
+    lose(lost);
+
+    expect(
+      scanContrast(document, LIGHT_GROUND, 3, 40).findings.map(
+        (finding) => finding.text,
+      ),
+    ).toEqual(['Placed']);
+  });
+
+  const REPAINTED = {
+    'mix-blend-mode on the text':
+      '<section style="background:#ffffff"><span style="color:#ffffff;mix-blend-mode:difference">Blend</span></section>',
+    'a filter on the text':
+      '<section style="background:#ffffff"><span style="color:#f0f0f0;filter:invert(1)">Invert</span></section>',
+    'a filter on a box around it':
+      '<section style="background:#ffffff;filter:invert(1)"><p><span style="color:#f0f0f0">Around</span></p></section>',
+    'a backdrop-filter on a box around it':
+      '<div style="background:#000000"><section style="backdrop-filter:invert(1);color:#000000">Backdrop</section></div>',
+  };
+
+  it.each(Object.entries(REPAINTED))(
+    'leaves out a text that %s repaints, which no colour sum can follow',
+    (_, html) => {
+      page(html, 'color: #111111');
+
+      expect(scanContrast(document, LIGHT_GROUND, 3, 40).findings).toEqual([]);
+    },
+  );
 
   it('lists the worst first and counts the rest past the cap', () => {
     page(

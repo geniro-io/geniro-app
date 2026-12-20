@@ -9406,6 +9406,73 @@ describe('McpServerService — the daemon’s own flags for a tool’s failures'
     );
   });
 
+  it('answers a preview the window could not draw in time as an error, and one no window could take as an outcome', async () => {
+    const { flags } = recorder();
+    const artifacts = {
+      canPublish: () => true,
+      inTeamRun: () => false,
+      publish: vi.fn(),
+    } as unknown as ArtifactBroker;
+    const shares = {
+      agentsMayShare: () => false,
+    } as unknown as ShareService;
+    let outcome: unknown;
+    const preview = vi.fn(() => Promise.resolve(outcome));
+    const target = new McpServerService(
+      [
+        new ShowArtifactTool(
+          artifacts,
+          shares,
+          { preview } as unknown as ArtifactPreviewService,
+          {} as AttachmentStoreService,
+        ),
+      ],
+      RUNTIME_INFO,
+      new HostToolResultLedger(),
+      flags,
+      NO_USAGE_BUS,
+      NO_USAGE_REGISTRY,
+    );
+    const answer = async (): Promise<{
+      isError: boolean;
+      content: { text?: string }[];
+    }> =>
+      (
+        await post(
+          target,
+          'run-1',
+          'qa',
+          rpc('tools/call', {
+            name: HOST_ARTIFACT_TOOL,
+            arguments: {
+              artifact_id: 'busy',
+              title: 'Busy',
+              html: '<p>Busy</p>',
+              preview: true,
+            },
+          }),
+        )
+      ).json().result as { isError: boolean; content: { text?: string }[] };
+
+    outcome = {
+      status: 'unavailable',
+      reason: 'The page did not finish drawing in time.',
+      failure: 'timeout',
+    };
+    const late = await answer();
+    outcome = {
+      status: 'unavailable',
+      reason: "Geniro's window is not open",
+    };
+    const nowhere = await answer();
+
+    expect(late.isError).toBe(true);
+    expect(late.content[0]?.text).toBe(
+      'The page could not be previewed (The page did not finish drawing in time.). Nothing was published.',
+    );
+    expect(nowhere.isError).toBe(false);
+  });
+
   it('answers a page the store refuses as an error and a page no channel can show as an outcome, neither marked as a failure inside geniro', async () => {
     const { seen, flags } = recorder();
     let answer: unknown;

@@ -106,6 +106,9 @@ describe('PluginRunnerService', () => {
   });
 
   afterEach(async () => {
+    // A press refreshes the data behind it; what that still runs after this
+    // test must not reach the next one's calls.
+    runner.useCommandRunner(async () => result());
     vi.useRealTimers();
     await rm(root, { recursive: true, force: true });
   });

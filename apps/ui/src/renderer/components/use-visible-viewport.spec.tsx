@@ -214,10 +214,20 @@ describe('keepTypedFieldInView', () => {
     document.body.replaceChildren();
   });
 
-  const typedField = (): HTMLTextAreaElement =>
-    Object.assign(document.createElement('textarea'), {
+  /** A textarea whose first line needs 24 + 8 + 1 = 33 px from either edge. */
+  const typedField = (): HTMLTextAreaElement => {
+    const field = Object.assign(document.createElement('textarea'), {
       value: 'one\ntwo\nthree',
     });
+    Object.assign(field.style, {
+      lineHeight: '24px',
+      paddingTop: '8px',
+      paddingBottom: '8px',
+      borderTopWidth: '1px',
+      borderBottomWidth: '1px',
+    });
+    return field;
+  };
 
   /** Focuses the field with its caret at its end or its start. */
   function focusWithCaret(
@@ -286,15 +296,44 @@ describe('keepTypedFieldInView', () => {
     expect(body.scrollTop).toBe(543);
   });
 
-  it('leaves a field partly under the bottom edge to the browser', () => {
+  it('leaves a field under the bottom edge to the browser while its first line is in sight', () => {
     const field = typedField();
     const body = surfaceWith(field);
-    placeAt(field, 400, 162);
+    placeAt(field, 450 - 33, 162);
     focusWithCaret(field, 'start');
 
     keepTypedFieldInView();
 
     expect(body.scrollTop).toBe(0);
+  });
+
+  it.each([
+    ['30 px', 450 - 30, 162],
+    ['19 px', 450 - 19, 138],
+  ])(
+    'brings a field showing only %s of its frame under the bottom edge into sight',
+    (_shown, top, height) => {
+      const field = typedField();
+      const body = surfaceWith(field);
+      placeAt(field, top, height);
+      focusWithCaret(field, 'start');
+
+      keepTypedFieldInView();
+
+      expect(body.scrollTop).toBe(top + height - 450);
+    },
+  );
+
+  it('brings back a field showing only its frame above the top edge', () => {
+    const field = typedField();
+    const body = surfaceWith(field);
+    body.scrollTop = 500;
+    placeAt(field, 50 + 20 - 162, 162);
+    focusWithCaret(field, 'end');
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(500 + (50 + 20 - 450));
   });
 
   it('leaves a field already in sight where it is', () => {

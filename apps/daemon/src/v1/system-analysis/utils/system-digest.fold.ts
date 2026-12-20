@@ -4,10 +4,12 @@ import type {
   DigestToolUsage,
   ToolUsageFigures,
 } from '../../agents/chat.types';
+import { groupFailures } from '../../agents/utils/failure-groups';
 import {
-  type FailedCall,
-  groupFailures,
-} from '../../agents/utils/failure-groups';
+  groupIncidents,
+  type IncidentCall,
+  type ScriptFailure,
+} from '../../agents/utils/failure-incidents';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import type {
   ToolUsageListWire,
@@ -81,6 +83,12 @@ export interface DigestFailedCall {
   mcpServer: string | null;
   /** What it answered; read only for geniro's own tools. */
   error: string | null;
+  /** The call's id as its result row names it; read only for geniro's own tools. */
+  callId?: string | null;
+  /** The `execute` call a script made it in. */
+  parentCallId?: string | null;
+  /** What an `execute` answer ended in; null for any other call. */
+  scriptFailure?: ScriptFailure | null;
 }
 
 /** One thread active in the period, with everything the score reads. */
@@ -200,20 +208,26 @@ function failedToolsOf(
     .slice(0, SYSTEM_DIGEST_TOOLS_PER_THREAD);
 }
 
-function geniroCallsOf(candidate: DigestCandidate): FailedCall[] {
+/** An `execute` is signed by what its script ended in, not by the envelope that carries it. */
+function geniroCallsOf(candidate: DigestCandidate): IncidentCall[] {
   return candidate.failedTools
     .filter((call) => call.mcpServer === HOST_MCP_SERVER_NAME)
-    .map((call) => ({
-      runId: candidate.runId,
-      seq: call.seq,
-      resultSeq: call.seq,
-      at: candidate.lastActivityAt.toISOString(),
-      tool: call.tool,
-      error:
-        call.error === null || call.error.trim().length === 0
-          ? NO_ERROR_TEXT
-          : call.error,
-    }));
+    .map((call) => {
+      const scriptFailure = call.scriptFailure ?? null;
+      const error = scriptFailure?.message ?? call.error;
+      return {
+        runId: candidate.runId,
+        seq: call.seq,
+        resultSeq: call.seq,
+        at: candidate.lastActivityAt.toISOString(),
+        tool: call.tool,
+        error:
+          error === null || error.trim().length === 0 ? NO_ERROR_TEXT : error,
+        callId: call.callId ?? null,
+        parentCallId: call.parentCallId ?? null,
+        scriptFailure,
+      };
+    });
 }
 
 function toolErrorOf(
@@ -306,11 +320,16 @@ export function foldSystemDigest(input: {
   const allCalls = input.candidates.flatMap(
     (candidate) => candidate.failedTools,
   );
+  const periodCalls = [
+    ...ranked.filter(({ candidate }) => read.has(candidate.runId)),
+    ...ranked.filter(({ candidate }) => !read.has(candidate.runId)),
+  ].flatMap(({ candidate }) => geniroCallsOf(candidate));
   const periodGroups = groupFailures(
-    [
-      ...ranked.filter(({ candidate }) => read.has(candidate.runId)),
-      ...ranked.filter(({ candidate }) => !read.has(candidate.runId)),
-    ].flatMap(({ candidate }) => geniroCallsOf(candidate)),
+    periodCalls,
+    SYSTEM_DIGEST_TOOL_ERROR_CHARS,
+  );
+  const periodIncidents = groupIncidents(
+    periodCalls,
     SYSTEM_DIGEST_TOOL_ERROR_CHARS,
   );
   const geniroToolErrors: PeriodToolError[] = periodGroups
@@ -348,6 +367,20 @@ export function foldSystemDigest(input: {
         }
       : {}),
     geniroToolErrors,
+    geniroIncidents: {
+      rawFailedCalls: periodCalls.length,
+      incidents: periodIncidents.reduce(
+        (sum, group) => sum + group.incidents,
+        0,
+      ),
+      groups: periodIncidents.length,
+      rows: periodIncidents
+        .slice(0, SYSTEM_DIGEST_TOOL_ERRORS)
+        .map((group) => ({
+          ...group,
+          readable: read.has(group.example.runId),
+        })),
+    },
     threads,
   };
 }

@@ -1204,6 +1204,16 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
   });
 
+  it('draws the master tick and the card tick as 40px rows on a phone', async () => {
+    renderTaskFlow();
+    await openDialog();
+    await settle();
+
+    for (const tick of [master(), rowBox()]) {
+      expect(tick?.className.split(/\s+/)).toContain('max-sm:min-h-touch');
+    }
+  });
+
   it('offers no box for a thread with no card, a card another thread works, one already Done or one that cannot be read', async () => {
     const cases: Parameters<typeof renderTaskFlow>[0][] = [
       { target: SETTLED },

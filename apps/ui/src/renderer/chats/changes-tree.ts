@@ -218,3 +218,23 @@ function rollUp(children: readonly ChangeTreeNode[]): {
   }
   return { files, added, removed };
 }
+
+/** The changes in the order the tree lists them: folders before files, each alphabetical. */
+export function inTreeOrder<T extends { change: GitChange }>(
+  entries: readonly T[],
+): T[] {
+  const rank = new Map<GitChange, number>();
+  const walk = (nodes: readonly ChangeTreeNode[]): void => {
+    for (const node of nodes) {
+      if (node.type === 'dir') {
+        walk(node.children);
+      } else {
+        rank.set(node.change, rank.size);
+      }
+    }
+  };
+  walk(buildChangesTree(entries.map((entry) => entry.change)));
+  return [...entries].sort(
+    (a, b) => (rank.get(a.change) ?? 0) - (rank.get(b.change) ?? 0),
+  );
+}

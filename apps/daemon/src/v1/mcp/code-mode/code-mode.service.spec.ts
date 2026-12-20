@@ -8,6 +8,7 @@ import {
 } from '../../agents/services/code-mode.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
 import { ProcessRegistry } from '../../agents/services/process-registry';
+import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import type { ItemKind } from '../../runs/runs.types';
 import type {
   McpCallContext,
@@ -53,18 +54,21 @@ class FakeTool extends BaseMcpTool {
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
 
-function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
+function setup(
+  sinkOverrides: Partial<CodeModeSink> = {},
+  scriptWaits?: ScriptWaits,
+): {
   service: CodeModeService;
   approvals: ApprovalRegistry;
   rows: { kind: ItemKind; payload: Record<string, unknown> }[];
   delivered: string[];
-  notices: string[];
+  tools: string[];
 } {
   const sinks = new CodeModeBroker();
   const approvals = new ApprovalRegistry();
   const rows: { kind: ItemKind; payload: Record<string, unknown> }[] = [];
   const delivered: string[] = [];
-  const notices: string[] = [];
+  const tools: string[] = [];
   sinks.register(RUN, MEMBER, {
     toolCallDeadlineMs: () => null,
     toolOutputLimitChars: () => 100_000,
@@ -75,11 +79,12 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
     },
     announceAwaiting: () => {},
     openExecuteCall: () => 'tu-exec',
-    deliverLater: (_caller, text, notice) => {
+    deliverLater: (_caller, text, tool) => {
       delivered.push(text);
-      notices.push(notice);
+      tools.push(tool);
       return Promise.resolve();
     },
+    lateResultJoinsTurn: () => false,
     folder: () => null,
     policy: () => ({
       mode: 'ask',
@@ -103,8 +108,10 @@ function setup(sinkOverrides: Partial<CodeModeSink> = {}): {
     noMcpServers(),
     new ShellCapability(new GeniroToolsModeService(), new ProcessRegistry()),
     new ProcessRegistry(),
+    undefined,
+    scriptWaits,
   );
-  return { service, approvals, rows, delivered, notices };
+  return { service, approvals, rows, delivered, tools };
 }
 
 function context(): McpCallContext {
@@ -151,7 +158,7 @@ describe('CodeModeService', () => {
   });
 
   it('hands back at the next call once the hand-back time passed while the script computed', async () => {
-    const { service, delivered, notices } = setup({
+    const { service, delivered, tools } = setup({
       toolCallDeadlineMs: () => 500,
     });
     const chart = new FakeTool('show_chart', ok('drawn'));
@@ -168,9 +175,47 @@ describe('CodeModeService', () => {
     await expect.poll(() => delivered).toHaveLength(1);
     expect(delivered[0]).toContain('geniro.show_chart');
     expect(delivered[0]).toContain('drawn');
-    expect(notices).toEqual([
-      'geniro.show_chart finished after the script stopped waiting — its result (1 KB) went to the agent.',
-    ]);
+    expect(tools).toEqual(['show_chart']);
+  });
+
+  it('holds the thread waiting on a handed-back call until its result has gone to the agent', async () => {
+    const announced: (readonly string[] | undefined)[] = [];
+    const waits = new ScriptWaits({
+      publishRunStatus: (event: { scriptWaits?: string[] }) => {
+        announced.push(event.scriptWaits);
+      },
+    } as unknown as AgentEventBus);
+    let finish: (result: McpToolResult) => void = () => undefined;
+    const { service, delivered } = setup(
+      {
+        toolCallDeadlineMs: () => 500,
+        deliverLater: (_caller, text) => {
+          delivered.push(text);
+          expect(waits.toolsOf(RUN)).toEqual(['read_analyzed_thread']);
+          return Promise.resolve();
+        },
+      },
+      waits,
+    );
+    const read = new FakeTool(
+      'read_analyzed_thread',
+      () =>
+        new Promise<McpToolResult>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const waiting = await service.execute(
+      'await geniro.read_analyzed_thread({}); return "late";',
+      context(),
+      [read],
+    );
+
+    expect(answerOf(waiting)).toMatchObject({ error: { kind: 'waiting' } });
+    expect(waits.toolsOf(RUN)).toEqual(['read_analyzed_thread']);
+    finish({ content: [{ type: 'text', text: 'runs' }], isError: false });
+    await expect.poll(() => waits.toolsOf(RUN)).toEqual([]);
+    expect(delivered).toHaveLength(1);
+    expect(announced).toEqual([['read_analyzed_thread'], []]);
   });
 
   it('does not tell the agent a handed-back call’s result again once its answer reaches the agent as a message of its own', async () => {

@@ -34,10 +34,18 @@ const TOKENS = Object.fromEntries(
  * never a status: as a border it becomes the body text colour, as its text does.
  *
  * Left as the page wrote it: anything already reading a `--geniro-` token,
- * style sheets loaded from a CDN (the browser does not let a page read them),
- * SVG and canvas drawing, translucent shadows, and the layout.
+ * every custom property (the page's own, and the host's tokens on the root:
+ * a rewritten `--geniro-radius` would read itself and every corner under it
+ * would square off), a dark translucent veil that darkens the page's own
+ * ground and has no text on it (a scrim stays translucent and black in both
+ * themes; one that holds text is a panel and is mapped like any fill, since
+ * a text colour written for the page's ground cannot read on it in both
+ * themes), style sheets loaded from a CDN
+ * (the browser does not let a page read them), SVG and canvas drawing,
+ * translucent shadows, and the layout.
  */
-export const ARTIFACT_PALETTE_SCRIPT = `
+function paletteScript(skip: string): string {
+  return `
 (function () {
   var T = ${JSON.stringify(TOKENS)};
   var house = document.querySelector('style[data-geniro="house"]');
@@ -115,6 +123,9 @@ export const ARTIFACT_PALETTE_SCRIPT = `
   }
   var NEUTRAL = 0.02;
   var WARM = 0.07;
+  var SHADE_MIN = 0.25;
+  var SHADE_MAX = 0.95;
+  var SHADE_RATIO = 0.9;
   function neutral(t) {
     if (t.chroma < NEUTRAL) return true;
     if (Math.sqrt(Math.pow(t.a - ground.a, 2) + Math.pow(t.b - ground.b, 2)) < NEUTRAL) return true;
@@ -182,7 +193,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     var votes = {};
     var els = document.querySelectorAll(ACCENTS);
     for (var i = 0; i < els.length && i < 400; i++) {
-      if (els[i].closest('svg')) continue;
+      if (els[i].closest('${skip}')) continue;
       var cs = getComputedStyle(els[i]);
       [cs.color, cs.backgroundColor, cs.borderTopColor].forEach(function (value) {
         var c = parse(value);
@@ -285,14 +296,40 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     }
     return null;
   }
+  function holdsText(ctx) {
+    var els = elementsOf(ctx);
+    for (var i = 0; i < els.length; i++) {
+      var walker = document.createTreeWalker(els[i], NodeFilter.SHOW_TEXT);
+      for (var n = 0, node = walker.nextNode(); node && n < 60; n++, node = walker.nextNode()) {
+        var parent = node.parentElement;
+        if (parent && /\\S/.test(node.nodeValue) && !/^(SCRIPT|STYLE)$/.test(parent.tagName) && fillOf(parent) === els[i]) return true;
+      }
+    }
+    return false;
+  }
+  function veil(c) {
+    if (c.a < SHADE_MIN || c.a >= SHADE_MAX) return false;
+    var t = describe(c);
+    return t.chroma < WARM && t.l < 0.5 && onGround(c).l < ground.l * SHADE_RATIO;
+  }
+  function underVeil(ctx) {
+    var els = elementsOf(ctx);
+    for (var i = 0; i < els.length; i++) {
+      for (var node = els[i].parentElement; node && node !== document.documentElement; node = node.parentElement) {
+        var c = parse(getComputedStyle(node).backgroundColor);
+        if (c && veil(c)) return true;
+      }
+    }
+    return false;
+  }
   function background(c, state, ctx) {
-    if (c.a < 0.04) return null;
+    if (c.a < 0.04 || (veil(c) && !holdsText(ctx))) return null;
     var t = onGround(c), d = Math.abs(t.l - ground.l);
     if (quiet(t)) {
       if (d >= 0.35) return spansArea(ctx) ? T.subtle : T.fg;
       var pill = !state && t.chroma >= NEUTRAL ? statusText(ctx) : null;
       if (pill) return tint(pill);
-      if (d < 0.035) return state ? T.subtle : 'transparent';
+      if (d < 0.035) return state ? T.subtle : underVeil(ctx) ? T.surface : 'transparent';
       return t.l > ground.l ? T.surface : T.subtle;
     }
     var name = statusOf(t.hue);
@@ -382,6 +419,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     var props = [];
     for (var i = 0; i < style.length; i++) props.push(style[i]);
     props.forEach(function (prop) {
+      if (prop.indexOf('--') === 0) return;
       var role = roleOf(prop);
       if (!role) return;
       var next = remap(style.getPropertyValue(prop), role, state, ctx);
@@ -400,7 +438,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     }
   }
   function ours(node) {
-    return !node || (node.getAttribute && node.getAttribute('data-geniro')) || (node.closest && node.closest('svg'));
+    return !node || (node.getAttribute && node.getAttribute('data-geniro')) || (node.closest && node.closest('${skip}'));
   }
   function sheets() {
     for (var i = 0; i < document.styleSheets.length; i++) {
@@ -413,7 +451,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     var list = root.querySelectorAll ? root.querySelectorAll('[style]') : [];
     if (root.getAttribute && root.getAttribute('style') !== null) restyle(root.style, false, scope(null, root));
     for (var i = 0; i < list.length; i++) {
-      if (!(list[i].closest && list[i].closest('svg'))) restyle(list[i].style, false, scope(null, list[i]));
+      if (!(list[i].closest && list[i].closest('${skip}'))) restyle(list[i].style, false, scope(null, list[i]));
     }
   }
   var pending = false;
@@ -434,7 +472,7 @@ export const ARTIFACT_PALETTE_SCRIPT = `
     for (var i = 0; i < records.length; i++) {
       var r = records[i];
       if (r.type === 'attributes') {
-        if (!(r.target.closest && r.target.closest('svg'))) restyle(r.target.style, false, scope(null, r.target));
+        if (!(r.target.closest && r.target.closest('${skip}'))) restyle(r.target.style, false, scope(null, r.target));
       } else {
         later();
         return;
@@ -444,3 +482,14 @@ export const ARTIFACT_PALETTE_SCRIPT = `
   window.addEventListener('load', later);
 })();
 `.trim();
+}
+
+export const ARTIFACT_PALETTE_SCRIPT = paletteScript('svg');
+
+/**
+ * The house palette for a version of the component format: the same script,
+ * leaving a `g-custom` block's own `<style>` and `style` attributes as written,
+ * as it leaves SVG.
+ */
+export const ARTIFACT_COMPONENTS_PALETTE_SCRIPT =
+  paletteScript('svg, g-custom');

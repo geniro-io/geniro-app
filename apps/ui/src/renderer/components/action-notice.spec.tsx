@@ -12,6 +12,7 @@ import {
   type NoticeInput,
   useNotice,
 } from './action-notice';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -69,6 +70,17 @@ afterEach(() => {
 });
 
 describe('ActionNotice', () => {
+  it('stretches its dismiss cross to a 40px phone press box', () => {
+    renderNotice({});
+
+    const names = container
+      .querySelector('button[aria-label="Dismiss"]')!
+      .className.split(/\s+/);
+    expect(names).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+  });
+
   it('withdraws itself after eight seconds by default', () => {
     const onDismiss = vi.fn();
     renderNotice({ onDismiss });

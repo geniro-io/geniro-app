@@ -1,4 +1,5 @@
 import {
+  CircleDashed,
   ExternalLink,
   GitMerge,
   GitPullRequest,
@@ -13,6 +14,7 @@ import type {
   PullRequestRefResult,
 } from '../../shared/contracts';
 import {
+  GITHUB_HOST,
   parsePullRequestUrl,
   pullRequestKey,
   pullRequestLabel,
@@ -80,6 +82,10 @@ function lookOf(
     className: 'text-info',
     dot: 'bg-info',
   };
+}
+
+export function pullRequestStateWord(pullRequest: PullRequestInfo): string {
+  return lookOf(pullRequest).word;
 }
 
 /**
@@ -240,11 +246,82 @@ export function PullRequestBadge({
   );
 }
 
+/** Why a read the host was asked for gave no state. */
+const NO_ANSWER_REASONS: Record<'rate-limit' | 'failed', string> = {
+  'rate-limit': 'the request limit is spent for now',
+  failed: 'the host did not answer',
+};
+
 /** A tooltip with the sentence on what is missing under it, when the state could not be read. */
+const UNREAD_WORDS: Record<
+  Exclude<NonNullable<PullRequestRefResult['unread']>, 'not-found'>,
+  string
+> = {
+  pending: 'Reading its status…',
+  'rate-limit': `Status unavailable: ${NO_ANSWER_REASONS['rate-limit']}`,
+  failed: 'Status unavailable',
+};
+
+function notFoundSentence({ ref }: PullRequestRefResult): string {
+  const noun = ref.kind === 'gitlab' ? 'merge request' : 'pull request';
+  return `No such ${noun} on ${ref.host ?? GITHUB_HOST}`;
+}
+
+/** Why a pull request's state is not shown: being read, a missing CLI or access, a host that did not answer or one that has no such pull request. */
+export function pullRequestUnreadText(result: PullRequestRefResult): string {
+  if (result.access !== undefined) {
+    return pullRequestAccessText(result.access);
+  }
+  return result.unread === 'not-found'
+    ? notFoundSentence(result)
+    : UNREAD_WORDS[result.unread ?? 'failed'];
+}
+
+/** The short word a row stands in its title's place with while its state is unknown. */
+function unreadWord(result: PullRequestRefResult): string {
+  switch (result.unread) {
+    case 'pending':
+      return 'Reading…';
+    case 'not-found':
+      return 'Not found';
+    default:
+      return 'Status unavailable';
+  }
+}
+
+/** Whether anything says why the state is missing; a surface that asked nothing has a bare number. */
+function saysWhyUnread(result: PullRequestRefResult): boolean {
+  return result.access !== undefined || result.unread !== undefined;
+}
+
 function withAccess(text: string, result: PullRequestRefResult): string {
-  return result.access === undefined
+  if (result.pullRequest === null) {
+    return saysWhyUnread(result)
+      ? `${text}\n${pullRequestUnreadText(result)}`
+      : text;
+  }
+  return result.unread === undefined ||
+    result.unread === 'pending' ||
+    result.unread === 'not-found'
     ? text
-    : `${text}\n${pullRequestAccessText(result.access)}`;
+    : `${text}\nNot refreshed — ${NO_ANSWER_REASONS[result.unread]}`;
+}
+
+/** The glyph of a pull request whose state is not known: never the draft or open glyph. */
+function UnknownStateIcon({
+  result,
+}: {
+  result: PullRequestRefResult;
+}): React.JSX.Element {
+  return (
+    <>
+      <CircleDashed
+        aria-hidden="true"
+        className="size-3.5 shrink-0 text-hint"
+      />
+      <span className="sr-only">{unreadWord(result)}</span>
+    </>
+  );
 }
 
 /**
@@ -281,11 +358,13 @@ export function ThreadPullRequestRow({
         href={ref.url}
         title={name}
         tooltip={withAccess(pullRequestKey(ref), result)}
-        icon={
-          <GitPullRequest
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-muted-foreground"
-          />
+        icon={<UnknownStateIcon result={result} />}
+        detail={
+          saysWhyUnread(result) ? (
+            <span data-slot="pull-request-unread" className="text-hint">
+              {unreadWord(result)}
+            </span>
+          ) : undefined
         }
       />
     );
@@ -294,7 +373,10 @@ export function ThreadPullRequestRow({
     <ChatPanelLinkRow
       href={pullRequest.url}
       title={pullRequest.title}
-      tooltip={`${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`}
+      tooltip={withAccess(
+        `${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`,
+        result,
+      )}
       icon={<PullRequestStateIcon pullRequest={pullRequest} />}
       detail={
         <PullRequestMeta
@@ -372,10 +454,12 @@ export function PullRequestListRow({
 }): React.JSX.Element {
   const { ref, pullRequest } = result;
   const name = pullRequestLabel(ref, showRepo);
-  const identity =
+  const identity = withAccess(
     pullRequest === null
-      ? withAccess(pullRequestKey(ref), result)
-      : `${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`;
+      ? pullRequestKey(ref)
+      : `${pullRequestKey(ref)} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`,
+    result,
+  );
   return (
     <ChatLink
       data-slot="pull-request-list-row"
@@ -383,12 +467,9 @@ export function PullRequestListRow({
       title={
         outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`
       }
-      className="group flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted">
+      className="group flex h-[30px] items-center gap-2 rounded-md px-2 text-left text-[12.5px] transition-colors hover:bg-muted max-sm:h-auto max-sm:min-h-touch max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-1">
       {pullRequest === null ? (
-        <GitPullRequest
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
+        <UnknownStateIcon result={result} />
       ) : (
         <>
           <span
@@ -412,15 +493,27 @@ export function PullRequestListRow({
           <AcceptanceLabel acceptance={outcome.acceptance} />
         )}
       </span>
-      <span className="min-w-0 flex-1 truncate text-foreground">
-        {pullRequest?.title}
-      </span>
+      {pullRequest === null ? (
+        <span
+          data-slot="pull-request-unread"
+          className="min-w-0 flex-1 truncate text-hint max-sm:order-last max-sm:basis-full">
+          {saysWhyUnread(result) ? unreadWord(result) : null}
+        </span>
+      ) : (
+        <span
+          data-slot="pull-request-list-title"
+          className="min-w-0 flex-1 truncate text-foreground max-sm:order-last max-sm:basis-full">
+          {pullRequest.title}
+        </span>
+      )}
       {pullRequest === null ? null : (
-        <PullRequestListEnd pullRequest={pullRequest} />
+        <span className="flex shrink-0 items-center max-sm:ml-auto">
+          <PullRequestListEnd pullRequest={pullRequest} />
+        </span>
       )}
       <ExternalLink
         aria-hidden="true"
-        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+        className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 max-sm:hidden"
       />
     </ChatLink>
   );
@@ -454,10 +547,12 @@ export function ThreadPullRequestChip({
 }): React.JSX.Element {
   const { ref, pullRequest } = result;
   const name = pullRequestLabel(ref, showRepo);
-  const identity =
+  const identity = withAccess(
     pullRequest === null
-      ? withAccess(pullRequestKey(ref), result)
-      : `${name} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`;
+      ? pullRequestKey(ref)
+      : `${name} ${pullRequest.title} · ${lookOf(pullRequest).word}${sizeSentence(pullRequest)}`,
+    result,
+  );
   const label =
     outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`;
   return (
@@ -473,10 +568,7 @@ export function ThreadPullRequestChip({
         'shrink-0',
       )}>
       {pullRequest === null ? (
-        <GitPullRequest
-          aria-hidden="true"
-          className="size-3.5 shrink-0 text-muted-foreground"
-        />
+        <UnknownStateIcon result={result} />
       ) : (
         <PullRequestStateIcon pullRequest={pullRequest} />
       )}

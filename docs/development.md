@@ -114,6 +114,11 @@ by running the workflow by hand (**Actions → Release → Run workflow** on
 `main`, or `gh workflow run release.yaml -f tag=v<x.y.z>`) with its tag; it
 builds that tag's commit and refuses a release that is already published.
 
+Runs are queued, one per push. A run whose branch moved on while it waited
+publishes nothing and ends green, since the newest run releases every commit
+since the last tag; `scripts/release/semantic-outcome.mjs` reads that from
+semantic-release's log and fails the run on a line it does not know.
+
 **Homebrew tap auto-bump** (optional): the tap repo `geniro-io/homebrew-tap`
 holds the cask ([`packaging/homebrew/geniro.rb`](../packaging/homebrew/geniro.rb)
 is its starting point). To have each release update the cask's version and

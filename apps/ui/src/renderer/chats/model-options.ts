@@ -20,6 +20,19 @@ export function modelDisplayName(models: AgentModel[], model: string): string {
   return named?.label ?? model;
 }
 
+/** What stands where a model's name goes until the CLI's list has been fetched. */
+export const LOADING_MODELS_TEXT = 'Loading models…';
+
+/** The model as {@link modelDisplayName} names it, or {@link LOADING_MODELS_TEXT} while the list is still being fetched, never the id the list would rename. */
+export function modelNameWhileListing(
+  listing: { models: AgentModel[]; loading: boolean },
+  model: string,
+): string {
+  return listing.loading
+    ? LOADING_MODELS_TEXT
+    : modelDisplayName(listing.models, model);
+}
+
 /** A picker row's right-hand price, its unit in the list's heading (`MODEL_PRICE_UNITS`); nothing for a model nothing priced. */
 export function modelHint(model: AgentModel): string | undefined {
   return model.price === null || model.price === undefined

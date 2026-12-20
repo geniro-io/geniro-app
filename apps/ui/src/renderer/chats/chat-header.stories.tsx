@@ -174,6 +174,7 @@ export const States: Story = {
         systemSource={{
           prefix: 'Thread',
           label: 'Checkout: retry failed payments',
+          action: 'Open the thread',
           onOpen: () => undefined,
         }}
         members={[]}

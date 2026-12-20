@@ -3,6 +3,7 @@ import * as React from 'react';
 
 import { Button } from './ui/button';
 import { TitleLine } from './ui/title-line';
+import { PHONE_TOUCH_BAR_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useNarrowViewport } from './use-narrow-viewport';
 
@@ -29,7 +30,7 @@ export const WIDE_PAGE_COLUMN =
  * title instead of the parents. Given `phoneSub` as well, a phone draws a
  * detail page's bar: 54px with its hairline, a 15px title over a 12px line
  * that starts under the title's text. The ‹ and the actions centre on the
- * title's line. The band is the `page-header` container, so actions can fold
+ * title's line; on a phone each action is a 40px tile or 40px tall. The band is the `page-header` container, so actions can fold
  * their labels by the band's own width when a side panel narrows the page.
  */
 export function PageHeader({
@@ -122,9 +123,15 @@ export function PageHeader({
     );
   const actionsSlot =
     actions === undefined ? null : stacked ? (
-      <TitleLine className="ml-auto gap-[8px]">{actions}</TitleLine>
+      <TitleLine className={cn('ml-auto gap-[8px]', PHONE_TOUCH_BAR_CLASS)}>
+        {actions}
+      </TitleLine>
     ) : (
-      <div className="ml-auto flex shrink-0 items-center gap-[8px]">
+      <div
+        className={cn(
+          'ml-auto flex shrink-0 items-center gap-[8px] max-sm:gap-[4px]',
+          PHONE_TOUCH_BAR_CLASS,
+        )}>
         {actions}
       </div>
     );

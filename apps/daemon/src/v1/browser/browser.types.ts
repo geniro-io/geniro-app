@@ -78,7 +78,11 @@ export type BrowserOp =
   | { kind: 'close'; tab: string }
   | { kind: 'setCookies'; tab?: string; cookies: BrowserCookieInput[] }
   | { kind: 'getCookies'; tab?: string; url?: string }
-  | { kind: 'clearCookies'; tab?: string; domain?: string };
+  | { kind: 'clearCookies'; tab?: string; domain?: string }
+  | {
+      kind: 'artifactPreview';
+      pages: Record<(typeof ARTIFACT_PREVIEW_THEMES)[number], string>;
+    };
 
 export type BrowserOpKind = BrowserOp['kind'];
 
@@ -97,6 +101,48 @@ export interface BrowserRequest {
   allowedHosts: string[] | null;
 }
 
+/** The contrast under which a preview reports a text as unreadable. TWIN: `UNREADABLE_CONTRAST` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+export const UNREADABLE_CONTRAST = 3;
+
+/** The themes a preview is drawn in. TWIN: `ARTIFACT_PREVIEW_THEMES` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+export const ARTIFACT_PREVIEW_THEMES = ['light', 'dark'] as const;
+
+/** One text the preview found hard to read on the ground behind it. TWIN PARSER: `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+const ContrastFindingSchema = z.strictObject({
+  text: z.string().max(200),
+  color: z.string().max(32),
+  ground: z.string().max(32),
+  ratio: z.number().finite().nonnegative(),
+  where: z.string().max(200).nullable(),
+});
+
+export type ContrastFinding = z.infer<typeof ContrastFindingSchema>;
+
+/** The texts a preview could not score: how many, and one example per reason. TWIN PARSER: `UnscoredTexts` in `apps/ui/src/main/browser/browser-agent-wire.ts`. */
+const UnscoredTextsSchema = z.strictObject({
+  count: z.number().int().nonnegative(),
+  examples: z
+    .array(
+      z.strictObject({ text: z.string().max(200), why: z.string().max(80) }),
+    )
+    .max(4),
+});
+
+export type UnscoredTexts = z.infer<typeof UnscoredTextsSchema>;
+
+/** A page drawn in one theme by the frame the user sees: its picture, what reads badly in it and what it could not score. */
+const PreviewShotSchema = z.strictObject({
+  theme: z.enum(ARTIFACT_PREVIEW_THEMES),
+  png: z.string(),
+  height: z.number().int().nonnegative(),
+  clipped: z.boolean(),
+  findings: z.array(ContrastFindingSchema).max(100),
+  more: z.number().int().nonnegative(),
+  unscored: UnscoredTextsSchema,
+});
+
+export type PreviewShot = z.infer<typeof PreviewShotSchema>;
+
 /** TWIN PARSER: `apps/ui/src/main/browser/browser-agent-wire.ts`. */
 export const BrowserReplySchema = z.union([
   z.strictObject({
@@ -106,6 +152,7 @@ export const BrowserReplySchema = z.union([
     png: z.string().optional(),
     viewPng: z.string().optional(),
     tab: z.string().optional(),
+    shots: z.array(PreviewShotSchema).max(2).optional(),
   }),
   z.strictObject({
     id: z.string().min(1),
@@ -126,5 +173,6 @@ export type BrowserOutcome =
       png?: string;
       viewPng?: string;
       tab?: string;
+      shots?: PreviewShot[];
     }
   | { status: 'failed'; reason: string; failure?: HostToolFailure };

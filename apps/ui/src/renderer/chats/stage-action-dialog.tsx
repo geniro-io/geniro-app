@@ -65,6 +65,7 @@ export function StageActionDialog({
   onClose: () => void;
   onMoved: (result: StageMoveResultDto) => void;
 }): React.JSX.Element {
+  const [moving, setMoving] = useState(false);
   const stage =
     request === null
       ? undefined
@@ -73,6 +74,7 @@ export function StageActionDialog({
     <Dialog
       open={request !== null && stage !== undefined}
       onClose={onClose}
+      closeHeld={moving}
       title={
         request === null || stage === undefined
           ? undefined
@@ -84,6 +86,8 @@ export function StageActionDialog({
           key={`${request.action}:${request.stageId}:${request.rev}`}
           request={request}
           progress={progress}
+          busy={moving}
+          onBusyChange={setMoving}
           onMove={onMove}
           onClose={onClose}
           onMoved={onMoved}
@@ -109,12 +113,16 @@ function branchChoices(
 function StageActionForm({
   request,
   progress,
+  busy,
+  onBusyChange,
   onMove,
   onClose,
   onMoved,
 }: {
   request: StageActionRequest;
   progress: StageProgress;
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
   onMove: (dto: MoveTeamRunStageDto) => Promise<StageMoveResultDto>;
   onClose: () => void;
   onMoved: (result: StageMoveResultDto) => void;
@@ -122,7 +130,6 @@ function StageActionForm({
   const fieldId = useId();
   const text = useOwnLiveValue('');
   const [next, setNext] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [told, setTold] = useState(false);
   const view = ACTION_VIEW[request.action];
@@ -138,13 +145,13 @@ function StageActionForm({
         )
       : [];
   const hasText = useLiveValueFact(text, (value) => value.trim() !== '');
-  const ready = hasText && (branches.length === 0 || next !== null) && !busy;
+  const ready = hasText && (branches.length === 0 || next !== null);
 
   const submit = async (): Promise<void> => {
-    if (!ready) {
+    if (!ready || busy) {
       return;
     }
-    setBusy(true);
+    onBusyChange(true);
     setError(null);
     try {
       const result = await onMove({
@@ -165,7 +172,8 @@ function StageActionForm({
       } else {
         setError(describeDaemonError(err));
       }
-      setBusy(false);
+    } finally {
+      onBusyChange(false);
     }
   };
 
@@ -218,10 +226,14 @@ function StageActionForm({
       )}
       {error === null ? null : <ErrorText>{error}</ErrorText>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={onClose}>
           Cancel
         </Button>
-        <Button type="submit" disabled={!ready}>
+        <Button type="submit" busy={busy} disabled={!ready}>
           {view.submit}
         </Button>
       </div>

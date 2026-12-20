@@ -1325,3 +1325,187 @@ describe('a tool whose name is a whole title, as an ACP agent sends it', () => {
     expect(capped()).toBe(false);
   });
 });
+
+describe('a call made again and again in a row', () => {
+  function poll(id: string, command: string, output: string): ChatItem[] {
+    return [
+      toolItem('tool_call', { id, name: 'Bash', input: { command } }),
+      toolItem('tool_result', { id, result: output, isError: false }),
+    ];
+  }
+
+  it('reads as one row made N times, a different call keeping its own row', () => {
+    render(
+      makeGroup([
+        ...Array.from({ length: 10 }, (_, index) =>
+          poll(`toolu_cc_${index}`, 'ps -o pid= -p 16282', '16282'),
+        ).flat(),
+        ...poll('toolu_cc_last', 'tail -5 unit.log', 'ok'),
+      ]),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+    const rows = [...container.querySelectorAll('[data-slot="tool-row"]')];
+
+    expect(rows).toHaveLength(2);
+    expect(
+      rows[0]!.querySelector('[data-slot="tool-row-repeats"]')?.textContent,
+    ).toBe('×10');
+    expect(rows[1]!.querySelector('[data-slot="tool-row-repeats"]')).toBeNull();
+  });
+
+  it('folds calls whose only difference is the note on why each was made', () => {
+    render(
+      makeGroup(
+        [1, 2, 3].flatMap((index) => [
+          toolItem('tool_call', {
+            id: `n${index}`,
+            name: 'Bash',
+            input: {
+              command: 'echo poll',
+              description: `Print poll marker (${index} of 3)`,
+            },
+          }),
+          toolItem('tool_result', {
+            id: `n${index}`,
+            result: 'poll',
+            isError: false,
+          }),
+        ]),
+      ),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+
+    expect(container.querySelectorAll('[data-slot="tool-row"]')).toHaveLength(
+      1,
+    );
+    expect(
+      container.querySelector('[data-slot="tool-row-repeats"]')?.textContent,
+    ).toBe('×3');
+  });
+
+  it('keeps each call whose answer differs, and a failed one, on a row of its own', () => {
+    const call = (id: string, output: string, isError = false): ChatItem[] => [
+      toolItem('tool_call', {
+        id,
+        name: 'Bash',
+        input: { command: 'gh pr checks 12' },
+      }),
+      toolItem('tool_result', { id, result: output, isError }),
+    ];
+    render(
+      makeGroup([
+        ...call('c1', 'pending'),
+        ...call('c2', 'pending'),
+        ...call('c3', 'HTTP 502', true),
+        ...call('c4', 'pending'),
+        ...call('c5', 'pending'),
+        ...call('c6', 'pass'),
+      ]),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+    const rows = [...container.querySelectorAll('[data-slot="tool-row"]')];
+
+    expect(
+      rows.map(
+        (row) =>
+          row.querySelector('[data-slot="tool-row-repeats"]')?.textContent ??
+          row.querySelector('[data-slot="tool-row-result"]')?.textContent ??
+          '',
+      ),
+    ).toEqual(['×2', 'failed', '×2', '']);
+  });
+
+  it('folds nothing when every answer differs', () => {
+    render(
+      makeGroup(
+        ['1797528013', '1797528014', '1797528015', '1797528016'].flatMap(
+          (stamp, index) => [
+            toolItem('tool_call', {
+              id: `d${index}`,
+              name: 'Bash',
+              input: { command: 'date +%s%N' },
+            }),
+            toolItem('tool_result', {
+              id: `d${index}`,
+              result: stamp,
+              isError: false,
+            }),
+          ],
+        ),
+      ),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+
+    expect(container.querySelectorAll('[data-slot="tool-row"]')).toHaveLength(
+      4,
+    );
+    expect(
+      container.querySelector('[data-slot="tool-row-repeats"]'),
+    ).toBeNull();
+  });
+
+  it('draws the design system focus ring on the group header and on a row', () => {
+    render(
+      makeGroup([
+        toolItem('tool_call', {
+          id: 'f1',
+          name: 'Bash',
+          input: { command: 'pwd' },
+        }),
+        toolItem('tool_result', { id: 'f1', result: '/tmp', isError: false }),
+      ]),
+      true,
+    );
+    const header = container.querySelector<HTMLButtonElement>(
+      '[data-role="tool-group"] > button',
+    )!;
+    act(() => header.click());
+
+    expect(header.className).toContain('focus-outline-inset');
+    expect(
+      container.querySelector('[data-slot="tool-row"]')?.className,
+    ).toContain('focus-outline-inset');
+  });
+
+  it('keeps calls with different inputs apart', () => {
+    render(
+      makeGroup([
+        ...poll('a', 'ps -o pid= -p 1', '1'),
+        ...poll('b', 'ps -o pid= -p 2', '2'),
+      ]),
+      true,
+    );
+    act(() =>
+      container
+        .querySelector<HTMLButtonElement>('[data-role="tool-group"] > button')!
+        .click(),
+    );
+
+    expect(container.querySelectorAll('[data-slot="tool-row"]')).toHaveLength(
+      2,
+    );
+    expect(
+      container.querySelector('[data-slot="tool-row-repeats"]'),
+    ).toBeNull();
+  });
+});

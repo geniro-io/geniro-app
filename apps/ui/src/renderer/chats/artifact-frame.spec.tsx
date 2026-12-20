@@ -2,17 +2,23 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type * as React from 'react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
+import { BottomTabBar } from '../components/bottom-tab-bar';
+import type { AppView } from '../components/nav-rail';
+import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
+import { FRAME_STEP_MS, HISTORY_CAP } from '../components/use-phone-back-entry';
 import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,
   ArtifactFrame,
+  FRAME_READY_GRACE_MS,
   MAX_ANSWER_NAME,
   MAX_INLINE_HEIGHT,
 } from './artifact-frame';
@@ -29,6 +35,11 @@ import {
 } from './published-artifact';
 import { FRAME_GESTURE_EVENT } from './scroll-follow';
 import { OPEN_PATH_GAP_MS } from './use-show-in-finder';
+
+const { reloadFrame } = vi.hoisted(() => ({
+  reloadFrame: vi.fn<(frame: HTMLIFrameElement, url: string) => void>(),
+}));
+vi.mock('./reload-frame', () => ({ reloadFrame }));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -527,6 +538,390 @@ describe('ArtifactFrame — an Escape the page hands over', () => {
     await render();
     await post({ type: 'escape' });
     expect(close).not.toHaveBeenCalled();
+  });
+});
+
+describe('ArtifactFrame — a Back that stepped the page’s own history', () => {
+  async function renderIn(
+    closeViewer: (() => void) | null,
+    fill: boolean,
+  ): Promise<void> {
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <ViewerCloseContext.Provider value={closeViewer}>
+            <ArtifactFrame artifact={ARTIFACT} fill={fill} />
+          </ViewerCloseContext.Provider>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+  }
+
+  it('closes the full-screen view it fills, focused or not', async () => {
+    const close = vi.fn<() => void>();
+    await renderIn(close, true);
+    await post({ type: 'traversed' });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves an inline page’s surroundings alone', async () => {
+    const close = vi.fn<() => void>();
+    await renderIn(close, false);
+    await post({ type: 'traversed' });
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('ignores a step posted from anything that is not its own frame', async () => {
+    const close = vi.fn<() => void>();
+    await renderIn(close, true);
+    await post({ type: 'traversed' }, window);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('closes the full-screen dialog it sits in, through that dialog’s own Back entry', async () => {
+    history.replaceState(null, '');
+    const onClose = vi.fn<() => void>();
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <Dialog open fullScreen onClose={onClose} title="Migration plan">
+            <ArtifactFrame artifact={ARTIFACT} fill />
+          </Dialog>
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const inDialog = (): HTMLIFrameElement | null =>
+      document.body.querySelector('[role="dialog"] iframe');
+    await afterPopstate(
+      () =>
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { source: 'geniro-artifact', type: 'traversed' },
+            source: inDialog()!.contentWindow,
+          }),
+        ),
+      'traversed',
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  async function openFullScreen(
+    onClose: () => void = () => {},
+    beside: React.ReactNode = null,
+  ): Promise<{
+    fromFrame: (data: Record<string, unknown>) => Promise<void>;
+    close: () => void;
+  }> {
+    history.replaceState(null, '');
+    expect((window as { navigation?: unknown }).navigation).toBeUndefined();
+    await act(async () => {
+      root.render(
+        <ArtifactUrlContext.Provider value={() => URL}>
+          <Dialog open fullScreen onClose={onClose} title="Migration plan">
+            <ArtifactFrame artifact={ARTIFACT} fill />
+          </Dialog>
+          {beside}
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const source = document.body.querySelector<HTMLIFrameElement>(
+      '[role="dialog"] iframe',
+    )!.contentWindow;
+    const fromFrame = async (data: Record<string, unknown>): Promise<void> => {
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent('message', {
+            data: { source: 'geniro-artifact', ...data },
+            source,
+          }),
+        );
+      });
+    };
+    const close = (): void => {
+      act(() => {
+        document.body
+          .querySelector<HTMLButtonElement>(
+            '[role="dialog"] button[aria-label="Close"]',
+          )!
+          .click();
+      });
+    };
+    return { fromFrame, close };
+  }
+
+  const landedUnderTheView = (): boolean =>
+    typeof (history.state as Record<string, unknown> | null)?.[
+      'geniroPhoneUnder'
+    ] === 'string';
+
+  async function until(done: () => boolean, ms = 3000): Promise<void> {
+    for (let waited = 0; waited < ms && !done(); waited += 20) {
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 20);
+        });
+      });
+    }
+  }
+
+  /**
+   * A frame's entries as Chrome keeps them in this history: `above` the view's
+   * own entry and `ahead` of where the page stands, each step back over one
+   * raising no popstate here, the step onto the view's entry landing under it.
+   */
+  const frameEntries = (above: number, ahead = 0): (() => number) => {
+    const pushed = above + ahead;
+    for (let step = 0; step < pushed; step += 1) {
+      history.pushState(history.state, '');
+    }
+    let silent = above;
+    let backs = 0;
+    vi.spyOn(history, 'back').mockImplementation(() => {
+      backs += 1;
+      if (silent > 0) {
+        silent -= 1;
+        return;
+      }
+      History.prototype.go.call(history, -(pushed + 1));
+    });
+    return () => backs;
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('steps back one entry at a time onto the view’s own entry where the browser has no Navigation API', async () => {
+    const onClose = vi.fn<() => void>();
+    const { fromFrame } = await openFullScreen(onClose);
+    const backs = frameEntries(3);
+    const go = vi.spyOn(history, 'go');
+    await fromFrame({ type: 'traversed' });
+    const hidden = document.body.querySelector<HTMLElement>(
+      '[role="dialog"][data-leaving]',
+    );
+    expect(hidden).not.toBeNull();
+    expect(hidden!.classList.contains('pointer-events-none')).toBe(false);
+    const card = hidden!.querySelector<HTMLElement>(
+      ':scope > [tabindex="-1"]',
+    )!;
+    expect(card.hasAttribute('inert')).toBe(true);
+    expect(card.classList.contains('pointer-events-none')).toBe(true);
+    expect(
+      hidden!.querySelector('[role="status"][data-slot="dialog-leaving"]')
+        ?.textContent,
+    ).toBe('Closing the page…');
+    await until(() => onClose.mock.calls.length > 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(4);
+    expect(go).not.toHaveBeenCalled();
+    expect(landedUnderTheView()).toBe(true);
+  });
+
+  it.each<[string, Record<string, unknown>[]]>([
+    ['none', []],
+    ['fewer than it added', [{ depth: 1 }]],
+    ['an unreadable one after the true one', [{ depth: 2 }, { depth: 'x' }]],
+    ['more than it added', [{ depth: 50 }]],
+    ['a base of its own', [{ depth: 1, base: 0 }]],
+  ])(
+    'closes at the first press over two entries of the page when it reports %s',
+    async (_, messages) => {
+      const onClose = vi.fn<() => void>();
+      const { fromFrame, close } = await openFullScreen(onClose);
+      const backs = frameEntries(2);
+      for (const message of messages) {
+        await fromFrame({ type: 'depth', ...message });
+      }
+      close();
+      await until(() => onClose.mock.calls.length > 0);
+      expect(onClose).toHaveBeenCalledTimes(1);
+      expect(backs()).toBe(3);
+      expect(landedUnderTheView()).toBe(true);
+    },
+  );
+
+  it('lets a tab pressed while the close steps over a page’s entries wait for it to land, so none is left behind', async () => {
+    const onClose = vi.fn<() => void>();
+    const navigate = vi.fn<(view: AppView) => void>();
+    const { close } = await openFullScreen(
+      onClose,
+      <BottomTabBar view="chats" onNavigate={navigate} />,
+    );
+    const backs = frameEntries(3);
+    close();
+    act(() => {
+      document
+        .querySelector<HTMLButtonElement>(
+          'nav[aria-label="Main"] button[data-tab="tasks"]',
+        )!
+        .click();
+    });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+
+    await until(() => navigate.mock.calls.length > 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('tasks');
+    expect(backs()).toBe(4);
+    expect(landedUnderTheView()).toBe(true);
+  });
+
+  it('takes the next step once a step over a frame’s entry raised no popstate here, the frame telling of its steps', async () => {
+    const onClose = vi.fn<() => void>();
+    const { fromFrame, close } = await openFullScreen(onClose);
+    const backs = frameEntries(2);
+    close();
+    await fromFrame({ type: 'traversed' });
+    await until(() => onClose.mock.calls.length > 0, FRAME_STEP_MS * 6);
+    expect(backs()).toBe(3);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(landedUnderTheView()).toBe(true);
+  });
+
+  it('stops on the view’s own entry when the page stepped back through the entries it added', async () => {
+    const onClose = vi.fn<() => void>();
+    const { fromFrame, close } = await openFullScreen(onClose);
+    const backs = frameEntries(0, 3);
+    await fromFrame({ type: 'depth', depth: 3 });
+    close();
+    await until(() => onClose.mock.calls.length > 0);
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, FRAME_STEP_MS * 2);
+      });
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(1);
+    expect(landedUnderTheView()).toBe(true);
+  });
+
+  it('steps over every entry a page added while the history is under the browser’s cap', async () => {
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
+    const entries = 25;
+    const backs = frameEntries(entries);
+    expect(history.length).toBeLessThan(HISTORY_CAP);
+    close();
+    await until(
+      () => onClose.mock.calls.length > 0,
+      FRAME_STEP_MS * (entries + 6),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(entries + 1);
+    expect(landedUnderTheView()).toBe(true);
+  }, 15_000);
+
+  it('steps over all a page added in a history at the browser’s cap, which stopped growing as it dropped its oldest entries', async () => {
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
+    const entries = 46;
+    const backs = frameEntries(entries);
+    close();
+    await until(
+      () => onClose.mock.calls.length > 0,
+      FRAME_STEP_MS * (entries + 6),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backs()).toBe(entries + 1);
+    expect(landedUnderTheView()).toBe(true);
+  }, 15_000);
+
+  it('takes no more than a whole history’s steps at the browser’s cap when none lands, then closes', async () => {
+    vi.spyOn(history, 'length', 'get').mockReturnValue(HISTORY_CAP);
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    close();
+    await until(
+      () => onClose.mock.calls.length > 0,
+      FRAME_STEP_MS * (HISTORY_CAP + 6),
+    );
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(HISTORY_CAP + 1);
+  }, 15_000);
+
+  it('closes when no step lands, as in a history at the browser’s cap', async () => {
+    const onClose = vi.fn<() => void>();
+    const { close } = await openFullScreen(onClose);
+    const back = vi.spyOn(history, 'back').mockImplementation(() => {});
+    close();
+    expect(onClose).not.toHaveBeenCalled();
+    await until(() => onClose.mock.calls.length > 0);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ArtifactFrame — a load the page never announced itself for', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    reloadFrame.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function load(): Promise<void> {
+    await act(async () => {
+      frame()!.dispatchEvent(new Event('load'));
+    });
+  }
+
+  async function settle(): Promise<void> {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(FRAME_READY_GRACE_MS);
+    });
+  }
+
+  it('loads the page again from here once, in place, as its own reload was refused', async () => {
+    await render();
+    await post({ type: 'ready' });
+    await load();
+    await load();
+    await settle();
+    expect(reloadFrame.mock.calls).toEqual([[frame(), URL]]);
+
+    await load();
+    await settle();
+    expect(reloadFrame).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the page again for a refused reload after a ready that landed late', async () => {
+    await render();
+    await load();
+    await post({ type: 'ready' });
+    await settle();
+    expect(reloadFrame).not.toHaveBeenCalled();
+
+    await load();
+    await settle();
+    expect(reloadFrame.mock.calls).toEqual([[frame(), URL]]);
+  });
+
+  it('leaves a load the page announced itself for alone', async () => {
+    await render();
+    await post({ type: 'ready' });
+    await load();
+    await post({ type: 'ready' });
+    await load();
+    await settle();
+    expect(reloadFrame).not.toHaveBeenCalled();
+  });
+
+  it('leaves a frame whose page never announced itself alone', async () => {
+    await render();
+    await load();
+    await settle();
+    expect(reloadFrame).not.toHaveBeenCalled();
   });
 });
 

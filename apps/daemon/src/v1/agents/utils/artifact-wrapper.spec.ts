@@ -4,7 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ARTIFACT_ESCAPE_SETTLE_MS,
   ARTIFACT_FRAME_SOURCE,
+  ARTIFACT_HISTORY_MARK,
   ARTIFACT_HOST_SOURCE,
+  ARTIFACT_OWN_TRAVERSAL_MS,
   ARTIFACT_PICTURE_SOURCE,
   ARTIFACT_WHEEL_UP_GAP_MS,
   ARTIFACT_WRAPPER_SCRIPT,
@@ -15,6 +17,14 @@ import {
 } from './artifact-runtime';
 
 const PICTURE = 'data:image/png;base64,iVBORw0KGgo=';
+
+const HISTORY_STEPS = [
+  'back',
+  'forward',
+  'go',
+  'pushState',
+  'replaceState',
+] as const;
 
 let posted: Record<string, unknown>[];
 let cleanups: (() => void)[];
@@ -46,16 +56,21 @@ function listenWithCleanup(): void {
   );
 }
 
-function runWrapper(body: string): void {
-  document.body.innerHTML = body;
-  listenWithCleanup();
-  (new Function(ARTIFACT_WRAPPER_SCRIPT) as () => void)();
-  vi.restoreAllMocks();
+function catchPosts(): void {
   vi.spyOn(window.parent, 'postMessage').mockImplementation(
     (message: unknown) => {
       posted.push(message as Record<string, unknown>);
     },
   );
+}
+
+function runWrapper(body: string): void {
+  document.body.innerHTML = body;
+  listenWithCleanup();
+  catchPosts();
+  (new Function(ARTIFACT_WRAPPER_SCRIPT) as () => void)();
+  vi.restoreAllMocks();
+  catchPosts();
 }
 
 const ofType = (type: string): Record<string, unknown>[] =>
@@ -90,6 +105,10 @@ afterEach(() => {
   for (const cleanup of cleanups) {
     cleanup();
   }
+  for (const step of HISTORY_STEPS) {
+    Reflect.deleteProperty(history, step);
+  }
+  History.prototype.replaceState.call(history, null, '');
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -227,11 +246,41 @@ describe('the frame wrapper — an Escape pressed inside the frame', () => {
     expect(ofType('escape')).toEqual([]);
   });
 
-  it('waits for the page before handing it over', async () => {
+  it('waits for the page before handing it over', () => {
     runWrapper('<p>nothing listens</p>');
     pressEscape();
-    await vi.advanceTimersByTimeAsync(ARTIFACT_ESCAPE_SETTLE_MS - 1);
     expect(ofType('escape')).toEqual([]);
+  });
+
+  it('keeps an Escape the page answered in a microtask, as a framework redraws', async () => {
+    runWrapper('<div id="zoom" class="zoom on"></div>');
+    const close = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        queueMicrotask(() =>
+          document.getElementById('zoom')!.classList.remove('on'),
+        );
+      }
+    };
+    document.addEventListener('keydown', close);
+    cleanups.push(() => document.removeEventListener('keydown', close));
+
+    pressEscape();
+    await vi.advanceTimersByTimeAsync(ARTIFACT_ESCAPE_SETTLE_MS);
+    expect(ofType('escape')).toEqual([]);
+  });
+
+  it('hands over an Escape pressed while a slide still settles from the arrow before it', async () => {
+    runWrapper('<section id="slide" class="slide entering"></section>');
+    setTimeout(
+      () => document.getElementById('slide')!.classList.remove('entering'),
+      20,
+    );
+
+    pressEscape();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(ofType('escape')).toEqual([
+      { source: ARTIFACT_FRAME_SOURCE, type: 'escape' },
+    ]);
   });
 
   it('hands over no other key', async () => {
@@ -473,5 +522,179 @@ describe('the frame wrapper — the ground a page is drawn on', () => {
 
     expect(root().backgroundColor).toBe('');
     expect(root().colorScheme).toBe('light');
+  });
+});
+
+describe('the frame wrapper — a step through the page’s own history', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  const popState = (): void => {
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  };
+  const markNow = (): Record<string, unknown> | undefined =>
+    (history.state as Record<string, Record<string, unknown>> | null)?.[
+      ARTIFACT_HISTORY_MARK
+    ];
+  const keyNow = (): unknown => markNow()?.key;
+  const land = (state: unknown, hash?: string): void => {
+    History.prototype.replaceState.call(history, state, '', hash);
+    popState();
+  };
+  const hashStep = (hash: string): void => {
+    History.prototype.pushState.call(history, null, '', hash);
+    popState();
+  };
+  const traversed = (): number => ofType('traversed').length;
+  const unload = (): void => {
+    for (const cleanup of cleanups) {
+      cleanup();
+    }
+    cleanups = [];
+    for (const step of HISTORY_STEPS) {
+      Reflect.deleteProperty(history, step);
+    }
+  };
+
+  it('gives the entry it starts on a key of this load', () => {
+    runWrapper('<p>slides</p>');
+    const first = keyNow();
+    unload();
+    History.prototype.replaceState.call(history, null, '');
+    runWrapper('<p>slides</p>');
+
+    expect(typeof first).toBe('string');
+    expect(keyNow()).not.toBe(first);
+  });
+
+  it('tells a step back onto an entry the page left, the platform’s Back', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    hashStep('#slide-2');
+    expect(traversed()).toBe(0);
+
+    land(start, '#');
+    expect(ofType('traversed')).toEqual([
+      { source: ARTIFACT_FRAME_SOURCE, type: 'traversed' },
+    ]);
+  });
+
+  it('keeps a hash step to the hash already shown, which keeps the entry and its key', () => {
+    runWrapper('<p>slides</p>');
+    hashStep('#toc');
+    popState();
+    popState();
+    expect(traversed()).toBe(0);
+
+    const start = history.state as unknown;
+    hashStep('#slide-3');
+    land(start, '#toc');
+    expect(traversed()).toBe(1);
+  });
+
+  it('keeps slides the page turns by replacing its hash on a timer, with no press', async () => {
+    runWrapper('<p>slides</p>');
+    for (const hash of ['#slide-2', '#slide-3']) {
+      await vi.advanceTimersByTimeAsync(700);
+      History.prototype.replaceState.call(history, null, '', hash);
+      popState();
+    }
+    await vi.advanceTimersByTimeAsync(700);
+    popState();
+    expect(traversed()).toBe(0);
+  });
+
+  it('tells a step back from an entry the page pushed itself, with or without a state', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    history.pushState({ slide: 2 }, '', '#slide-2');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+
+    history.pushState(null, '', '#slide-3');
+    land(start, '#');
+    expect(traversed()).toBe(2);
+  });
+
+  it('keeps a hash step to the hash already shown on an entry the page gave a state', () => {
+    runWrapper('<p>slides</p>');
+    history.pushState({ slide: 2 }, '', '#slide-2');
+    land(history.state, '#slide-2');
+    expect(traversed()).toBe(0);
+  });
+
+  it('keeps the page’s own history.back to the page', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    hashStep('#slide-2');
+    history.back();
+    land(start, '#');
+    expect(traversed()).toBe(0);
+
+    hashStep('#slide-3');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('forgets a page step that never landed, so a later Back is still told', async () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    hashStep('#slide-2');
+    history.forward();
+    await vi.advanceTimersByTimeAsync(ARTIFACT_OWN_TRAVERSAL_MS);
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('keeps two history.back calls of the page in a row to the page', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    hashStep('#slide-2');
+    const second = history.state as unknown;
+    hashStep('#slide-3');
+    history.back();
+    history.back();
+    land(second, '#slide-2');
+    land(start, '#');
+    expect(traversed()).toBe(0);
+
+    hashStep('#slide-4');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('keeps the page’s own fields beside the mark', () => {
+    runWrapper('<p>slides</p>');
+    history.pushState({ slide: 2 }, '', '#slide-2');
+    expect((history.state as { slide: number }).slide).toBe(2);
+    expect(typeof keyNow()).toBe('string');
+  });
+
+  it('tells a step back after the page wiped the state of the entry it stands on', () => {
+    runWrapper('<p>slides</p>');
+    history.replaceState(null, '');
+    const start = history.state as unknown;
+    expect(typeof keyNow()).toBe('string');
+    hashStep('#slide-2');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('tells a step back from an entry the page pushed with a copy of the state it stood on', () => {
+    runWrapper('<p>slides</p>');
+    const start = history.state as unknown;
+    history.pushState(history.state, '', '#copy');
+    land(start, '#');
+    expect(traversed()).toBe(1);
+  });
+
+  it('tells a step back between two entries the page pushed with the same state', () => {
+    runWrapper('<p>slides</p>');
+    history.pushState({ view: 'list' }, '', '#a');
+    const first = history.state as unknown;
+    history.pushState({ view: 'list' }, '', '#b');
+    land(first, '#a');
+    expect(traversed()).toBe(1);
   });
 });

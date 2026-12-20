@@ -32,19 +32,51 @@ export function isCliAuthored(payload: unknown): boolean {
 }
 
 /**
- * True for the row a call's result opens or joins a turn with after the
- * agent's `execute` script stopped waiting on it. The result went to the agent
- * and the row is never drawn (user decision 2026-12-10).
+ * True for the row a call's result joined a running turn with after the
+ * agent's `execute` script stopped waiting on it: the result went to the agent
+ * inside a turn that was already drawn, so the row is never drawn (user
+ * decision 2026-12-10). One that opened a turn is {@link readLateResultWake}'s.
  *
- * TWIN PARSER: `HostRowWire.lateResult` in
+ * TWIN PARSER: `HostRowWire.lateResult` and `HostRowWire.woke` in
  * `apps/daemon/src/v1/agents/chat.types.ts`, which the daemon also stamps on
  * rows stored before the key (`asLateResultRow`).
  */
-export function isLateResultNotice(payload: unknown): boolean {
+export function isUndrawnLateResult(payload: unknown): boolean {
   if (payload === null || typeof payload !== 'object') {
     return false;
   }
-  return (payload as { lateResult?: unknown }).lateResult === true;
+  const row = payload as { lateResult?: unknown; woke?: unknown };
+  return row.lateResult === true && row.woke !== true;
+}
+
+/**
+ * The tools of a late script result that opened a turn, or null for any other
+ * row. A divider is drawn where such a turn opens (user decision 2026-12-18,
+ * over 2026-12-10's "never drawn", for a turn a late result opened only).
+ * `tools` is empty on a row stored before the daemon named them.
+ *
+ * TWIN PARSER: `HostRowWire.lateResult`, `HostRowWire.woke` and
+ * `HostRowWire.lateResultTools` in `apps/daemon/src/v1/agents/chat.types.ts`.
+ */
+export function readLateResultWake(
+  payload: unknown,
+): { readonly tools: readonly string[] } | null {
+  if (payload === null || typeof payload !== 'object') {
+    return null;
+  }
+  const row = payload as {
+    lateResult?: unknown;
+    woke?: unknown;
+    lateResultTools?: unknown;
+  };
+  if (row.lateResult !== true || row.woke !== true) {
+    return null;
+  }
+  const named = Array.isArray(row.lateResultTools) ? row.lateResultTools : [];
+  const tools = named.flatMap((tool: unknown) =>
+    typeof tool === 'string' && tool.trim() !== '' ? [tool.trim()] : [],
+  );
+  return { tools: [...new Set(tools)] };
 }
 
 /**

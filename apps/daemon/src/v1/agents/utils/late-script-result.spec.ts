@@ -1,11 +1,65 @@
 import { describe, expect, it } from 'vitest';
 
+import { freshVocabularyStore } from '../adapters/__tests__/fresh-vocabulary-store';
+import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
+import { CodexAdapter } from '../adapters/codex/codex.adapter';
+import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
+import { GrokAdapter } from '../adapters/grok/grok.adapter';
 import type { ItemWire } from '../chat.types';
+import { joinsRunningTurn } from './follow-up-joins';
 import {
   asLateResultRow,
+  handBackText,
   lateRefusalText,
+  lateResultNotice,
   lateResultText,
 } from './late-script-result';
+
+describe('a late script result, by CLI', () => {
+  it.each([
+    ['claude', new ClaudeAdapter(), true],
+    ['codex', new CodexAdapter(), true],
+    [
+      'cursor-agent',
+      new CursorAcpAdapter({ vocabularyStore: freshVocabularyStore() }),
+      false,
+    ],
+    [
+      'grok',
+      new GrokAdapter({ vocabularyStore: freshVocabularyStore() }),
+      false,
+    ],
+  ])(
+    'joins the running turn of %s only where a message neither waits nor interrupts its step',
+    (_cli, adapter, joins) => {
+      expect(joinsRunningTurn(adapter.getConfig().followUp)).toBe(joins);
+    },
+  );
+
+  it('tells the agent to go on with other work and how the result reaches it', () => {
+    const joined = handBackText({
+      waitingFor: 'geniro.x({}) to finish',
+      call: 'geniro.x({})',
+      joins: true,
+    });
+    const after = handBackText({
+      waitingFor: 'geniro.x({}) to finish',
+      call: 'geniro.x({})',
+      joins: false,
+    });
+    for (const text of [joined, after]) {
+      expect(text).toContain(
+        'Meanwhile, go on with any work that does not need its result.',
+      );
+      expect(text).toContain('do not make it again');
+      expect(text).not.toContain('end your turn now');
+    }
+    expect(joined).toContain('reaches you as a message while you keep working');
+    expect(after).toContain(
+      'arrives as your next message once your turn has ended',
+    );
+  });
+});
 
 function userMessage(text: string): ItemWire {
   return {
@@ -107,5 +161,14 @@ describe('asLateResultRow', () => {
       role: 'assistant' as const,
     };
     expect(asLateResultRow(agent)).toBe(agent);
+  });
+});
+
+describe('lateResultNotice', () => {
+  it('names a geniro tool as geniro.<tool> and a namespace call as the script wrote it', () => {
+    expect(lateResultNotice('show_chart', 'drawn')).toMatch(
+      /^geniro\.show_chart finished/,
+    );
+    expect(lateResultNotice('sh.run', 'done')).toMatch(/^sh\.run finished/);
   });
 });

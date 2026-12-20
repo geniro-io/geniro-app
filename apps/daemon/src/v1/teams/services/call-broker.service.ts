@@ -31,9 +31,11 @@ import {
   callNumber,
   RESTART_CONTINUED_KEY,
 } from '../../agents/utils/call-seed';
+import { callTitleFromMessage } from '../../agents/utils/call-title';
 import { quotedCommand } from '../../agents/utils/command-text';
 import { originFields } from '../../agents/utils/row-origin';
 import { cappedRowText } from '../../agents/utils/thread-message-text';
+import { toolCallHandBackMs } from '../../agents/utils/tool-call-hand-back';
 import type {
   CalleeActivityWire,
   CalleePoolPlan,
@@ -154,19 +156,6 @@ const INTERRUPTED = Symbol('await-interrupted');
 const STOPPING = Symbol('await-stopping');
 
 type WaitRelease = typeof INTERRUPTED | typeof STOPPING;
-
-/**
- * The share of a caller CLI's tool-call deadline (`AdapterConfig.mcp.
- * toolCallDeadlineMs`) one wait may take; the rest is margin for the answer to
- * travel back before the client gives up on the request carrying it.
- *
- * A wait that outlives that deadline is worse than a short one: the model is
- * handed the CLI's own timeout error, while this side still holds a waiter for
- * a reply nobody will read — a question parked meanwhile was handed to it,
- * marked delivered and failed QUESTION_TIMEOUT unseen. 0.8 of claude's 300s is
- * the 240s `MAX_AWAIT_TIMEOUT_MS` already measured safe; of cursor's 60s, 48s.
- */
-const WAIT_CEILING_FRACTION = 0.8;
 
 /**
  * The title of the call that picks a callee back up in its own conversation
@@ -559,6 +548,12 @@ interface RunCallState {
   /** Failed calls {@link CallBroker.callAgain} has repeated. */
   madeAgain: Set<string>;
   /**
+   * The callee and folder whose last call its CLI refused for an untrusted
+   * folder, keyed by {@link trustBlockKey}: a new call there would only be
+   * refused again, so it waits for the user's trust press or the next pass.
+   */
+  trustBlocked: Map<string, { callId: string; path: string }>;
+  /**
    * Each callee conversation's newest call, recorded when the call opens —
    * where a page or button its callee publishes after that call settled is
    * named from ({@link CallBroker.callToNoteOn}). Kept apart from `threads`
@@ -802,6 +797,8 @@ function wakePrompt(
   whileWorking = false,
   /** {@link unreadTeamNotesLine}, said last. */
   unreadLine: string | null = null,
+  /** The owner's other calls still out, which its task list should still show. */
+  stillOpen: StillOpen | null = null,
 ): string {
   const lines = [
     whileWorking
@@ -830,10 +827,43 @@ function wakePrompt(
         : `- ${item.callee} has finished ${item.callId}. Collect its result with await_agent(call_id: "${item.callId}") and carry on from there.`,
     );
   }
+  if (stillOpen !== null && stillOpen.calls.length > 0) {
+    lines.push('', stillOpenLine(stillOpen));
+  }
   if (unreadLine !== null) {
     lines.push('', unreadLine);
   }
   return lines.join('\n');
+}
+
+interface StillOpenCall {
+  callId: string;
+  callee: string;
+}
+
+/** An owner's other calls still out, and whether its task list is to be named beside them. */
+interface StillOpen {
+  calls: readonly StillOpenCall[];
+  reminder: { tools: string | null } | null;
+}
+
+/**
+ * What a woken owner still has out, and what its task list should say of it:
+ * the instruction to keep that list current goes unread by an agent mid-run,
+ * so the wake that changes it repeats it beside the calls themselves.
+ */
+function stillOpenLine({ calls, reminder }: StillOpen): string {
+  const running = `[geniro] Still running: ${calls
+    .map((call) => `${call.callId} (${call.callee})`)
+    .join(', ')}.`;
+  if (reminder === null) {
+    return running;
+  }
+  const where =
+    reminder.tools === null
+      ? 'if your CLI keeps one'
+      : `with ${reminder.tools}`;
+  return `${running} Before you reply, put them on your task list ${where}: one item in progress per call still running, one pending per decision waiting on the user, and the calls above completed once you have acted on them.`;
 }
 
 /**
@@ -1090,6 +1120,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       activeCalls: new Map(),
       settledMadeIn: new Map(),
       madeAgain: new Set(),
+      trustBlocked: new Map(),
       newestCallOf: new Map(),
       // Carried like `resetWakes`: a call of the previous pass settles into
       // the map it captured. Only a daemon's first pass reads the transcript.
@@ -1429,9 +1460,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
 
   private ceilingFor(state: RunCallState, owner: string): number | null {
     const deadline = state.capability.toolCallDeadlineMs(owner);
-    return deadline === null
-      ? null
-      : Math.floor(deadline * WAIT_CEILING_FRACTION);
+    return deadline === null ? null : toolCallHandBackMs(deadline);
   }
 
   /**
@@ -1871,6 +1900,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       preferredMember ??= thread.preferredMember;
       folder = thread.folder;
     }
+    const trustBlock =
+      args.again === undefined && args.resume === undefined
+        ? state.trustBlocked.get(trustBlockKey(callee.id, folder))
+        : undefined;
+    if (trustBlock !== undefined) {
+      return refuse(trustBlockedRefusal(callee.id, trustBlock));
+    }
     const selected = this.selectPoolMember(
       { cwd: state.capability.cwd ?? null, runId, memberId: callee.id },
       callee,
@@ -1954,6 +1990,9 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         message: args.message,
         ...(args.thread !== undefined ? { thread: args.thread } : {}),
         title: args.title,
+        ...(args.title === callTitleFromMessage(args.message)
+          ? { titleFromMessage: true as const }
+          : {}),
         ...(selected.plan !== null ? { member: selected.plan.member } : {}),
         ...(folder !== null ? { folder } : {}),
         ...(args.again !== undefined ? { retryOf: args.again.callId } : {}),
@@ -2019,6 +2058,14 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
         threadCache = cache;
         threadSessionId = outcome.sessionId;
         untrustedFolder = outcome.untrustedFolder ?? null;
+        if (untrustedFolder !== null) {
+          state.trustBlocked.set(trustBlockKey(callee.id, folder), {
+            callId,
+            path: untrustedFolder.path,
+          });
+        } else if (outcome.status === 'completed') {
+          state.trustBlocked.delete(trustBlockKey(callee.id, folder));
+        }
         if (selected.plan !== null) {
           threadMember = member;
         }
@@ -2328,7 +2375,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       };
     }
     // Whatever window was asked for, never past what the caller's CLI holds a
-    // tool call open for — see WAIT_CEILING_FRACTION.
+    // tool call open for — see toolCallHandBackMs.
     const timeoutMs = boundedWait(
       args.timeout_ms,
       this.ceilingFor(state, caller),
@@ -2431,7 +2478,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // than duplicating the await_collected row.
     return (
       this.collect(state, caller, callId, envelope) ??
-      this.ownCancelledAnswer(state, caller, callId) ?? {
+      this.ownCancelledAnswer(state, caller, callId) ??
+      this.alreadyCollected(state, caller, callId) ?? {
         status: 'error',
         error: `UNKNOWN_CALL: no un-collected async call '${callId}' started by you`,
       }
@@ -2577,10 +2625,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (!state.collectedCalls.has(callId) || thread?.owner !== caller) {
       return null;
     }
-    const agent = this.calleeName(state, caller, thread.calleeId);
     return {
-      status: 'error',
-      error: `ALREADY_COLLECTED: you already collected '${callId}' — await_agent hands each result over once, and nothing newer is waiting. If ${agent} goes on working by itself, its report comes back as a new result of '${callId}'.`,
+      status: 'already_collected',
+      call_id: callId,
+      can_receive_new: true,
     };
   }
 
@@ -3854,7 +3902,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (
       !state.capability.tellLiveNode(
         owner,
-        wakePrompt([asked], [], true, this.unreadLine(state, owner)),
+        wakePrompt(
+          [asked],
+          [],
+          true,
+          this.unreadLine(state, owner),
+          this.stillOpenOf(state, owner, [callId]),
+        ),
       )
     ) {
       return;
@@ -4157,7 +4211,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     if (
       !state.capability.tellLiveNode(
         owner,
-        wakePrompt([], [finished], true, this.unreadLine(state, owner)),
+        wakePrompt(
+          [],
+          [finished],
+          true,
+          this.unreadLine(state, owner),
+          this.stillOpenOf(state, owner, [callId]),
+        ),
       )
     ) {
       return;
@@ -4609,7 +4669,13 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       runId,
       state,
       owner,
-      wakePrompt(asked, finished, false, this.unreadLine(state, owner)),
+      wakePrompt(
+        asked,
+        finished,
+        false,
+        this.unreadLine(state, owner),
+        this.stillOpenOf(state, owner, [...questions, ...results]),
+      ),
     );
     if (started === null) {
       return false;
@@ -4625,6 +4691,23 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     }
     this.markTold(runId, state, owner, asked, finished, started.callId);
     return true;
+  }
+
+  /** `owner`'s calls still running that a wake about `told` does not name. */
+  private stillOpenOf(
+    state: RunCallState,
+    owner: string,
+    told: readonly string[],
+  ): StillOpen {
+    return {
+      calls: openSubCalls(state, owner)
+        .filter(([callId]) => !told.includes(callId))
+        .map(([callId, call]) => ({
+          callId,
+          callee: this.calleeName(state, owner, call.calleeId),
+        })),
+      reminder: state.capability.taskListReminder?.(owner) ?? null,
+    };
   }
 
   /** The questions and results a wake would tell `owner` about, as it names them. */
@@ -4908,6 +4991,44 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     call.answerOwed = prompt;
     this.reviewHold(runId, state, callId, call);
     return true;
+  }
+
+  /**
+   * The callee of `callId` ended a completed turn with its question to its
+   * caller still parked: keep the question and the call open, as a deferred
+   * question is kept, so the call is held rather than settled on the turn's
+   * words, and the caller's answer — or word that none came — continues the
+   * callee inside this call once. False when no blocking question is parked.
+   */
+  deferParked(runId: string, callId: string): boolean {
+    const state = this.runs.get(runId);
+    const call = state?.activeCalls.get(callId);
+    const parked = call?.parked;
+    if (
+      state === undefined ||
+      call === undefined ||
+      parked === null ||
+      parked === undefined ||
+      parked.deferred
+    ) {
+      return false;
+    }
+    parked.deferred = true;
+    parked.stopsTurn = false;
+    parked.deliver = (answer) =>
+      this.continueAsked(runId, callId, deferredQuestionPrompt(answer));
+    parked.fail = () => {
+      this.continueAsked(runId, callId, deferredQuestionPrompt(null));
+    };
+    this.unblockOwner(state, calleeKeyOf(call), parkBlocker(callId));
+    return true;
+  }
+
+  /** The question `callId`'s callee asked its caller and nobody has answered yet, or null. */
+  unansweredQuestionOf(runId: string, callId: string): string | null {
+    return (
+      this.runs.get(runId)?.activeCalls.get(callId)?.parked?.question ?? null
+    );
   }
 
   /** A held callee's monitor ended unannounced: settle the call if nothing else is owed. */
@@ -6289,10 +6410,10 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
   }
 
   /**
-   * The user's press on a stalled call. `stop` cancels it, its caller told as
-   * of any call that ends; `resume` stops the silent turn and goes on with the
-   * same call in the same conversation. Refused once the callee has spoken
-   * again: both would end work that is going on.
+   * The user's press on a call. `stop` cancels it, stalled or working, its
+   * caller told as of any call that ends; `resume` stops a silent turn and
+   * goes on with the same call in the same conversation, refused once the
+   * callee has spoken again.
    */
   settleStall(
     runId: string,
@@ -6310,21 +6431,25 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     ) {
       return 'not_running';
     }
-    if (call.stalledSince === null) {
-      return 'not_stalled';
-    }
     const callee = this.calleeName(state, call.owner, call.calleeId);
-    const silentFor = elapsedText(Date.now() - call.stalledSince);
     if (choice === 'stop') {
+      const why =
+        call.stalledSince === null
+          ? 'while it was working'
+          : `— it had produced nothing for ${elapsedText(Date.now() - call.stalledSince)}`;
       call.stalledSince = null;
       this.stopCall(
         state,
         callId,
         call,
-        `CALLEE_CANCELLED: ${callee} was stopped by the user — it had produced nothing for ${silentFor}`,
+        `CALLEE_CANCELLED: ${callee} was stopped by the user ${why}`,
       );
       return 'done';
     }
+    if (call.stalledSince === null) {
+      return 'not_stalled';
+    }
+    const silentFor = elapsedText(Date.now() - call.stalledSince);
     if (
       state.capability.resumeCallee?.(callId, {
         prompt: callResumedPrompt(silentFor),
@@ -6663,6 +6788,17 @@ function callEntryInConversation(
     }
   }
   return undefined;
+}
+
+function trustBlockKey(calleeId: string, folder: string | null): string {
+  return `${calleeId}\0${folder ?? ''}`;
+}
+
+function trustBlockedRefusal(
+  calleeId: string,
+  block: { callId: string; path: string },
+): string {
+  return `WORKSPACE_TRUST_REQUIRED: ${calleeId}'s CLI refused to start in ${JSON.stringify(block.path)} in '${block.callId}', because the user has not trusted that folder, and nothing has changed since — this call would only be refused again, so it was not started. Only the user can allow it, with the trust button on '${block.callId}' in the chat; geniro then makes that call again by itself, once. Tell the user what you need and go on with work that does not depend on it.`;
 }
 
 function folderTrustedNote(

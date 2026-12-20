@@ -250,18 +250,20 @@ export function profileNameOf(profile: string | null): string {
   return profile === null ? DEFAULT_PROFILE_NAME : lastSegmentOf(profile);
 }
 
-/** A CLI copy's row label: `claude · Default profile · linear`, with a plugin's or a connector's scope after it. */
-export function copyLabelOf(copy: {
-  cli: string;
-  profile: string | null;
-  scope: string;
-  name: string;
-}): string {
+/** A CLI copy's row label: `Claude · Default profile · linear`, with a plugin's or a connector's scope after it. */
+export function copyLabelOf(
+  copy: {
+    profile: string | null;
+    scope: string;
+    name: string;
+  },
+  cliName: string,
+): string {
   const scope =
     copy.scope === 'plugin' || copy.scope === 'connector'
       ? ` · ${copy.scope}`
       : '';
-  return `${copy.cli} · ${profileNameOf(copy.profile)} · ${copy.name}${scope}`;
+  return `${cliName} · ${profileNameOf(copy.profile)} · ${copy.name}${scope}`;
 }
 
 /** A CLI copy as the registry request names it. */

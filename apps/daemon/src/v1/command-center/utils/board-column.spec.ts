@@ -14,6 +14,7 @@ type BoardRun = Pick<
   | 'subagentsOut'
   | 'monitorsOpen'
   | 'monitorsStopped'
+  | 'scriptWaits'
   | 'newestShellOpenedAt'
   | 'flag'
 >;
@@ -45,6 +46,18 @@ const OUTCOME = {
 } as unknown as RunWire['outcome'];
 
 describe('boardColumnOf', () => {
+  it('keeps a settled thread working while a script call its agent handed back still runs, even past its outcome', () => {
+    expect(
+      boardColumnOf(
+        run({ scriptWaits: ['read_analyzed_thread'], outcome: OUTCOME }),
+        null,
+      ),
+    ).toBe('working');
+    expect(
+      boardColumnOf(run({ scriptWaits: [], outcome: OUTCOME }), null),
+    ).toBe('done');
+  });
+
   it('places a thread waiting on the user first, ahead of working, done and review', () => {
     expect(
       boardColumnOf(run({ status: 'running', awaiting: 'approval' }), 'done'),

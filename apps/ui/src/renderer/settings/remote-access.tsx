@@ -166,7 +166,7 @@ function TunnelPanel({
       variant={open || connecting ? 'ghost' : 'secondary'}
       size="sm"
       className="shrink-0 gap-[6px]"
-      disabled={closing}
+      busy={closing}
       title={
         connecting
           ? 'Stop connecting and do not open a public address.'
@@ -175,7 +175,7 @@ function TunnelPanel({
             : 'Start a tunnel and get a public link to this Mac.'
       }
       onClick={open || connecting ? onClose : onOpen}>
-      {closing || connecting ? (
+      {connecting ? (
         <Spinner className="size-3.5 text-current" />
       ) : (
         <Globe aria-hidden="true" className="size-3.5 shrink-0" />
@@ -209,7 +209,7 @@ function TunnelPanel({
 
   if (open && tunnel.url) {
     return (
-      <SettingsGroup title="Public address" hint={PUBLIC_GROUP_HINT}>
+      <SettingsGroup title="Public address" help={PUBLIC_GROUP_HINT}>
         <SettingsPanel>
           <div className="flex items-stretch">
             <div className="min-w-0 flex-1 divide-y divide-border">
@@ -235,7 +235,7 @@ function TunnelPanel({
   }
 
   return (
-    <SettingsGroup title="Public address" hint={PUBLIC_GROUP_HINT}>
+    <SettingsGroup title="Public address" help={PUBLIC_GROUP_HINT}>
       <SettingsPanel>
         <SettingsPanelRow
           {...settingRow(address)}
@@ -297,9 +297,8 @@ function DeviceRow({
           size="sm"
           aria-label={`Revoke ${device.label}`}
           title={`Revoke ${device.label} — it will have to pair again`}
-          disabled={revoking}
+          busy={revoking}
           onClick={() => onRevoke(device.id)}>
-          {revoking ? <Spinner className="size-3.5 text-current" /> : null}
           Revoke
         </Button>
       </Row>
@@ -345,7 +344,9 @@ export function RemoteAccess({
   // worked, New code reads as a button that does nothing — which is how it
   // was reported.
   const [regeneratedHere, setRegeneratedHere] = useState(false);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revokingIds, setRevokingIds] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
   // The switch flips at once, before the round trip answers — a toggle that
   // waited for `updateSettings` to resolve before moving would read as an
   // unresponsive control on a slow launch.
@@ -555,7 +556,7 @@ export function RemoteAccess({
   const onRevoke = useLatestCallback((deviceId: string): void => {
     pressEpochRef.current += 1;
     setError(null);
-    setRevokingId(deviceId);
+    setRevokingIds((held) => new Set(held).add(deviceId));
     void window.geniro
       .revokeRemoteDevice(deviceId)
       .then((next) => {
@@ -570,7 +571,11 @@ export function RemoteAccess({
       })
       .finally(() => {
         if (mountedRef.current) {
-          setRevokingId(null);
+          setRevokingIds((held) => {
+            const next = new Set(held);
+            next.delete(deviceId);
+            return next;
+          });
         }
       });
   }, []);
@@ -646,7 +651,7 @@ export function RemoteAccess({
               <SettingsGroup
                 title="Open on a device"
                 description="The addresses to type or scan on the phone."
-                hint={OPEN_HINT}>
+                help={OPEN_HINT}>
                 <SettingsPanel>
                   <div className="flex items-stretch">
                     <div className="min-w-0 flex-1 divide-y divide-border">
@@ -675,7 +680,7 @@ export function RemoteAccess({
 
               <SettingsGroup
                 title={REMOTE_ACCESS_SETTINGS.pairingCode.label}
-                hint={REMOTE_ACCESS_SETTINGS.pairingCode.hint}>
+                help={REMOTE_ACCESS_SETTINGS.pairingCode.hint}>
                 <SettingsPanel>
                   <SettingsPanelRow
                     layout="block"
@@ -709,16 +714,12 @@ export function RemoteAccess({
                         size="default"
                         className="shrink-0 gap-[6px]"
                         title="Replace the pairing code with a new one now."
-                        disabled={regenerating}
+                        busy={regenerating}
                         onClick={onRegenerate}>
-                        {regenerating ? (
-                          <Spinner className="size-3.5 text-current" />
-                        ) : (
-                          <RefreshCw
-                            aria-hidden="true"
-                            className="size-3.5 shrink-0"
-                          />
-                        )}
+                        <RefreshCw
+                          aria-hidden="true"
+                          className="size-3.5 shrink-0"
+                        />
                         New code
                       </Button>
                     </Row>
@@ -743,7 +744,7 @@ export function RemoteAccess({
                 description={
                   state.devices.length === 0 ? undefined : DEVICES_DESCRIPTION
                 }
-                hint={DEVICES_HINT}>
+                help={DEVICES_HINT}>
                 {state.devices.length === 0 ? (
                   <SettingsPanel>
                     <SettingsPanelRow layout="block">
@@ -760,7 +761,7 @@ export function RemoteAccess({
                           key={device.id}
                           device={device}
                           onRevoke={onRevoke}
-                          revoking={revokingId === device.id}
+                          revoking={revokingIds.has(device.id)}
                         />
                       ))}
                     </SettingsList>

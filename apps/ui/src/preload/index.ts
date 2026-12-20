@@ -36,6 +36,13 @@ const api: GeniroApi = {
     ipcRenderer.on(IPC.onDaemonRestarted, handler);
     return () => ipcRenderer.removeListener(IPC.onDaemonRestarted, handler);
   },
+  onDaemonStarting: (listener) => {
+    const handler = (_event: IpcRendererEvent, phase: unknown): void => {
+      listener(phase as Parameters<typeof listener>[0]);
+    };
+    ipcRenderer.on(IPC.onDaemonStarting, handler);
+    return () => ipcRenderer.removeListener(IPC.onDaemonStarting, handler);
+  },
   onDaemonMigrating: (listener) => {
     const handler = (_event: IpcRendererEvent, migration: unknown): void => {
       listener(migration as Parameters<typeof listener>[0]);
@@ -337,6 +344,10 @@ const api: GeniroApi = {
     ipcRenderer.invoke(IPC.nudgeSchedules) as ReturnType<
       GeniroApi['nudgeSchedules']
     >,
+  nudgeAutopilot: () =>
+    ipcRenderer.invoke(IPC.nudgeAutopilot) as ReturnType<
+      GeniroApi['nudgeAutopilot']
+    >,
   switchBranch: (dir, branch) =>
     ipcRenderer.invoke(IPC.switchBranch, dir, branch) as ReturnType<
       GeniroApi['switchBranch']
@@ -356,6 +367,10 @@ const api: GeniroApi = {
   showInFinder: (path) =>
     ipcRenderer.invoke(IPC.showInFinder, path) as ReturnType<
       GeniroApi['showInFinder']
+    >,
+  openInTextEditor: (path) =>
+    ipcRenderer.invoke(IPC.openInTextEditor, path) as ReturnType<
+      GeniroApi['openInTextEditor']
     >,
   getAppStorage: (unclaimed) =>
     ipcRenderer.invoke(IPC.getAppStorage, unclaimed) as ReturnType<

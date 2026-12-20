@@ -5,8 +5,10 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import {
+  assertUnderKillCap,
   buildKillList,
   callerProcesses,
+  cdpListenerToClose,
   checkPathShape,
   closeBrowser,
   cwdPids,
@@ -103,11 +105,7 @@ async function main() {
     ),
   );
 
-  if (overCap) {
-    throw new Error(
-      `refusing: ${kill.length} processes is over the cap; the filter is wrong, nothing was signalled`,
-    );
-  }
+  assertUnderKillCap({ kill, overCap });
   if (values['dry-run']) {
     console.log(
       JSON.stringify({
@@ -122,9 +120,7 @@ async function main() {
   }
 
   const cdpListener = ports
-    ? listenerPids(ports.cdp).find((pid) =>
-        kill.some((proc) => proc.pid === pid),
-      )
+    ? cdpListenerToClose(listenerPids(ports.cdp), kill)
     : undefined;
   if (cdpListener !== undefined && (await closeBrowser(ports.cdp))) {
     console.log('sent Browser.close');

@@ -15,7 +15,7 @@ import {
   readActionPayload,
 } from './action-payload';
 import { callErrorOf } from './call-error';
-import { readableCallTitle } from './call-title';
+import { startedCallTitle } from './call-title';
 import type { MemberCallWait } from './call-waits';
 import { answeredCardOf } from './card-answer-payload';
 // The PURE payload module, deliberately not `transcript-item.tsx` (which
@@ -74,7 +74,7 @@ import {
   subagentIdOf,
   subagentRef,
 } from './subagent-payload';
-import { isLateResultNotice, isMcpNotesRow } from './system-payload';
+import { isMcpNotesRow, isUndrawnLateResult } from './system-payload';
 import { isPlainNoteRow } from './system-row-view';
 import type { AgentTaskRow, TaskAnnouncement } from './task-payload';
 import {
@@ -3816,7 +3816,7 @@ export function groupTranscript(
       isHeldCountUpdate(item) ||
       isStallUpdate(item) ||
       isUndrawnMonitorNotice(item) ||
-      (item.kind === 'system' && isLateResultNotice(item.payload)) ||
+      (item.kind === 'system' && isUndrawnLateResult(item.payload)) ||
       cardsInRows.has(answeredCardOf(item) ?? '')
     ) {
       // Bookkeeping, not narrative: the first two are the open and the close of
@@ -3833,7 +3833,8 @@ export function groupTranscript(
       // such a burst. A `heldCall` row with no message only moves a held
       // call's count (read by the `heldCalls` fold) and is the same kind, as is
       // a `stalledCall` row with none, read by the `stalledCalls` fold, and as
-      // is a late script result's row, which only opens the agent's turn.
+      // is a late script result's row that only joined a running turn (one that
+      // opened a turn is drawn as a divider).
       //
       // Left in the fold, a row is also a TURN-BLOCK boundary: `ownerOf` gives
       // an item nobody owns NO_OWNER, and `TranscriptItem` draws these as
@@ -4879,10 +4880,7 @@ function foldCallBlock(
     callerMemberId: shell.started.memberId,
     mode: payloadString(shell.started.payload, 'mode'),
     message: payloadString(shell.started.payload, 'message'),
-    title: readableCallTitle(
-      payloadString(shell.started.payload, 'title'),
-      payloadString(shell.started.payload, 'message'),
-    ),
+    title: startedCallTitle(shell.started.payload),
     ...(folder !== null ? { folder } : {}),
     status,
     result,
@@ -6369,6 +6367,22 @@ export function openCallBlocks(
 }
 
 /**
+ * The call cards whose callee works: one carrying on by itself after its call
+ * returned, and an open one the daemon has not ended every call of.
+ */
+export function workingCallBlocks(
+  entries: readonly TranscriptEntry[],
+  endedPerDaemon: (callId: string) => boolean,
+): CallBlockEntry[] {
+  return collectCallBlocks(entries).filter(
+    (block) =>
+      block.calleeWorking ||
+      (OPEN_CALL_STATUSES.has(block.status) &&
+        !block.callIds.every(endedPerDaemon)),
+  );
+}
+
+/**
  * The callee nodes whose call block is still open, at any depth.
  *
  * It recurses because a call block is folded into its CALLER's turn block
@@ -6632,8 +6646,10 @@ export function drawnCardRowIds(
 
 /**
  * The transcript with each answered card whose own row it does not draw (it
- * sits above the loaded page) put at its end, folded to its answer: the card
- * the user answered from the dock stays as the record of the decision.
+ * sits above the loaded page) laid in where its row stands in the run, before
+ * the first entry that starts after it, folded to its answer: the card the user
+ * answered from the dock stays as the record of the decision, and rows that
+ * came after it stay after it.
  */
 export function withCardsOffWindow(
   entries: readonly TranscriptEntry[],
@@ -6660,17 +6676,19 @@ export function withCardsOffWindow(
   const settlement = recommendationsSettlementOf(settling);
   const lessonOutcomes = foldLessonOutcomes(settling);
   const shown = cardIdsOf(missing);
-  return [
-    ...entries.filter(
-      (entry) =>
-        entry.type !== 'item' || !shown.has(answeredCardOf(entry.item) ?? ''),
-    ),
-    ...missing.map(
-      (item): TranscriptEntry =>
-        recommendationsEntryOf(item, settlement) ??
-        lessonsEntryOf(item, lessonOutcomes) ?? { type: 'item', item },
-    ),
-  ];
+  const placed = entries.filter(
+    (entry) =>
+      entry.type !== 'item' || !shown.has(answeredCardOf(entry.item) ?? ''),
+  );
+  for (const item of missing) {
+    const card: TranscriptEntry = recommendationsEntryOf(item, settlement) ??
+      lessonsEntryOf(item, lessonOutcomes) ?? { type: 'item', item };
+    const after = placed.findIndex(
+      (entry) => (entryStartSeq(entry) ?? -Infinity) > item.seq,
+    );
+    placed.splice(after === -1 ? placed.length : after, 0, card);
+  }
+  return placed;
 }
 
 /**

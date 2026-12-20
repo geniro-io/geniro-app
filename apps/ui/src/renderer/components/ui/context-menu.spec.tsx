@@ -53,6 +53,26 @@ describe('ContextMenu', () => {
     expect(anchorOf()).toBeNull();
   });
 
+  it('draws the primitive’s rows, 40px tall on a phone', async () => {
+    await mount(
+      <ContextMenu
+        point={{ x: 40, y: 40 }}
+        groups={GROUPS}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const rows = [...document.querySelectorAll('[role="option"]')];
+
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Rename',
+      'Delete permanently',
+    ]);
+    for (const row of rows) {
+      expect(row.className.split(/\s+/)).toContain('max-sm:min-h-touch');
+    }
+  });
+
   it('parks its anchor AT the point, so the panel opens where the click was', async () => {
     // The anchor is the whole mechanism: `Menu` measures a real element, so a
     // synthetic rect would not do — and the coordinates are the only thing

@@ -1,6 +1,13 @@
+import type { ItemKind } from '../../runs/runs.types';
 import { MAX_WATERFALL_LABEL_CHARS } from '../chat.types';
 import { asRecord, asString } from './json-util';
 import { carriesUsage, usageFiguresFrom } from './usage-figures';
+
+/** The rows a card's wait is read from. */
+export const CARD_KINDS: readonly ItemKind[] = [
+  'approval_request',
+  'approval_verdict',
+];
 
 /** A stored row the card fold reads, in seq order. */
 export interface CardRow {
@@ -155,6 +162,17 @@ export function turnHeldMs(
 ): number {
   return heldMs(
     holdsWithin(cards, memberId, conversation, endMs - durationMs, endMs),
+  );
+}
+
+/** How long a 1:1 chat's own answered cards held it inside `[startMs, endMs]`. */
+export function chatCardHeldMs(
+  rows: readonly CardRow[],
+  startMs: number,
+  endMs: number,
+): number {
+  return heldMs(
+    holdsWithin(cardTimeOf(closedCards(rows)), null, null, startMs, endMs),
   );
 }
 

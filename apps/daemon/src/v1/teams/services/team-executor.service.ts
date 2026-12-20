@@ -78,6 +78,7 @@ import {
   type SendMessageImage,
   SINGLE_AGENT_NODE,
   type StandingHostQuestion,
+  type UnanswerableWire,
 } from '../../agents/chat.types';
 import {
   CALL_CONTEXT_SNAPSHOT_LIMIT,
@@ -109,6 +110,7 @@ import { ArtifactBroker } from '../../agents/services/artifact.broker';
 import {
   ArtifactStoreService,
   hostArtifactRowOf,
+  publishedOutcomeOf,
 } from '../../agents/services/artifact-store.service';
 import { AttachmentStoreService } from '../../agents/services/attachment-store.service';
 import {
@@ -160,9 +162,11 @@ import { RunGroupsService } from '../../agents/services/run-groups.service';
 import { RunKindRowsCache } from '../../agents/services/run-kind-rows.cache';
 import { RunOutcomeBroker } from '../../agents/services/run-outcome.broker';
 import { RunTeardownService } from '../../agents/services/run-teardown.service';
+import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import { SkillHarvestStore } from '../../agents/services/skill-harvest.store';
 import { SurfaceBroker } from '../../agents/services/surface.broker';
 import { SurfaceService } from '../../agents/services/surface.service';
+import { TaskListCaptureService } from '../../agents/services/task-list-capture.service';
 import { TeamNoteBroker } from '../../agents/services/team-note.broker';
 import { TeamProposalBroker } from '../../agents/services/team-proposal.broker';
 import { ThreadAnswerService } from '../../agents/services/thread-answer.service';
@@ -200,11 +204,15 @@ import {
   callNumber,
   readCallSeed,
 } from '../../agents/utils/call-seed';
-import { readableCallTitle } from '../../agents/utils/call-title';
+import { callStartedTitle } from '../../agents/utils/call-title';
 import {
   adapterQuestionOf,
   asksForSecret,
 } from '../../agents/utils/card-questions';
+import {
+  CarriedCompactionRows,
+  withCompactionTurnMark,
+} from '../../agents/utils/carried-compaction-rows';
 import { withCarriedContext } from '../../agents/utils/carried-context';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { CompactionRows } from '../../agents/utils/compaction-rows';
@@ -227,6 +235,7 @@ import {
   refusedFolderAt,
 } from '../../agents/utils/folder-trust';
 import { subagentsWouldBeCancelled } from '../../agents/utils/follow-up-background-work';
+import { joinsRunningTurn } from '../../agents/utils/follow-up-joins';
 import { hostEndpointPath } from '../../agents/utils/host-endpoint';
 import { isHostExecuteCall } from '../../agents/utils/host-execute';
 import {
@@ -326,6 +335,7 @@ import {
 } from '../../agents/utils/session-replacement-notes';
 import { createSessionIdSaver } from '../../agents/utils/session-saver';
 import {
+  snapshotAgentKinds,
   snapshotNodePoolProfiles,
   snapshotPoolKinds,
 } from '../../agents/utils/snapshot-config-dirs';
@@ -363,6 +373,7 @@ import {
   endsCliTimedTurn,
   servedWorkedMs,
 } from '../../agents/utils/wall-worked';
+import { refuseWithheldCommand } from '../../agents/utils/withheld-commands';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
@@ -1100,6 +1111,10 @@ function resolveMemberSettings<T extends TeamAgentPoolMember>(
  * completed / failed / cancelled once the pass's turns and calls settle.
  */
 
+/** Why a callee's question to its caller is closed when its call cannot be held open for the answer. */
+const CALL_ENDS_UNANSWERED =
+  'your turn ended before the agent that called you answered, and this call cannot be continued with an answer (no saved session to resume, or its continuations are used up), so the call ends here with the question unanswered';
+
 @Injectable()
 export class TeamExecutorService
   implements OnModuleInit, BeforeApplicationShutdown
@@ -1272,6 +1287,10 @@ export class TeamExecutorService
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
     /** Stopped monitors no agent was told about. Optional for the positional specs. */
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    /** What each conversation's own task list holds. Optional for the positional specs. */
+    @Optional() private readonly taskLists?: TaskListCaptureService,
+    /** Its handed-back script calls still running. Optional for the positional specs. */
+    @Optional() private readonly scriptWaits?: ScriptWaits,
     /** Names a member's profile in the transcript. Optional for the positional specs. */
     @Optional() private readonly cliProfiles?: CliProfilesService,
   ) {
@@ -1562,6 +1581,51 @@ export class TeamExecutorService
    * old session, which is intact — the conversation is merely not compacted.
    */
   private readonly carriedSummaries = new Map<string, string>();
+
+  /** Per run, the callers whose conversation a carried compaction is summarising. */
+  private readonly compactingCallers = new Map<string, Set<string>>();
+
+  /** Per run, the conversations (member, call) whose `/compact` turn is still writing rows. */
+  private readonly compactingRowOwners = new Map<string, Set<string>>();
+
+  private compactingRowsKey(payload: unknown): string | null {
+    if (typeof payload !== 'object' || payload === null) {
+      return null;
+    }
+    const { nodeId, callId } = payload as {
+      nodeId?: unknown;
+      callId?: unknown;
+    };
+    return typeof nodeId === 'string'
+      ? JSON.stringify([nodeId, typeof callId === 'string' ? callId : null])
+      : null;
+  }
+
+  private noteCompactingRows(runId: string, key: string, on: boolean): void {
+    const owners = this.compactingRowOwners.get(runId) ?? new Set<string>();
+    if (on) {
+      owners.add(key);
+      this.compactingRowOwners.set(runId, owners);
+      return;
+    }
+    owners.delete(key);
+    if (owners.size === 0) {
+      this.compactingRowOwners.delete(runId);
+    }
+  }
+
+  private noteCompacting(runId: string, caller: string, on: boolean): void {
+    const callers = this.compactingCallers.get(runId) ?? new Set<string>();
+    if (on) {
+      callers.add(caller);
+      this.compactingCallers.set(runId, callers);
+      return;
+    }
+    callers.delete(caller);
+    if (callers.size === 0) {
+      this.compactingCallers.delete(runId);
+    }
+  }
 
   /**
    * Per session key, the context a conversation held when it was first
@@ -2568,6 +2632,7 @@ export class TeamExecutorService
     const runTeam = input.membersInAuto
       ? everyMemberInAuto(effective.team)
       : effective.team;
+    this.refuseWithheldCommandIn(teamSnapshotOf(runTeam), input.prompt);
     await this.assertMembersReady(runTeam);
     // Member settings are resolved HERE rather than per turn, for the same two
     // reasons `cwd` is: a bad config directory is a configuration mistake, so
@@ -3526,7 +3591,7 @@ export class TeamExecutorService
     );
   }
 
-  /** The user's press on a stalled call: go on with it, or stop it. */
+  /** The user's press on a call: stop it, or go on with a stalled one. */
   async settleStalledCall(
     runId: string,
     memberId: string,
@@ -3540,7 +3605,7 @@ export class TeamExecutorService
       case 'not_stalled':
         throw new ConflictException(
           'CALL_NOT_STALLED',
-          'this agent is working again, so there is nothing to stop or resume',
+          'this agent is working again, so there is nothing to resume',
         );
       case 'done':
     }
@@ -3728,7 +3793,19 @@ export class TeamExecutorService
         'this run is archived — unarchive it to send a message',
       );
     }
+    if (run.teamSnapshot === null) {
+      await this.runTeams.teamOf(run, em);
+    }
+    this.refuseWithheldCommandIn(run.teamSnapshot, text);
     return run;
+  }
+
+  /** {@link refuseWithheldCommand} over every CLI a member or pool member of the team runs. */
+  private refuseWithheldCommandIn(snapshot: string | null, text: string): void {
+    refuseWithheldCommand(
+      text,
+      [...snapshotAgentKinds(snapshot)].map((kind) => this.adapterFor(kind)),
+    );
   }
 
   /**
@@ -4033,6 +4110,8 @@ export class TeamExecutorService
     this.approvals.sweepDeferred(runId);
     this.teamNotes?.forgetRun(runId);
     this.runOutcomes?.forgetRun(runId);
+    this.compactingCallers.delete(runId);
+    this.compactingRowOwners.delete(runId);
     this.flags?.forgetRun(runId);
     this.milestones?.forgetRun(runId);
     this.stages?.forget(runId);
@@ -4193,12 +4272,7 @@ export class TeamExecutorService
               );
               return failedInside('the transcript row could not be written');
             }
-            return {
-              status: 'published',
-              artifactId: stored.stored.artifactId,
-              version: stored.stored.version,
-              title: stored.stored.title,
-            };
+            return publishedOutcomeOf(stored.stored);
           },
         ),
       );
@@ -4856,6 +4930,8 @@ export class TeamExecutorService
         conversationId: callerConversationOf(caller),
         callId: this.callBroker.callAnsweredBy(runId, caller),
       }),
+      compacting: (caller: string) =>
+        this.compactingCallers.get(runId)?.has(caller) === true,
     };
     const brokers = [this.runOutcomes, this.milestones].filter(
       (broker) => broker !== undefined,
@@ -4932,7 +5008,7 @@ export class TeamExecutorService
           announceAwaiting: () => this.announceAwaiting(runId),
           openExecuteCall: (_caller, code) =>
             this.openExecuteCalls.claim(`${runId}::${node.id}`, code),
-          deliverLater: async (caller, text, notice) => {
+          deliverLater: async (caller, text, tool) => {
             const hostWakes = this.hostWakes;
             if (hostWakes !== undefined) {
               const wake = (): void => {
@@ -4946,14 +5022,14 @@ export class TeamExecutorService
                       target: 'team',
                     },
                     text,
-                    notice,
+                    tool,
                   ),
                 );
               };
               const joined =
                 this.liveRuns.get(runId)?.joinConversation(caller, {
                   prompt: text,
-                  row: lateResultRow(notice, false),
+                  row: lateResultRow(tool, text, false),
                   onDropped: wake,
                 }) ?? false;
               if (!joined) {
@@ -4963,6 +5039,8 @@ export class TeamExecutorService
               await this.sendMessage(runId, text);
             }
           },
+          lateResultJoinsTurn: () =>
+            joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp),
           folder: cwdOf,
         }),
       ),
@@ -5064,6 +5142,7 @@ export class TeamExecutorService
         this.backgroundWork.newestShellOpenedAt(run.id),
         this.callBroker.callsWaiting(run.id),
         this.monitorStops?.count(run.id) ?? 0,
+        this.scriptWaits?.toolsOf(run.id) ?? [],
       ),
     );
   }
@@ -5281,7 +5360,7 @@ export class TeamExecutorService
         memberId: calleeMemberId,
         start: {
           callerMemberId: text('callerNodeId'),
-          title: readableCallTitle(text('title'), message),
+          title: callStartedTitle(payload),
           message:
             message === null || message.length <= CALL_START_BRIEF_MAX
               ? message
@@ -6784,6 +6863,7 @@ export class TeamExecutorService
     const recordUnanswerable = (
       memberId: string,
       swept: ReturnType<ApprovalRegistry['sweepNode']>,
+      cause?: UnanswerableWire['cause'],
     ): (() => Promise<void>) => {
       // Every settle path sweeps through here, so this one announce is what
       // takes the badge down for all four — a swept card is no longer
@@ -6794,7 +6874,7 @@ export class TeamExecutorService
       return async () => {
         for (const approval of swept) {
           await persistItem(memberId, 'unanswerable', null, {
-            ...unanswerablePayload(approval),
+            ...unanswerablePayload(approval, cause),
             nodeId: memberId,
           }).catch((err: unknown) => {
             this.logger.error(
@@ -7709,6 +7789,8 @@ export class TeamExecutorService
         /** What the call's own opening attempts carry after its brief — never a wake's. */
         opening?: CallOpeningContext;
         trustedFolder?: string;
+        /** False once the call has used its wakes, so a completed turn cannot hold it. */
+        mayHold?: boolean;
       },
       /**
        * What a member's OWN turn carries beyond its prompt: the session to resume
@@ -7720,6 +7802,8 @@ export class TeamExecutorService
         images?: TurnImage[];
         poolMember?: number;
         compaction?: boolean;
+        /** Written ahead of a carried compaction's summary row, once it has one. */
+        compactionNotice?: string;
         trustedFolder?: string;
       } = {},
     ): Promise<{
@@ -7960,6 +8044,7 @@ export class TeamExecutorService
        * AskUserQuestion does: parked on its call and answered with
        * `answer_agent`.
        */
+      let parkedAsk: { key: string; callId: string } | null = null;
       const askCaller = async (
         callId: string,
         questions: HostQuestion[],
@@ -7991,6 +8076,7 @@ export class TeamExecutorService
         }
         const key = StandingQuestions.keyFor(title, questions);
         let parkedCard: StandingHostQuestion | null = null;
+        parkedAsk = { key, callId };
         return askThroughStanding(
           standingQuestions,
           key,
@@ -8402,6 +8488,11 @@ export class TeamExecutorService
       // This turn's compaction, until the row recording it is written — the
       // chat path's `compactions`, for a member's or a callee's own window.
       const compactions = new CompactionRows();
+      const carriedRows =
+        extras.compaction === true &&
+        adapter.geniroCommandFor(AUTO_COMPACT_COMMAND)?.replacesSession === true
+          ? new CarriedCompactionRows()
+          : null;
       let compactingAnnounced = false;
       const announceCompacting = (on: boolean): void => {
         if (compactingAnnounced === on) {
@@ -8522,6 +8613,7 @@ export class TeamExecutorService
                 await recordUnanswerable(
                   node.id,
                   card === null ? [] : [card],
+                  'withdrawn',
                 )();
               }
             }
@@ -8720,7 +8812,10 @@ export class TeamExecutorService
           // arms. Ephemeral: the durable row retires the tail below, and a
           // delegate's stream never reaches the member's tail.
           if (isLiveWordsEvent(event)) {
-            if (event.parentToolUseId === undefined) {
+            if (
+              event.parentToolUseId === undefined &&
+              !(carriedRows !== null && event.type === 'text_delta')
+            ) {
               this.partials.feed(runId, ownerKey, node.id, event);
             }
             return;
@@ -9123,7 +9218,32 @@ export class TeamExecutorService
               ...(callContext ? { callId: callContext.callId } : {}),
             });
           }
-          if (mapped) {
+          const rowOwner = {
+            nodeId: node.id,
+            ...(callContext ? { callId: callContext.callId } : {}),
+          };
+          if (carriedRows !== null && ended) {
+            for (const row of carriedRows.endingRows(
+              arrived === 'completed',
+              finalText,
+              { preTokens: lastContextTokens, trigger: 'auto' },
+            )) {
+              if (row.kind === 'system' && extras.compactionNotice) {
+                await persistItem(node.id, 'system', null, {
+                  message: extras.compactionNotice,
+                  severity: 'info',
+                  ...rowOwner,
+                });
+              }
+              await persistItem(node.id, row.kind, row.role, {
+                ...row.payload,
+                ...rowOwner,
+              });
+            }
+          }
+          if (carriedRows?.holds(event, mapped) === true) {
+            this.partials.retire(runId, ownerKey, node.id);
+          } else if (mapped) {
             // A callee sub-turn tags every streamed item with its callId so
             // the renderer can nest the whole sub-turn under its call block —
             // unambiguous even when parallel calls hit the SAME member.
@@ -9850,10 +9970,42 @@ export class TeamExecutorService
             }
           });
       };
+      /**
+       * A completed callee turn whose question to its caller is still
+       * unanswered leaves the question standing and its call open: the call is
+       * held on it, and the answer continues the callee inside the same call.
+       * Its tool call, already handed back, is answered `posted`, so nothing
+       * tells it again to ask in its reply.
+       */
+      const keepAskedCaller = (): void => {
+        if (parkedAsk === null || outcome !== 'completed') {
+          return;
+        }
+        const { key, callId } = parkedAsk;
+        const card = standingQuestions.peek(key);
+        if (card === undefined || card.closed) {
+          return;
+        }
+        const continuable =
+          callContext?.mayHold !== false &&
+          (capturedSessionId ?? callContext?.resumeSessionId ?? null) !== null;
+        if (!continuable) {
+          standingQuestions.handOver(key)?.({
+            status: 'unavailable',
+            reason: CALL_ENDS_UNANSWERED,
+          });
+          return;
+        }
+        if (!this.callBroker.deferParked(runId, callId)) {
+          return;
+        }
+        standingQuestions.handOver(key)?.({ status: 'posted' });
+      };
       if (disposeQuestions !== null) {
         const endQuestions = (): void => {
           disposeQuestions();
           handOverQuestion();
+          keepAskedCaller();
           standingQuestions.sweep({
             status: 'unavailable',
             reason: TURN_ENDED_UNANSWERED,
@@ -10157,6 +10309,7 @@ export class TeamExecutorService
         | undefined,
       onStart: () => void,
     ): Promise<void> => {
+      let compactingRows: string | null = null;
       try {
         const percent = node.autoCompactPercent ?? null;
         const command = this.adapterFor(node.agent).geniroCommandFor(
@@ -10232,25 +10385,40 @@ export class TeamExecutorService
             }).catch(() => {});
           });
         };
-        const compaction = await beginAgentTurn(
-          node,
-          command.prompt,
-          callContext
-            ? { ...callContext, resumeSessionId: turn.sessionId }
-            : undefined,
-          {
-            ...(callContext ? {} : { resumeSessionId: turn.sessionId }),
-            compaction: true,
-          },
+        const compactingCaller = callerKey(
+          node.id,
+          callContext?.conversationId ?? null,
         );
-        compactionHandles.add(compaction.handle);
-        try {
-          await compaction.handle.done;
-          await drained();
-        } finally {
-          compactionHandles.delete(compaction.handle);
+        this.noteCompacting(runId, compactingCaller, true);
+        compactingRows = this.compactingRowsKey(owner);
+        if (compactingRows !== null) {
+          this.noteCompactingRows(runId, compactingRows, true);
         }
-        const result = compaction.finish();
+        let result: NodeTurnResult;
+        try {
+          const compaction = await beginAgentTurn(
+            node,
+            command.prompt,
+            callContext
+              ? { ...callContext, resumeSessionId: turn.sessionId }
+              : undefined,
+            {
+              ...(callContext ? {} : { resumeSessionId: turn.sessionId }),
+              compaction: true,
+              compactionNotice: autoCompactNotice(percent, turn.reading),
+            },
+          );
+          compactionHandles.add(compaction.handle);
+          try {
+            await compaction.handle.done;
+            await drained();
+          } finally {
+            compactionHandles.delete(compaction.handle);
+          }
+          result = compaction.finish();
+        } finally {
+          this.noteCompacting(runId, compactingCaller, false);
+        }
         if (result.outcome !== 'completed') {
           // Stopped or failed: nothing shrank, so the rule stays armed.
           return;
@@ -10273,7 +10441,6 @@ export class TeamExecutorService
             turn.sessionKey,
             'its conversation was compacted',
           );
-          sayCompacted();
           enqueue(async () => {
             // The CONVERSATION's figure: a call's own row for a callee, the
             // member's for its own conversation — never the other one.
@@ -10286,15 +10453,6 @@ export class TeamExecutorService
                   )
                 : this.nodeStateDao.forgetContext(runId, node.id, em)
             ).catch(() => {});
-            await persistItem(node.id, 'system', null, {
-              message:
-                'Conversation compacted. The agent starts fresh from the summary above; everything before it is no longer in its context.',
-              severity: 'info',
-              // TWIN PARSER: `apps/ui/src/renderer/chats/compaction-payload.ts`'s
-              // `conversationReplaced` — the chat twin is `commitCarriedCompaction`.
-              conversationReplaced: true,
-              ...owner,
-            }).catch(() => {});
           });
         } else {
           /**
@@ -10344,6 +10502,13 @@ export class TeamExecutorService
         this.logger.warn(
           `team run ${runId} member ${node.id} auto-compaction failed: ${err instanceof Error ? err.message : String(err)}`,
         );
+      } finally {
+        const written = compactingRows;
+        if (written !== null) {
+          enqueue(async () => {
+            this.noteCompactingRows(runId, written, false);
+          });
+        }
       }
     };
 
@@ -11085,6 +11250,7 @@ export class TeamExecutorService
               ...(folder !== undefined ? { folder } : {}),
               ...(opening !== null ? { opening } : {}),
               ...(trusted !== undefined ? { trustedFolder: trusted } : {}),
+              mayHold,
             },
           ));
         } catch (err) {
@@ -11332,6 +11498,20 @@ export class TeamExecutorService
               ) {
                 result = stoppedOutcome(sessionId);
                 ending = 'cancelled';
+              }
+              const unanswered =
+                ending === 'completed'
+                  ? this.callBroker.unansweredQuestionOf(runId, callId)
+                  : null;
+              if (unanswered !== null) {
+                result = {
+                  ...result,
+                  status: 'failed',
+                  error: null,
+                  failureClass: null,
+                  resetsAt: null,
+                  unansweredQuestion: unanswered,
+                };
               }
               if (ending === 'completed') {
                 const callsStillOut = this.callBroker.openSubCallCount(
@@ -12561,7 +12741,7 @@ export class TeamExecutorService
         cancelRequested ||
         (runFinished && !reopened) ||
         !liveConversations.has(caller) ||
-        this.adapterFor(node.agent).getConfig().followUp.interrupts
+        !joinsRunningTurn(this.adapterFor(node.agent).getConfig().followUp)
       ) {
         return false;
       }
@@ -12637,6 +12817,19 @@ export class TeamExecutorService
               memberId: callerNodeOf(caller),
               conversationId: callerConversationOf(caller),
             }) ?? 0,
+          taskListReminder: (caller) => {
+            const node = agentNodeOfConversation(caller);
+            if (
+              node === null ||
+              (callerConversationOf(caller) === null &&
+                this.taskLists?.hasOpenTasks(runId, node.id, null) === true)
+            ) {
+              return null;
+            }
+            return {
+              tools: this.adapterFor(node.agent).getConfig().taskListTools,
+            };
+          },
           toolCallDeadlineMs: (caller) => {
             const node = agentNodeOfConversation(caller);
             return node !== null
@@ -12977,9 +13170,18 @@ export class TeamExecutorService
         seq,
         kind,
         role,
-        payload,
+        payload: this.writesCompaction(runId, payload)
+          ? withCompactionTurnMark(kind, role, payload)
+          : payload,
         createdAt,
       },
+    );
+  }
+
+  private writesCompaction(runId: string, payload: unknown): boolean {
+    const key = this.compactingRowsKey(payload);
+    return (
+      key !== null && this.compactingRowOwners.get(runId)?.has(key) === true
     );
   }
 }

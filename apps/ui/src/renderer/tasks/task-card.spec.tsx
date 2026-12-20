@@ -17,7 +17,7 @@ import { TaskCard, VISIBLE_LABELS } from './task-card';
 const CURSOR_IDENTITY: AgentIdentityCapability = {
   agent: 'cursor-agent',
   displayName: 'Cursor',
-  shortName: 'cursor',
+  shortName: 'Cursor',
   summary: '',
   details: [],
   icon: 'terminal',
@@ -559,12 +559,12 @@ describe('TaskCard — while an agent is on it', () => {
     expect(el.querySelector('[data-slot="spinner"]')).not.toBeNull();
   });
 
-  it('says `cursor`, the word the rest of the app uses', () => {
+  it('says `Cursor`, the word the rest of the app uses', () => {
     // The daemon spells it `cursor-agent`, which is the binary's name. One
     // shared fold (`agentShortName`) rather than a second mapping here.
     expect(
       card({}, { active: live('cursor-agent') }, [CURSOR_IDENTITY]).textContent,
-    ).toContain('cursor');
+    ).toContain('Cursor');
   });
 
   it('falls back to the kind itself before identities have loaded — never a guess', () => {

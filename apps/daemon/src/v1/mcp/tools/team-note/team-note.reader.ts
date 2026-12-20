@@ -12,6 +12,7 @@ import {
   type TeamNoteWriteOutcome,
 } from '../../../agents/chat.types';
 import type { HostSinkUnavailable } from '../../../agents/services/host-sink.broker';
+import { TEAM_NOTE_SUBJECT_EXAMPLES } from '../../../agents/utils/team-note-subject';
 import { readToolArgs } from '../tool-args';
 
 export const TEAM_NOTE_SYNONYMS: ArgSynonyms = {
@@ -34,8 +35,7 @@ export const TEAM_NOTE_WRITE_ACTIONS = [
   'new',
 ] as const;
 
-const TEAM_NOTE_CALL =
-  'call team_note({kind: "pointer", subject: "pr:971", text: "<the note>"}) (a pointer always takes a subject, any other kind may) — team_notes reads them.';
+const TEAM_NOTE_CALL = `call team_note({kind: "pointer", subject: "${TEAM_NOTE_SUBJECT_EXAMPLES.pullRequest}", text: "<the note>"}) (a pointer always takes a subject, any other kind may) — team_notes reads them.`;
 
 /** Refused rather than cut: a note cut short can say the opposite of what was meant. */
 const TeamNoteArgsSchema = z

@@ -147,6 +147,7 @@ export function createPreloadStub(
     },
     onDaemonRestarted: () => noSubscription('onDaemonRestarted'),
     onDaemonMigrating: () => noSubscription('onDaemonMigrating'),
+    onDaemonStarting: () => noSubscription('onDaemonStarting'),
     onClearAgentCaches: () => noSubscription('onClearAgentCaches'),
     onOpenGuide: () => noSubscription('onOpenGuide'),
     onOpenPractice: () => noSubscription('onOpenPractice'),
@@ -352,6 +353,7 @@ export function createPreloadStub(
         movedOffStart: false,
         upstreamBase: null,
         baseSha: null,
+        pullRequest: null,
       });
     },
     readFileLines: () => {
@@ -390,6 +392,10 @@ export function createPreloadStub(
     },
     nudgeSchedules: (): Promise<void> => {
       note('nudgeSchedules');
+      return Promise.resolve();
+    },
+    nudgeAutopilot: (): Promise<void> => {
+      note('nudgeAutopilot');
       return Promise.resolve();
     },
     switchBranch: (
@@ -521,6 +527,13 @@ export function createPreloadStub(
       return Promise.resolve({
         shown: null,
         reason: 'Storybook has no file manager to open.',
+      });
+    },
+    openInTextEditor: () => {
+      note('openInTextEditor');
+      return Promise.resolve({
+        opened: false,
+        reason: 'Storybook has no text editor to open.',
       });
     },
     toggleDevTools: () => {

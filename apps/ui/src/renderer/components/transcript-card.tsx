@@ -269,16 +269,20 @@ export function CardAge({
 /**
  * An event in the transcript — a milestone, a memory write, a team note, a
  * goal: one quiet line, icon, what happened, the time. Never a card.
+ * `wrapOnPhone` lets the line wrap below `sm` instead of being cut, for an
+ * event whose words a phone must be able to read (a refusal's reason).
  */
 export function EventRow({
   icon,
   children,
   time,
+  wrapOnPhone = false,
   className,
   ...props
 }: {
   icon: React.ReactNode;
   time?: React.ReactNode;
+  wrapOnPhone?: boolean;
 } & Omit<React.ComponentProps<'div'>, 'children'> & {
     children: React.ReactNode;
   }): React.JSX.Element {
@@ -294,13 +298,30 @@ export function EventRow({
       <span className="flex shrink-0 items-center text-hint [&_svg]:size-[14px]">
         {icon}
       </span>
-      <RowText>{children}</RowText>
+      <RowText wrapOnPhone={wrapOnPhone}>{children}</RowText>
       {time === undefined || time === null ? null : (
         <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
           {time}
         </span>
       )}
     </Row>
+  );
+}
+
+/**
+ * The press inside an {@link EventRow}'s words that opens a panel of entries
+ * (memory, knowledge). Its box reaches 4px past the text on each side and is
+ * capped 8px over the text's own width, so the words fit; `RowText` stops
+ * clipping while it holds the keyboard's focus, so its ring is drawn whole.
+ */
+export const EVENT_ROW_PEEK_TRIGGER_CLASS =
+  '-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] hover:bg-accent/50 hover:text-foreground';
+
+/** The words inside that press: cut to the row with an ellipsis, wrapping on a phone when `wraps`. */
+export function eventRowPeekWordsClass(wraps: boolean): string {
+  return cn(
+    'min-w-0 truncate',
+    wraps && 'max-sm:break-words max-sm:whitespace-normal',
   );
 }
 

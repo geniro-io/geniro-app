@@ -35,6 +35,7 @@ export class DaemonKeepAlive {
   private socket: Socket | null = null;
   private handle: DaemonHandle | null = null;
   private readonly reasons = new Set<KeepAliveReason>();
+  private readonly taskChangedListeners = new Set<() => void>();
 
   constructor(
     private readonly log: (message: string) => void = () => undefined,
@@ -100,6 +101,21 @@ export class DaemonKeepAlive {
     return this.reasons.size > 0;
   }
 
+  /**
+   * Hear every board change on the held socket: the autopilot sweeps on one
+   * instead of waiting out its tick. Nothing is heard while no socket is held,
+   * which is while no project is armed.
+   *
+   * TWIN PARSER: the daemon's `task_changed` broadcast
+   * (`notifications.gateway.ts`); only the event name is read.
+   */
+  onTaskChanged(listener: () => void): () => void {
+    this.taskChangedListeners.add(listener);
+    return () => {
+      this.taskChangedListeners.delete(listener);
+    };
+  }
+
   /** Whether a socket is currently held. Read by specs and the boot log. */
   get held(): boolean {
     return this.socket !== null;
@@ -123,6 +139,11 @@ export class DaemonKeepAlive {
       // Reconnect on its own: a daemon restart is exactly when a queue is
       // most likely to stall, and the alternative is polling for one.
       reconnection: true,
+    });
+    this.socket.on('task_changed', () => {
+      for (const listener of this.taskChangedListeners) {
+        listener();
+      }
     });
     this.log(`holding the daemon open on ${handle.host}:${handle.port}`);
   }

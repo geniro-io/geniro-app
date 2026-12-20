@@ -8,6 +8,7 @@ import { LIBRARY_GRID_CLASS } from '../components/library-card';
 import { DataState } from '../components/load-state';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { ProjectCard, type ProjectTeam } from './project-card';
@@ -69,7 +70,10 @@ export function ProjectsLibrary({
           <Button
             type="button"
             data-tour="new-project"
-            className="gap-[6px] rounded-control max-sm:size-[34px] max-sm:rounded-full max-sm:px-0"
+            className={cn(
+              'gap-[6px] rounded-control max-sm:rounded-full max-sm:px-0',
+              PHONE_TOUCH_TILE_CLASS,
+            )}
             onClick={onNew}>
             <Plus aria-hidden="true" className="size-[14px] shrink-0" />
             <span className="max-sm:sr-only">New project</span>

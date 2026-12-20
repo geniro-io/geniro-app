@@ -63,6 +63,38 @@ describe('readChangesSince', () => {
       };
     }
 
+    it('names the pull request a folder is on, by its branch and by its head commit, and none for another', async () => {
+      const { started, remote, pullRequest } = stacked();
+      const named = {
+        repository: pullRequest.repository,
+        headRefName: 'feature/top',
+      };
+      try {
+        const onBranch = await readChangesSince(dir, started, false, [
+          pullRequest,
+        ]);
+        run(['switch', '-q', '--detach']);
+        const detached = await readChangesSince(dir, started, false, [
+          pullRequest,
+        ]);
+        run(['switch', '-q', '-c', 'elsewhere', 'main']);
+        commitFile('other.txt', 'not the pull request\n', 'other');
+        const other = await readChangesSince(dir, started, false, [
+          pullRequest,
+        ]);
+        const otherRepository = await readChangesSince(dir, started, false, [
+          { ...pullRequest, repository: 'acme/other' },
+        ]);
+
+        expect(onBranch.pullRequest).toEqual(named);
+        expect(detached.pullRequest).toEqual(named);
+        expect(other.pullRequest).toBeNull();
+        expect(otherRepository.pullRequest).toBeNull();
+      } finally {
+        rmSync(remote, { recursive: true, force: true });
+      }
+    });
+
     it('lists the whole stack with no pull request to go by', async () => {
       const { started, remote } = stacked();
       try {

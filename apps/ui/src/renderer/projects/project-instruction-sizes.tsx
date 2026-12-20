@@ -1,9 +1,9 @@
 import { useContext, useState } from 'react';
 
 import {
-  agentDisplayName,
   agentIconName,
   AgentIdentityContext,
+  agentShortName,
 } from '../agent-identity';
 import type {
   AgentInstructionSize,
@@ -89,7 +89,7 @@ export function ProjectInstructionSizes({
             className="m-0 list-none p-0">
             {agents.map((entry) => {
               const expanded = openAgent === entry.agent;
-              const name = agentDisplayName(identities, entry.agent);
+              const name = agentShortName(identities, entry.agent);
               return (
                 <li
                   key={entry.agent}

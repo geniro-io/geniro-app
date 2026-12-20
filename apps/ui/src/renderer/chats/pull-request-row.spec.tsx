@@ -204,6 +204,127 @@ describe('a GitLab merge request', () => {
   });
 });
 
+describe('PullRequestListRow on a phone', () => {
+  it('gives the title a line of its own, so the number, state and a press beside the row never squeeze it', async () => {
+    await mount(
+      <PullRequestListRow
+        result={{
+          ref: { owner: 'o', repo: 'r', number: 70, url: pr().url },
+          pullRequest: pr(),
+        }}
+        showRepo
+      />,
+    );
+    const row = container.querySelector('[data-slot="pull-request-list-row"]')!;
+    expect(row.className.split(' ')).toEqual(
+      expect.arrayContaining(['max-sm:flex-wrap', 'max-sm:min-h-touch']),
+    );
+    expect(
+      container
+        .querySelector('[data-slot="pull-request-list-title"]')!
+        .className.split(' '),
+    ).toEqual(
+      expect.arrayContaining(['max-sm:basis-full', 'max-sm:order-last']),
+    );
+  });
+});
+
+describe('a pull request whose state could not be read', () => {
+  const ref = {
+    owner: 'o',
+    repo: 'r',
+    number: 70,
+    url: 'https://github.com/o/r/pull/70',
+  };
+
+  it('says the status is unavailable with its own glyph, never the draft glyph', async () => {
+    await mount(
+      <PullRequestListRow
+        result={{ ref, pullRequest: null, unread: 'rate-limit' }}
+        showRepo={false}
+      />,
+    );
+    const row = container.querySelector('[data-slot="pull-request-list-row"]')!;
+    expect(
+      row.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Status unavailable');
+    expect(row.querySelector('.lucide-circle-dashed')).not.toBeNull();
+    expect(row.querySelector('.lucide-git-pull-request')).toBeNull();
+    expect(row.getAttribute('title')).toBe(
+      'o/r#70\nStatus unavailable: the request limit is spent for now',
+    );
+  });
+
+  it('says the pull request was not found, on its host, in the row and its tooltip', async () => {
+    await mount(
+      <PullRequestListRow
+        result={{ ref, pullRequest: null, unread: 'not-found' }}
+        showRepo={false}
+      />,
+    );
+    const row = container.querySelector('[data-slot="pull-request-list-row"]')!;
+    expect(
+      row.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Not found');
+    expect(row.textContent).not.toContain('Status unavailable');
+    expect(row.querySelector('.lucide-circle-dashed')).not.toBeNull();
+    expect(row.getAttribute('title')).toBe(
+      'o/r#70\nNo such pull request on github.com',
+    );
+  });
+
+  it('names the GitLab host and says merge request for one it did not find', async () => {
+    await mount(
+      <ThreadPullRequestRow
+        result={{
+          ref: {
+            ...ref,
+            kind: 'gitlab',
+            host: 'gitlab.example.com',
+            path: 'o/r',
+          },
+          pullRequest: null,
+          unread: 'not-found',
+        }}
+        showRepo={false}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Not found');
+    expect(container.innerHTML).toContain(
+      'No such merge request on gitlab.example.com',
+    );
+  });
+
+  it('says it is reading while the first answer is out', async () => {
+    await mount(
+      <ThreadPullRequestRow
+        result={{ ref, pullRequest: null, unread: 'pending' }}
+        showRepo={false}
+      />,
+    );
+    expect(
+      container.querySelector('[data-slot="pull-request-unread"]')?.textContent,
+    ).toBe('Reading…');
+  });
+
+  it('keeps the last state read and says it was not refreshed', async () => {
+    await mount(
+      <ThreadPullRequestChip
+        result={{ ref, pullRequest: pr('merged'), unread: 'failed' }}
+        showRepo={false}
+      />,
+    );
+    const chip = container.querySelector('[data-slot="pull-request-chip"]')!;
+    expect(chip.getAttribute('title')).toContain('merged');
+    expect(chip.getAttribute('title')).toContain(
+      'Not refreshed — the host did not answer',
+    );
+    expect(chip.querySelector('.lucide-circle-dashed')).toBeNull();
+  });
+});
+
 describe('PullRequestBadge', () => {
   it('says the number and NOT the title', async () => {
     // REPORTED as "make chip with current pr in threads list smaller - just

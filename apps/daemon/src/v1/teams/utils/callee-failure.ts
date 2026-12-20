@@ -1,4 +1,7 @@
-import type { AgentTurnFailure } from '../../agents/adapters/adapter.types';
+import type {
+  AgentTurnFailure,
+  UntrustedFolder,
+} from '../../agents/adapters/adapter.types';
 import { redactSecrets } from '../../diagnostics/utils/redact';
 import type { CalleeTurnOutcome } from '../teams.types';
 
@@ -116,6 +119,24 @@ export function geniroSideFailure(message: string): CalleeFailureFields {
 }
 
 /**
+ * A callee its CLI would not start in a folder the user has not trusted: no
+ * failure of the work, and no retry helps until the user acts, so it is told
+ * as blocked rather than as `CALLEE_FAILED[crashed]`, whose arm is "retry once".
+ */
+function trustRequiredEnvelopeError(folder: UntrustedFolder): string {
+  return `CALLEE_BLOCKED[workspace_trust_required]: the callee's CLI did not start, because the user has not trusted the folder ${JSON.stringify(folder.path)}. Only the user can allow it, with "${folder.press}" on this call in the chat; geniro then makes this call again by itself, once — do not call again: a new call to the same agent in the same folder is refused until then.`;
+}
+
+/**
+ * A callee that ended its turn with its question to the caller unanswered, in
+ * a call geniro cannot continue with an answer: never an `ok` report, and no
+ * promise that an answer will still reach it.
+ */
+function endedAskingEnvelopeError(question: string): string {
+  return `CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: ${JSON.stringify(question)}. geniro cannot continue this call with an answer (its CLI saved no session to resume, or the call has used its continuations), so the call ends here and the question is closed. If the work needs the answer, call the agent again with the answer in the brief.`;
+}
+
+/**
  * The `error` envelope a caller receives for a failed call.
  *
  * The CLASS is named before the sentence and inside the machine-readable prefix
@@ -146,6 +167,12 @@ export function calleeFailedEnvelopeError(
   outcome: CalleeTurnOutcome,
   callId: string,
 ): string {
+  if (outcome.untrustedFolder !== undefined) {
+    return trustRequiredEnvelopeError(outcome.untrustedFolder);
+  }
+  if (outcome.unansweredQuestion !== undefined) {
+    return endedAskingEnvelopeError(outcome.unansweredQuestion);
+  }
   const reason = outcome.error ?? NO_MESSAGE;
   const cls = outcome.failureClass ?? 'crashed';
   const resets =

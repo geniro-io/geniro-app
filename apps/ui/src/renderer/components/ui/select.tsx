@@ -174,7 +174,8 @@ export function Select({
         <BottomSheet
           open={open && !disabled}
           onClose={() => setOpen(false)}
-          title={ariaLabel}>
+          title={ariaLabel}
+          label={title}>
           <BottomSheetOptions
             options={groups.flatMap((group) =>
               group.items

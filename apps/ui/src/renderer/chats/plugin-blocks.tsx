@@ -117,7 +117,9 @@ export function PluginBlockSection({
   const [open, setOpen] = useThreadFlag(`plugin:${block.slug}:open`, true);
   const [ownResult, setOwnResult] = useState<PluginRunResult | null>(null);
   const result = newer(ownResult, block.result);
-  const [loading, setLoading] = useState(false);
+  const [inFlight, setInFlight] = useState(0);
+  const [pressed, setPressed] = useState<'refresh' | 'retry' | null>(null);
+  const loading = inFlight > 0;
   const [requestError, setRequestError] = useState<string | null>(null);
   const [phase, setPhase] = useState<SurfacePressPhase>({ kind: 'idle' });
   const [pressNote, setPressNote] = useState<PressNote | null>(null);
@@ -137,9 +139,11 @@ export function PluginBlockSection({
   }, [onNeedChange, block.slug, need]);
 
   const run = useLatestCallback(
-    async (force: boolean): Promise<void> => {
-      setLoading(true);
-      setRequestError(null);
+    async (force: boolean, by?: 'refresh' | 'retry'): Promise<void> => {
+      setInFlight((count) => count + 1);
+      if (by !== undefined) {
+        setPressed(by);
+      }
       try {
         setOwnResult(
           await api.runPlugin(
@@ -147,10 +151,14 @@ export function PluginBlockSection({
             { signal: AbortSignal.timeout(PLUGIN_RUN_TIMEOUT_MS) },
           ),
         );
+        setRequestError(null);
       } catch (err) {
         setRequestError(describeDaemonError(err));
       } finally {
-        setLoading(false);
+        setInFlight((count) => count - 1);
+        if (by !== undefined) {
+          setPressed(null);
+        }
       }
     },
     [api, block.slug, runId],
@@ -249,9 +257,10 @@ export function PluginBlockSection({
             className="text-muted-foreground [&_svg]:size-3.5"
             title="Refresh now"
             aria-label={`Refresh ${label}`}
-            disabled={!approved || loading}
-            onClick={() => void run(true)}>
-            <RefreshCw aria-hidden className={cn(loading && 'animate-spin')} />
+            disabled={!approved || (loading && pressed !== 'refresh')}
+            busy={pressed === 'refresh'}
+            onClick={() => void run(true, 'refresh')}>
+            <RefreshCw aria-hidden />
           </Button>
           <Button
             ref={menuRef}
@@ -364,8 +373,9 @@ export function PluginBlockSection({
                   size="sm"
                   variant="outline"
                   className="self-start px-2 text-xs"
-                  disabled={loading}
-                  onClick={() => void run(true)}>
+                  busy={pressed === 'retry'}
+                  disabled={loading && pressed !== 'retry'}
+                  onClick={() => void run(true, 'retry')}>
                   Try again
                 </Button>
               ) : null}

@@ -235,7 +235,10 @@ export function Onboarding({
   const [open, setOpen] = useState<Partial<Record<CliKind, boolean>>>({});
   const binaryPaths = useOwnLiveValue<Partial<Record<CliKind, string>>>({});
   const [profiles, setProfiles] = useState<ConfigProfile[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<'finish' | 'close' | 'retry' | null>(
+    null,
+  );
+  const busy = working !== null;
   const [error, setError] = useState<string | null>(null);
   const savedBinaryPaths = useRef<Partial<Record<CliKind, string>>>({});
   const shownDetected = useRef<Partial<Record<CliKind, string>>>({});
@@ -531,7 +534,7 @@ export function Onboarding({
     if (blocked || (progress.route !== 'explore' && !ready)) {
       return;
     }
-    setBusy(true);
+    setWorking('finish');
     setError(null);
     window.clearTimeout(saveTimer.current);
     try {
@@ -561,11 +564,11 @@ export function Onboarding({
     } catch (err) {
       setError(String(err));
     } finally {
-      setBusy(false);
+      setWorking(null);
     }
   };
   const close = async (): Promise<void> => {
-    setBusy(true);
+    setWorking('close');
     setError(null);
     window.clearTimeout(saveTimer.current);
     try {
@@ -574,7 +577,7 @@ export function Onboarding({
     } catch (err) {
       setError(String(err));
     } finally {
-      setBusy(false);
+      setWorking(null);
     }
   };
   const finishLabel =
@@ -694,7 +697,8 @@ export function Onboarding({
                   variant="ghost"
                   size="sm"
                   className="-mr-2 shrink-0"
-                  disabled={busy}
+                  busy={working === 'close'}
+                  disabled={busy && working !== 'close'}
                   title="Close setup and go back to Geniro. What you changed here is already saved."
                   onClick={() => void close()}>
                   <X aria-hidden="true" />
@@ -1111,7 +1115,7 @@ export function Onboarding({
                         size="sm"
                         disabled={busy}
                         onClick={() => {
-                          setBusy(true);
+                          setWorking('retry');
                           setError(null);
                           void window.geniro
                             .ensureDaemon()
@@ -1120,7 +1124,7 @@ export function Onboarding({
                               return loaded ? recheck() : loadSettings();
                             })
                             .catch((err: unknown) => setError(String(err)))
-                            .finally(() => setBusy(false));
+                            .finally(() => setWorking(null));
                         }}>
                         Retry setup
                       </Button>
@@ -1171,10 +1175,11 @@ export function Onboarding({
                   </Button>
                 ) : (
                   <Button
-                    busy={busy}
+                    busy={working === 'finish'}
                     busyLabel="Finishing…"
                     disabled={
-                      blocked || (progress.route !== 'explore' && !ready)
+                      (blocked && working !== 'finish') ||
+                      (progress.route !== 'explore' && !ready)
                     }
                     onClick={() => void finish()}>
                     {finishLabel}

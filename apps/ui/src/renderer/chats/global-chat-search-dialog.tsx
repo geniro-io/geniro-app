@@ -200,7 +200,7 @@ function SearchHitCard({
   const label =
     run === undefined
       ? (hit.title ?? 'Untitled chat')
-      : runLabel(run, teamNames);
+      : runLabel(run, teamNames, identities);
   const kind =
     run === undefined
       ? null

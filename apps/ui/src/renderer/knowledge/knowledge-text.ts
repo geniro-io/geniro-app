@@ -1,5 +1,7 @@
 import type { ProfileColor } from '../../shared/contracts';
+import { agentShortName } from '../agent-identity';
 import type {
+  AgentIdentityCapability,
   KnowledgeHead,
   KnowledgeRevisionHead,
   TeamPortraitMember,
@@ -76,22 +78,30 @@ export function shortDate(iso: string): string {
 }
 
 /** Who wrote a document or revision. */
-export function byLine(source: KnowledgeHead['source']): string {
+export function byLine(
+  source: KnowledgeHead['source'],
+  identities: readonly AgentIdentityCapability[],
+): string {
   if (source.actor === 'user') {
     return 'You';
   }
   if (source.agentKind === null) {
     return source.model ? `an agent · ${source.model}` : 'an agent';
   }
-  return `${source.agentKind} · ${source.model ?? 'agent'}`;
+  return `${agentShortName(identities, source.agentKind)} · ${source.model ?? 'agent'}`;
 }
 
 /** Who wrote a document or revision, as a short word for a meta line. */
-export function whoOf(source: KnowledgeHead['source']): string {
+export function whoOf(
+  source: KnowledgeHead['source'],
+  identities: readonly AgentIdentityCapability[],
+): string {
   if (source.actor === 'user') {
     return 'you';
   }
-  return source.agentKind ?? 'an agent';
+  return source.agentKind === null
+    ? 'an agent'
+    : agentShortName(identities, source.agentKind);
 }
 
 export type KnowledgeIndexState =
@@ -206,12 +216,18 @@ export function renamedNotice(
         .join(', ')}.`;
 }
 
-/** "Saved by you", or "Approved by you · from claude" for an agent's write the user let in. */
-export function revisionLabel(revision: KnowledgeRevisionHead): string {
+/** "Saved by you", or "Approved by you · from Claude" for an agent's write the user let in. */
+export function revisionLabel(
+  revision: KnowledgeRevisionHead,
+  identities: readonly AgentIdentityCapability[],
+): string {
   if (revision.source.actor === 'user') {
     return 'Saved by you';
   }
-  const from = revision.source.agentKind ?? 'an agent';
+  const from =
+    revision.source.agentKind === null
+      ? 'an agent'
+      : agentShortName(identities, revision.source.agentKind);
   return revision.decidedAt === null
     ? `Saved by ${from}`
     : `Approved by you · from ${from}`;

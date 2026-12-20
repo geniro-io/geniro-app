@@ -68,6 +68,16 @@ describe('ConfirmDialog', () => {
     expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('stands Cancel and the confirm button 40px tall on a phone, 28px from sm up', () => {
+    render();
+
+    for (const label of ['Cancel', 'Delete']) {
+      const names = button(label).className.split(/\s+/);
+      expect(names, label).toContain('h-control');
+      expect(names, label).toContain('max-sm:h-touch');
+    }
+  });
+
   it('shows the title, the consequence, and both choices', () => {
     render();
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
@@ -97,7 +107,7 @@ describe('ConfirmDialog', () => {
     const onCancel = vi.fn();
     render({ busy: true, onConfirm, onCancel });
 
-    expect(button('Deleting…').disabled).toBe(true);
+    expect(button('Deleting…').getAttribute('aria-disabled')).toBe('true');
     expect(button('Cancel').disabled).toBe(true);
     click(button('Deleting…'));
     click(button('Cancel'));

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useContext, useState } from 'react';
 
 import type {
   AnalysisConfig,
@@ -6,6 +6,7 @@ import type {
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentFlagRunKind,
   CapabilitiesDto,
@@ -43,6 +44,7 @@ import { Row, RowText } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { WarnPill } from '../components/warn-pill';
 import {
   type DaemonApis,
@@ -228,13 +230,12 @@ export function SystemAnalysisPage({
     api !== null &&
     config !== null &&
     scope !== null &&
-    scope.totals.threadsWithSignals > 0 &&
-    !starting;
+    scope.totals.threadsWithSignals > 0;
   const running =
     state.analyses?.find((row) => row.status === 'running') ?? null;
 
   const start = async (): Promise<void> => {
-    if (config === null) {
+    if (config === null || starting) {
       return;
     }
     setStarting(true);
@@ -291,7 +292,7 @@ export function SystemAnalysisPage({
       )}
       <SettingsGroup
         title="Run an analysis"
-        hint="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
+        help="The analysis reads the threads where agents raised a flag, a tool failed, a goal was left unmet, or you corrected an agent, and the threads geniro itself analysed or reflected on. It runs in a chat of the System section in Chats, which opens when it starts.">
         <SettingsPanel>
           <SettingsPanelRow
             {...settingRow(SYSTEM_ANALYSIS_SETTINGS.period)}
@@ -325,7 +326,7 @@ export function SystemAnalysisPage({
               <RowText
                 wrapOnPhone
                 data-slot="system-analysis-period-count"
-                className="text-[12.5px] text-muted-foreground tabular-nums">
+                className="text-[12.5px] text-muted-foreground tabular-nums @max-[679px]:min-h-[2lh]">
                 {periodCount}
               </RowText>
             </Row>
@@ -342,7 +343,11 @@ export function SystemAnalysisPage({
                   onRetry={state.retryScope}
                 />
               ) : (
-                <span data-slot="system-analysis-totals">{threadsText}</span>
+                <span
+                  data-slot="system-analysis-totals"
+                  className="block min-h-[2lh] @max-[679px]:min-h-[3lh]">
+                  {threadsText}
+                </span>
               )
             }>
             <Button
@@ -379,9 +384,10 @@ export function SystemAnalysisPage({
               type="button"
               size="sm"
               title="Start the analysis of the threads in this period, with the agent and model picked above."
-              disabled={!canStart}
+              busy={starting}
+              disabled={!starting && !canStart}
               onClick={() => void start()}>
-              {starting ? 'Starting…' : 'Start analysis'}
+              Start analysis
             </Button>
           </Row>
         </SettingsPanel>
@@ -389,12 +395,18 @@ export function SystemAnalysisPage({
       </SettingsGroup>
 
       <ToolUsageGroup api={statsApi} client={client} remote={remote} />
-      <ScriptTurnsGroup api={statsApi} client={client} days={days} />
+      <ScriptTurnsGroup
+        api={statsApi}
+        agentsApi={agentsApi}
+        client={client}
+        days={days}
+        paused={scope === null && state.scopeError === null}
+      />
 
       <SettingsGroup
         title="Past analyses"
         count={pastCount}
-        hint="A row opens its report.">
+        help="A row opens its report.">
         <PastAnalyses
           rows={state.analyses}
           hasMore={state.hasMore}
@@ -506,15 +518,17 @@ function ThreadsDialog({
   const listed =
     kind === 'all' ? threads : threads.filter((thread) => thread.kind === kind);
   const strongest = Math.max(1, ...threads.map((thread) => thread.score));
+  const phone = useNarrowViewport();
   return (
     <Dialog
       open
       onClose={onClose}
+      fullScreen={phone}
       title="Threads in this period"
       className="max-w-2xl">
       <div
         data-slot="system-analysis-threads"
-        className="flex min-w-0 flex-col gap-[10px]">
+        className="flex min-w-0 flex-col gap-[10px] max-sm:px-[16px] max-sm:py-[12px]">
         <Row>
           <Select
             aria-label="Kind of thread"
@@ -594,7 +608,11 @@ function RunningAnalysis({
   row: SystemAnalysisRow;
   onOpen: (run: CommandCenterCardRun) => void;
 }): React.JSX.Element {
-  const agent = row.run.agentKind ?? null;
+  const identities = useContext(AgentIdentityContext);
+  const agent =
+    row.run.agentKind === null || row.run.agentKind === undefined
+      ? null
+      : agentShortName(identities, row.run.agentKind);
   return (
     <Row
       data-slot="system-analysis-running"
@@ -682,9 +700,9 @@ function PastAnalyses({
           variant="ghost"
           className="self-start"
           title={`Read the next ${SYSTEM_ANALYSIS_PAGE_SIZE} older analyses.`}
-          disabled={loadingMore}
+          busy={loadingMore}
           onClick={onMore}>
-          {loadingMore ? 'Loading…' : 'Show all'}
+          Show all
         </Button>
       ) : null}
     </div>
@@ -698,11 +716,14 @@ function PastAnalysisRow({
   row: SystemAnalysisRow;
   onOpen: (run: CommandCenterCardRun) => void;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const word = STATUS_TEXT[row.status](row);
   const meta = [
     plural(row.threadsRead, 'thread', 'threads'),
     row.proposals > 0 ? plural(row.proposals, 'proposal', 'proposals') : null,
-    row.run.agentKind ?? null,
+    row.run.agentKind === null || row.run.agentKind === undefined
+      ? null
+      : agentShortName(identities, row.run.agentKind),
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');

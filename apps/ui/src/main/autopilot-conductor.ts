@@ -22,6 +22,12 @@ import {
 const TICK_INTERVAL_MS = 20_000;
 
 /**
+ * How long a nudge waits before its sweep, so the burst of board changes one
+ * move makes (the card, its run settling, the next card's start) is read once.
+ */
+const NUDGE_DELAY_MS = 1_000;
+
+/**
  * The approval mode an autopilot run is forced to.
  *
  * A mode that can ASK is refused rather than discouraged: no approval request
@@ -90,6 +96,7 @@ export interface ConductorDeps extends RunStartDeps {
   log: (message: string) => void;
   /** Injectable so a spec drives the tick without a real clock. */
   intervalMs?: number;
+  nudgeDelayMs?: number;
 }
 
 /**
@@ -112,8 +119,11 @@ export interface ConductorDeps extends RunStartDeps {
  */
 export class AutopilotConductor {
   private timer: ReturnType<typeof setInterval> | null = null;
+  private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
   /** One tick at a time: a slow tick must not overlap the next. */
   private ticking = false;
+  /** A nudge came while a sweep ran, which may have read the board before it. */
+  private sweepAgain = false;
 
   constructor(private readonly deps: ConductorDeps) {}
 
@@ -132,6 +142,30 @@ export class AutopilotConductor {
       clearInterval(this.timer);
       this.timer = null;
     }
+    if (this.nudgeTimer) {
+      clearTimeout(this.nudgeTimer);
+      this.nudgeTimer = null;
+    }
+    this.sweepAgain = false;
+  }
+
+  /**
+   * Sweep soon rather than at the next tick: the board changed (a card moved, a
+   * run settled), which is when a slot frees. Only while started.
+   */
+  nudge(): void {
+    if (this.timer === null || this.nudgeTimer !== null) {
+      return;
+    }
+    this.nudgeTimer = setTimeout(() => {
+      this.nudgeTimer = null;
+      if (this.ticking) {
+        this.sweepAgain = true;
+        return;
+      }
+      void this.tick();
+    }, this.deps.nudgeDelayMs ?? NUDGE_DELAY_MS);
+    this.nudgeTimer.unref?.();
   }
 
   /**
@@ -165,6 +199,10 @@ export class AutopilotConductor {
       );
     } finally {
       this.ticking = false;
+      if (this.sweepAgain) {
+        this.sweepAgain = false;
+        void this.tick();
+      }
     }
   }
 

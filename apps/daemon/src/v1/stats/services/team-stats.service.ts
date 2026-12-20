@@ -9,6 +9,7 @@ import { GoalDao } from '../../agents/dao/goal.dao';
 import { RunDao } from '../../agents/dao/run.dao';
 import { WallTurnDao } from '../../agents/dao/wall-turn.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { eventLoopSlicer } from '../../agents/utils/event-loop-slices';
 import { pollsSpendFor } from '../../agents/utils/polled-spend';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
@@ -62,19 +63,31 @@ export class TeamStatsService {
 
   constructor(
     private readonly em: EntityManager,
-    private readonly activityDao: UsageActivityDao,
-    private readonly usageDao: UsageEventDao,
+    private activityDao: UsageActivityDao,
+    private usageDao: UsageEventDao,
     private readonly adapters: AgentAdapterRegistry,
-    private readonly ledger: MetricLedgerDao,
-    private readonly goals: GoalDao,
-    private readonly wallTurns: WallTurnDao,
-    private readonly assessments: MemberAssessmentDao,
-    private readonly recommendations: TeamRecommendationDao,
-    private readonly runDao: RunDao,
-    private readonly versions: TeamVersionsService,
-    private readonly versionDao: TeamVersionDao,
-    private readonly changeLog: TeamChangeLogService,
-  ) {}
+    private ledger: MetricLedgerDao,
+    private goals: GoalDao,
+    private wallTurns: WallTurnDao,
+    private assessments: MemberAssessmentDao,
+    private recommendations: TeamRecommendationDao,
+    private runDao: RunDao,
+    private versions: TeamVersionsService,
+    private versionDao: TeamVersionDao,
+    private changeLog: TeamChangeLogService,
+  ) {
+    this.activityDao = budgetedReads(activityDao);
+    this.usageDao = budgetedReads(usageDao);
+    this.ledger = budgetedReads(ledger);
+    this.goals = budgetedReads(goals);
+    this.wallTurns = budgetedReads(wallTurns);
+    this.assessments = budgetedReads(assessments);
+    this.recommendations = budgetedReads(recommendations);
+    this.runDao = budgetedReads(runDao);
+    this.versions = budgetedReads(versions);
+    this.versionDao = budgetedReads(versionDao);
+    this.changeLog = budgetedReads(changeLog);
+  }
 
   async read(slug: string): Promise<TeamStatsWire> {
     const em = this.em.fork();

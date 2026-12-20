@@ -14,7 +14,7 @@ import {
   type SignedOutAccount,
 } from '../../shared/cli-sign-ins';
 import type { CliDetection, ConfigProfile } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { CliLoginProgress } from '../components/cli-login-progress';
 import { ErrorText } from '../components/error-text';
 import { SignInAction } from '../components/sign-in-action';
@@ -116,10 +116,10 @@ export function AgentUpdatesCard({
                   type="button"
                   variant="update"
                   size="sm"
-                  disabled={running}
+                  busy={running}
                   title={`Install the newer version of ${nameOf(detection.kind)}, as Settings does`}
                   onClick={() => void updates.update(detection.kind)}>
-                  {running ? 'Updating…' : 'Update'}
+                  Update
                 </Button>
               }>
               {result !== undefined && !result.ok && !running ? (
@@ -171,7 +171,7 @@ export function AgentSignInCard({
       label={rows.length === 0 && signingHere ? 'Signing in' : 'Sign-in needed'}
       heading={
         gallery && rows.length === 1
-          ? `${nameOf(rows[0]!.kind).toLowerCase()} is signed out`
+          ? `${nameOf(rows[0]!.kind)} is signed out`
           : heading
       }
       galleryIcon={Settings}
@@ -187,13 +187,12 @@ export function AgentSignInCard({
                 <Button
                   key={`${row.kind}:${row.configDir ?? ''}`}
                   type="button"
-                  disabled={busy}
+                  busy={starting}
+                  disabled={busy && !starting}
                   className={GALLERY_ACTION_CLASS}
                   title={`Sign ${accountName(row.kind, row.configDir)} in again, here, as Settings does`}
                   onClick={() => void login.start(row.kind, row.configDir)}>
-                  {starting
-                    ? 'Signing in…'
-                    : `Sign in to ${nameOf(row.kind).toLowerCase()}`}
+                  {`Sign in to ${nameOf(row.kind)}`}
                 </Button>
               );
             })
@@ -206,9 +205,7 @@ export function AgentSignInCard({
       {rows.length === 0 ? null : gallery ? (
         <p className="m-0 text-[13px] text-muted-foreground">
           Threads that use{' '}
-          {[...new Set(rows.map((row) => nameOf(row.kind).toLowerCase()))].join(
-            ' and ',
-          )}{' '}
+          {[...new Set(rows.map((row) => nameOf(row.kind)))].join(' and ')}{' '}
           cannot start a turn until you sign in.
         </p>
       ) : (
@@ -229,10 +226,11 @@ export function AgentSignInCard({
                     type="button"
                     variant="outline"
                     size="sm"
-                    disabled={busy}
+                    busy={starting}
+                    disabled={busy && !starting}
                     title={`Sign ${text} in again, here, as Settings does`}
                     onClick={() => void login.start(row.kind, row.configDir)}>
-                    {starting ? 'Signing in…' : 'Sign in'}
+                    Sign in
                   </Button>
                 }
               />
@@ -349,7 +347,7 @@ export type SettingsNoticeView =
  * What a Settings notice's card shows: what Settings' own live readings hold
  * for it while the notice stands and was not dismissed, nothing otherwise.
  * While a live reading is not known (a check under way, an account not asked
- * yet, shares a paired device cannot read) it is what the notice holds. A
+ * yet, shares a paired device does not read) it is what the notice holds. A
  * sign-in under way keeps its card until it ends.
  */
 export function settingsNoticeView(
@@ -440,7 +438,7 @@ export function SettingsNoticeCard({
     return null;
   }
   const onDismiss = (): void => store.dismiss(row.noticeId);
-  const nameOf = (kind: string): string => agentDisplayName(identities, kind);
+  const nameOf = (kind: string): string => agentShortName(identities, kind);
   switch (view.kind) {
     case 'agent-updates':
       return (

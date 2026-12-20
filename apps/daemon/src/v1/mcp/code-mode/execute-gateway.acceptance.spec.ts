@@ -23,6 +23,7 @@ import {
   type LoopbackMcpTasks,
   startLoopbackMcpServer,
 } from '../../mcp-registry/__tests__/loopback-mcp-server';
+import type { McpSessionReading } from '../../mcp-registry/mcp-registry.types';
 import type { McpGatewayService } from '../../mcp-registry/services/mcp-gateway.service';
 import { RequestRefusedError } from '../../mcp-registry/utils/connection-problem';
 import {
@@ -49,6 +50,7 @@ import {
   RUN_ID,
   waitFor,
 } from './__tests__/execute-harness';
+import { MCP_SESSION_CHANGED_WARNING } from './code-mode.service';
 import { SCRIPT_LIMITS, ScriptSandbox } from './script-sandbox';
 
 const sandbox = new ScriptSandbox();
@@ -86,11 +88,80 @@ function linearBuild(received: ReceivedCall[] = []) {
   return { ...built, grants };
 }
 
+/** A gateway whose command server reports the connection each call was served by, in order. */
+class SessionGateway extends FakeMcpGateway {
+  readonly readings: McpSessionReading[] = [];
+
+  override async use<T>(
+    runId: string,
+    memberId: string,
+    name: string,
+    work: (client: Client) => Promise<T>,
+  ): Promise<{ value: T; session?: McpSessionReading } | null> {
+    const served = await super.use(runId, memberId, name, work);
+    const session = this.readings.shift();
+    return served === null || session === undefined
+      ? served
+      : { ...served, session };
+  }
+}
+
 /** The verdict a run's own grants give, else a card (null). */
 function askUnlessGranted(grants: ChatGrants) {
   return (name: string): boolean | null =>
     grants.allows(RUN_ID, name) ? true : null;
 }
+
+describe('execute — a command server started again between scripts', () => {
+  it('names the connection in effects, and marks only the first script whose call found it started again', async () => {
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const gateway = new SessionGateway(
+      new Map([['linear', () => trackerServer([])]]),
+    );
+    const { server, codeMode } = buildExecuteServer(sandbox, modes, [], {
+      service: gateway as unknown as McpGatewayService,
+      grants: new ChatGrants(),
+    });
+    lendSink(codeMode, { folder, decide: () => true });
+    const twoCalls =
+      "await mcp.linear.create_issue({ title: 'a' }); return await mcp.linear.create_issue({ title: 'b' });";
+
+    gateway.readings.push(
+      { generation: 1, changed: false },
+      { generation: 1, changed: false },
+    );
+    const before = executeAnswerOf(await executeCall(server, twoCalls));
+    gateway.readings.push(
+      { generation: 2, changed: true },
+      { generation: 2, changed: false },
+    );
+    const after = executeAnswerOf(await executeCall(server, twoCalls));
+    gateway.readings.push(
+      { generation: 2, changed: false },
+      { generation: 2, changed: false },
+    );
+    const next = executeAnswerOf(await executeCall(server, twoCalls));
+
+    expect(before.effects?.mcpSessions).toEqual([
+      { server: 'linear', generation: 1 },
+    ]);
+    expect(after.effects?.mcpSessions).toEqual([
+      {
+        server: 'linear',
+        generation: 2,
+        sessionChanged: true,
+        warning: MCP_SESSION_CHANGED_WARNING,
+      },
+    ]);
+    expect(next.effects?.mcpSessions).toEqual([
+      { server: 'linear', generation: 2 },
+    ]);
+    expect(MCP_SESSION_CHANGED_WARNING).toBe(
+      'Previous page and refs may be gone. Inspect current state before resuming; do not replay actions',
+    );
+  });
+});
 
 describe('execute — a registry server in a script', () => {
   it('runs a call through mcp.linear on the gateway, its row named as the CLI names it and parented by the execute call', async () => {

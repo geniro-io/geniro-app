@@ -72,7 +72,7 @@ export const PRACTICE_STEPS: readonly PracticeStepContent[] = [
     title: 'Create a project',
     rowTitle: 'Create a project',
     sentence: `${PROJECT_MEANING} New chats and cards in it start with the agent and model you pick.`,
-    example: '“Shop website” always uses Claude Code with Sonnet.',
+    example: '“Shop website” always uses Claude with Sonnet.',
     result: 'New cards here now run as your pick, marked “from the project”.',
     resultLine: 'New cards run as your pick',
     warning: null,

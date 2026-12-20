@@ -24,6 +24,7 @@ import { MonitorStopNotes } from './monitor-stop-notes.service';
 import { PartialStreamService } from './partial-stream.service';
 import { ProcessRegistry } from './process-registry';
 import { RunProcessReaper } from './run-process-reaper.service';
+import { RunScripts } from './run-scripts.registry';
 import { SessionTranscriptsService } from './session-transcripts.service';
 import { ThreadInboxService } from './thread-inbox.service';
 
@@ -97,6 +98,8 @@ export class RunTeardownService {
     @Optional() private readonly reviewComments?: ReviewCommentDao,
     @Optional() private readonly contextReadings?: SessionContextReadingDao,
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    /** The run's `execute` scripts still working. Optional for the positional specs. */
+    @Optional() private readonly scripts?: RunScripts,
   ) {}
 
   /**
@@ -119,10 +122,12 @@ export class RunTeardownService {
    * background, so the caller's route never waits out its grace period. The
    * command actions the user ran in it, its agents' monitors and the browser
    * requests still waiting on the Mac's window are ended here too, and the hosts
-   * the user allowed in its browser are forgotten.
+   * the user allowed in its browser are forgotten. Its agents' `execute`
+   * scripts are stopped too, with what they run, handed-back calls included.
    */
   endProcesses(runId: string): void {
     this.ended.add(runId);
+    this.scripts?.abortRun(runId);
     this.commands.abortRun(runId);
     this.monitors?.abortRun(runId);
     this.browserBridge?.rejectRun(runId, 'The chat was archived or deleted.');

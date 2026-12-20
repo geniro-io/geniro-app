@@ -9,6 +9,10 @@ import { MemoryService } from '../../memory/services/memory.service';
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import type { ItemKind } from '../../runs/runs.types';
 import {
+  baseTeamSnapshotOf,
+  parseTeamSnapshot,
+} from '../../teams/utils/team-snapshot';
+import {
   type AnalysedThreadKind,
   type AnalysisFiled,
   type AnalysisSink,
@@ -32,6 +36,7 @@ import {
   type RecommendationsTeamStats,
   type RecommendationsTiming,
   type RowOrigin,
+  type RunFold,
   SYSTEM_DIGEST_TOOL_USAGE_ROWS,
   SYSTEM_RECOMMENDATION_TARGETS,
   type TeamTextReview,
@@ -56,6 +61,11 @@ import {
 import { patchedCard, readableEntriesOf } from '../utils/recommendations-patch';
 import { existingDirectory } from '../utils/resolve-directory';
 import { originFields } from '../utils/row-origin';
+import {
+  issueProblems,
+  limitMessage,
+  listProblems,
+} from '../utils/schema-limits';
 import { type CardPullRequest, teamCardStats } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
 import { ThreadReaderService } from './thread-reader.service';
@@ -85,12 +95,8 @@ function refusedFor(
   problems: readonly string[],
   sent: 'whole' | 'patch' = 'whole',
 ): AnalysisFiled {
-  const listed =
-    problems.length === 1
-      ? problems[0]!
-      : `${problems.length} problems: ${problems.map((problem, index) => `(${index + 1}) ${problem}`).join('; ')}`;
   return refused(
-    `${listed}. ${sent === 'patch' ? PATCH_NOT_KEPT : KEPT_FOR_PATCH}`,
+    `${listProblems(problems)}. ${sent === 'patch' ? PATCH_NOT_KEPT : KEPT_FOR_PATCH}`,
   );
 }
 
@@ -202,13 +208,12 @@ export class AnalysisReportsService {
     sent: 'whole' | 'patch',
     origin?: RowOrigin,
   ): Promise<AnalysisFiled> {
-    const parsed = RecommendationsReportSchema.strict().safeParse(card);
+    const startedAt = Date.now();
+    const parsed = RecommendationsReportSchema.strict().safeParse(card, {
+      error: limitMessage,
+    });
     if (!parsed.success) {
-      const problems = parsed.error.issues.map((issue) =>
-        issue.path.length === 0
-          ? issue.message
-          : `${issue.path.join('.')}: ${issue.message}`,
-      );
+      const problems = issueProblems(parsed.error);
       const readable = readableEntriesOf(card);
       if (readable !== null) {
         const checked = await this.checked(
@@ -216,6 +221,7 @@ export class AnalysisReportsService {
           readable.report,
           readers,
           readable.whole,
+          startedAt,
         );
         if ('gone' in checked) {
           return checked.gone;
@@ -225,12 +231,21 @@ export class AnalysisReportsService {
       return refusedFor(problems, sent);
     }
     const report = parsed.data;
-    const checked = await this.checked(turn, report, readers, true);
+    const checked = await this.checked(turn, report, readers, true, startedAt);
     if ('gone' in checked) {
       return checked.gone;
     }
-    const { problems, sourceKind, toolUsage, teamStats, reading, text } =
-      checked;
+    const {
+      problems,
+      sourceKind,
+      toolUsage,
+      teamStats,
+      notFolded,
+      notRead,
+      unseen,
+      reading,
+      text,
+    } = checked;
     if (problems.length > 0) {
       return refusedFor(problems, sent);
     }
@@ -252,6 +267,7 @@ export class AnalysisReportsService {
       sourceKind,
       timing: reading === null ? null : timingOf(reading.timeline),
       teamStats,
+      ...(notFolded > 0 ? { notFolded } : {}),
       ...originFields(origin),
     };
     const row = await write('recommendations', payload);
@@ -262,6 +278,16 @@ export class AnalysisReportsService {
       ...(report.members === undefined
         ? {}
         : { members: report.members.length }),
+      ...(notFolded === 0 && notRead.length === 0
+        ? {}
+        : {
+            notes: cardNotes({
+              folded: teamStats?.runs ?? 0,
+              notFolded,
+              notRead,
+              unseen,
+            }),
+          }),
     };
   }
 
@@ -275,6 +301,7 @@ export class AnalysisReportsService {
     report: RecommendationsReport,
     readers: CardReaders,
     whole: boolean,
+    startedAt: number,
   ): Promise<
     | { gone: AnalysisFiled }
     | {
@@ -283,7 +310,11 @@ export class AnalysisReportsService {
         toolUsage: Awaited<
           ReturnType<AnalysisReportsService['frozenToolUsage']>
         >;
-        teamStats: Awaited<ReturnType<AnalysisReportsService['teamStats']>>;
+        teamStats: RecommendationsTeamStats | null;
+        notFolded: number;
+        notRead: readonly string[];
+        /** Names accepted only because a run the card did not read may have had them. */
+        unseen: readonly string[];
         reading: Awaited<ReturnType<ThreadTimelineService['read']>> | null;
         text: ReviewedText | null;
       }
@@ -374,9 +405,14 @@ export class AnalysisReportsService {
         );
       }
     }
-    const teamStats = await this.teamStats(turn, readers);
+    const {
+      stats: teamStats,
+      notFolded,
+      notRead,
+      unread,
+    } = await this.cardStats(turn, readers, startedAt);
     if (whole) {
-      problems.push(...checkHotspots(report, teamStats));
+      problems.push(...checkHotspots(report, teamStats, unread));
     }
     // One run's timing would pass for the team's.
     const reading =
@@ -394,26 +430,29 @@ export class AnalysisReportsService {
         sourceKind,
         toolUsage,
         teamStats,
+        notFolded,
+        notRead,
+        unseen: [],
         reading,
         text: measured,
       };
     }
-    problems.push(
-      ...checkMembers(
-        report,
-        sourceKind,
-        teamStats !== null
-          ? new Set(teamStats.agents.map((agent) => agent.node))
-          : new Set(
-              (reading?.fold.lanes ?? []).map((lane) => laneOf(lane.memberId)),
-            ),
-      ),
-    );
+    const shown =
+      teamStats !== null
+        ? new Set(teamStats.agents.map((agent) => agent.node))
+        : new Set(
+            (reading?.fold.lanes ?? []).map((lane) => laneOf(lane.memberId)),
+          );
+    problems.push(...checkMembers(report, sourceKind, shown, unread));
     return {
       problems,
       sourceKind,
       toolUsage,
       teamStats,
+      notFolded,
+      notRead,
+      unseen:
+        notFolded === 0 ? [] : namesNotShown(report, shown, teamStats !== null),
       reading,
       text: measured,
     };
@@ -541,45 +580,166 @@ export class AnalysisReportsService {
     };
   }
 
-  private async teamStats(
+  /**
+   * The card's measured figures, every read ending at the instant a call that
+   * began at `startedAt` allows: the runs' fold, their pull requests, the
+   * version index and the whole population run together, so what is left of the
+   * call after them is the aggregation and the write.
+   */
+  private async cardStats(
     turn: AnalysisTurn,
     { versionIndex, population }: Omit<CardReaders, 'reviewTeamText'>,
-  ): Promise<RecommendationsTeamStats | null> {
+    startedAt: number,
+  ): Promise<CardStats> {
     if (!turn.team) {
-      return null;
+      return { stats: null, notFolded: 0, notRead: [], unread: new Set() };
     }
-    const folds = await this.threads.foldRuns(turn.team.runs);
-    const index =
-      versionIndex === null
+    const { slug, runs } = turn.team;
+    const inCardTime = <T>(
+      read: ((slug: string) => Promise<T | null>) | null,
+    ): Promise<{ value: T | null } | null> | null =>
+      read === null
         ? null
-        : await versionIndex(turn.team.slug).catch(() => null);
-    const pullRequests = await this.threads
-      .cardPullRequests(folds)
-      .catch((error: unknown) => {
+        : this.threads.withinCardTime(
+            () =>
+              read(slug).then(
+                (value) => ({ value }),
+                () => ({ value: null }),
+              ),
+            startedAt,
+          );
+    const rows = await this.threads.cardRows(runs, startedAt);
+    const [folds, pullRequests, indexRead, populationRead] = await Promise.all([
+      this.threads.cardFolds(runs, rows, startedAt),
+      this.threads.cardPullRequests(rows, startedAt).catch((error: unknown) => {
         this.logger.warn(
           `the card's pull requests could not be read: ${error instanceof Error ? error.message : String(error)}`,
         );
         return new Map<string, readonly CardPullRequest[]>();
-      });
-    return teamCardStats(
-      folds.flatMap(({ analysed, run, folded }) =>
-        run === null || folded === null
-          ? []
-          : [
-              {
-                title: run.title,
-                createdAt: run.createdAt,
-                folded,
-                pullRequests: pullRequests.get(analysed.runId),
-              },
-            ],
+      }),
+      inCardTime(versionIndex),
+      inCardTime(population),
+    ]);
+    const late = folds.filter((fold) => fold.late === true);
+    return {
+      stats: teamCardStats(
+        folds.flatMap(({ analysed, run, folded }) =>
+          run === null || folded === null
+            ? []
+            : [
+                {
+                  title: run.title,
+                  createdAt: run.createdAt,
+                  folded,
+                  pullRequests: pullRequests.get(analysed.runId),
+                },
+              ],
+        ),
+        indexRead?.value ?? null,
+        populationRead?.value ?? null,
       ),
-      index,
-      population === null
-        ? null
-        : await population(turn.team.slug).catch(() => null),
-    );
+      notFolded: late.length,
+      notRead: [
+        ...(versionIndex !== null && indexRead === null
+          ? ["the team's version numbers"]
+          : []),
+        ...(population !== null && populationRead === null
+          ? ['the count of every run the team has']
+          : []),
+      ],
+      unread: membersOfUnread(late),
+    };
   }
+}
+
+/** The card's figures with what its time left out of them. */
+interface CardStats {
+  stats: RecommendationsTeamStats | null;
+  /** Analysed runs the card's time ran out before. */
+  notFolded: number;
+  /** The reads beside the fold the card's time ran out before, named for the agent. */
+  notRead: readonly string[];
+  /**
+   * The members of the team copy of each of those runs: where one the read runs
+   * do not show may have worked unseen. Null when a copy cannot be read, so
+   * nothing can be said of any member.
+   */
+  unread: ReadonlySet<string> | null;
+}
+
+function membersOfUnread(late: readonly RunFold[]): ReadonlySet<string> | null {
+  const members = new Set<string>();
+  for (const { run } of late) {
+    const copy = parseTeamSnapshot(
+      run === null ? null : baseTeamSnapshotOf(run),
+    );
+    if (copy.state !== 'readable') {
+      return null;
+    }
+    for (const { id } of copy.team.members) {
+      members.add(id);
+    }
+  }
+  return members;
+}
+
+/** A name no read run shows may still be a member of a run that was not read. */
+function mayHaveWorkedUnseen(
+  unread: ReadonlySet<string> | null,
+  name: string,
+): boolean {
+  return unread === null || unread.has(name);
+}
+
+/** The members the card rates and the hotspots it names that the runs it read do not show. */
+function namesNotShown(
+  report: RecommendationsReport,
+  shown: ReadonlySet<string>,
+  hotspotsChecked: boolean,
+): string[] {
+  const named = new Set([
+    ...(report.members ?? []).map((assessed) => assessed.member),
+    ...(hotspotsChecked
+      ? report.hotspots.flatMap((hotspot) =>
+          hotspot.node === undefined ? [] : [hotspot.node],
+        )
+      : []),
+  ]);
+  return [...named].filter((name) => !shown.has(name));
+}
+
+/** What a recorded card tells the agent beside it about the reads its time left out. */
+function cardNotes({
+  folded,
+  notFolded,
+  notRead,
+  unseen,
+}: {
+  folded: number;
+  notFolded: number;
+  notRead: readonly string[];
+  unseen: readonly string[];
+}): string[] {
+  return [
+    ...(notFolded === 0
+      ? []
+      : [
+          `${
+            folded > 0
+              ? `${notFolded} of ${folded + notFolded} analysed runs ${notFolded === 1 ? 'was' : 'were'} not read in time, so the card's figures cover only the rest`
+              : notFolded === 1
+                ? 'The analysed run was not read in time, so the card has no figures'
+                : `None of the ${notFolded} analysed runs were read in time, so the card has no figures`
+          }${
+            unseen.length === 0
+              ? ''
+              : `, and ${unseen.join(', ')} ${unseen.length === 1 ? 'was' : 'were'} accepted without being checked against the unread run${notFolded === 1 ? '' : 's'}, which the runs it read do not show`
+          }`,
+        ]),
+    ...(notRead.length === 0
+      ? []
+      : [`Not read in time, so left off the card: ${notRead.join(' and ')}`]),
+  ];
 }
 
 interface ReviewedText {
@@ -666,6 +826,8 @@ export function checkMembers(
   sourceKind: AnalysedThreadKind,
   /** The members that took a turn in the analysed runs, as the reads name them. */
   members: ReadonlySet<string>,
+  /** The members of the runs the card had no time to read, none when it read them all. */
+  unread: ReadonlySet<string> | null = new Set(),
 ): string[] {
   const assessed = report.members ?? [];
   if (sourceKind === 'system') {
@@ -698,7 +860,7 @@ export function checkMembers(
       );
     }
     seen.add(member);
-    if (!members.has(member)) {
+    if (!members.has(member) && !mayHaveWorkedUnseen(unread, member)) {
       problems.push(
         `member ${member} took no turn in the analysed runs — assess only members the reads name (${[...members].join(', ')})`,
       );
@@ -744,6 +906,7 @@ export function checkMembers(
 export function checkHotspots(
   report: RecommendationsReport,
   teamStats: RecommendationsTeamStats | null,
+  unread: ReadonlySet<string> | null = new Set(),
 ): string[] {
   const problems: string[] = [];
   const ids = new Set(report.items.map((item) => item.id));
@@ -761,7 +924,8 @@ export function checkHotspots(
     if (
       nodes !== null &&
       hotspot.node !== undefined &&
-      !nodes.has(hotspot.node)
+      !nodes.has(hotspot.node) &&
+      !mayHaveWorkedUnseen(unread, hotspot.node)
     ) {
       problems.push(
         `hotspot "${hotspot.title}" names member ${hotspot.node}, which took no turn in the analysed runs — name a member view=runs lists, or leave node out`,

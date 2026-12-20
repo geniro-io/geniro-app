@@ -345,6 +345,7 @@ export class TeamsController {
     return this.reviews.send(runId, {
       clientMessageId: dto.clientMessageId,
       note: dto.note ?? null,
+      outdated: dto.outdated,
     });
   }
 
@@ -439,7 +440,7 @@ export class TeamsController {
     return { retried: true };
   }
 
-  /** Stop a call whose callee has gone quiet, and tell its caller. Refused like the resume. */
+  /** Stop a running call, working or gone quiet, and tell its caller. 409 `CALL_NOT_RUNNING` once it has settled. */
   @Post('runs/:runId/nodes/:memberId/calls/:callId/stop')
   @ApiOperation({ operationId: 'stopStalledTeamCall' })
   @ZodResponse({ status: 201, type: StalledCallSettledDto })

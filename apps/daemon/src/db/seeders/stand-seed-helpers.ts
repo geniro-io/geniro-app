@@ -121,6 +121,8 @@ export type RunPatch = Partial<
     | 'taskId'
     | 'taskIdentifier'
     | 'runOutcomes'
+    | 'archivedAt'
+    | 'analysisPurpose'
   >
 >;
 

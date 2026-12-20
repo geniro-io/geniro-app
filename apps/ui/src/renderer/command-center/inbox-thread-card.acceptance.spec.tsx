@@ -102,6 +102,7 @@ function readerOf(
       listRunItems: vi.fn(),
       listCallMessages: vi.fn(),
       readLocalImage: vi.fn(),
+      readLocalFile: vi.fn(),
       readArtifactAnswers: vi.fn(),
       saveArtifactAnswers: vi.fn(),
       readRunArtifacts: vi.fn().mockResolvedValue({ artifacts: pages }),

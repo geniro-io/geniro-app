@@ -4,10 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
 import { pinWholeSecond } from '../__tests__/whole-second';
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentMcpListingDto as AgentMcpListing,
   Share,
@@ -110,6 +112,7 @@ afterEach(() => {
   localStorage.clear();
   expect(document.body.childElementCount).toBe(0);
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const openRoot = mountRoots();
@@ -208,6 +211,7 @@ const agents: AgentDisplay[] = [
         callIds: ['call-1'],
         openCallIds: [],
         label: 'call-1 · Write a haiku about rivers.',
+        title: 'Write a haiku about rivers.',
         status: 'completed',
         sessionId: 'sess-call-1',
       },
@@ -217,6 +221,7 @@ const agents: AgentDisplay[] = [
         callIds: ['call-2'],
         openCallIds: ['call-2'],
         label: 'call-2 · Write a haiku about mountains.',
+        title: 'Write a haiku about mountains.',
         status: 'running',
         sessionId: null,
       },
@@ -265,6 +270,7 @@ describe('AgentsTab — Pages', () => {
       share: vi.fn(),
       link: vi.fn(),
       revoke: vi.fn(),
+      refresh: vi.fn(),
       signIn: {} as ArtifactSharing['signIn'],
     };
     const el = render(
@@ -1092,8 +1098,8 @@ describe('AgentsTab', () => {
         onOpenThread={onOpenThread}
       />,
     );
-    expect(el.textContent).toContain('call-1 · Write a haiku about rivers.');
-    expect(el.textContent).toContain('call-2 · Write a haiku about mountains.');
+    expect(el.textContent).toContain('Write a haiku about rivers.');
+    expect(el.textContent).toContain('Write a haiku about mountains.');
 
     // call-1 settled with a session id → openable; call-2 still running → not.
     const openCall1 = el.querySelector(
@@ -1547,6 +1553,26 @@ describe('AgentsTab — member terminal', () => {
       color: avatarToneOf('mira'),
     });
   });
+
+  it('names the terminal’s CLI by its published name, never by its wire id', () => {
+    const onOpenAgentTerminal = vi.fn();
+    const el = render(
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <AgentsTab
+          agents={[member]}
+          onOpenThread={vi.fn()}
+          onOpenAgentTerminal={onOpenAgentTerminal}
+          workFolder="/work/atlas"
+        />
+      </AgentIdentityContext.Provider>,
+    );
+
+    click(el.querySelector('button[aria-label="Open terminal for Mira"]'));
+
+    expect(onOpenAgentTerminal).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'Mira · Claude' }),
+    );
+  });
 });
 
 describe('AgentsTab — MCP servers', () => {
@@ -1979,10 +2005,11 @@ describe('AgentsTab — MCP servers', () => {
     const refresh = document.querySelector<HTMLButtonElement>(
       'button[aria-label="Refresh MCP servers"]',
     );
-    // A real disabled <button>, not an aria-disabled div — that is what makes
-    // the browser suppress the click, so it is the part worth asserting.
     expect(refresh?.tagName).toBe('BUTTON');
-    expect(refresh?.disabled).toBe(true);
+    expect(refresh?.getAttribute('aria-busy')).toBe('true');
+    expect(refresh?.getAttribute('aria-disabled')).toBe('true');
+    click(refresh);
+    expect(onRefreshMcp).toHaveBeenCalledOnce();
   });
 
   it('offers no refresh control when the owner supplies no handler', () => {
@@ -3203,6 +3230,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     callIds: [id],
     openCallIds: status === 'running' ? [id] : [],
     label: `${id} · ${label}`,
+    title: label,
     status,
     sessionId: null,
     ...over,
@@ -3602,7 +3630,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     ).toBeNull();
   });
 
-  it('draws EVERY instance in one shape: a disclosure, the brief’s first line as its title, and a second line', () => {
+  it('draws EVERY instance in one shape: a disclosure, the served title as its title, and a second line', () => {
     // REPORTED against a card where two finished calls had a chevron and one
     // line while two others had no chevron and two lines — "some of them open,
     // some of them are not".
@@ -3610,11 +3638,16 @@ describe('AgentsTab — the instances of a called agent', () => {
       ...engineer,
       threads: [
         call('call-8', 'x', 'completed', {
-          label: 'call-8 · Fix it — add the two missing guards',
-          brief: 'Fix it — add the two missing guards\nThen re-run QA.',
+          label: 'call-8 · Language: Russian',
+          title: 'Fix it — add the two missing guards',
+          brief: 'Language: Russian\nThen re-run QA.',
           latest: 'Still paused.',
         }),
-        call('call-9', 'x', 'completed', { label: 'call-9', brief: null }),
+        call('call-9', 'x', 'completed', {
+          label: 'call-9 · Language: Russian',
+          title: null,
+          brief: 'Language: Russian',
+        }),
       ],
     });
     for (const id of ['call-8', 'call-9']) {
@@ -3626,8 +3659,8 @@ describe('AgentsTab — the instances of a called agent', () => {
       ).not.toBeNull();
     }
     const briefed = block(el, 'call-8')!;
-    // The title is the brief's first line; the call id is not drawn, only
-    // named on hover.
+    // The title is the one the daemon serves, never a line of the brief; the
+    // call id is not drawn, only named on hover.
     expect(briefed.textContent).not.toContain('call-8');
     expect(briefed.querySelector('span[title^="call-8 — "]')?.textContent).toBe(
       'Fix it — add the two missing guards',
@@ -3639,17 +3672,18 @@ describe('AgentsTab — the instances of a called agent', () => {
         .querySelector('button[aria-expanded]')
         ?.getAttribute('aria-label'),
     ).toBe('Show what Fix it — add the two missing guards holds');
-    // Opening it shows the rest of the brief — never the title a second time.
+    // Opening it shows the brief it was given.
     click(briefed.querySelector('button[aria-expanded]'));
     expect(
       block(el, 'call-8')!.querySelector('[data-slot="agent-instance-brief"]')
         ?.textContent,
-    ).toBe('Then re-run QA.');
-    // A call with no brief is titled by its id IN WORDS — `call-10` is the
-    // broker's spelling, not a name.
+    ).toBe('Language: Russian\nThen re-run QA.');
+    // A call with no title is named by its id IN WORDS — `call-10` is the
+    // broker's spelling, not a name — never by its brief's first line.
     const bare = block(el, 'call-9')!;
     expect(bare.textContent).toContain('Call 9');
     expect(bare.textContent).not.toContain('call-9');
+    expect(bare.textContent).not.toContain('Language');
     // …and with nothing said or measured, its second line still says its state.
     expect(
       bare.querySelector('[data-slot="agent-instance-latest"]')
@@ -3812,6 +3846,7 @@ describe('AgentsTab — the instances of a called agent', () => {
       threads: [
         call('call-8', 'x', 'running', {
           label: 'call-8',
+          title: null,
           brief:
             'Implement **CI-784**\n⚠️ **DO NOT PARK A QUESTION.**\nhttps://linear.app/acme/issue/CI-784/finish-the-page',
         }),
@@ -3823,7 +3858,7 @@ describe('AgentsTab — the instances of a called agent', () => {
     expect(open.textContent).toContain('Implement CI-784');
     const brief = open.querySelector('[data-slot="agent-instance-brief"]')!;
     expect(brief.querySelector('p')?.textContent).toBe(
-      '⚠️ DO NOT PARK A QUESTION.',
+      'Implement CI-784\n⚠️ DO NOT PARK A QUESTION.',
     );
     // A bare ticket URL is one short link, not a paragraph of path.
     const link = brief.querySelector('a')!;
@@ -3840,10 +3875,42 @@ describe('AgentsTab — the instances of a called agent', () => {
     ).toBeNull();
   });
 
+  it('holds a long brief to three lines with Show more, which opens the rest of it', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(182);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(50);
+    const brief =
+      'Независимая проверка PR #1055 (draft, fix/retry-strip-waiting-count-autopilot-start, SHA 6b763d2a03ad4b3bfa0352c3cf0e1a49f5b8acd4, база develop 9c156f8fd). Репо /Users/x/geniro-app.\n\nПроверь интент, код и стенд.';
+    const el = panel({
+      ...engineer,
+      threads: [
+        call('call-8', 'x', 'running', {
+          title: 'Независимая проверка PR #1055 …',
+          brief,
+        }),
+      ],
+    });
+    openAllInstances(el);
+    const body = block(el, 'call-8')!.querySelector(
+      '[data-slot="agent-instance-brief"]',
+    )!;
+    const text = body.querySelector('[data-slot="agent-instance-brief-text"]')!;
+    expect(text.className).toContain('line-clamp-3');
+    const more = [...body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Show more',
+    );
+    expect(more).toBeDefined();
+    click(more!);
+    const opened = block(el, 'call-8')!.querySelector(
+      '[data-slot="agent-instance-brief-text"]',
+    )!;
+    expect(opened.className).not.toContain('line-clamp');
+    expect(opened.textContent).toContain('Проверь интент, код и стенд.');
+  });
+
   it('folds a finished instance to its heading — terminal kept — and opens it on a press', () => {
     const el = panel();
     const done = block(el, 'call-0')!;
-    expect(done.textContent).toContain('call-0 · Explore the repo');
+    expect(done.textContent).toContain('Explore the repo');
     // Shut: its delegate is history, and not drawn until asked for.
     expect(done.querySelector('[data-slot="agent-instance-body"]')).toBeNull();
     // The heading stays live, because a SETTLED call is exactly the one whose

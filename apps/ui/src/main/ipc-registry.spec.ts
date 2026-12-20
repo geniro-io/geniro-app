@@ -127,6 +127,7 @@ vi.mock('electron', () => ({
     showSaveDialog: vi.fn(),
   },
   ipcMain: { handle: mocks.handle },
+  BrowserWindow: { getAllWindows: () => [] },
 }));
 vi.mock('./cli-detect', () => ({ detectClis: vi.fn(() => []) }));
 vi.mock('./native-appearance', () => ({ applyTheme: vi.fn() }));
@@ -198,8 +199,10 @@ const DENIED_CHANNEL_KEYS: (keyof typeof IPC)[] = [
   'openInTerminal',
   'revealPath',
   'showInFinder',
+  'openInTextEditor',
   'getAppStorage',
   'removeStorageWorktree',
+  'nudgeAutopilot',
   'clearBrowserCache',
   'restartDaemon',
   'openNotificationSettings',

@@ -1016,13 +1016,48 @@ describe('run_team cards', () => {
       throw new Error('expected a start card');
     }
     expect(proposal.members.map(({ member }) => member.profile)).toEqual([
-      null,
+      undefined,
       'Manifest lab',
     ]);
     const start = RUN_START_PROPOSAL as { lead: object };
     expect(
       readTeamProposal({ ...start, lead: { ...start.lead, profile: 7 } }),
     ).toBeNull();
+  });
+
+  it('reads a profile the daemon states as the default one as null, apart from a card that states none', () => {
+    const start = RUN_START_PROPOSAL as { lead: object };
+    const proposal = readTeamProposal({
+      ...start,
+      lead: { ...start.lead, profile: null },
+    });
+    if (proposal === null || proposal.mode !== 'run-start') {
+      throw new Error('expected a start card');
+    }
+    expect(proposal.lead.profile).toBeNull();
+    expect(proposal.lead).toHaveProperty('profile');
+    expect(proposal.members[0]?.member).not.toHaveProperty('profile');
+  });
+
+  it('reads the profile of an updated agent as a name, null for the default one, absent for a card without it, and refuses one that is no name', () => {
+    const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
+    const update = input.changes[2]!;
+    const profileOf = (extra: Record<string, unknown>) => {
+      const proposal = readTeamProposal({
+        ...input,
+        changes: [{ ...update, ...extra }],
+      });
+      const change =
+        proposal?.mode === 'run-change' ? proposal.changes[0] : undefined;
+      return change?.op === 'update' ? change : null;
+    };
+
+    expect(profileOf({ profile: 'Work account' })?.profile).toBe(
+      'Work account',
+    );
+    expect(profileOf({ profile: null })?.profile).toBeNull();
+    expect(profileOf({})).not.toHaveProperty('profile');
+    expect(profileOf({ profile: 7 })).toBeNull();
   });
 
   it('reads a change card: each add, removal and update line', () => {

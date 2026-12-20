@@ -179,6 +179,16 @@ function pick(files: File[]): void {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 
 describe('AnalyzeThreadDialog', () => {
+  it('stands Cancel and Start analysis 40px tall on a phone, 28px from sm up', async () => {
+    await render(source(), vi.fn());
+
+    for (const label of ['Cancel', 'Start analysis']) {
+      const names = button(label).className.split(/\s+/);
+      expect(names, label).toContain('h-control');
+      expect(names, label).toContain('max-sm:h-touch');
+    }
+  });
+
   it('opens with focus on Cancel, so the focus field shows no focus ring at rest', async () => {
     await render(source(), vi.fn());
 

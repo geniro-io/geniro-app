@@ -8,6 +8,7 @@ import {
 } from '../../../db/memory-text-index.ddl';
 import { RunDao } from '../../agents/dao/run.dao';
 import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
+import { memorySaveIndexHint } from '../../mcp/tools/memory-save/memory-save.schema';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
 import type { RunPlace } from '../../projects/projects.types';
@@ -144,6 +145,34 @@ describe('MemoryService', () => {
     expect(outcome).toMatchObject({ kind: 'refused', code: 'INVALID_ENTRY' });
     expect(atLimit.kind).toBe('created');
   });
+
+  it.each(['я', '🙂'])(
+    'takes a title of exactly the characters the catalog states, %s counting for one whatever its bytes, and refuses one more',
+    async (letter) => {
+      const stated = Number(
+        /≤(\d+) characters/.exec(memorySaveIndexHint().input ?? '')?.[1],
+      );
+      expect(stated).toBe(MEMORY_TITLE_MAX_CHARS);
+
+      const atLimit = await db.service.save(
+        AGENT,
+        { title: letter.repeat(stated), body: 'fits' },
+        NONE,
+      );
+      const over = await db.service.save(
+        AGENT,
+        { title: letter.repeat(stated + 1), body: 'does not fit' },
+        NONE,
+      );
+
+      expect(atLimit.kind).toBe('created');
+      expect(over).toMatchObject({
+        kind: 'refused',
+        code: 'INVALID_ENTRY',
+        reason: `the title is ${stated + 1} characters, 1 over the ${stated} limit`,
+      });
+    },
+  );
 
   it('names how far a long title is over the limit, counted in characters', async () => {
     const outcome = await db.service.save(

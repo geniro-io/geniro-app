@@ -149,14 +149,14 @@ export function standsAfterHandBack(
 /** What a script says once the call it handed back on has its answer. */
 export function settledLine(waiting: ScriptWaiting): string {
   return waiting.card === null
-    ? `geniro.${waiting.tool} finished after the script stopped waiting`
+    ? `${scriptCallName(waiting.tool)} finished after the script stopped waiting`
     : 'answered after the script stopped waiting';
 }
 
 /** What a waiting script says it is waiting for. */
 export function waitingLine(waiting: ScriptWaiting): string {
   return waiting.card === null
-    ? `waiting for geniro.${waiting.tool}`
+    ? `waiting for ${scriptCallName(waiting.tool)}`
     : 'waiting for your decision';
 }
 
@@ -630,4 +630,9 @@ function describedTextOf(answer: ScriptAnswer): string {
   return typeof answer.result === 'string'
     ? answer.result
     : JSON.stringify(answer.result);
+}
+
+/** A script call by the name the script wrote it: `geniro.<tool>`, or a namespace call (`sh.run`) as it is. */
+export function scriptCallName(tool: string): string {
+  return tool.includes('.') ? tool : `geniro.${tool}`;
 }

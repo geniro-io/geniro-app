@@ -10,7 +10,7 @@ describe('withModelRefusalHint', () => {
     const message = withModelRefusalHint(REFUSAL, 'modelNotFound', false);
 
     expect(message.startsWith(REFUSAL)).toBe(true);
-    expect(message).toContain("codex's config.toml");
+    expect(message).toContain("Codex's config.toml");
     expect(message).toContain("Pick a model in the chat's model menu");
   });
 

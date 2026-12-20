@@ -78,6 +78,47 @@ export const PeriodToolErrorSchema = DigestToolErrorSchema.extend({
 }).meta({ id: 'PeriodToolError' });
 export type PeriodToolError = z.infer<typeof PeriodToolErrorSchema>;
 
+/**
+ * Every failure of one geniro tool with one primary cause: a refusal a script
+ * passed on is one incident whose call and carrying `execute` are two failed calls.
+ */
+export const DigestIncidentSchema = z
+  .object({
+    /** The tool that failed first; `execute` for a script's own error. */
+    rootTool: z.string(),
+    /** The error's own code, or the kind of a script's own error; null when it is only words. */
+    errorCode: z.string().nullable(),
+    signature: z.string(),
+    incidents: z.number().int(),
+    /** The failed calls that recorded them. */
+    calls: z.number().int(),
+    threads: z.number().int(),
+    /** False when every incident of it is in a thread outside the digest, which cannot be opened. */
+    readable: z.boolean(),
+    /** The first incident's root call's result row. */
+    example: z.object({ runId: z.string(), seq: z.number().int() }),
+    /** The result row of the `execute` that carried the example's error; null when none did. */
+    wrapperSeq: z.number().int().nullable(),
+    /** The example's error text, clipped. */
+    error: z.string(),
+  })
+  .meta({ id: 'DigestIncident' });
+export type DigestIncident = z.infer<typeof DigestIncidentSchema>;
+
+export const DigestIncidentsSchema = z
+  .object({
+    /** Every failed call of geniro's own tools in the period: what `totals.failedToolCallsByKind.geniro` counts. */
+    rawFailedCalls: z.number().int(),
+    /** Their primary causes, over every group. */
+    incidents: z.number().int(),
+    /** Groups of tool and signature, listed or not. */
+    groups: z.number().int(),
+    /** The first {@link SYSTEM_DIGEST_TOOL_ERRORS} groups, the most incidents first. */
+    rows: z.array(DigestIncidentSchema),
+  })
+  .meta({ id: 'DigestIncidents' });
+export type DigestIncidents = z.infer<typeof DigestIncidentsSchema>;
+
 export const DigestSignalsSchema = z
   .object({
     workFlags: z.number().int(),
@@ -220,6 +261,8 @@ export const SystemDigestSchema = z
     excludedFlagsReason: z.string().optional(),
     /** The period's geniro tool failures by tool and error signature, the most frequent first. */
     geniroToolErrors: z.array(PeriodToolErrorSchema).optional(),
+    /** The same failures by primary cause, so a script's passed-on refusal counts once. Absent from a digest built before incidents. */
+    geniroIncidents: DigestIncidentsSchema.optional(),
     /** Every tool and capability's use, counted for good rather than over the period. */
     toolUsage: DigestToolUsageSchema.optional(),
     /** Turns with and without scripts over the period, per agent and model. */

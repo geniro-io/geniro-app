@@ -14,6 +14,8 @@ import { z } from 'zod';
 export interface LoopbackMcpOffers {
   /** Each tool answers with its own name as text. */
   tools?: readonly string[];
+  /** Each tool answers with a tool error (`isError`) carrying its own name as text. */
+  errorTools?: readonly string[];
   prompts?: readonly string[];
   /** The port to listen on; 0 picks a free one. */
   port?: number;
@@ -476,6 +478,12 @@ function offeredServer(
         answer(name, ctx.mcpReq.envelope),
       );
     }
+  }
+  for (const name of offers.errorTools ?? []) {
+    mcp.registerTool(name, { description: `${name} tool` }, () => ({
+      content: [{ type: 'text' as const, text: name }],
+      isError: true,
+    }));
   }
   for (const name of offers.prompts ?? []) {
     mcp.registerPrompt(name, {}, () => ({ messages: [] }));

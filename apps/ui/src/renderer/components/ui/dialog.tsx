@@ -2,23 +2,46 @@ import { X } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
-import { useBottomTabBarShown } from '../bottom-tab-bar';
+import { CoveredConnectionStrip } from '../alert-strip';
+import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
+import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
-import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { phoneBackSettling, usePhoneBackEntry } from '../use-phone-back-entry';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
 import { MenuAnchorContext } from './menu-anchor';
-import { returnTargetOf } from './return-focus';
+import {
+  focusHomeIfLost,
+  focusOnNothing,
+  returnTargetOf,
+} from './return-focus';
+import { Spinner } from './spinner';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
+
+/** A viewer header's icon button: the corner ✕'s box and glyph, for every icon control beside it. */
+export const VIEWER_HEADER_BUTTON_CLASS = 'size-[44px] [&>svg]:size-[20px]';
+/** The glyph inside it, set on the glyph itself: a classless one takes the button's own icon size. */
+export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
 
 /** The history-entry owner of a full-screen dialog (see `usePhoneBackEntry`). */
 const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 
+const KEEP_OPEN = (): void => undefined;
+
 /** True inside a viewer dialog, whose Back must close a dialog over it first. */
 const InViewerDialog = React.createContext(false);
+
+/**
+ * The close of the viewer a surface sits in, the one its Back closes; null
+ * outside a viewer. A frame whose own history the platform's Back stepped
+ * closes it through this.
+ */
+export const ViewerCloseContext = React.createContext<(() => void) | null>(
+  null,
+);
 
 /** Text the user typed into a field of the dialog's own, not a search box or a menu's filter. */
 function isTypedInput(target: EventTarget): boolean {
@@ -38,6 +61,42 @@ function isTypedInput(target: EventTarget): boolean {
         target.type,
       ))
   );
+}
+
+/**
+ * How long after a tap closes a full-screen view a tap on the same spot is
+ * swallowed: the second tap of a double tap would otherwise land on what the
+ * view covered (the thread header's ⋯ under its ×) once a Navigation API
+ * closes it between the two taps. A tap anywhere else (a tab) goes through.
+ */
+export const DOUBLE_TAP_MS = 400;
+
+/** How far from the × a tap still counts as the second tap of a double tap. */
+export const DOUBLE_TAP_SLOP_PX = 24;
+
+function swallowFollowingTap(near: DOMRect): void {
+  const types = ['pointerdown', 'pointerup', 'click'] as const;
+  const swallow = (event: Event): void => {
+    const { clientX, clientY } = event as MouseEvent;
+    if (
+      clientX < near.left - DOUBLE_TAP_SLOP_PX ||
+      clientX > near.right + DOUBLE_TAP_SLOP_PX ||
+      clientY < near.top - DOUBLE_TAP_SLOP_PX ||
+      clientY > near.bottom + DOUBLE_TAP_SLOP_PX
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  for (const type of types) {
+    window.addEventListener(type, swallow, true);
+  }
+  setTimeout(() => {
+    for (const type of types) {
+      window.removeEventListener(type, swallow, true);
+    }
+  }, DOUBLE_TAP_MS);
 }
 
 /**
@@ -81,10 +140,14 @@ export function Dialog({
   initialFocus,
   coversBrowser = true,
   dismissible = true,
+  closeHeld = false,
+  label,
 }: {
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  /** The dialog's name for assistive tech, in place of a title that holds more than its name. */
+  label?: string;
   children: React.ReactNode;
   className?: string;
   /** Fill the window, with no card border, rounded corners or content padding. */
@@ -113,25 +176,49 @@ export function Dialog({
    * dialog's own controls close it.
    */
   dismissible?: boolean;
+  /**
+   * A request of the dialog's own is on its way, so closing it now would lose
+   * the answer. The ✕ is held like a busy button (dimmed, `aria-disabled`,
+   * still focusable and the same size), and Escape, a backdrop press and a
+   * press on the phone's tab bar close nothing until it is false again. It
+   * holds only what this dialog closes itself: a viewer's own history entry
+   * (or the one of a dialog inside a viewer) is not popped while held, but the
+   * platform's Back on a phone still leaves the page under an ordinary dialog
+   * and takes the dialog with it when that page unmounts.
+   */
+  closeHeld?: boolean;
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
+  const titleId = React.useId();
   const insideViewer = React.useContext(InViewerDialog);
   const isViewer = fullScreen || viewer;
+  const [leaving, setLeaving] = React.useState(false);
+  const holdsEntry = open && dismissible && (isViewer || insideViewer);
+  const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
   const close = usePhoneBackEntry(
     FULL_SCREEN_BACK_OWNER,
-    open && dismissible && (isViewer || insideViewer),
-    onClose,
+    holdsEntry,
+    closeIfFree,
+    {
+      overFrame: true,
+      onLeaving: () => setLeaving(true),
+    },
   );
+  React.useEffect(() => {
+    if (!open) {
+      setLeaving(false);
+    }
+  }, [open]);
   const tabBarShown = useBottomTabBarShown();
   const limitedByTabBar = dismissible && tabBarShown;
   // The Escape layer must not re-register on a render: that would move an OUTER
   // dialog back to the top of the stack, over the dialog the user opened last.
   // `close` is stable and reads the latest `onClose` itself; the rest goes
   // through refs.
-  const onCloseRef = React.useRef(onClose);
-  onCloseRef.current = onClose;
-  const dismissibleRef = React.useRef(dismissible);
-  dismissibleRef.current = dismissible;
+  const onCloseRef = React.useRef(closeIfFree);
+  onCloseRef.current = closeIfFree;
+  const dismissibleRef = React.useRef(dismissible && !closeHeld);
+  dismissibleRef.current = dismissible && !closeHeld;
   const initialFocusRef = React.useRef(initialFocus);
   initialFocusRef.current = initialFocus;
 
@@ -157,7 +244,11 @@ export function Dialog({
     }
     typedRef.current = false;
     return registerOverlayCloser(
-      () => onCloseRef.current(),
+      () => {
+        if (!phoneBackSettling()) {
+          onCloseRef.current();
+        }
+      },
       () => typedRef.current,
     );
   }, [open, dismissible]);
@@ -167,7 +258,8 @@ export function Dialog({
       return;
     }
     const opener =
-      document.activeElement instanceof HTMLElement
+      document.activeElement instanceof HTMLElement &&
+      !focusOnNothing(document.activeElement)
         ? document.activeElement
         : null;
     const openerGone = returnTargetOf(opener);
@@ -178,17 +270,24 @@ export function Dialog({
     // Prefer the first focusable AFTER the corner ✕ (a form's input/button);
     // the card itself is the fallback for a content-only popup.
     const initial =
+      initialFocusRef.current?.current ??
       focusables.find((el) => el.getAttribute('aria-label') !== 'Close') ??
       focusables[0];
-    (initialFocusRef.current?.current ?? initial ?? card)?.focus();
+    // On a touch screen a field focused by script raises the keyboard and puts
+    // the tab bar aside, so the card takes focus until the user picks a field.
+    (focusRaisesKeyboard(initial ?? null) ? card : (initial ?? card))?.focus();
     return () => {
       // Restore the opener on close — otherwise focus falls to <body> and a
       // keyboard user restarts from the top of the window. An opener that went
-      // with its sheet hands over to where that sheet gives focus back.
+      // with its sheet hands over to where that sheet gives focus back; a
+      // dialog that opened by itself, or whose opener left nothing behind,
+      // gives it to the app's content.
       if (opener?.isConnected) {
         opener.focus();
+      } else if (openerGone !== null) {
+        openerGone.focus();
       } else {
-        openerGone?.focus();
+        focusHomeIfLost();
       }
     };
   }, [open]);
@@ -213,7 +312,12 @@ export function Dialog({
       popover="manual"
       role="dialog"
       aria-modal="true"
+      aria-label={label}
+      aria-labelledby={
+        label === undefined && title !== undefined ? titleId : undefined
+      }
       data-covers-browser={coversBrowser ? '' : undefined}
+      data-leaving={leaving ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
         // beneath an overlay, regardless of its z-index. Exclude the whole
@@ -231,11 +335,27 @@ export function Dialog({
           limitedByTabBar &&
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
       )}
-      onClick={dismissible ? close : undefined}>
-      <div className="absolute inset-0 bg-overlay" aria-hidden="true" />
+      onClick={dismissible && !closeHeld ? close : undefined}>
+      <div
+        className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
+        aria-hidden="true"
+      />
+      {limitedByTabBar ? <TabBarScrim /> : null}
+      {leaving ? (
+        <div
+          role="status"
+          data-slot="dialog-leaving"
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+          <span className="inline-flex h-[32px] items-center gap-[8px] rounded-full bg-popover px-[12px] text-[12.5px] text-foreground shadow-panel-md">
+            <Spinner className="size-[14px] text-info" />
+            Closing the page…
+          </span>
+        </div>
+      ) : null}
       <div
         ref={cardRef}
         tabIndex={-1}
+        inert={leaving}
         onKeyDown={trapCardTab}
         onInput={(event) => {
           if (isTypedInput(event.target)) {
@@ -253,6 +373,7 @@ export function Dialog({
           // edge went unused, so the list showed fewer rows than it could.
           'relative z-10 flex max-h-full w-full max-w-[400px] animate-fade-in flex-col rounded-dialog border border-border bg-background shadow-panel-md outline-none [animation-duration:var(--motion-panel)]',
           fullScreen && 'h-full max-w-none rounded-none border-0 shadow-none',
+          leaving && 'pointer-events-none opacity-0',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>
@@ -280,6 +401,7 @@ export function Dialog({
               nothing: text is left-aligned in its box either way, and the ✕
               was already at the edge through `justify-between`. */}
           <div
+            id={titleId}
             data-slot="dialog-title"
             className="min-w-0 flex-1 type-page-header">
             {title}
@@ -291,14 +413,35 @@ export function Dialog({
               size="icon"
               className={cn(
                 'shrink-0 text-muted-foreground',
-                isViewer ? 'size-[44px]' : 'size-[28px]',
+                isViewer
+                  ? VIEWER_HEADER_BUTTON_CLASS
+                  : 'size-[28px] max-sm:size-touch',
               )}
               aria-label="Close"
-              onClick={close}>
-              <X className={isViewer ? 'size-[20px]' : 'size-[16px]'} />
+              aria-disabled={closeHeld || undefined}
+              onClick={
+                closeHeld
+                  ? undefined
+                  : (event) => {
+                      if (
+                        isViewer &&
+                        (event.nativeEvent as Partial<PointerEvent>)
+                          .pointerType === 'touch'
+                      ) {
+                        swallowFollowingTap(
+                          event.currentTarget.getBoundingClientRect(),
+                        );
+                      }
+                      close();
+                    }
+              }>
+              <X
+                className={isViewer ? VIEWER_HEADER_GLYPH_CLASS : 'size-[16px]'}
+              />
             </Button>
           ) : null}
         </div>
+        {fullScreen ? <CoveredConnectionStrip /> : null}
         {/* The body SCROLLS, so it clips: a picker inside it whose panel opens
             past an edge is cut, and `overflow-x: visible` cannot be restored on
             a box that scrolls vertically. Declaring it here is what lets every
@@ -338,7 +481,10 @@ export function Dialog({
                 'px-[16px] pt-[12px] pb-[14px] text-[13px] leading-[1.5]',
             )}>
             <InViewerDialog.Provider value={isViewer || insideViewer}>
-              {children}
+              <ViewerCloseContext.Provider
+                value={isViewer && dismissible ? close : null}>
+                {children}
+              </ViewerCloseContext.Provider>
             </InViewerDialog.Provider>
           </div>
         </MenuAnchorContext.Provider>

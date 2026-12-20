@@ -139,6 +139,18 @@ export function McpDialogButton({
   // The Add dialog opens OVER this one rather than replacing it: closing it
   // lands the reader back on the listing, which is where a new server shows.
   const [changeMode, setChangeMode] = useState<McpChangeMode | null>(null);
+  const [pluginAdds, setPluginAdds] = useState(0);
+  const addPluginServer: AddPluginServer | undefined =
+    onAddPluginServer === undefined
+      ? undefined
+      : async (plugin, server, variables) => {
+          setPluginAdds((count) => count + 1);
+          try {
+            return await onAddPluginServer(plugin, server, variables);
+          } finally {
+            setPluginAdds((count) => count - 1);
+          }
+        };
   const toggle = (event: React.MouseEvent): void => {
     // The trigger sits inside rows that a later change could make activatable
     // (the Agents panel's list item, the inspector's settings band), and a
@@ -193,6 +205,7 @@ export function McpDialogButton({
       <Dialog
         open={open}
         onClose={() => onOpenChange(false)}
+        closeHeld={pluginAdds > 0}
         title={
           <span className="flex min-w-0 items-center gap-[8px]">
             <span className="min-w-0 truncate">{title}</span>
@@ -222,7 +235,7 @@ export function McpDialogButton({
           onRefresh={onRefresh}
           onSetEnabled={onSetEnabled}
           onSignIn={onSignIn}
-          onAddPluginServer={onAddPluginServer}
+          onAddPluginServer={addPluginServer}
           signingIn={signingIn}
           // Handed DOWN rather than rendered after the section, which is where
           // it used to sit: only the section knows what the rows are, so only

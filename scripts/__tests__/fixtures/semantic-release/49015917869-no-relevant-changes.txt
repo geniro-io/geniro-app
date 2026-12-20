@@ -1,0 +1,27 @@
+$ ./scripts/up-versions.sh
+[7:25:01 PM] [semantic-release] › ℹ  Running semantic-release version 25.0.9
+[7:25:02 PM] [semantic-release] › ✔  Loaded plugin "analyzeCommits" from "@semantic-release/commit-analyzer"
+[7:25:04 PM] [semantic-release] › ✔  Run automated release from branch main on repository https://github.com/geniro-io/geniro-app
+[7:25:04 PM] [semantic-release] › ✔  Allowed to push to the Git repository
+[7:25:04 PM] [semantic-release] › ℹ  Found git tag v1.433.1 associated with version 1.433.1 on branch main
+[7:25:04 PM] [semantic-release] › ℹ  Found 1 commits since last release
+[7:25:04 PM] [semantic-release] › ℹ  Start step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[7:25:04 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: test(daemon): stop specs failing on log lines and timers they do not own (#960)
+
+* test(daemon): stop specs failing on log lines and timers they do not own
+
+Spec files share a worker, so a spy on Logger.prototype also counted lines other files logged late: record one logger context instead, and await the checks the MCP move spec left running. The claude session MCP gate specs raced real 400 ms poll gaps against a 1 s deadline: run them on fake timers.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+* test(daemon): keep move fixtures on loopback and check the spy restore alone
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Sonnet 5.5 <noreply@anthropic.com>
+[7:25:04 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The commit should not trigger a release
+[7:25:04 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analysis of 1 commits complete: no release
+[7:25:04 PM] [semantic-release] › ✔  Completed step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[7:25:04 PM] [semantic-release] › ℹ  There are no relevant changes, so no new version is released.

@@ -35,6 +35,7 @@ import { UsageSubject } from '../entity/usage-subject.entity';
 import { ThreadMetricsLedgerService } from '../services/thread-metrics-ledger.service';
 import { ToolCallLogRetentionService } from '../services/tool-call-log-retention.service';
 import { ToolUsageService } from '../services/tool-usage.service';
+import { UsageAnalysisReconcileService } from '../services/usage-analysis-reconcile.service';
 import { UsageCounterService } from '../services/usage-counter.service';
 import { UsageCounterBackfillService } from '../services/usage-counter-backfill.service';
 import { UsageObserverService } from '../services/usage-observer.service';
@@ -59,8 +60,15 @@ const CODE_MODE_ADAPTERS = {
   codex: new CodexAdapter(),
 } as const;
 
-/** The ledger service over an in-memory database, with helpers to feed it rows. */
-export async function metricLedgerDb() {
+/**
+ * The ledger service over an in-memory database, with helpers to feed it rows.
+ * `analysisPass: 'pending'` leaves this launch's analysis counter pass to the
+ * spec; by default it has run on the empty database, so the observer counts
+ * analyses live.
+ */
+export async function metricLedgerDb(
+  options: { analysisPass?: 'done' | 'pending' } = {},
+) {
   const orm = await MikroORM.init(
     defineConfig({
       ...GENIRO_ORM_RUNTIME,
@@ -129,6 +137,15 @@ export async function metricLedgerDb() {
     counters,
     backfill,
   );
+  const reconcile = new UsageAnalysisReconcileService(
+    em,
+    counterDao,
+    runDao,
+    counters,
+  );
+  if ((options.analysisPass ?? 'done') === 'done') {
+    await reconcile.reconcile();
+  }
   const observer = new UsageObserverService(
     em,
     bus,
@@ -136,6 +153,7 @@ export async function metricLedgerDb() {
     facts,
     counters,
     registry,
+    reconcile,
   );
   const toolUsage = new ToolUsageService(
     em,
@@ -241,6 +259,8 @@ export async function metricLedgerDb() {
     backfill,
     recount,
     observer,
+    reconcile,
+    facts,
     toolUsage,
     retention,
     runDao,

@@ -50,11 +50,17 @@ function fakeClient() {
 function Probe({
   apis,
   client = null,
+  launch = null,
 }: {
   apis: DaemonApis | null;
   client?: ReturnType<typeof fakeClient> | null;
+  launch?: string | null;
 }): null {
-  latest = useHeldRuns(apis, client as Parameters<typeof useHeldRuns>[1]);
+  latest = useHeldRuns(
+    apis,
+    client as Parameters<typeof useHeldRuns>[1],
+    launch,
+  );
   return null;
 }
 
@@ -87,6 +93,7 @@ async function mount(apis: DaemonApis | null): Promise<void> {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   container = document.createElement('div');
   document.body.append(container);
   root = createRoot(container);
@@ -190,6 +197,80 @@ describe('useHeldRuns', () => {
       client.emit(OTHER_RUN.runId);
     });
     expect(latest?.open).toBe(false);
+  });
+
+  it('stays put away for its daemon once dismissed, through a re-read, and opens again for the next daemon', async () => {
+    const { apis, teams } = fakeDaemon(listing([RUN, OTHER_RUN]));
+    const client = fakeClient();
+    await act(async () => {
+      root.render(<Probe apis={apis} client={client} />);
+    });
+    expect(latest?.open).toBe(true);
+
+    act(() => latest?.dismiss());
+    expect(latest?.open).toBe(false);
+    expect(latest?.runs).toEqual([RUN, OTHER_RUN]);
+    expect(teams.answerHeldRuns).not.toHaveBeenCalled();
+
+    await act(async () => {
+      client.emit(RUN.runId);
+    });
+    expect(teams.listHeldRuns).toHaveBeenCalledTimes(2);
+    expect(latest?.open).toBe(false);
+
+    const next = fakeDaemon(listing([RUN]));
+    await act(async () => {
+      root.render(<Probe apis={next.apis} client={client} />);
+    });
+    expect(latest?.open).toBe(true);
+  });
+
+  it('stays put away after a reload for the same daemon launch, and opens for another launch', async () => {
+    const { apis } = fakeDaemon(listing([RUN]));
+    await act(async () => {
+      root.render(<Probe apis={apis} launch="2026-12-18T09:00:00.000Z" />);
+    });
+    expect(latest?.open).toBe(true);
+    act(() => latest?.dismiss());
+    expect(latest?.open).toBe(false);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    const reloaded = fakeDaemon(listing([RUN]));
+    await act(async () => {
+      root.render(
+        <Probe apis={reloaded.apis} launch="2026-12-18T09:00:00.000Z" />,
+      );
+    });
+    expect(latest?.runs).toEqual([RUN]);
+    expect(latest?.open).toBe(false);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    const relaunched = fakeDaemon(listing([RUN]));
+    await act(async () => {
+      root.render(
+        <Probe apis={relaunched.apis} launch="2026-12-18T10:30:00.000Z" />,
+      );
+    });
+    expect(latest?.open).toBe(true);
+  });
+
+  it('is not put away while its answer is in flight', async () => {
+    const reply = deferred<HeldRunsAnsweredDto>();
+    const { apis, teams } = fakeDaemon(listing([RUN]));
+    teams.answerHeldRuns.mockImplementation(() => reply.promise);
+    await mount(apis);
+
+    await act(async () => {
+      latest?.answer(['run-a'], []);
+    });
+    act(() => latest?.dismiss());
+
+    expect(latest?.open).toBe(true);
+    await act(async () => {
+      reply.resolve({ continued: ['run-a'], declined: [] });
+    });
   });
 
   it('answer posts the ids and closes the dialog', async () => {

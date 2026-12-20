@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ArtifactPreviewTimeoutError } from '../artifact-preview';
 import {
   type BrowserAgentHost,
   runBrowserAgentRequest,
@@ -9,8 +10,10 @@ import {
 } from './browser-agent';
 import { AGENT_STOP_SENTENCE, type AgentOp } from './browser-agent-op';
 import {
+  type ArtifactPreviewPages,
   BROWSER_SCREENSHOT_MAX_BASE64,
   type BrowserOp,
+  type PreviewShot,
 } from './browser-agent-wire';
 import type { BrowserTab, BrowserTabLabelField } from './browser-service';
 import { PROXY_CONNECT_FAILED } from './egress-proxy';
@@ -44,6 +47,9 @@ interface Rig {
   reload: ReturnType<typeof vi.fn>;
   userHosts: string[];
   labelTab: ReturnType<typeof vi.fn<() => BrowserTabLabelField[]>>;
+  previewArtifact: ReturnType<
+    typeof vi.fn<(pages: ArtifactPreviewPages) => Promise<PreviewShot[]>>
+  >;
 }
 
 function rig(): Rig {
@@ -85,7 +91,12 @@ function rig(): Rig {
   const reload = vi.fn();
   const labelTab = vi.fn((): BrowserTabLabelField[] => []);
   const userHosts: string[] = [];
+  const previewArtifact = vi.fn(
+    (_pages: ArtifactPreviewPages): Promise<PreviewShot[]> =>
+      Promise.resolve([]),
+  );
   const host: BrowserAgentHost = {
+    previewArtifact,
     userHosts: () => userHosts,
     getTab: (_runId, tabId) => (tabId === 't1' ? tab : undefined),
     listTabs: () => [tab],
@@ -113,6 +124,7 @@ function rig(): Rig {
     reload,
     userHosts,
     labelTab,
+    previewArtifact,
   };
 }
 
@@ -1846,5 +1858,70 @@ describe('a browser operation that runs past its time limit', () => {
     });
     expect(host.closeTab).not.toHaveBeenCalled();
     expect(loadUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('artifact previews', () => {
+  const PAGES = {
+    light: `/v1/artifacts/preview/0f8fad5b-d9cb-469f-a165-70867728950e?key=${'a'.repeat(64)}`,
+    dark: `/v1/artifacts/preview/1f8fad5b-d9cb-469f-a165-70867728950e?key=${'b'.repeat(64)}`,
+  };
+
+  it('answers the pictures main drew for the page the daemon holds', async () => {
+    const { host, previewArtifact } = rig();
+    const shot: PreviewShot = {
+      theme: 'dark',
+      png: 'cG5n',
+      height: 480,
+      clipped: false,
+      findings: [],
+      more: 0,
+      unscored: { count: 0, examples: [] },
+    };
+    previewArtifact.mockResolvedValue([shot]);
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'artifactPreview', pages: PAGES }),
+    );
+
+    expect(previewArtifact).toHaveBeenCalledWith(PAGES);
+    expect(reply).toEqual({ id: 'q1', ok: true, text: '', shots: [shot] });
+  });
+
+  it('refuses a path that is not a preview page', async () => {
+    const { host, previewArtifact } = rig();
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({
+        kind: 'artifactPreview',
+        pages: { light: PAGES.light, dark: '/v1/chats/r1/file?path=/etc' },
+      }),
+    );
+
+    expect(reply).toMatchObject({ ok: false });
+    expect(previewArtifact).not.toHaveBeenCalled();
+  });
+
+  it('marks a preview that ran out of time as a timeout', async () => {
+    const { host, previewArtifact } = rig();
+    previewArtifact.mockRejectedValue(
+      new ArtifactPreviewTimeoutError(
+        'The page did not finish drawing in time.',
+      ),
+    );
+
+    const reply = await runBrowserAgentRequest(
+      host,
+      request({ kind: 'artifactPreview', pages: PAGES }),
+    );
+
+    expect(reply).toEqual({
+      id: 'q1',
+      ok: false,
+      error: 'The page did not finish drawing in time.',
+      failure: 'timeout',
+    });
   });
 });

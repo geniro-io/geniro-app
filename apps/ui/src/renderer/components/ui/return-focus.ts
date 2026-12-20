@@ -5,6 +5,46 @@ interface OpenOverlay {
   target: HTMLElement | null;
 }
 
+/**
+ * The app's content region (the shell's `main`), where focus goes once an
+ * overlay closes with nothing to give it back to.
+ */
+export const FOCUS_HOME_SELECTOR = '[data-focus-home]';
+
+/**
+ * Whether focus rests on nothing the user picked: no element, the body, or
+ * the app's content region an overlay handed it to.
+ */
+export function focusOnNothing(target: EventTarget | null): boolean {
+  return (
+    target === null ||
+    target === document.body ||
+    (target instanceof Element && target.matches(FOCUS_HOME_SELECTOR))
+  );
+}
+
+/**
+ * Moves focus to the app's content region, when focus is on nothing else. The
+ * region takes focus only for this: it stops being focusable once focus leaves
+ * it or a pointer is pressed, so a press on an empty part of the page still
+ * leaves focus on nothing.
+ */
+export function focusHomeIfLost(): void {
+  const home = document.querySelector<HTMLElement>(FOCUS_HOME_SELECTOR);
+  if (home === null || !focusOnNothing(document.activeElement)) {
+    return;
+  }
+  const release = (): void => {
+    home.removeAttribute('tabindex');
+    home.removeEventListener('blur', release);
+    document.removeEventListener('pointerdown', release, true);
+  };
+  home.tabIndex = -1;
+  home.addEventListener('blur', release);
+  document.addEventListener('pointerdown', release, true);
+  home.focus({ preventScroll: true });
+}
+
 /** The overlays open now that named what they hold, each with where focus goes back to. */
 const openOverlays = new Set<OpenOverlay>();
 
@@ -46,7 +86,7 @@ export function useReturnFocus(
     }
     const prior = document.activeElement;
     const target =
-      prior instanceof HTMLElement && prior !== document.body
+      prior instanceof HTMLElement && !focusOnNothing(prior)
         ? prior
         : (fallbackRef.current?.() ?? null);
     const overlay: OpenOverlay = {
@@ -59,8 +99,7 @@ export function useReturnFocus(
       const active = document.activeElement;
       if (
         target?.isConnected &&
-        (active === null ||
-          active === document.body ||
+        (focusOnNothing(active) ||
           (holderRef.current?.()?.contains(active) ?? false))
       ) {
         target.focus({ preventScroll: true });

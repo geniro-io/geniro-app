@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   MemoryEntry,
   MemoryFinding,
@@ -236,6 +237,7 @@ function FindingCard({
   projectName: (projectId: string | null) => string | null;
   teamName: (slug: string | null) => string | null;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const side = (label: 'A' | 'B', entry: MemoryEntry, quote: string) => (
     <div className="flex min-w-0 flex-col gap-1 rounded-md border border-border">
       <span className="px-2 pt-2 text-xs font-medium text-muted-foreground">
@@ -263,7 +265,7 @@ function FindingCard({
       </div>
       {finding.reason === '' ? null : (
         <p className="m-0 text-xs text-muted-foreground">
-          {finding.agentKind}
+          {agentShortName(identities, finding.agentKind)}
           {finding.model === null ? '' : ` · ${finding.model}`}:{' '}
           {finding.reason}
         </p>
@@ -373,9 +375,9 @@ export function MemoryCheckPanel({
           size="sm"
           variant="outline"
           title="Stop asking for more batches. The batch already asked still finishes and is billed."
-          disabled={check.stopping}
+          busy={check.stopping}
           onClick={check.stop}>
-          {check.stopping ? 'Stopping after this batch…' : 'Stop'}
+          Stop
         </Button>
       </div>
       <ProgressBar
@@ -508,9 +510,10 @@ function MergeSaveButton({
       type="button"
       size="sm"
       title="Save this text as one entry in place of the two; Undo is offered after."
-      disabled={busy || titleEmpty || bodyEmpty}
+      busy={busy}
+      disabled={titleEmpty || bodyEmpty}
       onClick={onClick}>
-      {busy ? 'Saving…' : 'Save merged entry'}
+      Save merged entry
     </Button>
   );
 }

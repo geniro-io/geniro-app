@@ -1,3 +1,4 @@
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 export interface QuickFilter<T extends string> {
@@ -38,7 +39,7 @@ export function QuickFilters<T extends string>({
       aria-label={label}
       data-slot="quick-filters"
       className={cn(
-        'flex min-w-0 items-center gap-[6px] overflow-x-auto [scrollbar-width:none]',
+        'flex min-w-0 items-center gap-[6px] overflow-x-auto [scrollbar-width:none] max-sm:-my-[5px] max-sm:py-[5px]',
         className,
       )}>
       {filters.map((filter) => {
@@ -52,6 +53,7 @@ export function QuickFilters<T extends string>({
             onClick={() => onSelect(filter.id)}
             className={cn(
               'inline-flex h-[24px] shrink-0 cursor-pointer items-center gap-[5px] rounded-[12px] px-[9px] text-[12px]/[16px] font-medium whitespace-nowrap text-muted-foreground transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground max-sm:h-[30px] max-sm:rounded-[15px] max-sm:px-[12px] max-sm:text-[13.5px]',
+              PHONE_TOUCH_REACH_TALL_CLASS,
               on && 'bg-accent text-foreground',
             )}>
             <span className="max-w-[200px] truncate">{filter.label}</span>

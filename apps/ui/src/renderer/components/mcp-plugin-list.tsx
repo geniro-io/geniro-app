@@ -18,7 +18,6 @@ import {
 import { Button } from './ui/button';
 import { Label } from './ui/label';
 import { Select } from './ui/select';
-import { Spinner } from './ui/spinner';
 
 /**
  * Copy one plugin server into the agent's own config. Answers the daemon's
@@ -149,14 +148,13 @@ function PluginServerRow({
               variant="outline"
               size="sm"
               className="gap-1 px-1.5 text-[11px]"
-              disabled={adding}
+              busy={adding}
               title="Copy this server into the agent's own MCP config so geniro's sessions load it"
               onClick={() =>
                 plugin.variables.length === 0
                   ? void submit({})
                   : onFormOpenChange(true)
               }>
-              {adding ? <Spinner className="size-[14px] text-current" /> : null}
               Add
             </Button>
           ) : null}
@@ -217,11 +215,15 @@ function PluginVariablesForm({
         />
       ))}
       <div className="flex justify-end gap-1.5">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={busy}
+          onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" size="sm" disabled={missing || busy}>
-          {busy ? <Spinner className="size-[14px] text-current" /> : null}
+        <Button type="submit" size="sm" busy={busy} disabled={!busy && missing}>
           Add
         </Button>
       </div>

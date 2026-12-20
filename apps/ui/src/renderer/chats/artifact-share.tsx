@@ -11,7 +11,8 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Popover } from '../components/ui/popover';
 import { cn } from '../components/ui/utils';
-import { describeDaemonError } from '../daemon-api';
+import { useLatestCallback } from '../components/use-latest-callback';
+import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import type { PublishedArtifact } from './published-artifact';
 import {
   type ArtifactSharing,
@@ -20,8 +21,8 @@ import {
 
 /**
  * How a page's Share control reaches the daemon for the run on screen. Null
- * where a page cannot be shared from — a paired phone, or a surface with no
- * run — and the control then renders nothing.
+ * where a page cannot be shared from — a surface with no run — and the control
+ * then renders nothing.
  */
 export const ArtifactShareContext = createContext<ArtifactSharing | null>(null);
 
@@ -91,7 +92,7 @@ export function ArtifactShareButton({
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={state.label}
-        className={cn('shrink-0', state.tone, className)}
+        className={cn('shrink-0', state.tone, className ?? 'max-sm:size-touch')}
         onClick={() => setOpen((value) => !value)}>
         <Link2 className="size-3" />
       </Button>
@@ -151,10 +152,31 @@ function SharePanel({
   const shareId = share !== null && hasLink(share) ? share.id : null;
   // `link` alone, not the whole object: the object is rebuilt on every list
   // read, and each rebuild would read the Keychain again.
-  const { link } = sharing;
+  const { link, refresh } = sharing;
   const [url, setUrl] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A share changed on the Mac is announced to the Mac's own windows only, so
+  // every opening reads the list again.
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  // A link or revoke answered SHARE_NOT_FOUND names a share the Mac revoked
+  // meanwhile: the list read again says what stands now.
+  const gone = useLatestCallback(
+    (err: unknown): boolean => {
+      if (daemonErrorCode(err) !== 'SHARE_NOT_FOUND') {
+        return false;
+      }
+      setUrl(null);
+      refresh();
+      return true;
+    },
+    [refresh],
+  );
 
   // The link's key lives in the Keychain, never in the list this panel was
   // drawn from, so an existing share's link is read when the panel opens.
@@ -163,6 +185,7 @@ function SharePanel({
       return;
     }
     let cancelled = false;
+    setLinkError(null);
     void link(shareId)
       .then((found) => {
         if (!cancelled) {
@@ -170,14 +193,14 @@ function SharePanel({
         }
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
-          setError(describeDaemonError(err));
+        if (!cancelled && !gone(err)) {
+          setLinkError(describeDaemonError(err));
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [link, shareId]);
+  }, [link, shareId, gone]);
 
   const run = (work: () => Promise<void>): void => {
     setBusy(true);
@@ -207,7 +230,9 @@ function SharePanel({
       }
       setUrl(null);
     } catch (err: unknown) {
-      setError(describeDaemonError(err));
+      if (!gone(err)) {
+        setError(describeDaemonError(err));
+      }
     }
   };
 
@@ -229,11 +254,10 @@ function SharePanel({
             <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
             {signInReason(share)}
           </p>
-          <SignInAction
-            api={sharing.signIn}
-            destinationId={share.destinationId}
-            label={signInLabel(share)}
-            className="w-full"
+          <ShareSignIn
+            sharing={sharing}
+            share={share}
+            className="w-full max-sm:h-touch"
           />
         </div>
       )}
@@ -247,24 +271,35 @@ function SharePanel({
           <Button
             type="button"
             size="sm"
-            disabled={busy}
+            className="max-sm:h-touch"
+            busy={busy}
             onClick={createOrUpdate}>
-            {busy ? 'Sharing…' : 'Create link'}
+            Create link
           </Button>
         )
       ) : (
         <>
-          <div className="flex min-w-0 items-center gap-1">
-            <Input
-              readOnly
-              aria-label="Share link"
-              value={url ?? ''}
-              placeholder="Reading the link…"
-              className="min-w-0 flex-1 truncate text-xs"
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            {url !== null && <CopyButton text={url} label="Copy link" />}
-          </div>
+          {url === null && linkError !== null ? (
+            <ErrorText className="text-xs">{linkError}</ErrorText>
+          ) : (
+            <div className="flex min-w-0 items-center gap-1">
+              <Input
+                readOnly
+                aria-label="Share link"
+                value={url ?? ''}
+                placeholder="Reading the link…"
+                className="min-w-0 flex-1 truncate text-xs"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              {url !== null && (
+                <CopyButton
+                  text={url}
+                  label="Copy link"
+                  className="max-sm:size-touch"
+                />
+              )}
+            </div>
+          )}
           {share !== null && (
             <>
               <p className="text-xs text-muted-foreground">
@@ -282,12 +317,14 @@ function SharePanel({
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={busy}
+                    className="max-sm:h-touch"
+                    busy={busy}
                     onClick={createOrUpdate}>
                     Update link to v{artifact.version}
                   </Button>
                 )}
                 <ConfirmActionButton
+                  className="max-sm:h-touch"
                   disabled={busy}
                   question="Revoke this link?"
                   description="The shared page is deleted where it was uploaded, and the link stops opening for everyone who has it. This cannot be undone."
@@ -332,16 +369,53 @@ export function ArtifactShareStrip({
       size="sm"
       announce="status"
       className="mb-1.5"
-      message={`${signInReason(share)} — this page is not shared yet.`}
+      message={
+        sharing.signIn === null
+          ? `${signInReason(share)} — this page is not shared yet. Sign in to ${signInLabel(share)} on your Mac.`
+          : `${signInReason(share)} — this page is not shared yet.`
+      }
       action={
-        <SignInAction
-          api={sharing.signIn}
-          destinationId={share.destinationId}
-          label={signInLabel(share)}
-          compact
-        />
+        sharing.signIn === null ? undefined : (
+          <SignInAction
+            api={sharing.signIn}
+            destinationId={share.destinationId}
+            label={signInLabel(share)}
+            compact
+          />
+        )
       }
       onDismiss={() => setDismissed(share.updatedAt)}
+    />
+  );
+}
+
+/**
+ * The share panel's "Sign in to …" for a share waiting on its destination's
+ * CLI, or, on a paired device, where the sign-in runs only on the Mac, a line
+ * saying so.
+ */
+function ShareSignIn({
+  sharing,
+  share,
+  className,
+}: {
+  sharing: ArtifactSharing;
+  share: Share;
+  className?: string;
+}): React.JSX.Element {
+  if (sharing.signIn === null) {
+    return (
+      <span className="text-xs" data-slot="artifact-share-sign-in-on-mac">
+        Sign in to {signInLabel(share)} on your Mac.
+      </span>
+    );
+  }
+  return (
+    <SignInAction
+      api={sharing.signIn}
+      destinationId={share.destinationId}
+      label={signInLabel(share)}
+      className={className}
     />
   );
 }

@@ -36,8 +36,13 @@ function payloadField(raw: string, key: string): string | null {
  */
 export function unanswerablePayload(
   approval: PendingApproval,
+  cause?: UnanswerableWire['cause'],
 ): UnanswerableWire {
-  return { id: approval.requestId, toolName: approval.toolName };
+  return {
+    id: approval.requestId,
+    toolName: approval.toolName,
+    ...(cause === undefined ? {} : { cause }),
+  };
 }
 
 /** The only kinds {@link unansweredRequests} reads — what a caller loads, rather than the whole transcript. */

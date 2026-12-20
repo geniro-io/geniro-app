@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 const identities = [
-  { agent: 'cursor-agent', displayName: 'Cursor', shortName: 'cursor' },
+  { agent: 'cursor-agent', displayName: 'Cursor', shortName: 'Cursor' },
 ] as unknown as AgentIdentityCapability[];
 
 function controller(

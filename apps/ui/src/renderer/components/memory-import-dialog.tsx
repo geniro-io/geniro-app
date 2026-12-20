@@ -669,7 +669,8 @@ export function MemoryImportDialog({
           <Button
             type="button"
             size="sm"
-            disabled={chosen.length === 0 || importing}
+            busy={importing}
+            disabled={chosen.length === 0}
             onClick={() =>
               onImport(
                 chosen.map((row) => ({
@@ -678,7 +679,7 @@ export function MemoryImportDialog({
                 })),
               )
             }>
-            {importing ? 'Importing…' : `Import ${chosen.length}`}
+            {`Import ${chosen.length}`}
           </Button>
         </div>
       </div>

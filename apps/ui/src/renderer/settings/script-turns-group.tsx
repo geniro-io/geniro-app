@@ -1,6 +1,6 @@
 import { useContext, useId, useState } from 'react';
 
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentIdentityCapability,
   ScriptTurnGroup,
@@ -10,6 +10,7 @@ import type {
 import { formatUsd } from '../chats/agent-activity';
 import { periodLabel } from '../chats/analyze-thread-dialog';
 import { formatShortDate } from '../chats/relative-time';
+import { useModelNameLookup } from '../chats/use-model-display-name';
 import { EmptyState } from '../components/empty-state';
 import { ErrorText } from '../components/error-text';
 import { type FigureColumn, FigureTable } from '../components/figure-table';
@@ -19,6 +20,7 @@ import { Button } from '../components/ui/button';
 import { Row, RowText } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
+import type { DaemonApis } from '../daemon-api';
 import {
   formatCount,
   formatMeasuredDuration,
@@ -73,6 +75,7 @@ interface TurnBlock {
 function blocksOf(
   groups: readonly ScriptTurnGroup[],
   identities: readonly AgentIdentityCapability[],
+  modelNameOf: (agent: string, model: string) => string,
 ): TurnBlock[] {
   const blocks: TurnBlock[] = [];
   for (const group of groups) {
@@ -86,11 +89,17 @@ function blocksOf(
     const agent =
       group.agentKind === null
         ? 'Unknown agent'
-        : agentDisplayName(identities, group.agentKind);
+        : agentShortName(identities, group.agentKind);
+    const model =
+      group.model === null
+        ? 'Unknown model'
+        : group.agentKind === null
+          ? group.model
+          : modelNameOf(group.agentKind, group.model);
     blocks.push({
       key,
       agent,
-      heading: `${agent} · ${group.model ?? 'Unknown model'}`,
+      heading: `${agent} · ${model}`,
       turns: group.turns,
       groups: [group],
     });
@@ -256,19 +265,24 @@ function TurnCards({
 
 export function ScriptTurnsGroup({
   api,
+  agentsApi,
   client,
   days,
+  paused = false,
 }: {
   api: StatsApi | null;
+  agentsApi: DaemonApis['agents'] | null;
   client: ToolUsageClient | null;
   days: number;
+  /** Holds the read while the page's count of the period is read: the daemon answers both on one thread, and this one is the slower. */
+  paused?: boolean;
 }): React.JSX.Element {
-  const { data, error, reload } = useScriptTurns(api, client, days);
+  const { data, error, reload } = useScriptTurns(api, client, days, paused);
   return (
     <SettingsGroup
       title={SCRIPT_TURNS_COPY.title}
       description={SCRIPT_TURNS_COPY.description}
-      hint="Turns are compared only within one agent and model. A turn that called a Geniro script is a Geniro script turn, one that ran inside the agent's own code mode is a code mode turn, and the others are turns without a script.">
+      help="Turns are compared only within one agent and model. A turn that called a Geniro script is a Geniro script turn, one that ran inside the agent's own code mode is a code mode turn, and the others are turns without a script.">
       {error !== null ? (
         <div
           data-slot="script-turns-error"
@@ -283,7 +297,7 @@ export function ScriptTurnsGroup({
           Loading script turns…
         </LoadingState>
       ) : (
-        <ScriptTurnsBody data={data} />
+        <ScriptTurnsBody data={data} agentsApi={agentsApi} />
       )}
     </SettingsGroup>
   );
@@ -291,13 +305,21 @@ export function ScriptTurnsGroup({
 
 function ScriptTurnsBody({
   data,
+  agentsApi,
 }: {
   data: ScriptTurnsDto;
+  agentsApi: DaemonApis['agents'] | null;
 }): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const [picked, setPicked] = useState<string | null>(null);
   const pickerId = useId();
-  const blocks = blocksOf(data.groups, identities);
+  const modelNameOf = useModelNameLookup(
+    agentsApi,
+    data.groups.flatMap((group) =>
+      group.agentKind === null ? [] : [group.agentKind],
+    ),
+  );
+  const blocks = blocksOf(data.groups, identities, modelNameOf);
   const busiest = blocks.reduce<TurnBlock | null>(
     (best, block) => (best === null || block.turns > best.turns ? block : best),
     null,

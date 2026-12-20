@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import type { MemoryEntry } from '../../../memory/memory.types';
 import { MEMORY_RESULT_PREFACE } from '../../../memory/memory.types';
 import { memorySaveResultText, readMemorySaveArgs } from './memory-save.reader';
+import { memorySaveIndexHint } from './memory-save.schema';
+import { MemorySaveTool } from './memory-save.tool';
 
 const ENTRY: MemoryEntry = {
   id: 'id-4',
@@ -32,6 +34,21 @@ const ENTRY: MemoryEntry = {
 };
 
 const FENCE = 'memory-entry-f00d';
+
+describe('memory_save in the execute catalog', () => {
+  it('shows the title and body limits before the call, as the validator holds them', () => {
+    expect(memorySaveIndexHint()).toEqual({
+      input:
+        '{title: string /* one line, ≤120 characters; put details in body */, body: string /* ≤8192 UTF-8 bytes */}',
+    });
+  });
+
+  it('is what the tool lists its own function with, and no other name', () => {
+    const tool = new MemorySaveTool({ enabled: true } as never);
+    expect(tool.indexHint('memory_save')).toEqual(memorySaveIndexHint());
+    expect(tool.indexHint('memory_read')).toBeNull();
+  });
+});
 
 describe('readMemorySaveArgs', () => {
   it('reads the tool’s `id` as the handle of the entry to update', () => {

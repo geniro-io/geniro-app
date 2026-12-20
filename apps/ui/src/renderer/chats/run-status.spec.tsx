@@ -11,8 +11,10 @@ import {
   RUN_STATUS_META,
   runRowStatus,
   type RunStatusKind,
+  scriptWaitPhrase,
   threadRowPhrase,
   threadStatusPhrase,
+  threadWaitsOf,
 } from './run-status';
 
 describe('displayRunStatus', () => {
@@ -434,6 +436,85 @@ describe('a command still running after its turn', () => {
         displayRunStatus({ ...settled, status, shellsRunning: true }),
       ).toBe(status);
     }
+  });
+});
+
+describe('a handed-back script call still running', () => {
+  const settled = {
+    status: 'completed' as const,
+    streaming: false,
+    awaitingAnswer: false,
+  };
+
+  it('reads a finished turn as HELD while its result is on the way, and outranks a command', () => {
+    expect(displayRunStatus({ ...settled, scriptWaiting: true })).toBe('held');
+    expect(displayRunStatus({ ...settled, scriptWaiting: false })).toBe(
+      'completed',
+    );
+    expect(
+      displayRunStatus({
+        ...settled,
+        scriptWaiting: true,
+        monitorsRunning: true,
+      }),
+    ).toBe('held');
+  });
+
+  it('leaves a working, stopped or asking run as it is', () => {
+    expect(
+      displayRunStatus({ ...settled, status: 'running', scriptWaiting: true }),
+    ).toBe('running');
+    expect(
+      displayRunStatus({
+        ...settled,
+        status: 'cancelled',
+        scriptWaiting: true,
+      }),
+    ).toBe('cancelled');
+    expect(
+      displayRunStatus({
+        ...settled,
+        awaitingAnswer: true,
+        scriptWaiting: true,
+      }),
+    ).toBe('needs-input');
+  });
+
+  it('reads the same off the run row on every surface, and names the call', () => {
+    const row = {
+      status: 'completed' as const,
+      awaiting: null,
+      holdingFor: 0,
+      shellsOpen: 1,
+      subagentsOut: 0,
+      monitorsOpen: 0,
+      callsWaiting: null,
+      scriptWaits: ['read_analyzed_thread'],
+    };
+    const status = runRowStatus(row);
+    expect(status).toBe('held');
+    const reading = { status, ...threadWaitsOf(row) };
+    expect(threadStatusPhrase(reading)).toBe(
+      'Waiting for the result of geniro.read_analyzed_thread',
+    );
+    expect(threadRowPhrase(reading)).toBe(
+      'waiting for the result of geniro.read_analyzed_thread',
+    );
+    expect(runRowStatus({ ...row, shellsOpen: 0, scriptWaits: [] })).toBe(
+      'completed',
+    );
+  });
+
+  it('counts several results of one call, and of several calls', () => {
+    expect(scriptWaitPhrase(['browser_click', 'browser_click'])).toBe(
+      'Waiting for 2 results of geniro.browser_click',
+    );
+    expect(scriptWaitPhrase(['call_agent', 'show_chart', 'call_agent'])).toBe(
+      'Waiting for 3 script results',
+    );
+    expect(scriptWaitPhrase(['sh.run'])).toBe(
+      'Waiting for the result of sh.run',
+    );
   });
 });
 

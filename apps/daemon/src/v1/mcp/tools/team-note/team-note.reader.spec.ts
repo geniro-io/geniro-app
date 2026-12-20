@@ -2,7 +2,35 @@ import { describe, expect, it } from 'vitest';
 
 import { TEAM_NOTE_MAX_CHARS } from '../../../agents/chat.types';
 import { readTeamNote, teamNoteResultText } from './team-note.reader';
-import { teamNoteSchema } from './team-note.schema';
+import { teamNoteIndexHint, teamNoteSchema } from './team-note.schema';
+import { TeamNoteTool } from './team-note.tool';
+
+describe('team_note in the execute catalog', () => {
+  it('shows a pointer with the subject it needs, the forms a subject takes and nothing for the kinds that need none', () => {
+    expect(teamNoteIndexHint()).toEqual({
+      note: 'pointer needs subject (pr:971, ticket:ABC-12 or type:name): team_note({kind:"pointer",subject:"stand:checkout-fix",text:"…"})',
+    });
+  });
+
+  it('is what the tool lists its own function with, and no other name', () => {
+    const tool = new TeamNoteTool({} as never);
+    expect(tool.indexHint('team_note')).toEqual(teamNoteIndexHint());
+    expect(tool.indexHint('team_notes')).toBeNull();
+  });
+
+  it('shows a call the reader takes, and takes the other kinds with no subject', () => {
+    expect(
+      readTeamNote({
+        kind: 'pointer',
+        subject: 'stand:checkout-fix',
+        text: '…',
+      }),
+    ).toEqual({ kind: 'pointer', subject: 'stand:checkout-fix', text: '…' });
+    for (const kind of ['contract', 'decision', 'fact', 'pitfall']) {
+      expect(readTeamNote({ kind, text: 'x' })).toEqual({ kind, text: 'x' });
+    }
+  });
+});
 
 describe('readTeamNote', () => {
   it('reads a kind, trimmed text and an optional supersedes', () => {

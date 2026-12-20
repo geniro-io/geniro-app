@@ -35,7 +35,6 @@ import { type StatusTone } from './status-dot';
 import { Button } from './ui/button';
 import { FoldChevron } from './ui/fold-chevron';
 import { Menu } from './ui/menu';
-import { Spinner } from './ui/spinner';
 import { Switch } from './ui/switch';
 import { cn } from './ui/utils';
 import type { McpSignInClient } from './use-mcp-sign-in';
@@ -438,14 +437,10 @@ function RowAction({
         size="sm"
         className="shrink-0 gap-[4px] px-[6px] text-[11px]"
         title={'Sign in to ' + server.name}
-        disabled={signingIn}
+        busy={signingIn}
         onClick={() => onSignIn(server.name)}>
-        {signingIn ? (
-          <Spinner className="size-[12px] text-current" />
-        ) : (
-          <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
-        )}
-        {signingIn ? 'Signing in…' : 'Sign in'}
+        <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
+        Sign in
       </Button>
     );
   }
@@ -771,7 +766,7 @@ function geniroSignInAction(
       size="sm"
       className="shrink-0 gap-[4px] px-[6px] text-[11px]"
       title={'Sign in to ' + server.name}
-      disabled={signingIn}
+      busy={signingIn}
       onClick={onPress}>
       <LogIn aria-hidden="true" className="size-[12px] shrink-0" />
       {signInPress(server)}
@@ -1107,11 +1102,9 @@ export function McpListingActions({
           className="shrink-0 text-muted-foreground"
           aria-label="Refresh MCP servers"
           title="Reconnect — re-dial each server and re-check its health"
-          disabled={loading}
+          busy={loading}
           onClick={onRefresh}>
-          <RefreshCw
-            className={cn('size-[14px] shrink-0', loading && 'animate-spin')}
-          />
+          <RefreshCw className="size-[14px] shrink-0" />
         </Button>
       ) : null}
     </span>

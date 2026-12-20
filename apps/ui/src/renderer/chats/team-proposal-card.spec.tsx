@@ -123,6 +123,11 @@ const memberRow = (el: HTMLElement, id: string): HTMLElement =>
     '[data-member="' + id + '"], [data-agent="' + id + '"]',
   )!;
 
+const runOf = (row: HTMLElement): string =>
+  [...row.querySelectorAll('[data-slot="member-run-item"]')]
+    .map((item) => item.textContent.replace(/·$/, ''))
+    .join(' · ');
+
 const openMember = (el: HTMLElement, id: string): void => {
   const press = memberRow(el, id).querySelector<HTMLButtonElement>(
     'button[aria-expanded]',
@@ -221,7 +226,7 @@ describe('a card that sets a picture', () => {
     const created = await shown({ input: NEW_PICTURED_ON_PROFILE_PROPOSAL });
     const row = memberRow(created, 'reviewer');
     expect(portraitSrc(row)).toContain(PROPOSED_PICTURE_ID);
-    expect(row.textContent).toContain('· Profile Work account');
+    expect(runOf(row)).toContain('· Profile Work account');
   });
 
   it('sends the square before the approval, with the note typed', async () => {
@@ -401,9 +406,7 @@ describe('TeamProposalCard', () => {
     };
     const el = render(card({ input }));
 
-    expect(memberRow(el, 'coder').textContent).toContain(
-      '· Profile Work account',
-    );
+    expect(runOf(memberRow(el, 'coder'))).toContain('· Profile Work account');
     expect(
       others.map(({ id }) =>
         memberRow(el, id as string).textContent?.includes('Profile'),
@@ -1706,15 +1709,15 @@ describe('run_team cards', () => {
     expect(plan.querySelectorAll('li')).toHaveLength(3);
     expect(plan.textContent).toContain('This chat merges the two results');
     expect(memberRow(el, 'agent').textContent).toContain('This chat');
-    expect(memberRow(el, 'agent').textContent).toContain('claude · default');
+    expect(runOf(memberRow(el, 'agent'))).toContain('claude · default');
     expect(memberRow(el, 'agent').textContent).toContain(
       'Coordinates the team',
     );
     expect(memberRow(el, 'coder').textContent).toContain(
       'Task Change the parser and the card',
     );
-    expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
-    expect(memberRow(el, 'reviewer').textContent).toContain(
+    expect(runOf(memberRow(el, 'coder'))).toContain('claude · sonnet');
+    expect(runOf(memberRow(el, 'reviewer'))).toContain(
       'codex · default · Profile Manifest lab',
     );
     expect(memberRow(el, 'coder').textContent).not.toContain('Profile');
@@ -1723,6 +1726,42 @@ describe('run_team cards', () => {
     );
     expect(buttonNamed(el, 'Start')?.disabled).toBe(false);
     expect(buttonNamed(el, 'Decline')).toBeDefined();
+  });
+
+  it('names the default profile on an agent the card says runs there, and none on a card raised before profiles', () => {
+    const start = RUN_START_PROPOSAL as {
+      lead: object;
+      members: { member: object; task: string }[];
+    };
+    const el = render(
+      card({
+        toolName: RUN_TEAM,
+        input: {
+          ...start,
+          lead: { ...start.lead, profile: null },
+          members: [
+            {
+              ...start.members[0]!,
+              member: { ...start.members[0]!.member, profile: null },
+            },
+            start.members[1]!,
+          ],
+        },
+      }),
+    );
+
+    expect(runOf(memberRow(el, 'agent'))).toContain(
+      'claude · default · Profile default',
+    );
+    expect(runOf(memberRow(el, 'coder'))).toContain(
+      'claude · sonnet · Profile default',
+    );
+    expect(runOf(memberRow(el, 'reviewer'))).toContain(
+      'codex · default · Profile Manifest lab',
+    );
+    expect(memberRow(render(startCard()), 'coder').textContent).not.toContain(
+      'Profile',
+    );
   });
 
   it('sends Start, and Decline with its note', () => {
@@ -1816,6 +1855,37 @@ describe('run_team cards', () => {
     delete (Element.prototype as Partial<Element>).scrollIntoView;
   });
 
+  it('names the profile an updated agent runs on when only its model changes, the default one included, and none on a card raised before the field', () => {
+    const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
+    const modelOnly = (
+      memberId: string,
+      extra: Record<string, unknown>,
+    ): Record<string, unknown> => ({
+      op: 'update',
+      memberId,
+      name: memberId,
+      fields: [{ field: 'model', before: 'sonnet', after: 'opus' }],
+      task: null,
+      ...extra,
+    });
+    const rowOf = (extra: Record<string, unknown>): string =>
+      memberRow(
+        render(
+          card({
+            toolName: RUN_TEAM,
+            input: { ...input, changes: [modelOnly('coder', extra)] },
+          }),
+        ),
+        'coder',
+      ).textContent ?? '';
+
+    expect(rowOf({ profile: 'Work account' })).toContain(
+      'Profile Work account',
+    );
+    expect(rowOf({ profile: null })).toContain('Profile default');
+    expect(rowOf({})).not.toContain('Profile');
+  });
+
   it('names a model change as was → now, and quotes a long instruction change as an excerpt', () => {
     const input = RUN_CHANGE_PROPOSAL as { changes: Record<string, unknown>[] };
     const before = 'Stay in the parser. '.repeat(20) + 'Ask first.';
@@ -1871,7 +1941,7 @@ describe('run_team cards', () => {
     expect(el.querySelectorAll('[data-slot="run-team-plan"] li')).toHaveLength(
       3,
     );
-    expect(memberRow(el, 'coder').textContent).toContain('claude · sonnet');
+    expect(runOf(memberRow(el, 'coder'))).toContain('claude · sonnet');
     expect(el.querySelector('[data-slot="receipt"] button')).toBeNull();
   });
 

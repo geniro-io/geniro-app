@@ -49,6 +49,7 @@ export class ArtifactPageService {
             key,
           ),
           this.store.kind(runId, artifactId, key),
+          this.store.format(runId, artifactId, key, version),
         );
   }
 
@@ -148,6 +149,7 @@ export class ArtifactPageService {
       : renderArtifactDocument(
           this.inline(runId, artifactId, key, html),
           this.store.kind(runId, artifactId, key),
+          this.store.format(runId, artifactId, key, version),
         );
   }
 }

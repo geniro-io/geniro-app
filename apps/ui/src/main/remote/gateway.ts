@@ -32,6 +32,7 @@ import { isAllowedHost } from './host-guard';
 import { buildRemoteLinks } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
+import { RemoteEvents } from './remote-events';
 import {
   createRemoteRoutes,
   parseCookies,
@@ -130,6 +131,8 @@ export interface GatewayOptions {
    * is exactly as narrow as it was before this existed.
    */
   extraAllowedHosts?: () => readonly string[];
+  /** What the event streams of paired devices are told; defaults to a fresh one. */
+  events?: RemoteEvents;
 }
 
 /**
@@ -160,12 +163,15 @@ export class RemoteGateway {
     { deviceId: string; upgrade: ProxiedUpgrade }
   >();
   private readonly routes: ReturnType<typeof createRemoteRoutes>;
+  private readonly events: RemoteEvents;
 
   constructor(private readonly options: GatewayOptions) {
+    this.events = options.events ?? new RemoteEvents();
     this.routes = createRemoteRoutes({
       pairing: options.pairing,
       deviceRegistry: options.deviceRegistry,
       ipcRegistry: options.ipcRegistry,
+      events: this.events,
     });
   }
 
@@ -224,10 +230,10 @@ export class RemoteGateway {
   }
 
   /**
-   * Ends every proxied `/ws` a device holds open. Revoking a device removes
-   * its registry row, which refuses its NEXT request — but a socket is
-   * authorized once, at the handshake, so one already open would otherwise
-   * outlive the revoke with the daemon's own credential behind it.
+   * Ends every proxied `/ws` and event stream a device holds open. Revoking a
+   * device removes its registry row, which refuses its NEXT request — but a
+   * socket is authorized once, at the handshake, so one already open would
+   * otherwise outlive the revoke with the daemon's own credential behind it.
    */
   disconnectDevice(deviceId: string): void {
     for (const entry of this.upgrades.values()) {
@@ -235,6 +241,7 @@ export class RemoteGateway {
         entry.upgrade.close();
       }
     }
+    this.events.closeDevice(deviceId);
   }
 
   /** The bound port, or `null` when the server is not listening. */

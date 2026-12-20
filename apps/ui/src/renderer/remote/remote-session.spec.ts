@@ -9,6 +9,7 @@ import {
 import {
   isRemoteRuntime,
   macAnswers,
+  readPairing,
   readSession,
   submitPairingCode,
 } from './remote-session';
@@ -193,5 +194,62 @@ describe('submitPairingCode', () => {
     const result = await submitPairingCode('123456');
     expect(result.ok).toBe(false);
     expect((result as { message: string }).message.length).toBeGreaterThan(0);
+  });
+});
+
+describe('readPairing', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    [
+      'paired',
+      'paired',
+      jsonResponse(200, { paired: true, deviceId: 'phone' }),
+    ],
+    [
+      'paired: false',
+      'unpaired',
+      jsonResponse(200, { paired: false, deviceId: null }),
+    ],
+    ['a 401', 'unpaired', jsonResponse(401, {})],
+    ['a 403', 'unpaired', jsonResponse(403, {})],
+    ['a 502', 'unknown', jsonResponse(502, {})],
+    ['a body that names no pairing', 'unknown', jsonResponse(200, {})],
+  ])('reads %s as %s', async (_label, expected, response) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response));
+
+    await expect(readPairing()).resolves.toBe(expected);
+  });
+
+  it('reads a request that reached nothing as unknown, never unpaired', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockRejectedValue(new TypeError('Load failed')),
+    );
+
+    await expect(readPairing()).resolves.toBe('unknown');
+  });
+
+  it('gives up on a session that does not answer within four seconds, as unknown', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_resolve, reject) => {
+            init.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          }),
+      ),
+    );
+
+    const answer = readPairing();
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    await expect(answer).resolves.toBe('unknown');
   });
 });

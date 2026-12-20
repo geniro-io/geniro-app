@@ -36,6 +36,9 @@ export const REMOTE_ROUTE_PAIR = `${REMOTE_ROUTE_PREFIX}/pair`;
 export const REMOTE_ROUTE_BRIDGE = `${REMOTE_ROUTE_PREFIX}/bridge`;
 export const REMOTE_ROUTE_EVENTS = `${REMOTE_ROUTE_PREFIX}/events`;
 
+/** The `REMOTE_ROUTE_EVENTS` event carrying `{phase}`, what `onDaemonStarting` tells a Mac window. */
+export const REMOTE_EVENT_DAEMON_STARTING = 'daemon-starting';
+
 /** One device that has paired, as the registry stores it. */
 export interface RemoteDevice {
   /** Opaque id, minted with the device's session token. */

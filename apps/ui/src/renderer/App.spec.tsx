@@ -1911,6 +1911,50 @@ describe('App — the connection banner’s Retry', () => {
     expect(container.textContent).toContain(CONNECTION_STARTING);
   });
 
+  it('on a paired device, tries its socket again at once when a start asked for elsewhere brought the service back', async () => {
+    runtimeOverride.remote = true;
+    let follow: ((phase: DaemonStartPhase) => void) | null = null;
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      onDaemonStarting: (listener) => {
+        follow = listener;
+        return () => undefined;
+      },
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.withResolvers<Response>().promise),
+    );
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+    const client = [...daemonClients.live].at(-1) as {
+      events: { onError?: (message: string) => void };
+    };
+    await act(async () => {
+      client.events.onError?.('websocket error (192.168.1.20:47616)');
+    });
+    await flush();
+    const before = daemonClients.reconnectsNow;
+
+    await act(async () => {
+      follow?.('starting');
+    });
+    expect(container.textContent).toContain(CONNECTION_STARTING);
+    expect(daemonClients.reconnectsNow).toBe(before);
+
+    await act(async () => {
+      follow?.('started');
+    });
+    expect(daemonClients.reconnectsNow).toBe(before + 1);
+    expect(container.textContent).toContain(CONNECTION_STARTING);
+  });
+
   it('asks main to sweep the autopilot on a project change the Mac window hears, never on a text edit', async () => {
     runtimeOverride.remote = false;
     const nudgeAutopilot = vi.fn(() => Promise.resolve());

@@ -107,11 +107,6 @@ const messagesBlock = (): HTMLElement | null =>
     '[data-slot="thread-question-context-messages"]',
   );
 
-const messagesToggle = (): HTMLButtonElement =>
-  container.querySelector<HTMLButtonElement>(
-    '[data-slot="thread-question-context-messages-toggle"]',
-  )!;
-
 const settle = (): Promise<void> =>
   act(async () => {
     await Promise.resolve();

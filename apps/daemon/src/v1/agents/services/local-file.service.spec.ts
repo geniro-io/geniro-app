@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -280,9 +281,9 @@ describe('LocalFileService.read — confirmation', () => {
     writeFileSync(path, 'first');
     const files = service();
     const token = files.read('run:a', path, [inside]).confirmToken!;
-    rmSync(path);
-    writeFileSync(join(outside, 'other.md'), 'filler');
-    writeFileSync(path, 'second');
+    const replacement = join(outside, 'other.md');
+    writeFileSync(replacement, 'second');
+    renameSync(replacement, path);
 
     expect(files.read('run:a', path, [inside], { confirm: token }).state).toBe(
       'confirm',

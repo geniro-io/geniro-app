@@ -527,6 +527,34 @@ export class RunProcessReaper {
   }
 
   /**
+   * Stop processes a caller has confirmed as the run's own on a fresh reading —
+   * the groups a session recorded for one command, or the run's
+   * {@link stopCandidates} — each re-confirmed by its start time before either
+   * signal. Resolves to the pids that took the SIGTERM.
+   */
+  async stopConfirmed(
+    runId: string,
+    rows: readonly PlainProcess[],
+  ): Promise<number[]> {
+    const { targets, overCap } = capSelection(
+      rows.map((row) => ({ ...row, env: null })),
+    );
+    if (overCap !== null) {
+      throw new BadRequestException(
+        'RUN_PROCESS_CAP',
+        'too many processes belong to this thread; stopped none',
+      );
+    }
+    return pidsOf(
+      await this.stopTargets(
+        targets.map((row) => ({ row, runId })),
+        [runId],
+        true,
+      ),
+    );
+  }
+
+  /**
    * The run's processes, the usage table and the live CLI roots, all read
    * fresh — refused rather than guessed at when either table is unreadable,
    * the run is over the cap, or a root is missing from the usage table.

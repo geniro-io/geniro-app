@@ -902,9 +902,10 @@ function CallTotals({
  * One call's stats — the agent and model it ran on, its clock, its context ring
  * and its spend — drawn on its own row of the team activity block: the agent on
  * the title line beside the state, the readings on the detail line under both;
- * on a phone they share a line under the title, wrapping when too wide. The
- * clock ends its line at the row's right edge, so the context and the spend
- * arriving never move it.
+ * on a phone they share one line under the title that never wraps: a model too
+ * long for it gives way to the readings with an ellipsis. The clock ends its
+ * line at the row's right edge, so the context and the spend arriving never
+ * move it.
  */
 function CallStatsCluster({
   block,
@@ -965,9 +966,9 @@ function CallStatsCluster({
       data-slot="call-header-figures"
       className={cn(
         'contents max-sm:flex max-sm:shrink-0 max-sm:items-center max-sm:gap-[8px]',
-        // Two 16px lines on a phone, so a model that does not fit adds 12px, not a whole line.
+        // One 20px line on a phone: a long model gives way with an ellipsis, the readings never do.
         modelName !== null &&
-          'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:flex-wrap max-sm:content-center max-sm:justify-end max-sm:gap-y-0',
+          'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:justify-end',
       )}>
       <span
         data-slot="call-header-agent-line"
@@ -979,7 +980,7 @@ function CallStatsCluster({
             className={
               modelName === null
                 ? undefined
-                : 'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px]'
+                : 'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px] max-sm:overflow-hidden'
             }>
             {agentBadge === null ? null : (
               <span className="shrink-0">{agentBadge}</span>
@@ -997,7 +998,7 @@ function CallStatsCluster({
           data-slot="call-header-readings"
           className={cn(
             'col-span-2 flex items-center gap-[8px] justify-self-end text-[12px] text-hint',
-            modelName !== null && 'max-sm:h-[16px]',
+            modelName !== null && 'max-sm:h-[16px] max-sm:shrink-0',
           )}>
           {readings.contextFigures}
           <CallClock

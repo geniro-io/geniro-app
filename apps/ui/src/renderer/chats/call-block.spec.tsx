@@ -4620,14 +4620,40 @@ describe('the model a call’s callee runs on', () => {
     expect(chip()?.getAttribute('title')).toBe('Pool member 1 of 2');
   });
 
-  it('lets a phone row with a model wrap into two short lines, and leaves a row with none as it was', async () => {
+  it('keeps a phone row with a model on one line, the model giving way with an ellipsis and the readings never, and leaves a row with none as it was', async () => {
     const { api } = agentsApiStub();
-    const cluster = (): DOMTokenList =>
-      container.querySelector('[data-slot="call-header-figures"]')!.classList;
-    await render(api, { ...makeBlock(), member: 1 }, POOLED);
-    expect(cluster().contains('max-sm:flex-wrap')).toBe(true);
-    expect(cluster().contains('max-sm:gap-y-0')).toBe(true);
+    const classes = (selector: string): DOMTokenList =>
+      container.querySelector(selector)!.classList;
+    const measured: CalleeReading = {
+      contextTokens: 436_100,
+      contextWindowTokens: 1_000_000,
+      model: {
+        model: 'claude-sonnet-5-5',
+        poolMember: 1,
+        fromLatestCall: true,
+      },
+    };
+    await render(api, { ...makeBlock(), member: 1 }, POOLED, measured);
+    const cluster = classes('[data-slot="call-header-figures"]');
+    expect(cluster.contains('max-sm:flex-wrap'), 'it never wraps').toBe(false);
+    expect(cluster.contains('max-sm:shrink')).toBe(true);
+    expect(cluster.contains('max-sm:min-w-0')).toBe(true);
+    expect(chip()!.classList.contains('min-w-0')).toBe(true);
+    expect(chip()!.classList.contains('shrink')).toBe(true);
+    expect(chip()!.classList.contains('max-sm:overflow-hidden')).toBe(true);
     expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(true);
+    expect(classes('[data-slot="call-model"]').contains('truncate')).toBe(true);
+    expect(classes('[data-slot="call-model"]').contains('min-w-0')).toBe(true);
+    expect(
+      classes('[data-slot="call-header-readings"]').contains('max-sm:shrink-0'),
+      'the readings keep their width',
+    ).toBe(true);
+    expect(chip()!.getAttribute('title')).toBe(
+      'Pool member 1 of 2 · Sonnet 5.5',
+    );
+    expect(chip()!.getAttribute('aria-label')).toBe(
+      'Pool member 1 of 2 · Sonnet 5.5',
+    );
 
     await render(
       api,
@@ -4647,9 +4673,16 @@ describe('the model a call’s callee runs on', () => {
           },
         ],
       ]),
+      { contextTokens: 436_100, contextWindowTokens: 1_000_000 },
     );
-    expect(cluster().contains('max-sm:flex-wrap')).toBe(false);
+    const plain = classes('[data-slot="call-header-figures"]');
+    expect(plain.contains('max-sm:shrink')).toBe(false);
+    expect(plain.contains('max-sm:min-h-[20px]')).toBe(false);
     expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(false);
+    expect(chip()!.classList.contains('max-sm:overflow-hidden')).toBe(false);
+    expect(
+      classes('[data-slot="call-header-readings"]').contains('max-sm:shrink-0'),
+    ).toBe(false);
   });
 
   it('asks the model menu once for all the rows of one CLI', async () => {

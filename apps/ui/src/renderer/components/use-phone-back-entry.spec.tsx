@@ -9,6 +9,7 @@ import {
   FRAME_STEP_MS,
   HISTORY_CAP,
   usePhoneBackEntry,
+  usePhoneBackHold,
 } from './use-phone-back-entry';
 
 (
@@ -403,6 +404,106 @@ describe('usePhoneBackEntry', () => {
 
     expect(push).toHaveBeenCalledTimes(2);
     await systemBack();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('usePhoneBackHold', () => {
+  function Held({ hold, onBack }: { hold: boolean; onBack: () => void }): null {
+    back = usePhoneBackEntry('chats', true, onBack);
+    usePhoneBackHold(hold);
+    return null;
+  }
+
+  async function drawHeld(hold: boolean, onBack: () => void): Promise<void> {
+    await act(async () => {
+      root.render(<Held hold={hold} onBack={onBack} />);
+    });
+  }
+
+  /** The platform back, then the task after its dispatch, where a held page takes its entry again. */
+  const heldBack = async (): Promise<void> => {
+    await systemBack();
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  };
+
+  const pageToken = (): unknown =>
+    (history.state as Record<string, unknown> | null)?.geniroPhonePage;
+
+  it('closes no page on the platform back while held, and keeps the page’s entry for every back after', async () => {
+    const onBack = vi.fn();
+    await drawHeld(true, onBack);
+    const token = pageToken();
+    const length = history.length;
+
+    await heldBack();
+    await heldBack();
+
+    expect(onBack).not.toHaveBeenCalled();
+    expect(pageToken()).toBe(token);
+    expect(history.length).toBe(length);
+  });
+
+  it('closes the page on the first back once the hold ends, with no entry of the hold left to pop', async () => {
+    const onBack = vi.fn();
+    await drawHeld(true, onBack);
+    await heldBack();
+
+    await drawHeld(false, onBack);
+    await systemBack();
+
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(pageToken()).toBeUndefined();
+  });
+
+  it('pushes nothing while no back comes, so a hold that starts and ends leaves the history as it was', async () => {
+    await drawHeld(false, vi.fn());
+    const push = vi.spyOn(history, 'pushState');
+    const go = vi.spyOn(history, 'back');
+
+    await drawHeld(true, vi.fn());
+    await drawHeld(false, vi.fn());
+
+    expect(push).not.toHaveBeenCalled();
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it('keeps a page stacked over another through a held back, whichever hook hears the pop first', async () => {
+    const closeTeam = vi.fn();
+    const closeMember = vi.fn();
+    function Stack({ member, hold }: { member: boolean; hold: boolean }): null {
+      usePhoneBackEntry('member', member, closeMember);
+      usePhoneBackEntry('team', true, closeTeam, { stackedOwners: ['member'] });
+      usePhoneBackHold(hold);
+      return null;
+    }
+    const drawStack = async (member: boolean, hold: boolean): Promise<void> => {
+      await act(async () => {
+        root.render(<Stack member={member} hold={hold} />);
+      });
+    };
+    await drawStack(false, false);
+    await drawStack(true, true);
+
+    await heldBack();
+    await drawStack(true, false);
+    await systemBack();
+    await systemBack();
+
+    expect(closeMember).toHaveBeenCalledTimes(1);
+    expect(closeTeam).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the page’s own back alone while held: the app’s ‹ still closes it once', async () => {
+    const onBack = vi.fn();
+    await drawHeld(true, onBack);
+
+    await afterPopstate(() => back(), 'the page’s own back');
+
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 });

@@ -44,7 +44,8 @@ export function McpServerReviewDialog({
   return (
     <Dialog
       open
-      onClose={busy ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={busy}
       title={`Review ${server.name}`}>
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">

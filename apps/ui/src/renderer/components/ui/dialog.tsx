@@ -7,7 +7,11 @@ import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
-import { phoneBackSettling, usePhoneBackEntry } from '../use-phone-back-entry';
+import {
+  phoneBackSettling,
+  usePhoneBackEntry,
+  usePhoneBackHold,
+} from '../use-phone-back-entry';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
@@ -180,11 +184,10 @@ export function Dialog({
    * A request of the dialog's own is on its way, so closing it now would lose
    * the answer. The ✕ is held like a busy button (dimmed, `aria-disabled`,
    * still focusable and the same size), and Escape, a backdrop press and a
-   * press on the phone's tab bar close nothing until it is false again. It
-   * holds only what this dialog closes itself: a viewer's own history entry
-   * (or the one of a dialog inside a viewer) is not popped while held, but the
-   * platform's Back on a phone still leaves the page under an ordinary dialog
-   * and takes the dialog with it when that page unmounts.
+   * press on the phone's tab bar close nothing until it is false again. The
+   * platform's Back on a phone closes nothing either: the page whose entry it
+   * popped (an open thread, a Settings section, a sheet, a viewer) takes that
+   * entry again, so the dialog stays on it (`usePhoneBackHold`).
    */
   closeHeld?: boolean;
 }): React.JSX.Element | null {
@@ -194,6 +197,7 @@ export function Dialog({
   const isViewer = fullScreen || viewer;
   const [leaving, setLeaving] = React.useState(false);
   const holdsEntry = open && dismissible && (isViewer || insideViewer);
+  usePhoneBackHold(open && closeHeld);
   const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
   const close = usePhoneBackEntry(
     FULL_SCREEN_BACK_OWNER,

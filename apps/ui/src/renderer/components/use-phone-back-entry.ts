@@ -174,6 +174,35 @@ export function afterPhoneBackSettles(run: () => void): void {
   afterSettled.push(run);
 }
 
+/** How many open dialogs hold their close for a request of their own right now. */
+let backHolds = 0;
+
+/**
+ * While `active`, the platform's Back closes no page: the page whose entry it
+ * popped takes that entry again at once, so a dialog waiting on its own
+ * request (`Dialog`'s `closeHeld`) stays mounted on the page under it and a
+ * second request cannot be sent from a dialog opened again. Nothing is pushed
+ * while no Back comes, so nothing is left to pop once the hold ends.
+ */
+export function usePhoneBackHold(active: boolean): void {
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
+    backHolds += 1;
+    return () => {
+      backHolds -= 1;
+    };
+  }, [active]);
+}
+
+/** The state of the page entry above `under`, as the push wrote it. */
+function pageOver(under: EntryState, token: string): EntryState {
+  const rest: Record<string, unknown> = { ...under };
+  Reflect.deleteProperty(rest, UNDER);
+  return { ...rest, [PAGE]: token, [STACK]: [...stackOf(rest), token] };
+}
+
 function entryState(): EntryState {
   const state: unknown = history.state;
   return typeof state === 'object' && state !== null
@@ -432,6 +461,25 @@ export function usePhoneBackEntry(
           poppingRef.current = true;
           goBack(1);
         }
+        return;
+      }
+      if (landedUnder && backHolds > 0) {
+        // Taken back after the dispatch, so every hook reads the entry Back landed on.
+        const token = tokenRef.current;
+        setTimeout(() => {
+          const current = entryState();
+          if (
+            token !== null &&
+            openRef.current &&
+            pushedRef.current &&
+            tokenRef.current === token &&
+            current?.[UNDER] === token
+          ) {
+            history.pushState(pageOver(current, token), '');
+          } else {
+            letGo();
+          }
+        }, 0);
         return;
       }
       letGo();

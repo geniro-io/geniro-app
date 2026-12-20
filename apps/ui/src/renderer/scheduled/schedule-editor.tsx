@@ -197,7 +197,8 @@ export function ScheduleEditor({
   return (
     <Dialog
       open
-      onClose={saving ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={saving}
       fullScreen={phone}
       title={title}
       className="max-w-[540px]">

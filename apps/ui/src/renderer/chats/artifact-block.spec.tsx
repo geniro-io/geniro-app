@@ -728,7 +728,7 @@ describe('ArtifactCard — the phone menu’s Save while a save is on its way', 
     });
   }
 
-  it('holds the row, naming why, so a second press cannot start a second save, and offers it again once the file is written', async () => {
+  it('holds the row, showing why in its icon and not in words that would widen the menu, so a second press cannot start a second save, and offers it again once the file is written', async () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn((query: string) => ({
@@ -744,6 +744,7 @@ describe('ArtifactCard — the phone menu’s Save while a save is on its way', 
     await render();
 
     await openMenu();
+    expect(saveRow()!.querySelector('[data-slot="spinner"]')).toBeNull();
     await act(async () => {
       saveRow()!.click();
     });
@@ -751,7 +752,12 @@ describe('ArtifactCard — the phone menu’s Save while a save is on its way', 
 
     await openMenu();
     expect(saveRow()!.disabled).toBe(true);
-    expect(saveRow()!.textContent).toContain('Saving…');
+    expect(saveRow()!.title).toBe('Saving…');
+    expect(saveRow()!.textContent).toBe('Save as an HTML file');
+    expect(
+      saveRow()!.querySelector('[data-slot="spinner"]')?.className,
+    ).toContain('size-[14px]');
+    expect(saveRow()!.querySelector('[data-slot="menu-item-hint"]')).toBeNull();
     await act(async () => {
       saveRow()!.click();
     });
@@ -762,7 +768,8 @@ describe('ArtifactCard — the phone menu’s Save while a save is on its way', 
       panel.settle({ saved: true, path: '/tmp/Migration-plan.html' });
     });
     expect(saveRow()!.disabled).toBe(false);
-    expect(saveRow()!.textContent).not.toContain('Saving…');
+    expect(saveRow()!.title).toBe('');
+    expect(saveRow()!.querySelector('[data-slot="spinner"]')).toBeNull();
     await act(async () => {
       saveRow()!.click();
     });

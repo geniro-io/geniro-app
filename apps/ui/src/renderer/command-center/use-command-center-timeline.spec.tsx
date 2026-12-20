@@ -271,7 +271,7 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
     expect(state.hasMore).toBe(true);
   });
 
-  it('drops an older page whose place in the list moved while it was on its way', async () => {
+  it('keeps the older page, and the list whole, when the refresh that landed first carried new events', async () => {
     const { reads, board } = await open();
     await act(async () => state.loadOlder());
     await boardChangesAndNewestReadStarts(board);
@@ -289,14 +289,58 @@ describe('useCommandCenterTimeline — the newest page and older pages', () => {
           ),
         );
     });
+    expect(state.events.map((item) => item.id)).toEqual([
+      'e5',
+      'e4',
+      'e3',
+      'e2',
+    ]);
+    expect(state.loadingOlder).toBe(true);
+
     await act(async () => {
       reads
         .read(1)
         .answer(pageOf([event('e1', '2026-11-17T10:00:00.000Z')], null));
     });
 
-    expect(state.events.map((item) => item.id)).toEqual(['e5', 'e4']);
-    expect(state.hasMore).toBe(true);
+    expect(state.events.map((item) => item.id)).toEqual([
+      'e5',
+      'e4',
+      'e3',
+      'e2',
+      'e1',
+    ]);
+    expect(state.hasMore).toBe(false);
     expect(state.loadingOlder).toBe(false);
+  });
+
+  it('reads below the same rows again after an older read failed behind a refresh that carried new events', async () => {
+    const { reads, board } = await open();
+    await act(async () => state.loadOlder());
+    await boardChangesAndNewestReadStarts(board);
+    await act(async () => {
+      reads
+        .read(2)
+        .answer(
+          pageOf(
+            [
+              event('e5', '2026-11-17T14:00:00.000Z'),
+              event('e4', '2026-11-17T13:00:00.000Z'),
+            ],
+            '2026-11-17T13:00:00.000Z',
+          ),
+        );
+    });
+    await act(async () => {
+      reads.read(1).fail(new Error('boom'));
+    });
+    expect(state.error).toContain('boom');
+
+    await act(async () => state.loadOlder());
+
+    expect(reads.read(3).request).toEqual({
+      before: '2026-11-17T11:00:00.000Z',
+      limit: 100,
+    });
   });
 });

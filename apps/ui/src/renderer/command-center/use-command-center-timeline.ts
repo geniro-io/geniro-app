@@ -62,12 +62,6 @@ export function useCommandCenterTimeline(
   const generation = useRef(0);
   const olderLoaded = useRef(false);
   const loadingOlderRef = useRef(false);
-  const nextBeforeRef = useRef<string | null>(null);
-
-  const moveCursor = (next: string | null): void => {
-    nextBeforeRef.current = next;
-    setNextBefore(next);
-  };
 
   const readNewest = useLatestCallback(() => {
     const mine = ++generation.current;
@@ -77,11 +71,12 @@ export function useCommandCenterTimeline(
         if (mine !== generation.current) {
           return;
         }
-        setEvents((held) =>
-          mergeNewestPage(held, page.events, !olderLoaded.current),
-        );
-        if (!olderLoaded.current) {
-          moveCursor(page.nextBefore);
+        // An older page on its way joins the rows already read, so the newest
+        // page merges into them and the cursor it was sent under stays.
+        const whole = !olderLoaded.current && !loadingOlderRef.current;
+        setEvents((held) => mergeNewestPage(held, page.events, whole));
+        if (whole) {
+          setNextBefore(page.nextBefore);
         }
         setAnswered(true);
         setError(null);
@@ -94,19 +89,14 @@ export function useCommandCenterTimeline(
   }, [apis]);
 
   const loadOlder = useLatestCallback(() => {
-    const before = nextBeforeRef.current;
-    if (before === null || loadingOlderRef.current) {
+    if (nextBefore === null || loadingOlderRef.current) {
       return;
     }
     loadingOlderRef.current = true;
     setLoadingOlder(true);
-    const stale = (): boolean => nextBeforeRef.current !== before;
     void apis.commandCenter
-      .listCommandCenterTimeline({ before, limit: PAGE_SIZE })
+      .listCommandCenterTimeline({ before: nextBefore, limit: PAGE_SIZE })
       .then((page) => {
-        if (stale()) {
-          return;
-        }
         olderLoaded.current = true;
         setEvents((held) => {
           const ids = new Set(held.map((event) => event.id));
@@ -115,19 +105,17 @@ export function useCommandCenterTimeline(
             ...page.events.filter((event) => !ids.has(event.id)),
           ];
         });
-        moveCursor(page.nextBefore);
+        setNextBefore(page.nextBefore);
         setError(null);
       })
       .catch((err: unknown) => {
-        if (!stale()) {
-          setError(describeDaemonError(err));
-        }
+        setError(describeDaemonError(err));
       })
       .finally(() => {
         loadingOlderRef.current = false;
         setLoadingOlder(false);
       });
-  }, [apis]);
+  }, [apis, nextBefore]);
 
   useEffect(() => {
     if (!open) {

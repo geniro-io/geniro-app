@@ -8800,9 +8800,8 @@ export function Chats({
   }, [threadOpening, activeRunId]);
   const moveNewFrom = useLatestCallback((seq: number): void => {
     const scroller = transcriptEndRef.current?.parentElement;
-    if (settlingRef.current === null) {
-      placeRef.current = scroller ? readReadingPlace(scroller) : null;
-    }
+    placeRef.current =
+      settlingRef.current ?? (scroller ? readReadingPlace(scroller) : null);
     setReadFrom((held) => {
       const opening = readOpeningRef.current.opening;
       return {

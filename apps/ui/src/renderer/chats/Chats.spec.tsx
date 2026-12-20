@@ -4322,6 +4322,37 @@ describe('Chats transcript auto-scroll', () => {
       expect(dividers(container)).toBe(1);
       expect(rowAfterLine(container)).toContain('row 9');
     });
+
+    it('pays back a line that stood above the view when the scroller regains its size before the commit that moves the line', async () => {
+      await withResizeObserverStub(async (resize) => {
+        const { container, scroller, emitItem } = await openWithStoredMark(6);
+        const state = { top: 0, height: 1000, view: 400 };
+        wireScroller(scroller, state);
+        await withLayoutModel(container, scroller, state, async (viewTop) => {
+          readerGoesTo(scroller, state, 400);
+          const before = viewTop(5);
+
+          await showPage('hidden');
+          await act(async () => {
+            emitItem(msg(7, 'assistant', 'row 7'));
+          });
+          state.view = 40;
+          Object.defineProperty(document, 'visibilityState', {
+            value: 'visible',
+            configurable: true,
+          });
+          await act(async () => {
+            document.dispatchEvent(new Event('visibilitychange'));
+            state.view = 400;
+            await resize();
+          });
+
+          expect(rowAfterLine(container)).toContain('row 7');
+          expect(viewTop(5)).toBe(before);
+          expect(state.top).toBe(400 - 44);
+        });
+      });
+    });
   });
 
   const jumpControl = (container: HTMLElement): HTMLButtonElement | null =>

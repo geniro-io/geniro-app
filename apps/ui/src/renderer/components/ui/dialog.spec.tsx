@@ -1111,6 +1111,13 @@ describe('Dialog — the phone tab bar', () => {
 
     expect(overlayOf().classList).toContain('max-sm:bottom-tab-bar');
     expect(overlayOf().classList).toContain('max-sm:h-auto');
+    expect(overlayOf().classList).not.toContain(
+      'max-sm:top-[var(--visible-viewport-top,0px)]',
+    );
+    expect(overlayOf().classList).not.toContain(
+      'max-sm:h-[var(--visible-viewport-height,100%)]',
+    );
+    expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(false);
   });
 
   it('reaches the bottom edge while the keyboard is up', () => {
@@ -1136,6 +1143,42 @@ describe('Dialog — the phone tab bar', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it.each([
+    ['a full-screen dialog', true],
+    ['a card', false],
+  ])(
+    'stands over the part of the window the keyboard leaves visible while it is up: %s',
+    (_name, fullScreen) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: query === '(pointer: coarse)',
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+      try {
+        renderPhoneDialog({ fullScreen });
+        act(() => {
+          container
+            .querySelector<HTMLTextAreaElement>('[data-slot="composer"]')!
+            .focus();
+        });
+
+        expect(overlayOf().classList).toContain(
+          'max-sm:top-[var(--visible-viewport-top,0px)]',
+        );
+        expect(overlayOf().classList).toContain(
+          'max-sm:h-[var(--visible-viewport-height,100%)]',
+        );
+        expect(overlayOf().classList).toContain('inset-0');
+        expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('dims the tab bar under it with its scrim, which a press goes through', () => {
     renderPhoneDialog({ fullScreen: true });

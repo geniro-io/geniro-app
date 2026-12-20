@@ -1077,6 +1077,10 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
       });
       await h.runtime.check(null, 'linear');
       h.pool.connectTimeoutMs = 10_000;
+      const tries = vi.spyOn(
+        h.runtime as unknown as { runCheck: () => Promise<void> },
+        'runCheck',
+      );
 
       for (const runId of ['run-1', 'run-2', 'run-1']) {
         const started = Date.now();
@@ -1084,7 +1088,10 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
         expect(Date.now() - started).toBeLessThan(1_000);
       }
       // One try is out at a time, so the three turns share it.
-      expect(silent.requests()).toHaveLength(2);
+      expect(tries).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(silent.requests()).toHaveLength(2), {
+        timeout: 4_000,
+      });
     } finally {
       await silent.close();
     }
@@ -1176,31 +1183,56 @@ describe('McpGatewayService.forTurn — a server whose last connection failed', 
   );
 });
 
-/** Waits of these lengths stay armed until `end` ends the oldest, which moves the clock on by its length; `armed` lists the lengths armed, in order. */
-function holdWaits(lengths: readonly number[]): {
+/** From here on every `setTimeout` of 1 ms or more waits for `advance`, which moves the clock and fires the ones that come due, oldest first; `armed` lists those of the lengths named, in the order they were armed. */
+function frozenClock(named: readonly number[]): {
   armed: number[];
-  end: () => void;
+  advance: (ms: number) => void;
 } {
   const armed: number[] = [];
-  const held: (() => void)[] = [];
+  const pending = new Map<
+    ReturnType<typeof setTimeout>,
+    { due: number; handler: () => void }
+  >();
   const start = Date.now();
   let passed = 0;
   vi.spyOn(Date, 'now').mockImplementation(() => start + passed);
   const real = globalThis.setTimeout;
+  const realClear = globalThis.clearTimeout;
   vi.spyOn(globalThis, 'setTimeout').mockImplementation(
     (handler: () => void, ms?: number) => {
-      if (ms === undefined || !lengths.includes(ms)) {
+      if (ms === undefined || ms < 1) {
         return real(handler, ms);
       }
-      armed.push(ms);
-      held.push(() => {
-        passed += ms;
-        handler();
-      });
-      return real(() => undefined, 0);
+      if (named.includes(ms)) {
+        armed.push(ms);
+      }
+      const handle = real(() => undefined, 0);
+      pending.set(handle, { due: passed + ms, handler });
+      return handle;
     },
   );
-  return { armed, end: () => held.shift()?.() };
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation((handle) => {
+    pending.delete(handle as ReturnType<typeof setTimeout>);
+    realClear(handle);
+  });
+  return {
+    armed,
+    advance: (ms) => {
+      const target = passed + ms;
+      for (;;) {
+        const next = [...pending.entries()]
+          .filter(([, timer]) => timer.due <= target)
+          .sort(([, a], [, b]) => a.due - b.due)[0];
+        if (next === undefined) {
+          break;
+        }
+        pending.delete(next[0]);
+        passed = Math.max(passed, next[1].due);
+        next[1].handler();
+      }
+      passed = target;
+    },
+  };
 }
 
 describe('McpGatewayService.tools', () => {
@@ -1584,7 +1616,7 @@ describe('McpGatewayService.tools', () => {
   });
 
   it('gives a server it knows no list of its long wait only once', async () => {
-    const live = await serve({ tools: ['echo'], delayMs: 3_000 });
+    const live = await serve({ tools: ['echo'], delayMs: 60_000 });
     const h = harness();
     h.gateway.firstListWaitMs = 4_321;
     await putServer(h.store, null, 'linear', {
@@ -1593,7 +1625,7 @@ describe('McpGatewayService.tools', () => {
       transport: 'streamable-http',
     });
     await h.gateway.forTurn(turnOf());
-    const { armed, end } = holdWaits([4_321, 1_234]);
+    const { armed, advance } = frozenClock([4_321, 1_234]);
     const list = () =>
       h.gateway.tools(
         'run-1',
@@ -1602,23 +1634,24 @@ describe('McpGatewayService.tools', () => {
         async (client) => (await client.listTools()).tools,
         1_234,
       );
-    const listedWhenWaitEnds = async (waitsArmed: number) => {
+    const listedAfter = async (waitsArmed: number, wait: number) => {
       let delivered = false;
       const listed = list().then((value) => {
         delivered = true;
         return value;
       });
       await vi.waitFor(() => expect(armed).toHaveLength(waitsArmed));
+      advance(wait - 1);
       await new Promise((resolve) => {
-        setTimeout(resolve, 0);
+        setImmediate(resolve);
       });
       expect(delivered).toBe(false);
-      end();
+      advance(1);
       return listed;
     };
 
-    expect(await listedWhenWaitEnds(1)).toEqual({ value: [] });
-    expect(await listedWhenWaitEnds(2)).toEqual({ value: [] });
+    expect(await listedAfter(1, 4_321)).toEqual({ value: [] });
+    expect(await listedAfter(2, 1_234)).toEqual({ value: [] });
 
     expect(armed).toEqual([4_321, 1_234]);
   });

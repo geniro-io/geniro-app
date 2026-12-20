@@ -2501,6 +2501,36 @@ describe('App — phone pages and the tab bar', () => {
     expect(tabBar()).not.toBeNull();
   });
 
+  it('puts the part of the window the keyboard leaves visible on the root while a field holds the focus', async () => {
+    const viewport = Object.assign(new EventTarget(), {
+      offsetTop: 131,
+      height: 449,
+    });
+    vi.stubGlobal('visualViewport', viewport);
+    const field = container.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="mock field"]',
+    )!;
+    const published = (): string =>
+      document.documentElement.style.getPropertyValue(
+        '--visible-viewport-height',
+      );
+
+    await act(async () => {
+      field.focus();
+    });
+    await flush();
+    expect(published()).toBe('449px');
+    expect(
+      document.documentElement.style.getPropertyValue('--visible-viewport-top'),
+    ).toBe('131px');
+
+    await act(async () => {
+      field.blur();
+    });
+    await flush();
+    expect(published()).toBe('');
+  });
+
   it('never lays the hidden board out on a phone, and draws no page title over the board’s own project picker', async () => {
     const tasksView = (): Element =>
       container.querySelector('[data-slot="tasks-view"]')!;

@@ -1,5 +1,5 @@
 import { Download } from 'lucide-react';
-import { useContext, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 
 import { downloadInBrowser } from '../browser-download';
 import { Button } from '../components/ui/button';
@@ -47,12 +47,14 @@ export function useArtifactSaver(): ArtifactSaver {
   const canSave = urlFor !== null;
   const [savingFrom, setSavingFrom] = useState<ArtifactSaveOrigin | null>(null);
   const [failure, setFailure] = useState<StripFailure | null>(null);
+  const saving = useRef(false);
 
   const save = useLatestCallback(
     (artifact: PublishedArtifact, from: ArtifactSaveOrigin = 'save') => {
-      if (urlFor === null) {
+      if (urlFor === null || saving.current) {
         return;
       }
+      saving.current = true;
       setSavingFrom(from);
       // The RAW reading: what the agent wrote, without this app's frame
       // wrapper — see `artifact-export.ts`.
@@ -80,6 +82,7 @@ export function useArtifactSaver(): ArtifactSaver {
           );
         })
         .finally(() => {
+          saving.current = false;
           setSavingFrom(null);
         });
     },

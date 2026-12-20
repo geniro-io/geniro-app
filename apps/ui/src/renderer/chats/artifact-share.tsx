@@ -109,6 +109,11 @@ export function ArtifactShareButton({
 /**
  * The share panel, anchored to the control that opened it: the icon's own on a
  * desktop, the page's ⋯ menu on a phone, where the icon is not drawn.
+ *
+ * What the panel knows — the link it read, a create still on its way, the
+ * last failure — is not its own: it is kept per page in {@link ArtifactSharing},
+ * so opening it again, or from the card's control after the dialog's, finds
+ * the same panel and never a fresh one.
  */
 export function ArtifactSharePopover({
   artifact,
@@ -152,17 +157,25 @@ function SharePanel({
   const shareId = share !== null && hasLink(share) ? share.id : null;
   // `link` alone, not the whole object: the object is rebuilt on every list
   // read, and each rebuild would read the Keychain again.
-  const { link, refresh } = sharing;
-  const [url, setUrl] = useState<string | null>(null);
-  const [linkError, setLinkError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { link, refresh, patchPanel } = sharing;
+  const { key, url, linkError, busy, error } = sharing.panelOf(
+    artifact.artifactId,
+  );
 
   // A share changed on the Mac is announced to the Mac's own windows only, so
   // every opening reads the list again.
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  // A link held from an earlier opening belongs to a share that is gone once
+  // the list says there is none; one just created waits on the list, which
+  // does not change `shareId` from null.
+  useEffect(() => {
+    if (shareId === null) {
+      patchPanel(key, { url: null });
+    }
+  }, [shareId, key, patchPanel]);
 
   // A link or revoke answered SHARE_NOT_FOUND names a share the Mac revoked
   // meanwhile: the list read again says what stands now.
@@ -171,11 +184,11 @@ function SharePanel({
       if (daemonErrorCode(err) !== 'SHARE_NOT_FOUND') {
         return false;
       }
-      setUrl(null);
+      patchPanel(key, { url: null });
       refresh();
       return true;
     },
-    [refresh],
+    [refresh, patchPanel, key],
   );
 
   // The link's key lives in the Keychain, never in the list this panel was
@@ -185,29 +198,30 @@ function SharePanel({
       return;
     }
     let cancelled = false;
-    setLinkError(null);
+    patchPanel(key, { linkError: null });
     void link(shareId)
       .then((found) => {
         if (!cancelled) {
-          setUrl(found);
+          patchPanel(key, { url: found });
         }
       })
       .catch((err: unknown) => {
         if (!cancelled && !gone(err)) {
-          setLinkError(describeDaemonError(err));
+          patchPanel(key, { linkError: describeDaemonError(err) });
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [link, shareId, gone]);
+  }, [link, shareId, gone, key, patchPanel]);
 
   const run = (work: () => Promise<void>): void => {
-    setBusy(true);
-    setError(null);
+    patchPanel(key, { busy: true, error: null });
     void work()
-      .catch((err: unknown) => setError(describeDaemonError(err)))
-      .finally(() => setBusy(false));
+      .catch((err: unknown) =>
+        patchPanel(key, { error: describeDaemonError(err) }),
+      )
+      .finally(() => patchPanel(key, { busy: false }));
   };
 
   // Null when the share now waits on sign-in: the link already read (an older
@@ -216,22 +230,22 @@ function SharePanel({
     run(async () => {
       const next = await sharing.share(artifact);
       if (next !== null) {
-        setUrl(next);
+        patchPanel(key, { url: next });
       }
     });
 
   const revoke = async (id: string): Promise<void> => {
-    setError(null);
+    patchPanel(key, { error: null });
     try {
       const outcome = await sharing.revoke(id);
       if (outcome.status === 'revoke-failed') {
-        setError(revokeFailedMessage(outcome.detail));
+        patchPanel(key, { error: revokeFailedMessage(outcome.detail) });
         return;
       }
-      setUrl(null);
+      patchPanel(key, { url: null });
     } catch (err: unknown) {
       if (!gone(err)) {
-        setError(describeDaemonError(err));
+        patchPanel(key, { error: describeDaemonError(err) });
       }
     }
   };

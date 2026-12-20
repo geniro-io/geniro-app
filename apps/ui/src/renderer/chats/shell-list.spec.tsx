@@ -33,7 +33,7 @@ const shell = (over: Partial<ShellRun> = {}): ShellRun =>
 function render(
   shells: ShellRun[],
   agentNameOf?: ReadonlyMap<string, string>,
-  onKill?: (shell: ShellRun) => void,
+  onKill?: (shell: ShellRun) => void | Promise<void>,
 ): HTMLElement {
   ({ root, container } = openRoot());
   act(() => {
@@ -207,6 +207,20 @@ describe('ShellRows', () => {
     await act(async () => confirmInDialog('Stop').click());
 
     expect(onKill).toHaveBeenCalledWith(expect.objectContaining({ id: 'c1' }));
+  });
+
+  it('keeps a refused Stop’s reason in its open confirmation', async () => {
+    const reason =
+      'pnpm dev: geniro could not confirm that the process running this command is this thread’s own, so it stopped nothing — ask the agent to stop it';
+    const el = render([shell({ command: 'pnpm dev' })], undefined, () =>
+      Promise.reject(new Error(reason)),
+    );
+
+    act(() => killButton(el)!.click());
+    await act(async () => confirmInDialog('Stop').click());
+
+    const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
+    expect(dialog?.textContent).toContain(reason);
   });
 
   it('names the command it stops, since the row above it truncates', () => {

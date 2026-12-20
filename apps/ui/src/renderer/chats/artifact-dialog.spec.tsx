@@ -9,6 +9,7 @@ import {
   isHeldButton,
   unsettled,
 } from '../__tests__/busy-button';
+import { sharePanelsStub } from '../__tests__/share-panels';
 import { downloadInBrowser } from '../browser-download';
 import { ArtifactDialog } from './artifact-dialog';
 import type * as artifactExportModule from './artifact-export';
@@ -229,7 +230,10 @@ describe('ArtifactDialog — the header', () => {
       failure: null,
       dismiss: vi.fn(),
     };
-    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    const sharing = {
+      shareOf: () => null,
+      ...sharePanelsStub(),
+    } as unknown as ArtifactSharing;
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => PAGE_URL}>
@@ -279,7 +283,10 @@ describe('ArtifactDialog — the header', () => {
       },
       dismiss: vi.fn(),
     };
-    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    const sharing = {
+      shareOf: () => null,
+      ...sharePanelsStub(),
+    } as unknown as ArtifactSharing;
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => PAGE_URL}>
@@ -316,7 +323,10 @@ describe('ArtifactDialog — the header', () => {
       },
       dismiss: vi.fn(),
     };
-    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    const sharing = {
+      shareOf: () => null,
+      ...sharePanelsStub(),
+    } as unknown as ArtifactSharing;
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => PAGE_URL}>
@@ -356,7 +366,10 @@ describe('ArtifactDialog — the header', () => {
         />
       );
     }
-    const sharing = { shareOf: () => null } as unknown as ArtifactSharing;
+    const sharing = {
+      shareOf: () => null,
+      ...sharePanelsStub(),
+    } as unknown as ArtifactSharing;
     await act(async () => {
       root.render(
         <ArtifactUrlContext.Provider value={() => PAGE_URL}>

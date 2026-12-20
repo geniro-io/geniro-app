@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { stripMessageOf } from '../strip-failure';
-import { shellStopFailure, shellStopText } from './shell-stop';
+import { refuseShellStop, shellStopFailure, shellStopText } from './shell-stop';
 
 describe('shellStopFailure', () => {
   it('answers nothing when the command was stopped', async () => {
@@ -42,5 +42,20 @@ describe('shellStopFailure', () => {
 
     expect(failure).not.toBeNull();
     expect(shellStopText(failure!)).toContain('pnpm dev');
+  });
+});
+
+describe('refuseShellStop', () => {
+  it('throws the command and the daemon’s reason for the confirmation to show', async () => {
+    const failure = await shellStopFailure(
+      () => Promise.resolve({ killed: false, reason: 'stopped nothing' }),
+      'pnpm dev',
+    );
+
+    expect(() => refuseShellStop(failure)).toThrow('pnpm dev: stopped nothing');
+  });
+
+  it('lets a stopped command through', () => {
+    expect(() => refuseShellStop(null)).not.toThrow();
   });
 });

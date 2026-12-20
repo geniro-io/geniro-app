@@ -518,7 +518,7 @@ import { SettingsNoticesScope } from './settings-notices-scope';
 import { settleMomentOf } from './settled-status';
 import { groupRunningShells, type ShellRun, shellRuns } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
-import { shellStopFailure, shellStopText } from './shell-stop';
+import { refuseShellStop, shellStopFailure, shellStopText } from './shell-stop';
 import { signInResolverFor } from './sign-in-resolver';
 import { SignInsCard } from './sign-ins-card';
 import {
@@ -9840,6 +9840,8 @@ export function Chats({
    * press is the common race — but it is still worth SAYING, because the user
    * pressed a button and the process they were looking at was not the thing
    * that stopped. The daemon writes the sentence; nothing here composes one.
+   * It is said in the Stop confirmation, which stays open with it: the strip
+   * under the composer sits behind the Terminals popover the press came from.
    *
    * It re-reads either way. A kill on a live run moves `Run.shellsOpen`, which
    * the hook already watches, but the case this exists for is the other one: a
@@ -9852,10 +9854,7 @@ export function Chats({
         return;
       }
       setError(null);
-      const failure = await stopShell(shell);
-      if (failure !== null) {
-        setError(failure);
-      }
+      refuseShellStop(await stopShell(shell));
     },
     [activeRunId, setError, stopShell],
   );

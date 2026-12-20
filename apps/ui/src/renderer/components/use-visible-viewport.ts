@@ -1,10 +1,13 @@
 import { useLayoutEffect } from 'react';
 
 import { useNarrowViewport } from './use-narrow-viewport';
-import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
+import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 export const VISIBLE_VIEWPORT_TOP = '--visible-viewport-top';
 export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
+
+/** Marks a surface placed by {@link VISIBLE_VIEWPORT_BOX}: its body keeps the typed field in sight. */
+export const VISIBLE_VIEWPORT_SURFACE = 'data-visible-viewport';
 
 /**
  * A phone surface fixed to the window, placed over the part of it the
@@ -17,11 +20,56 @@ export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
 export const VISIBLE_VIEWPORT_BOX =
   'max-sm:top-[var(--visible-viewport-top,0px)] max-sm:h-[var(--visible-viewport-height,100%)]';
 
+function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
+  for (
+    let node = field.parentElement;
+    node !== null && surface.contains(node);
+    node = node.parentElement
+  ) {
+    const { overflowY } = getComputedStyle(node);
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll') &&
+      node.scrollHeight > node.clientHeight
+    ) {
+      return node;
+    }
+  }
+  return null;
+}
+
+/**
+ * Scrolls the body of the surface holding the typed field, and nothing above
+ * it, until the field is in sight: a surface that shrinks to the visible part
+ * leaves a field low in a form under its new bottom edge until the first key.
+ * The field's top wins over its bottom when both cannot be shown.
+ */
+export function keepTypedFieldInView(): void {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLElement) || !takesTyping(field)) {
+    return;
+  }
+  const surface = field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
+  const scroller = surface === null ? null : scrollerOf(field, surface);
+  if (scroller === null) {
+    return;
+  }
+  const box = field.getBoundingClientRect();
+  const room = scroller.getBoundingClientRect();
+  const above = box.top - room.top;
+  const under = box.bottom - room.bottom;
+  if (above < 0) {
+    scroller.scrollTop += above;
+  } else if (under > 0) {
+    scroller.scrollTop += Math.min(under, above);
+  }
+}
+
 /**
  * Publishes the visible part of the window (`visualViewport`) on the root as
  * {@link VISIBLE_VIEWPORT_TOP} and {@link VISIBLE_VIEWPORT_HEIGHT} while the
  * on-screen keyboard is up on a phone, for {@link VISIBLE_VIEWPORT_BOX}.
- * Mounted once, by the app.
+ * Mounted once, by the app. After each change it brings the typed field back
+ * into its surface's view ({@link keepTypedFieldInView}).
  */
 export function useVisibleViewport(): void {
   const keyboard = useSoftKeyboardOpen();
@@ -34,14 +82,18 @@ export function useVisibleViewport(): void {
       return;
     }
     const root = document.documentElement;
+    let frame = 0;
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(keepTypedFieldInView);
     };
     write();
     viewport.addEventListener('resize', write);
     viewport.addEventListener('scroll', write);
     return () => {
+      cancelAnimationFrame(frame);
       viewport.removeEventListener('resize', write);
       viewport.removeEventListener('scroll', write);
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);

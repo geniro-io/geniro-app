@@ -277,6 +277,7 @@ export function Dialog({
         label === undefined && title !== undefined ? titleId : undefined
       }
       data-covers-browser={coversBrowser ? '' : undefined}
+      data-visible-viewport={tabBarShown ? undefined : ''}
       data-leaving={leaving ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses

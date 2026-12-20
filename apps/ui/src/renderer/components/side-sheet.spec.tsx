@@ -503,6 +503,7 @@ describe('SideSheet', () => {
       expect(sheet.classList).toContain(
         'max-sm:h-[var(--visible-viewport-height,100%)]',
       );
+      expect(sheet.hasAttribute('data-visible-viewport')).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }

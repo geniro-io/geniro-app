@@ -161,6 +161,7 @@ export function SideSheet({
         aria-label={typeof title === 'string' ? title : label}
         data-slot="side-sheet"
         data-placement={placement}
+        data-visible-viewport={page && !tabBarShown ? '' : undefined}
         data-state={leaving ? 'closed' : 'open'}
         style={{ width }}
         className={cn(

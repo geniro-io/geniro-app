@@ -1046,6 +1046,7 @@ describe('Dialog — the phone tab bar', () => {
     expect(overlayOf().classList).not.toContain(
       'max-sm:h-[var(--visible-viewport-height,100%)]',
     );
+    expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(false);
   });
 
   it('reaches the bottom edge while the keyboard is up', () => {
@@ -1101,6 +1102,7 @@ describe('Dialog — the phone tab bar', () => {
           'max-sm:h-[var(--visible-viewport-height,100%)]',
         );
         expect(overlayOf().classList).toContain('inset-0');
+        expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(true);
       } finally {
         vi.unstubAllGlobals();
       }

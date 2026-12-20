@@ -190,6 +190,7 @@ describe('BottomSheet — the phone tab bar', () => {
       expect(
         sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.classList,
       ).toContain('max-sm:max-h-full');
+      expect(sheet.hasAttribute('data-visible-viewport')).toBe(true);
       field.remove();
     } finally {
       vi.unstubAllGlobals();

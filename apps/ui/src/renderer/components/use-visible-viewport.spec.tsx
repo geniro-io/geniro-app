@@ -4,7 +4,10 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { useVisibleViewport } from './use-visible-viewport';
+import {
+  keepTypedFieldInView,
+  useVisibleViewport,
+} from './use-visible-viewport';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -171,5 +174,131 @@ describe('useVisibleViewport', () => {
 
     expect(viewport.listeners).toBe(0);
     expect(published()).toEqual({ top: '', height: '' });
+  });
+});
+
+/** A rectangle at `top`, `height` tall, as jsdom computes no layout. */
+function placeAt(element: HTMLElement, top: number, height: number): void {
+  element.getBoundingClientRect = () => ({
+    top,
+    bottom: top + height,
+    height,
+    left: 0,
+    right: 390,
+    width: 390,
+    x: 0,
+    y: top,
+    toJSON: () => ({}),
+  });
+}
+
+/** A marked surface whose body scrolls, holding one field. */
+function surfaceWith(field: HTMLElement, marked = true): HTMLDivElement {
+  const surface = document.createElement('div');
+  if (marked) {
+    surface.setAttribute('data-visible-viewport', '');
+  }
+  const body = document.createElement('div');
+  body.style.overflowY = 'auto';
+  Object.defineProperty(body, 'scrollHeight', { value: 900 });
+  Object.defineProperty(body, 'clientHeight', { value: 400 });
+  placeAt(body, 50, 400);
+  body.appendChild(field);
+  surface.appendChild(body);
+  document.body.appendChild(surface);
+  return body;
+}
+
+describe('keepTypedFieldInView', () => {
+  afterEach(() => {
+    document.body.replaceChildren();
+  });
+
+  it('scrolls the surface body until a field low in the form shows above its bottom edge', () => {
+    const field = document.createElement('textarea');
+    const body = surfaceWith(field);
+    placeAt(field, 547 - 0, 162);
+    field.focus();
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(547 + 162 - 450);
+  });
+
+  it('keeps the top of a field taller than the body in sight', () => {
+    const field = document.createElement('textarea');
+    const body = surfaceWith(field);
+    placeAt(field, 300, 600);
+    field.focus();
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(300 - 50);
+  });
+
+  it('scrolls back up to a field above the body', () => {
+    const field = document.createElement('input');
+    const body = surfaceWith(field);
+    body.scrollTop = 200;
+    placeAt(field, 10, 34);
+    field.focus();
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(200 - 40);
+  });
+
+  it('leaves a field already in sight where it is', () => {
+    const field = document.createElement('textarea');
+    const body = surfaceWith(field);
+    placeAt(field, 120, 100);
+    field.focus();
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(0);
+  });
+
+  it('moves nothing outside a surface placed over the visible part', () => {
+    const field = document.createElement('textarea');
+    const body = surfaceWith(field, false);
+    placeAt(field, 547, 162);
+    field.focus();
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(0);
+  });
+
+  it('runs after every change it publishes, once the surface has been laid out again', () => {
+    stubDevice({ touch: true, phone: true });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    const viewport = new FakeViewport();
+    vi.stubGlobal('visualViewport', viewport);
+    const field = document.createElement('textarea');
+    const body = surfaceWith(field);
+    placeAt(field, 547, 162);
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Probe />);
+    });
+
+    act(() => {
+      field.focus();
+    });
+    viewport.height = 449;
+    viewport.dispatchEvent(new Event('resize'));
+    expect(body.scrollTop).toBe(0);
+    frames.at(-1)!(0);
+
+    expect(body.scrollTop).toBe(547 + 162 - 450);
+    act(() => {
+      root!.unmount();
+    });
   });
 });

@@ -736,6 +736,8 @@ interface TeamReaderOptions {
   foldTakes?: Promise<unknown>;
   /** The card's time is gone: no read beside the fold starts or answers. */
   outOfTime?: boolean;
+  /** Keeps only these of the analysed runs, `r2`, `r1` and `gone`. */
+  onlyRuns?: readonly string[];
   /** The instants the card's reads were told the call began at, and what ran in which order. */
   startedAt?: number[];
   events?: string[];
@@ -755,7 +757,10 @@ function teamReporter(
     { runId: 'r2', snapshotSeq: 30, working: false },
     { runId: 'r1', snapshotSeq: 20, working: false },
     { runId: 'gone', snapshotSeq: 10, working: false },
-  ];
+  ].filter(
+    ({ runId }) =>
+      options.onlyRuns === undefined || options.onlyRuns.includes(runId),
+  );
   const service = new AnalysisReportsService(
     { fork: () => ({}) } as unknown as EntityManager,
     {} as RunDao,
@@ -1060,7 +1065,7 @@ describe('AnalysisReportsService — a team card', () => {
         members: 2,
         notes: [
           expect.stringMatching(
-            /1 of 2 analysed runs was not read.*tail-only was accepted without being checked against the unread runs/,
+            /1 of 2 analysed runs was not read.*tail-only was accepted without being checked against the unread run, which/,
           ),
         ],
       });
@@ -1177,7 +1182,7 @@ describe('AnalysisReportsService — a team card', () => {
         status: 'recorded',
         notes: [
           expect.stringMatching(
-            /^None of the 2 analysed runs were read in time, so the card has no figures, and reviewer was accepted without being checked/,
+            /^None of the 2 analysed runs were read in time, so the card has no figures, and reviewer was accepted without being checked against the unread runs, which/,
           ),
         ],
       });
@@ -1190,6 +1195,25 @@ describe('AnalysisReportsService — a team card', () => {
       for (const { payload } of written) {
         expect(payload).toMatchObject({ teamStats: null, notFolded: 2 });
       }
+    });
+
+    it('says the one run it had was not read, and that the unread run is the one a member went unchecked against', async () => {
+      const { report } = teamReporter(undefined, undefined, undefined, ['r1'], {
+        onlyRuns: ['r1'],
+      });
+
+      expect(await report(card([]), index, null)).toMatchObject({
+        status: 'recorded',
+        notes: [
+          'The analysed run was not read in time, so the card has no figures',
+        ],
+      });
+      expect(await report(card([REVIEWER]), index, null)).toMatchObject({
+        status: 'recorded',
+        notes: [
+          'The analysed run was not read in time, so the card has no figures, and reviewer was accepted without being checked against the unread run, which the runs it read do not show',
+        ],
+      });
     });
 
     it('holds a member to the runs it read when it read them all', async () => {

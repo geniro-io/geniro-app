@@ -733,7 +733,7 @@ function cardNotes({
           }${
             unseen.length === 0
               ? ''
-              : `, and ${unseen.join(', ')} ${unseen.length === 1 ? 'was' : 'were'} accepted without being checked against the unread runs, which the runs it read do not show`
+              : `, and ${unseen.join(', ')} ${unseen.length === 1 ? 'was' : 'were'} accepted without being checked against the unread run${notFolded === 1 ? '' : 's'}, which the runs it read do not show`
           }`,
         ]),
     ...(notRead.length === 0

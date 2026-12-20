@@ -53,7 +53,7 @@ function repoTarget(folder: string): string {
 const EXTERNAL_TARGET = `changes for a separate run in another repository (target "external": a fix or a feature of a program, or the description and prompts of a tool — in a repository these runs did not work in, a plugin or tool they use, Geniro itself included, or the runs' own product when the change is more than an instruction, a check or a rule; \`location\` is that repository's absolute root folder on this Mac; \`kind\` as for a repo item, code for a change to what a program does or checks, or instruction for a tool's description or the system text that names it; \`change\` is the brief for a separate run there)`;
 
 const EXTERNAL_TARGET_CAVEAT =
-  "Instructions, checks, rules and skills in the runs' own repository are repo items. Any other change to code — a request about another repository, a fix only the app or a tool the runs use could make — is an external item, never only words in your reply; one whose repository is not on this Mac cannot be filed, so name it in your reply instead.";
+  "Instructions, checks, rules and skills in the runs' own repository are repo items. Any other change to code — a request about another repository, a fix only the app or a tool the runs use could make — is an external item, never only words in your reply. Its repository is a folder `list_projects` names; when it is not on this Mac no item can be filed: name the program or tool and its fix in your reply and in the hotspot's `why`, and file no rule elsewhere in its place.";
 
 const EXTERNAL_APPLY = `- External items: never read or write files in that repository. Call \`create_task\` once per item, so a separate run does the work: \`title\` the item's title, \`description\` its change with the why and the evidence, enough for an agent that has never seen this chat, \`folder\` the item's \`location\`, and \`project\` the project list_projects names with that folder, else the analysed run's project (view=project), which a repository with no project of its own files under. Leave \`status\` out unless list_projects says \`backlog\` is that project's armed intake, then send \`todo\`, so nothing starts unasked. Mark it applied with the card's key in the note, or failed with the reason when no card could be filed (no project either way: tell the user in your reply).\n`;
 
@@ -88,7 +88,7 @@ const projectApply = (proposed: boolean): string =>
   `- Last, project items${proposed ? ' not on that card' : ''}: read view=project, then call \`${HOST_PROJECT_INSTRUCTIONS_TOOL}\` once per project with the instructions as they should read in full, every selected item for that project made in them, the \`instructionsRevision\` you read as baseRevision and those items' ids. The user sees what changes on a card and nothing is written without their Apply there. When the call answers, mark that project's items with \`${HOST_RECOMMENDATION_MARKS_TOOL}\`: applied when saved, skipped when the user rejected it, failed when it was not saved. When it answers that the card is posted instead, end your turn at once; the verdict arrives as your next message — mark that project's items then, and only then raise the next project's card. Never change the project's description, and never write its instructions any other way. If it is refused because the revision changed, read view=project again and re-apply.`;
 
 const INSTRUCTION_AUDIT =
-  "For each instruction that shaped behaviour (role text, AGENTS.md, rules, the user's own file), classify it: followed; violated while loaded (fix by rewording, moving it closer to where it applies, or turning it into a check — never by repeating it); missing (add it on the level Where a fix belongs names, which for a tool is the tool); misleading (an agent following it errs). Also look for lines that can be deleted: one that changes nothing the agent would do anyway is a no-op, and every line in an always-loaded file dilutes the rest.";
+  "For each instruction that shaped behaviour (role text, AGENTS.md, rules, the user's own file), classify it: followed; violated while loaded (find why first, then fix it on the level Where a fix belongs names — never by repeating it or adding to it); missing (add it on the level Where a fix belongs names, which for a tool is the tool); misleading (an agent following it errs). Also look for lines that can be deleted: one that changes nothing the agent would do anyway is a no-op, and every line in an always-loaded file dilutes the rest.";
 
 const NAVIGATION =
   'Navigation. Time spent finding a file, a symbol or a fact: searches that came back empty, the wrong file read first, a dependency between files nobody wrote down.';
@@ -162,7 +162,7 @@ Every team analysis reviews what the team tells its members, whether or not a ru
 }
 
 const TOOL_ECONOMY =
-  'Tool economy. Failed tool calls (`failed`, `failedToolCalls`), the same call repeated, oversized outputs, tools whose time or tokens outweighed what they returned, and turns that ran many model requests where one script (`execute`) would have made the same calls at once. A call that failed on its input, was repeated or was chosen wrongly is a finding about that tool first (Where a fix belongs).';
+  'Tool economy. Failed tool calls (`failed`, `failedToolCalls`), the same call repeated, oversized outputs, tools whose time or tokens outweighed what they returned, and turns that ran many model requests where one script (`execute`) would have made the same calls at once. A call that failed on its input, was repeated or was chosen wrongly is a finding about that tool first (Where a fix belongs), also when its refusal named the way on: ask what would have made the first call right — what the agent is told before it calls, whether one refusal names every problem, what the tool could check or report itself.';
 
 const INFORMATION_ACCESS =
   'Information access. A fact the agent needed but could not reach — a log, a running service, a doc, read access to a system — so it guessed or asked instead.';
@@ -182,7 +182,7 @@ function whereAFixBelongs(team: boolean): string {
 
 ${CAUSE_BEFORE_FIX}
 
-${TOOL_FIX_FIRST} On this card that is an external item for the tool's own repository, Geniro's included: \`kind\` code for what the tool should check or do, \`kind\` instruction for its description or the system line that names it. A script or skill of the runs' own repository is a repo item on the rungs below. One cause is one item on one level: never the same fix at the tool and again as a rule, nor in the team and the project both.
+${TOOL_FIX_FIRST} On this card that is an external item for the tool's own repository, Geniro's included: \`kind\` code for what the tool should check or do, \`kind\` instruction for its description or the system line that names it. A script or skill of the runs' own repository is a repo item on the rungs below. One fix is one item on one level: never the same fix at the tool and again as a rule, nor the same rule in the team and the project both. A cause that needs a principle and a local limit, or a rule that leaves one level for another, is one item for each.
 
 ${JUDGEMENT_FIX}
 
@@ -210,13 +210,13 @@ function theBar(
 ): string {
   return `## Every proposal goes on the card
 
-The card is the one place the user acts on what you found, so every change you would propose is an item on it, however small or unsure, and your reply proposes nothing the card lacks:
+The card is the one place the user acts on what you found, so every change you would propose is an item on it, however small or unsure, and your reply proposes nothing the card lacks but a fix no item here can carry:
 - every finding behind a hotspot. A cause that lies in a tool, Geniro's own or another, is an item for that tool, never a rule about it elsewhere; a hotspot with no item says in its \`why\` why no change can reach it;
 ${team ? '- every weak or poor instruction-quality mark: an item that fixes it — the line reworded, deleted, or moved to where it applies;\n- an earlier recommendation worth asking again (Method, Earlier recommendations);\n' : ''}- whatever you would otherwise offer in words: a task to file, something to check on the next runs, a follow-up in another repository.
 
 A change you are unsure of goes on the card with a low \`confidence\` and the doubt in its \`basis\`, never only into your reply. Each item clears this bar:
 ${firstThree}
-- Dedup: it is not already said where the agent could see it: its instructions, a tool's description or the system line that names it, a refusal it was given.
+- Dedup: it is not already said where the agent could see it before it acted: its instructions, a tool's description or the system line that names it. A refusal reaches the agent only after the call, so it never makes a finding about that tool a repeat.
 
 ${dropLine} One item, one decision: what the user could take in part is several items — one per member, model or choice — never one that bundles them. At most ${MAX_RECOMMENDATIONS_PER_TARGET} items per target; an empty card means the runs leave nothing to change. Put the exact change on the item, never a description of one: \`change\` holds the replacement text, a YAML fragment, the check's code or the rule line${team ? "; a team item holds its `edits` instead, which the daemon tries on the library's copy before the card shows them and writes as they are when the user applies it" : ''}. For a repo or user item, \`kind\` names its rung: check, standard, rule, skill, pointer, access or remove${memory ? '; for a memory item it is add, update or forget' : ''}; for a project item, add, update or remove.`;
 }

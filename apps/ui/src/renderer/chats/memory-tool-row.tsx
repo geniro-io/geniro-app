@@ -405,27 +405,46 @@ function MemoryPeekPanel({
 
 type SaveEntry = Extract<MemoryToolKind, { tool: 'memory_save' }>;
 
-function SaveOutcomeTag({
+function SaveRefusal({
   entry,
 }: {
   entry: SaveEntry;
 }): React.JSX.Element | null {
-  const text =
-    entry.outcome === 'duplicate'
-      ? 'near-duplicate of an existing entry'
-      : entry.outcome === 'stale'
-        ? 'changed since it was read'
-        : entry.outcome === 'refused'
-          ? (entry.note ?? 'refused')
-          : entry.pending
-            ? 'waits for review'
-            : null;
+  if (entry.outcome !== 'refused') {
+    return null;
+  }
+  return (
+    <span className="text-destructive">
+      {' · '}
+      {entry.note ?? 'refused'}
+    </span>
+  );
+}
+
+function saveResultText(entry: SaveEntry): string | null {
+  if (entry.outcome === 'duplicate') {
+    return 'near-duplicate of an existing entry';
+  }
+  if (entry.outcome === 'stale') {
+    return 'changed since it was read';
+  }
+  return entry.outcome !== 'refused' && entry.pending
+    ? 'waits for review'
+    : null;
+}
+
+function SaveResult({ entry }: { entry: SaveEntry }): React.JSX.Element | null {
+  const text = saveResultText(entry);
   if (text === null) {
     return null;
   }
-  const refused = entry.outcome !== 'saved' && entry.outcome !== 'updated';
   return (
-    <span className={cn(refused ? 'text-destructive' : 'text-warning')}>
+    <span
+      className={cn(
+        entry.outcome === 'duplicate' || entry.outcome === 'stale'
+          ? 'text-destructive'
+          : 'text-warning',
+      )}>
       {' · '}
       {text}
     </span>
@@ -508,7 +527,7 @@ function Detail({ entry }: { entry: MemoryToolEntry }): React.JSX.Element {
             </>
           )}
           {entry.title}
-          <SaveOutcomeTag entry={entry} />
+          <SaveRefusal entry={entry} />
         </>
       );
     case 'memory_forget':
@@ -639,6 +658,12 @@ export function MemoryToolRow({
     'data-role': 'memory-tool',
     'data-memory-tool': entry.tool,
     wrapOnPhone: status === 'error',
+    result:
+      entry.tool === 'memory_save' &&
+      !running &&
+      saveResultText(entry) !== null ? (
+        <SaveResult entry={entry} />
+      ) : undefined,
   };
   if (handles.length === 0) {
     return (

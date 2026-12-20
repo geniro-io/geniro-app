@@ -325,6 +325,12 @@ describe('memory_save', () => {
       ),
     );
     expect(line()).toBe('Saved to memory — m12 · Use pnpm · waits for review');
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.trim()).toBe('· waits for review');
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.textContent,
+    ).not.toContain('waits for review');
   });
 
   it('says a near-duplicate was not saved and links no handle for it', () => {
@@ -346,6 +352,11 @@ describe('memory_save', () => {
     expect(line()).toBe(
       'Memory not saved — Use pnpm · near-duplicate of an existing entry',
     );
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.trim()).toBe(
+      '· near-duplicate of an existing entry',
+    );
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
     expect(trigger()?.getAttribute('aria-label')).toBe('Memory not saved: m7');
   });
 

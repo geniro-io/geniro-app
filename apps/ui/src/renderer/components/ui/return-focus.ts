@@ -97,12 +97,13 @@ export function useReturnFocus(
     return () => {
       openOverlays.delete(overlay);
       const active = document.activeElement;
-      if (
-        target?.isConnected &&
-        (focusOnNothing(active) ||
-          (holderRef.current?.()?.contains(active) ?? false))
-      ) {
+      const heldFocus =
+        (holderRef.current?.()?.contains(active) ?? false) || active === target;
+      if (target?.isConnected && (focusOnNothing(active) || heldFocus)) {
         target.focus({ preventScroll: true });
+      }
+      if (heldFocus) {
+        queueMicrotask(focusHomeIfLost);
       }
     };
   }, [open]);

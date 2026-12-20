@@ -9,7 +9,11 @@ import { closeOnFrameFocus } from './frame-focus';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
-import { useReturnFocus } from './return-focus';
+import {
+  focusHomeIfLost,
+  focusOnNothing,
+  useReturnFocus,
+} from './return-focus';
 import { showInTopLayer } from './top-layer';
 import { cn } from './utils';
 
@@ -279,6 +283,37 @@ export function Popover({
     () => triggerRef?.current,
     () => panelRef.current,
   );
+  const heldRef = React.useRef<Element | null>(null);
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const track = (event: FocusEvent): void => {
+      heldRef.current =
+        event.target instanceof Element &&
+        (panelRef.current?.contains(event.target) ?? false)
+          ? event.target
+          : null;
+    };
+    document.addEventListener('focusin', track, true);
+    return () => document.removeEventListener('focusin', track, true);
+  }, [open]);
+  React.useLayoutEffect(() => {
+    const gone = heldRef.current;
+    if (gone === null || gone.isConnected) {
+      return;
+    }
+    heldRef.current = null;
+    if (!focusOnNothing(document.activeElement)) {
+      return;
+    }
+    const trigger = triggerRef?.current;
+    if (trigger?.isConnected) {
+      trigger.focus({ preventScroll: true });
+    } else {
+      focusHomeIfLost();
+    }
+  });
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;

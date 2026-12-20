@@ -873,6 +873,112 @@ describe('Popover — giving focus back', () => {
   });
 });
 
+describe('Popover — the row holding focus leaves', () => {
+  function Shells({
+    count,
+    onReady,
+  }: {
+    count: number;
+    onReady?: (finish: () => void) => void;
+  }): React.JSX.Element | null {
+    const trigger = React.useRef<HTMLButtonElement>(null);
+    const [open, setOpen] = React.useState(false);
+    const [rows, setRows] = React.useState(() =>
+      Array.from({ length: count }, (_, at) => at + 1),
+    );
+    React.useEffect(() => {
+      onReady?.(() => setRows([]));
+    }, [onReady]);
+    return (
+      <>
+        <main data-focus-home />
+        {rows.length === 0 ? null : (
+          <span className="relative">
+            <button
+              ref={trigger}
+              type="button"
+              onClick={() => setOpen((was) => !was)}>
+              {rows.length} running
+            </button>
+            <Popover
+              open={open}
+              onClose={() => setOpen(false)}
+              triggerRef={trigger}
+              label="Shells">
+              {rows.map((row) => (
+                <button
+                  key={row}
+                  type="button"
+                  onClick={() =>
+                    setRows((was) => was.filter((each) => each !== row))
+                  }>
+                  Stop {row}
+                </button>
+              ))}
+            </Popover>
+          </span>
+        )}
+      </>
+    );
+  }
+
+  async function stopFocused(count: number): Promise<HTMLButtonElement> {
+    const el = render(<Shells count={count} />);
+    const trigger = el.querySelector<HTMLButtonElement>('button')!;
+    act(() => {
+      trigger.click();
+    });
+    const stop = Array.from(document.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Stop 1',
+    )!;
+    stop.focus();
+    await act(async () => {
+      stop.click();
+    });
+    return trigger;
+  }
+
+  it('gives focus to the content region once the last row and its trigger are gone', async () => {
+    await stopFocused(1);
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-focus-home]'),
+    );
+  });
+
+  it('gives focus to the content region when the trigger holding it leaves with the popover', async () => {
+    let finish = (): void => undefined;
+    const el = render(
+      <Shells
+        count={1}
+        onReady={(end) => {
+          finish = end;
+        }}
+      />,
+    );
+    const trigger = el.querySelector<HTMLButtonElement>('button')!;
+    act(() => {
+      trigger.click();
+    });
+    trigger.focus();
+
+    await act(async () => {
+      finish();
+    });
+
+    expect(document.activeElement).toBe(
+      document.querySelector('[data-focus-home]'),
+    );
+  });
+
+  it('gives focus to the trigger when another row keeps the popover on the page', async () => {
+    const trigger = await stopFocused(2);
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});
+
 describe('Popover — a dialog opened from one of its rows', () => {
   function RowOpeningDialog({
     chipLeaves = false,

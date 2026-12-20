@@ -1,5 +1,5 @@
 import { TerminalIcon } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { CopyButton } from '../components/copy-button';
 import { ErrorText } from '../components/error-text';
@@ -205,12 +205,17 @@ export function ShellOutputDialog({
             aria-hidden="true"
             className="hidden h-0 basis-full max-sm:block"
           />
-          <span className="flex min-w-0 text-[12px] font-normal whitespace-nowrap text-muted-foreground sm:shrink-0 max-sm:flex-1 max-sm:basis-0 max-sm:pl-[22px]">
+          <span className="flex min-w-0 text-[12px] font-normal whitespace-nowrap text-muted-foreground sm:shrink-0 max-sm:block max-sm:flex-1 max-sm:basis-0 max-sm:pl-[22px] max-sm:whitespace-normal">
             <span className="shrink-0">{state}</span>
             {details.length === 0 ? null : (
-              <span className="min-w-0 truncate">
+              <span className="min-w-0 truncate max-sm:overflow-visible max-sm:whitespace-normal">
                 <span className="whitespace-pre"> · </span>
-                {details.join(' · ')}
+                {details.map((part, at) => (
+                  <Fragment key={part}>
+                    {at === 0 ? null : ' · '}
+                    <span className="whitespace-nowrap">{part}</span>
+                  </Fragment>
+                ))}
               </span>
             )}
           </span>

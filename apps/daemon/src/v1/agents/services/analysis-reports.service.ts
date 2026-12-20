@@ -56,6 +56,11 @@ import {
 import { patchedCard, readableEntriesOf } from '../utils/recommendations-patch';
 import { existingDirectory } from '../utils/resolve-directory';
 import { originFields } from '../utils/row-origin';
+import {
+  issueProblems,
+  limitMessage,
+  listProblems,
+} from '../utils/schema-limits';
 import { type CardPullRequest, teamCardStats } from '../utils/team-runs-fold';
 import { analysedThreadKindOf } from '../utils/thread-analysis-guide';
 import { ThreadReaderService } from './thread-reader.service';
@@ -85,12 +90,8 @@ function refusedFor(
   problems: readonly string[],
   sent: 'whole' | 'patch' = 'whole',
 ): AnalysisFiled {
-  const listed =
-    problems.length === 1
-      ? problems[0]!
-      : `${problems.length} problems: ${problems.map((problem, index) => `(${index + 1}) ${problem}`).join('; ')}`;
   return refused(
-    `${listed}. ${sent === 'patch' ? PATCH_NOT_KEPT : KEPT_FOR_PATCH}`,
+    `${listProblems(problems)}. ${sent === 'patch' ? PATCH_NOT_KEPT : KEPT_FOR_PATCH}`,
   );
 }
 
@@ -202,13 +203,11 @@ export class AnalysisReportsService {
     sent: 'whole' | 'patch',
     origin?: RowOrigin,
   ): Promise<AnalysisFiled> {
-    const parsed = RecommendationsReportSchema.strict().safeParse(card);
+    const parsed = RecommendationsReportSchema.strict().safeParse(card, {
+      error: limitMessage,
+    });
     if (!parsed.success) {
-      const problems = parsed.error.issues.map((issue) =>
-        issue.path.length === 0
-          ? issue.message
-          : `${issue.path.join('.')}: ${issue.message}`,
-      );
+      const problems = issueProblems(parsed.error);
       const readable = readableEntriesOf(card);
       if (readable !== null) {
         const checked = await this.checked(

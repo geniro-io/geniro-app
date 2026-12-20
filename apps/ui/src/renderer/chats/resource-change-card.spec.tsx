@@ -450,6 +450,84 @@ describe('the card body', () => {
     expect(member?.textContent).not.toContain('gpt-5-codex');
   });
 
+  it('names the model id a create row, a change and a run configuration line carry as the model menu does', async () => {
+    const agentsApi = withVocabulary({
+      listAgentModels: vi.fn(async ({ agent }: { agent: string }) =>
+        agent === 'codex'
+          ? [
+              {
+                id: 'gpt-5-codex',
+                label: 'GPT-5 Codex',
+                source: 'cli' as const,
+              },
+            ]
+          : [
+              {
+                id: 'claude-opus-5-5',
+                label: 'Opus 5.5',
+                source: 'cli' as const,
+              },
+            ],
+      ),
+    } as never) as unknown as DaemonApis['agents'];
+    const inProvider = (toolName: string, input: unknown) =>
+      render(
+        <AgentsApiContext.Provider value={agentsApi}>
+          <ApprovalCard
+            toolName={toolName}
+            input={input}
+            requester="claude"
+            verdict={null}
+            requestId="req-1"
+            onRespond={vi.fn()}
+          />
+        </AgentsApiContext.Provider>,
+      );
+    const create = inProvider('save_project', {
+      ...createInput,
+      rows: [
+        ...createInput.rows,
+        { label: 'Model', value: 'gpt-5-codex', modelAgent: 'codex' },
+      ],
+    });
+    const change = inProvider('save_project', {
+      ...changeInput,
+      changes: [
+        {
+          label: 'Model',
+          was: 'claude-opus-5-5',
+          becomes: 'gpt-5-codex',
+          tag: 'changed',
+          modelAgents: { was: 'claude', becomes: 'codex' },
+        },
+      ],
+    });
+    const runConfig = inProvider('save_settings', {
+      ...settingsInput,
+      changes: [
+        {
+          label: 'Run configuration: Nightly',
+          was: null,
+          becomes: 'Name: Nightly\nModel: gpt-5-codex\nEffort: default',
+          tag: 'added',
+          modelAgents: { was: null, becomes: 'codex', line: 'Model' },
+        },
+      ],
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(create.textContent).toContain('GPT-5 Codex');
+    expect(change.textContent).toContain('Opus 5.5');
+    expect(change.textContent).toContain('GPT-5 Codex');
+    expect(runConfig.textContent).toContain('Model: GPT-5 Codex');
+    for (const el of [create, change, runConfig]) {
+      expect(el.textContent).not.toContain('gpt-5-codex');
+      expect(el.textContent).not.toContain('claude-opus-5-5');
+    }
+  });
+
   it('draws an export card with its replace notice', () => {
     const { el } = renderCard('export_team', exportInput);
     expect(el.textContent).toContain('claude wants to export team Dev Team');

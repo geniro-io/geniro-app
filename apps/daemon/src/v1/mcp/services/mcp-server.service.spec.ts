@@ -1027,6 +1027,17 @@ async function serving(target: McpServerService): Promise<{
   };
 }
 
+function bareToolDeps(): McpToolDeps {
+  return {
+    analysis: {},
+    threads: {},
+    teamChanges: {},
+    teamHistory: {},
+    systemHistory: {},
+    teamText: {},
+  } as unknown as McpToolDeps;
+}
+
 describe('McpServerService', () => {
   it('answers initialize with the daemon server info (stateless, plain JSON)', async () => {
     const { status, json } = await post(
@@ -3589,7 +3600,7 @@ describe('McpServerService', () => {
       },
     );
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       galleries: new GalleryBroker(),
       galleryImages,
       surfaces: new SurfaceBroker(),
@@ -4927,7 +4938,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       },
     } as unknown as RunOutcomeBroker;
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       runOutcomes: outcomes,
       flags: flagBroker(),
       milestones: milestoneBroker(),
@@ -4985,7 +4996,7 @@ describe('McpServerService — what the descriptions tell a model', () => {
       },
     } as unknown as RunOutcomeBroker;
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       runOutcomes: outcomes,
       flags: flagBroker(),
       milestones: milestoneBroker(),
@@ -9933,7 +9944,7 @@ describe('McpServerService — the attach_task and detach_task tools', () => {
       attach: () => Promise.reject(new Error('database is locked')),
     });
     const tool = createMcpTools({
-      ...({} as Parameters<typeof createMcpTools>[0]),
+      ...bareToolDeps(),
       taskLinks: attach,
     }).find((candidate) => candidate.handles(HOST_ATTACH_TASK_TOOL));
     if (tool === undefined) {

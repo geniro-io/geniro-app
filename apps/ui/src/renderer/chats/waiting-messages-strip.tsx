@@ -91,7 +91,7 @@ export function WaitingMessagesStrip({
 
 type RowPhase =
   | { kind: 'idle' }
-  | { kind: 'busy' }
+  | { kind: 'busy'; action: 'deliver' | 'remove' }
   | { kind: 'sent' }
   | { kind: 'refused'; text: string };
 
@@ -108,7 +108,7 @@ function WaitingMessageStripRow({
   const deliverable =
     message.reason !== null && DELIVERABLE.has(message.reason);
   const deliver = async (): Promise<void> => {
-    setPhase({ kind: 'busy' });
+    setPhase({ kind: 'busy', action: 'deliver' });
     try {
       const answer = await onDeliver(message.id);
       setPhase(
@@ -127,14 +127,17 @@ function WaitingMessageStripRow({
     }
   };
   const remove = async (): Promise<void> => {
-    setPhase({ kind: 'busy' });
+    setPhase({ kind: 'busy', action: 'remove' });
     try {
       await onRemove(message.id);
     } catch (err) {
       setPhase({ kind: 'refused', text: describeDaemonError(err) });
     }
   };
-  const busy = phase.kind === 'busy' || phase.kind === 'sent';
+  const delivering =
+    phase.kind === 'sent' ||
+    (phase.kind === 'busy' && phase.action === 'deliver');
+  const removing = phase.kind === 'busy' && phase.action === 'remove';
   return (
     <div
       data-slot="waiting-message-strip-row"
@@ -157,10 +160,11 @@ function WaitingMessageStripRow({
             variant="ghost"
             size="sm"
             className="shrink-0 px-1.5 text-xs"
-            disabled={busy}
+            busy={delivering}
+            disabled={removing}
             title="Open a turn in this thread now; the agent reads this message"
             onClick={() => void deliver()}>
-            {phase.kind === 'sent' ? 'Delivering…' : 'Deliver now'}
+            Deliver now
           </Button>
         ) : null}
         <Button
@@ -168,7 +172,8 @@ function WaitingMessageStripRow({
           variant="ghost"
           size="sm"
           className="shrink-0 px-1.5 text-xs"
-          disabled={busy}
+          busy={removing}
+          disabled={delivering}
           onClick={() => void remove()}>
           Remove
         </Button>

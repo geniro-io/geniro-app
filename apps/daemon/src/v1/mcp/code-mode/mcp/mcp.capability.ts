@@ -2,6 +2,7 @@ import type { CallToolResult, Client } from '@modelcontextprotocol/client';
 import { Injectable } from '@nestjs/common';
 
 import { gatewayServerName } from '../../../agents/utils/mcp-gateway';
+import type { McpSessionReading } from '../../../mcp-registry/mcp-registry.types';
 import { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
 import { askOne } from '../../../mcp-registry/utils/connection-problem';
 import { callRegistryTool } from '../../../mcp-registry/utils/mcp-task-call';
@@ -347,7 +348,7 @@ export class McpCapability implements ScriptCapability {
     scope: ScriptCallScope,
     work: (client: Client) => Promise<T>,
   ): Promise<T> {
-    let served: { value: T } | null;
+    let served: { value: T; session?: McpSessionReading } | null;
     try {
       served = await this.gateway.use(
         caller.runId,
@@ -365,6 +366,9 @@ export class McpCapability implements ScriptCapability {
     }
     if (served === null) {
       throw new ScriptCapabilityError(`${server} is not offered to this agent`);
+    }
+    if (served.session !== undefined) {
+      scope.mcpSession(server, served.session);
     }
     scope.charge(Buffer.byteLength(JSON.stringify(served.value) ?? ''));
     return served.value;

@@ -391,6 +391,34 @@ describe('foldSystemDigest', () => {
     expect(digest.excludedFlags).toBeUndefined();
   });
 
+  it('carries the source a flag claims for its instructions, for a live thread and a deleted one, and nothing for a flag recorded before it', () => {
+    const team = {
+      ...flag('busy', 'disagreement', 'F-team'),
+      category: 'user_instructions' as const,
+      sourceClaim: { source: 'team' as const, ref: 'dev-team' },
+    };
+    const gone = {
+      ...flag('deleted', 'disagreement', 'F-gone'),
+      category: 'user_instructions' as const,
+      sourceClaim: { source: 'project' as const, ref: 'Geniro' },
+    };
+    const digest = fold({
+      candidates: [candidate('busy')],
+      flags: [team, flag('busy', 'work', 'F-old'), gone],
+      goneRunIds: new Set(['deleted']),
+    });
+
+    expect(digest.flags.map((item) => [item.handle, item.sourceClaim])).toEqual(
+      [
+        ['F-team', { source: 'team', ref: 'dev-team' }],
+        ['F-old', undefined],
+      ],
+    );
+    expect(digest.goneFlags?.map((item) => item.sourceClaim)).toEqual([
+      { source: 'project', ref: 'Geniro' },
+    ]);
+  });
+
   it('lists a flag of a deleted run under goneFlags, and never among the flags', () => {
     const digest = fold({
       candidates: [candidate('busy')],

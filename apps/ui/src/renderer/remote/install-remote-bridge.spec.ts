@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { IPC } from '../../shared/contracts';
-import { REMOTE_ROUTE_BRIDGE } from '../../shared/remote';
+import {
+  REMOTE_EVENT_DAEMON_STARTING,
+  REMOTE_ROUTE_BRIDGE,
+  REMOTE_ROUTE_EVENTS,
+} from '../../shared/remote';
 import { SEND_UNREACHABLE, sendFailureOf } from '../chats/send-failure';
 import { daemonBaseUrl } from '../daemon-api';
 import {
@@ -246,5 +250,361 @@ describe('installRemoteBridge', () => {
 
     const file = new File(['x'], 'note.txt');
     expect(window.geniro.filePath(file)).toBeNull();
+  });
+});
+
+class FakeEventSource {
+  static readonly CONNECTING = 0;
+  static readonly OPEN = 1;
+  static readonly CLOSED = 2;
+  static opened: FakeEventSource[] = [];
+  closed = false;
+  readyState = FakeEventSource.OPEN;
+  private readonly listeners = new Map<
+    string,
+    ((event: MessageEvent) => void)[]
+  >();
+
+  constructor(readonly url: string) {
+    FakeEventSource.opened.push(this);
+  }
+
+  addEventListener(
+    type: string,
+    listener: (event: MessageEvent) => void,
+  ): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  close(): void {
+    this.closed = true;
+  }
+
+  open(): void {
+    this.readyState = FakeEventSource.OPEN;
+    for (const listener of this.listeners.get('open') ?? []) {
+      listener(new MessageEvent('open'));
+    }
+  }
+
+  fail(refused: boolean): void {
+    this.readyState = refused
+      ? FakeEventSource.CLOSED
+      : FakeEventSource.CONNECTING;
+    for (const listener of this.listeners.get('error') ?? []) {
+      listener(new MessageEvent('error'));
+    }
+  }
+
+  send(type: string, data: string): void {
+    for (const listener of this.listeners.get(type) ?? []) {
+      listener(new MessageEvent(type, { data }));
+    }
+  }
+}
+
+describe('installRemoteBridge onDaemonStarting', () => {
+  const subscriptions: (() => void)[] = [];
+
+  afterEach(() => {
+    for (const stop of subscriptions.splice(0)) {
+      stop();
+    }
+    delete (window as { geniro?: unknown }).geniro;
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    FakeEventSource.opened = [];
+    setVisibility('visible');
+  });
+
+  function setVisibility(state: DocumentVisibilityState): void {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => state,
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }
+
+  async function freshBridge(
+    session:
+      | { paired: boolean }
+      | ((url: string, init: RequestInit) => Promise<Response>) = {
+      paired: true,
+    },
+  ): Promise<{ pairingLost: () => number }> {
+    vi.useFakeTimers();
+    vi.resetModules();
+    vi.stubGlobal('EventSource', FakeEventSource);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        typeof session === 'function'
+          ? session
+          : () =>
+              Promise.resolve(
+                jsonResponse(200, {
+                  ...session,
+                  deviceId: session.paired ? 'phone' : null,
+                }),
+              ),
+      ),
+    );
+    const bridge = await import('./install-remote-bridge');
+    bridge.installRemoteBridge();
+    const subscribe = window.geniro.onDaemonStarting;
+    window.geniro.onDaemonStarting = (listener) => {
+      const stop = subscribe(listener);
+      subscriptions.push(stop);
+      return stop;
+    };
+    let lost = 0;
+    bridge.onRemotePairingLost(() => {
+      lost += 1;
+    });
+    return { pairingLost: () => lost };
+  }
+
+  const phase = (value: unknown): string => JSON.stringify({ phase: value });
+
+  it('hears the Mac’s start phases over the gateway’s event stream', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+
+    expect(stream.url).toBe(REMOTE_ROUTE_EVENTS);
+    expect(heard).toEqual(['starting', 'started']);
+  });
+
+  it('passes on the end of a start only to a page that saw it begin, once', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('failed'));
+    expect(heard).toEqual([]);
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('failed'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('failed'));
+    expect(heard).toEqual(['starting', 'failed']);
+  });
+
+  it('ignores a frame that names no start phase', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, 'not json');
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('stopping'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+
+    expect(heard).toEqual(['starting']);
+  });
+
+  it('tells the page a start failed when its stream drops mid-start, and shows it again once the reopened stream says it still runs', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.fail(false);
+    expect(heard).toEqual(['starting', 'failed']);
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+    expect(heard).toEqual(['starting', 'failed', 'starting', 'started']);
+  });
+
+  it('passes on the end a reopened stream reports for a start the page saw begin before the drop', async () => {
+    await freshBridge();
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.fail(false);
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('started'));
+
+    expect(heard).toEqual(['starting', 'failed', 'started']);
+  });
+
+  it('ends the start and reports the lost pairing when a revoke refuses the stream mid-start, so no started is waited for', async () => {
+    const { pairingLost } = await freshBridge({ paired: false });
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.send(REMOTE_EVENT_DAEMON_STARTING, phase('starting'));
+    stream.fail(true);
+
+    expect(heard).toEqual(['starting', 'failed']);
+    await vi.waitFor(() => expect(pairingLost()).toBe(1));
+  });
+
+  it('reports no lost pairing for a refused stream while the page is still paired, nor a start that never began', async () => {
+    const { pairingLost } = await freshBridge({ paired: true });
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+    const stream = FakeEventSource.opened[0]!;
+
+    stream.fail(true);
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    await vi.advanceTimersByTimeAsync(20);
+
+    expect(heard).toEqual([]);
+    expect(pairingLost()).toBe(0);
+  });
+
+  it('opens a stream the gateway refused again while the page is still paired, and hears the next start on it', async () => {
+    await freshBridge({ paired: true });
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(FakeEventSource.opened).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeEventSource.opened).toHaveLength(2);
+
+    FakeEventSource.opened[1]!.send(
+      REMOTE_EVENT_DAEMON_STARTING,
+      phase('starting'),
+    );
+    expect(heard).toEqual(['starting']);
+  });
+
+  it('waits longer after each refusal in a row, and starts over once a stream opened', async () => {
+    await freshBridge({ paired: true });
+    window.geniro.onDaemonStarting(() => undefined);
+    const refuseLatest = async (): Promise<void> => {
+      FakeEventSource.opened.at(-1)!.fail(true);
+      await vi.advanceTimersByTimeAsync(0);
+    };
+
+    await refuseLatest();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(FakeEventSource.opened).toHaveLength(2);
+    await refuseLatest();
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(FakeEventSource.opened).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeEventSource.opened).toHaveLength(3);
+
+    FakeEventSource.opened[2]!.open();
+    await refuseLatest();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(FakeEventSource.opened).toHaveLength(4);
+  });
+
+  it('opens no stream while the page is hidden, and opens it once the page is shown', async () => {
+    await freshBridge({ paired: true });
+    window.geniro.onDaemonStarting(() => undefined);
+
+    setVisibility('hidden');
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    setVisibility('visible');
+    expect(FakeEventSource.opened).toHaveLength(2);
+  });
+
+  it('stops reopening once the last listener leaves', async () => {
+    await freshBridge({ paired: true });
+    const stop = window.geniro.onDaemonStarting(() => undefined);
+
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(0);
+    stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(FakeEventSource.opened).toHaveLength(1);
+  });
+
+  it.each([
+    ['a network error', () => Promise.reject(new TypeError('Load failed'))],
+    [
+      'no answer in time',
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        }),
+    ],
+    ['a 5xx', () => Promise.resolve(jsonResponse(502, {}))],
+  ])(
+    'keeps a refused page paired on %s from the session, and asks again later',
+    async (_label, session) => {
+      const { pairingLost } = await freshBridge(session);
+      window.geniro.onDaemonStarting(() => undefined);
+
+      FakeEventSource.opened[0]!.fail(true);
+      await vi.advanceTimersByTimeAsync(4_000 + 1_000);
+
+      expect(pairingLost()).toBe(0);
+      expect(FakeEventSource.opened).toHaveLength(2);
+    },
+  );
+
+  it.each([
+    ['401', () => Promise.resolve(jsonResponse(401, {}))],
+    ['403', () => Promise.resolve(jsonResponse(403, {}))],
+    [
+      'paired: false',
+      () =>
+        Promise.resolve(jsonResponse(200, { paired: false, deviceId: null })),
+    ],
+  ])(
+    'signs the page out on a clear %s from the session, and opens no stream again',
+    async (_label, session) => {
+      const { pairingLost } = await freshBridge(session);
+      window.geniro.onDaemonStarting(() => undefined);
+
+      FakeEventSource.opened[0]!.fail(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(pairingLost()).toBe(1);
+      expect(FakeEventSource.opened).toHaveLength(1);
+    },
+  );
+
+  it('opens the stream again for a listener that comes after the pairing was lost, while an older one stays', async () => {
+    await freshBridge({ paired: false });
+    window.geniro.onDaemonStarting(() => undefined);
+    FakeEventSource.opened[0]!.fail(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    const heard: string[] = [];
+    window.geniro.onDaemonStarting((value) => heard.push(value));
+
+    expect(FakeEventSource.opened).toHaveLength(2);
+    FakeEventSource.opened[1]!.send(
+      REMOTE_EVENT_DAEMON_STARTING,
+      phase('starting'),
+    );
+    expect(heard).toEqual(['starting']);
+  });
+
+  it('opens one stream for every listener and closes it with the last one', async () => {
+    await freshBridge();
+    const first = window.geniro.onDaemonStarting(() => undefined);
+    const second = window.geniro.onDaemonStarting(() => undefined);
+    expect(FakeEventSource.opened).toHaveLength(1);
+
+    first();
+    expect(FakeEventSource.opened[0]?.closed).toBe(false);
+    second();
+    expect(FakeEventSource.opened[0]?.closed).toBe(true);
   });
 });

@@ -21,6 +21,7 @@ import {
   TEAM_STATS,
   TIMING,
 } from '../__fixtures__/recommendations';
+import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { ProjectRef } from '../projects/use-projects';
 import type { MeasureTextChange } from './recommendation-text-change';
@@ -1239,6 +1240,29 @@ describe('RecommendationsCard with system actions', () => {
     expect(el.querySelector('[data-slot="split-button"]')).not.toBeNull();
     expect(el.textContent).not.toMatch(/Apply( \d+)? selected/);
     expect(splitMain(el).textContent).toBe('Create cards');
+  });
+
+  it('spins on the split button, keeping its label, while its action is being sent', () => {
+    const props = {
+      look: LOOK,
+      summary: null,
+      timing: null,
+      team: false,
+      items: SYSTEM_ITEMS,
+      applied: null,
+      outcomes: {},
+      actions: { projects: PROJECTS, onAction: vi.fn<OnAction>() },
+    };
+    const el = render(<RecommendationsCard {...props} />);
+    click(button(el, 'G-1'));
+
+    act(() => {
+      root!.render(<RecommendationsCard {...props} sending />);
+    });
+
+    expect(isBusyButton(splitMain(el))).toBe(true);
+    expect(splitMain(el).textContent).toBe('Create cards');
+    expect((splitMenu(el) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('needs a picked item to create cards, then opens the dialog with no project chosen', () => {

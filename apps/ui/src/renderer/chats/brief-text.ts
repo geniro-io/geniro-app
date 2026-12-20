@@ -62,21 +62,76 @@ function unwrapLinks(line: string): string {
   );
 }
 
+/**
+ * A line cut into text and code spans: a run of backticks opens a span that
+ * the next run of the same length closes, and a run nothing closes is text.
+ */
+function codeSpans(line: string): { code: boolean; text: string }[] {
+  const parts: { code: boolean; text: string }[] = [];
+  const runs = [...line.matchAll(/`+/g)];
+  let from = 0;
+  for (let at = 0; at < runs.length; at += 1) {
+    const opening = runs[at]!;
+    const closing = runs.findIndex(
+      (run, index) => index > at && run[0].length === opening[0].length,
+    );
+    if (closing === -1) {
+      continue;
+    }
+    const start = opening.index;
+    const end = runs[closing]!.index;
+    const inner = line.slice(start + opening[0].length, end);
+    parts.push({ code: false, text: line.slice(from, start) });
+    parts.push({
+      code: true,
+      text: /^ .*[^ ].* $/.test(inner) ? inner.slice(1, -1) : inner,
+    });
+    from = end + opening[0].length;
+    at = closing;
+  }
+  parts.push({ code: false, text: line.slice(from) });
+  return parts;
+}
+
 /** One line's markers removed, with inline code left exactly as written. */
 function plainLine(line: string): string {
-  return unwrapLinks(
-    line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s{0,3}>\s?/, ''),
+  return codeSpans(
+    unwrapLinks(
+      line.replace(/^\s{0,3}#{1,6}\s+/, '').replace(/^\s{0,3}>\s?/, ''),
+    ),
   )
-    .split(/(`[^`\n]+`)/)
-    .map((part) =>
-      part.startsWith('`') && part.endsWith('`') && part.length > 1
-        ? part.slice(1, -1)
+    .map(({ code, text }) =>
+      code
+        ? text
         : PAIRED_EMPHASIS.reduce(
-            (text, pattern) => text.replace(pattern, unwrap),
-            part.replace(BARE_ADDRESS, '$1'),
+            (plain, pattern) => plain.replace(pattern, unwrap),
+            text.replace(BARE_ADDRESS, '$1'),
           ),
     )
     .join('');
+}
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+
+/**
+ * The marker of a line that opens a fence, or closes the `open` one; null for
+ * any other line. As in CommonMark: indented at most three spaces, a backtick
+ * fence's info string holds no backtick, and a closing fence is at least as
+ * long as its opening one with nothing after it.
+ */
+function fenceMarker(line: string, open: string | null): string | null {
+  const [, marker = '', rest = ''] = FENCE.exec(line) ?? [];
+  if (marker === '') {
+    return null;
+  }
+  if (open === null) {
+    return marker[0] === '`' && rest.includes('`') ? null : marker;
+  }
+  return marker[0] === open[0] &&
+    marker.length >= open.length &&
+    rest.trim() === ''
+    ? marker
+    : null;
 }
 
 /**
@@ -86,9 +141,21 @@ function plainLine(line: string): string {
  * `**DO NOT PARK A QUESTION.**` otherwise reaches the screen with its
  * asterisks. Emphasis is only removed where it is PAIRED at word edges, and
  * never inside a code span, so paths, globs and identifiers survive intact.
+ * A code fence's own lines go, opening and closing; the lines it holds stay
+ * exactly as written.
  */
 export function plainMarkdownText(markdown: string): string {
-  return markdown.split('\n').map(plainLine).join('\n');
+  let open: string | null = null;
+  const lines: string[] = [];
+  for (const line of markdown.split('\n')) {
+    const marker = fenceMarker(line, open);
+    if (marker !== null) {
+      open = open === null ? marker : null;
+    } else {
+      lines.push(open === null ? plainLine(line) : line);
+    }
+  }
+  return lines.join('\n');
 }
 
 /**
@@ -100,12 +167,7 @@ export function plainMarkdownText(markdown: string): string {
  * list bullets go, code fences go, and the lines are joined with a space.
  */
 export function plainPreview(markdown: string): string {
-  const unfenced = markdown
-    .replace(CUT_LINK, '$1')
-    .split('\n')
-    .filter((line) => !/^\s*(?:`{3,}|~{3,})/.test(line))
-    .join('\n');
-  return plainMarkdownText(unfenced)
+  return plainMarkdownText(markdown.replace(CUT_LINK, '$1'))
     .split('\n')
     .map((line) => line.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '').trim())
     .filter((line) => line.length > 0 && !/^(?:[-*_]\s*){3,}$/.test(line))

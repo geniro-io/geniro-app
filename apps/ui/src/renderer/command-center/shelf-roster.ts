@@ -15,8 +15,8 @@ function nameOf(card: CommandCenterCard, identities: Identities): string {
 
 /**
  * The pull requests each board thread opened that are open, or whose state has
- * not been read yet or could not be read this time (a spent request limit, a
- * failed query), newest first, one group per thread that has any, in board
+ * not been read yet, could not be read this time (a spent request limit, a
+ * failed query) or is not found on its host, newest first, one group per thread that has any, in board
  * order. One the login cannot see (`access`) is left out: it would stand on
  * the list for good, whatever became of it.
  */

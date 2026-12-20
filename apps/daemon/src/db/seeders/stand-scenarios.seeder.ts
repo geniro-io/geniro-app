@@ -5898,6 +5898,8 @@ function richThreadItems(
     ...richToolRows(),
     ...richDelegateRows(),
     ...richScriptRows(),
+    ...richFlagRows(),
+    ...richSaveRows(),
     ...richWorkflowRows(),
     ...detached('rich-shell-dev', 'pnpm dev', 900).map(leadOf),
     ...detached(
@@ -6355,6 +6357,160 @@ function richScriptRows(): SeedItem[] {
       },
     },
   ];
+  return rows.map(leadOf);
+}
+
+const RICH_FLAG_RECEIPT =
+  ' Every analysis of this thread reads it first. This conversation may raise 6 more.';
+
+/** Flags about instructions, one per way the row names its source. */
+function richFlagRows(): SeedItem[] {
+  const flags = [
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'The team rule demanded a fresh confirmation',
+        instructionSource: 'team',
+        sourceRef: 'stand-working-team',
+      },
+      receipt: 'Flag F-8d60c7 recorded.',
+    },
+    {
+      input: {
+        cost: 'work',
+        minutesLost: 12,
+        category: 'user_instructions',
+        summary: 'The project says to file every larger or unrelated defect',
+        detail: 'Three cards were filed that nobody asked for.',
+        instructionSource: 'project',
+        sourceRef:
+          '/Users/someone/Projects/a-project-with-a-very-long-name/.claude/rules/filing-larger-or-unrelated-defects-as-board-cards.md',
+      },
+      receipt: 'Flag F-7e4a22 recorded.',
+    },
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'Used npm after the instructions said pnpm',
+      },
+      receipt:
+        'Flag F-0a1b2c recorded. Its instruction source is recorded as unknown: a source counts only with a sourceRef.',
+    },
+    {
+      input: {
+        cost: 'disagreement',
+        category: 'user_instructions',
+        summary: 'The reply language line was ignored',
+        instructionSource: 'user_file',
+        sourceRef: '~/.claude/CLAUDE.md',
+      },
+      receipt: 'Flag F-3fa9c1 recorded.',
+    },
+    {
+      input: { cost: 'disagreement', category: 'user_instructions' },
+      receipt:
+        'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "summary"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
+      refused: true,
+    },
+  ];
+  return flags
+    .flatMap(({ input, receipt, refused }, at): SeedItem[] => {
+      const id = `rich-flag-${at + 1}`;
+      return [
+        {
+          kind: 'tool_call',
+          payload: { id, name: 'mcp__geniro__flag_issue', input },
+        },
+        {
+          kind: 'tool_result',
+          payload: {
+            id,
+            name: null,
+            result:
+              refused === true ? receipt : `${receipt}${RICH_FLAG_RECEIPT}`,
+            isError: refused === true,
+          },
+        },
+      ];
+    })
+    .map(leadOf);
+}
+
+const RICH_ARGUMENT_REFUSAL = (path: string): string =>
+  `INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "${path}"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]`;
+
+/** Memory and knowledge saves, refused for their arguments with a short and a long title, and one saved of each. */
+function richSaveRows(): SeedItem[] {
+  const saves = [
+    {
+      tool: 'memory_save',
+      input: { title: 'Use pnpm for installs' },
+      result: RICH_ARGUMENT_REFUSAL('body'),
+      isError: true,
+    },
+    {
+      tool: 'memory_save',
+      input: {
+        title:
+          'Run the payment tests against the gateway fake and keep retries off in tests',
+      },
+      result: RICH_ARGUMENT_REFUSAL('body'),
+      isError: true,
+    },
+    {
+      tool: 'memory_save',
+      input: {
+        title: 'Use pnpm for installs',
+        body: 'Installs go through pnpm.',
+      },
+      result: 'Saved m7 (rev 1, this project, project) — Use pnpm for installs',
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title: 'Commit format',
+        whenToRead: 'Writing a commit.',
+        body: 'Commits are conventional.',
+        reason: 'Agents kept guessing the format.',
+      },
+      result:
+        'Saved `commit-format` at rev 1. Agents read it now, marked unreviewed.',
+      isError: false,
+    },
+    {
+      tool: 'knowledge_save',
+      input: { title: 'Commit format' },
+      result: RICH_ARGUMENT_REFUSAL('whenToRead'),
+      isError: true,
+    },
+    {
+      tool: 'knowledge_save',
+      input: {
+        title:
+          'How a release is cut, checked and rolled back on the staging cluster',
+      },
+      result: RICH_ARGUMENT_REFUSAL('whenToRead'),
+      isError: true,
+    },
+  ];
+  const rows: SeedItem[] = saves.flatMap(
+    ({ tool, input, result, isError }, at): SeedItem[] => {
+      const id = `rich-save-${at + 1}`;
+      return [
+        {
+          kind: 'tool_call',
+          payload: { id, name: `mcp__geniro__${tool}`, input },
+        },
+        {
+          kind: 'tool_result',
+          payload: { id, name: null, result, isError },
+        },
+      ];
+    },
+  );
   return rows.map(leadOf);
 }
 

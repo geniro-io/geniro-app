@@ -29,6 +29,8 @@ export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
 /** The history-entry owner of a full-screen dialog (see `usePhoneBackEntry`). */
 const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 
+const KEEP_OPEN = (): void => undefined;
+
 /** True inside a viewer dialog, whose Back must close a dialog over it first. */
 const InViewerDialog = React.createContext(false);
 
@@ -138,6 +140,7 @@ export function Dialog({
   initialFocus,
   coversBrowser = true,
   dismissible = true,
+  closeHeld = false,
   label,
 }: {
   open: boolean;
@@ -173,6 +176,17 @@ export function Dialog({
    * dialog's own controls close it.
    */
   dismissible?: boolean;
+  /**
+   * A request of the dialog's own is on its way, so closing it now would lose
+   * the answer. The ✕ is held like a busy button (dimmed, `aria-disabled`,
+   * still focusable and the same size), and Escape, a backdrop press and a
+   * press on the phone's tab bar close nothing until it is false again. It
+   * holds only what this dialog closes itself: a viewer's own history entry
+   * (or the one of a dialog inside a viewer) is not popped while held, but the
+   * platform's Back on a phone still leaves the page under an ordinary dialog
+   * and takes the dialog with it when that page unmounts.
+   */
+  closeHeld?: boolean;
 }): React.JSX.Element | null {
   const cardRef = React.useRef<HTMLDivElement | null>(null);
   const titleId = React.useId();
@@ -180,10 +194,16 @@ export function Dialog({
   const isViewer = fullScreen || viewer;
   const [leaving, setLeaving] = React.useState(false);
   const holdsEntry = open && dismissible && (isViewer || insideViewer);
-  const close = usePhoneBackEntry(FULL_SCREEN_BACK_OWNER, holdsEntry, onClose, {
-    overFrame: true,
-    onLeaving: () => setLeaving(true),
-  });
+  const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
+  const close = usePhoneBackEntry(
+    FULL_SCREEN_BACK_OWNER,
+    holdsEntry,
+    closeIfFree,
+    {
+      overFrame: true,
+      onLeaving: () => setLeaving(true),
+    },
+  );
   React.useEffect(() => {
     if (!open) {
       setLeaving(false);
@@ -195,10 +215,10 @@ export function Dialog({
   // dialog back to the top of the stack, over the dialog the user opened last.
   // `close` is stable and reads the latest `onClose` itself; the rest goes
   // through refs.
-  const onCloseRef = React.useRef(onClose);
-  onCloseRef.current = onClose;
-  const dismissibleRef = React.useRef(dismissible);
-  dismissibleRef.current = dismissible;
+  const onCloseRef = React.useRef(closeIfFree);
+  onCloseRef.current = closeIfFree;
+  const dismissibleRef = React.useRef(dismissible && !closeHeld);
+  dismissibleRef.current = dismissible && !closeHeld;
   const initialFocusRef = React.useRef(initialFocus);
   initialFocusRef.current = initialFocus;
 
@@ -315,7 +335,7 @@ export function Dialog({
           limitedByTabBar &&
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
       )}
-      onClick={dismissible ? close : undefined}>
+      onClick={dismissible && !closeHeld ? close : undefined}>
       <div
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}
         aria-hidden="true"
@@ -398,18 +418,23 @@ export function Dialog({
                   : 'size-[28px] max-sm:size-touch',
               )}
               aria-label="Close"
-              onClick={(event) => {
-                if (
-                  isViewer &&
-                  (event.nativeEvent as Partial<PointerEvent>).pointerType ===
-                    'touch'
-                ) {
-                  swallowFollowingTap(
-                    event.currentTarget.getBoundingClientRect(),
-                  );
-                }
-                close();
-              }}>
+              aria-disabled={closeHeld || undefined}
+              onClick={
+                closeHeld
+                  ? undefined
+                  : (event) => {
+                      if (
+                        isViewer &&
+                        (event.nativeEvent as Partial<PointerEvent>)
+                          .pointerType === 'touch'
+                      ) {
+                        swallowFollowingTap(
+                          event.currentTarget.getBoundingClientRect(),
+                        );
+                      }
+                      close();
+                    }
+              }>
               <X
                 className={isViewer ? VIEWER_HEADER_GLYPH_CLASS : 'size-[16px]'}
               />

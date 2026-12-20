@@ -92,6 +92,21 @@ function profileOf(
   };
 }
 
+/** Every CLI a member or a pool member of the snapshot runs, each that could be read. */
+export function snapshotAgentKinds(snapshot: string | null): Set<AgentKind> {
+  const kinds = new Set<AgentKind>();
+  for (const entry of snapshotMembers(snapshot)) {
+    const node = asRecord(entry);
+    for (const member of [node, ...asArray(node?.pool).map(asRecord)]) {
+      const agent = AgentKindSchema.safeParse(member?.agent);
+      if (agent.success) {
+        kinds.add(agent.data);
+      }
+    }
+  }
+  return kinds;
+}
+
 /** Each pooled member's pool CLIs, every pool member's that could be read. */
 export function snapshotPoolKinds(
   snapshot: string | null,

@@ -119,9 +119,8 @@ describe('a schema limit is shown before a call is sent', () => {
       (issue) => issue.path.join('.') === 'items.0.impact.confidence',
     );
 
-    expect(problem?.message).toBe(
-      'a whole number from 1 (a guess) to 5 (certain), never a fraction such as 0.8',
-    );
+    expect(problem?.message).toContain('integer 1..5, not a percentage');
+    expect(problem?.message).toContain('1 (a guess) to 5 (certain)');
   });
 
   it('spells out the signal kinds a lesson accepts', () => {
@@ -237,7 +236,7 @@ describe('read_analyzed_thread', () => {
       new RunDao(em),
       new ItemDao(em),
       {} as never,
-      {} as never,
+      { shortestToolCallDeadlineMs: () => 60_000 } as never,
       {} as never,
       {} as never,
       {} as never,

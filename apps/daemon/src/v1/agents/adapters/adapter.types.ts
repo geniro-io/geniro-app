@@ -2521,6 +2521,20 @@ export interface AgentGeniroCommand {
 }
 
 /**
+ * One of a CLI's own slash commands that would take a decision Geniro owns
+ * away from it (grok's `/always-approve` turns its permission prompts off
+ * under whatever approval mode the chat is in). It is never offered in the
+ * composer's popup, a user message invoking it is refused with `reason`, and
+ * any other prompt that opens with it reaches the CLI as prose.
+ */
+export interface AgentWithheldCommand {
+  /** The name after `/`, as the CLI reports it. */
+  readonly name: string;
+  /** The sentence the user is told instead. */
+  readonly reason: string;
+}
+
+/**
  * Where one MCP change reaches — see `AdapterConfig.mcp.changeReach`.
  *
  * `where`: only the folder it was made in, every folder of the same repository
@@ -5247,6 +5261,9 @@ export interface AdapterConfig {
    * nothing added.
    */
   readonly geniroCommands: readonly AgentGeniroCommand[];
+
+  /** This CLI's own commands Geniro never passes on — see {@link AgentWithheldCommand}. */
+  readonly withheldCommands: readonly AgentWithheldCommand[];
 
   // ── Agent-to-agent calls (MCP) ──────────────────────────────────────────
   readonly mcp: {

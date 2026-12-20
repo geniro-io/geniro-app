@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import {
   type DaemonHandle,
+  type DaemonStartPhase,
   IPC,
   type Settings,
   type SettingsChangeResult,
@@ -412,19 +413,23 @@ export function registerIpc(
   // changing a setting that needs one (`updateSettings`). This is strictly
   // less — it starts a daemon only where none answers, and never replaces or
   // reconfigures one that does.
-  // Every window hears how the start stands, so one a paired device asked for
-  // reads as starting on the Mac as well.
+  // Every window and every paired device hears how the start stands, so one
+  // asked for anywhere reads as starting everywhere.
+  const announceStart = (phase: DaemonStartPhase): void => {
+    notifyDaemonStarting(BrowserWindow.getAllWindows(), phase);
+    remoteAccess?.().daemonStarting(phase);
+  };
   handle(
     IPC.ensureDaemon,
     allowRemotelyRedacted(redactHandleCredential),
     async () => {
-      notifyDaemonStarting(BrowserWindow.getAllWindows(), 'starting');
+      announceStart('starting');
       try {
         const started = await supervisor.start();
-        notifyDaemonStarting(BrowserWindow.getAllWindows(), 'started');
+        announceStart('started');
         return started;
       } catch (err) {
-        notifyDaemonStarting(BrowserWindow.getAllWindows(), 'failed');
+        announceStart('failed');
         throw err;
       }
     },

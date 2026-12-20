@@ -20,6 +20,7 @@ import {
 import { bareThreadIdentity, ThreadHead } from '../components/thread-head';
 import { TranscriptCard, useCardLayout } from '../components/transcript-card';
 import { Row, RowText } from '../components/ui/row';
+import { PHONE_TOUCH_CLUSTER_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
@@ -212,7 +213,9 @@ export function ThreadRequestActions({
       data-slot={`${slot}-actions`}
       className={cn(
         'flex items-center',
-        iconOnly ? 'shrink-0 gap-[2px]' : '-mx-1 flex-wrap gap-1',
+        iconOnly
+          ? cn('shrink-0 gap-[2px]', PHONE_TOUCH_CLUSTER_CLASS)
+          : '-mx-1 flex-wrap gap-1',
       )}>
       {pressesInRow ? (
         <ThreadCardActions

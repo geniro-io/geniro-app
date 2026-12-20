@@ -201,6 +201,7 @@ import {
 } from './services/run-process-reaper.service';
 import { RunProcessSweep } from './services/run-process-sweep.service';
 import { RunProcessesService } from './services/run-processes.service';
+import { RunScripts } from './services/run-scripts.registry';
 import { RunStateService } from './services/run-state.service';
 import { RunTeardownService } from './services/run-teardown.service';
 import { RunWriteQueue } from './services/run-write.queue';
@@ -383,6 +384,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     MonitorStopNotes,
     MonitorAnnouncer,
     ScriptWaits,
+    RunScripts,
     MonitorChatDelivery,
     MonitorOutcomeSweep,
     StrandedWorkReconcileService,
@@ -807,6 +809,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   exports: [
     ScriptWaits,
+    RunScripts,
     // For code mode's `fs`, which reads the worktrees a run's own calls name.
     RunNamedPathsService,
     AnalysisBroker,

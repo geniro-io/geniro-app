@@ -113,7 +113,7 @@ function Disclosures(): React.JSX.Element {
         name="Mira"
         marks={<LeadTag />}
         role="Manager — runs the work and answers the user"
-        run="claude · fable · high"
+        run={['claude', 'fable', 'high']}
         approval={<span>Asks first</span>}
         open={open === 'mira'}
         onToggle={() => setOpen(open === 'mira' ? null : 'mira')}>
@@ -136,4 +136,49 @@ function Disclosures(): React.JSX.Element {
 /** A member row that opens in place (its panel shows what the row leaves out), and a removed member struck through. */
 export const Disclosure: Story = {
   render: () => <Disclosures />,
+};
+
+function RunLines({ width }: { width: string }): React.JSX.Element {
+  return (
+    <SettingsList className={`overflow-hidden ${width}`}>
+      <MemberDisclosureRow
+        avatar={<MemberAvatar name="Mira" colorKey="mira" size={24} />}
+        name="Mira"
+        role="Manager — runs the work and answers the user"
+        run={['Claude', 'default', 'Profile default']}
+        approval={<span>Asks first</span>}
+      />
+      <MemberDisclosureRow
+        avatar={<MemberAvatar name="Kenji" colorKey="kenji" size={24} />}
+        name="Kenji"
+        role="Senior Engineer — makes the change"
+        run={[
+          'Codex',
+          'gpt-5.5-codex-max-preview',
+          'xhigh',
+          'Profile Work account for the platform team',
+        ]}
+        approval={<span>Runs without asking</span>}
+      />
+      <MemberDisclosureRow
+        avatar={<MemberAvatar name="Tess" colorKey="tess" size={24} />}
+        name="Tess"
+        role="Reviewer"
+        run={['Cursor']}
+      />
+    </SettingsList>
+  );
+}
+
+/** The run line at the widths the dots must hold at: wide (the right column), 390 and 360 (the column under the role). A dot never ends or starts a wrapped line. */
+export const RunLineWidths: Story = {
+  render: () => (
+    <ThemePair surface="page">
+      <div className="flex flex-col gap-[16px]">
+        <RunLines width="w-[720px]" />
+        <RunLines width="w-[390px]" />
+        <RunLines width="w-[360px]" />
+      </div>
+    </ThemePair>
+  ),
 };

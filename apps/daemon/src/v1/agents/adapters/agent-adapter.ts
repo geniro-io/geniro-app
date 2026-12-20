@@ -130,6 +130,7 @@ import {
   scanCommandFiles,
   scanSkillDirs,
 } from './utils/skill-scan.utils';
+import { withWithheldCommandDefused } from './utils/withheld-command.utils';
 
 /** Utility commands (`models`, `--version`) answer fast or not at all. */
 const UTILITY_COMMAND_TIMEOUT_MS = 10_000;
@@ -1884,13 +1885,20 @@ export abstract class AgentAdapter {
   }
 
   /**
-   * Whether a skill or command of this name is shadowed by one of
-   * {@link listGeniroCommands} — never offered by the `/` list. Exact by
-   * default; an adapter that matches names more loosely when it runs them
-   * answers with that same rule, so the list offers only what can run.
+   * Whether the `/` list must never offer a skill or command of this name:
+   * one {@link listGeniroCommands} shadows (exact by default; an adapter that
+   * matches names more loosely when it runs them answers with that same rule,
+   * so the list offers only what can run), or one Geniro withholds
+   * (`withheldCommands`, any letter case). An override keeps this answer.
    */
   reservesCommandName(name: string): boolean {
-    return this.listGeniroCommands().some((command) => command.name === name);
+    const lower = name.toLowerCase();
+    return (
+      this.listGeniroCommands().some((command) => command.name === name) ||
+      this.getConfig().withheldCommands.some(
+        (command) => command.name === lower,
+      )
+    );
   }
 
   /**
@@ -1912,6 +1920,26 @@ export abstract class AgentAdapter {
     return (
       this.listGeniroCommands().find((command) => command.name === name) ?? null
     );
+  }
+
+  private withWithheldCommandsDefused<T extends { prompt: string }>(
+    input: T,
+  ): T {
+    const prompt = withWithheldCommandDefused(
+      input.prompt,
+      this.getConfig().withheldCommands,
+    );
+    return prompt === input.prompt ? input : { ...input, prompt };
+  }
+
+  private withWithheldFollowUpDefused(
+    message: FollowUpMessage,
+  ): FollowUpMessage {
+    const text = withWithheldCommandDefused(
+      message.text,
+      this.getConfig().withheldCommands,
+    );
+    return text === message.text ? message : { ...message, text };
   }
 
   /**
@@ -3181,6 +3209,7 @@ export abstract class AgentAdapter {
       runTag?: Readonly<Record<string, string>>;
     } = {},
   ): AgentSession {
+    input = this.withWithheldCommandsDefused(input);
     const runScoped = opts.runScoped === true && this.canHostSession(input);
     // Turn-scoped resources become SESSION-scoped once the process outlives
     // the turn: claude's `--mcp-config` file is named in argv, so it has to
@@ -3353,7 +3382,8 @@ export abstract class AgentAdapter {
       // The out-of-band question channel, forwarded as-is: an adapter that
       // answers from its running process reaches it through here.
       ask: (request) => session.ask(request),
-      startTurn: (turnInput, onEvent) => {
+      startTurn: (requestedInput, onEvent) => {
+        const turnInput = this.withWithheldCommandsDefused(requestedInput);
         // A turn needing different argv cannot run on this process, whatever
         // its stdin can carry. Checked before anything is written, so the
         // caller gets the same null it gets for a dead session.
@@ -3468,7 +3498,10 @@ export abstract class AgentAdapter {
               option,
               denyMessage,
             ),
-          buildFollowUpPayload: (message) => this.buildFollowUpPayload(message),
+          buildFollowUpPayload: (message) =>
+            this.buildFollowUpPayload(
+              this.withWithheldFollowUpDefused(message),
+            ),
           followUpConsumptionReported:
             this.getConfig().followUp.consumptionReported,
           promptText: opening.prompt,
@@ -3477,7 +3510,8 @@ export abstract class AgentAdapter {
           // consults this one first. Bound only when the driver defines it, so
           // a CLI without one keeps the stdin-line path untouched.
           sendFollowUp: driver.sendFollowUp
-            ? (message) => driver.sendFollowUp!(message)
+            ? (message) =>
+                driver.sendFollowUp!(this.withWithheldFollowUpDefused(message))
             : undefined,
           subagentsAFollowUpCancels: () =>
             driver.subagentsAFollowUpCancels?.() ?? 0,

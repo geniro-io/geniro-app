@@ -654,3 +654,13 @@ export interface McpAgentRefusal {
 
 /** The answer a move card's ticked Copy keys press sends with its verdict. */
 export const MCP_MOVE_COPY_KEYS_ANSWER = 'copy-keys';
+
+/**
+ * Which connection of a command server one agent's call was served by, and
+ * whether it is not the one that agent's previous call was: the process was
+ * started again, so whatever it held — a browser's page and its refs — is gone.
+ */
+export interface McpSessionReading {
+  generation: number;
+  changed: boolean;
+}

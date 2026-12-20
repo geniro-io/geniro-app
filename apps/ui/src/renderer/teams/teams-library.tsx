@@ -10,6 +10,7 @@ import { LIBRARY_GRID_CLASS } from '../components/library-card';
 import { DataState } from '../components/load-state';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { ProjectTargetRef } from '../projects/use-projects';
 import { targetOf } from '../tasks/task-target';
@@ -61,7 +62,7 @@ export function TeamsLibrary({
             <Button
               type="button"
               variant="ghost"
-              className="gap-[6px] max-sm:size-[34px] max-sm:px-0"
+              className={cn('gap-[6px] max-sm:px-0', PHONE_TOUCH_TILE_CLASS)}
               onClick={onImport}>
               <Upload aria-hidden="true" className="size-[14px] shrink-0" />
               <span className="max-sm:sr-only">Import</span>
@@ -126,7 +127,8 @@ function NewTeamButton({
       type="button"
       className={cn(
         'gap-[6px] rounded-control',
-        iconOnPhone && 'max-sm:size-[34px] max-sm:rounded-full max-sm:px-0',
+        iconOnPhone && 'max-sm:rounded-full max-sm:px-0',
+        iconOnPhone && PHONE_TOUCH_TILE_CLASS,
       )}
       onClick={onNew}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />

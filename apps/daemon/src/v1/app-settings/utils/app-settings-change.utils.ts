@@ -327,6 +327,7 @@ function changeRowsOf(
         current.configProfiles,
         values.configProfiles,
         { lineVocabulary: { Approval: 'approval' } },
+        runConfigModelAgent,
       );
     case 'fastActions':
       return itemRows(
@@ -451,8 +452,22 @@ function itemRows<T extends { id: string; name: string }>(
   profilesBefore: readonly ConfigProfile[],
   profilesAfter: readonly ConfigProfile[],
   mark: ValueMark = {},
+  modelAgentOf: (item: T) => string | null = () => null,
 ): ResourceCardChange[] {
   const rows: ResourceCardChange[] = [];
+  const withModels = (
+    was: T | null,
+    now: T | null,
+    row: ResourceCardChange,
+  ): ResourceCardChange => {
+    const modelAgents = {
+      was: was === null ? null : modelAgentOf(was),
+      becomes: now === null ? null : modelAgentOf(now),
+    };
+    return modelAgents.was === null && modelAgents.becomes === null
+      ? row
+      : { ...row, modelAgents: { ...modelAgents, line: 'Model' } };
+  };
   const previous = new Map(before.map((item) => [item.id, item]));
   const kept = new Set(after.map((item) => item.id));
   for (const item of after) {
@@ -460,7 +475,11 @@ function itemRows<T extends { id: string; name: string }>(
     const was = previous.get(item.id);
     if (was === undefined) {
       rows.push(
-        textRow(label, null, linesOf(fieldsOf(item, profilesAfter)), mark),
+        withModels(
+          null,
+          item,
+          textRow(label, null, linesOf(fieldsOf(item, profilesAfter)), mark),
+        ),
       );
       continue;
     }
@@ -470,11 +489,15 @@ function itemRows<T extends { id: string; name: string }>(
     );
     if (differing.length > 0) {
       rows.push(
-        textRow(
-          label,
-          linesOf(differing.map(([old]) => old)),
-          linesOf(differing.map(([, now]) => now)),
-          mark,
+        withModels(
+          was,
+          item,
+          textRow(
+            label,
+            linesOf(differing.map(([old]) => old)),
+            linesOf(differing.map(([, now]) => now)),
+            mark,
+          ),
         ),
       );
     }
@@ -531,6 +554,13 @@ function profileRows(
     }
   }
   return rows;
+}
+
+/** The agent whose model list names a run configuration's model; null for a team or no model. */
+function runConfigModelAgent(config: RunConfig): string | null {
+  return config.model === null || config.target.startsWith('team:')
+    ? null
+    : config.target;
 }
 
 function runConfigFields(

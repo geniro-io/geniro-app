@@ -318,7 +318,7 @@ function SharePanel({
                     size="sm"
                     variant="outline"
                     className="max-sm:h-touch"
-                    disabled={busy}
+                    busy={busy}
                     onClick={createOrUpdate}>
                     Update link to v{artifact.version}
                   </Button>

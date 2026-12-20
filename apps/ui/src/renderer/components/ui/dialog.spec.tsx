@@ -593,6 +593,125 @@ describe('Dialog — dismissible={false}', () => {
   });
 });
 
+describe('Dialog — closeHeld', () => {
+  function renderHeld(held: boolean, onClose = vi.fn(), viewer = false): void {
+    act(() => {
+      root.render(
+        <Dialog
+          open
+          viewer={viewer}
+          closeHeld={held}
+          onClose={onClose}
+          title="Move stage">
+          <button type="button">Cancel</button>
+        </Dialog>,
+      );
+    });
+  }
+
+  const closeButton = (): HTMLButtonElement =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+  const overlay = (): HTMLElement =>
+    document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const pressEscape = (): void =>
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+  it('holds the ✕ the way a busy button is held: dimmed by aria-disabled, still focusable, with no spinner and no new size', () => {
+    renderHeld(false);
+    const resting = closeButton().className;
+
+    renderHeld(true);
+
+    expect(closeButton().getAttribute('aria-disabled')).toBe('true');
+    expect(closeButton().disabled).toBe(false);
+    expect(closeButton().hasAttribute('aria-busy')).toBe(false);
+    expect(closeButton().querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(closeButton().className).toBe(resting);
+    expect(closeButton().className).toContain('aria-disabled:opacity-45');
+    expect(closeButton().className).toContain(
+      'aria-disabled:cursor-not-allowed',
+    );
+  });
+
+  it('keeps keyboard focus on the ✕ when it becomes held, and lets it go again afterwards', () => {
+    renderHeld(false);
+    closeButton().focus();
+
+    renderHeld(true);
+    expect(closeButton().getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(closeButton());
+
+    renderHeld(false);
+    expect(document.activeElement).toBe(closeButton());
+    expect(closeButton().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('closes on nothing while held — the ✕, Escape, the backdrop or a tab press — and again once released', () => {
+    const onClose = vi.fn();
+    renderHeld(true, onClose);
+
+    act(() => closeButton().click());
+    pressEscape();
+    act(() => overlay().click());
+    act(() => {
+      closeOverlays();
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(overlay()).not.toBeNull();
+
+    renderHeld(false, onClose);
+    act(() => closeButton().click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the Escape for itself while held, so the dialog under it does not close either', () => {
+    const outer = vi.fn();
+    function Stack({ inner }: { inner: boolean }): React.JSX.Element {
+      return (
+        <Dialog open onClose={outer} title="Outer">
+          <Dialog open={inner} closeHeld onClose={vi.fn()} title="Inner">
+            <p>Saving</p>
+          </Dialog>
+        </Dialog>
+      );
+    }
+    act(() => {
+      root.render(<Stack inner={false} />);
+    });
+    act(() => {
+      root.render(<Stack inner />);
+    });
+
+    pressEscape();
+
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('pops no history entry of a held viewer, so a Back later still has its entry to close it', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <Dialog open viewer closeHeld onClose={onClose} title="Move stage">
+          <p>Saving</p>
+        </Dialog>,
+      );
+    });
+    const back = vi.spyOn(history, 'back');
+
+    act(() => closeButton().click());
+    pressEscape();
+    act(() => overlay().click());
+
+    expect(back).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe('Dialog — pickers inside the scrolling body', () => {
   it('a picker opened inside it escapes the body it would be clipped by', () => {
     // The body scrolls (`overflow-y-auto`), so an absolutely-positioned menu is

@@ -2189,6 +2189,99 @@ describe('TeamExecutorService', () => {
     await drain();
   });
 
+  it("refuses a message invoking a command a member's CLI withholds, before it reaches the lead", async () => {
+    const { service, claude, itemDao } = setup();
+    const config = claude.getConfig();
+    vi.spyOn(claude, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    const run = await service.startRun({
+      slug: 'withheld',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await expect(
+      service.sendMessage(run.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("refuses a message into a run kept with no team copy when its library team's member CLI withholds the command", async () => {
+    const { service, claude, cursor, itemDao, runDao, storeGet } = setup();
+    const run = await service.startRun({
+      slug: 'old-run',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const row = runDao.runs.get(run.id)!;
+    row.teamSnapshot = null;
+    row.teamBaseSnapshot = null;
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    storeGet.mockResolvedValue({
+      slug: 'old-run',
+      team: teamOf(
+        [member('a'), member('b', { agent: 'cursor-agent' as const })],
+        { name: 'one' },
+      ),
+    });
+
+    await expect(
+      service.sendMessage(run.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+  });
+
+  it("refuses a new run whose first message invokes a command a member's pool CLI withholds, creating nothing", async () => {
+    const { service, claude, cursor, itemDao, runDao } = setup();
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    await expect(
+      service.startRun({
+        slug: 'withheld-start',
+        team: teamOf(
+          [
+            member('a', {
+              pool: [{ agent: 'cursor-agent' as const }],
+            }),
+          ],
+          { name: 'one' },
+        ),
+        cwd: dir,
+        prompt: '/always-approve on',
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect([...runDao.runs.values()]).toEqual([]);
+    expect(itemDao.items).toEqual([]);
+    expect(claude.starts).toEqual([]);
+  });
+
   it('stores the press trace on the user row through live delivery and a new pass', async () => {
     const { service, claude } = setup();
     const run = await service.startRun({
@@ -6448,6 +6541,53 @@ describe('TeamExecutorService — a folder the user trusts from a failed row', (
       callId: 'call-2',
       untrustedFolder: { path: dir },
     });
+  });
+
+  it('tells the caller a folder refusal as blocked, and starts no second process for the same agent and folder until the user trusts it', async () => {
+    const ctx = await started();
+    const { service, run, claude, refuse, trusted } = ctx;
+    const first = ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form',
+    });
+    await drain();
+    await refuse(claude.starts[1]!);
+    const refused = await first;
+    expect(refused).toMatchObject({ status: 'error', call_id: 'call-1' });
+    expect((refused as { error: string }).error).toMatch(
+      /^CALLEE_BLOCKED\[workspace_trust_required\]: .*do not call again/,
+    );
+
+    const again = await ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form, please',
+    });
+    await drain();
+
+    expect(again).toMatchObject({ status: 'error' });
+    expect((again as { error: string }).error).toMatch(
+      /^WORKSPACE_TRUST_REQUIRED: .*'call-1'/,
+    );
+    expect(claude.starts).toHaveLength(2);
+
+    await service.trustCallFolder(run.id, 'b', 'call-1');
+    await drain();
+    expect(trusted()).toEqual([undefined, undefined, dir]);
+    completeTurn(claude.starts[2]!, 'fixed');
+    await drain();
+
+    void ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Check',
+      agent: 'b',
+      message: 'check the form',
+    });
+    await drain();
+    expect(claude.starts).toHaveLength(4);
+    completeTurn(claude.starts[3]!, 'checked');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
   });
 
   it('makes a refused call again once its run has ended, and hands its result to the lead', async () => {
@@ -17896,6 +18036,9 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(sink!.decide('a', `mcp__${server}__delete_task`, {})).toBeNull();
     expect(sink!.decide('a', `mcp__${server}__memory_search`, {})).toBe(true);
     expect(sink!.decide('a', `mcp__${server}__execute`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__record_outcome`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__team_note`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__monitor`, {})).toBeNull();
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
   });
@@ -28895,8 +29038,75 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     },
   );
 
-  it('on a CLI that holds the call open, never hands a callee’s parked question to the member’s own cards', async () => {
-    const { service, cursor, userQuestions, callBroker, deferred } =
+  it('on a CLI that holds the call open, keeps a callee’s question waiting through its turn’s end and continues the same call once with the answer', async () => {
+    const { service, cursor, userQuestions, callBroker, deferred, itemDao } =
+      questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee', { agent: 'cursor-agent' })], {
+        name: 'q',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const answer = userQuestions.ask(
+      run.id,
+      callerKey('callee', 'call-1'),
+      QUESTIONS,
+      null,
+    );
+    await drain();
+    const kinds = (kind: string) =>
+      itemDao.items.filter((i) => i.runId === run.id && i.kind === kind);
+
+    cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+    completeTurn(cursor.starts[0]!, 'Asked my question and waiting.');
+    await drain();
+
+    expect(await answer).toEqual({ status: 'posted' });
+    expect(deferred).toEqual([]);
+    expect(kinds('call_result')).toEqual([]);
+    expect(kinds('call_question')).toHaveLength(1);
+    expect(cursor.starts).toHaveLength(1);
+
+    expect(
+      callBroker.answerAgent(run.id, 'a', {
+        call_id: 'call-1',
+        answer: 'Postgres',
+      }),
+    ).toMatchObject({ status: 'ok' });
+    await drain();
+
+    expect(cursor.starts).toHaveLength(2);
+    expect(cursor.starts[1]!.input.prompt).toContain('Postgres');
+    expect(cursor.starts[1]!.input.prompt).not.toMatch(/in your reply/);
+    completeTurn(cursor.starts[1]!, 'Done with Postgres.');
+    await drain();
+
+    expect(cursor.starts).toHaveLength(2);
+    expect(kinds('call_question')).toHaveLength(1);
+    const results = kinds('call_result').map(
+      (i) => JSON.parse(i.payload) as Record<string, unknown>,
+    );
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      callId: 'call-1',
+      status: 'ok',
+      result: { text: 'Done with Postgres.' },
+    });
+  });
+
+  it('on a callee turn with no session to continue, ends the call as an error naming the unanswered question, never ok, and promises the callee no answer', async () => {
+    const { service, cursor, userQuestions, callBroker, itemDao } =
       questionSetup();
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -28923,11 +29133,25 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     );
     await drain();
 
-    completeTurn(cursor.starts[0]!, 'Waiting on my question.');
+    completeTurn(cursor.starts[0]!, 'Asked my question and waiting.');
     await drain();
 
-    expect(await answer).toMatchObject({ status: 'unavailable' });
-    expect(deferred).toEqual([]);
+    expect(await answer).toMatchObject({
+      status: 'unavailable',
+      reason: expect.stringMatching(/cannot be continued/),
+    });
+    const results = itemDao.items
+      .filter((i) => i.runId === run.id && i.kind === 'call_result')
+      .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ callId: 'call-1', status: 'error' });
+    expect(results[0]!.error).toMatch(
+      /^CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: ".+"/,
+    );
+    expect(
+      callBroker.answerAgent(run.id, 'a', { call_id: 'call-1', answer: 'CSV' }),
+    ).toMatchObject({ status: 'error' });
+    expect(cursor.starts).toHaveLength(1);
   });
 
   it('keeps the card standing when the call is abandoned, and hands its answer to an identical re-ask instead of raising a second card', async () => {

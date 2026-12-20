@@ -46,6 +46,7 @@ import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentSkillDto as AgentSkill,
+  AgentWithheldCommand,
   ArchiveChatLessonsEnum,
   CallStartReading,
   ChatApprovalMode,
@@ -86,6 +87,7 @@ import {
   PanelResizeHandle,
   usePanelWidth,
 } from '../components/panel-resize';
+import { ShowAllButton } from '../components/show-all';
 import { SplitButton } from '../components/split-button';
 import { Button } from '../components/ui/button';
 import { cssZoomOf } from '../components/ui/css-zoom';
@@ -135,7 +137,11 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
-import { stripFailureOf, stripMessageOf } from '../strip-failure';
+import {
+  stripFailureOf,
+  type StripMessage,
+  stripMessageOf,
+} from '../strip-failure';
 import { memberRegistryOf } from '../teams/node-mcp-switches';
 import { useMemberRegistryServers } from '../teams/use-node-mcp';
 import { useTeamLibrary } from '../teams/use-team-library';
@@ -339,7 +345,12 @@ import { MessageBubble } from './message-bubble';
 import { MessageComposer } from './message-composer';
 import { withModelParameter } from './model-parameters';
 import type { MonitorGroup } from './monitor-list';
-import { NewChatButton } from './new-chat-button';
+import {
+  NewChatButton,
+  pickSavedConfiguration,
+  type SavedConfigurationActions,
+  savedConfigurationGroups,
+} from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
 import {
   NEW_MESSAGES_DIVIDER_SLOT,
@@ -434,6 +445,7 @@ import {
   accountsWithErrors,
   rowLoginOf,
   runAccountsOf,
+  seatsOf,
   type SignInRow,
   signInRowsOf,
   withSignInUnderWay,
@@ -506,6 +518,7 @@ import { SettingsNoticesScope } from './settings-notices-scope';
 import { settleMomentOf } from './settled-status';
 import { groupRunningShells, type ShellRun, shellRuns } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
+import { shellStopFailure, shellStopText } from './shell-stop';
 import { signInResolverFor } from './sign-in-resolver';
 import { SignInsCard } from './sign-ins-card';
 import {
@@ -514,6 +527,8 @@ import {
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
+  withheldCommandsFor,
+  withheldSlashCommand,
 } from './skill-autocomplete';
 import { SkillMenu } from './skill-menu';
 import { startFailuresOf } from './start-failures';
@@ -3531,10 +3546,12 @@ export function Chats({
     { id: string; name: string; agentKinds: CliKind[] }[]
   >([]);
   const [triggerId, setTriggerId] = useState('');
+  const [teamTargetMembers, setTeamTargetMembers] = useState<TeamMember[]>([]);
   useEffect(() => {
     if (!teamSlug) {
       setTriggers([]);
       setTriggerId('');
+      setTeamTargetMembers([]);
       return;
     }
     let stale = false;
@@ -3550,11 +3567,13 @@ export function Chats({
         }));
         setTriggers(entries);
         setTriggerId(entries[0]?.id ?? '');
+        setTeamTargetMembers(team.members);
       })
       .catch(() => {
         if (!stale) {
           setTriggers([]);
           setTriggerId('');
+          setTeamTargetMembers([]);
         }
       });
     return () => {
@@ -5798,6 +5817,7 @@ export function Chats({
    * callback for one lookup.
    */
   const skillsRef = useRef<readonly AgentSkill[]>([]);
+  const withheldCommandsRef = useRef<readonly AgentWithheldCommand[]>([]);
 
   /**
    * Refuse a slash command this agent does not have, rather than letting it
@@ -5806,6 +5826,11 @@ export function Chats({
    * showing why, with the text still in the box to be corrected.
    */
   const refuseUnknownCommand = useLatestCallback((text: string): boolean => {
+    const withheld = withheldSlashCommand(text, withheldCommandsRef.current);
+    if (withheld !== null) {
+      setError(withheld.reason);
+      return true;
+    }
     const unknown = unknownSlashCommand(text, skillsRef.current);
     if (unknown === null) {
       return false;
@@ -7579,6 +7604,31 @@ export function Chats({
   // it in a click handler, which cannot run before the render that produced
   // this list has committed.
   skillsRef.current = skills;
+  // A team message is refused for every CLI of the team, as the daemon refuses it, not only for the lead the `/` list asks.
+  withheldCommandsRef.current = useMemo(() => {
+    const team =
+      activeRunId !== null
+        ? activeRun?.teamId
+          ? wfNodes.agents
+          : null
+        : teamSlug
+          ? teamTargetMembers
+          : null;
+    return withheldCommandsFor(
+      capabilities?.withheldCommands ?? [],
+      team === null
+        ? skillTargets.map((target) => target.kind)
+        : team.flatMap(seatsOf).map((seat) => seat.agent),
+    );
+  }, [
+    capabilities,
+    skillTargets,
+    activeRunId,
+    activeRun?.teamId,
+    wfNodes.agents,
+    teamSlug,
+    teamTargetMembers,
+  ]);
   // The model rows come from the CLI itself — never a list baked into the app.
   // Which CLI to ask follows whichever composer is on screen: an open chat's
   // own agent, or the agent the next run would start (none for a team,
@@ -7959,6 +8009,21 @@ export function Chats({
     },
     [newChat, seedComposerTarget, chooseFolder, git, setError],
   );
+  const savedConfigurationActions: SavedConfigurationActions = {
+    onApply: (config) => void applyRunConfigToComposer(config),
+    onCreate: () => {
+      setRunConfigPickerMode('new');
+      setRunConfigPickerOpen(true);
+    },
+    onManage: () => {
+      if (onOpenProject) {
+        onOpenProject(composerProject.projectId);
+        return;
+      }
+      setRunConfigPickerMode('list');
+      setRunConfigPickerOpen(true);
+    },
+  };
 
   // What each composer's error strip shows. The screen-level `error` wins, then
   // the shared attachment reader, then that composer's own git read — and the
@@ -9742,6 +9807,23 @@ export function Chats({
    * — the shelf's chip lists them and takes one away on Remove.
    */
   const waitingMessages = useWaitingMessages(chatApi, client, activeRunId);
+  const stopShell = useLatestCallback(
+    async (shell: ShellRun): Promise<StripMessage | null> => {
+      if (activeRunId === null) {
+        return null;
+      }
+      try {
+        return await shellStopFailure(
+          () => chatApi.killChatShell({ runId: activeRunId, callId: shell.id }),
+          shell.command,
+        );
+      } finally {
+        refreshRunState();
+      }
+    },
+    [activeRunId, chatApi, refreshRunState],
+  );
+
   /**
    * Stop one of this thread's running commands — ASKED FOR as "i wanna have an
    * ability to kill terminals".
@@ -9769,21 +9851,12 @@ export function Chats({
         return;
       }
       setError(null);
-      try {
-        const answer = await chatApi.killChatShell({
-          runId: activeRunId,
-          callId: shell.id,
-        });
-        if (!answer.killed && answer.reason !== null) {
-          setError(`${shell.command}: ${answer.reason}`);
-        }
-      } catch (err) {
-        setError(stripFailureOf(err, { action: `stop ${shell.command}` }));
-      } finally {
-        refreshRunState();
+      const failure = await stopShell(shell);
+      if (failure !== null) {
+        setError(failure);
       }
     },
-    [activeRunId, chatApi, refreshRunState, setError],
+    [activeRunId, setError, stopShell],
   );
 
   /** Stop one monitor from the shelf, as the processes popup's Stop does. */
@@ -13342,6 +13415,18 @@ export function Chats({
                               setSessionAgent(agentKind);
                               setSessionPickerOpen(true);
                             }}
+                            savedConfigurations={{
+                              groups: savedConfigurationGroups(
+                                runConfigs,
+                                projects,
+                              ),
+                              onPick: (value) =>
+                                pickSavedConfiguration(
+                                  value,
+                                  runConfigs,
+                                  savedConfigurationActions,
+                                ),
+                            }}
                             filter={listFilter}
                             onFilter={setListFilter}
                             waitingCount={listCounts.waiting}
@@ -13354,21 +13439,7 @@ export function Chats({
                                   newChat();
                                   setMobileComposeOpen(true);
                                 }}
-                                onApply={(config) =>
-                                  void applyRunConfigToComposer(config)
-                                }
-                                onCreate={() => {
-                                  setRunConfigPickerMode('new');
-                                  setRunConfigPickerOpen(true);
-                                }}
-                                onManage={() => {
-                                  if (onOpenProject) {
-                                    onOpenProject(composerProject.projectId);
-                                    return;
-                                  }
-                                  setRunConfigPickerMode('list');
-                                  setRunConfigPickerOpen(true);
-                                }}
+                                {...savedConfigurationActions}
                               />
                             }
                           />
@@ -13551,17 +13622,23 @@ export function Chats({
                                     const foldRow =
                                       folded.hidden > 0 ? (
                                         <li key="fold" className="list-none">
-                                          <button
-                                            type="button"
-                                            data-slot="section-fold"
-                                            className="w-full cursor-pointer py-[5px] pr-[16px] pl-[38px] text-left text-[12px] text-hint transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground"
-                                            onClick={() =>
+                                          <ShowAllButton
+                                            row
+                                            total={folded.hidden}
+                                            limit={0}
+                                            expanded={showingAll}
+                                            noun="chats"
+                                            label={
+                                              showingAll
+                                                ? 'Show fewer'
+                                                : `Show ${folded.hidden} more`
+                                            }
+                                            slot="section-fold"
+                                            className="pr-[16px] pl-[38px]"
+                                            onToggle={() =>
                                               handleToggleSectionAll(sectionKey)
-                                            }>
-                                            {showingAll
-                                              ? 'Show fewer'
-                                              : `Show ${folded.hidden} more`}
-                                          </button>
+                                            }
+                                          />
                                         </li>
                                       ) : null;
                                     return (
@@ -15332,7 +15409,12 @@ export function Chats({
                         onStop={
                           openShell === null
                             ? undefined
-                            : () => handleKillShell(openShell)
+                            : async () => {
+                                const failure = await stopShell(openShell);
+                                return failure === null
+                                  ? null
+                                  : shellStopText(failure);
+                              }
                         }
                       />
 

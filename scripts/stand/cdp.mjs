@@ -8,6 +8,8 @@ import {
   defaultTarget,
   pageTargets,
   pointerClick,
+  REACH_PROBE,
+  summarizeReach,
   tap,
   textFinder,
 } from './lib.mjs';
@@ -19,6 +21,7 @@ const USAGE = `usage: node scripts/stand/cdp.mjs <cdp port> [tab <n>] [width|pho
   text-click '<text>'    click what reads exactly <text> (its text, own text or aria-label), controls first: dialogs, then main, then the page
   reload                 reload ignoring the cache
   align                  list the centred rows on screen whose items' centres differ by more than 1px
+  reach                  list the controls on screen whose press area is under 40px either way (fields apart) and every invisible box that takes a neighbour's
   raw <Method> ['<json>'] any other CDP method
   width <w>[x<h>]        emulate a viewport <w> wide (and <h> tall) for the rest of this call, then wait for the layout to settle (0 clears); alone it prints the size
   phone <w>x<h>          the same as width, as a phone: a mobile viewport with touch input, so (pointer: coarse) matches
@@ -176,6 +179,8 @@ async function run(session, command, args) {
     }
     case 'align':
       return JSON.stringify(await evaluate(ALIGN_PROBE), null, 2);
+    case 'reach':
+      return JSON.stringify(summarizeReach(await evaluate(REACH_PROBE)), null, 2);
     case 'raw': {
       if (!args[0]) throw new Error('raw needs a CDP method');
       return JSON.stringify(

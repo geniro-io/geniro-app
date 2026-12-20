@@ -1071,7 +1071,6 @@ function ButtonView({
   const blocked =
     render.inert ||
     spent ||
-    busy ||
     event === null ||
     (checks.length > 0 && render.touched.size > 0);
   return (
@@ -1084,6 +1083,7 @@ function ButtonView({
         data-slot="a2ui-button"
         variant={variant}
         size="sm"
+        busy={busy}
         disabled={blocked}
         onClick={() => {
           render.touch(boundPointers(render, scope));
@@ -1107,7 +1107,6 @@ function ButtonView({
             ),
           );
         }}>
-        {busy ? <Spinner className="size-3.5 text-current" /> : null}
         {label}
       </Button>
       {spent ? (

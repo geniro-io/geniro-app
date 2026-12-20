@@ -327,6 +327,7 @@ export class CodexAdapter extends AgentAdapter {
       // `listReportedCommands`.
       reportedCommands: null,
       geniroCommands: CODEX_GENIRO_COMMANDS,
+      withheldCommands: [],
       mcp: {
         callToolsRequireTrustProbe: false,
         endpointRequiresCwdConfig: false,
@@ -1046,7 +1047,7 @@ export class CodexAdapter extends AgentAdapter {
 
   /** The rule a turn's skill lookup also follows — any case, `:` and `-` alike. */
   override reservesCommandName(name: string): boolean {
-    return codexReservesCommandName(name);
+    return codexReservesCommandName(name) || super.reservesCommandName(name);
   }
 
   /**

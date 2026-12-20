@@ -394,6 +394,72 @@ describe('GitLab merge requests', () => {
       ]);
     });
 
+    it('keeps no state for a pull request the host says does not exist', async () => {
+      const answered = {
+        number: 5,
+        title: 'Gone',
+        state: 'open' as const,
+        isDraft: false,
+        headRefName: 'feat/5',
+        isCrossRepository: false,
+        headRepositoryOwner: 'acme',
+        author: 'someone',
+        url: 'https://github.com/acme/platform/pull/5',
+        updatedAt: '2026-11-06T00:00:00Z',
+        added: null,
+        removed: null,
+        changedFiles: null,
+      };
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: answered,
+          })),
+        ),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+        store: null,
+      };
+      const runs = [{ pullRequests: [row('platform', 5, 1)] }];
+      const Probe = (): null => {
+        seen.store = useThreadPullRequests(runs);
+        return null;
+      };
+      ({ root, container } = openRoot());
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      asked.mockImplementation((refs) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: null,
+            unread: 'not-found',
+          })),
+        ),
+      );
+      await act(async () => {
+        seen.store!.refresh();
+        await Promise.resolve();
+      });
+
+      expect([...seen.store!.byKey.values()]).toEqual([
+        {
+          ref: expect.objectContaining({ number: 5 }),
+          pullRequest: null,
+          unread: 'not-found',
+        },
+      ]);
+    });
+
     it('marks a pull request not answered yet as being read', () => {
       expect(
         threadPullRequestsOf(
@@ -838,6 +904,71 @@ describe('useThreadPullRequests refresh triggers', () => {
     await advance(OPEN_REFRESH_MS * 3);
 
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('does not poll a ref the host says does not exist', async () => {
+    asked.mockImplementation((refs) =>
+      Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          pullRequest: null,
+          unread: 'not-found' as const,
+        })),
+      ),
+    );
+    await remount();
+    await advance(1);
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS * 3);
+
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('leaves a ref the host says does not exist out of the timer’s reads while an open one and a failed one keep the timer on, and a pressed refresh still reads all three', async () => {
+    const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+      store: null,
+    };
+    const Mixed = (): null => {
+      seen.store = useThreadPullRequests([
+        {
+          pullRequests: [
+            row('platform', 5, 1),
+            row('platform', 6, 2),
+            row('private-repo', 7, 3),
+          ],
+        },
+      ]);
+      return null;
+    };
+    asked.mockImplementation(async (refs) =>
+      (await answer(refs)).map((result) =>
+        result.ref.number === 6
+          ? { ref: result.ref, pullRequest: null, unread: 'not-found' as const }
+          : result.ref.number === 7
+            ? { ref: result.ref, pullRequest: null, unread: 'failed' as const }
+            : result,
+      ),
+    );
+    act(() => root?.unmount());
+    root = openRoot(container).root;
+    await act(async () => {
+      root?.render(<Mixed />);
+    });
+    await advance(1);
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([5, 7]);
+
+    asked.mockClear();
+    await act(async () => {
+      seen.store!.refresh();
+    });
+
+    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([5, 6, 7]);
   });
 
   it('keeps polling a ref the host could not answer this time', async () => {

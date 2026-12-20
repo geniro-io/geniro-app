@@ -1290,7 +1290,7 @@ function WaitingMessageRow({
           variant="ghost"
           size="sm"
           className="shrink-0"
-          disabled={removing}
+          busy={removing}
           onClick={() => void remove()}>
           Remove
         </Button>

@@ -8,7 +8,7 @@ import {
   type ScriptNamespace,
   type ScriptRun,
   ScriptSandbox,
-  STUCK_SCRIPT_MESSAGE,
+  stuckScriptMessage,
 } from './script-sandbox';
 
 const sandbox = new ScriptSandbox();
@@ -602,14 +602,48 @@ describe('ScriptSandbox', () => {
     });
   });
 
-  it('ends a script that waits on a promise nothing can settle, instead of hanging', async () => {
+  it('ends a script that waits on a promise nothing can settle as unsettled, naming the line it waits at', async () => {
     const { outcome } = run(
-      "await geniro.echo({}); await new Promise((resolve) => resolve); return 'never';",
+      "await geniro.echo({});\nawait new Promise((resolve) => resolve);\nreturn 'never';",
     );
     expect(await outcome).toEqual({
       ok: false,
-      error: { kind: 'runtime', message: STUCK_SCRIPT_MESSAGE },
+      error: {
+        kind: 'unsettled',
+        message: stuckScriptMessage(
+          ' — line 2: await new Promise((resolve) => resolve);',
+        ),
+        line: 2,
+      },
     });
+  });
+
+  it('names the line of the newest promise left open, not one whose resolve already ran or whose executor threw', async () => {
+    const { outcome } = run(
+      [
+        'const never = new Promise(() => {});',
+        'await new Promise((resolve) => resolve(1));',
+        'await new Promise(() => { throw new Error("x"); }).catch(() => 0);',
+        'await geniro.echo({});',
+        'await never;',
+      ].join('\n'),
+    );
+    expect(await outcome).toMatchObject({
+      ok: false,
+      error: { kind: 'unsettled', line: 1 },
+    });
+  });
+
+  it('keeps instanceof, statics and subclasses of Promise working under the line watch', async () => {
+    const { outcome } = run(
+      [
+        'class Later extends Promise {}',
+        'const call = geniro.echo({ n: 1 });',
+        'const all = await Promise.all([call, Promise.resolve(2), new Later((r) => r(3))]);',
+        'return [call instanceof Promise, new Later((r) => r(0)) instanceof Later, all[1], all[2]];',
+      ].join('\n'),
+    );
+    expect(await outcome).toEqual({ ok: true, value: [true, true, 2, 3] });
   });
 
   it('keeps waiting on a promise a call that is still out settles', async () => {

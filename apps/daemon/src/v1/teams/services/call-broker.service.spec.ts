@@ -39,6 +39,12 @@ import {
   PoolCooldowns,
 } from './pool-cooldowns.store';
 
+const alreadyCollected = (callId: string) => ({
+  status: 'already_collected',
+  call_id: callId,
+  can_receive_new: true,
+});
+
 const HELPER: TeamMember = member('helper', {
   name: 'Helper',
   instructions: 'You help.',
@@ -591,7 +597,7 @@ describe('CallBroker', () => {
     const again = await broker.awaitAgent('run-1', 'orch', {
       call_id: 'call-1',
     });
-    expect(errorOf(again)).toContain('ALREADY_COLLECTED');
+    expect(again).toEqual(alreadyCollected('call-1'));
   });
 
   it('an ABANDONED collection consumes nothing — the retry still gets the result', async () => {
@@ -793,7 +799,7 @@ describe('CallBroker', () => {
     // await_agent tool calls, or a client-side MCP timeout retry while the
     // first await is still blocked server-side). Collection must stay
     // exactly-once — the same contract the sequential re-await already gets
-    // (UNKNOWN_CALL: "no un-collected async call").
+    // (already_collected).
     const first = broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
     const second = broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
     deferred[0]!.resolve({
@@ -806,13 +812,13 @@ describe('CallBroker', () => {
     });
     const envelopes = await Promise.all([first, second]);
     const okCount = envelopes.filter((e) => e.status === 'ok').length;
-    const unknownCount = envelopes.filter(
-      (e) => e.status === 'error' && e.error.includes('UNKNOWN_CALL'),
+    const collectedCount = envelopes.filter(
+      (e) => e.status === 'already_collected',
     ).length;
-    // One waiter collects the result; the other is told the call is no
-    // longer un-collected — never two fresh collections of one result.
+    // One waiter collects the result; the other is told it was collected —
+    // never two fresh collections of one result.
     expect(okCount).toBe(1);
-    expect(unknownCount).toBe(1);
+    expect(collectedCount).toBe(1);
     // The transcript records the collection once, not once per waiter.
     expect(items.filter((i) => i.kind === 'await_collected')).toHaveLength(1);
   });
@@ -4303,8 +4309,7 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
       call_id: 'call-1',
     });
 
-    expect(errorOf(again)).toMatch(/^ALREADY_COLLECTED: /);
-    expect(errorOf(again)).not.toContain('restarted');
+    expect(again).toEqual(alreadyCollected('call-1'));
   });
 
   it('a new pass keeps a settled result its caller has not collected, for one collection', async () => {
@@ -4321,8 +4326,8 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
       result: { call_id: 'call-1', text: 'done by helper' },
     });
     expect(
-      errorOf(await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' })),
-    ).toMatch(/^ALREADY_COLLECTED: /);
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toEqual(alreadyCollected('call-1'));
     expect(collections(items)).toBe(1);
   });
 
@@ -4392,10 +4397,8 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
       result: stored!.payload.result,
     });
     expect(
-      errorOf(
-        await restarted.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
-      ),
-    ).toMatch(/^ALREADY_COLLECTED: /);
+      await restarted.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toEqual(alreadyCollected('call-1'));
     expect(collections(after.items)).toBe(1);
   });
 
@@ -4460,7 +4463,7 @@ describe('CallBroker — a result across a new pass and a daemon restart', () =>
     const awaited = await restarted.awaitAgent('run-1', 'orch', {
       call_id: 'call-1',
     });
-    expect(errorOf(awaited)).toMatch(/^ALREADY_COLLECTED: /);
+    expect(awaited).toEqual(alreadyCollected('call-1'));
     const answered = restarted.answerAgent('run-1', 'orch', {
       call_id: 'call-1',
       answer: 'x',
@@ -10710,10 +10713,7 @@ describe('CallBroker — a later report of a settled call', () => {
     expect(listed()).toMatchObject({ status: 'idle' });
     expect(
       await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
-    ).toMatchObject({
-      status: 'error',
-      error: expect.stringContaining('ALREADY_COLLECTED'),
-    });
+    ).toEqual(alreadyCollected('call-1'));
 
     working.add('call-1');
     expect(listed()).toMatchObject({
@@ -10877,6 +10877,75 @@ describe('CallBroker — a later report of a settled call', () => {
     ).toContain('UNKNOWN_CALL');
   });
 
+  it('answers a collected call with already_collected, never its report again, and hands a newer report over to exactly one waiter', async () => {
+    const { broker, deferred } = harness({ launch: 'defer' });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'first answer' }));
+    await settle();
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toMatchObject({ status: 'ok', result: { text: 'first answer' } });
+
+    const again = await broker.awaitAgent('run-1', 'orch', {
+      call_id: 'call-1',
+    });
+    expect(again).toEqual(alreadyCollected('call-1'));
+    expect(JSON.stringify(again)).not.toContain('first answer');
+
+    broker.noteLateReport('run-1', 'call-1', 'newer report');
+    const waits = await Promise.all([
+      broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+      broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ]);
+    expect(waits.filter((wait) => wait.status === 'ok')).toEqual([
+      {
+        status: 'ok',
+        result: {
+          call_id: 'call-1',
+          agent: 'helper',
+          text: 'newer report',
+          later_report: true,
+          note: expect.stringContaining(
+            'after call-1 had already returned to you',
+          ),
+        },
+      },
+    ]);
+    expect(waits.filter((wait) => wait.status !== 'ok')).toEqual([
+      alreadyCollected('call-1'),
+    ]);
+    expect(
+      await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' }),
+    ).toEqual(alreadyCollected('call-1'));
+  });
+
+  it('keeps refusing another caller and an id nobody minted, with an error', async () => {
+    const { broker, deferred } = harness({ launch: 'defer' });
+    await broker.callAgent('run-1', 'orch', {
+      title: 'why',
+      agent: 'helper',
+      message: 'm',
+      mode: 'async',
+    });
+    deferred[0]!.resolve(settledWith({ finalText: 'done' }));
+    await settle();
+    await broker.awaitAgent('run-1', 'orch', { call_id: 'call-1' });
+
+    expect(
+      errorOf(
+        await broker.awaitAgent('run-1', 'helper', { call_id: 'call-1' }),
+      ),
+    ).toMatch(/^UNKNOWN_CALL: /);
+    expect(
+      errorOf(await broker.awaitAgent('run-1', 'orch', { call_id: 'call-77' })),
+    ).toMatch(/^UNKNOWN_CALL: /);
+  });
+
   it('ignores a later report while its call is still running', async () => {
     const wakeNode = vi.fn(() => true);
     const { broker, deferred } = harness({
@@ -10995,18 +11064,23 @@ describe('a call made again in a folder the user trusted', () => {
     press: 'Trust this folder',
     consequence: 'It will be remembered.',
   };
-  const refused = (): ReturnType<typeof harness> =>
-    harness({
-      tellLiveNode: () => true,
-      instantOutcome: {
-        status: 'failed',
-        finalText: null,
-        error: 'the folder is not trusted',
-        failureClass: 'crashed',
-        sessionId: null,
-        untrustedFolder,
-      },
-    });
+  const REFUSAL: Partial<CalleeTurnOutcome> = {
+    status: 'failed',
+    finalText: null,
+    error: 'the folder is not trusted',
+    failureClass: 'crashed',
+    sessionId: null,
+    untrustedFolder,
+  };
+  const refused = (
+    options: NonNullable<Parameters<typeof harness>[0]> = {},
+  ): ReturnType<typeof harness> =>
+    harness(
+      Object.assign(options, {
+        tellLiveNode: () => true,
+        instantOutcome: REFUSAL,
+      }),
+    );
   const AGAIN = {
     callId: 'call-1',
     caller: 'orch',
@@ -11057,10 +11131,30 @@ describe('a call made again in a folder the user trusted', () => {
     expect(h.launches).toHaveLength(2);
   });
 
-  it('trusts nothing for the caller’s next ordinary call', async () => {
+  it('refuses a new call to the agent and folder its CLI refused, launching nothing, until the trusted call is made', async () => {
     const h = refused();
     await ask(h);
+
+    expect(await ask(h)).toEqual({
+      status: 'error',
+      error: expect.stringMatching(
+        /^WORKSPACE_TRUST_REQUIRED: helper's CLI refused to start in "\/work\/shop" in 'call-1'/,
+      ),
+    });
+    expect(h.launches).toHaveLength(1);
+    expect(h.broker.callAgain('run-1', AGAIN)).toMatchObject({
+      callId: 'call-2',
+    });
+    expect(h.launches).toHaveLength(2);
+  });
+
+  it('trusts nothing for the caller’s next ordinary call', async () => {
+    const options: NonNullable<Parameters<typeof harness>[0]> = {};
+    const h = refused(options);
+    await ask(h);
+    delete options.instantOutcome;
     h.broker.callAgain('run-1', AGAIN);
+    await Promise.resolve();
     await ask(h);
 
     expect(h.launches.map((launch) => launch.trustedFolder)).toEqual([

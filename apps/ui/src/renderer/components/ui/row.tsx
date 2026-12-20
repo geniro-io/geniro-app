@@ -48,8 +48,9 @@ function Row({
  * A text item of a {@link Row}: one line, cut with an ellipsis. `wrapOnPhone`
  * lets it wrap below `sm` instead, for a name or a line a phone would cut to
  * nothing readable beside the row's tag or actions. While a press inside it
- * (`ROW_TEXT_PRESS_CLASS`, which cuts its own words) holds the keyboard's
- * focus it stops clipping, or it would cut that press's focus ring away.
+ * (`ROW_TEXT_PRESS_CLASS`, which cuts its own words, or a popover trigger that
+ * wraps its button) holds the keyboard's focus it stops clipping, or it would
+ * cut that press's focus ring away.
  */
 function RowText({
   className,
@@ -62,7 +63,7 @@ function RowText({
     <span
       data-slot="row-text"
       className={cn(
-        'min-w-0 truncate has-[>button:focus-visible]:overflow-visible',
+        'min-w-0 truncate has-[button:focus-visible]:overflow-visible',
         wrapOnPhone && 'max-sm:whitespace-normal max-sm:break-words',
         className,
       )}

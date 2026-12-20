@@ -141,8 +141,9 @@ export function ArtifactDialog({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={saver.saving}
-                onClick={() => saver.save(artifact)}>
+                busy={saver.savingFrom === 'retry'}
+                disabled={saver.savingFrom === 'save'}
+                onClick={() => saver.save(artifact, 'retry')}>
                 Try again
               </Button>
             }

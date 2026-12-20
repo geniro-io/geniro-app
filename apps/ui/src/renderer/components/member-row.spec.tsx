@@ -43,6 +43,25 @@ describe('MemberRow', () => {
     expect(marks?.classList.contains('min-w-0')).toBe(true);
   });
 
+  it("lets a mark's 40px phone press stand above and below the name line, still cutting the marks sideways", () => {
+    const host = mount(
+      <MemberRow
+        label="Open Mira"
+        onOpen={() => {}}
+        avatar={null}
+        name="Mira"
+        marks={<span data-slot="mark">Sign in</span>}
+      />,
+    );
+    const marks = host.querySelector('[data-slot="mark"]')!.parentElement!;
+    expect([...marks.classList]).toEqual(
+      expect.arrayContaining([
+        'max-sm:overflow-x-clip',
+        'max-sm:overflow-y-visible',
+      ]),
+    );
+  });
+
   it('opens the member from its press', () => {
     const onOpen = vi.fn();
     const host = mount(
@@ -195,7 +214,7 @@ describe('MemberDisclosureRow', () => {
       <MemberDisclosureRow
         avatar={null}
         name="Mira"
-        run="claude · Profile ~/a/very/long/folder (unnamed)"
+        run={['claude', 'Profile ~/a/very/long/folder (unnamed)']}
       />,
     );
     const run = [...host.querySelectorAll('span')].find((span) =>
@@ -203,6 +222,44 @@ describe('MemberDisclosureRow', () => {
     )!;
     expect(run.classList.contains('max-w-[60%]')).toBe(true);
     expect(run.classList.contains('[overflow-wrap:anywhere]')).toBe(true);
+  });
+
+  it('keeps each dot with the item beside it, in a box that clips the dot of an item standing first or last on a line', () => {
+    const host = mount(
+      <MemberDisclosureRow
+        avatar={null}
+        name="Mira"
+        run={['claude', 'sonnet', 'Profile Work account']}
+        approval={<span>Asks first</span>}
+      />,
+    );
+    const box = host.querySelector<HTMLElement>('[data-slot="member-run"]')!;
+    expect(box.classList.contains('overflow-hidden')).toBe(true);
+    const list = box.firstElementChild as HTMLElement;
+    expect(list.className).toContain('-mr-[10px]');
+    expect(list.className).toContain('@max-[480px]:-ml-[10px]');
+    const items = [...box.querySelectorAll('[data-slot="member-run-item"]')];
+    expect(items.map((item) => item.firstChild?.textContent)).toEqual([
+      'claude',
+      'sonnet',
+      'Profile Work account',
+      'Asks first',
+    ]);
+    for (const item of items) {
+      const dots = item.querySelectorAll('[aria-hidden="true"]');
+      expect(dots).toHaveLength(1);
+      expect(dots[0]?.textContent).toBe('·');
+      expect(item.className).toContain('pr-[10px]');
+      expect(item.className).toContain('@max-[480px]:pl-[10px]');
+    }
+    expect(items[3]!.className).toContain('block');
+    expect(items[3]!.className).toContain('@max-[480px]:inline-block');
+    expect(items[0]!.className).not.toContain('@max-[480px]:inline-block');
+  });
+
+  it('draws no run column for a row with neither parts nor approval', () => {
+    const host = mount(<MemberDisclosureRow avatar={null} name="Mira" />);
+    expect(host.querySelector('[data-slot="member-run"]')).toBeNull();
   });
 
   it('draws a gone row dimmed, with its name struck', () => {

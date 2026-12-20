@@ -22,6 +22,7 @@ import {
 import { ProcessRegistry } from '../../agents/services/process-registry';
 import { RunNamedPathsService } from '../../agents/services/run-named-paths.service';
 import { currentRunOwner } from '../../agents/services/run-process-attribution.service';
+import { RunScripts } from '../../agents/services/run-scripts.registry';
 import { ScriptWaits } from '../../agents/services/script-waits.registry';
 import {
   carriesBrowserCookies,
@@ -178,7 +179,24 @@ export interface ScriptEffects {
   mcpCalls: number;
   /** Acting calls refused — by the policy or the user — as the script wrote them. */
   refused: string[];
+  /**
+   * Each command server the script's calls reached, with the connection that
+   * served its last call, marked when a call found it started again since
+   * this agent's previous call to it.
+   */
+  mcpSessions?: McpSessionEffect[];
 }
+
+export interface McpSessionEffect {
+  server: string;
+  generation: number;
+  sessionChanged?: true;
+  warning?: string;
+}
+
+/** Told with a command server found started again: what it held is gone. */
+export const MCP_SESSION_CHANGED_WARNING =
+  'Previous page and refs may be gone. Inspect current state before resuming; do not replay actions';
 
 /** One call the script made that has not settled yet. */
 interface PendingCall {
@@ -230,6 +248,8 @@ interface ScriptCall {
   effects: ScriptEffects;
   /** Stops the script itself; the calls it made go on unless `innerStop` trips. */
   stopScript: AbortController;
+  /** Lets the run's archive or delete go of this script once nothing of it runs. */
+  leave: () => void;
   /**
    * Set once the hand-back time passed: the script's next call of any kind
    * hands back at once, since whether it would wait is known only after it ran.
@@ -411,8 +431,14 @@ function answerStart(text: string): string {
 
 /** The effects of a script, when it made any acting call. */
 function effectsOf(script: ScriptCall): Pick<ExecuteAnswer, 'effects'> {
-  const { filesChanged, commands, mcpCalls, refused } = script.effects;
-  return filesChanged.length + commands + mcpCalls + refused.length === 0
+  const { filesChanged, commands, mcpCalls, refused, mcpSessions } =
+    script.effects;
+  return filesChanged.length +
+    commands +
+    mcpCalls +
+    refused.length +
+    (mcpSessions?.length ?? 0) ===
+    0
     ? {}
     : { effects: { ...script.effects } };
 }
@@ -457,6 +483,7 @@ export class CodeModeService {
     private readonly processes: ProcessRegistry,
     @Optional() private readonly grants?: ChatGrants,
     @Optional() private readonly scriptWaits?: ScriptWaits,
+    @Optional() private readonly runScripts?: RunScripts,
   ) {
     this.capabilities = [files, mcp, shell];
   }
@@ -534,6 +561,12 @@ export class CodeModeService {
       mcpCalls: 0,
       refused: [],
     };
+    const stopScript = new AbortController();
+    const leave =
+      this.runScripts?.hold(context.runId, () => {
+        innerStop.abort();
+        stopScript.abort();
+      }) ?? (() => undefined);
     const script: ScriptCall = {
       context,
       sink,
@@ -568,6 +601,19 @@ export class CodeModeService {
             effects.filesChanged.push(path);
           }
         },
+        mcpSession: (server, { generation, changed }) => {
+          const sessions = (effects.mcpSessions ??= []);
+          const known = sessions.find((one) => one.server === server);
+          const effect = known ?? { server, generation };
+          effect.generation = generation;
+          if (changed) {
+            effect.sessionChanged = true;
+            effect.warning = MCP_SESSION_CHANGED_WARNING;
+          }
+          if (known === undefined) {
+            sessions.push(effect);
+          }
+        },
         oneAtATime: oneAtATime(),
       },
       rowLimit: limit,
@@ -597,7 +643,8 @@ export class CodeModeService {
         return read;
       },
       effects,
-      stopScript: new AbortController(),
+      stopScript,
+      leave,
       deadlinePassed: false,
     };
     const answer = await context.whileCancellable(async (cancelled) => {
@@ -669,6 +716,7 @@ export class CodeModeService {
         // the agent was told the script is over: its card closes, its wait ends.
         if (!script.handedBack) {
           script.innerStop.abort();
+          script.leave();
         }
         cancelled.removeEventListener('abort', stopAll);
         context.gone?.removeEventListener('abort', stopAll);
@@ -719,6 +767,9 @@ export class CodeModeService {
         )
         .finally(waited);
     }
+    void Promise.allSettled(waiting.map((call) => call.settled)).then(
+      script.leave,
+    );
     return {
       logs,
       calls: script.calls,

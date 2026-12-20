@@ -22,6 +22,7 @@ import { Chip } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -712,7 +713,10 @@ export function TaskRunConfigRows({
             // for task card". The text truncates in a span of its own because
             // `text-overflow` does not apply to text directly inside a flex box.
             className="min-w-0 shrink"
-            triggerClassName="h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground"
+            triggerClassName={cn(
+              'h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground',
+              PHONE_TOUCH_REACH_TALL_CLASS,
+            )}
             panelClassName="w-max max-w-[28rem]"
             trigger={<span className="truncate">{shortenPath(folder)}</span>}
             onPress={() => {

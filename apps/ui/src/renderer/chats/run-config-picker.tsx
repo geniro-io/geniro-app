@@ -38,7 +38,10 @@ import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import type { MenuGroup } from '../components/ui/menu';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import type { DaemonApis } from '../daemon-api';
@@ -1013,13 +1016,16 @@ export function SavedConfigurations({
       aria-label="Saved configurations"
       data-slot="saved-configurations"
       className="mt-[28px] flex flex-col gap-[8px]">
-      <div className="flex items-center gap-[8px] text-[12px]/[16px] text-hint">
+      <div className="flex items-center gap-[8px] text-[12px]/[16px] text-hint max-sm:mb-[4px]">
         <span className="min-w-0 flex-1 truncate">Saved configurations</span>
         <button
           type="button"
           data-slot="saved-configurations-all"
           title="Every saved configuration, grouped by project"
-          className="shrink-0 rounded-sm text-[12px]/[16px] text-hint outline-none transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground"
+          className={cn(
+            'shrink-0 rounded-sm text-[12px]/[16px] text-hint outline-none transition-colors duration-fast ease-standard focus-outline is-hover:text-foreground',
+            PHONE_TOUCH_REACH_CLASS,
+          )}
           onClick={onManage}>
           All configurations
         </button>

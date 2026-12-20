@@ -778,6 +778,9 @@ export function App(): React.JSX.Element {
       if (phase !== 'starting') {
         holdStarting(phase === 'started' ? Date.now() : null);
       }
+      if (phase === 'started' && isRemoteRuntime()) {
+        clientRef.current?.reconnectNow();
+      }
     },
     [holdStarting],
   );

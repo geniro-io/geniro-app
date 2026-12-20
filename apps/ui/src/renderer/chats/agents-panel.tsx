@@ -58,6 +58,12 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { Row, RowText } from '../components/ui/row';
 import { SegmentedControl } from '../components/ui/segmented-control';
+import {
+  PHONE_TOUCH_CLUSTER_CLASS,
+  PHONE_TOUCH_CLUSTER_WRAP_CLASS,
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_ROW_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { usePointerGrace } from '../components/use-pointer-grace';
 import { useSecondNow } from '../components/use-second-tick';
@@ -248,7 +254,11 @@ function OpenInCliButton({
         type="button"
         variant="ghost"
         size="icon"
-        className={cn('shrink-0 text-muted-foreground', inert && 'opacity-50')}
+        className={cn(
+          'shrink-0 text-muted-foreground',
+          PHONE_TOUCH_REACH_CLASS,
+          inert && 'opacity-50',
+        )}
         aria-label={label}
         // `aria-disabled`, never `disabled`: a disabled button leaves the tab
         // order, and the reason is only reachable by hovering it. The whole
@@ -339,7 +349,10 @@ function AgentTerminalButton({
       aria-label={`Open terminal for ${name}`}
       title={`Open a terminal for ${label}`}
       onClick={() => onOpen({ label, cwd, color })}
-      className="size-[22px] shrink-0 text-muted-foreground">
+      className={cn(
+        'size-[22px] shrink-0 text-muted-foreground max-sm:size-control',
+        PHONE_TOUCH_REACH_CLASS,
+      )}>
       <TerminalIcon className="size-3.5" />
     </Button>
   );
@@ -853,28 +866,35 @@ function ThreadRow({
         contextWindowTokens={thread.contextWindowTokens}
         live={thread.status === 'running'}
       />
-      <ContextMeter
-        runId={null}
-        contextTokens={thread.contextTokens ?? null}
-        contextWindowTokens={thread.contextWindowTokens ?? null}
-        contextEstimated={thread.contextEstimated === true}
-        spentUsd={null}
-        live={thread.status === 'running'}
-        className="size-5 shrink-0 justify-center"
-      />
-      {canOpen ? (
-        <OpenInCliButton
-          agent={agent}
-          thread={thread}
-          label={`Open terminal for ${agent.name} — ${thread.id}`}
-          unavailableReason={terminal?.reason ?? null}
-          onOpen={onOpenThread}
-          onResolve={onResolveHandoff}
+      <span
+        data-slot="agent-thread-controls"
+        className={PHONE_TOUCH_CLUSTER_WRAP_CLASS}>
+        <ContextMeter
+          runId={null}
+          contextTokens={thread.contextTokens ?? null}
+          contextWindowTokens={thread.contextWindowTokens ?? null}
+          contextEstimated={thread.contextEstimated === true}
+          spentUsd={null}
+          live={thread.status === 'running'}
+          className="size-5 shrink-0 justify-center max-sm:size-control"
         />
-      ) : null}
+        {canOpen ? (
+          <OpenInCliButton
+            agent={agent}
+            thread={thread}
+            label={`Open terminal for ${agent.name} — ${thread.id}`}
+            unavailableReason={terminal?.reason ?? null}
+            onOpen={onOpenThread}
+            onResolve={onResolveHandoff}
+          />
+        ) : null}
+      </span>
     </>
   );
-  const rowClass = 'flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs';
+  const rowClass = cn(
+    'flex items-center gap-1.5 rounded-md px-1 py-0.5 text-xs max-sm:gap-[6px]',
+    PHONE_TOUCH_ROW_CLASS,
+  );
   return as === 'div' ? (
     <div className={rowClass}>{cells}</div>
   ) : (
@@ -1516,7 +1536,10 @@ function InstanceBlock({
             aria-label={`${open ? 'Hide' : 'Show'} what ${headingTitle} holds`}
             title={open ? 'Hide its details' : 'Show its details'}
             onClick={onToggle}
-            className="flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground">
+            className={cn(
+              'flex size-4 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground',
+              PHONE_TOUCH_REACH_CLASS,
+            )}>
             <FoldChevron open={open} className="size-3" />
           </button>
         }
@@ -2795,14 +2818,23 @@ export function AgentsTab({
                           activity={activityByAgent?.get(agent.id) ?? null}
                           task={taskProgress(tasks).current}
                         />
-                        <div className="flex min-h-[22px] min-w-0 items-center gap-[10px] text-[11.5px] text-hint">
+                        <div
+                          className={cn(
+                            'flex min-h-[22px] min-w-0 items-center gap-[10px] text-[11.5px] text-hint',
+                            PHONE_TOUCH_ROW_CLASS,
+                          )}>
                           <AgentFigures
                             agent={agent}
                             work={workByAgent?.get(agent.id)}
                             tasks={tasks}
                             openTurns={openTurns}
                           />
-                          <span className="ml-auto flex shrink-0 items-center gap-[2px]">
+                          <span
+                            data-slot="agent-controls"
+                            className={cn(
+                              'ml-auto flex shrink-0 items-center gap-[2px]',
+                              PHONE_TOUCH_CLUSTER_CLASS,
+                            )}>
                             {onMessageMember === undefined ? null : (
                               <Button
                                 type="button"
@@ -2811,7 +2843,10 @@ export function AgentsTab({
                                 aria-label={`Message ${agent.name}`}
                                 title={`Message ${agent.name}`}
                                 onClick={() => onMessageMember(agent)}
-                                className="size-[22px] shrink-0 text-muted-foreground">
+                                className={cn(
+                                  'size-[22px] shrink-0 text-muted-foreground max-sm:size-control',
+                                  PHONE_TOUCH_REACH_CLASS,
+                                )}>
                                 <MessageSquare className="size-3.5" />
                               </Button>
                             )}
@@ -2911,6 +2946,7 @@ export function AgentsTab({
                                 signingIn={mcpSigningIn}
                                 loginServer={mcpLoginServer}
                                 loginPanel={mcpLoginPanel}
+                                className={PHONE_TOUCH_REACH_CLASS}
                               />
                             ) : null}
                           </span>

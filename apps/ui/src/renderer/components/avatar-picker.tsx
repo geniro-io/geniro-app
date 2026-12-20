@@ -13,7 +13,6 @@ import {
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { SegmentedControl } from './ui/segmented-control';
-import { Spinner } from './ui/spinner';
 import { cn } from './ui/utils';
 
 type PickerKind = AvatarLook['kind'];
@@ -299,11 +298,11 @@ export function AvatarPicker({
           <Button
             type="button"
             variant="outline"
-            disabled={uploading}
+            busy={uploading}
             className="gap-2"
             onClick={() => fileRef.current?.click()}>
-            {uploading ? <Spinner /> : <ImagePlus aria-hidden="true" />}
-            {uploading ? 'Uploading…' : 'Choose a picture'}
+            <ImagePlus aria-hidden="true" />
+            Choose a picture
           </Button>
           <p className="text-xs text-muted-foreground">
             PNG, JPEG, WebP or GIF. Cropped to a square from the centre.

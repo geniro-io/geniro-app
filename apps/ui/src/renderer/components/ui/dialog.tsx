@@ -184,10 +184,10 @@ export function Dialog({
    * A request of the dialog's own is on its way, so closing it now would lose
    * the answer. The ✕ is held like a busy button (dimmed, `aria-disabled`,
    * still focusable and the same size), and Escape, a backdrop press and a
-   * press on the phone's tab bar close nothing until it is false again. The
-   * platform's Back on a phone closes nothing either: the page whose entry it
-   * popped (an open thread, a Settings section, a sheet, a viewer) takes that
-   * entry again, so the dialog stays on it (`usePhoneBackHold`).
+   * press on the phone's tab bar close nothing until it is false again. On a
+   * page with its own history entry (an open thread, a Settings section, a
+   * sheet, a viewer) the platform's Back closes nothing either, up to
+   * `HELD_BACKS` times (`usePhoneBackHold`).
    */
   closeHeld?: boolean;
 }): React.JSX.Element | null {

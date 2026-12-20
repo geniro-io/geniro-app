@@ -746,19 +746,21 @@ describe('Dialog — closeHeld', () => {
         root.render(<Thread held={held} />);
       });
     };
+    await draw(false);
     await draw(true);
 
     await afterPopstate(() => history.back(), 'the platform back');
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      });
-    });
 
     expect(leaveThread).not.toHaveBeenCalled();
     expect(overlay()).not.toBeNull();
 
+    const landed = new Promise<void>((resolve) => {
+      window.addEventListener('popstate', () => resolve(), { once: true });
+    });
     await draw(false);
+    await act(async () => {
+      await landed;
+    });
     await afterPopstate(() => history.back(), 'the platform back');
 
     expect(leaveThread).toHaveBeenCalledTimes(1);

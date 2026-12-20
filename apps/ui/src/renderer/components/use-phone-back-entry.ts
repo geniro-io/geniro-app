@@ -174,33 +174,117 @@ export function afterPhoneBackSettles(run: () => void): void {
   afterSettled.push(run);
 }
 
-/** How many open dialogs hold their close for a request of their own right now. */
-let backHolds = 0;
+/** Marks, in `history.state`, the spare entries a held dialog pushed (`HELD`, with their place) and the page entry under them (`HELD_UNDER`). */
+const HELD = 'geniroPhoneHeld';
+const HELD_UNDER = 'geniroPhoneHeldUnder';
 
 /**
- * While `active`, the platform's Back closes no page: the page whose entry it
- * popped takes that entry again at once, so a dialog waiting on its own
- * request (`Dialog`'s `closeHeld`) stays mounted on the page under it and a
- * second request cannot be sent from a dialog opened again. Nothing is pushed
- * while no Back comes, so nothing is left to pop once the hold ends.
+ * How many spare entries a held dialog pushes: each takes one platform Back.
+ * A browser skips, on its own Back, an entry the page pushed after a Back with
+ * no press since, so none can be pushed again once a Back has taken one.
+ */
+export const HELD_BACKS = 3;
+
+/** The hold whose spare entries are in the history now; a pop that lands on one of them, or on the page entry under them, is that hold's. */
+let holding: string | null = null;
+
+function holdsEntry(state: EntryState): boolean {
+  return (
+    holding !== null &&
+    (state?.[HELD] === holding || state?.[HELD_UNDER] === holding)
+  );
+}
+
+function withoutHoldMarks(state: EntryState): EntryState {
+  const rest: Record<string, unknown> = { ...state };
+  Reflect.deleteProperty(rest, HELD);
+  Reflect.deleteProperty(rest, HELD_UNDER);
+  return rest;
+}
+
+/**
+ * While `active`, the platform's Back closes no page under a dialog waiting on
+ * its own request (`Dialog`'s `closeHeld`), so the dialog stays mounted and
+ * no dialog opened again can send a second request. As the hold starts, close
+ * to the press that sent the request, it pushes {@link HELD_BACKS} spare
+ * entries over the open page's entry; each platform Back takes one and closes
+ * nothing. Once the hold ends it steps back over the spares left, so the next
+ * Back closes the page as usual. A Back past the last spare closes the page,
+ * as without a hold. Nothing is pushed where no open page holds the entry
+ * (the desktop window), and nothing is stepped back once the address changed
+ * meanwhile, which would take the app back to the address it left.
  */
 export function usePhoneBackHold(active: boolean): void {
+  const activeRef = useRef(active);
+  const tokenRef = useRef<string | null>(null);
+  const hrefRef = useRef('');
   useEffect(() => {
+    activeRef.current = active;
     if (!active) {
       return;
     }
-    backHolds += 1;
+    queueMicrotask(() => {
+      const current = entryState();
+      const page = current?.[PAGE];
+      if (
+        !activeRef.current ||
+        tokenRef.current !== null ||
+        holding !== null ||
+        typeof page !== 'string' ||
+        !held.has(page)
+      ) {
+        return;
+      }
+      const token = randomId();
+      tokenRef.current = token;
+      holding = token;
+      hrefRef.current = location.href;
+      history.replaceState({ ...current, [HELD_UNDER]: token }, '');
+      for (let place = 1; place <= HELD_BACKS; place++) {
+        history.pushState({ ...current, [HELD]: token, place }, '');
+      }
+    });
     return () => {
-      backHolds -= 1;
+      activeRef.current = false;
+      const token = tokenRef.current;
+      tokenRef.current = null;
+      if (token === null || holding !== token) {
+        return;
+      }
+      const current = entryState();
+      const place = current?.[HELD] === token ? current.place : 0;
+      if (location.href !== hrefRef.current) {
+        holding = null;
+        return;
+      }
+      if (typeof place === 'number' && place > 0) {
+        const landed = (): void => {
+          window.removeEventListener('popstate', landed);
+          setTimeout(() => endHold(token), 0);
+        };
+        window.addEventListener('popstate', landed);
+        setTimeout(landed, HOLD_STEP_MS);
+        goBack(place);
+        return;
+      }
+      endHold(token);
     };
   }, [active]);
 }
 
-/** The state of the page entry above `under`, as the push wrote it. */
-function pageOver(under: EntryState, token: string): EntryState {
-  const rest: Record<string, unknown> = { ...under };
-  Reflect.deleteProperty(rest, UNDER);
-  return { ...rest, [PAGE]: token, [STACK]: [...stackOf(rest), token] };
+/** How long the step back over a hold's spares is waited for before the hold is let go regardless. */
+const HOLD_STEP_MS = 1000;
+
+/** The hold is over and its spares are behind: the page entry under them loses its mark. */
+function endHold(token: string): void {
+  if (holding !== token) {
+    return;
+  }
+  holding = null;
+  const current = entryState();
+  if (current?.[HELD_UNDER] === token) {
+    history.replaceState(withoutHoldMarks(current), '');
+  }
 }
 
 function entryState(): EntryState {
@@ -422,6 +506,9 @@ export function usePhoneBackEntry(
       if (settling !== null && settling.token !== tokenRef.current) {
         return;
       }
+      if (holdsEntry(entryState())) {
+        return;
+      }
       const landedUnder =
         tokenRef.current !== null && entryState()?.[UNDER] === tokenRef.current;
       if (poppingRef.current) {
@@ -463,25 +550,6 @@ export function usePhoneBackEntry(
         }
         return;
       }
-      if (landedUnder && backHolds > 0) {
-        // Taken back after the dispatch, so every hook reads the entry Back landed on.
-        const token = tokenRef.current;
-        setTimeout(() => {
-          const current = entryState();
-          if (
-            token !== null &&
-            openRef.current &&
-            pushedRef.current &&
-            tokenRef.current === token &&
-            current?.[UNDER] === token
-          ) {
-            history.pushState(pageOver(current, token), '');
-          } else {
-            letGo();
-          }
-        }, 0);
-        return;
-      }
       letGo();
       if (landedUnder) {
         onBackRef.current();
@@ -504,7 +572,12 @@ export function usePhoneBackEntry(
         tokenRef.current === null ? -1 : stack.lastIndexOf(tokenRef.current);
       pushedRef.current = false;
       poppingRef.current = true;
-      const depth = index < 0 ? 1 : stack.length - index;
+      const top = entryState();
+      const spares =
+        top?.[HELD] === holding && typeof top?.place === 'number'
+          ? top.place
+          : 0;
+      const depth = (index < 0 ? 1 : stack.length - index) + spares;
       const navigation = (window as { navigation?: Navigation }).navigation;
       const capped = overFrameRef.current && history.length >= HISTORY_CAP;
       cappedRef.current = capped;

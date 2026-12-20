@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { installLoopResizeObserver } from '../__tests__/loop-resize-observer';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
@@ -4667,14 +4668,40 @@ describe('the model a call’s callee runs on', () => {
     expect(chip()?.getAttribute('title')).toBe('Pool member 1 of 2');
   });
 
-  it('lets a phone row with a model wrap into two short lines, and leaves a row with none as it was', async () => {
+  it('keeps a phone row with a model on one line, the model giving way with an ellipsis and the readings never, and leaves a row with none as it was', async () => {
     const { api } = agentsApiStub();
-    const cluster = (): DOMTokenList =>
-      container.querySelector('[data-slot="call-header-figures"]')!.classList;
-    await render(api, { ...makeBlock(), member: 1 }, POOLED);
-    expect(cluster().contains('max-sm:flex-wrap')).toBe(true);
-    expect(cluster().contains('max-sm:gap-y-0')).toBe(true);
+    const classes = (selector: string): DOMTokenList =>
+      container.querySelector(selector)!.classList;
+    const measured: CalleeReading = {
+      contextTokens: 436_100,
+      contextWindowTokens: 1_000_000,
+      model: {
+        model: 'claude-sonnet-5-5',
+        poolMember: 1,
+        fromLatestCall: true,
+      },
+    };
+    await render(api, { ...makeBlock(), member: 1 }, POOLED, measured);
+    const cluster = classes('[data-slot="call-header-figures"]');
+    expect(cluster.contains('max-sm:flex-wrap'), 'it never wraps').toBe(false);
+    expect(cluster.contains('max-sm:shrink')).toBe(true);
+    expect(cluster.contains('max-sm:min-w-0')).toBe(true);
+    expect(chip()!.classList.contains('min-w-0')).toBe(true);
+    expect(chip()!.classList.contains('shrink')).toBe(true);
+    expect(chip()!.classList.contains('max-sm:overflow-hidden')).toBe(true);
     expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(true);
+    expect(classes('[data-slot="call-model"]').contains('truncate')).toBe(true);
+    expect(classes('[data-slot="call-model"]').contains('min-w-0')).toBe(true);
+    expect(
+      classes('[data-slot="call-header-readings"]').contains('max-sm:shrink-0'),
+      'the readings keep their width',
+    ).toBe(true);
+    expect(chip()!.getAttribute('title')).toBe(
+      'Pool member 1 of 2 · Sonnet 5.5',
+    );
+    expect(chip()!.getAttribute('aria-label')).toBe(
+      'Pool member 1 of 2 · Sonnet 5.5',
+    );
 
     await render(
       api,
@@ -4694,9 +4721,375 @@ describe('the model a call’s callee runs on', () => {
           },
         ],
       ]),
+      { contextTokens: 436_100, contextWindowTokens: 1_000_000 },
     );
-    expect(cluster().contains('max-sm:flex-wrap')).toBe(false);
+    const plain = classes('[data-slot="call-header-figures"]');
+    expect(plain.contains('max-sm:shrink')).toBe(false);
+    expect(plain.contains('max-sm:min-h-[20px]')).toBe(false);
     expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(false);
+    expect(chip()!.classList.contains('max-sm:overflow-hidden')).toBe(false);
+    expect(
+      classes('[data-slot="call-header-readings"]').contains('max-sm:shrink-0'),
+    ).toBe(false);
+  });
+
+  describe('on a phone, where the figures stand on a line of their own', () => {
+    const CHIP_FIGURES: Record<string, Record<string, string>> = {
+      'call-header-figures': { display: 'flex', columnGap: '8px' },
+      'work-row-header': { paddingLeft: '12px', paddingRight: '12px' },
+      'work-chip': {
+        paddingLeft: '7px',
+        paddingRight: '7px',
+        columnGap: '3px',
+      },
+      'call-model': { fontSize: '11.5px' },
+    };
+    const WIDTHS: Record<string, number> = {
+      'call-badge': 66.04,
+      'call-header-readings': 239.01,
+    };
+    const MODEL_TEXT = 65.45;
+    const restores: (() => void)[] = [];
+    let headerNow = 0;
+
+    afterEach(() => {
+      for (const restore of restores.splice(0)) {
+        restore();
+      }
+    });
+
+    const slotOf = (element: Element): string =>
+      element.getAttribute('data-slot') ?? '';
+
+    const boxOf = (width: number): DOMRect =>
+      ({
+        width,
+        height: 0,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 0,
+      }) as DOMRect;
+
+    /** A phone's layout under jsdom: the row's header `header` px wide, the badge and the readings of the user's own call. */
+    function stubPhoneLayout(header: number): void {
+      headerNow = header;
+      const bounding = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          return boxOf(WIDTHS[slotOf(this)] ?? 0);
+        });
+      const client = vi
+        .spyOn(Element.prototype, 'clientWidth', 'get')
+        .mockImplementation(function (this: Element) {
+          return slotOf(this) === 'work-row-header' ? headerNow : 0;
+        });
+      const realStyle = window.getComputedStyle.bind(window);
+      const style = vi
+        .spyOn(window, 'getComputedStyle')
+        .mockImplementation((element, pseudo) => {
+          const own = CHIP_FIGURES[slotOf(element)];
+          return own === undefined
+            ? realStyle(element, pseudo)
+            : (own as unknown as CSSStyleDeclaration);
+        });
+      Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => boxOf(MODEL_TEXT),
+      });
+      restores.push(
+        () => bounding.mockRestore(),
+        () => client.mockRestore(),
+        () => style.mockRestore(),
+        () => {
+          delete (Range.prototype as { getBoundingClientRect?: unknown })
+            .getBoundingClientRect;
+        },
+      );
+    }
+
+    const measured: CalleeReading = {
+      contextTokens: 436_100,
+      contextWindowTokens: 1_000_000,
+      model: {
+        model: 'claude-sonnet-5-5',
+        poolMember: 3,
+        fromLatestCall: true,
+      },
+    };
+    const SEATS: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
+      ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
+      [
+        'poet',
+        {
+          name: 'Poet',
+          kind: 'agent',
+          agent: 'claude',
+          seats: [
+            { agent: 'claude', model: 'opus', configDir: null },
+            { agent: 'claude', model: 'haiku', configDir: null },
+            { agent: 'claude', model: 'sonnet', configDir: null },
+          ],
+        },
+      ],
+    ]);
+    const classes = (selector: string): DOMTokenList =>
+      container.querySelector(selector)!.classList;
+
+    it.each([
+      [440, 'beside'],
+      [430, 'beside'],
+      [414, 'badge'],
+      [390, 'badge'],
+      [375, 'above'],
+      [360, 'above'],
+    ])(
+      'at %i px draws a call row\'s chip as "%s": beside the readings with its model cut, beside them with the model off, or above them with the model',
+      async (phone, where) => {
+        const { api } = agentsApiStub();
+        stubPhoneLayout(phone - 32);
+        await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
+
+        const model = classes('[data-slot="call-model"]');
+        expect(model.contains('max-sm:max-w-0'), 'the model goes whole').toBe(
+          where === 'badge',
+        );
+        expect(model.contains('max-sm:-ml-[3px]')).toBe(where === 'badge');
+        expect(
+          classes('[data-slot="call-header-figures"]').contains(
+            'max-sm:flex-wrap',
+          ),
+          'only a chip with no room beside the readings wraps',
+        ).toBe(where === 'above');
+        expect(chip()!.getAttribute('title')).toBe(
+          'Pool member 3 of 3 · Sonnet 5.5',
+        );
+        expect(modelShown()).toBe('· Sonnet 5.5');
+      },
+    );
+
+    describe('as the clock grows and the screen turns', () => {
+      const READINGS = 'call-header-readings';
+      const wraps = (): boolean =>
+        container
+          .querySelector('[data-slot="call-header-figures"]')
+          ?.classList.contains('max-sm:flex-wrap') ?? false;
+      const modelGone = (): boolean =>
+        classes('[data-slot="call-model"]').contains('max-sm:max-w-0');
+
+      async function renderWithObservers(phone: number): Promise<{
+        engine: ReturnType<typeof installLoopResizeObserver>;
+        nextFrame: () => Promise<void>;
+        pendingFrames: () => number;
+        growClock: () => Promise<void>;
+      }> {
+        const { api } = agentsApiStub();
+        stubPhoneLayout(phone - 32);
+        const frames = new Map<number, FrameRequestCallback>();
+        let lastFrame = 0;
+        const raf = vi
+          .spyOn(window, 'requestAnimationFrame')
+          .mockImplementation((callback) => {
+            lastFrame += 1;
+            frames.set(lastFrame, callback);
+            return lastFrame;
+          });
+        const caf = vi
+          .spyOn(window, 'cancelAnimationFrame')
+          .mockImplementation((id) => {
+            frames.delete(id);
+          });
+        const engine = installLoopResizeObserver((element) => {
+          switch (slotOf(element)) {
+            case 'phone-line-break':
+              return { width: headerNow - 24, height: 0 };
+            case READINGS:
+              return { width: WIDTHS[READINGS] ?? 0, height: 16 };
+            case 'work-row-header':
+              return { width: headerNow, height: wraps() ? 44 : 32 };
+            case 'work-row':
+              return { width: headerNow, height: wraps() ? 325 : 313 };
+            default:
+              return { width: 0, height: 0 };
+          }
+        });
+        restores.push(
+          () => raf.mockRestore(),
+          () => caf.mockRestore(),
+          engine.restore,
+          () => {
+            WIDTHS[READINGS] = 239.01;
+          },
+        );
+        await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
+        new ResizeObserver(() => undefined).observe(
+          container.querySelector('[data-slot="work-row"]')!,
+        );
+        const nextFrame = async (): Promise<void> => {
+          await act(async () => {
+            const due = [...frames.values()];
+            frames.clear();
+            for (const callback of due) {
+              callback(0);
+            }
+          });
+        };
+        const growClock = async (): Promise<void> => {
+          await act(async () => {
+            container.querySelector(
+              `[data-slot="${READINGS}"]`,
+            )!.firstElementChild!.textContent += ' ';
+          });
+        };
+        await act(async () => engine.run());
+        await nextFrame();
+        return {
+          engine,
+          nextFrame,
+          pendingFrames: () => frames.size,
+          growClock,
+        };
+      }
+
+      it('moves the chip above the readings and back in the frame the clock grew, with no ResizeObserver loop error', async () => {
+        const { engine, growClock } = await renderWithObservers(390);
+        expect(modelGone()).toBe(true);
+        expect(wraps()).toBe(false);
+
+        WIDTHS[READINGS] = 275;
+        await growClock();
+        expect(wraps(), 'drawn before the frame, not after it').toBe(true);
+        expect(modelGone()).toBe(false);
+        await act(async () => engine.run());
+
+        WIDTHS[READINGS] = 239.01;
+        await growClock();
+        expect(wraps()).toBe(false);
+        expect(modelGone()).toBe(true);
+        await act(async () => engine.run());
+
+        expect(
+          engine.loopErrors,
+          'the row grows as the chip wraps, and a box watched higher up grows with it',
+        ).toEqual([]);
+      });
+
+      it("judges a turned screen at the next frame, never inside the observer's callback", async () => {
+        const { engine, nextFrame } = await renderWithObservers(390);
+
+        headerNow = 360 - 32;
+        WIDTHS[READINGS] = 275;
+        await act(async () => engine.run());
+        expect(wraps(), 'not changed while the browser delivers').toBe(false);
+        await nextFrame();
+        expect(wraps()).toBe(true);
+        await act(async () => engine.run());
+
+        headerNow = 440 - 32;
+        WIDTHS[READINGS] = 239.01;
+        await act(async () => engine.run());
+        await nextFrame();
+        expect(wraps()).toBe(false);
+        expect(modelGone()).toBe(false);
+        await act(async () => engine.run());
+
+        expect(engine.loopErrors).toEqual([]);
+      });
+
+      const measuredClusters = (cluster: Element): number =>
+        vi
+          .mocked(window.getComputedStyle)
+          .mock.calls.filter(([element]) => element === cluster).length;
+
+      it('stops watching the readings when the row goes', async () => {
+        await renderWithObservers(390);
+        const readings = container.querySelector(`[data-slot="${READINGS}"]`)!;
+        const cluster = container.querySelector(
+          '[data-slot="call-header-figures"]',
+        )!;
+        await act(async () => root.unmount());
+        vi.mocked(window.getComputedStyle).mockClear();
+
+        readings.firstElementChild!.textContent += ' ';
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(measuredClusters(cluster)).toBe(0);
+      });
+
+      it('takes back the frame it asked for and watches nothing when the row goes', async () => {
+        const { engine, nextFrame, pendingFrames } =
+          await renderWithObservers(390);
+        const cluster = container.querySelector(
+          '[data-slot="call-header-figures"]',
+        )!;
+        headerNow = 360 - 32;
+        await act(async () => engine.run());
+        expect(pendingFrames(), 'the turned screen asked for a frame').toBe(1);
+
+        await act(async () => root.unmount());
+        expect(pendingFrames(), 'the frame goes with the row').toBe(0);
+        vi.mocked(window.getComputedStyle).mockClear();
+        await nextFrame();
+        headerNow = 440 - 32;
+        await act(async () => engine.run());
+
+        expect(pendingFrames(), 'a turned screen asks for nothing').toBe(0);
+        expect(measuredClusters(cluster)).toBe(0);
+      });
+
+      it('watches the line break of the header for its width, never the header whose height the wrap changes', async () => {
+        const { engine } = await renderWithObservers(390);
+        const slots = engine.observed().map(slotOf);
+        expect(slots).toContain('phone-line-break');
+        expect(slots).not.toContain('work-row-header');
+        expect(slots).not.toContain(READINGS);
+      });
+    });
+
+    it('lets a chip that names the model alone take a line above the readings, never hides it', async () => {
+      const { api } = agentsApiStub();
+      const modelOnly: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
+        ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
+        [
+          'poet',
+          {
+            name: 'claude',
+            kind: 'agent',
+            agent: 'claude',
+            seats: [{ agent: 'claude', model: 'opus', configDir: null }],
+          },
+        ],
+      ]);
+      stubPhoneLayout(120);
+      await render(api, makeBlock(), modelOnly, {
+        contextTokens: 436_100,
+        contextWindowTokens: 1_000_000,
+      });
+      expect(
+        classes('[data-slot="call-header-figures"]').contains(
+          'max-sm:flex-wrap',
+        ),
+      ).toBe(true);
+      expect(chip()!.classList.contains('max-sm:invisible')).toBe(false);
+      expect(chip()!.textContent).toBe('Opus 5.5');
+      expect(chip()!.getAttribute('title')).toBe('Opus 5.5');
+
+      for (const restore of restores.splice(0)) {
+        restore();
+      }
+      stubPhoneLayout(408);
+      await render(api, makeBlock(), modelOnly, {
+        contextTokens: 436_100,
+        contextWindowTokens: 1_000_000,
+      });
+      expect(
+        classes('[data-slot="call-header-figures"]').contains(
+          'max-sm:flex-wrap',
+        ),
+      ).toBe(false);
+      expect(chip()!.textContent).toBe('Opus 5.5');
+    });
   });
 
   it('asks the model menu once for all the rows of one CLI', async () => {

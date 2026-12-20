@@ -16,6 +16,11 @@ const DIRECTORY_READERS = new Set([
   'opendirSync',
   'globSync',
 ]);
+const ESLINT_CONFIG = /^eslint\.config\.[cm]?[jt]s$/;
+const FORMAT_CONFIG =
+  /^(\.prettierrc(\..+)?|\.prettierignore|prettier\.config\.[cm]?[jt]s|\.editorconfig)$/;
+const VITEST_CONFIG = /^vitest\..+\.[cm]?[jt]s$/;
+const BUNDLER_CONFIG = /^((electron\.vite|vite)\.config\.[cm]?[jt]s|\.swcrc)$/;
 const SPEC = /\.(spec|test)\.tsx?$/;
 
 const dryRun = () =>
@@ -159,6 +164,111 @@ const rootedPaths = (spec, workspace) => {
   );
 };
 
+const RESOLVED = ['.ts', '.mts', '.tsx', '.js', '.mjs', '.cjs', '.json'];
+const SOURCE = /\.[cm]?[jt]sx?$/;
+
+const fileNamed = (base) =>
+  [
+    base,
+    ...RESOLVED.map((ext) => base + ext),
+    ...RESOLVED.map((ext) => join(base, `index${ext}`)),
+  ].find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
+
+/** Each string literal of a config that names a file beside it or in the workspace, such as a setup file. */
+const stringsNamingFiles = (source, file, workspace) => {
+  const found = [];
+  const visit = (node) => {
+    if (ts.isStringLiteral(node) && /^[\w@.\-/]+\.[a-z]+$/.test(node.text)) {
+      for (const base of [dirname(file), workspace]) {
+        const path = resolve(base, node.text);
+        if (existsSync(path) && statSync(path).isFile()) {
+          found.push(path);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+};
+
+/** The local files a config or script imports, requires or points at with join and resolve. */
+const filesBehind = (file, workspace) => {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(file, 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const specifiers = [];
+  const visit = (node) => {
+    if (
+      (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+      node.moduleSpecifier &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      specifiers.push(node.moduleSpecifier.text);
+    } else if (
+      ts.isCallExpression(node) &&
+      ((ts.isIdentifier(node.expression) &&
+        node.expression.text === 'require') ||
+        node.expression.kind === ts.SyntaxKind.ImportKeyword) &&
+      node.arguments[0] &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      specifiers.push(node.arguments[0].text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return [
+    ...specifiers
+      .filter((specifier) => specifier.startsWith('.'))
+      .map((specifier) => fileNamed(resolve(dirname(file), specifier))),
+    ...rootedPaths(file, workspace).filter((path) => statSync(path).isFile()),
+    ...stringsNamingFiles(source, file, workspace),
+  ].filter(Boolean);
+};
+
+/**
+ * Each tracked file reached from `files` through what they import or point at,
+ * themselves included. A source tree is not followed: `src/**` is hashed whole.
+ */
+const withWhatTheyRead = (files, workspace, tracked) => {
+  const seen = new Set();
+  const queue = [...files];
+  while (queue.length > 0) {
+    const file = queue.pop();
+    if (
+      seen.has(file) ||
+      !tracked.includes(file) ||
+      relative(REPO, file).split(sep).includes('src')
+    ) {
+      continue;
+    }
+    seen.add(file);
+    if (SOURCE.test(file)) {
+      queue.push(...filesBehind(file, workspace));
+    }
+  }
+  return [...seen];
+};
+
+const namedIn = (dir, pattern) =>
+  readdirSync(dir)
+    .filter((name) => pattern.test(name))
+    .map((name) => join(dir, name));
+
+/** The folder ESLint takes its config from: the nearest one up from the workspace. */
+const nearestEslintConfigs = (workspace) => {
+  for (let dir = workspace; ; dir = dirname(dir)) {
+    const found = namedIn(dir, ESLINT_CONFIG);
+    if (found.length > 0 || dir === REPO) {
+      return found;
+    }
+  }
+};
+
 describe('what a cached turbo task hashes', () => {
   const hashed = new Map();
   const tasks = new Map();
@@ -281,43 +391,105 @@ describe('what a cached turbo task hashes', () => {
     });
   });
 
-  describe('lint', () => {
-    for (const file of [
-      'eslint.config.mjs',
-      '.prettierrc',
-      '.prettierignore',
-      '.editorconfig',
-    ]) {
-      it(`re-runs when ${file} changes`, () => {
-        for (const id of tasksOf('lint')) {
-          assert.ok(covers(id, file), `${id} does not hash ${file}`);
-        }
-      });
-    }
+  describe('the files the tools of a task read', () => {
+    const missing = (id, files) =>
+      files
+        .filter(
+          (file) =>
+            !hashed.get(id).has(file) &&
+            !globalFiles.includes(relative(REPO, file)),
+        )
+        .map((file) => `${id} does not hash ${relative(REPO, file)}`);
+    const workspaceOf = (id) => join(REPO, tasks.get(id).directory);
 
-    it('hashes every directory its eslint command names', () => {
+    it('hashes the lint, format and editor config of the workspace and of the root, however it is named, and what it imports', () => {
+      const unhashed = [];
       for (const id of tasksOf('lint')) {
-        const { directory } = tasks.get(id);
-        const script = JSON.parse(
-          readFileSync(join(REPO, directory, 'package.json'), 'utf8'),
-        ).scripts.lint;
-        const targets = script
-          .match(/eslint\s+([^&|]+)/)[1]
-          .split(/\s+/)
-          .filter((arg) => arg !== '' && !arg.startsWith('-'));
-        for (const target of targets) {
-          const files = sourceFiles(join(REPO, directory, target));
-          assert.ok(files.length > 0, `${id}: ${target} holds no source`);
-          for (const file of files) {
-            assert.ok(
-              hashed.get(id).has(file),
-              `${id} lints ${relative(REPO, file)} without hashing it`,
-            );
-          }
-        }
+        const workspace = workspaceOf(id);
+        const configs = [
+          ...namedIn(workspace, ESLINT_CONFIG),
+          ...namedIn(workspace, FORMAT_CONFIG),
+          ...nearestEslintConfigs(workspace),
+          ...namedIn(REPO, ESLINT_CONFIG),
+          ...namedIn(REPO, FORMAT_CONFIG),
+        ];
+        assert.ok(configs.length > 0, id);
+        unhashed.push(
+          ...missing(id, withWhatTheyRead(configs, workspace, tracked)),
+        );
       }
+      assert.deepEqual([...new Set(unhashed)], []);
     });
 
+    it('hashes the vitest config of the workspace, whatever it is named, and what it imports or points at', () => {
+      const unhashed = [];
+      for (const id of tasksOf('test:unit')) {
+        const workspace = workspaceOf(id);
+        const configs = namedIn(workspace, VITEST_CONFIG);
+        assert.ok(configs.length > 0, id);
+        unhashed.push(
+          ...missing(id, withWhatTheyRead(configs, workspace, tracked)),
+        );
+      }
+      assert.deepEqual([...new Set(unhashed)], []);
+    });
+
+    it('hashes the bundler config of the workspace and what it imports, in the tasks that build or type-check it', () => {
+      const unhashed = [];
+      for (const id of [...tasksOf('build'), ...tasksOf('check-types')]) {
+        const workspace = workspaceOf(id);
+        unhashed.push(
+          ...missing(
+            id,
+            withWhatTheyRead(
+              namedIn(workspace, BUNDLER_CONFIG),
+              workspace,
+              tracked,
+            ),
+          ),
+        );
+      }
+      assert.deepEqual([...new Set(unhashed)], []);
+    });
+
+    it('hashes every file and folder the script of the task names', () => {
+      const unhashed = [];
+      for (const task of tasks.values()) {
+        if (
+          !['build', 'check-types', 'lint', 'test:unit'].includes(task.task)
+        ) {
+          continue;
+        }
+        const workspace = join(REPO, task.directory);
+        const script = JSON.parse(
+          readFileSync(join(workspace, 'package.json'), 'utf8'),
+        ).scripts[task.task];
+        const words = script
+          .split(/\s+/)
+          .filter((word) => !/^-|[=*'"]/.test(word));
+        for (const word of words.slice(words[0] === 'pnpm' ? 2 : 1)) {
+          if (word === task.task) {
+            continue;
+          }
+          const path = resolve(workspace, word);
+          if (
+            path.includes(`${sep}node_modules${sep}`) ||
+            !existsSync(path) ||
+            globalFiles.includes(relative(REPO, path))
+          ) {
+            continue;
+          }
+          const files = statSync(path).isDirectory()
+            ? tracked.filter((file) => file.startsWith(path + sep))
+            : [path];
+          unhashed.push(...missing(task.taskId, files));
+        }
+      }
+      assert.deepEqual([...new Set(unhashed)], []);
+    });
+  });
+
+  describe('lint', () => {
     it('re-runs a package whose typed rules read a dependency when that dependency changes', () => {
       const dependsOnBuilds = (id) =>
         tasks.get(id).dependencies.filter((dep) => dep.endsWith('#build'));
@@ -341,24 +513,6 @@ describe('what a cached turbo task hashes', () => {
   });
 
   describe('test:unit', () => {
-    for (const file of ['vitest.base.ts', 'vitest.tmpdir.ts']) {
-      it(`re-runs when ${file} changes`, () => {
-        for (const id of tasksOf('test:unit')) {
-          assert.ok(covers(id, file), `${id} does not hash ${file}`);
-        }
-      });
-    }
-
-    it('re-runs a workspace when its own vitest config changes', () => {
-      for (const id of tasksOf('test:unit')) {
-        const { directory } = tasks.get(id);
-        assert.ok(
-          covers(id, `${directory}/vitest.config.ts`),
-          `${id} does not hash its vitest.config.ts`,
-        );
-      }
-    });
-
     it('hashes every file outside its own src folder that one of its specs names by a relative path', () => {
       const literal = /['"`]((?:\.\.\/)+[^'"`\n]*\.[a-z]+)['"`]/g;
       const unhashed = [];

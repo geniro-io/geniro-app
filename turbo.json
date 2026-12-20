@@ -8,7 +8,9 @@
       "inputs": [
         "src/**",
         "index.html",
-        "electron.vite.config.ts",
+        "electron.vite.config.*",
+        "vite.config.*",
+        ".swcrc",
         "tsconfig*.json",
         "package.json"
       ],
@@ -23,15 +25,23 @@
     // tsconfig's `paths`, so `^build` puts those sources in the hash, and the
     // workspace's own tsconfig is where they take the type graph and the file
     // list from. The config files are inputs because a changed rule or prettier
-    // option makes an unchanged file fail.
+    // option makes an unchanged file fail: ESLint takes the nearest
+    // `eslint.config.*`, a workspace's or the root's, and Prettier and
+    // EditorConfig look up from the file.
     "lint": {
       "dependsOn": ["^build"],
       "outputs": [],
       "inputs": [
         "src/**",
         "tsconfig*.json",
-        "$TURBO_ROOT$/eslint.config.mjs",
-        "$TURBO_ROOT$/.prettierrc",
+        "eslint.config.*",
+        ".prettierrc*",
+        "prettier.config.*",
+        ".prettierignore",
+        ".editorconfig",
+        "$TURBO_ROOT$/eslint.config.*",
+        "$TURBO_ROOT$/.prettierrc*",
+        "$TURBO_ROOT$/prettier.config.*",
         "$TURBO_ROOT$/.prettierignore",
         "$TURBO_ROOT$/.editorconfig"
       ]
@@ -48,7 +58,7 @@
       "inputs": [
         "src/**",
         "tsconfig*.json",
-        "vitest.config.ts",
+        "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
@@ -58,7 +68,7 @@
       "inputs": [
         "src/**",
         "tsconfig*.json",
-        "vitest.config.ts",
+        "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
@@ -68,7 +78,7 @@
       "inputs": [
         "src/**",
         "tsconfig*.json",
-        "vitest.config.ts",
+        "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]

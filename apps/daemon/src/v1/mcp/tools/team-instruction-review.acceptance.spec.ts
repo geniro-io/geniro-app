@@ -415,6 +415,7 @@ describe('team instruction review, end to end', () => {
         for: () => ({ toolCallMetric: claudeToolCallMetric }),
         all: () =>
           new Map([['claude', { toolCallMetric: claudeToolCallMetric }]]),
+        shortestToolCallDeadlineMs: () => 60_000,
       } as unknown as AgentAdapterRegistry,
       new WallTurnDao(em),
       new RunOutcomeHistoryService(em, itemDao, {

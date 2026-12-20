@@ -26,6 +26,7 @@ import { ItemDao } from '../dao/item.dao';
 import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { isUserQuestion } from '../utils/approval-answer';
+import { budgetedReads } from '../utils/before-deadline';
 import {
   type CardTime,
   cardTimeOf,
@@ -150,12 +151,18 @@ const MAX_TOOL_GROUPS = 2_000;
 export class ChatWaterfallService {
   constructor(
     private readonly em: EntityManager,
-    private readonly itemDao: ItemDao,
-    private readonly nodeStateDao: NodeStateDao,
-    private readonly runDao: RunDao,
-    private readonly polledSpend: PolledSpendService,
-    private readonly kindRows: RunKindRowsCache,
-  ) {}
+    private itemDao: ItemDao,
+    private nodeStateDao: NodeStateDao,
+    private runDao: RunDao,
+    private polledSpend: PolledSpendService,
+    private kindRows: RunKindRowsCache,
+  ) {
+    this.itemDao = budgetedReads(itemDao);
+    this.nodeStateDao = budgetedReads(nodeStateDao);
+    this.runDao = budgetedReads(runDao);
+    this.polledSpend = budgetedReads(polledSpend);
+    this.kindRows = budgetedReads(kindRows);
+  }
 
   async read(runId: string): Promise<RunWaterfallWire> {
     const em = this.em.fork();

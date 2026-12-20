@@ -4,25 +4,44 @@ import type { DaemonApis } from '../daemon-api';
 import { vocabularyVariant } from './use-agent-vocabulary';
 
 /**
- * The requests in flight, per client and question. Per CLIENT because a daemon
- * restart rotates the handle and so builds a new one, and an answer the old
- * daemon is still composing belongs to nobody.
+ * How long a complete answer is handed to the next ask of the same question.
+ * Under the pickers' 30 s refresh, so a refresh still asks again.
  */
-const inFlight = new WeakMap<
-  DaemonApis['agents'],
-  Map<string, Promise<AgentVocabularyDto>>
->();
+export const VOCABULARY_FRESH_MS = 10_000;
+
+interface Asked {
+  request: Promise<AgentVocabularyDto>;
+  /** When the request answered completely; null while in flight. */
+  answeredAt: number | null;
+}
+
+/**
+ * The requests in flight and the answers still fresh, per client and question.
+ * Per CLIENT because a daemon restart rotates the handle and so builds a new
+ * one, and an answer the old daemon is still composing belongs to nobody.
+ */
+const asked = new WeakMap<DaemonApis['agents'], Map<string, Asked>>();
+
+function isComplete(answer: AgentVocabularyDto): boolean {
+  return (
+    answer.models !== null &&
+    answer.efforts !== null &&
+    answer.contextWindows !== null &&
+    answer.modelParameters !== null
+  );
+}
 
 /**
  * One CLI's vocabulary for one model and one account — `GET /v1/agents/vocabulary`
  * — shared by every hook that asks the same question at the same moment.
  *
  * A picker's four hooks (`useAgentModels`, `useAgentEfforts`,
- * `useAgentContextWindows`, `useAgentModelParameters`) each ask on their own,
- * in the same commit, and used to be four requests; asking through here they
- * are one, because the second to ask finds the first's request still running.
- * Only a request IN FLIGHT is shared: each hook keeps its own cache, retry and
- * refresh exactly as before, so a later ask is a fresh request.
+ * `useAgentContextWindows`, `useAgentModelParameters`) and the model-name
+ * lookup each ask on their own, and used to be one request each; asking
+ * through here they are one, because the next to ask finds the first's request
+ * still running or its complete answer younger than {@link VOCABULARY_FRESH_MS}.
+ * An answer with a part the daemon could not read is not held, so a retry asks
+ * again. Each hook keeps its own cache, retry and refresh exactly as before.
  */
 export function requestAgentVocabulary(
   agentsApi: DaemonApis['agents'],
@@ -30,16 +49,20 @@ export function requestAgentVocabulary(
   model: string | null,
   configDir: string | null,
 ): Promise<AgentVocabularyDto> {
-  let byQuestion = inFlight.get(agentsApi);
+  let byQuestion = asked.get(agentsApi);
   if (byQuestion === undefined) {
     byQuestion = new Map();
-    inFlight.set(agentsApi, byQuestion);
+    asked.set(agentsApi, byQuestion);
   }
   // `\u0000` because neither a CLI name, a model id nor a path can contain it.
   const key = `${agent}\u0000${vocabularyVariant(model, configDir)}`;
-  const running = byQuestion.get(key);
-  if (running !== undefined) {
-    return running;
+  const held = byQuestion.get(key);
+  if (
+    held !== undefined &&
+    (held.answeredAt === null ||
+      Date.now() - held.answeredAt < VOCABULARY_FRESH_MS)
+  ) {
+    return held.request;
   }
   const request = agentsApi.listAgentVocabulary({
     agent,
@@ -48,13 +71,20 @@ export function requestAgentVocabulary(
     ...(model ? { model } : {}),
     ...(configDir ? { configDir } : {}),
   });
-  byQuestion.set(key, request);
+  const entry: Asked = { request, answeredAt: null };
+  byQuestion.set(key, entry);
   const forget = (): void => {
-    if (byQuestion.get(key) === request) {
+    if (byQuestion.get(key) === entry) {
       byQuestion.delete(key);
     }
   };
-  request.then(forget, forget);
+  request.then((answer) => {
+    if (isComplete(answer)) {
+      entry.answeredAt = Date.now();
+    } else {
+      forget();
+    }
+  }, forget);
   return request;
 }
 

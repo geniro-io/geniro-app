@@ -2121,6 +2121,8 @@ export interface RunFold {
   analysed: AnalysedRun;
   run: Run | null;
   folded: FoldedRun | null;
+  /** Not folded: the read's time ran out before this run; `run` is null when its row was not read either. */
+  late?: true;
 }
 
 /** A run's own totals at its snapshot. */
@@ -3455,6 +3457,18 @@ export interface ResourceCardRow {
   /** A folder or file path, drawn in the monospace face. */
   path?: true;
   vocabulary?: ResourceCardVocabulary;
+  /** The agent whose model list names the value, a model id the renderer shows by its menu label. */
+  modelAgent?: string;
+}
+
+/**
+ * The agents whose model lists name a change's model ids, per side (null: that
+ * side holds no model): the whole value, or the value of its `line` label.
+ */
+export interface ResourceCardModelAgents {
+  was: string | null;
+  becomes: string | null;
+  line?: string;
 }
 
 /** One was → becomes row of a change card. */
@@ -3469,6 +3483,7 @@ export interface ResourceCardChange {
   vocabulary?: ResourceCardVocabulary;
   /** For values written as `Label: value` lines, the vocabulary of each line by its label. */
   lineVocabulary?: Partial<Record<string, ResourceCardVocabulary>>;
+  modelAgents?: ResourceCardModelAgents;
 }
 
 /** One consequence row of a delete card; `none` names what there is none of, drawn without a tag. */

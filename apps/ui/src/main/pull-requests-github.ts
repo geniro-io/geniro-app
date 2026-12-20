@@ -5,6 +5,7 @@ import type {
   PullRequestChecks,
   PullRequestInfo,
   PullRequestState,
+  PullRequestUnread,
 } from '../shared/contracts';
 import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
 import { boundedDiff } from './git-changes';
@@ -273,6 +274,36 @@ export function parsePullRequests(stdout: string): PullRequestInfo[] | null {
   return rows;
 }
 
+/**
+ * The numbers GitHub said it could not resolve to a pull request: each is an
+ * error of type NOT_FOUND on the alias `p<number>` under `repository`. A
+ * missing repository errors on `repository` itself and names no number.
+ */
+function notFoundNumbers(stdout: string): number[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return [];
+  }
+  const errors = (parsed as { errors?: unknown } | null)?.errors;
+  if (!Array.isArray(errors)) {
+    return [];
+  }
+  return errors.flatMap((error: unknown): number[] => {
+    const { type, path } = (error ?? {}) as { type?: unknown; path?: unknown };
+    if (type !== 'NOT_FOUND' || !Array.isArray(path) || path.length !== 2) {
+      return [];
+    }
+    const [root, alias] = path as unknown[];
+    const number =
+      root === 'repository' && typeof alias === 'string'
+        ? /^p(\d+)$/u.exec(alias)?.[1]
+        : undefined;
+    return number === undefined ? [] : [Number(number)];
+  });
+}
+
 function pullRequestsQuery(numbers: readonly number[]): string {
   const aliases = numbers
     .map(
@@ -429,7 +460,7 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
     }
 
     const found = new Map<string, PullRequestInfo>();
-    const unread = new Map<string, 'rate-limit' | 'failed'>();
+    const unread = new Map<string, Exclude<PullRequestUnread, 'pending'>>();
     let signedOut = false;
     // SEQUENTIAL: each iteration is a process talking to GitHub, and a thread spanning six
     // repositories would otherwise open six at once on the first paint.
@@ -456,6 +487,9 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
           break;
         }
         const rows = parsePullRequests(result.stdout);
+        for (const number of notFoundNumbers(result.stdout)) {
+          unread.set(`${repo}#${number}`, 'not-found');
+        }
         if (rows === null) {
           const why = RATE_LIMITED.test(`${result.stdout}\n${result.stderr}`)
             ? 'rate-limit'

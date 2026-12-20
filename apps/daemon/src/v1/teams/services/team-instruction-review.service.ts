@@ -14,6 +14,7 @@ import type {
 } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { approxInstructionTokens } from '../../agents/utils/agent-instructions';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { notEnglishInEdits } from '../../agents/utils/english-text';
 import { readCard } from '../../agents/utils/recommendations-card';
 import type { Team } from '../teams.types';
@@ -89,10 +90,14 @@ function labelOf(item: RecommendationItem, variant: Variant): string {
 export class TeamInstructionReviewService {
   constructor(
     private readonly em: EntityManager,
-    private readonly store: TeamStoreService,
-    private readonly itemDao: ItemDao,
-    private readonly sizes: InstructionSizesService,
-  ) {}
+    private store: TeamStoreService,
+    private itemDao: ItemDao,
+    private sizes: InstructionSizesService,
+  ) {
+    this.store = budgetedReads(store);
+    this.itemDao = budgetedReads(itemDao);
+    this.sizes = budgetedReads(sizes);
+  }
 
   /** view=instructions: the library's text, who receives each field and in what order, and what a machine can already see in it. */
   async read(

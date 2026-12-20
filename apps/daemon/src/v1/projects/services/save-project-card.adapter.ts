@@ -308,6 +308,13 @@ export class SaveProjectCardAdapter implements ResourceCardAdapter<SaveProjectAr
           becomes: wanted[field],
         })),
         names,
+        {
+          was: current.agentKind,
+          becomes:
+            wanted.agentKind === undefined
+              ? current.agentKind
+              : wanted.agentKind,
+        },
       ),
       notices: noticesOf(
         {

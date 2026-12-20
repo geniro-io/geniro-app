@@ -236,7 +236,7 @@ describe('planSettingsChange', () => {
     ]);
   });
 
-  it('shows the model a run configuration changes to, beside the one it had', () => {
+  it('shows the model a run configuration changes to, beside the one it had, naming the agent whose model list names it', () => {
     expect(
       cardOf({ runConfigs: { update: [{ id: 'run-1', model: 'sonnet-x' }] } })
         .changes,
@@ -247,8 +247,30 @@ describe('planSettingsChange', () => {
         becomes: 'Model: sonnet-x',
         tag: 'changed',
         lineVocabulary: { Approval: 'approval' },
+        modelAgents: { was: null, becomes: 'claude', line: 'Model' },
       },
     ]);
+  });
+
+  it('names the agent of an added run configuration’s model, and none for a team’s', () => {
+    const added = (target: string) =>
+      cardOf({
+        runConfigs: {
+          add: [
+            {
+              name: 'Nightly',
+              cwd: '/work/nightly',
+              target,
+              model: 'gpt-x',
+            },
+          ],
+        },
+      }).changes?.[0];
+
+    expect(added('codex')).toMatchObject({
+      modelAgents: { was: null, becomes: 'codex', line: 'Model' },
+    });
+    expect(added('team:crew')).not.toHaveProperty('modelAgents');
   });
 
   it("shows a run configuration's project by its name", () => {

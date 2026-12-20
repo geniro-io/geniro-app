@@ -262,7 +262,7 @@ vi.mock('../daemon-api', async (importOriginal) => ({
   ...(await importOriginal<typeof daemonApiModule>()),
   createDaemonApis: vi.fn(() => ({
     chats: pagedApi,
-    agents: withVocabulary(agentsApi),
+    agents: withVocabulary({ ...agentsApi }),
     teams: teamApi,
     groups: groupApi,
     capabilities: capabilitiesApi,

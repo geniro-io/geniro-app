@@ -131,6 +131,7 @@ const PROJECT_CARD = {
   rows: [
     { label: 'Folder', value: '/Users/demo/acme-app', path: true },
     { label: 'Card key', value: 'ATL' },
+    { label: 'Model', value: 'claude-opus-5-5', modelAgent: 'claude' },
   ],
   changes: [{ label: 'Name', was: null, becomes: 'Atlas', tag: 'added' }],
 };

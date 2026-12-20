@@ -424,12 +424,15 @@ export class RemoteGateway {
   }
 
   /**
-   * Whether an `Origin` names this gateway itself.
+   * Whether an `Origin` names this gateway itself, as this request reached it.
    *
    * Absent is allowed: a non-browser client (curl, a native app) sends none,
    * and it has already had to present a paired cookie to get this far. What
    * is refused is a PRESENT origin that is not ours, which is the only shape
-   * a hostile page can produce.
+   * a hostile page can produce. The page is served from the address the
+   * request came to, so its origin names the same host as the `Host` header:
+   * another LAN machine's page on the gateway's port passes the host guard
+   * and is refused here.
    */
   private originAllowed(req: IncomingMessage): boolean {
     const origin = req.headers.origin;
@@ -449,6 +452,13 @@ export class RemoteGateway {
       // on this Mac is a different server. A tunnel's `https://…` origin
       // still passes, because its wildcard is matched before any port.
       const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+      const host = req.headers.host;
+      if (
+        host === undefined ||
+        new URL(`http://${host}`).hostname !== url.hostname
+      ) {
+        return false;
+      }
       return isAllowedHost(
         `${url.hostname}:${port}`,
         this.guardOptions(

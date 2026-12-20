@@ -86,7 +86,7 @@ export async function knowledgeWorld(
   /** Every document of every status, nearest place first by key. */
   const documents = async (): Promise<KnowledgeDocumentDto[]> => {
     const ids = new Set<string>();
-    for (const status of ['active', 'waiting', 'proposed'] as const) {
+    for (const status of ['active', 'waiting'] as const) {
       for (const { id } of (await knowledge.list({ limit: 100, status }))
         .documents) {
         ids.add(id);

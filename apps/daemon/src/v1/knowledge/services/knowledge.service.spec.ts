@@ -728,9 +728,7 @@ describe('KnowledgeService', () => {
         code: 'INVALID_DOCUMENT',
         reason: expect.stringContaining('say who reads it'),
       });
-      expect((await service.list({ status: 'proposed' })).documents).toEqual(
-        [],
-      );
+      expect((await service.list({ status: 'waiting' })).documents).toEqual([]);
       expect(proposed(await save(IN_P1, 'project')).place).toBe('project:p1');
       expect(proposed(await save(IN_P1, 'global')).place).toBe('global');
       expect(refusalOf(await save(IN_P1, 'team'))).toBe('NO_TEAM');

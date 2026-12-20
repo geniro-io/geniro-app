@@ -8,6 +8,7 @@ import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
 import { phoneBackSettling, usePhoneBackEntry } from '../use-phone-back-entry';
+import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
@@ -317,6 +318,7 @@ export function Dialog({
         label === undefined && title !== undefined ? titleId : undefined
       }
       data-covers-browser={coversBrowser ? '' : undefined}
+      data-visible-viewport={tabBarShown ? undefined : ''}
       data-leaving={leaving ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
@@ -330,6 +332,7 @@ export function Dialog({
         !isViewer &&
           'h-full px-[16px] py-[max(16px,var(--window-controls-top,0px))]',
         limitedByTabBar && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        !tabBarShown && VISIBLE_VIEWPORT_BOX,
         viewer &&
           !fullScreen &&
           limitedByTabBar &&

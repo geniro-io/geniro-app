@@ -6,6 +6,7 @@ import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { registerOverlayCloser } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { pushEscapeLayer } from './escape-layers';
 import { trapTab } from './focus-trap';
 import { useReturnFocus } from './return-focus';
@@ -111,10 +112,12 @@ export function BottomSheet({
       aria-label={title === undefined ? label : undefined}
       data-slot="bottom-sheet"
       data-covers-browser=""
+      data-visible-viewport={tabBarShown ? undefined : ''}
       data-state={leaving ? 'closed' : 'open'}
       className={cn(
         'app-no-drag fixed inset-0 z-50 m-0 flex h-dvh w-full items-end overflow-visible border-0 bg-transparent p-0 text-foreground',
         tabBarShown && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        !tabBarShown && VISIBLE_VIEWPORT_BOX,
       )}
       onClick={close}
       onKeyDown={(event) => {
@@ -142,6 +145,7 @@ export function BottomSheet({
           'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card outline-none px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
           leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
           tabBarShown && 'max-sm:pb-[22px]',
+          !tabBarShown && 'max-sm:max-h-full',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>

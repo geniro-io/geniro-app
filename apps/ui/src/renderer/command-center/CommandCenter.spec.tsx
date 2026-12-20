@@ -269,7 +269,7 @@ beforeEach(() => {
   fakes.board = boardOf([cardOf('run-a', 'p1'), cardOf('run-b', 'p2')]);
   fakes.timeline = {
     events: [],
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: false,
@@ -2101,7 +2101,7 @@ function questionEventOf(
 function timelineWith(events: unknown[]): void {
   fakes.timeline = {
     events,
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: false,

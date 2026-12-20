@@ -3,10 +3,34 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton, isHeldButton } from '../__tests__/busy-button';
+import {
+  isBusyButton,
+  isHeldButton,
+  unsettled,
+} from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { ArtifactSaveButton, type ArtifactSaver } from './artifact-save';
-import type { PublishedArtifact } from './published-artifact';
+import type * as remoteSessionModule from '../remote/remote-session';
+import type * as artifactExportModule from './artifact-export';
+import { buildArtifactFile } from './artifact-export';
+import {
+  ArtifactSaveButton,
+  type ArtifactSaver,
+  useArtifactSaver,
+} from './artifact-save';
+import {
+  ArtifactUrlContext,
+  type PublishedArtifact,
+} from './published-artifact';
+
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteSessionModule>()),
+  isRemoteRuntime: () => false,
+}));
+
+vi.mock('./artifact-export', async (importOriginal) => ({
+  ...(await importOriginal<typeof artifactExportModule>()),
+  buildArtifactFile: vi.fn(),
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -70,5 +94,49 @@ describe('ArtifactSaveButton', () => {
     await act(async () => button.click());
 
     expect(saver.save).toHaveBeenCalledWith(ARTIFACT);
+  });
+});
+
+describe('useArtifactSaver', () => {
+  it('reads and saves the page once for two presses in the same breath, whichever control made them', async () => {
+    const read = unsettled<string>();
+    vi.mocked(buildArtifactFile).mockReset().mockReturnValue(read.promise);
+    const saveArtifact = vi.fn(() =>
+      Promise.resolve({ saved: true, path: '/tmp/Weekly-report.html' }),
+    );
+    vi.stubGlobal('geniro', { saveArtifact });
+    let saver!: ArtifactSaver;
+    function Probe(): null {
+      saver = useArtifactSaver();
+      return null;
+    }
+    ({ root } = openRoot());
+    await act(async () => {
+      root!.render(
+        <ArtifactUrlContext.Provider value={() => 'http://127.0.0.1:1/a'}>
+          <Probe />
+        </ArtifactUrlContext.Provider>,
+      );
+    });
+
+    await act(async () => {
+      saver.save(ARTIFACT);
+      saver.save(ARTIFACT);
+      saver.save(ARTIFACT, 'retry');
+    });
+    expect(buildArtifactFile).toHaveBeenCalledTimes(1);
+    expect(saver.savingFrom).toBe('save');
+
+    await act(async () => {
+      read.settle('<html></html>');
+    });
+    await vi.waitFor(() => expect(saver.savingFrom).toBeNull());
+    expect(saveArtifact).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      saver.save(ARTIFACT);
+    });
+    expect(buildArtifactFile).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
   });
 });

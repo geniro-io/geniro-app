@@ -63,6 +63,11 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   };
 });
 
+vi.mock('../../agents/utils/local-media-roots', () => ({
+  localMediaRoots: (runFolder: string | null) =>
+    runFolder === null ? [] : [runFolder],
+}));
+
 const PNG_HEAD = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 function pngBytes(tag: string): Buffer {
@@ -301,9 +306,7 @@ describe('AvatarStoreService', () => {
     let folder: string;
 
     beforeEach(async () => {
-      folder = await mkdtemp(
-        join(process.cwd(), 'node_modules', '.geniro-hold-'),
-      );
+      folder = await mkdtemp(join(dir, 'hold-'));
     });
 
     afterEach(async () => {

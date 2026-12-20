@@ -89,6 +89,7 @@ describe('ScheduleRunsService busy (in-memory sqlite)', () => {
       state: 'started',
       runId: 'r1',
       dueAt: new Date(2030, 0, 15, 9),
+      createdAt: new Date(Date.now() - 60_000),
     });
     await expect(h.fires.runNow(scheduleId)).rejects.toMatchObject({
       errorCode: 'SCHEDULE_RUN_ACTIVE',

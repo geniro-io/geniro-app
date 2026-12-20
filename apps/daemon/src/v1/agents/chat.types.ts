@@ -1143,7 +1143,7 @@ export const RecommendationItemSchema = z.object({
     .min(1)
     .max(40)
     .describe(
-      'team: role|instructions|stage|parallelize|model|effort|termination|member|revert; repo/user: check|standard|rule|skill|pointer|access|remove; memory: add|update|forget; project: add|update|remove; knowledge: add|update|retire; external: as repo, or code; geniro: code|instruction',
+      'team: role|instructions|stage|parallelize|model|effort|termination|member|revert; repo/user: check|standard|rule|skill|pointer|access|remove; memory: add|update|forget; project: add|update|remove; knowledge: add|update|retire; external: as repo, code or instruction; geniro: code|instruction',
     ),
   location: z
     .string()

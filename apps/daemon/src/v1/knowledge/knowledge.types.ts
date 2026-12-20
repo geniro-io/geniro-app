@@ -137,6 +137,8 @@ export interface KnowledgeCallScope {
   elsewhere?: true;
   /** A write reaches the named team's own documents alone, never Global. */
   teamOnly?: true;
+  /** The call named a team: a new document goes to it without `place`. */
+  namedTeam?: true;
 }
 
 /** The longest project id or team slug a knowledge call may name. */
@@ -304,6 +306,7 @@ export const KNOWLEDGE_REFUSAL_CODES = [
   'NO_TEAM',
   'PROPOSAL_STALE',
   'TOO_MANY_PROPOSALS',
+  'DUPLICATE_DOCUMENT',
 ] as const;
 export type KnowledgeRefusalCode = (typeof KNOWLEDGE_REFUSAL_CODES)[number];
 
@@ -318,10 +321,31 @@ export interface KnowledgeRefusal {
  * it was, so an agent is told nothing changed yet.
  */
 export type KnowledgeSaveOutcome =
-  | { kind: 'applied'; document: KnowledgeDocumentDto; created: boolean }
-  | { kind: 'proposed'; document: KnowledgeHeadDto; created: boolean }
+  | {
+      kind: 'applied';
+      document: KnowledgeDocumentDto;
+      created: boolean;
+      sameTitle?: KnowledgeHeadDto[];
+    }
+  | {
+      kind: 'proposed';
+      document: KnowledgeHeadDto;
+      created: boolean;
+      sameTitle?: KnowledgeHeadDto[];
+    }
   | { kind: 'stale'; current: KnowledgeDocumentDto }
+  | KnowledgeCopyOutcome
   | KnowledgeRefusal;
+
+/**
+ * A write that found its text already there, so nothing was written:
+ * `existing` holds it in the place asked for, `duplicate` where that place's
+ * readers already see it, `pending` the same change already waits on review.
+ */
+export type KnowledgeCopyOutcome =
+  | { kind: 'existing'; document: KnowledgeHeadDto }
+  | { kind: 'duplicate'; document: KnowledgeHeadDto }
+  | { kind: 'pending'; document: KnowledgeHeadDto };
 
 /** What writing a recommendation came to. */
 export type KnowledgeItemOutcome =

@@ -452,6 +452,68 @@ describe('knowledge_save', () => {
     );
   });
 
+  it('names the document that already holds a save sent again, and says nothing new was written', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: 'Already saved: `release-notes` (rev 3, team `crew`) holds this text. Nothing new was written; use that handle.',
+        },
+      ),
+    );
+    expect(line()).toBe(
+      'Already in release-notes — Release notes · nothing new written',
+    );
+  });
+
+  it('names the document a change already waiting on review was for', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          handle: 'commit-format',
+          rev: 2,
+          edits: [{ find: 'a', replace: 'b' }],
+          reason: 'r',
+        },
+        {
+          text: "Already proposed: the same change to `commit-format` waits for the user's review. Nothing new was written.",
+        },
+      ),
+    );
+    expect(line()).toBe('Already in commit-format — nothing new written');
+  });
+
+  it('names the document a refused copy repeats', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release steps',
+          whenToRead: 'Cutting a release.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: 'Not saved: `release-steps` in Global (rev 1) already holds this text, and the readers you named see it. To add what differs for them, save only the difference and name `release-steps` in it.',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(line()).toBe(
+      'Knowledge not saved — Release steps · already in release-steps',
+    );
+  });
+
   it('shows a save still running under its title', () => {
     draw(
       pair('knowledge_save', {

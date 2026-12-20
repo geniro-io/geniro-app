@@ -112,7 +112,7 @@ export interface KnowledgeDocLine {
   reviewed: boolean | null;
 }
 
-type SaveOutcome = 'saved' | 'proposed' | 'stale' | 'refused';
+type SaveOutcome = 'saved' | 'proposed' | 'existing' | 'stale' | 'refused';
 
 /** What a knowledge tool call said and got back, read off its untyped payloads. */
 export type KnowledgeToolEntry = KnowledgeToolKind & {
@@ -166,6 +166,9 @@ const READ_REV = /^- \S+ \(rev (\d+),/m;
 const SAVED = /^Saved `([^`]+)` at rev \d+\./;
 const PROPOSED = /^Proposed (a new document|a change to) `([^`]+)`:/;
 const SAVE_STALE = /^Not saved: `([^`]+)` is at rev \d+ now\./;
+const SAVE_EXISTING =
+  /^Already (?:saved|proposed): (?:the same change to )?`([^`]+)`/;
+const SAVE_DUPLICATE = /^Not saved: `([^`]+)` in .+ already holds this text,/;
 
 /** A string argument, trimmed; null when it is absent or blank. */
 /** The text before its first blank line: a read's header, never its body. */
@@ -312,6 +315,20 @@ function saveReadingOf(text: string | null, failed: boolean): SaveReading {
         created: proposed[1] === 'a new document',
       };
     }
+    const existing = SAVE_EXISTING.exec(text);
+    if (existing !== null) {
+      return { ...none, outcome: 'existing', named: existing[1] ?? null };
+    }
+  }
+  const duplicate = SAVE_DUPLICATE.exec(text);
+  if (duplicate !== null) {
+    const named = duplicate[1] ?? null;
+    return {
+      ...none,
+      outcome: 'refused',
+      named,
+      note: named === null ? null : `already in ${named}`,
+    };
   }
   const stale = SAVE_STALE.exec(text);
   if (stale !== null) {
@@ -336,7 +353,10 @@ function saveEntry(
   const whenToRead = textArg(args, 'whenToRead');
   const reading = saveReadingOf(text, failed);
   const handle = reading.named ?? argHandle;
-  const filed = reading.outcome === 'saved' || reading.outcome === 'proposed';
+  const filed =
+    reading.outcome === 'saved' ||
+    reading.outcome === 'proposed' ||
+    reading.outcome === 'existing';
   return {
     tool: 'knowledge_save',
     handle,
@@ -436,6 +456,9 @@ function saveLabel(entry: SaveEntry, running: boolean): string {
       ? `Proposed ${entry.handle}`
       : `Proposed a change to ${entry.handle}`;
   }
+  if (entry.outcome === 'existing' && entry.handle !== null) {
+    return `Already in ${entry.handle}`;
+  }
   if (entry.outcome === 'stale' || entry.outcome === 'refused') {
     return 'Knowledge not saved';
   }
@@ -474,7 +497,9 @@ function SaveOutcomeTag({
         ? (entry.note ?? 'refused')
         : entry.outcome === 'proposed'
           ? 'waits for review'
-          : null;
+          : entry.outcome === 'existing'
+            ? 'nothing new written'
+            : null;
   if (text === null) {
     return null;
   }

@@ -21,7 +21,10 @@ import {
   type KnowledgeSaveOutcome,
 } from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
-import { placeKeyOf } from '../../knowledge/utils/knowledge-text';
+import {
+  knowledgePlaceWords,
+  placeKeyOf,
+} from '../../knowledge/utils/knowledge-text';
 import { MemoryService } from '../../memory/services/memory.service';
 import { memoryBodyOf } from '../../memory/utils/lesson-body';
 import { savedEntryOrThrow } from '../../memory/utils/memory-outcome';
@@ -977,6 +980,13 @@ function landedIn(outcome: KnowledgeSaveOutcome): Landed {
       );
     case 'refused':
       throw new ConflictException(`LESSON_${outcome.code}`, outcome.reason);
+    case 'existing':
+    case 'duplicate':
+    case 'pending':
+      throw new ConflictException(
+        'LESSON_KNOWLEDGE_DUPLICATE',
+        `\`${outcome.document.handle}\` in ${knowledgePlaceWords(outcome.document.place)} (rev ${outcome.document.rev}) already holds this text — nothing was saved; open that document instead.`,
+      );
   }
 }
 

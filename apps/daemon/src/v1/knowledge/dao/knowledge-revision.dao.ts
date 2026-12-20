@@ -35,6 +35,23 @@ export class KnowledgeRevisionDao extends BaseDao<KnowledgeRevision> {
     return new Map(rows.map((row) => [row.document_id, Number(row.count)]));
   }
 
+  /** The text of each revision of one document that waits on review. */
+  async pendingTexts(
+    documentId: string,
+    em: EntityManager = this.em,
+  ): Promise<{ title: string; whenToRead: string; body: string }[]> {
+    const rows = await em.find(
+      KnowledgeRevision,
+      { documentId, status: 'pending' },
+      { fields: ['title', 'whenToRead', 'body'], disableIdentityMap: true },
+    );
+    return rows.map(({ title, whenToRead, body }) => ({
+      title,
+      whenToRead,
+      body,
+    }));
+  }
+
   /** Every revision that waits on review, oldest first, without its body. */
   async pendingHeads(
     em: EntityManager = this.em,

@@ -25,6 +25,20 @@ export function placeKeyOf(place: RunPlace): string {
     : `${TEAM_PREFIX}${place.teamSlug}`;
 }
 
+/** A place as a result names it: "team `dev`", "project `p1`", "Global". */
+export function knowledgePlaceWords(placeKey: string): string {
+  const place = placeOfKey(placeKey);
+  if (place?.projectId) {
+    return `project \`${place.projectId}\``;
+  }
+  return place?.teamSlug ? `team \`${place.teamSlug}\`` : 'Global';
+}
+
+/** The places whose readers all see a document filed under `key`: itself, and Global. */
+export function readersPlaceKeysOf(key: string): string[] {
+  return key === GLOBAL_PLACE_KEY ? [key] : [key, GLOBAL_PLACE_KEY];
+}
+
 /** The place a key names, or null for anything else. */
 export function placeOfKey(key: string): RunPlace | null {
   if (key === GLOBAL_PLACE_KEY) {

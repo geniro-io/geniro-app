@@ -104,13 +104,15 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
     const answer = await this.items.carryOut(turn, actor, read.query.item);
     return this.masked(
       knowledgeItemResultText(read.query.item, answer),
-      answer.kind === 'refused' || answer.kind === 'item-refused',
+      answer.kind === 'refused' ||
+        answer.kind === 'item-refused' ||
+        answer.kind === 'duplicate',
     );
   }
 
   protected async answer(
     args: Record<string, unknown>,
-    { place, actor, elsewhere, teamOnly }: KnowledgeCallScope,
+    { place, actor, elsewhere, teamOnly, namedTeam }: KnowledgeCallScope,
   ): Promise<McpToolResult> {
     const read = readKnowledgeSaveArgs(args);
     if (!read.ok) {
@@ -118,10 +120,11 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
     }
     const outcome = await this.knowledge.save(actor, read.query, place, {
       teamOnly,
+      namedTeam,
     });
     return this.masked(
       knowledgeSaveResultText(outcome, elsewhere === true),
-      outcome.kind === 'refused',
+      outcome.kind === 'refused' || outcome.kind === 'duplicate',
     );
   }
 }

@@ -320,7 +320,7 @@ describe('teamAnalysisGuide', () => {
       );
       expect(guide).toContain('the id of the item that fixes it');
       expect(guide).toContain(
-        'A change only Geniro itself or another tool could make is an external item, not a reason for none',
+        "A cause that lies in a tool, Geniro's own or another, is an item for that tool, never a rule about it elsewhere",
       );
       expect(guide).toContain(
         'a task to file, something to check on the next runs, a follow-up in another repository',

@@ -56,6 +56,7 @@ import {
   type KnowledgeCallScope,
   type KnowledgeChange,
   type KnowledgeConfig,
+  type KnowledgeCopyOutcome,
   type KnowledgeCounts,
   type KnowledgeCreateInput,
   type KnowledgeDocumentDto,
@@ -95,15 +96,30 @@ import {
   GLOBAL_PLACE_KEY,
   handleFromTitle,
   knowledgeIndexText,
+  knowledgePlaceWords,
   levelOfKey,
   nearestOf,
   placeKeyOf,
   placeKeysOf,
   placeOfKey,
+  readersPlaceKeysOf,
 } from '../utils/knowledge-text';
 import { KnowledgeEventBus } from './knowledge-events.bus';
 
 const USER: KnowledgeActor = { kind: 'user' };
+
+const PLACE_REQUIRED =
+  'say who reads it — place: "project" (whoever works in this run\'s project), "team" (this run\'s team in every project) or "global" (every agent everywhere). A document\'s place does not change later.';
+
+/** A title as two documents are compared by: case and spacing aside. */
+function titleKey(title: string): string {
+  return title.trim().replace(/\s+/gu, ' ').toLowerCase();
+}
+
+/** Why a document that would repeat another is refused, naming the one it repeats. */
+function copyReason(document: KnowledgeHeadDto): string {
+  return `\`${document.handle}\` in ${knowledgePlaceWords(document.place)} (rev ${document.rev}) already holds this text: change that document instead of adding a copy.`;
+}
 
 /** Similar handles a failed read names. */
 const SIMILAR_NAMED = 3;
@@ -350,9 +366,14 @@ export class KnowledgeService implements OnModuleInit {
     actor: KnowledgeActor,
     input: KnowledgeSaveInput,
     place: RunPlace,
-    { teamOnly = false }: { teamOnly?: boolean } = {},
+    {
+      teamOnly = false,
+      namedTeam = false,
+    }: { teamOnly?: boolean; namedTeam?: boolean } = {},
   ): Promise<KnowledgeSaveOutcome> {
-    return this.serialize(() => this.saveNow(actor, input, place, teamOnly));
+    return this.serialize(() =>
+      this.saveNow(actor, input, place, teamOnly, namedTeam),
+    );
   }
 
   /**
@@ -457,9 +478,14 @@ export class KnowledgeService implements OnModuleInit {
         whenToRead: write.whenToRead ?? '',
         body: write.body,
       };
-      return (
-        refuseInvalid(text) ?? { key: write.place, place, row: null, text }
-      );
+      const invalid = refuseInvalid(text);
+      if (invalid) {
+        return invalid;
+      }
+      const copy = await this.copyOf(text.body, write.place, em);
+      return copy
+        ? refused('DUPLICATE_DOCUMENT', copyReason(copy.document))
+        : { key: write.place, place, row: null, text };
     }
     const head = (
       await this.documents.heads(
@@ -613,14 +639,9 @@ export class KnowledgeService implements OnModuleInit {
         return unknown;
       }
       if (origin === 'lesson') {
-        const duplicate = await this.duplicateDocument(
-          input.place,
-          input,
-          null,
-          em,
-        );
-        if (duplicate) {
-          return duplicate;
+        const copy = await this.copyOf(input.body, input.place, em);
+        if (copy) {
+          return copy;
         }
       }
       const taken = await this.documents.handlesIn(input.place, em);
@@ -1014,6 +1035,7 @@ export class KnowledgeService implements OnModuleInit {
     input: KnowledgeSaveInput,
     place: RunPlace,
     teamOnly: boolean,
+    namedTeam: boolean,
   ): Promise<KnowledgeSaveOutcome> {
     if (!this.config.enabled) {
       return refused('KNOWLEDGE_DISABLED', 'the user has turned knowledge off');
@@ -1049,7 +1071,7 @@ export class KnowledgeService implements OnModuleInit {
     }
     const em = this.em.fork();
     return input.handle === undefined
-      ? this.proposeNew(actor, input, reason, place, em)
+      ? this.proposeNew(actor, input, reason, place, namedTeam, em)
       : this.changeVisible(
           actor,
           input,
@@ -1066,6 +1088,7 @@ export class KnowledgeService implements OnModuleInit {
     input: KnowledgeSaveInput,
     reason: string,
     place: RunPlace,
+    namedTeam: boolean,
     em: EntityManager,
   ): Promise<KnowledgeSaveOutcome> {
     const { title, whenToRead, body } = input;
@@ -1080,6 +1103,9 @@ export class KnowledgeService implements OnModuleInit {
     if (invalid) {
       return invalid;
     }
+    if (input.place === undefined && !namedTeam) {
+      return refused('INVALID_DOCUMENT', PLACE_REQUIRED);
+    }
     const target = targetKey(input, place);
     if ('code' in target) {
       return target;
@@ -1093,11 +1119,17 @@ export class KnowledgeService implements OnModuleInit {
     }
     // Visible handles too: an agent's nearer document must not take over a
     // handle the run's instructions already cite.
+    const copy = await this.copyOf(body, target.key, em);
+    if (copy) {
+      return copy;
+    }
+    const visible = await this.visibleHeads(place, em);
     const taken = new Set([
       ...(await this.documents.handlesIn(target.key, em)),
-      ...(await this.visibleHeads(place, em)).map((head) => head.handle),
+      ...visible.map((head) => head.handle),
     ]);
-    return this.createRow(
+    const sameTitle = await this.sameTitleAs(title, target.key, visible, em);
+    const created = await this.createRow(
       actor,
       text,
       target.key,
@@ -1105,6 +1137,67 @@ export class KnowledgeService implements OnModuleInit {
       reason,
       em,
     );
+    return sameTitle.length > 0 &&
+      (created.kind === 'applied' || created.kind === 'proposed')
+      ? { ...created, sameTitle }
+      : created;
+  }
+
+  /**
+   * The document that already holds `body` where `placeKey`'s readers read:
+   * in that place itself, live or proposed, or live in a wider place they all
+   * see. Only the body counts, so a reworded title is no way around it, and
+   * nothing outside those places is ever named.
+   */
+  private async copyOf(
+    body: string,
+    placeKey: string,
+    em: EntityManager,
+  ): Promise<KnowledgeCopyOutcome | null> {
+    const matches = await this.documents.sameBodyIn(
+      readersPlaceKeysOf(placeKey),
+      body,
+      em,
+    );
+    const own = matches.find((head) => head.placeKey === placeKey);
+    if (own) {
+      return { kind: 'existing', document: await this.headDtoOf(own, em) };
+    }
+    const seen = matches.find((head) => head.status === 'active');
+    return seen
+      ? { kind: 'duplicate', document: await this.headDtoOf(seen, em) }
+      : null;
+  }
+
+  /** Live documents this call reads, or of the place it files in, with the same title. */
+  private async sameTitleAs(
+    title: string,
+    placeKey: string,
+    visible: readonly KnowledgeHead[],
+    em: EntityManager,
+  ): Promise<KnowledgeHeadDto[]> {
+    const wanted = titleKey(title);
+    const inPlace = await this.documents.heads(
+      { placeKeys: [placeKey], statuses: ['active'] },
+      em,
+    );
+    const byId = new Map(
+      [...visible, ...inPlace]
+        .filter((head) => titleKey(head.title) === wanted)
+        .map((head) => [head.id, head]),
+    );
+    return this.toHeads([...byId.values()], em);
+  }
+
+  private async headDtoOf(
+    head: KnowledgeHead,
+    em: EntityManager,
+  ): Promise<KnowledgeHeadDto> {
+    const [dto] = await this.toHeads([head], em);
+    if (dto === undefined) {
+      throw new Error(`knowledge head ${head.id} did not convert`);
+    }
+    return dto;
   }
 
   private async changeVisible(
@@ -1169,6 +1262,17 @@ export class KnowledgeService implements OnModuleInit {
     }
     if (this.config.agentWrites === 'direct') {
       return this.applyToRow(row, actor, text, reason, em);
+    }
+    const proposedAlready = (
+      await this.revisionRows.pendingTexts(row.id, em)
+    ).some(
+      (pending) =>
+        pending.title === text.title &&
+        pending.whenToRead === text.whenToRead &&
+        pending.body === text.body,
+    );
+    if (proposedAlready) {
+      return { kind: 'pending', document: await this.toHeadDto(row, em) };
     }
     const waiting = await this.revisionRows.pendingCounts([row.id], em);
     if ((waiting.get(row.id) ?? 0) >= KNOWLEDGE_PENDING_MAX) {

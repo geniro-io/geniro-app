@@ -43,5 +43,11 @@ export function savedDocumentOrThrow(
       'the write is waiting on review',
     );
   }
+  if (outcome.kind !== 'refused') {
+    throw new ConflictException(
+      'KNOWLEDGE_DUPLICATE',
+      `\`${outcome.document.handle}\` already holds this text`,
+    );
+  }
   throw refusalError(outcome);
 }

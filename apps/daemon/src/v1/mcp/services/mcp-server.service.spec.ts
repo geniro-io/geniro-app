@@ -4860,7 +4860,16 @@ describe('McpServerService — what the descriptions tell a model', () => {
       for (const [name, args] of [
         [HOST_KNOWLEDGE_SEARCH_TOOL, {}],
         [HOST_KNOWLEDGE_READ_TOOL, { handle: 'a' }],
-        [HOST_KNOWLEDGE_SAVE_TOOL, { title: 'T', reason: 'r' }],
+        [
+          HOST_KNOWLEDGE_SAVE_TOOL,
+          {
+            title: 'T',
+            whenToRead: 'W.',
+            body: 'B',
+            place: 'project',
+            reason: 'r',
+          },
+        ],
       ] as const) {
         const result = await call(knowledge, name, args);
         expect(result.isError).toBe(true);

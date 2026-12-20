@@ -29641,6 +29641,31 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(open.at(-1)).toBeNull();
   });
 
+  it('takes back the archive question asked from a thread page when the platform back leaves that thread', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    stubNarrowMatchMedia(true);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
+    const archive = [
+      ...document.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent?.trim().startsWith('Archive'));
+    expect(archive).toBeDefined();
+    await clickEl(archive!);
+    expect(document.body.textContent).toContain('Archive this chat?');
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    expect(listHidden(container)).toBe(false);
+    expect(document.body.textContent).not.toContain('Archive this chat?');
+  });
+
   it('holds no history entry while the Chats screen is hidden, so another view’s back cannot close its thread', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);

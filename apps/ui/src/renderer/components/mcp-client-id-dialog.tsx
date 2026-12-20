@@ -70,7 +70,8 @@ export function McpClientIdDialog({
   return (
     <Dialog
       open
-      onClose={busy ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={busy}
       title={`Sign in to ${name}`}
       className="max-w-[520px]">
       <form

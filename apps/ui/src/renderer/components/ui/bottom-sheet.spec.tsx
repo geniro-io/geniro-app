@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../../__tests__/mount-into-document';
 import { closeOverlays } from '../overlay-closers';
+import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 import { Dialog } from './dialog';
 import { PANEL_EXIT_MS } from './use-presence';
@@ -92,6 +93,43 @@ describe('BottomSheet', () => {
       setTimeout(resolve, 20);
     });
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BottomSheet — a pick that closes it', () => {
+  it('lets the first Back after the pick close the page under it', async () => {
+    history.replaceState(null, '');
+    const leavePage = vi.fn();
+    function Page({ sheet }: { sheet: boolean }): React.JSX.Element {
+      usePhoneBackEntry('editor', true, leavePage);
+      return (
+        <BottomSheet open={sheet} onClose={vi.fn()} title="Repeat">
+          <BottomSheetOptions
+            options={OPTIONS}
+            value="week"
+            onSelect={vi.fn()}
+          />
+        </BottomSheet>
+      );
+    }
+    ({ root, container } = openRoot());
+    const draw = async (sheet: boolean): Promise<void> => {
+      await act(async () => {
+        root!.render(<Page sheet={sheet} />);
+      });
+    };
+    await draw(false);
+    await draw(true);
+    await draw(false);
+
+    await act(async () => {
+      history.back();
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 50);
+      });
+    });
+
+    expect(leavePage).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -77,7 +77,8 @@ export function PluginReviewDialog({
   return (
     <Dialog
       open={open}
-      onClose={busy ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={busy}
       title={`Review plugin ${name}`}>
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">

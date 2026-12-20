@@ -5442,7 +5442,11 @@ export function Chats({
    * sidebar. The dialog still says which of the two it is asking about — only
    * the running arm loses anything, and only it is drawn destructive.
    */
-  const { ask: askArchive, dialog: archiveDialog } = useArchiveThread({
+  const {
+    ask: askArchive,
+    dismissFor: dismissArchiveFor,
+    dialog: archiveDialog,
+  } = useArchiveThread({
     lessonsApi: apis.lessons,
     agentsApi,
     teamsApi: teamApi,
@@ -12732,6 +12736,7 @@ export function Chats({
       // The run-details drawer belongs to the thread being left; open, it
       // would cover the next thread tapped.
       if (activeRunId !== null) {
+        dismissArchiveFor(activeRunId);
         deactivateRun();
       } else {
         // `deactivateRun` clears the shared error on the thread arm; a

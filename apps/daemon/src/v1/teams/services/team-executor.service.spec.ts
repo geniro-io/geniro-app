@@ -29705,6 +29705,24 @@ describe('TeamExecutorService — chat teams', () => {
       expect(fresh.input.prompt).toContain('hit the usage limit');
     });
 
+    it('still hands the transcript over when the CLI it leaves never opened a session', async () => {
+      const { service, claude, cursor, run, moveLead } = await settledLead();
+
+      await moveLead({ agent: 'cursor-agent' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+      completeTurn(cursor.starts.at(-1)!, 'signed out, nothing done');
+      await drain();
+      await moveLead({ agent: 'claude' });
+      await service.sendMessage(run.id, 'back to claude');
+      await drain();
+
+      const back = claude.starts.at(-1)!;
+      expect(back.input.resumeSessionId ?? null).toBeNull();
+      expect(back.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      expect(back.input.prompt).toContain('hit the usage limit');
+    });
+
     it('keeps the same session for a new model on the same profile', async () => {
       const { service, claude, run, moveLead } = await settledLead();
 

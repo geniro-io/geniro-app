@@ -1904,7 +1904,7 @@ const usageLimitTurn = (message) => {
       return;
     }
     const where = process.env.CLAUDE_CONFIG_DIR ? 'the other profile' : 'haiku';
-    say('Picking the work back up on ' + where + ' (session ' + SESSION_ID.slice(0, 8) + ', ' + (flagValue('--resume') ? 'resumed' : 'new with the transcript') + ').');
+    say('Picking the work back up on ' + where + ' (session ' + SESSION_ID.slice(0, 8) + ', ' + (flagValue('--resume') ? 'resumed' : JSON.stringify(next).includes('moved to another CLI or profile') ? 'new, the transcript handed over' : 'new, no transcript') + ').');
   };
   reply(message);
   return { exitsOnEof: true, onUser: reply };

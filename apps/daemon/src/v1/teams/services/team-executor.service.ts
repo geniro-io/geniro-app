@@ -10559,16 +10559,23 @@ export class TeamExecutorService
         }
         await this.nodeStateDao.takeSessionMove(runId, node.id, fresh, em);
         nodeWindows.delete(node.id);
-        if (fresh && sessionId !== null) {
+        if (fresh) {
           nodeSessionIds.delete(node.id);
           resumeSessions.delete(node.id);
           nodePoolExcerpts.delete(node.id);
-          prompt = nodePoolHandOffPrompt(
-            prompt,
+          const history = await this.itemDao.nodePoolContextRows(
+            runId,
             node.id,
-            await this.itemDao.nodePoolContextRows(runId, node.id, em),
-            SETTINGS_MOVE_TRANSCRIPT_LEAD,
+            em,
           );
+          if (sessionId !== null || history.length > 0) {
+            prompt = nodePoolHandOffPrompt(
+              prompt,
+              node.id,
+              history,
+              SETTINGS_MOVE_TRANSCRIPT_LEAD,
+            );
+          }
           extras = { ...extras, resumeSessionId: null };
         }
       }

@@ -591,7 +591,7 @@ export function usePhoneBackEntry(
         setTimeout(() => {
           if (
             !pushedRef.current &&
-            entryState()?.[PAGE] === token &&
+            stackOf(entryState()).includes(token) &&
             location.href === href
           ) {
             passing.set(token, href);

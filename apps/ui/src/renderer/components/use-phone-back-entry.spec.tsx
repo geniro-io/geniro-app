@@ -690,6 +690,32 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     expect(onPage).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves its entry under a viewer the pick opened at once, so Back closes the viewer alone, and the next Back the page', async () => {
+    const onPage = vi.fn();
+    const onOther = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: true, onPage, onSheet: vi.fn() });
+    await drawSheet({
+      sheet: false,
+      other: true,
+      onPage,
+      onOther,
+      onSheet: vi.fn(),
+    });
+    await backAndSettle();
+    expect(onOther).toHaveBeenCalledTimes(1);
+    await drawSheet({
+      sheet: false,
+      other: false,
+      onPage,
+      onOther,
+      onSheet: vi.fn(),
+    });
+
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
   it('lets a dialog held right after the pick take its Backs, and the Back after the hold closes the page', async () => {
     const onPage = vi.fn();
     await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });

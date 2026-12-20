@@ -727,3 +727,159 @@ describe('analysis guides, the apply and the outcome', () => {
     }
   });
 });
+
+describe('the cost decomposition of a team and a system analysis', () => {
+  const DECOMPOSITION = 'total cost = comparable units of work × cost per unit';
+  const guides = [
+    ['team', teamAnalysisGuide(null, true)],
+    ['system', systemAnalysisGuide(true)],
+  ] as const;
+
+  it.each(guides)(
+    'the %s guide has one plain-language decomposition naming the unit, the scope and the missing data',
+    (_kind, guide) => {
+      expect(guide.split(DECOMPOSITION)).toHaveLength(2);
+      for (const part of [
+        'Name the unit',
+        'the scope it covers',
+        'the data that is missing',
+        'extra work',
+        'repeated work',
+        'idle time',
+        'a different price per unit',
+        'say which cause is still unknown',
+      ]) {
+        expect(guide).toContain(part);
+      }
+    },
+  );
+
+  it.each(guides)(
+    'the %s guide asks a claimed saving for the observed avoidable step, in the bar and in the decomposition',
+    (_kind, guide) => {
+      const bar = guide.slice(guide.indexOf('- Counterfactual:'));
+      const counterfactual = bar.slice(0, bar.indexOf('- Generality'));
+
+      expect(counterfactual).toContain(
+        'For a saving you claim, show the observed avoidable step it removes',
+      );
+      expect(counterfactual).not.toContain(
+        'and show the observed avoidable step',
+      );
+      expect(guide).toContain(
+        'A saving you claim shows the observed avoidable step it removes',
+      );
+    },
+  );
+
+  it.each([
+    ['team', guides[0][1]],
+    ['builder chat', builderChatAnalysisGuide(true, 3)],
+  ])(
+    'the %s guide lets a finding the team’s own text alone shows keep its sources, with no run, no seq and no saving',
+    (_kind, guide) => {
+      const bar = guide.slice(guide.indexOf('- Evidence:'));
+
+      expect(bar.slice(0, bar.indexOf('- Generality'))).toContain(
+        'A finding in the team’s instruction text stands on its `sources` instead and needs no row',
+      );
+      expect(bar.slice(0, bar.indexOf('- Generality'))).toContain(
+        'a finding the team’s own text alone shows keeps its `sources`, cites no run or seq it did not read and claims no saving',
+      );
+    },
+  );
+
+  it('lets a defect only the flags name stand without a claimed saving in the system guide', () => {
+    const guide = guides[1][1];
+    const bar = guide.slice(guide.indexOf('- Evidence:'));
+
+    expect(bar.slice(0, bar.indexOf('- Generality'))).toContain(
+      'a defect only the flags name claims no saving and needs none',
+    );
+  });
+
+  it('leaves the guide of an ordinary thread analysis as it was', () => {
+    for (const guide of [
+      threadAnalysisGuide('chat', null, true),
+      threadAnalysisGuide('team', null, true),
+    ]) {
+      expect(guide).not.toContain('comparable units of work');
+      expect(guide).not.toContain('observed avoidable step');
+    }
+  });
+
+  it('opens the team report with it, ahead of its first section', () => {
+    const guide = guides[0][1];
+
+    const formula = guide.indexOf(DECOMPOSITION);
+    const firstSection = guide.indexOf('1. Versions and earlier changes');
+
+    expect(formula).toBeGreaterThanOrEqual(0);
+    expect(firstSection).toBeGreaterThanOrEqual(0);
+    expect(formula).toBeLessThan(firstSection);
+  });
+
+  it('opens what the system analysis sends with it, ahead of the card', () => {
+    const guide = guides[1][1];
+    const send = guide.indexOf('## What to send');
+
+    const formula = guide.indexOf(DECOMPOSITION);
+    const card = guide.indexOf('2. Then call');
+
+    expect(send).toBeGreaterThanOrEqual(0);
+    expect(formula).toBeGreaterThan(send);
+    expect(card).toBeGreaterThanOrEqual(0);
+    expect(formula).toBeLessThan(card);
+  });
+});
+
+describe('systemAnalysisGuide — scripts and turns', () => {
+  const guide = systemAnalysisGuide(false);
+  const step = guide.slice(
+    guide.indexOf('3. Scripts and turns.'),
+    guide.indexOf('4. Earlier proposals.'),
+  );
+
+  it('sets the workload beside the price inside each agent and model cohort', () => {
+    for (const part of [
+      'requests per turn',
+      'actions per turn (`actions` ÷ `turns`)',
+      'actions per request',
+      'tokens',
+      'cost',
+      'working time per turn',
+      'share of failed calls',
+      'a missing figure is "not measured"',
+    ]) {
+      expect(step).toContain(part);
+    }
+  });
+
+  it('says what a dearer script turn can mean only if the cohort shows more actions', () => {
+    expect(step).toContain(
+      'If script turns did more actions in this cohort, a dearer turn can reflect more work, not a worse turn',
+    );
+    expect(step).not.toContain('usually does far more actions');
+  });
+
+  it('calls a difference between unlike turns descriptive only', () => {
+    expect(step).toContain(
+      'compare like tasks or like action bands when the runs give them; otherwise call the difference descriptive only',
+    );
+  });
+
+  it('never recommends turning scripts off from the cost of a turn alone, and files the measured avoidable operation apart from the workload difference', () => {
+    expect(step).toContain(
+      'Never recommend turning scripts off, or file a G- item against them, from cost per turn alone',
+    );
+    expect(step).toContain(
+      'show the measured avoidable operation (the repeated call, the over-read or the wasted wait, with its thread and seq) apart from the workload difference',
+    );
+  });
+
+  it('no longer sends a plain cost difference to a G- item about code mode', () => {
+    expect(guide).not.toContain(
+      'Where scripts cost more turns, tokens, money or failures than plain turns, or save them, file a G- item about code mode, citing the groups.',
+    );
+  });
+});

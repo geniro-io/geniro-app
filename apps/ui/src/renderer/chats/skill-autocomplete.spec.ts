@@ -5,6 +5,7 @@ import {
   applySkill,
   filterSkills,
   mergeSkills,
+  openingSlashCommand,
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
@@ -204,6 +205,23 @@ describe('withheldSlashCommand', () => {
       withheldSlashCommand('/Users/me/always-approve', withheld),
     ).toBeNull();
     expect(withheldSlashCommand('/always-approve', [])).toBeNull();
+  });
+});
+
+describe('openingSlashCommand', () => {
+  it('names the command a message opens with, in lower case and without its arguments', () => {
+    expect(openingSlashCommand('/compact')).toBe('compact');
+    expect(openingSlashCommand('  /Always-Approve on\nmore')).toBe(
+      'always-approve',
+    );
+    expect(openingSlashCommand('/geniro:review')).toBe('geniro:review');
+  });
+
+  it('is null for prose, a mid-message command, a path and a bare slash', () => {
+    expect(openingSlashCommand('')).toBeNull();
+    expect(openingSlashCommand('turn /compact on')).toBeNull();
+    expect(openingSlashCommand('/Users/me/file.ts')).toBeNull();
+    expect(openingSlashCommand('/')).toBeNull();
   });
 });
 

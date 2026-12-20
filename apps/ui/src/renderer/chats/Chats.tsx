@@ -524,6 +524,7 @@ import { SignInsCard } from './sign-ins-card';
 import {
   applySkill,
   filterSkills,
+  openingSlashCommand,
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
@@ -5822,6 +5823,13 @@ export function Chats({
    */
   const skillsRef = useRef<readonly AgentSkill[]>([]);
   const withheldCommandsRef = useRef<readonly AgentWithheldCommand[]>([]);
+  const commandScopeRef = useRef('');
+  /** The strip a refused command put up is true of that command and those agents only. */
+  const [commandRefusal, setCommandRefusal] = useState<{
+    command: string;
+    scope: string;
+    shown: string;
+  } | null>(null);
 
   /**
    * Refuse a slash command this agent does not have, rather than letting it
@@ -5830,19 +5838,27 @@ export function Chats({
    * showing why, with the text still in the box to be corrected.
    */
   const refuseUnknownCommand = useLatestCallback((text: string): boolean => {
+    const refuse = (message: string): true => {
+      const command = openingSlashCommand(text);
+      setError(message);
+      setCommandRefusal(
+        command === null
+          ? null
+          : { command, scope: commandScopeRef.current, shown: message },
+      );
+      return true;
+    };
     const withheld = withheldSlashCommand(text, withheldCommandsRef.current);
     if (withheld !== null) {
-      setError(withheld.reason);
-      return true;
+      return refuse(withheld.reason);
     }
     const unknown = unknownSlashCommand(text, skillsRef.current);
     if (unknown === null) {
       return false;
     }
-    setError(
+    return refuse(
       `No /${unknown} command for this agent — press / to see what it has.`,
     );
-    return true;
   }, []);
 
   /** The new-run composer's start: seed a fresh team run (fired from its
@@ -7633,6 +7649,22 @@ export function Chats({
     teamSlug,
     teamTargetMembers,
   ]);
+  const commandScope = `${teamSlug ?? ''}|${skillTargets
+    .map((target) => `${target.kind}:${target.configDir ?? ''}`)
+    .join(',')}`;
+  commandScopeRef.current = commandScope;
+  const openedCommand = useComposerTextFact(composerText, openingSlashCommand);
+  useEffect(() => {
+    if (
+      commandRefusal === null ||
+      (commandRefusal.command === openedCommand &&
+        commandRefusal.scope === commandScope)
+    ) {
+      return;
+    }
+    setCommandRefusal(null);
+    setError((shown) => (shown === commandRefusal.shown ? null : shown));
+  }, [commandRefusal, openedCommand, commandScope, setError]);
   // The model rows come from the CLI itself — never a list baked into the app.
   // Which CLI to ask follows whichever composer is on screen: an open chat's
   // own agent, or the agent the next run would start (none for a team,

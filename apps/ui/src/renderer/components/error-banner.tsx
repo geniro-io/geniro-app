@@ -18,6 +18,33 @@ import { cn } from './ui/utils';
  */
 export type BannerTone = 'error' | 'warning';
 
+const SLASH_COMMAND =
+  /(^|[^\w/:.-])(\/[A-Za-z0-9](?:[\w:.-]*[A-Za-z0-9_])?)(?![\w/-]|[:.]\w)/g;
+
+/** Each slash command moves to the next line whole instead of splitting at its hyphen; one wider than a line still breaks there. */
+function withCommandsWhole(message: string): React.ReactNode {
+  const parts: React.ReactNode[] = [];
+  let from = 0;
+  for (const match of message.matchAll(SLASH_COMMAND)) {
+    const at = match.index + match[1]!.length;
+    parts.push(message.slice(from, at));
+    parts.push(
+      <span
+        key={at}
+        data-slot="banner-command"
+        className="inline-block max-w-full [overflow-wrap:anywhere]">
+        {match[2]}
+      </span>,
+    );
+    from = at + match[2]!.length;
+  }
+  if (from === 0) {
+    return message;
+  }
+  parts.push(message.slice(from));
+  return parts;
+}
+
 /**
  * A dismissible error strip: the message, an optional recovery action, and a
  * close button.
@@ -105,7 +132,7 @@ export function ErrorBanner({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <ErrorText role={announce} className={text}>
-          {readableDaemonError(message)}
+          {withCommandsWhole(readableDaemonError(message))}
           {detail === null ? null : (
             <>
               {' '}

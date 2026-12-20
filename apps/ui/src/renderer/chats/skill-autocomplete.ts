@@ -74,11 +74,16 @@ export function withheldSlashCommand(
   input: string,
   withheld: readonly AgentWithheldCommand[],
 ): AgentWithheldCommand | null {
-  const name = slashCommandName(input)?.toLowerCase();
-  if (name === undefined) {
+  const name = openingSlashCommand(input);
+  if (name === null) {
     return null;
   }
   return withheld.find((command) => command.name === name) ?? null;
+}
+
+/** The command a message opens with, in lower case, or null when it opens with none. */
+export function openingSlashCommand(input: string): string | null {
+  return slashCommandName(input)?.toLowerCase() ?? null;
 }
 
 /** The commands Geniro withholds from any of the CLIs a message can reach. */

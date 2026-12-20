@@ -4685,6 +4685,170 @@ describe('the model a call’s callee runs on', () => {
     ).toBe(false);
   });
 
+  describe('on a phone, where the figures stand on a line of their own', () => {
+    const CHIP_FIGURES: Record<string, Record<string, string>> = {
+      'call-header-figures': { display: 'flex', columnGap: '8px' },
+      'work-row-header': { paddingLeft: '12px', paddingRight: '12px' },
+      'work-chip': {
+        paddingLeft: '7px',
+        paddingRight: '7px',
+        columnGap: '3px',
+      },
+      'call-model': { fontSize: '11.5px' },
+    };
+    const WIDTHS: Record<string, number> = {
+      'call-badge': 66.04,
+      'call-header-readings': 239.01,
+    };
+    const MODEL_TEXT = 65.45;
+    const restores: (() => void)[] = [];
+
+    afterEach(() => {
+      for (const restore of restores.splice(0)) {
+        restore();
+      }
+    });
+
+    const slotOf = (element: Element): string =>
+      element.getAttribute('data-slot') ?? '';
+
+    const boxOf = (width: number): DOMRect =>
+      ({
+        width,
+        height: 0,
+        top: 0,
+        left: 0,
+        right: width,
+        bottom: 0,
+      }) as DOMRect;
+
+    /** A phone's layout under jsdom: the row's header `header` px wide, the badge and the readings of the user's own call. */
+    function stubPhoneLayout(header: number): void {
+      const bounding = vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          return boxOf(WIDTHS[slotOf(this)] ?? 0);
+        });
+      const client = vi
+        .spyOn(Element.prototype, 'clientWidth', 'get')
+        .mockImplementation(function (this: Element) {
+          return slotOf(this) === 'work-row-header' ? header : 0;
+        });
+      const realStyle = window.getComputedStyle.bind(window);
+      const style = vi
+        .spyOn(window, 'getComputedStyle')
+        .mockImplementation((element, pseudo) => {
+          const own = CHIP_FIGURES[slotOf(element)];
+          return own === undefined
+            ? realStyle(element, pseudo)
+            : (own as unknown as CSSStyleDeclaration);
+        });
+      Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => boxOf(MODEL_TEXT),
+      });
+      restores.push(
+        () => bounding.mockRestore(),
+        () => client.mockRestore(),
+        () => style.mockRestore(),
+        () => {
+          delete (Range.prototype as { getBoundingClientRect?: unknown })
+            .getBoundingClientRect;
+        },
+      );
+    }
+
+    const measured: CalleeReading = {
+      contextTokens: 436_100,
+      contextWindowTokens: 1_000_000,
+      model: {
+        model: 'claude-sonnet-5-5',
+        poolMember: 3,
+        fromLatestCall: true,
+      },
+    };
+    const SEATS: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
+      ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
+      [
+        'poet',
+        {
+          name: 'Poet',
+          kind: 'agent',
+          agent: 'claude',
+          seats: [
+            { agent: 'claude', model: 'opus', configDir: null },
+            { agent: 'claude', model: 'haiku', configDir: null },
+            { agent: 'claude', model: 'sonnet', configDir: null },
+          ],
+        },
+      ],
+    ]);
+    const classes = (selector: string): DOMTokenList =>
+      container.querySelector(selector)!.classList;
+
+    it.each([
+      [440, true],
+      [430, true],
+      [414, false],
+      [390, false],
+      [360, false],
+    ])(
+      'at %i px lets the model go whole once it would keep less than a few letters (kept: %s)',
+      async (phone, kept) => {
+        const { api } = agentsApiStub();
+        stubPhoneLayout(phone - 32);
+        await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
+
+        const model = classes('[data-slot="call-model"]');
+        expect(model.contains('max-sm:max-w-0')).toBe(!kept);
+        expect(model.contains('max-sm:-ml-[3px]')).toBe(!kept);
+        expect(
+          classes('[data-slot="call-header-figures"]').contains(
+            'max-sm:flex-wrap',
+          ),
+          'only a badge that has no room beside the readings may wrap',
+        ).toBe(!kept);
+        expect(chip()!.getAttribute('title')).toBe(
+          'Pool member 3 of 3 · Sonnet 5.5',
+        );
+        expect(modelShown()).toBe('· Sonnet 5.5');
+      },
+    );
+
+    it('draws a chip that names the model alone only while the model keeps room', async () => {
+      const { api } = agentsApiStub();
+      const modelOnly: ReadonlyMap<string, TranscriptNodeMeta> = new Map([
+        ['orch', { name: 'Orchestrator', kind: 'agent', agent: 'claude' }],
+        [
+          'poet',
+          {
+            name: 'claude',
+            kind: 'agent',
+            agent: 'claude',
+            seats: [{ agent: 'claude', model: 'opus', configDir: null }],
+          },
+        ],
+      ]);
+      stubPhoneLayout(120);
+      await render(api, makeBlock(), modelOnly, {
+        contextTokens: 436_100,
+        contextWindowTokens: 1_000_000,
+      });
+      expect(chip()!.classList.contains('max-sm:invisible')).toBe(true);
+      expect(chip()!.classList.contains('max-sm:absolute')).toBe(true);
+
+      for (const restore of restores.splice(0)) {
+        restore();
+      }
+      stubPhoneLayout(408);
+      await render(api, makeBlock(), modelOnly, {
+        contextTokens: 436_100,
+        contextWindowTokens: 1_000_000,
+      });
+      expect(chip()!.classList.contains('max-sm:invisible')).toBe(false);
+    });
+  });
+
   it('asks the model menu once for all the rows of one CLI', async () => {
     const { api, listAgentVocabulary } = agentsApiStub();
     const rows = (count: number): React.JSX.Element[] =>

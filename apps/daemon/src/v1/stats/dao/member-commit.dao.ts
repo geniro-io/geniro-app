@@ -64,7 +64,7 @@ export class MemberCommitDao extends BaseDao<MemberCommit> {
       .execute();
   }
 
-  /** How many commits each member of a team made, over every run of it. */
+  /** How many distinct commits each member of a team made, over every run of it: two runs in one folder list the same commit. */
   async countsBySlug(
     teamSlug: string,
     txEm?: EntityManager,
@@ -72,7 +72,10 @@ export class MemberCommitDao extends BaseDao<MemberCommit> {
     const rows = await (txEm ?? this.em.fork())
       .getKysely<MemberCommitDatabase>({ convertValues: false })
       .selectFrom('member_commits')
-      .select((eb) => ['member_id', eb.fn.countAll<number>().as('commits')])
+      .select((eb) => [
+        'member_id',
+        eb.fn.count<number>('sha').distinct().as('commits'),
+      ])
       .where('team_slug', '=', teamSlug)
       .where('deleted_at', 'is', null)
       .groupBy('member_id')

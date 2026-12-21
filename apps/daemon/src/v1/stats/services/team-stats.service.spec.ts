@@ -355,6 +355,27 @@ describe('TeamStatsService (in-memory sqlite)', () => {
     ).toMatchObject({ commits: 1, turns: 0 });
   });
 
+  it('counts a commit two runs in one folder both listed once for its member', async () => {
+    await teamRuns(['dev-1', 'dev-2']);
+    await turn('dev-1', { durationMs: 1_000 });
+    const commits = new MemberCommitDao(orm.em.fork());
+    const row = (runId: string, sha: string) => ({
+      runId,
+      teamSlug: 'dev-team',
+      memberId: 'lead',
+      sha: sha.repeat(40),
+      committedAt: new Date('2026-12-20T10:00:00Z'),
+    });
+    await commits.record([row('dev-1', 'a')]);
+    await commits.record([row('dev-2', 'a'), row('dev-2', 'b')]);
+
+    const stats = await service.read('dev-team');
+
+    expect(
+      stats.byMember.find((member) => member.memberId === 'lead')?.commits,
+    ).toBe(2);
+  });
+
   it('keeps unmeasured cost null', async () => {
     await teamRun('quiet');
     await turn('quiet', { costUsd: null, durationMs: null });

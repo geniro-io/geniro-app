@@ -444,7 +444,7 @@ function CloseGoalDialog({
           text={evidence}
           rows={3}
         />
-        <div className="flex justify-end gap-2">
+        <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button
             type="button"
             variant="ghost"

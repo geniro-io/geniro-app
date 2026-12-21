@@ -73,9 +73,9 @@ describe('the phone viewport', () => {
     expect(body).toMatch(/\bposition: relative;/);
   });
 
-  it("docks a form's actions row at the bottom of its body while the keyboard is up", () => {
+  it("docks a form's actions row at the bottom of its surface's body while the keyboard is up", () => {
     const row =
-      /:root\[data-soft-keyboard\] \[data-keyboard-actions\] \{([^}]*)\}/.exec(
+      /:root\[data-soft-keyboard\]\s+\[data-visible-viewport\]\s+\[data-keyboard-actions\]\s*\{([^}]*)\}/.exec(
         GLOBAL_CSS,
       )?.[1];
     expect(row).toMatch(/\bposition: sticky;/);

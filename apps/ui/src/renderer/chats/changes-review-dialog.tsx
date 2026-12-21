@@ -1405,7 +1405,7 @@ function FinishReview({
         expandable={false}
         placeholder="A note for the whole review (optional)"
       />
-      <div className="flex justify-end gap-2">
+      <div data-keyboard-actions="" className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>

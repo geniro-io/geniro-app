@@ -239,7 +239,9 @@ export function NewProjectDialog({
             />
           </div>
         </div>
-        <div className="flex justify-end gap-2 border-t border-border pt-3">
+        <div
+          data-keyboard-actions=""
+          className="flex justify-end gap-2 border-t border-border pt-3">
           <Button variant="ghost" onClick={close}>
             Cancel
           </Button>

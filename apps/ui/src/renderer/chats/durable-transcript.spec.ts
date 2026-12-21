@@ -791,3 +791,73 @@ describe('applyDaemonReadings', () => {
     });
   });
 });
+
+describe('foldDurableTranscript — a call that ended without telling its caller', () => {
+  const calls = (...after: ChatItem[]): ChatItem[] => [
+    {
+      ...row(
+        'start-2',
+        'call_started',
+        { callId: 'call-2', calleeNodeId: 'builder', mode: 'async' },
+        1,
+      ),
+      memberId: 'lead',
+    },
+    {
+      ...row('run-2', 'status', { status: 'running', callId: 'call-2' }, 2),
+      memberId: 'builder',
+    },
+    {
+      ...row('stop-2', 'status', { status: 'cancelled', callId: 'call-2' }, 3),
+      memberId: 'builder',
+    },
+    {
+      ...row(
+        'result-2',
+        'call_result',
+        {
+          callId: 'call-2',
+          calleeNodeId: 'builder',
+          mode: 'async',
+          status: 'error',
+          error: 'CALLEE_CANCELLED: Builder was stopped by lead — wrong branch',
+        },
+        4,
+      ),
+      memberId: 'lead',
+    },
+    ...after,
+  ];
+  const endingsOf = (items: readonly ChatItem[]) =>
+    flattenEntries(foldOf(items, false)).filter(
+      (entry) => entry.type === 'item' && entry.item.id.endsWith(':ending'),
+    );
+
+  it('draws the ending after the call, from the result row, since no wake or told row says it', () => {
+    expect(endingsOf(calls())).toHaveLength(1);
+  });
+
+  it('draws none when the caller was woken for it', () => {
+    const woken = {
+      ...row(
+        'wake-2',
+        'system',
+        {
+          message: 'Picked back up — Builder finished call-2.',
+          wake: [
+            {
+              callId: 'call-2',
+              callee: 'Builder',
+              reason: 'finished',
+              status: 'cancelled',
+            },
+          ],
+        },
+        5,
+      ),
+      memberId: 'lead',
+    };
+
+    expect(endingsOf(calls(woken))).toHaveLength(0);
+  });
+});

@@ -2023,7 +2023,8 @@ export function subagentNamed(block: SubagentBlockEntry): boolean {
  * never entered: it has a card and a spinner of its own, and its words are not
  * the callee's.
  *
- * A call that FAILED says why instead: its last words do not tell that.
+ * A call that FAILED or was STOPPED says why instead: its last words do not
+ * tell that.
  *
  * Null when the callee has not spoken yet, and never the caller's own ask: that
  * is what the block was ASKED, not where it has got to, and the header already
@@ -2054,7 +2055,7 @@ function summaryOf(
     return { text: block.result, row: null };
   }
   if (
-    block.status === 'failed' &&
+    (block.status === 'failed' || block.status === 'cancelled') &&
     block.failure !== undefined &&
     !block.calleeWorking
   ) {

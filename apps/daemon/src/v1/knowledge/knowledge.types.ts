@@ -274,6 +274,8 @@ export interface KnowledgeSaveInput {
   body?: string;
   edits?: KnowledgeEdit[];
   place?: KnowledgePlaceLevel;
+  /** An earlier version whose text the change brings back (edits apply on top of it). */
+  fromVersion?: number;
   reason: string;
 }
 
@@ -459,6 +461,150 @@ export type KnowledgeExport = z.infer<typeof KnowledgeExportSchema>;
 
 export const KnowledgeRemovedSchema = z.object({ deleted: z.boolean() });
 
+/** How many documents one lifecycle card or call acts on at most. */
+export const KNOWLEDGE_MANAGE_MAX = 20;
+
+/** How many of a source's readers reach a document. */
+export const KNOWLEDGE_REACHES = ['none', 'some', 'all'] as const;
+export type KnowledgeReach = (typeof KNOWLEDGE_REACHES)[number];
+
+/**
+ * Readers named by a place: every run that reads `place` (Global: every run),
+ * less the runs that also read `except`.
+ */
+export const KnowledgeAudienceSchema = z
+  .object({ place: z.string(), except: z.string().nullable() })
+  .meta({ id: 'KnowledgeAudience' });
+export type KnowledgeAudience = z.infer<typeof KnowledgeAudienceSchema>;
+
+export const KNOWLEDGE_REFERENCE_KINDS = [
+  'document',
+  'project',
+  'team',
+  'overlay',
+] as const;
+export type KnowledgeReferenceKind = (typeof KNOWLEDGE_REFERENCE_KINDS)[number];
+
+/** A text that names a handle, and the runs that read it. */
+export interface KnowledgeReferenceSource {
+  kind: KnowledgeReferenceKind;
+  /** The project's or team's name, or the document's title. */
+  label: string;
+  /** The document's id, the project's id or the team's slug. */
+  id: string;
+  audience: RunPlace;
+  handle: string;
+}
+
+/** A reference a move or rename leaves reaching fewer of its readers. */
+export const KnowledgeReferenceSchema = z
+  .object({
+    kind: z.enum(KNOWLEDGE_REFERENCE_KINDS),
+    label: z.string(),
+    id: z.string(),
+    /** The readers of the referring text, as a place key. */
+    readers: z.string(),
+    before: z.enum(KNOWLEDGE_REACHES),
+    after: z.enum(KNOWLEDGE_REACHES),
+  })
+  .meta({ id: 'KnowledgeReference' });
+export type KnowledgeReference = z.infer<typeof KnowledgeReferenceSchema>;
+
+const KnowledgeHandleSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(KNOWLEDGE_HANDLE_MAX_CHARS * 4);
+
+/** Where a move would file a document, and under which handle. */
+export const KnowledgeMovePreviewQuerySchema = z.object({
+  to: KnowledgePlaceKeySchema,
+  handle: KnowledgeHandleSchema.optional(),
+});
+export type KnowledgeMovePreviewQuery = z.infer<
+  typeof KnowledgeMovePreviewQuerySchema
+>;
+
+/** What moving or renaming a document would change, before anything is written. */
+export const KnowledgeMovePreviewSchema = z.object({
+  document: KnowledgeHeadSchema,
+  from: z.string(),
+  to: z.string(),
+  handle: z.string(),
+  /** The document already stands there under that handle. */
+  unchanged: z.boolean(),
+  /** The handle is taken there; `suggested` is free. Nothing is overwritten. */
+  conflict: z.object({ handle: z.string(), suggested: z.string() }).nullable(),
+  gains: z.array(KnowledgeAudienceSchema),
+  loses: z.array(KnowledgeAudienceSchema),
+  /** Other places holding the same handle, whose readers read their own instead. */
+  shadowedBy: z.array(z.string()),
+  /** Documents of the same handle the moved one will hide from its new readers. */
+  hides: z.array(z.string()),
+  references: z.array(KnowledgeReferenceSchema),
+});
+export type KnowledgeMovePreview = z.infer<typeof KnowledgeMovePreviewSchema>;
+
+/** The user's move or rename of a document at the `rev` it was read at. */
+export const KnowledgeMoveSchema = z.object({
+  to: KnowledgePlaceKeySchema,
+  rev: z.number().int().min(0),
+  handle: KnowledgeHandleSchema.optional(),
+});
+export type KnowledgeMoveInput = z.infer<typeof KnowledgeMoveSchema>;
+
+/** The lifecycle steps the user's card or screen takes on documents. */
+export const KNOWLEDGE_MANAGE_ACTIONS = [
+  'move',
+  'rename',
+  'archive',
+  'restore',
+  'delete',
+  'index',
+  'search_only',
+] as const;
+export type KnowledgeManageAction = (typeof KNOWLEDGE_MANAGE_ACTIONS)[number];
+
+/**
+ * One step on documents, each pinned at the `rev` it was read at (none: as
+ * it stands); all of them or none.
+ */
+export interface KnowledgeManageInput {
+  action: KnowledgeManageAction;
+  documents: { id: string; rev?: number }[];
+  /** `move`: the place key. */
+  to?: string;
+  /** `move` or `rename` of one document: the handle it takes. */
+  handle?: string;
+  /** `delete` of an active document archives it in the same step. */
+  archiveFirst?: true;
+}
+
+/**
+ * How the teams module lets the store name a team and find the references
+ * its library holds.
+ */
+export interface KnowledgeTeamTexts {
+  nameOf(slug: string): Promise<string | null>;
+  referencesTo(handle: string): Promise<KnowledgeReferenceSource[]>;
+}
+
+/**
+ * What a lifecycle step came to. `done` names each document as it stands now
+ * and where it stood; `unchanged` found every one already so; `stale` names
+ * a document that moved past the rev it was pinned at. Nothing is written
+ * unless every document can take the step.
+ */
+export type KnowledgeManageOutcome =
+  | {
+      kind: 'done';
+      documents: { head: KnowledgeHeadDto; from: string; fromHandle: string }[];
+      deleted: boolean;
+    }
+  | { kind: 'unchanged'; documents: KnowledgeHeadDto[] }
+  | { kind: 'stale'; document: KnowledgeHeadDto }
+  | KnowledgeRefusal;
+
 export const KNOWLEDGE_CHANGES = [
   'created',
   'updated',
@@ -468,6 +614,7 @@ export const KNOWLEDGE_CHANGES = [
   'archived',
   'restored',
   'deleted',
+  'moved',
   'bulk',
 ] as const;
 export type KnowledgeChange = (typeof KNOWLEDGE_CHANGES)[number];

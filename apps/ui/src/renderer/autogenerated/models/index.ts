@@ -9542,6 +9542,25 @@ export interface KeptThread {
 /**
  * 
  * @export
+ * @interface KnowledgeAudience
+ */
+export interface KnowledgeAudience {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeAudience
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeAudience
+     */
+    except: string | null;
+}
+/**
+ * 
+ * @export
  * @interface KnowledgeConfigAckDto
  */
 export interface KnowledgeConfigAckDto {
@@ -9986,6 +10005,174 @@ export interface KnowledgeListDto {
      */
     meaningNote: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface KnowledgeMovePreviewDto
+ */
+export interface KnowledgeMovePreviewDto {
+    /**
+     * 
+     * @type {KnowledgeHead}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    document: KnowledgeHead;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    from: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    to: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    handle: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    unchanged: boolean;
+    /**
+     * 
+     * @type {KnowledgeMovePreviewDtoConflict}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    conflict: KnowledgeMovePreviewDtoConflict | null;
+    /**
+     * 
+     * @type {Array<KnowledgeAudience>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    gains: Array<KnowledgeAudience>;
+    /**
+     * 
+     * @type {Array<KnowledgeAudience>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    loses: Array<KnowledgeAudience>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    shadowedBy: Array<string>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    hides: Array<string>;
+    /**
+     * 
+     * @type {Array<KnowledgeReference>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    references: Array<KnowledgeReference>;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeMovePreviewDtoConflict
+ */
+export interface KnowledgeMovePreviewDtoConflict {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDtoConflict
+     */
+    handle: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDtoConflict
+     */
+    suggested: string;
+}
+/**
+ * 
+ * @export
+ * @interface KnowledgeReference
+ */
+export interface KnowledgeReference {
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    kind: KnowledgeReferenceKindEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    label: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    id: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    readers: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    before: KnowledgeReferenceBeforeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeReference
+     */
+    after: KnowledgeReferenceAfterEnum;
+}
+
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceKindEnum = {
+    Document: 'document',
+    Project: 'project',
+    Team: 'team',
+    Overlay: 'overlay'
+} as const;
+export type KnowledgeReferenceKindEnum = typeof KnowledgeReferenceKindEnum[keyof typeof KnowledgeReferenceKindEnum];
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceBeforeEnum = {
+    None: 'none',
+    Some: 'some',
+    All: 'all'
+} as const;
+export type KnowledgeReferenceBeforeEnum = typeof KnowledgeReferenceBeforeEnum[keyof typeof KnowledgeReferenceBeforeEnum];
+
+/**
+ * @export
+ */
+export const KnowledgeReferenceAfterEnum = {
+    None: 'none',
+    Some: 'some',
+    All: 'all'
+} as const;
+export type KnowledgeReferenceAfterEnum = typeof KnowledgeReferenceAfterEnum[keyof typeof KnowledgeReferenceAfterEnum];
+
 /**
  * 
  * @export
@@ -16135,6 +16322,31 @@ export interface ModelPriceTier {
      * @memberof ModelPriceTier
      */
     cacheWrite: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface MoveKnowledgeDto
+ */
+export interface MoveKnowledgeDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    to: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof MoveKnowledgeDto
+     */
+    rev: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    handle?: string;
 }
 /**
  * 

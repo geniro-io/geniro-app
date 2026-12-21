@@ -280,7 +280,7 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
     expect(await places()).toEqual([]);
   });
 
-  it('B7 refuses a place beside a handle, and the description promises no move', async () => {
+  it('B7 refuses a place beside a handle, and the description sends a move to knowledge_manage', async () => {
     const { call, knowledge } = await open();
     await knowledge.create({ ...GUIDE, place: `project:${PROJECT_A}` });
     expect(
@@ -299,11 +299,9 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       carryOut: () => Promise.reject(new Error('unused')),
     }).list({ ...CALL, runId: WORLD_RUNS.teamInA });
     expect(listing?.description).toContain(
-      "A document's place is set when it is created and nothing changes it; no call of yours archives or deletes one.",
+      'knowledge_manage with action move takes the same document',
     );
-    expect(listing?.description).not.toMatch(
-      /\bmove(s|d)? (it|the document) to\b/i,
-    );
+    expect(listing?.description).toContain('never copy the document');
   });
 
   it('B8 re-files under a new handle in the team while the source stays as it was until the user archives it', async () => {
@@ -325,7 +323,7 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
     });
     expect(target).toEqual({
       isError: false,
-      text: `Saved \`crew-stand-notes\` at rev 1. Agents read it now, marked unreviewed.\n\`stand-notes\` (project \`p-alpha\`, rev 1) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`stand-notes\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+      text: `Saved \`crew-stand-notes\` at rev 1. Agents read it now, marked unreviewed.\n\`stand-notes\` (project \`p-alpha\`, rev 1) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
     });
     expect(
       (
@@ -355,7 +353,7 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       }),
     ).toEqual({
       isError: false,
-      text: `Saved \`release-steps\` at rev 1. Agents read it now, marked unreviewed.\n\`crew-release\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`crew-release\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+      text: `Saved \`release-steps\` at rev 1. Agents read it now, marked unreviewed.\n\`crew-release\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
     });
     expect(await places()).toEqual([
       ['global', 'release-steps', 1, 'active'],
@@ -373,7 +371,7 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       }),
     ).toEqual({
       isError: false,
-      text: `Saved \`release-steps-2\` at rev 1. Agents read it now, marked unreviewed.\n\`release-steps\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`release-steps\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+      text: `Saved \`release-steps-2\` at rev 1. Agents read it now, marked unreviewed.\n\`release-steps\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
     });
   });
 

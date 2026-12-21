@@ -16,6 +16,7 @@ export function knowledgeSearchInstructions(): string {
     ' creates or re-files a document, to learn whether one already exists. ' +
     KNOWLEDGE_SEARCHING +
     ` Each hit names its handle, revision, place and when to read it, never its text: read one with ${HOST_KNOWLEDGE_READ_TOOL}. ` +
+    `With status archived it lists the archived documents knowledge_manage could restore. ` +
     `Do NOT use it for notes agents left each other — ${HOST_MEMORY_SEARCH_TOOL} does that.`
   );
 }

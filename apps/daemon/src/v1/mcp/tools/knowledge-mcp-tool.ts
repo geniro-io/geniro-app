@@ -56,13 +56,7 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
   }
 
   protected nameablePlaces(context: McpListContext): NameablePlaces {
-    if (isAppOwnChat(this.gates, context)) {
-      return 'any';
-    }
-    const { runId, memberId, conversationId } = context;
-    return this.gates.teamGate.mayNameTeam(runId, memberId, conversationId)
-      ? 'team'
-      : null;
+    return knowledgeNameablePlaces(this.gates, context);
   }
 
   protected isOffered(): boolean {
@@ -182,4 +176,22 @@ export function knowledgeHitLine(
   const size = kilobytes(hit.bodyBytes);
   const reviewed = hit.reviewed ? '' : ', unreviewed';
   return `- ${hit.handle} (rev ${hit.rev}, ${hit.level}, ${size}${reviewed}) — ${hit.title}. When: ${hit.whenToRead}`;
+}
+
+/**
+ * The places a knowledge call of this turn may name instead of its own: any
+ * (an analysis, a builder or a project chat), a team (an ordinary chat the
+ * user started), or none.
+ */
+export function knowledgeNameablePlaces(
+  gates: KnowledgeToolGates,
+  context: McpListContext,
+): NameablePlaces {
+  if (isAppOwnChat(gates, context)) {
+    return 'any';
+  }
+  const { runId, memberId, conversationId } = context;
+  return gates.teamGate.mayNameTeam(runId, memberId, conversationId)
+    ? 'team'
+    : null;
 }

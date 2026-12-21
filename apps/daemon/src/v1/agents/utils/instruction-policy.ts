@@ -1,6 +1,7 @@
 import { BadRequestException } from '@packages/common';
 
 import type { RunPlace } from '../../projects/projects.types';
+import { HOST_KNOWLEDGE_MANAGE_TOOL } from '../chat.types';
 
 export const PLACEMENT = {
   team: "Keep the team portable. Put shared obligations in one block for its actual readers, private behaviour in the member and tone in its character. A project's exceptions belong in its overlay.",
@@ -29,8 +30,7 @@ export const KNOWLEDGE_SEARCHING =
 export const KNOWLEDGE_READING_FIRST =
   'Read a document whole before you change it, replace it or decide a new one is needed: compare what it says, its exceptions and its place with what you hold. The rev it names is the one a change quotes.';
 
-export const KNOWLEDGE_MOVING =
-  "A document's place is set when it is created and nothing changes it; no call of yours archives or deletes one. Re-file a document only when the user asked for the move: read the source and its rev, find the document in the new place or create it there, read it back from that place as its readers would, change every instruction line and document that names the old handle, and only then ask the user to archive the source on the Knowledge page. While the new one waits for review, a reference still names the old handle or the user has not agreed, the source stays. A repeated move starts with a search of the new place, so it leaves one copy. Into a place whose readers already see the source the save is refused as a copy: filing it narrower is the user's to do on the Knowledge page.";
+export const KNOWLEDGE_MOVING = `Re-file a document only when the user asked for the move, and move it: ${HOST_KNOWLEDGE_MANAGE_TOOL} with action move takes the same document to Global, a team or a project — handle, text and history kept, never a copy beside it — so every line that names its handle keeps working where its new readers are. Its card names who gains and loses it and which instructions or documents would stop reaching it; when it names any, say so before the user presses. A handle already taken there is refused and nothing is overwritten: ask the user for another. Archive, restore, rename and a delete for good go through the same tool, each on its card and only on the user's words. Where ${HOST_KNOWLEDGE_MANAGE_TOOL} is not offered, ask the user to do it on the Knowledge page; never copy the document and leave the old one.`;
 
 export const CAUSE_BEFORE_FIX =
   "Before you propose a fix, name the cause and what the agent had in front of it at that moment. A mistake in choosing or using a tool is a fact about the tool: read the tool's own description and the system line that names it, the input the call sent and the answer it got, and where each of those reaches an agent — always in its instructions, only once the description is loaded or described, or only in a refusal after the call. A mistake of judgement is one no tool could have prevented. Documents that drifted apart are a third kind.";

@@ -184,6 +184,7 @@ import { RunAttentionService } from './services/run-attention.service';
 import { RunContextRegistry } from './services/run-context.registry';
 import { RunDownloadBudget } from './services/run-download-budget.service';
 import { RunGroupsService } from './services/run-groups.service';
+import { KnowledgeManageCard } from './services/knowledge-manage-card';
 import { DeleteGroupCard, SaveGroupCard } from './services/run-groups-card';
 import { RunHoldRegistry } from './services/run-hold.registry';
 import { RunIdleReapService } from './services/run-idle-reap.service';
@@ -723,6 +724,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunGroupsService,
     SaveGroupCard,
     DeleteGroupCard,
+    KnowledgeManageCard,
     ShellOutputService,
     ItemSeqAllocator,
     RunWriteQueue,

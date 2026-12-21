@@ -10,6 +10,9 @@ import {
   KnowledgeHeadSchema,
   KnowledgeListQuerySchema,
   KnowledgeListSchema,
+  KnowledgeMovePreviewQuerySchema,
+  KnowledgeMovePreviewSchema,
+  KnowledgeMoveSchema,
   KnowledgePatchSchema,
   KnowledgeRemovedSchema,
   KnowledgeRevisionDetailSchema,
@@ -64,6 +67,16 @@ export class KnowledgeRevisionListDto extends createZodDto(
 export class KnowledgeRevisionDetailDto extends createZodDto(
   KnowledgeRevisionDetailSchema,
 ) {}
+
+export class KnowledgeMovePreviewQueryDto extends createZodDto(
+  KnowledgeMovePreviewQuerySchema,
+) {}
+
+export class KnowledgeMovePreviewDto extends createZodDto(
+  KnowledgeMovePreviewSchema,
+) {}
+
+export class MoveKnowledgeDto extends createZodDto(KnowledgeMoveSchema) {}
 
 export class RestoreKnowledgeRevisionDto extends createZodDto(
   KnowledgeRevisionRestoreSchema,

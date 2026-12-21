@@ -23,7 +23,7 @@ describe('readKnowledgeSearchArgs', () => {
   it('takes no arguments at all, and defaults the limit', () => {
     expect(readKnowledgeSearchArgs({})).toEqual({
       ok: true,
-      query: { limit: KNOWLEDGE_SEARCH_DEFAULT },
+      query: { limit: KNOWLEDGE_SEARCH_DEFAULT, status: 'active' },
     });
   });
 
@@ -77,5 +77,37 @@ describe('knowledgeSearchResultText', () => {
     expect(knowledgeSearchResultText({ hits: [], total: 0 }, undefined)).toBe(
       'This run sees no knowledge documents.',
     );
+  });
+});
+
+describe('archived documents', () => {
+  it('says the documents are archived and how to bring one back, in the line format the transcript reads', () => {
+    expect(
+      knowledgeSearchResultText(
+        {
+          hits: [
+            {
+              handle: 'old-guide',
+              title: 'Old guide',
+              whenToRead: 'Never now.',
+              level: 'global',
+              rev: 2,
+              bodyBytes: 1024,
+              reviewed: true,
+            },
+          ],
+          total: 1,
+        },
+        undefined,
+        [],
+        'archived',
+      ).split('\n'),
+    ).toEqual([
+      'Archived knowledge documents this run reaches — 1; no agent reads them until knowledge_manage restores one:',
+      '- old-guide (rev 2, global, 1.0 KB) — Old guide. When: Never now.',
+    ]);
+    expect(
+      knowledgeSearchResultText({ hits: [], total: 0 }, 'x', [], 'archived'),
+    ).toBe('No archived knowledge document this run reaches matches "x".');
   });
 });

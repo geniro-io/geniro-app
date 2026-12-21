@@ -7,7 +7,9 @@ import { NotFoundException } from '@packages/common';
 import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnalysisService } from '../../agents/services/thread-analysis.service';
+import type { KnowledgeReferenceSource } from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
+import { mentionsHandle } from '../../knowledge/utils/knowledge-audience';
 import type { TeamMemoryFate } from '../../memory/memory.types';
 import { MemoryService } from '../../memory/services/memory.service';
 import type {
@@ -69,6 +71,49 @@ export class TeamChatService implements OnModuleInit {
     );
     this.memory.useTeamLookup((slug) => this.store.has(slug));
     this.knowledge.useTeamLookup((slug) => this.store.has(slug));
+    this.knowledge.useTeamTexts({
+      nameOf: (slug) => this.store.nameOf(slug),
+      referencesTo: (handle) => this.knowledgeReferences(handle),
+    });
+  }
+
+  /**
+   * The library teams and their project overlays whose text names a
+   * knowledge `handle`, each with the runs that read it. A file that cannot
+   * be read names nothing.
+   */
+  private async knowledgeReferences(
+    handle: string,
+  ): Promise<KnowledgeReferenceSource[]> {
+    const found: KnowledgeReferenceSource[] = [];
+    for (const summary of await this.store.list()) {
+      const wire = await this.store.get(summary.slug).catch(() => null);
+      const name = wire?.team.name ?? summary.slug;
+      if (wire !== null && mentionsHandle(JSON.stringify(wire.team), handle)) {
+        found.push({
+          kind: 'team',
+          label: name,
+          id: summary.slug,
+          audience: { projectId: null, teamSlug: summary.slug },
+          handle,
+        });
+      }
+      const overlays = await this.overlays
+        .overlaySources(summary.slug)
+        .catch(() => []);
+      for (const overlay of overlays) {
+        if (overlay.source !== null && mentionsHandle(overlay.source, handle)) {
+          found.push({
+            kind: 'overlay',
+            label: `${name} in ${overlay.projectName}`,
+            id: summary.slug,
+            audience: { projectId: overlay.projectId, teamSlug: summary.slug },
+            handle,
+          });
+        }
+      }
+    }
+    return found;
   }
 
   /**

@@ -23,10 +23,12 @@ import type {
   KnowledgeExportDto,
   KnowledgeHead,
   KnowledgeListDto,
+  KnowledgeMovePreviewDto,
   KnowledgeRemovedDto,
   KnowledgeRevisionDetailDto,
   KnowledgeRevisionListDto,
   KnowledgeRunSearchDto,
+  MoveKnowledgeDto,
   RestoreKnowledgeRevisionDto,
   UpdateKnowledgeDto,
 } from '../models/index';
@@ -68,6 +70,17 @@ export interface KnowledgeApiListKnowledgeRequest {
 
 export interface KnowledgeApiListKnowledgeRevisionsRequest {
     id: string;
+}
+
+export interface KnowledgeApiMoveKnowledgeRequest {
+    id: string;
+    moveKnowledgeDto: MoveKnowledgeDto;
+}
+
+export interface KnowledgeApiPreviewKnowledgeMoveRequest {
+    id: string;
+    to: string;
+    handle?: string;
 }
 
 export interface KnowledgeApiReadKnowledgeRequest {
@@ -530,6 +543,121 @@ export class KnowledgeApi extends runtime.BaseAPI {
      */
     async listKnowledgeRevisions(requestParameters: KnowledgeApiListKnowledgeRevisionsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeRevisionListDto> {
         const response = await this.listKnowledgeRevisionsRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async moveKnowledgeRaw(requestParameters: KnowledgeApiMoveKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeHead>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling moveKnowledge().'
+            );
+        }
+
+        if (requestParameters['moveKnowledgeDto'] == null) {
+            throw new runtime.RequiredError(
+                'moveKnowledgeDto',
+                'Required parameter "moveKnowledgeDto" was null or undefined when calling moveKnowledge().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/knowledge/{id}/move`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['moveKnowledgeDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async moveKnowledge(requestParameters: KnowledgeApiMoveKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeHead> {
+        const response = await this.moveKnowledgeRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async previewKnowledgeMoveRaw(requestParameters: KnowledgeApiPreviewKnowledgeMoveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeMovePreviewDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling previewKnowledgeMove().'
+            );
+        }
+
+        if (requestParameters['to'] == null) {
+            throw new runtime.RequiredError(
+                'to',
+                'Required parameter "to" was null or undefined when calling previewKnowledgeMove().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        if (requestParameters['to'] != null) {
+            queryParameters['to'] = requestParameters['to'];
+        }
+
+        if (requestParameters['handle'] != null) {
+            queryParameters['handle'] = requestParameters['handle'];
+        }
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/knowledge/{id}/move-preview`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'GET',
+            headers: headerParameters,
+            query: queryParameters,
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async previewKnowledgeMove(requestParameters: KnowledgeApiPreviewKnowledgeMoveRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeMovePreviewDto> {
+        const response = await this.previewKnowledgeMoveRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

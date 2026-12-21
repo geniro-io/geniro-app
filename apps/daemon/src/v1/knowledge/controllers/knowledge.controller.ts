@@ -22,6 +22,9 @@ import {
   KnowledgeHeadDetailDto,
   KnowledgeListDto,
   KnowledgeListQueryDto,
+  KnowledgeMovePreviewDto,
+  KnowledgeMovePreviewQueryDto,
+  MoveKnowledgeDto,
   KnowledgeRemovedDto,
   KnowledgeRevisionDetailDto,
   KnowledgeRevisionListDto,
@@ -36,12 +39,17 @@ import type {
   KnowledgeExport,
   KnowledgeHeadDto,
   KnowledgeList,
+  KnowledgeMovePreview,
   KnowledgeRevisionDetail,
   KnowledgeRevisionList,
   KnowledgeRunSearch,
 } from '../knowledge.types';
 import { KnowledgeService } from '../services/knowledge.service';
-import { refusalError, savedDocumentOrThrow } from '../utils/knowledge-outcome';
+import {
+  movedHeadOrThrow,
+  refusalError,
+  savedDocumentOrThrow,
+} from '../utils/knowledge-outcome';
 
 /**
  * The user's own view of the knowledge store: list, read, write, review,
@@ -218,6 +226,38 @@ export class KnowledgeController {
   @ZodResponse({ status: 200, type: KnowledgeHeadDetailDto })
   async searchOnly(@Param('id') id: string): Promise<KnowledgeHeadDto> {
     return this.indexedOrThrow(id, false);
+  }
+
+  @Get(':id/move-preview')
+  @ApiOperation({ operationId: 'previewKnowledgeMove' })
+  @ZodResponse({ status: 200, type: KnowledgeMovePreviewDto })
+  async movePreview(
+    @Param('id') id: string,
+    @Query() query: KnowledgeMovePreviewQueryDto,
+  ): Promise<KnowledgeMovePreview> {
+    const preview = await this.knowledge.movePreview(id, query);
+    if ('code' in preview) {
+      throw refusalError(preview);
+    }
+    return preview;
+  }
+
+  @Post(':id/move')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'moveKnowledge' })
+  @ZodResponse({ status: 200, type: KnowledgeHeadDetailDto })
+  async move(
+    @Param('id') id: string,
+    @Body() body: MoveKnowledgeDto,
+  ): Promise<KnowledgeHeadDto> {
+    return movedHeadOrThrow(
+      await this.knowledge.manage({
+        action: 'move',
+        documents: [{ id, rev: body.rev }],
+        to: body.to,
+        handle: body.handle,
+      }),
+    );
   }
 
   @Get(':id/revisions')

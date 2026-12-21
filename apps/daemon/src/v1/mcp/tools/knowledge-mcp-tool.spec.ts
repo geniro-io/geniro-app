@@ -92,7 +92,7 @@ describe('a knowledge tool naming another place', () => {
     const { knowledge } = fakeKnowledge();
     const tool = new KnowledgeSearchTool(knowledge, gates());
 
-    expect(propertiesOf(tool)).toEqual(['query', 'limit', 'project', 'team']);
+    expect(propertiesOf(tool)).toEqual(['query', 'limit', 'status', 'project', 'team']);
     expect(tool.list(CALL)[0]?.description).toContain(
       'it can also act on another project or team',
     );
@@ -102,7 +102,7 @@ describe('a knowledge tool naming another place', () => {
     const { knowledge, service } = fakeKnowledge();
     const tool = new KnowledgeSearchTool(knowledge, ordinaryChat());
 
-    expect(propertiesOf(tool)).toEqual(['query', 'limit', 'team']);
+    expect(propertiesOf(tool)).toEqual(['query', 'limit', 'status', 'team']);
     expect(
       propertiesOf(new KnowledgeReadTool(knowledge, ordinaryChat())),
     ).toContain('team');
@@ -175,6 +175,7 @@ describe('a knowledge tool naming another place', () => {
       AGENT_SCOPE.place,
       'release',
       expect.any(Number),
+      'active',
     );
   });
 
@@ -193,6 +194,7 @@ describe('a knowledge tool naming another place', () => {
       OTHER,
       'release',
       expect.any(Number),
+      'active',
     );
   });
 

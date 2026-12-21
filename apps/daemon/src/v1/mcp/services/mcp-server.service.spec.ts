@@ -69,6 +69,7 @@ import {
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_MCP_SERVERS_TOOL,
+  HOST_KNOWLEDGE_MANAGE_TOOL,
   HOST_READ_SETTINGS_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECOMMENDATION_MARKS_TOOL,
@@ -4424,7 +4425,12 @@ describe('McpServerService — the host preamble names every tool', () => {
 });
 
 describe('McpServerService — the resource tools', () => {
-  const RESOURCE_TOOLS = [...HOST_RESOURCE_CARD_TOOLS, HOST_READ_SETTINGS_TOOL];
+  const RESOURCE_TOOLS = [
+    ...HOST_RESOURCE_CARD_TOOLS.filter(
+      (name) => name !== HOST_KNOWLEDGE_MANAGE_TOOL,
+    ),
+    HOST_READ_SETTINGS_TOOL,
+  ];
 
   const listedFor = async (memberId: string): Promise<ToolListing[]> => {
     const resourceCards = new ResourceCardBroker();

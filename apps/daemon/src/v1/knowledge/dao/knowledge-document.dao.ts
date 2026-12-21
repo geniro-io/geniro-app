@@ -217,6 +217,51 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     return rows.map((row) => row.document_id);
   }
 
+  /**
+   * The active documents whose text an FTS5 query matches, with the text a
+   * caller checks again: at most `limit`, best first.
+   */
+  async matchingTexts(
+    matchQuery: string,
+    limit: number,
+    em: EntityManager = this.em,
+  ): Promise<
+    {
+      id: string;
+      placeKey: string;
+      title: string;
+      whenToRead: string;
+      body: string;
+    }[]
+  > {
+    const ids = (
+      await this.database(em)
+        .selectFrom('knowledge_fts')
+        .select('document_id')
+        .where('knowledge_fts', 'match', matchQuery)
+        .orderBy('rank')
+        .limit(limit)
+        .execute()
+    ).map((row) => row.document_id);
+    if (ids.length === 0) {
+      return [];
+    }
+    const rows = await this.database(em)
+      .selectFrom('knowledge_documents')
+      .select(['id', 'place_key', 'title', 'when_to_read', 'body'])
+      .where('deleted_at', 'is', null)
+      .where('status', '=', 'active')
+      .where('id', 'in', ids)
+      .execute();
+    return rows.map((row) => ({
+      id: row.id,
+      placeKey: row.place_key,
+      title: row.title,
+      whenToRead: row.when_to_read,
+      body: row.body,
+    }));
+  }
+
   /** One page of the user's list, newest edit first. */
   async page(
     filter: KnowledgePageFilter,

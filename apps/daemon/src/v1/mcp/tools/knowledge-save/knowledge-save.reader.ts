@@ -71,7 +71,15 @@ export const KnowledgeSaveArgsSchema = z
       .enum(KNOWLEDGE_PLACE_LEVELS)
       .optional()
       .describe(
-        "Who reads a new document: `project` — whoever works in this run's project; `team` — this run's team in every project; `global` — every agent everywhere. Required to create; never with handle, since a document's place does not change.",
+        "Who reads a new document: `project` — whoever works in this run's project; `team` — this run's team in every project; `global` — every agent everywhere. Required to create; never with handle: knowledge_manage moves an existing document.",
+      ),
+    fromVersion: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        'With handle and rev: bring back the text of this earlier version (knowledge_read with history lists them); edits, title and whenToRead apply on top of it.',
       ),
     reason: z
       .string()
@@ -124,12 +132,15 @@ export function readKnowledgeSaveArgs(
   if (!read.ok) {
     return read;
   }
-  const { handle, place, edits, rev } = read.query;
+  const { handle, place, edits, rev, fromVersion } = read.query;
   if (handle !== undefined && place !== undefined) {
     return { ok: false, error: 'place only files a new document' };
   }
-  if (handle === undefined && (edits !== undefined || rev !== undefined)) {
-    return { ok: false, error: 'edits and rev go with handle' };
+  if (
+    handle === undefined &&
+    (edits !== undefined || rev !== undefined || fromVersion !== undefined)
+  ) {
+    return { ok: false, error: 'edits, rev and fromVersion go with handle' };
   }
   return read;
 }
@@ -139,7 +150,7 @@ function sameTextLines(copies: readonly KnowledgeHeadDto[]): string {
   return copies
     .map(
       ({ handle, place, rev }) =>
-        `\n\`${handle}\` (${knowledgePlaceWords(place)}, rev ${rev}) already holds this text: this is a second copy of it, right only as a move the user asked for. If they did, change every line that names \`${handle}\`, then ask them to archive it on the Knowledge page. If they did not, tell them now and ask which of the two to keep.`,
+        `\n\`${handle}\` (${knowledgePlaceWords(place)}, rev ${rev}) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
     )
     .join('');
 }

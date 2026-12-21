@@ -154,14 +154,15 @@ export function shortCommand(args: string): string {
 }
 
 /**
- * `line` with every flag kept whole when it wraps: a word joiner after each of
- * a flag's hyphens, so a tooltip never breaks `--input-format` after its dashes.
+ * `line` with every flag and id kept whole when it wraps: a word joiner after
+ * each hyphen of a flag or a UUID, so a tooltip never breaks `--input-format`
+ * after its dashes or a session id in its middle.
  */
 export function unbrokenFlags(line: string): string {
   return line.replace(
-    /(^|\s)(--?[A-Za-z][\w.-]*)/g,
-    (_, space: string, flag: string) =>
-      `${space}${flag.replaceAll('-', '-\u2060')}`,
+    /(^|\s)(--?[A-Za-z][\w.-]*|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\s|$))/gi,
+    (_, space: string, word: string) =>
+      `${space}${word.replaceAll('-', '-\u2060')}`,
   );
 }
 

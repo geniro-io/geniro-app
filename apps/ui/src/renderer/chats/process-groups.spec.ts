@@ -220,4 +220,12 @@ describe('unbrokenFlags', () => {
       'claude -\u2060p -\u2060-\u2060input-\u2060format stream-json',
     );
   });
+
+  it('keeps a session id whole too', () => {
+    expect(
+      unbrokenFlags('--session-id 9e5ec97e-5eaf-4d3a-b972-87d8902847e2'),
+    ).toBe(
+      '-\u2060-\u2060session-\u2060id 9e5ec97e-\u20605eaf-\u20604d3a-\u2060b972-\u206087d8902847e2',
+    );
+  });
 });

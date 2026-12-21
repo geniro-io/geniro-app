@@ -11,6 +11,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import {
+  commitAddress,
+  DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+} from '../../shared/commit-identity';
 import type {
   CliDetection,
   CliKind,
@@ -37,6 +41,10 @@ import { useAgentModels } from '../chats/use-agent-models';
 import { useChangeChat } from '../chats/use-change-chat';
 import { SEARCH_DEBOUNCE_MS } from '../chats/use-chat-search';
 import { useFollowedChat } from '../chats/use-followed-chat';
+import {
+  CommitMarkingGroup,
+  ownCommitMarking,
+} from '../components/commit-marking-group';
 import { usePendingTexts } from '../components/committed-text';
 import { ConfirmDialog } from '../components/confirm-dialog';
 import { ErrorText } from '../components/error-text';
@@ -60,6 +68,7 @@ import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
 import { MenuAnchorContext } from '../components/ui/menu-anchor';
 import { Tag } from '../components/ui/tag';
+import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -468,6 +477,7 @@ export function Teams({
   const teamStats = useTeamStats(apis, statsKey, client, active && statsShown);
   const teamMemories = useTeamMemories(apis, activeSlug, memoryQuery, client);
   const appLessonsMode = useAppLessonsMode();
+  const appCommitMarking = useAppCommitAttribution();
   /** A member just added, whose Name field takes the cursor. */
   const [focusNameOf, setFocusNameOf] = useState<string | null>(null);
   const narrow = useNarrowViewport();
@@ -2091,6 +2101,18 @@ export function Teams({
           </div>
         </SettingsGroup>
 
+        <CommitMarkingGroup
+          value={team.commitAttribution ?? 'inherit'}
+          appMode={appCommitMarking?.mode ?? null}
+          inheritsFrom="app"
+          onChange={(next) =>
+            editTeam((current) => ({
+              ...current,
+              commitAttribution: ownCommitMarking(next) ?? undefined,
+            }))
+          }
+        />
+
         {activeSlug === null ? null : (
           <TeamUsedBy
             api={api}
@@ -2320,6 +2342,16 @@ export function Teams({
                   </div>
                 }
                 sizeLine={sheetSizeLine}
+                commitPlaceholder={commitAddress(
+                  appCommitMarking?.addressTemplate ??
+                    DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+                  {
+                    memberId: selected.id,
+                    memberName: committed.name,
+                    teamName: team.name,
+                    teamSlug: activeSlug ?? team.name,
+                  },
+                )}
                 performance={sheetPerformance}
                 onResultsShown={() => setResultsShownFor(selected.id)}
                 removeWarning={removeWarningOf(selected.id)}

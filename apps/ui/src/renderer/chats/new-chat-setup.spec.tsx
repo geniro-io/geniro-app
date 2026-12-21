@@ -64,11 +64,38 @@ describe('NewChatSetup notice', () => {
     );
   });
 
-  it('stays under the composer on a wide screen', () => {
+  it('is drawn over the rows under the composer on a wide screen, taking no room in the centred column', () => {
     render({ phone: false, notice });
 
+    const slot = part('notice').closest<HTMLElement>(
+      '[data-slot="new-chat-notice"]',
+    )!;
     expect(follows(part('composer'), part('notice'))).toBe(true);
+    expect(slot.previousElementSibling).toBe(part('composer'));
+    expect(slot.nextElementSibling).toBe(part('fast').parentElement);
+    expect(slot.classList.contains('h-0')).toBe(true);
+    expect(slot.classList.contains('relative')).toBe(true);
+    expect(slot.firstElementChild!.classList.contains('absolute')).toBe(true);
+    expect(slot.contains(part('fast'))).toBe(false);
+    expect(slot.contains(part('configs'))).toBe(false);
+  });
+
+  it('keeps the fast actions in place but out of sight and out of the tab order while a notice stands over them', () => {
+    render({ phone: false, notice });
+
+    const fast = part('fast').parentElement!;
+    expect(fast.classList.contains('invisible')).toBe(true);
+    expect(part('configs').closest('.invisible')).toBeNull();
+  });
+
+  it('adds no slot under the composer on a wide screen without a notice', () => {
+    render({ phone: false, notice: null });
+
     expect(container.querySelector('[data-slot="new-chat-notice"]')).toBeNull();
+    expect(part('composer').nextElementSibling).toBe(
+      part('fast').parentElement,
+    );
+    expect(part('fast').closest('.invisible')).toBeNull();
   });
 
   it('adds nothing above the docked composer without a notice', () => {

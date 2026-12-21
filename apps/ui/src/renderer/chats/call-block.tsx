@@ -887,8 +887,8 @@ function CallTotals({
     <span
       data-slot="call-totals"
       title={`Over ${calls}: the time at least one of them ran, and their spend added up; each row states its own call`}
-      className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint tabular-nums max-sm:gap-[6px]">
-      <span data-slot="call-totals-label" className="hidden sm:block">
+      className="flex shrink-0 items-center gap-[8px] text-[12px] text-hint tabular-nums compact:gap-[6px]">
+      <span data-slot="call-totals-label" className="hidden roomy:block">
         total
       </span>
       <CallClock slot="call-totals" clockMs={clockMs} clockRunning={running} />
@@ -976,18 +976,18 @@ function CallStatsCluster({
       ref={clusterRef}
       data-slot="call-header-figures"
       className={cn(
-        'contents max-sm:flex max-sm:shrink-0 max-sm:items-center max-sm:gap-[8px]',
+        'contents compact:flex compact:shrink-0 compact:items-center compact:gap-[8px] tight:max-w-full tight:min-w-0',
         // One 20px line on a phone: the model gives way, the readings never do.
         modelName !== null &&
-          'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:justify-end',
+          'compact:min-h-[20px] compact:min-w-0 compact:shrink compact:justify-end',
         // A chip with no model has nothing to give way: the readings wrap under it.
         modelName === null &&
-          'max-sm:min-w-0 max-sm:shrink max-sm:flex-wrap max-sm:justify-end max-sm:gap-y-0',
-        chipAbove && 'max-sm:flex-wrap max-sm:content-center max-sm:gap-y-0',
+          'compact:min-w-0 compact:shrink compact:flex-wrap compact:justify-end compact:gap-y-0',
+        chipAbove && 'compact:flex-wrap compact:content-center compact:gap-y-0',
       )}>
       <span
         data-slot="call-header-agent-line"
-        className="flex h-[1lh] items-center justify-self-end text-[13px] max-sm:contents">
+        className="flex h-[1lh] items-center justify-self-end text-[13px] compact:contents">
         {chipDrawn ? (
           <WorkChip
             title={chipTitle}
@@ -995,7 +995,7 @@ function CallStatsCluster({
             className={
               modelName === null
                 ? undefined
-                : 'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px] max-sm:overflow-hidden'
+                : 'max-w-[240px] min-w-0 shrink gap-[3px] compact:h-[16px] compact:overflow-hidden'
             }>
             {agentBadge === null ? null : (
               <span data-slot="call-badge" className="shrink-0">
@@ -1007,7 +1007,7 @@ function CallStatsCluster({
                 data-slot="call-model"
                 className={cn(
                   'min-w-0 truncate',
-                  modelGone && 'max-sm:-ml-[3px] max-sm:max-w-0',
+                  modelGone && 'compact:-ml-[3px] compact:max-w-0',
                 )}>
                 {agentBadge === null ? modelName : `· ${modelName}`}
               </span>
@@ -1019,8 +1019,8 @@ function CallStatsCluster({
         <span
           data-slot="call-header-readings"
           className={cn(
-            'col-span-2 flex items-center gap-[8px] justify-self-end text-[12px] text-hint',
-            modelName !== null && 'max-sm:h-[16px] max-sm:shrink-0',
+            'col-span-2 flex items-center gap-[8px] justify-self-end text-[12px] text-hint tight:h-auto tight:max-w-full tight:flex-wrap tight:justify-end tight:gap-y-0',
+            modelName !== null && 'compact:h-[16px] compact:shrink-0',
           )}>
           {readings.contextFigures}
           <CallClock
@@ -1065,6 +1065,7 @@ export function CallActivityBlock({
       meta={meta}
       figuresInline
       figures={<CallTotals blocks={blocks} />}
+      fitsColumn
       flushBody>
       <WorkRows>
         {blocks.map((block) => (
@@ -1091,10 +1092,10 @@ const CALL_LINE_REST = 'flex min-w-[40%] flex-[1_1_0%] items-center';
 
 /** On a phone what the callee is doing takes a line of its own under who was called, so neither costs the other its room. */
 const STANDING_BELOW_ON_PHONE = {
-  detail: 'max-sm:flex-col max-sm:items-start max-sm:gap-[2px]',
-  identity: 'contents max-sm:flex max-sm:max-w-full max-sm:min-w-0',
-  rest: 'max-sm:w-full max-sm:flex-none',
-  lead: 'max-sm:hidden',
+  detail: 'compact:flex-col compact:items-start compact:gap-[2px]',
+  identity: 'contents compact:flex compact:max-w-full compact:min-w-0',
+  rest: 'compact:w-full compact:flex-none',
+  lead: 'compact:hidden',
 };
 
 /**
@@ -1116,7 +1117,7 @@ function CallStateMark({
       title={title}
       className="inline-flex shrink-0 items-center gap-[5px] text-[12px] whitespace-nowrap text-muted-foreground">
       <RunStatusIcon status={standing.status} />
-      <span data-slot="call-state-words" className="max-sm:sr-only">
+      <span data-slot="call-state-words" className="compact:sr-only">
         {standing.words}
       </span>
     </span>
@@ -1214,7 +1215,7 @@ const CallRow = memo(function CallRow({
       className={STANDING_BELOW_ON_PHONE.identity}>
       <span
         data-slot="call-identity-name"
-        className="shrink-0 truncate max-sm:max-w-full sm:max-w-[45%]">
+        className="shrink-0 truncate compact:max-w-full roomy:max-w-[45%]">
         {callee}
       </span>
       {roleOf === null ? null : (
@@ -1249,7 +1250,7 @@ const CallRow = memo(function CallRow({
       <span
         data-slot="call-phone-words"
         aria-hidden="true"
-        className="shrink-0 whitespace-pre text-foreground/80 sm:hidden">
+        className="shrink-0 whitespace-pre text-foreground/80 roomy:hidden">
         {standing.words}
         {rest.length === 0 && !waits ? null : ' · '}
       </span>
@@ -1269,7 +1270,7 @@ const CallRow = memo(function CallRow({
           CALL_LINE_REST,
           waits && WAIT_THEN_WORDS,
           STANDING_BELOW_ON_PHONE.rest,
-          rest.length === 0 && !waits && 'sm:hidden',
+          rest.length === 0 && !waits && 'roomy:hidden',
         )}>
         {waits ? (
           <span className="flex max-w-full min-w-0 items-center">

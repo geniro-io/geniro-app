@@ -1549,7 +1549,7 @@ describe('SubagentBlock figures', () => {
       expect(
         header().querySelector('[data-slot="block-state"]')!.parentElement!
           .classList,
-      ).toContain('max-sm:order-5');
+      ).toContain('compact:order-5');
     });
 
     it.each([

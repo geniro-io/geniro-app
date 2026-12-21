@@ -2203,9 +2203,9 @@ describe('CallBlock', () => {
     act(() => root.render(<CallBlock block={block} nodes={NODES} />));
 
     const detail = container.querySelector('[data-slot="call-detail"]')!;
-    expect(detail.classList).toContain('max-sm:flex-col');
+    expect(detail.classList).toContain('compact:flex-col');
     const line = detail.querySelector('[data-slot="call-line-rest"]')!;
-    expect(line.classList).toContain('max-sm:w-full');
+    expect(line.classList).toContain('compact:w-full');
     expect(
       line.querySelector('[data-slot="call-phone-words"]')?.textContent,
     ).toBe('Working · ');
@@ -2438,8 +2438,8 @@ describe('CallBlock', () => {
       expect.arrayContaining([
         'shrink-0',
         'truncate',
-        'max-sm:max-w-full',
-        'sm:max-w-[45%]',
+        'compact:max-w-full',
+        'roomy:max-w-[45%]',
       ]),
     );
     expect(nameClasses?.some((name) => name.startsWith('max-w-[4'))).toBe(
@@ -4045,6 +4045,46 @@ describe('a call’s figures in the team activity header', () => {
   const textOf = (root: Element | null, slot: string): string | undefined =>
     root?.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
 
+  describe('judging its own column', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const shellFor = (clientWidth: number): Element => {
+      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(
+        clientWidth,
+      );
+      renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {});
+      return container.querySelector('[data-role="block-shell"]')!;
+    };
+
+    it('draws the wide layout in a column the wide layout fits', () => {
+      expect(shellFor(544).hasAttribute('data-compact')).toBe(false);
+    });
+
+    it('draws the phone’s layout in a column squeezed by a side panel', () => {
+      expect(shellFor(400).getAttribute('data-compact')).toBe('');
+    });
+
+    it('draws the tight layout in a column narrower than any phone', () => {
+      expect(shellFor(244).getAttribute('data-compact')).toBe('tight');
+    });
+  });
+
+  it('lets the readings of a call row wrap inside the line, a tight column only through its classes', () => {
+    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {
+      'call-1': { contextTokens: 436_100, contextWindowTokens: 1_000_000 },
+    });
+    const readings = container.querySelector(
+      '[data-slot="call-header-readings"]',
+    )!;
+    expect(readings.classList).toContain('tight:flex-wrap');
+    expect(readings.classList).toContain('tight:max-w-full');
+    expect(
+      container.querySelector('[data-slot="call-header-figures"]')!.classList,
+    ).toContain('tight:max-w-full');
+  });
+
   it('draws each call row’s own figures beside its state, outside its toggle, running rows included', () => {
     renderCalls(
       callsOf([
@@ -4276,20 +4316,20 @@ describe('a call’s figures in the team activity header', () => {
       expect(aside?.classList.contains('grid')).toBe(true);
       expect(
         aside?.querySelector('[data-slot="work-row-state"]')?.classList,
-      ).toContain('sm:col-start-2');
+      ).toContain('roomy:col-start-2');
       expect(cell.classList.contains('contents')).toBe(true);
-      expect(cell.classList.contains('max-sm:flex')).toBe(true);
+      expect(cell.classList.contains('compact:flex')).toBe(true);
       const titleLine = cell.firstElementChild;
       expect(titleLine?.getAttribute('data-slot')).toBe(
         'call-header-agent-line',
       );
       expect(titleLine?.classList.contains('h-[1lh]')).toBe(true);
       expect(titleLine?.classList.contains('text-[13px]')).toBe(true);
-      expect(titleLine?.classList.contains('max-sm:contents')).toBe(true);
+      expect(titleLine?.classList.contains('compact:contents')).toBe(true);
       expect(cell.parentElement?.getAttribute('data-slot')).toBe(
         'work-row-figures',
       );
-      expect(cell.parentElement?.className).toContain('max-sm:ml-auto');
+      expect(cell.parentElement?.className).toContain('compact:ml-auto');
       const line = cell.querySelector('[data-slot="call-header-readings"]');
       expect(line?.parentElement).toBe(cell);
       expect(line?.classList.contains('col-span-2')).toBe(true);
@@ -4323,7 +4363,7 @@ describe('a call’s figures in the team activity header', () => {
     const total = totals();
     const label = total?.querySelector('[data-slot="call-totals-label"]');
     expect(label?.className).toContain('hidden');
-    expect(label?.className).toContain('sm:block');
+    expect(label?.className).toContain('roomy:block');
     expect(total?.getAttribute('title')).toContain('Over 1 call:');
   });
 
@@ -4683,17 +4723,19 @@ describe('the model a call’s callee runs on', () => {
     };
     await render(api, { ...makeBlock(), member: 1 }, POOLED, measured);
     const cluster = classes('[data-slot="call-header-figures"]');
-    expect(cluster.contains('max-sm:flex-wrap'), 'it never wraps').toBe(false);
-    expect(cluster.contains('max-sm:shrink')).toBe(true);
-    expect(cluster.contains('max-sm:min-w-0')).toBe(true);
+    expect(cluster.contains('compact:flex-wrap'), 'it never wraps').toBe(false);
+    expect(cluster.contains('compact:shrink')).toBe(true);
+    expect(cluster.contains('compact:min-w-0')).toBe(true);
     expect(chip()!.classList.contains('min-w-0')).toBe(true);
     expect(chip()!.classList.contains('shrink')).toBe(true);
-    expect(chip()!.classList.contains('max-sm:overflow-hidden')).toBe(true);
-    expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(true);
+    expect(chip()!.classList.contains('compact:overflow-hidden')).toBe(true);
+    expect(chip()!.classList.contains('compact:h-[16px]')).toBe(true);
     expect(classes('[data-slot="call-model"]').contains('truncate')).toBe(true);
     expect(classes('[data-slot="call-model"]').contains('min-w-0')).toBe(true);
     expect(
-      classes('[data-slot="call-header-readings"]').contains('max-sm:shrink-0'),
+      classes('[data-slot="call-header-readings"]').contains(
+        'compact:shrink-0',
+      ),
       'the readings keep their width',
     ).toBe(true);
     expect(chip()!.getAttribute('title')).toBe(
@@ -4724,18 +4766,20 @@ describe('the model a call’s callee runs on', () => {
       { contextTokens: 436_100, contextWindowTokens: 1_000_000 },
     );
     const plain = classes('[data-slot="call-header-figures"]');
-    expect(plain.contains('max-sm:shrink')).toBe(true);
-    expect(plain.contains('max-sm:min-w-0')).toBe(true);
+    expect(plain.contains('compact:shrink')).toBe(true);
+    expect(plain.contains('compact:min-w-0')).toBe(true);
     expect(
-      plain.contains('max-sm:flex-wrap'),
+      plain.contains('compact:flex-wrap'),
       'a chip with no model has nothing to give way, so what does not fit wraps under it',
     ).toBe(true);
-    expect(plain.contains('max-sm:gap-y-0'), 'the two lines touch').toBe(true);
-    expect(plain.contains('max-sm:min-h-[20px]')).toBe(false);
-    expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(false);
-    expect(chip()!.classList.contains('max-sm:overflow-hidden')).toBe(false);
+    expect(plain.contains('compact:gap-y-0'), 'the two lines touch').toBe(true);
+    expect(plain.contains('compact:min-h-[20px]')).toBe(false);
+    expect(chip()!.classList.contains('compact:h-[16px]')).toBe(false);
+    expect(chip()!.classList.contains('compact:overflow-hidden')).toBe(false);
     expect(
-      classes('[data-slot="call-header-readings"]').contains('max-sm:shrink-0'),
+      classes('[data-slot="call-header-readings"]').contains(
+        'compact:shrink-0',
+      ),
     ).toBe(false);
   });
 
@@ -4857,13 +4901,13 @@ describe('the model a call’s callee runs on', () => {
         await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
 
         const model = classes('[data-slot="call-model"]');
-        expect(model.contains('max-sm:max-w-0'), 'the model goes whole').toBe(
+        expect(model.contains('compact:max-w-0'), 'the model goes whole').toBe(
           where === 'badge',
         );
-        expect(model.contains('max-sm:-ml-[3px]')).toBe(where === 'badge');
+        expect(model.contains('compact:-ml-[3px]')).toBe(where === 'badge');
         expect(
           classes('[data-slot="call-header-figures"]').contains(
-            'max-sm:flex-wrap',
+            'compact:flex-wrap',
           ),
           'only a chip with no room beside the readings wraps',
         ).toBe(where === 'above');
@@ -4879,9 +4923,9 @@ describe('the model a call’s callee runs on', () => {
       const wraps = (): boolean =>
         container
           .querySelector('[data-slot="call-header-figures"]')
-          ?.classList.contains('max-sm:flex-wrap') ?? false;
+          ?.classList.contains('compact:flex-wrap') ?? false;
       const modelGone = (): boolean =>
-        classes('[data-slot="call-model"]').contains('max-sm:max-w-0');
+        classes('[data-slot="call-model"]').contains('compact:max-w-0');
 
       async function renderWithObservers(phone: number): Promise<{
         engine: ReturnType<typeof installLoopResizeObserver>;
@@ -5074,10 +5118,10 @@ describe('the model a call’s callee runs on', () => {
       });
       expect(
         classes('[data-slot="call-header-figures"]').contains(
-          'max-sm:flex-wrap',
+          'compact:flex-wrap',
         ),
       ).toBe(true);
-      expect(chip()!.classList.contains('max-sm:invisible')).toBe(false);
+      expect(chip()!.classList.contains('compact:invisible')).toBe(false);
       expect(chip()!.textContent).toBe('Opus 5.5');
       expect(chip()!.getAttribute('title')).toBe('Opus 5.5');
 
@@ -5091,7 +5135,7 @@ describe('the model a call’s callee runs on', () => {
       });
       expect(
         classes('[data-slot="call-header-figures"]').contains(
-          'max-sm:flex-wrap',
+          'compact:flex-wrap',
         ),
       ).toBe(false);
       expect(chip()!.textContent).toBe('Opus 5.5');

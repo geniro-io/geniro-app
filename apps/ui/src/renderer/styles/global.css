@@ -36,6 +36,30 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /*
+ * `compact:` is the phone's layout: below the `sm` breakpoint, and inside a
+ * block that marks itself `data-compact` because its column is too narrow for
+ * the wide one. `roomy:` is its wide twin and never applies inside either.
+ */
+@custom-variant compact {
+  @media (width < theme(--breakpoint-sm)) {
+    @slot;
+  }
+  &:where([data-compact], [data-compact] *) {
+    @slot;
+  }
+}
+
+@custom-variant roomy {
+  @media (width >= theme(--breakpoint-sm)) {
+    &:where(:not([data-compact], [data-compact] *)) {
+      @slot;
+    }
+  }
+}
+
+@custom-variant tight (&:where([data-compact='tight'], [data-compact='tight'] *));
+
+/*
  * Design tokens live ONE PER THEME in `./themes/`, imported above; this file
  * maps them onto utilities and never carries a value of its own. Adding a
  * theme is a file there plus a row in `shared/themes.ts` — nothing here.

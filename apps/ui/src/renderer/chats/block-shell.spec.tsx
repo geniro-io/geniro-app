@@ -40,6 +40,48 @@ function toggle(): HTMLButtonElement | null {
   return container.querySelector('button[aria-expanded]');
 }
 
+describe('BlockShell column fit', () => {
+  const widthOf = (px: number) =>
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(px);
+
+  function renderShell(fitsColumn: boolean): HTMLElement {
+    act(() =>
+      root.render(
+        <BlockShell
+          eyebrow="Team"
+          eyebrowIcon={<span />}
+          title="Team activity"
+          fitsColumn={fitsColumn}>
+          <p>body</p>
+        </BlockShell>,
+      ),
+    );
+    return container.querySelector('[data-role="block-shell"]')!;
+  }
+
+  it('marks itself compact in a column narrower than a wide row needs, tight under a phone', () => {
+    const width = widthOf(400);
+    expect(renderShell(true).getAttribute('data-compact')).toBe('');
+    width.mockReturnValue(300);
+    act(() => root.unmount());
+    root = createRoot(container);
+    expect(renderShell(true).getAttribute('data-compact')).toBe('tight');
+    width.mockRestore();
+  });
+
+  it('is not marked in a wide column', () => {
+    const width = widthOf(544);
+    expect(renderShell(true).hasAttribute('data-compact')).toBe(false);
+    width.mockRestore();
+  });
+
+  it('is never marked unless the block asks for its column to be judged', () => {
+    const width = widthOf(300);
+    expect(renderShell(false).hasAttribute('data-compact')).toBe(false);
+    width.mockRestore();
+  });
+});
+
 describe('BlockShell', () => {
   it('renders no disclosure control when it is not collapsible, and shows the body', () => {
     act(() =>
@@ -654,7 +696,7 @@ describe('BlockShell — a narrow header', () => {
 
     const jump = container.querySelector('[data-slot="block-jump-to-end"]');
     expect(jump?.getAttribute('title')).toBeTruthy();
-    expect(jump?.querySelector('.max-sm\\:sr-only')?.textContent).toBe(
+    expect(jump?.querySelector('.compact\\:sr-only')?.textContent).toBe(
       'Jump to end',
     );
   });
@@ -739,8 +781,8 @@ describe('WorkRow', () => {
 
     const figures = slot('work-row-figures');
     expect(figures?.textContent).toBe('1m 02s');
-    expect(figures?.className).toContain('max-sm:order-3');
-    expect(figures?.classList.contains('sm:self-start')).toBe(true);
+    expect(figures?.className).toContain('compact:order-3');
+    expect(figures?.classList.contains('roomy:self-start')).toBe(true);
     expect(slot('work-row-toggle')?.contains(figures ?? null)).toBe(false);
     const header = slot('work-row-header')!;
     const lineBreak = header.querySelector(
@@ -752,9 +794,9 @@ describe('WorkRow', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(lineBreak?.className).toContain('hidden');
-    expect(lineBreak?.className).toContain('max-sm:block');
-    expect(lineBreak?.className).toContain('max-sm:basis-full');
-    expect(lineBreak?.className).toContain('max-sm:order-2');
+    expect(lineBreak?.className).toContain('compact:block');
+    expect(lineBreak?.className).toContain('compact:basis-full');
+    expect(lineBreak?.className).toContain('compact:order-2');
   });
 
   it('puts chips after a phone line break inside the toggle', () => {
@@ -874,12 +916,12 @@ describe('BlockShell figures', () => {
     expect(figures?.textContent).toBe('total');
     const header = container.querySelector('[data-slot="block-header"]')!;
     expect(header.contains(figures)).toBe(true);
-    expect(header.className).toContain('max-sm:flex-wrap');
+    expect(header.className).toContain('compact:flex-wrap');
     const lineBreak = header.querySelector(
       ':scope > [data-slot="phone-line-break"]',
     );
     expect(lineBreak).not.toBeNull();
-    expect(lineBreak?.className).toContain('max-sm:basis-full');
+    expect(lineBreak?.className).toContain('compact:basis-full');
   });
 
   it('keeps the header one line on a phone with figuresInline: no wrap, whole figures, the title gives way', () => {
@@ -898,9 +940,9 @@ describe('BlockShell figures', () => {
 
     const header = container.querySelector('[data-slot="block-header"]')!;
     expect(header.querySelector('[data-slot="phone-line-break"]')).toBeNull();
-    expect(header.className).not.toContain('max-sm:flex-wrap');
+    expect(header.className).not.toContain('compact:flex-wrap');
     const figures = container.querySelector('[data-slot="block-figures"]');
-    expect(figures?.className).not.toContain('max-sm:order-4');
+    expect(figures?.className).not.toContain('compact:order-4');
     expect(figures?.className).toContain('shrink-0');
     expect(header.querySelector('[data-slot="row-text"]')?.className).toContain(
       'truncate',
@@ -908,7 +950,7 @@ describe('BlockShell figures', () => {
     expect(
       container.querySelector('[data-testid="kind-glyph"]')?.parentElement
         ?.className,
-    ).toContain('max-sm:[&_svg]:hidden');
+    ).toContain('compact:[&_svg]:hidden');
   });
 
   it('right-aligns the figures on a phone when no state mark stands beside them', () => {
@@ -925,16 +967,16 @@ describe('BlockShell figures', () => {
     );
 
     const figures = container.querySelector('[data-slot="block-figures"]');
-    expect(figures?.className).toContain('max-sm:ml-auto');
+    expect(figures?.className).toContain('compact:ml-auto');
   });
 
   it('leaves the figures beside a state mark, which takes the right edge on a phone', () => {
     renderShell(<span>total</span>);
 
     const figures = container.querySelector('[data-slot="block-figures"]');
-    expect(figures?.className).not.toContain('max-sm:ml-auto');
+    expect(figures?.className).not.toContain('compact:ml-auto');
     expect(figures?.parentElement?.lastElementChild?.className).toContain(
-      'max-sm:ml-auto',
+      'compact:ml-auto',
     );
   });
 
@@ -947,6 +989,6 @@ describe('BlockShell figures', () => {
     ).toBeNull();
     expect(
       container.querySelector('[data-slot="block-header"]')?.className,
-    ).not.toContain('max-sm:flex-wrap');
+    ).not.toContain('compact:flex-wrap');
   });
 });

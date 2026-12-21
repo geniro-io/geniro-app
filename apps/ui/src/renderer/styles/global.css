@@ -35,11 +35,7 @@
  */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/*
- * `compact:` is the phone's layout: below the `sm` breakpoint, and inside a
- * block that marks itself `data-compact` because its column is too narrow for
- * the wide one. `roomy:` is its wide twin and never applies inside either.
- */
+/* `compact:` is the phone's layout: below `sm`, or inside a `data-compact` block (a column too narrow for the wide one); `roomy:` is its wide twin. */
 @custom-variant compact {
   @media (width < theme(--breakpoint-sm)) {
     @slot;

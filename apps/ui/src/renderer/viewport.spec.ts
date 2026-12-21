@@ -87,6 +87,7 @@ describe('the phone viewport', () => {
     expect(row).toMatch(
       /0 var\(--keyboard-actions-skirt\) 0 var\(--keyboard-actions-paint\)/,
     );
+    expect(row).toMatch(/--keyboard-actions-skirt: 14px;/);
     expect(row).not.toMatch(/\bpadding/);
     expect(row).toMatch(
       /0 calc\(-1 \* var\(--keyboard-actions-lift\)\) 0 var\(--keyboard-actions-paint\)/,

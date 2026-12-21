@@ -297,6 +297,12 @@ describe('useVisibleViewport', () => {
       'rgba(0, 0, 0, 0)',
       'rgb(24, 24, 24)',
     ],
+    [
+      'the surface, through a translucent card',
+      'rgba(33, 33, 33, 0.5)',
+      'rgb(24, 24, 24)',
+    ],
+    ['a card with no blue in it', 'rgb(255, 200, 0)', 'rgb(255, 200, 0)'],
   ])('paints the docked row in the ground of %s', (_ground, card, painted) => {
     stubDevice({ touch: true, phone: true });
     mountWith(new FakeViewport());

@@ -86,13 +86,26 @@ function stickyBodyOf(row: Element): HTMLElement | null {
   return null;
 }
 
-const UNPAINTED = /^transparent$|,\s*0\)$|\/\s*0\)$/;
+/** The alpha of a computed colour: `rgba(r, g, b, a)`, `rgb(r g b / a)`, `oklch(l c h / a)`; 1 when it gives none. */
+function alphaOf(color: string): number {
+  if (color === '' || color === 'transparent') {
+    return 0;
+  }
+  const inner = /\(([^)]*)\)/.exec(color)?.[1] ?? '';
+  const [channels, slashed] = inner.split('/');
+  const alpha = slashed ?? channels!.split(',')[3];
+  if (alpha === undefined) {
+    return 1;
+  }
+  const value = parseFloat(alpha);
+  return alpha.trim().endsWith('%') ? value / 100 : value;
+}
 
-/** The background of the nearest box under the row that paints one: the card or the surface it lies on. */
+/** The background of the nearest box under the row that paints an opaque one: the card or the surface it lies on. */
 function groundOf(row: Element): string | null {
   for (let node = row.parentElement; node !== null; node = node.parentElement) {
     const { backgroundColor } = getComputedStyle(node);
-    if (backgroundColor !== '' && !UNPAINTED.test(backgroundColor)) {
+    if (alphaOf(backgroundColor) >= 1) {
       return backgroundColor;
     }
   }

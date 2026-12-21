@@ -12787,6 +12787,12 @@ export function Chats({
       // would cover the next thread tapped.
       if (activeRunId !== null) {
         dismissArchiveFor(activeRunId);
+        if (subagentCancelAsk?.runId === activeRunId) {
+          answerCancelAsk(false);
+        }
+        if (deleting?.id === activeRunId && !deleteBusy) {
+          setDeleting(null);
+        }
         deactivateRun();
       } else {
         // `deactivateRun` clears the shared error on the thread arm; a

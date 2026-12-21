@@ -4450,6 +4450,11 @@ export function Chats({
     (): void => setChangesOpen(false),
     [],
   );
+  useEffect(() => {
+    if (!active) {
+      setChangesOpen(false);
+    }
+  }, [active]);
 
   /**
    * Close the search and forget what it found.

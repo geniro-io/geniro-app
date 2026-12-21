@@ -27501,6 +27501,29 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     expect(document.body.textContent).toContain('Review changes');
   });
 
+  it('closes the review screen when another screen is chosen, so it never stands over that screen', async () => {
+    stubNarrowMatchMedia(true);
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickEl(container.querySelector('[data-slot="chat-header-menu"]')!);
+    await clickEl(
+      [...document.querySelectorAll<HTMLButtonElement>('button')].find(
+        (button) => button.textContent?.startsWith('Changes'),
+      )!,
+    );
+    expect(document.body.textContent).toContain('Review changes');
+
+    await act(async () => {
+      roots
+        .at(-1)!
+        .render(<Chats client={client} handle={handle} active={false} />);
+    });
+
+    expect(document.body.textContent).not.toContain('Review changes');
+  });
+
   it('opens a tapped thread as its own page, and back CLOSES it to the list', async () => {
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     stubNarrowMatchMedia(true);

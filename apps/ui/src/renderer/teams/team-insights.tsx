@@ -418,7 +418,7 @@ function MemberTable({
             const share = shareOf(stats, row);
             return (
               <span className="flex min-w-24 flex-row-reverse items-center gap-2">
-                <span className="w-[30px] text-right text-muted-foreground tabular-nums">
+                <span className="w-[36px] text-right text-muted-foreground tabular-nums">
                   {share === null ? NOT_MEASURED : `${share}%`}
                 </span>
                 <span className="flex-1">

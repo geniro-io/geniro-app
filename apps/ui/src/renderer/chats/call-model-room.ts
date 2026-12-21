@@ -57,7 +57,7 @@ const pixels = (value: string): number => Number.parseFloat(value) || 0;
 const widthOf = (element: Element): number =>
   element.getBoundingClientRect().width;
 
-/** The words' own width, which a truncating or a collapsed box does not change. */
+/** The words' own width, which a truncating, shrinking or collapsed box does not change. */
 function textWidthOf(element: Element): number {
   const range = document.createRange();
   range.selectNodeContents(element);
@@ -81,7 +81,9 @@ export function measureModelRoom(
   }
   const lineStyle = getComputedStyle(line);
   const lineWidth =
-    line.clientWidth -
+    widthOf(line) -
+    pixels(lineStyle.borderLeftWidth) -
+    pixels(lineStyle.borderRightWidth) -
     pixels(lineStyle.paddingLeft) -
     pixels(lineStyle.paddingRight);
   if (lineWidth <= 0) {
@@ -95,7 +97,7 @@ export function measureModelRoom(
     readings: readings ? widthOf(readings) : 0,
     gap: pixels(getComputedStyle(cluster).columnGap),
     chipPadding: pixels(chipStyle.paddingLeft) + pixels(chipStyle.paddingRight),
-    badge: badge ? widthOf(badge) : 0,
+    badge: badge ? textWidthOf(badge) : 0,
     chipGap: pixels(chipStyle.columnGap),
     model: textWidthOf(model),
     em: pixels(getComputedStyle(model).fontSize),

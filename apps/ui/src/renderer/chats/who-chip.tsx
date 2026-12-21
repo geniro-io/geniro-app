@@ -132,6 +132,7 @@ export function WhoChip({
   openRequest = 0,
   look = 'flat',
   oneLine = false,
+  trigger,
 }: {
   /** The agent or team a new run goes to; omitted in a thread. */
   target?: string;
@@ -159,6 +160,8 @@ export function WhoChip({
   look?: ChipLook;
   /** In a one-line composer: who answers without the model, and below `sm` the glyph and chevron alone. */
   oneLine?: boolean;
+  /** Opens the same panel from an icon button named `label` instead of the chip. */
+  trigger?: { icon: React.ReactNode; label: string; className?: string };
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
@@ -396,7 +399,7 @@ export function WhoChip({
                         ? whoText
                         : agentDisplayName(identities, agentKind)),
                     level: {
-                      title: 'Agent or team',
+                      title: teams.length === 0 ? 'Agent' : 'Agent or team',
                       ...(leftPane.search === undefined
                         ? {}
                         : { search: leftPane.search }),
@@ -480,22 +483,33 @@ export function WhoChip({
         data-menu-trigger
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label="Who answers and the model settings"
+        aria-label={trigger?.label ?? 'Who answers and the model settings'}
         title={
-          settings?.nextTurnOnly === true
+          trigger?.label ??
+          (settings?.nextTurnOnly === true
             ? "A change applies from the agent's next message"
-            : undefined
+            : undefined)
         }
-        className={cn(
-          chipVariants({ interactive: true, look, tone: 'active' }),
-          modelText !== null && 'shrink',
-        )}
+        className={
+          trigger === undefined
+            ? cn(
+                chipVariants({ interactive: true, look, tone: 'active' }),
+                modelText !== null && 'shrink',
+              )
+            : trigger.className
+        }
         onClick={() => {
           refocusTrigger.current = false;
           setOpen((current) => !current);
         }}>
-        {label}
-        <ChipChevron />
+        {trigger === undefined ? (
+          <>
+            {label}
+            <ChipChevron />
+          </>
+        ) : (
+          trigger.icon
+        )}
       </button>
       <ComposerPanel
         open={open}

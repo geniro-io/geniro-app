@@ -1,0 +1,161 @@
+import { useContext, useEffect, useState } from 'react';
+
+import type { AnalysisConfig, CliKind } from '../../shared/contracts';
+import { useMemberProfileSources } from '../teams/use-member-profile-sources';
+import { targetAgentKind } from './composer-values';
+import {
+  type MemberCliSettings,
+  MemberSettingsContext,
+  type MemberSettingsOffer,
+  settingsChanged,
+} from './run-member-settings';
+import { AGENT_BLANK, useSetupModelSettings } from './use-setup-model-settings';
+import { WhoChip } from './who-chip';
+
+function configOf(settings: MemberCliSettings): AnalysisConfig {
+  return {
+    agent: settings.agent,
+    configDir: settings.configDir,
+    model: settings.model,
+    effort: settings.effort,
+    contextWindow: null,
+    autoCompactPercent: null,
+    modelParameters: {},
+    approval: null,
+  };
+}
+
+/**
+ * One member of a running team as the composer's who-answers chip: its CLI,
+ * model, effort and profile in the same popover a chat's own chip opens, each
+ * pick applied for this run only, from the member's next turn. The saved team
+ * is not touched. With `trigger`, the popover opens from an icon button.
+ */
+export function RunMemberChip({
+  memberId,
+  offer: given,
+  look = 'flat',
+  oneLine = false,
+  openRequest = 0,
+  trigger,
+  className,
+}: {
+  memberId: string;
+  /** The run's offer; read from `MemberSettingsContext` when absent. */
+  offer?: MemberSettingsOffer | null;
+  look?: React.ComponentProps<typeof WhoChip>['look'];
+  oneLine?: boolean;
+  openRequest?: number;
+  trigger?: React.ComponentProps<typeof WhoChip>['trigger'];
+  className?: string;
+}): React.JSX.Element | null {
+  const fromContext = useContext(MemberSettingsContext);
+  const offer = given === undefined ? fromContext : given;
+  const target = offer?.targetOf(memberId) ?? null;
+  const profiles = useMemberProfileSources(target !== null);
+  const known = target?.profileName ?? null;
+  const knownDir =
+    target === null || known === null
+      ? null
+      : (profiles.configProfiles.find(
+          (profile) =>
+            profile.agent === target.settings.agent && profile.name === known,
+        )?.dir ?? null);
+  const current: MemberCliSettings | null =
+    target === null
+      ? null
+      : {
+          ...target.settings,
+          configDir: knownDir ?? target.settings.configDir,
+        };
+  const currentKey = current === null ? null : JSON.stringify(current);
+  const [picked, setPicked] = useState<MemberCliSettings | null>(null);
+  useEffect(() => {
+    setPicked(null);
+  }, [currentKey]);
+  const shown = configOf(
+    picked ??
+      current ?? {
+        agent: 'claude',
+        model: null,
+        effort: null,
+        configDir: null,
+      },
+  );
+  const apply = (patch: Partial<AnalysisConfig>): void => {
+    if (offer === null || current === null) {
+      return;
+    }
+    const next = { ...shown, ...patch };
+    const settings: MemberCliSettings = {
+      agent: next.agent,
+      model: next.model,
+      effort: next.effort,
+      configDir:
+        offer.configDirReasonFor(next.agent) === null ? next.configDir : null,
+    };
+    if (!settingsChanged(picked ?? current, settings)) {
+      return;
+    }
+    setPicked(settings);
+    void offer.apply(memberId, settings).then((ok) => {
+      if (!ok) {
+        setPicked(null);
+      }
+    });
+  };
+  const { settings } = useSetupModelSettings({
+    agentsApi: offer?.agentsApi ?? null,
+    open: target !== null,
+    config: shown,
+    set: apply,
+    approval: 'auto',
+    withheld: [],
+    sources: {
+      recentConfigDirsFor: (agent: CliKind) =>
+        profiles.recentConfigDirs[agent] ?? [],
+      configProfilesFor: (agent: CliKind) =>
+        profiles.configProfiles.filter((profile) => profile.agent === agent),
+      configDirReasonFor: (agent: CliKind) =>
+        offer?.configDirReasonFor(agent) ?? null,
+      approvalCapabilityFor: () => undefined,
+    },
+    browse: (then) => {
+      void profiles
+        .browse(shown.agent)
+        .then((chosen) => {
+          if (chosen !== null) {
+            then(chosen);
+          }
+        })
+        .catch(() => undefined);
+    },
+  });
+  if (offer === null || target === null) {
+    return null;
+  }
+  return (
+    <WhoChip
+      target={shown.agent}
+      teams={[]}
+      cliDetections={offer.cliDetections}
+      onTargetChange={(next) =>
+        apply({ ...AGENT_BLANK, agent: targetAgentKind(next) })
+      }
+      who={target.name}
+      settings={{
+        ...settings,
+        nextTurnOnly: true,
+        approvalCapability: undefined,
+        windows: [],
+        parameters: [],
+        onAutoCompactChange: undefined,
+      }}
+      look={look}
+      oneLine={oneLine}
+      openRequest={openRequest}
+      {...(trigger === undefined ? {} : { trigger })}
+      className={className}
+    />
+  );
+}

@@ -739,6 +739,25 @@ describe('WhoChip', () => {
     expect(panelHeadings()).not.toContain('Teams');
   });
 
+  it('opens the same panel from an icon button where a caller asks for one', () => {
+    const el = render({
+      teams: [],
+      defaultOpen: false,
+      trigger: { icon: <span data-icon="sliders" />, label: 'Change Lead' },
+    });
+    const button = chip(el);
+    expect(button.getAttribute('aria-label')).toBe('Change Lead');
+    expect(button.querySelector('[data-icon="sliders"]')).not.toBeNull();
+    expect(button.textContent).toBe('');
+
+    act(() => {
+      button.click();
+    });
+
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(row(el, 'cursor-agent')).not.toBeNull();
+  });
+
   it('searches agents only where no team can be picked', () => {
     const el = render({ teams: [] });
     expect(

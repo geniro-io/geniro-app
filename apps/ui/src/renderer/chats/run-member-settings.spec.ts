@@ -4,8 +4,6 @@ import {
   type MemberCliSettings,
   memberRowSeqs,
   memberWayOn,
-  sessionMoveNote,
-  sessionMoveOf,
   settingsChanged,
 } from './run-member-settings';
 
@@ -15,28 +13,6 @@ const lead: MemberCliSettings = {
   effort: 'high',
   configDir: '/profiles/work',
 };
-
-describe('sessionMoveOf', () => {
-  it('keeps the conversation for a model or effort on the same profile', () => {
-    expect(
-      sessionMoveOf(lead, { ...lead, model: 'sonnet', effort: null }),
-    ).toBe('same');
-  });
-
-  it('carries the conversation to another profile of the same CLI', () => {
-    expect(sessionMoveOf(lead, { ...lead, configDir: null })).toBe('carry');
-  });
-
-  it('starts a new session on another CLI', () => {
-    expect(sessionMoveOf(lead, { ...lead, agent: 'codex' })).toBe('fresh');
-  });
-
-  it('tells the user before Apply that the conversation is carried, never lost', () => {
-    expect(sessionMoveNote('fresh')).toContain('conversation so far');
-    expect(sessionMoveNote('carry')).toContain('moves to the new profile');
-    expect(sessionMoveNote('same')).toContain('same conversation');
-  });
-});
 
 describe('settingsChanged', () => {
   it('is false only when every setting is the member’s own', () => {
@@ -88,7 +64,6 @@ describe('a member’s ways on from a failed turn', () => {
 
   it('answers the soonest reset promised to the member, none for another member’s', () => {
     const offer = {
-      open: () => {},
       rows: { settingsChanges: new Map(), failures: new Map() },
       resetWakes: [
         {
@@ -121,7 +96,6 @@ describe('a member’s ways on from a failed turn', () => {
 
   it('names the promised reset on the member’s newest failed turn only, not on an earlier one', () => {
     const offer = {
-      open: () => {},
       rows: { settingsChanges: new Map(), failures: new Map([['lead', 9]]) },
       resetWakes: [
         {
@@ -140,7 +114,6 @@ describe('a member’s ways on from a failed turn', () => {
 
   it('offers nothing on a failure older than the member’s last settings change', () => {
     const offer = {
-      open: () => {},
       rows: { settingsChanges: new Map([['lead', 8]]), failures: new Map() },
       resetWakes: [],
     };

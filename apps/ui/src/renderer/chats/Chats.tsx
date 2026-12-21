@@ -442,11 +442,13 @@ import {
   splitPinnedRuns,
 } from './run-group';
 import { inScope } from './run-list-pages';
-import { memberRowSeqs, type MemberSettingsOffer } from './run-member-settings';
+import { RunMemberChip } from './run-member-chip';
 import {
-  RunMemberSettingsDialog,
+  type MemberCliSettings,
+  memberRowSeqs,
+  type MemberSettingsOffer,
   type RunMemberSettingsTarget,
-} from './run-member-settings-dialog';
+} from './run-member-settings';
 import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
@@ -7095,16 +7097,6 @@ export function Chats({
     jumpToSeq(hit.seq);
     setGlobalSearchTarget(null);
   }, [globalSearchTarget, activeRunId, threadOpening, jumpToSeq]);
-  const [memberSettingsFor, setMemberSettingsFor] = useState<string | null>(
-    null,
-  );
-  const openMemberSettings = useLatestCallback(
-    (memberId: string): void => setMemberSettingsFor(memberId),
-    [],
-  );
-  useEffect(() => {
-    setMemberSettingsFor(null);
-  }, [activeRunId]);
   const setOwnPoolMember = useLatestCallback(
     async (
       memberId: string,
@@ -8335,11 +8327,62 @@ export function Chats({
   }, [activeRun?.id, activeRun?.teamId, activeTeamHash, teamApi]);
   const memberRows = useMemo(() => memberRowSeqs(items), [items]);
   const resetWakes = activeRun?.resetWakes;
+  const memberTargetOf = useLatestCallback(
+    (memberId: string): RunMemberSettingsTarget | null => {
+      const member = wfNodes.agents.find((node) => node.id === memberId);
+      return member === undefined
+        ? null
+        : {
+            id: member.id,
+            name: member.name ?? member.id,
+            settings: {
+              agent: member.agent,
+              model: member.model ?? null,
+              effort: member.effort ?? null,
+              configDir: member.configDir ?? null,
+            },
+            profileName:
+              member.configDir === undefined
+                ? null
+                : (wfNodes.profileNames?.[member.configDir] ?? null),
+          };
+    },
+    [wfNodes],
+  );
+  const applyMemberSettings = useLatestCallback(
+    async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (runId === null) {
+        return false;
+      }
+      try {
+        await apis.teams.setTeamRunMemberSettings({
+          runId,
+          memberId,
+          setRunMemberSettingsDto: settings,
+        });
+        if (activeRunIdRef.current === runId) {
+          setNodeReadingsNonce((nonce) => nonce + 1);
+        }
+        return true;
+      } catch (err) {
+        setError(
+          stripFailureOf(err, { action: 'change the agent’s settings' }),
+        );
+        return false;
+      }
+    },
+    [apis],
+  );
   const memberSettingsOffer = useMemo(
     (): MemberSettingsOffer | null =>
       activeRun?.teamId && activeRun.archivedAt === null
         ? {
-            open: openMemberSettings,
+            targetOf: memberTargetOf,
+            apply: applyMemberSettings,
+            agentsApi: apis.agents,
+            cliDetections,
+            configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
             rows: memberRows,
             resetWakes: resetWakes ?? [],
           }
@@ -8347,30 +8390,15 @@ export function Chats({
     [
       activeRun?.teamId,
       activeRun?.archivedAt,
-      openMemberSettings,
+      memberTargetOf,
+      applyMemberSettings,
+      apis.agents,
+      cliDetections,
+      configDirReasonFor,
       memberRows,
       resetWakes,
     ],
   );
-  const memberSettingsTarget = useMemo((): RunMemberSettingsTarget | null => {
-    const member = wfNodes.agents.find((node) => node.id === memberSettingsFor);
-    return member === undefined
-      ? null
-      : {
-          id: member.id,
-          name: member.name ?? member.id,
-          settings: {
-            agent: member.agent,
-            model: member.model ?? null,
-            effort: member.effort ?? null,
-            configDir: member.configDir ?? null,
-          },
-          profileName:
-            member.configDir === undefined
-              ? null
-              : (wfNodes.profileNames?.[member.configDir] ?? null),
-        };
-  }, [wfNodes.agents, wfNodes.profileNames, memberSettingsFor]);
 
   /**
    * Why THIS run's CLI cannot be handed a message mid-turn, or null when it
@@ -15270,7 +15298,18 @@ export function Chats({
                                     wfNodes.triggers.length > 0 ? (
                                     <>
                                       {hosted?.hideRunSettings ===
-                                      true ? null : (
+                                      true ? null : memberSettingsOffer !==
+                                          null &&
+                                        memberSettingsOffer.targetOf(
+                                          wfNodes.triggers[0]!.id,
+                                        ) !== null ? (
+                                        <RunMemberChip
+                                          memberId={wfNodes.triggers[0]!.id}
+                                          offer={memberSettingsOffer}
+                                          openRequest={composerSettingsRequest}
+                                          oneLine={docked || compactComposer}
+                                        />
+                                      ) : (
                                         <WhoChip
                                           who={wfNodes.triggers[0]!.name}
                                         />
@@ -15447,10 +15486,7 @@ export function Chats({
                             onSetPoolMember: activeRun.teamId
                               ? setOwnPoolMember
                               : undefined,
-                            onChangeMemberSettings:
-                              activeRun.teamId && activeRun.archivedAt === null
-                                ? openMemberSettings
-                                : undefined,
+                            memberSettings: memberSettingsOffer,
                           }}
                           timeline={{
                             goals: runGoals,
@@ -15659,16 +15695,6 @@ export function Chats({
                         onDelete={deleteRunConfig}
                         onReorder={reorderRunConfigs}
                         onClose={() => setRunConfigPickerOpen(false)}
-                      />
-                      <RunMemberSettingsDialog
-                        apis={apis}
-                        runId={activeRun?.teamId ? activeRun.id : null}
-                        target={memberSettingsTarget}
-                        onClose={() => setMemberSettingsFor(null)}
-                        onChanged={() => {
-                          setMemberSettingsFor(null);
-                          setNodeReadingsNonce((nonce) => nonce + 1);
-                        }}
                       />
                       <AnalyzeThreadDialog
                         subject={analysisSetup?.subject ?? null}

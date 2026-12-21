@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { CliKind } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
+import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { sharePanelsStub } from '../__tests__/share-panels';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
@@ -32,6 +33,7 @@ import { ArtifactShareContext } from './artifact-share';
 import type { LiveState } from './live-text';
 import { LiveTextStoreContext } from './live-text-store';
 import type { PublishedArtifact } from './published-artifact';
+import type { MemberSettingsOffer } from './run-member-settings';
 import type { WorkflowEntry } from './transcript-groups';
 import { mcpScopeKey } from './use-agent-mcp';
 import type { ArtifactSharing } from './use-artifact-sharing';
@@ -587,8 +589,31 @@ describe('AgentsTab', () => {
     expect(onSetPoolMember).toHaveBeenCalledWith(agents[1]!.id, 1);
   });
 
-  it('opens the change of an agent’s CLI, model or profile from its card, the lead’s included, never a departed one’s', () => {
-    const onChangeMemberSettings = vi.fn();
+  it('opens the composer’s who-answers popover for an agent from its card, the lead’s included, never a departed one’s', () => {
+    const preload = window.geniro;
+    window.geniro = createPreloadStub();
+    onTestFinished(() => {
+      window.geniro = preload;
+    });
+    const memberSettings: MemberSettingsOffer = {
+      targetOf: (id) => ({
+        id,
+        name: id,
+        settings: {
+          agent: 'claude',
+          model: null,
+          effort: null,
+          configDir: null,
+        },
+        profileName: null,
+      }),
+      apply: vi.fn(async () => true),
+      agentsApi: null as unknown as DaemonApis['agents'],
+      cliDetections: null,
+      configDirReasonFor: () => null,
+      rows: { settingsChanges: new Map(), failures: new Map() },
+      resetWakes: [],
+    };
     const el = render(
       <AgentsTab
         terminalReasons={TERMINALS}
@@ -596,19 +621,22 @@ describe('AgentsTab', () => {
         leadId={agents[0]!.id}
         departedMembers={[agents[1]!.id]}
         onOpenThread={vi.fn()}
-        onChangeMemberSettings={onChangeMemberSettings}
+        memberSettings={memberSettings}
       />,
     );
     const buttons = el.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="agent-change-settings"]',
+      '[data-slot="who-chip"]',
     );
     expect(buttons).toHaveLength(1);
+    expect(buttons[0]!.getAttribute('aria-label')).toBe(
+      `Change ${agents[0]!.name}'s CLI, model or profile for this run`,
+    );
 
     act(() => {
       buttons[0]!.click();
     });
 
-    expect(onChangeMemberSettings).toHaveBeenCalledWith(agents[0]!.id);
+    expect(buttons[0]!.getAttribute('aria-expanded')).toBe('true');
   });
 
   it('prices a card’s model under the slot its conversation runs on, with that slot’s profile', async () => {

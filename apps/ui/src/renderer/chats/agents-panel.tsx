@@ -53,7 +53,7 @@ import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
 import { PanelActionRow } from '../components/panel-link-row';
 import { PanelSection } from '../components/panel-section';
-import { Button } from '../components/ui/button';
+import { Button, buttonVariants } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
@@ -124,6 +124,8 @@ import type { PublishedArtifact } from './published-artifact';
 import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestOutcomeHistory } from './pull-request-outcome-history';
 import { PullRequestListRow } from './pull-request-row';
+import { RunMemberChip } from './run-member-chip';
+import type { MemberSettingsOffer } from './run-member-settings';
 import { pullRequestOutcomeKey } from './run-outcome';
 import { ProcessesSection, RunProcesses } from './run-processes';
 import {
@@ -2079,7 +2081,7 @@ export function AgentsTab({
   onOpenSubagent,
   onResolveHandoff,
   onSetPoolMember,
-  onChangeMemberSettings,
+  memberSettings = null,
   terminalReasons,
   metricsRunId = null,
   metricsByNode = false,
@@ -2348,11 +2350,8 @@ export function AgentsTab({
     memberId: string,
     member: number,
   ) => Promise<SetPoolMemberResultDto>;
-  /**
-   * Open the change of an agent's CLI, model, effort or profile for this run.
-   * Absent where the run is not a team run.
-   */
-  onChangeMemberSettings?: (memberId: string) => void;
+  /** Changes an agent's CLI, model, effort or profile for this run; null where the run is not a live team run. */
+  memberSettings?: MemberSettingsOffer | null;
   /**
    * Per CLI kind: `null` if it can reopen a conversation INTERACTIVELY
    * (`--resume`), else the daemon's own sentence for why it cannot.
@@ -2846,22 +2845,26 @@ export function AgentsTab({
                               'ml-auto flex shrink-0 items-center gap-[2px]',
                               PHONE_TOUCH_CLUSTER_CLASS,
                             )}>
-                            {onChangeMemberSettings === undefined ||
+                            {memberSettings === null ||
                             departedMembers.includes(agent.id) ? null : (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                data-slot="agent-change-settings"
-                                aria-label={`Change ${agent.name}'s agent, model or profile`}
-                                title={`Change ${agent.name}'s CLI, model or profile for this run`}
-                                onClick={() => onChangeMemberSettings(agent.id)}
-                                className={cn(
-                                  'size-[22px] shrink-0 text-muted-foreground max-sm:size-control',
-                                  PHONE_TOUCH_REACH_CLASS,
-                                )}>
-                                <SlidersHorizontal className="size-3.5" />
-                              </Button>
+                              <RunMemberChip
+                                memberId={agent.id}
+                                offer={memberSettings}
+                                trigger={{
+                                  icon: (
+                                    <SlidersHorizontal className="size-3.5" />
+                                  ),
+                                  label: `Change ${agent.name}'s CLI, model or profile for this run`,
+                                  className: cn(
+                                    buttonVariants({
+                                      variant: 'ghost',
+                                      size: 'icon',
+                                    }),
+                                    'size-[22px] shrink-0 text-muted-foreground max-sm:size-control',
+                                    PHONE_TOUCH_REACH_CLASS,
+                                  ),
+                                }}
+                              />
                             )}
                             {onMessageMember === undefined ? null : (
                               <Button

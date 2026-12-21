@@ -10101,6 +10101,64 @@ describe('Chats team runs', () => {
     expect(at('working-agents-toggle')).toBeGreaterThan(timelineAt);
   });
 
+  it('draws no working-agents chip while only the lead works, and the called member’s once one is called', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: [
+          { id: 'orch', name: 'Orch', agent: 'claude', approval: 'auto' },
+          { id: 'helper', name: 'Helper', agent: 'claude', approval: 'auto' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    api.readRunState.mockResolvedValue(emptyRunState());
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () => {
+      emitItem({
+        ...wfItem(54, 'status', 'orch'),
+        payload: { nodeId: 'orch', status: 'running' },
+      });
+    });
+
+    expect(
+      container.querySelector('[data-slot="working-agents-toggle"]'),
+    ).toBeNull();
+
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+    });
+    await act(async () => {
+      emitItem({
+        ...wfItem(55, 'call_started', 'orch'),
+        payload: {
+          callId: 'call-5',
+          calleeNodeId: 'helper',
+          mode: 'async',
+          title: 'Capture the visuals',
+          message: 'capture the visuals',
+        },
+      });
+      emitItem({
+        ...wfItem(56, 'status', 'helper'),
+        payload: { nodeId: 'helper', status: 'running', callId: 'call-5' },
+      });
+    });
+
+    const tile = container.querySelector(
+      '[data-slot="working-agents-toggle"] [data-slot="working-agents-tile"]',
+    );
+    expect(tile).not.toBeNull();
+    expect(tile?.textContent).toContain('H');
+    expect(tile?.textContent).not.toContain('O');
+  });
+
   it('opens the call’s whole conversation in a popup from "Show the whole conversation" on its opened row', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     api.listRunItems.mockImplementation(async (req) =>

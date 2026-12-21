@@ -32,7 +32,6 @@ import {
   WorkingAgentTitle,
 } from './working-agent-row';
 import {
-  type AgentsChipFace,
   agentsChipTile,
   isWorkingAgentBusy,
   isWorkingAgentLive,
@@ -193,7 +192,6 @@ function RecentMessages({
 /** Who is running what right now, each run opening its conversation, over what has settled. */
 function AgentsPanel({
   rows,
-  leadWorking,
   runId,
   api,
   client,
@@ -201,8 +199,6 @@ function AgentsPanel({
   onOpen,
 }: {
   rows: readonly WorkingAgentRow[];
-  /** "<lead> working" while the lead works and no call's agent is out; null otherwise. */
-  leadWorking: string | null;
   runId: string;
   api: Pick<ChatsApi, 'listCallMessages'>;
   client: Pick<DaemonClient, 'onItem' | 'onReconnect'>;
@@ -210,7 +206,7 @@ function AgentsPanel({
   onOpen: (row: WorkingAgentRow) => void;
 }): React.JSX.Element {
   const current = rows.filter(isWorkingAgentLive);
-  const busy = rows.some(isWorkingAgentBusy) || leadWorking !== null;
+  const busy = rows.some(isWorkingAgentBusy);
   const settled = rows.filter((row) => !isWorkingAgentLive(row));
   const [settledOpen, setSettledOpen] = useThreadFlag(
     'working-agents:finished',
@@ -231,7 +227,7 @@ function AgentsPanel({
           className="min-w-0 truncate text-xs text-muted-foreground">
           {current.length > 0
             ? workingAgentsSummary(current)
-            : (leadWorking ?? 'No current runs')}
+            : 'No current runs'}
         </span>
       </div>
       {current.length === 0 ? null : (
@@ -320,8 +316,9 @@ function AgentsPanel({
 }
 
 /**
- * The team run's agents, as a shelf chip: the face of whoever works now in
- * its ring — spinning while anyone works — the count of live agents beside it,
+ * The team run's called agents, as a shelf chip drawn once one has been called:
+ * the face of whoever works now in its ring — spinning while a called agent
+ * works — the count of live agents beside it,
  * and a panel that lists who runs what, opened on hover and kept by a press. A press on a run opens its whole conversation through
  * `onOpenConversation`, the dialog the transcript's own call rows open.
  */
@@ -332,15 +329,12 @@ export function WorkingAgentsChip({
   client,
   work,
   leadId = null,
-  lead = null,
   runWorking = false,
   onOpenConversation,
 }: {
   rows: readonly WorkingAgentRow[];
   /** The team run's lead, by member id: its face carries the lead mark. */
   leadId?: string | null;
-  /** The lead's face, drawn while the run works and no call's agent is out. */
-  lead?: AgentsChipFace | null;
   /** The run works by the status its header and its chat-list row read. */
   runWorking?: boolean;
   runId: string;
@@ -364,19 +358,13 @@ export function WorkingAgentsChip({
       }
     }
   });
-  const tile = agentsChipTile(rows, runWorking, lead, (row) =>
+  const tile = agentsChipTile(rows, runWorking, (row) =>
     unseenFailures.includes(row),
   );
   if (tile === null) {
     return null;
   }
-  const leadWorking = tile.leadWorking ? `${tile.face.name} working` : null;
-  const summary = [
-    leadWorking,
-    rows.length === 0 ? null : workingAgentsSummary(rows),
-  ]
-    .filter((part) => part !== null)
-    .join(' · ');
+  const summary = workingAgentsSummary(rows);
   const dimmed =
     !panelOpen && tile.activity === 'idle' && unseenFailures.length === 0;
   return (
@@ -429,7 +417,6 @@ export function WorkingAgentsChip({
       {(close) => (
         <AgentsPanel
           rows={rows}
-          leadWorking={leadWorking}
           runId={runId}
           api={api}
           client={client}

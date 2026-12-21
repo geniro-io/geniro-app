@@ -755,7 +755,6 @@ import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import {
-  type AgentsChipFace,
   agentWaitKeys,
   anyCallOut,
   type WorkingAgentRow,
@@ -13038,17 +13037,6 @@ export function Chats({
     runState,
     callClocks,
   ]);
-  const startedAgentsLead = useMemo((): AgentsChipFace | null => {
-    if (runLead === null) {
-      return null;
-    }
-    const meta = nodeMeta.get(runLead);
-    return {
-      name: meta?.name ?? runLead,
-      key: runLead,
-      avatar: meta?.avatar,
-    };
-  }, [runLead, nodeMeta]);
   /** The open popup's conversation as it stands now, its state included. */
   const callPopupRow = useMemo(
     () =>
@@ -13251,7 +13239,6 @@ export function Chats({
             <WorkingAgentsChip
               rows={startedAgents}
               leadId={runLead}
-              lead={startedAgentsLead}
               runWorking={isWorkingFilterStatus(activeRunStatus)}
               runId={activeRun.id}
               api={chatApi}

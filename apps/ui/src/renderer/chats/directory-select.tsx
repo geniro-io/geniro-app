@@ -4,6 +4,7 @@ import type { ProfileColor } from '../../shared/contracts';
 import type { MenuGroup } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
+import { isRemoteRuntime } from '../remote/remote-session';
 
 /**
  * Sentinel values for the two ACTION rows. A path is always absolute, so no
@@ -11,6 +12,16 @@ import { cn } from '../components/ui/utils';
  */
 export const DIRECTORY_BROWSE = 'browse';
 export const DIRECTORY_CLEAR = 'clear';
+
+/** What a new chat or run says when it has no folder; a phone is told what it can pick. */
+export function folderNeededSentence(
+  subject: 'chat' | 'run',
+  canBrowse: boolean,
+): string {
+  return canBrowse
+    ? `Choose a folder for this ${subject} first.`
+    : `Choose a folder for this ${subject} first: pick a recent one under “in …”, or choose it on your Mac.`;
+}
 
 /** The trailing segment of an absolute path — the chip's compact label. */
 export function folderName(path: string): string {
@@ -63,6 +74,7 @@ export function directoryMenuGroups({
   browseLabel,
   icon,
   formatPath = shortenPath,
+  remote = isRemoteRuntime(),
 }: {
   value: string | null;
   recents: string[];
@@ -72,6 +84,11 @@ export function directoryMenuGroups({
   icon: React.ReactNode;
   /** How a row shows its directory — the leaf and the path, shortened by default. */
   formatPath?: (path: string) => string;
+  /**
+   * Whether the picker runs on a paired phone, where the browse row cannot
+   * open the Mac's dialog: it stays in the list, greyed, saying where it works.
+   */
+  remote?: boolean;
 }): MenuGroup[] {
   // The current directory leads the list even if it is not among the persisted
   // recents yet (the very first pick), so the menu always shows the checkmark.
@@ -188,6 +205,7 @@ export function directoryMenuGroups({
           label: browseLabel,
           icon: <FolderOpen />,
           action: true,
+          ...(remote ? { disabled: true, hint: 'On your Mac' } : {}),
         },
       ],
     },

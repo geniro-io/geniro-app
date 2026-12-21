@@ -1,6 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { folderName, shortenPath } from './directory-select';
+import {
+  DIRECTORY_BROWSE,
+  directoryMenuGroups,
+  folderName,
+  folderNeededSentence,
+  shortenPath,
+} from './directory-select';
+
+const browseRow = (remote: boolean) =>
+  directoryMenuGroups({
+    value: null,
+    recents: ['/Users/me/proj'],
+    browseLabel: 'Choose folder…',
+    icon: null,
+    remote,
+  })
+    .flatMap((group) => group.items)
+    .find((item) => item.value === DIRECTORY_BROWSE)!;
 
 describe('folderName', () => {
   it('takes the trailing segment', () => {
@@ -50,5 +67,53 @@ describe('shortenPath', () => {
     expect(shortenPath('/proj/CLAUDE.md', 2)).toBe('/proj/CLAUDE.md');
     expect(shortenPath('/a/proj/CLAUDE.md', 2)).toBe('…/proj/CLAUDE.md');
     expect(shortenPath('/a/proj/CLAUDE.md')).toBe('/a/proj/CLAUDE.md');
+  });
+});
+
+describe('directoryMenuGroups on a phone', () => {
+  it('keeps the browse row but greys it, saying where the dialog is', () => {
+    expect(browseRow(true)).toMatchObject({
+      disabled: true,
+      hint: 'On your Mac',
+      action: true,
+    });
+  });
+
+  it('leaves the browse row live on the Mac', () => {
+    const row = browseRow(false);
+    expect(row.disabled).toBeUndefined();
+    expect(row.hint).toBeUndefined();
+  });
+
+  it('still lists the recents on a phone, since they are what it can pick', () => {
+    const groups = directoryMenuGroups({
+      value: null,
+      recents: ['/Users/me/proj'],
+      browseLabel: 'Choose folder…',
+      icon: null,
+      remote: true,
+    });
+
+    expect(groups[0]!.items.map((item) => item.value)).toEqual([
+      '/Users/me/proj',
+    ]);
+  });
+});
+
+describe('folderNeededSentence', () => {
+  it('asks for a folder, naming the chat or the run', () => {
+    expect(folderNeededSentence('chat', true)).toBe(
+      'Choose a folder for this chat first.',
+    );
+    expect(folderNeededSentence('run', true)).toBe(
+      'Choose a folder for this run first.',
+    );
+  });
+
+  it('names the recents and the Mac where the dialog cannot open', () => {
+    expect(folderNeededSentence('chat', false)).toBe(
+      'Choose a folder for this chat first: pick a recent one under “in …”, or choose it on your Mac.',
+    );
+    expect(folderNeededSentence('run', false)).toContain('this run first');
   });
 });

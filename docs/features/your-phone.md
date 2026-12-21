@@ -6,6 +6,8 @@ If Geniro's background service on your Mac has stopped while the app is still op
 
 To stay quick on a phone, a long chat opens on its newest 250 items (scroll up for more) and drops back to the newest ones as it grows while you read its end, and everything the Mac sends is compressed. The row of chips above the message box scrolls sideways when it holds more than fits. A card waiting on you is pinned above the message box as on the Mac, and may take all but a line of the chat, so a question shows its options and its own answer field whole. A page an agent published shows its top in the chat without a scroll of its own, fading out with **Open full screen** when it is longer, so a swipe over it scrolls the chat while taps on it still work. Saving a page downloads it in the phone's browser, and sharing it as a link — create, copy and revoke — works from the page's ⋯ menu or its full-screen header, to the places set up on the Mac; a place that needs a sign-in is signed in to on the Mac.
 
+A phone cannot open the Mac's folder dialog. A new chat starts in the folder the Mac last used; to start one somewhere else, pick one of the recent folders under the **in …** pill, and a folder that is not in the list is chosen on the Mac first. With no folder, **Send** says so in one sentence instead of failing, and the **Choose folder…** row stays in the list, greyed, with **On your Mac** beside it.
+
 <table>
 <tr>
 <td width="50%"><img src="../screenshots/phone-chats.png" alt="The chat list on a phone, grouped by project, above the bottom tab bar"></td>

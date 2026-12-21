@@ -1,13 +1,22 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { type GitInfo, PROFILE_COLORS } from '../../shared/contracts';
 import { aProject } from '../__fixtures__/projects';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
+import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { WherePill, type WhereProject } from './where-pill';
+
+// jsdom has no preload bridge, so the runtime check reads every spec as a
+// paired phone; this file is the Mac's pill unless a test says it is a phone.
+const runtime = vi.hoisted(() => ({ remote: false }));
+vi.mock('../remote/remote-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof remoteRemoteSessionModule>()),
+  isRemoteRuntime: () => runtime.remote,
+}));
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -156,5 +165,34 @@ describe('WherePill', () => {
     ].find((option) => option.textContent?.includes('Choose folder'))!;
     press(browse);
     expect(onBrowseFolder).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Choose folder… greyed on a phone, naming the Mac, and never opens the dialog', () => {
+    runtime.remote = true;
+    onTestFinished(() => {
+      runtime.remote = false;
+    });
+    const onBrowseFolder = vi.fn();
+    const onChooseFolder = vi.fn();
+    const el = render({ onBrowseFolder, onChooseFolder });
+    press(pill(el));
+    press(rowNamed(el, 'Folder'));
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ];
+    const browse = rows.find((option) =>
+      option.textContent?.includes('Choose folder'),
+    )!;
+    expect(browse.disabled).toBe(true);
+    expect(browse.textContent).toContain('On your Mac');
+    press(browse);
+    expect(onBrowseFolder).not.toHaveBeenCalled();
+
+    const recent = rows.find((option) =>
+      option.textContent?.includes('geniro-app'),
+    )!;
+    expect(recent.disabled).toBe(false);
+    press(recent);
+    expect(onChooseFolder).toHaveBeenCalledWith('/Users/me/code/geniro-app');
   });
 });

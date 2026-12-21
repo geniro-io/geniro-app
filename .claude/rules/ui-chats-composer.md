@@ -28,7 +28,7 @@ paths:
 
 **Composer and chips:**
 
-- `directory-select` is the one directory chip.
+- `directory-select` is the one directory chip. Its browse row opens the Mac's dialog, so on a paired phone it stays in the list greyed, with "On your Mac" (`directoryMenuGroups`' `remote`); the phone picks among the recents. A new chat or run with no folder (`Chats`' `ensureFolder`) asks for the dialog and, when a phone's call is refused (`RemoteChannelDeniedError`), says `folderNeededSentence` without a Retry; `failureCause` words that refusal anywhere else as "that can only be done on your Mac", never the channel's name.
 - The model control's Profile row is absent (never disabled) when the CLI's `configDirs[]` row names a reason; an axis with an empty listing has no row.
 - Every surface outside the composer reaches that control through `ChoiceModelSettings`; a team member or pool member passes `allowCustom` for a "Custom…" model id the CLI does not list.
 - `target-select`: a CLI this machine cannot run is shown disabled, never hidden. The current target is never refused.

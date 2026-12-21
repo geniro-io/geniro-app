@@ -210,7 +210,7 @@ export class McpRegistryController {
     @Param('scope') scope: string,
     @Param('name') name: string,
   ): Promise<McpRegistryServer> {
-    return this.registry.check(projectOf(scope), name);
+    return this.registry.check(projectOf(scope), name, { press: true });
   }
 
   /** Start Geniro's own sign-in: the answer names the page to open in the browser. */

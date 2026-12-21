@@ -1072,6 +1072,28 @@ describe('McpRegistryService', () => {
     }
   });
 
+  it('check() is the user’s press only when the caller says so: an agent’s or a sign-in’s joins a check under way', async () => {
+    const { service, checks } = harness(home, []);
+    await service.add(null, 'loopback', {
+      kind: 'remote',
+      url: 'http://127.0.0.1:1/mcp',
+      transport: 'streamable-http',
+      auth: 'none',
+      enabled: true,
+    });
+    checks.mockClear();
+
+    await service.check(null, 'loopback');
+    await service.check(null, 'loopback', { press: true });
+    await service.checkAfterSignIn(null, 'loopback');
+
+    expect(checks.mock.calls.map(([, , , options]) => options?.press)).toEqual([
+      undefined,
+      true,
+      undefined,
+    ]);
+  });
+
   it('says on a row that a check of it is under way, and no longer once it has ended', async () => {
     const server = await startLoopbackMcpServer({
       tools: ['echo'],

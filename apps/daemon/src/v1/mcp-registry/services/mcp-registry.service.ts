@@ -325,12 +325,17 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     return this.check(projectId, name);
   }
 
-  /** Connect and list what it offers — the user's press. */
+  /**
+   * Connect and list what it offers. `press` is the user's own Check again:
+   * it connects on its own and waits for nothing begun before it. An agent's
+   * check or a sign-in's is not one and joins a check under way.
+   */
   async check(
     projectId: string | null,
     name: string,
+    options: { press?: boolean } = {},
   ): Promise<McpRegistryServer> {
-    await this.runtime.check(projectId, name, undefined, { press: true });
+    await this.runtime.check(projectId, name, undefined, options);
     return this.wire(
       projectId,
       await this.store.files(projectId).getOrThrow(name),

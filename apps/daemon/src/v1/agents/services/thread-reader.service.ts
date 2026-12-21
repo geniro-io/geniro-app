@@ -189,7 +189,7 @@ interface RunToolSpans {
 }
 
 const UNCONFIRMED_NOTE =
-  'unconfirmedMs is wall time inside turns that ended failed or cancelled with no duration from their CLI and no tool call or measured turn covering it — a sleep, a lost connection or a wait for the cancel can sit there. Whether the agent worked then is unknown: count it neither as work nor as idle, and keep its calendar times. Critical-path segments of kind "unconfirmed" are such stretches, named by the member whose turn spans them.';
+  'unconfirmedMs is wall time inside turns that ended failed or cancelled with no duration from their CLI and no tool call or measured turn covering it — a sleep, a lost connection or a wait for the cancel can sit there. Geniro stores no time the Mac slept or woke, so such a stretch is never split at a sleep or a wake: whether the agent worked in any part of it is unknown, never guessed — count it neither as work nor as idle, and keep its calendar times. Critical-path segments of kind "unconfirmed" are such stretches, named by the member whose turn spans them.';
 
 const USER_MESSAGES_NOTE = `Every message the user sent in the threads read, oldest first per thread, each clipped to ${USER_MESSAGE_CHARS} characters with a pointer to view=item for the rest. Cards the user answered and approvals are not messages: view=items runId=… reads around one.`;
 

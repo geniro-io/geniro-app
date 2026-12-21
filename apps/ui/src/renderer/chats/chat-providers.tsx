@@ -76,6 +76,10 @@ import {
 } from './recommendations-apply-context';
 import { RetryContext } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
+import {
+  type RunCommitMembers,
+  RunCommitMembersContext,
+} from './run-commit-members';
 import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
 import {
   type RunningMonitors,
@@ -243,6 +247,7 @@ export function ChatProviders({
   threadContext = null,
   surfaceHost = null,
   runningMonitors = null,
+  runCommitMembers = null,
   children,
 }: {
   /**
@@ -369,6 +374,8 @@ export function ChatProviders({
   surfaceHost?: SurfaceHost | null;
   /** The monitors the daemon lists running — see `RunningMonitorsContext`. */
   runningMonitors?: RunningMonitors | null;
+  /** The open team run's members, whom its commits are told apart by — see `RunCommitMembersContext`. */
+  runCommitMembers?: RunCommitMembers | null;
   children: React.ReactNode;
 }): React.JSX.Element {
   const liveDelegates = useLiveDelegates(liveText);
@@ -448,9 +455,14 @@ export function ChatProviders({
                                                                           value={
                                                                             runningMonitors
                                                                           }>
-                                                                          {
-                                                                            children
-                                                                          }
+                                                                          <RunCommitMembersContext.Provider
+                                                                            value={
+                                                                              runCommitMembers
+                                                                            }>
+                                                                            {
+                                                                              children
+                                                                            }
+                                                                          </RunCommitMembersContext.Provider>
                                                                         </RunningMonitorsContext.Provider>
                                                                       </FolderTrustContext.Provider>
                                                                     </RecommendationsMeasureContext.Provider>

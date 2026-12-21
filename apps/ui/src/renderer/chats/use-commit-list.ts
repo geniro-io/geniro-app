@@ -1,0 +1,116 @@
+import { useEffect, useRef, useState } from 'react';
+
+import type { CommitEntry, PullRequestRef } from '../../shared/contracts';
+import { useLatestCallback } from '../components/use-latest-callback';
+
+export type CommitSource =
+  | { kind: 'folder'; folder: string; baseSha: string }
+  | { kind: 'pull-request'; ref: PullRequestRef };
+
+export interface CommitReading {
+  commits: readonly CommitEntry[] | null;
+  truncated: boolean;
+  error: string | null;
+  loading: boolean;
+  reload: () => void;
+}
+
+interface Answer {
+  commits: readonly CommitEntry[];
+  truncated: boolean;
+  unavailableReason: string | null;
+}
+
+interface Held {
+  key: string;
+  commits: readonly CommitEntry[] | null;
+  truncated: boolean;
+  error: string | null;
+  loading: boolean;
+}
+
+const NO_HOST_ANSWER = 'The host gave no answer.';
+
+function sourceKey(source: CommitSource): string {
+  return source.kind === 'folder'
+    ? `folder\0${source.folder}\0${source.baseSha}`
+    : `pull-request\0${source.ref.url}`;
+}
+
+function ask(source: CommitSource): Promise<Answer> {
+  if (source.kind === 'folder') {
+    return window.geniro.listCommits(source.folder, source.baseSha);
+  }
+  return window.geniro.getPullRequestCommits([source.ref]).then(
+    ([answer]) =>
+      answer ?? {
+        commits: [],
+        truncated: false,
+        unavailableReason: NO_HOST_ANSWER,
+      },
+  );
+}
+
+export function useCommitReading(
+  source: CommitSource,
+  enabled: boolean,
+  reloadKey = 0,
+): CommitReading {
+  const key = sourceKey(source);
+  const [held, setHeld] = useState<Held>({
+    key,
+    commits: null,
+    truncated: false,
+    error: null,
+    loading: false,
+  });
+  const issued = useRef(0);
+
+  const read = useLatestCallback((): void => {
+    const mine = (issued.current += 1);
+    setHeld((was) => ({
+      ...(was.key === key
+        ? was
+        : { key, commits: null, truncated: false, error: null }),
+      loading: true,
+    }));
+    ask(source).then(
+      (answer) => {
+        if (issued.current !== mine) {
+          return;
+        }
+        setHeld((was) =>
+          answer.unavailableReason === null
+            ? {
+                key,
+                commits: answer.commits,
+                truncated: answer.truncated,
+                error: null,
+                loading: false,
+              }
+            : { ...was, error: answer.unavailableReason, loading: false },
+        );
+      },
+      (error: unknown) => {
+        if (issued.current === mine) {
+          setHeld((was) => ({ ...was, error: String(error), loading: false }));
+        }
+      },
+    );
+  }, [key]);
+
+  useEffect(() => {
+    if (enabled) {
+      read();
+    }
+  }, [enabled, read, reloadKey]);
+
+  const current = held.key === key;
+  return {
+    commits: current ? held.commits : null,
+    truncated: current && held.truncated,
+    error: current ? held.error : null,
+    loading: current && held.loading,
+    reload: read,
+  };
+}

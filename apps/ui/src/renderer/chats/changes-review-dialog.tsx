@@ -32,6 +32,7 @@ import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { buildChangesTree, type ChangeTreeNode } from './changes-tree';
+import { CommitsFold } from './commits-fold';
 import { folderName } from './directory-select';
 import { PullRequestAccessNote } from './pull-request-access';
 import {
@@ -68,6 +69,7 @@ interface ReviewFile {
 }
 
 interface SectionPullRequest {
+  ref: PullRequestRef;
   heading: string;
   url: string;
   title: string | null;
@@ -77,6 +79,7 @@ interface SectionPullRequest {
 interface FolderSection {
   folder: string;
   primary: boolean;
+  baseSha: string | null;
   upstreamBase: GitChanges['upstreamBase'];
   pullRequest: SectionPullRequest | null;
   files: ReviewFile[];
@@ -120,8 +123,10 @@ function hostSections(
     return {
       folder,
       primary: false,
+      baseSha: null,
       upstreamBase: null,
       pullRequest: {
+        ref,
         heading: pullRequestHeading(ref),
         url: ref.url,
         title,
@@ -188,6 +193,7 @@ export function ChangesReviewDialog({
   open,
   folder,
   startSha,
+  baseSha,
   changes,
   elsewhere = NO_WORK_FOLDERS,
   truncated,
@@ -226,13 +232,18 @@ export function ChangesReviewDialog({
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const [commitsReadTick, setCommitsReadTick] = useState(0);
   useEffect(() => {
     if (!open) {
       return;
     }
     onRefresh();
-    window.addEventListener('focus', onRefresh);
-    return () => window.removeEventListener('focus', onRefresh);
+    const onFocus = (): void => {
+      onRefresh();
+      setCommitsReadTick((tick) => tick + 1);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [open, onRefresh]);
 
   const hostRefs = useMemo(
@@ -258,6 +269,7 @@ export function ChangesReviewDialog({
             {
               folder,
               primary: true,
+              baseSha,
               upstreamBase,
               pullRequest: null,
               files: changes.map((change) => reviewFile(folder, change)),
@@ -265,6 +277,7 @@ export function ChangesReviewDialog({
             ...elsewhere.map((held) => ({
               folder: held.folder,
               primary: false,
+              baseSha: held.baseSha,
               upstreamBase: held.upstreamBase,
               pullRequest: null,
               files: held.changes.map((change) =>
@@ -272,7 +285,7 @@ export function ChangesReviewDialog({
               ),
             })),
           ],
-    [host, fromHost.byKey, folder, changes, elsewhere, upstreamBase],
+    [host, fromHost.byKey, folder, changes, elsewhere, baseSha, upstreamBase],
   );
   const files = useMemo(
     () => sections.flatMap((section) => section.files),
@@ -395,6 +408,7 @@ export function ChangesReviewDialog({
   const refresh = (): void => {
     onRefresh();
     fromHost.refresh();
+    setCommitsReadTick((tick) => tick + 1);
   };
   const title = (
     <div className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-wrap max-sm:gap-y-1">
@@ -582,6 +596,8 @@ export function ChangesReviewDialog({
                   const shown = narrow
                     ? section.files.filter((file) => file === selected)
                     : section.files;
+                  const sectionDrawn =
+                    shown.length > 0 || section.files.length === 0;
                   return (
                     <Fragment key={section.folder}>
                       {section.pullRequest !== null &&
@@ -589,6 +605,12 @@ export function ChangesReviewDialog({
                         <PullRequestHeading
                           pullRequest={section.pullRequest}
                           reading={fromHost.loading}
+                        />
+                      ) : null}
+                      {sectionDrawn ? (
+                        <SectionCommits
+                          section={section}
+                          reloadKey={commitsReadTick}
                         />
                       ) : null}
                       {shown.map((file) => (
@@ -626,6 +648,38 @@ export function ChangesReviewDialog({
         </div>
       </div>
     </Dialog>
+  );
+}
+
+function SectionCommits({
+  section,
+  reloadKey,
+}: {
+  section: FolderSection;
+  reloadKey: number;
+}): React.JSX.Element | null {
+  if (section.pullRequest !== null) {
+    return (
+      <CommitsFold
+        lazy
+        source={{ kind: 'pull-request', ref: section.pullRequest.ref }}
+        reloadKey={reloadKey}
+      />
+    );
+  }
+  if (section.baseSha === null || section.folder === '') {
+    return null;
+  }
+  return (
+    <CommitsFold
+      source={{
+        kind: 'folder',
+        folder: section.folder,
+        baseSha: section.baseSha,
+      }}
+      place={section.primary ? null : folderName(section.folder)}
+      reloadKey={reloadKey}
+    />
   );
 }
 

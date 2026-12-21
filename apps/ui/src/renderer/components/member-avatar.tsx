@@ -249,6 +249,7 @@ export function AvatarStack({
   size = 24,
   ringClassName = 'ring-background',
   className,
+  title,
 }: {
   people: readonly AvatarPerson[];
   /** How many there are in all, when `people` is only the first few. */
@@ -258,12 +259,17 @@ export function AvatarStack({
   /** The ring colour — the surface the stack sits on. */
   ringClassName?: string;
   className?: string;
+  /** One hover text for the whole stack, in place of each face's own name. */
+  title?: string;
 }): React.JSX.Element {
   const shown = people.slice(0, max);
   const rest = Math.max((total ?? people.length) - shown.length, 0);
   return (
     <span
       data-slot="avatar-stack"
+      role={title === undefined ? undefined : 'img'}
+      aria-label={title}
+      title={title}
       className={cn(stackVariants({ size }), className)}>
       {shown.map((person) => (
         <MemberAvatar
@@ -272,6 +278,7 @@ export function AvatarStack({
           avatar={person.avatar}
           colorKey={person.key}
           size={size}
+          title={title === undefined ? undefined : ''}
           className={cn(
             person.working
               ? 'ring-[3.5px] ring-info'

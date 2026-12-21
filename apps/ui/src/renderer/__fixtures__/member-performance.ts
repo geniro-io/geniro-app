@@ -169,7 +169,7 @@ export const ENGINEER: TeamStatsMember = {
   turns: 190,
   workedMs: 32_400_000,
   measuredWorkedMs: 0,
-  commits: 0,
+  commits: 14,
   runs: 8,
   perRun: {
     costUsd: { min: 2.1, median: 3.4, max: 6.8 },

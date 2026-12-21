@@ -4,11 +4,15 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
+  CommitEntry,
+  CommitList,
   FileLines,
   GitChange,
+  PullRequestCommits,
   PullRequestRef,
   ReadFileLinesRequest,
 } from '../../shared/contracts';
+import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
@@ -248,9 +252,22 @@ afterEach(async () => {
   }
 });
 
+const listCommits =
+  vi.fn<(dir: string, baseSha: string) => Promise<CommitList>>();
+const getPullRequestCommits =
+  vi.fn<(refs: readonly PullRequestRef[]) => Promise<PullRequestCommits[]>>();
+
 beforeEach(() => {
   history.replaceState(null, '');
   localStorage.clear();
+  listCommits.mockReset();
+  listCommits.mockResolvedValue({
+    commits: [],
+    truncated: false,
+    unavailableReason: null,
+  });
+  getPullRequestCommits.mockReset();
+  window.geniro = createPreloadStub({ listCommits, getPullRequestCommits });
 });
 
 function text(): string {
@@ -1423,5 +1440,150 @@ describe('ChangesReviewDialog — the review note', () => {
 
     expect(renderCounts.buttons).toBe(before);
     expect(note.value).toBe('abc');
+  });
+});
+
+describe('ChangesReviewDialog — the commits of each group', () => {
+  const WORKTREE = '/repo/.claude/worktrees/cw-1256-padding';
+  const WORKTREE_BASE = 'c'.repeat(40);
+  const COMMIT: CommitEntry = {
+    sha: 'e'.repeat(40),
+    authorName: 'Ada Lovelace',
+    authorEmail: 'ada@example.com',
+    committedAt: '2026-11-24T10:00:00.000Z',
+    subject: 'feat: pad the total',
+    coAuthors: [],
+    agentLine: null,
+    signature: 'none',
+  };
+  const answered = (commits: CommitEntry[]): CommitList => ({
+    commits,
+    truncated: false,
+    unavailableReason: null,
+  });
+  const foldHeads = (): string[] =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="commits-fold"] > button',
+      ),
+    ].map((head) => head.textContent ?? '');
+
+  it('reads the thread’s folder past the base its changes are measured against and folds the commits', async () => {
+    listCommits.mockResolvedValue(answered([COMMIT]));
+    await mount(screen());
+
+    expect(listCommits).toHaveBeenCalledExactlyOnceWith(FOLDER, BASE);
+    expect(foldHeads()).toEqual(['Commits (1)']);
+    expect(document.querySelector('[data-slot="commit-row"]')).toBeNull();
+
+    await press(
+      document.querySelector<HTMLElement>(
+        '[data-slot="commits-fold"] > button',
+      )!,
+    );
+
+    expect(
+      document.querySelector('[data-slot="commit-row"]')?.textContent,
+    ).toContain('feat: pad the total');
+  });
+
+  it('reads a worktree past the base of its own and names it', async () => {
+    await mount(
+      screen({
+        elsewhere: [
+          {
+            folder: WORKTREE,
+            changes: [FILE_A],
+            upstreamBase: null,
+            baseSha: WORKTREE_BASE,
+          },
+        ],
+      }),
+    );
+
+    expect(listCommits.mock.calls).toEqual([
+      [FOLDER, BASE],
+      [WORKTREE, WORKTREE_BASE],
+    ]);
+    expect(foldHeads()).toEqual([
+      'Commits (0)',
+      'Commits (0)in cw-1256-padding',
+    ]);
+  });
+
+  it('draws no fold for a folder whose base could not be read', async () => {
+    await mount(screen({ baseSha: null }));
+
+    expect(listCommits).not.toHaveBeenCalled();
+    expect(foldHeads()).toEqual([]);
+  });
+
+  it('reads the commits again on the Refresh press', async () => {
+    await mount(screen());
+
+    await act(async () => {
+      document
+        .querySelector<HTMLButtonElement>('[aria-label="Refresh"]')!
+        .click();
+    });
+
+    expect(listCommits).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the fold on a phone-width screen', async () => {
+    stubViewport(true);
+    listCommits.mockResolvedValue(answered([COMMIT]));
+    await mount(screen());
+
+    expect(foldHeads()).toEqual(['Commits (1)']);
+  });
+
+  it('asks the host for a pull request’s commits only when its fold is opened', async () => {
+    const ref: PullRequestRef = {
+      owner: 'acme',
+      repo: 'web',
+      number: 2,
+      url: 'https://github.com/acme/web/pull/2',
+    };
+    getPullRequestCommits.mockResolvedValue([
+      { ref, ...answered([COMMIT, { ...COMMIT, sha: 'f'.repeat(40) }]) },
+    ]);
+    window.geniro = createPreloadStub({
+      getPullRequestChanges: async (refs) =>
+        refs.map((one) => ({
+          ref: one,
+          changes: [FILE_A],
+          truncated: false,
+          unavailableReason: null,
+        })),
+      listCommits,
+      getPullRequestCommits,
+    });
+    await mount(
+      screen({
+        changes: [],
+        unavailableReason: 'git could not read this folder’s changes.',
+        host: {
+          pullRequests: [{ ref, title: 'Pad the total' }],
+          omitted: 0,
+          summary: { files: 1, added: 2, removed: 1 },
+          partial: false,
+          note: null,
+        },
+      }),
+    );
+
+    expect(getPullRequestCommits).not.toHaveBeenCalled();
+    expect(listCommits).not.toHaveBeenCalled();
+    expect(foldHeads()).toEqual(['Commits']);
+
+    await press(
+      document.querySelector<HTMLElement>(
+        '[data-slot="commits-fold"] > button',
+      )!,
+    );
+
+    expect(getPullRequestCommits).toHaveBeenCalledExactlyOnceWith([ref]);
+    expect(foldHeads()).toEqual(['Commits (2)']);
   });
 });

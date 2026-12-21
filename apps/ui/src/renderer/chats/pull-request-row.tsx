@@ -10,6 +10,7 @@ import {
 import type {
   PullRequestChecks,
   PullRequestInfo,
+  PullRequestRef,
   PullRequestRefResult,
 } from '../../shared/contracts';
 import {
@@ -22,8 +23,11 @@ import { DiffFigures } from '../components/diff-figures';
 import { type MarkState, StateGlyph } from '../components/state-mark';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useSeen } from '../components/use-seen';
 import { ChatLink, ChatPanelLinkRow } from './browser/chat-link';
 import { pullRequestAccessText } from './pull-request-access';
+import { PullRequestCommitters } from './pull-request-committers';
+import { useRunCommitMembersContext } from './run-commit-members';
 import {
   AcceptanceIcon,
   AcceptanceLabel,
@@ -153,15 +157,20 @@ function sizeSentence(pullRequest: PullRequestInfo): string {
  */
 function PullRequestMeta({
   name,
+  pullRequestRef,
   pullRequest,
   outcome,
 }: {
   name: string;
+  pullRequestRef: PullRequestRef;
   pullRequest: PullRequestInfo;
   outcome: PullRequestOutcome | null;
 }): React.JSX.Element {
+  const { ref, seen } = useSeen<HTMLSpanElement>(
+    useRunCommitMembersContext() !== null,
+  );
   return (
-    <span className="flex items-baseline gap-2">
+    <span ref={ref} className="flex items-baseline gap-2">
       <span className="tabular-nums text-foreground/80">{name}</span>
       {outcome === null ? null : (
         <span className="self-center">
@@ -178,6 +187,7 @@ function PullRequestMeta({
       {pullRequest.state === 'open' ? (
         <PullRequestChecksMark checks={pullRequest.checks} />
       ) : null}
+      <PullRequestCommitters pullRequest={pullRequestRef} active={seen} />
     </span>
   );
 }
@@ -299,6 +309,7 @@ export function ThreadPullRequestRow({
       detail={
         <PullRequestMeta
           name={name}
+          pullRequestRef={ref}
           pullRequest={pullRequest}
           outcome={outcome}
         />

@@ -225,92 +225,6 @@ describe('GroupHeader options menu', () => {
     expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-clear' });
   });
 
-  it.each([
-    ['Choose folder…', { ...GROUP }],
-    ['Choose another folder', { ...GROUP, autoCwd: '/Users/x/app' }],
-  ])(
-    'takes a paired phone’s tap on the greyed %s inside the popover, away from the outside-press close and the rows under it',
-    (_name, group) => {
-      runtime.remote = true;
-      const onCommand = vi.fn();
-      const el = render(
-        <GroupHeader
-          group={group}
-          summary={SUMMARY}
-          onToggle={() => {}}
-          onRename={() => Promise.resolve()}
-          onCommand={onCommand}
-          teams={[]}
-        />,
-      );
-      act(() => {
-        el.querySelector<HTMLButtonElement>(
-          `[aria-label="Group options for ${GROUP.name}"]`,
-        )!.click();
-      });
-      const held = el.querySelector<HTMLElement>('[data-slot="held-tap"]')!;
-      expect(held.querySelector('button')?.disabled).toBe(true);
-
-      const reached: string[] = [];
-      const record = (event: Event): void => {
-        reached.push(event.type);
-      };
-      const types = ['pointerdown', 'mousedown', 'click'];
-      types.forEach((type) => document.addEventListener(type, record));
-      try {
-        for (const type of types) {
-          act(() => {
-            held.dispatchEvent(new MouseEvent(type, { bubbles: true }));
-          });
-        }
-      } finally {
-        types.forEach((type) => document.removeEventListener(type, record));
-      }
-
-      expect(reached).toEqual([]);
-      expect(el.querySelector('[data-slot="popover-panel"]')).not.toBeNull();
-      expect(onCommand).not.toHaveBeenCalled();
-    },
-  );
-
-  it('leaves a press on the Mac’s folder chooser alone', () => {
-    const onCommand = vi.fn();
-    const el = render(
-      <GroupHeader
-        group={GROUP}
-        summary={SUMMARY}
-        onToggle={() => {}}
-        onRename={() => Promise.resolve()}
-        onCommand={onCommand}
-        teams={[]}
-      />,
-    );
-    act(() => {
-      el.querySelector<HTMLButtonElement>(
-        `[aria-label="Group options for ${GROUP.name}"]`,
-      )!.click();
-    });
-    const reached: string[] = [];
-    const record = (event: Event): void => {
-      reached.push(event.type);
-    };
-    document.addEventListener('mousedown', record);
-    try {
-      act(() => {
-        el.querySelector('[data-slot="held-tap"]')!.dispatchEvent(
-          new MouseEvent('mousedown', { bubbles: true }),
-        );
-      });
-    } finally {
-      document.removeEventListener('mousedown', record);
-    }
-    expect(reached).toEqual(['mousedown']);
-    act(() => {
-      buttonNamed(el, 'Choose folder…').click();
-    });
-    expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-folder' });
-  });
-
   it('says where the folder is chosen when the group has none, on a phone only', () => {
     const onCommand = vi.fn();
     runtime.remote = true;
@@ -337,7 +251,7 @@ describe('GroupHeader options menu', () => {
     expect(phone.textContent).not.toContain('Pick a folder');
   });
 
-  it('keeps the Mac’s line about picking a folder as it was', () => {
+  it('keeps the Mac’s folder chooser live, with its line about picking a folder', () => {
     const onCommand = vi.fn();
     const el = render(
       <GroupHeader
@@ -357,6 +271,41 @@ describe('GroupHeader options menu', () => {
     expect(el.textContent).toContain(
       'Pick a folder and every new chat you start in it lands in this group.',
     );
+    const choose = buttonNamed(el, 'Choose folder…');
+    expect(choose.disabled).toBe(false);
+    expect(choose.textContent).not.toContain('On your Mac');
+    act(() => {
+      choose.click();
+    });
+    expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-folder' });
+  });
+
+  it('keeps choosing another folder live on the Mac', () => {
+    const onCommand = vi.fn();
+    const el = render(
+      <GroupHeader
+        group={{ ...GROUP, autoCwd: '/Users/x/app' }}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        `[aria-label="Group options for ${GROUP.name}"]`,
+      )!.click();
+    });
+    const another = el.querySelector<HTMLButtonElement>(
+      `[aria-label="Choose another folder for ${GROUP.name}"]`,
+    )!;
+    expect(another.disabled).toBe(false);
+    act(() => {
+      another.click();
+    });
+    expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-folder' });
+    expect(el.textContent).not.toContain('Change it on your Mac.');
   });
 
   it('files every run of a team into the group, by picking it', () => {

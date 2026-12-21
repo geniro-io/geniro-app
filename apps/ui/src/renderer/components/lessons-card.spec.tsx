@@ -849,6 +849,64 @@ describe('LessonsCard — a save refused as like other entries', () => {
 });
 
 describe('LessonsCard — a refines or broken-again lesson in memory', () => {
+  it('offers Save, never Update rule, once the daemon says the entry it refines is filed in another scope', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const onUpdateRule = vi.fn(async () => undefined);
+    const el = await render({
+      lessons: [LESSON_REFINES],
+      otherScope: { [LESSON_REFINES.id]: true },
+      onSave,
+      onUpdateRule,
+    });
+
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).not.toContain('Update m12');
+    await press(primaryButton(el));
+
+    expect(onSave).toHaveBeenCalledWith(LESSON_REFINES.id, {
+      target: LESSON_REFINES.target,
+    });
+    expect(onUpdateRule).not.toHaveBeenCalled();
+  });
+
+  it('swaps a primary Update m12 for a working Save when the daemon answers after the card was drawn', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const props = {
+      look: LOOK,
+      outcomes: {},
+      reflection: REFLECTION_FOOTER,
+      lessons: [LESSON_REFINES],
+      onSave,
+      onUpdateRule: vi.fn(async () => undefined),
+    };
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(<LessonsCard {...props} />);
+    });
+    expect(primaryButton(container).textContent).toBe('Update m12');
+
+    await act(async () => {
+      root!.render(
+        <LessonsCard {...props} otherScope={{ [LESSON_REFINES.id]: true }} />,
+      );
+    });
+
+    expect(primaryButton(container).textContent).toBe('Save');
+    expect(primaryButton(container).disabled).toBe(false);
+    await press(primaryButton(container));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps Update rule for an entry the daemon does not flag', async () => {
+    const el = await render({
+      lessons: [LESSON_REFINES],
+      otherScope: { [LESSON_REFINES.id]: false },
+      onUpdateRule: vi.fn(async () => undefined),
+    });
+
+    expect(primaryButton(el).textContent).toBe('Update m12');
+  });
+
   it('names the similar entries an Update was refused for, and updates again past exactly those', async () => {
     const onUpdateRule = vi
       .fn<NonNullable<LessonsCardProps['onUpdateRule']>>()

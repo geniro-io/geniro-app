@@ -142,6 +142,12 @@ export interface LessonsCardProps {
    * already in the memory index; a lesson it does not name reads `moveUpOf`.
    */
   moveUps?: Readonly<Record<string, LessonMoveUpPlace | null>> | null;
+  /**
+   * The daemon's word per lesson id on whether the entry it names is filed
+   * outside the scope it aims at, which only the daemon can tell; a lesson it
+   * does not name keeps its Update rule.
+   */
+  otherScope?: Readonly<Record<string, boolean>> | null;
   onSave?: (proposalId: string, request: LessonSaveRequest) => Promise<void>;
   onReject?: (proposalId: string, reason: string | null) => Promise<void>;
   onUpdateRule?: (proposalId: string, edit: LessonRuleEdit) => Promise<void>;
@@ -498,6 +504,14 @@ function pickerGroups(choices: readonly TargetChoice[]): MenuGroup[] {
  * index, the least-reaching step; the project's instructions stay a target in
  * the menu. Twin of the daemon's `moveUpOf`.
  */
+export function namesMemoryEntry(lesson: LessonView): boolean {
+  return (
+    lesson.dedup.verdict !== 'new' &&
+    lesson.dedup.handle !== null &&
+    lesson.target.kind === 'memory'
+  );
+}
+
 export function moveUpOf(lesson: LessonView): LessonMoveUpPlace | null {
   if (
     lesson.dedup.verdict !== 'broken_again' ||
@@ -509,17 +523,23 @@ export function moveUpOf(lesson: LessonView): LessonMoveUpPlace | null {
   return 'memory_index';
 }
 
-function dedupLabel(dedup: LessonView['dedup']): string {
-  switch (dedup.verdict) {
-    case 'new':
-      return 'New';
-    case 'refines':
-      return dedup.handle === null ? 'Refines' : `Refines ${dedup.handle}`;
-    case 'broken_again':
-      return dedup.handle === null
-        ? 'Broken again'
-        : `Broken again ${dedup.handle}`;
-  }
+function dedupLabel(
+  dedup: LessonView['dedup'],
+  entryOtherScope: boolean,
+): string {
+  const label = ((): string => {
+    switch (dedup.verdict) {
+      case 'new':
+        return 'New';
+      case 'refines':
+        return dedup.handle === null ? 'Refines' : `Refines ${dedup.handle}`;
+      case 'broken_again':
+        return dedup.handle === null
+          ? 'Broken again'
+          : `Broken again ${dedup.handle}`;
+    }
+  })();
+  return entryOtherScope ? `${label} (another scope)` : label;
 }
 
 function footerText(view: LessonsReflectionView, look: LessonsLook): string {
@@ -610,6 +630,7 @@ export function LessonsCard({
   places = EVERY_PLACE,
   readDocuments = null,
   moveUps = null,
+  otherScope = null,
   onSave,
   onReject,
   onUpdateRule,
@@ -680,6 +701,7 @@ export function LessonsCard({
                 ? (moveUps[lesson.id] ?? null)
                 : moveUpOf(lesson)
             }
+            entryOtherScope={otherScope?.[lesson.id] ?? false}
             readDocuments={readDocuments}
             onSave={onSave}
             onReject={onReject}
@@ -1268,6 +1290,7 @@ export function LessonRow({
   lesson,
   places,
   moveUp,
+  entryOtherScope = false,
   readDocuments = null,
   source = null,
   onSave,
@@ -1282,6 +1305,8 @@ export function LessonRow({
   lesson: LessonView;
   places: LessonPlaces;
   moveUp: LessonMoveUpPlace | null;
+  /** The entry the lesson names is filed outside the scope it aims at: Update rule would be refused, so only Save is offered. */
+  entryOtherScope?: boolean;
   /** How the project's instructions would stand with this lesson's line, where the daemon measured it. */
   instructionsRoom?: LessonInstructionsRoom | null;
   readDocuments?: LessonDocumentsReader | null;
@@ -1298,7 +1323,9 @@ export function LessonRow({
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const refines =
-    lesson.dedup.verdict === 'refines' && lesson.target.kind === 'memory';
+    lesson.dedup.verdict === 'refines' &&
+    lesson.target.kind === 'memory' &&
+    !entryOtherScope;
   const [choice, setChoice] = useState(() =>
     refines
       ? UPDATE_CHOICE
@@ -1337,7 +1364,8 @@ export function LessonRow({
         ? 'moveUp'
         : 'save';
   const destination =
-    choice === MOVE_UP_CHOICE && moveUp === null
+    (choice === MOVE_UP_CHOICE && moveUp === null) ||
+    (choice === UPDATE_CHOICE && updateLabel === null)
       ? targetKey(lesson.target)
       : choice;
   const selected = usable.find((option) => option.key === destination);
@@ -1704,7 +1732,7 @@ export function LessonRow({
           {lesson.dedup.verdict === 'new' ? null : (
             <>
               <MetaDot />
-              <span>{dedupLabel(lesson.dedup)}</span>
+              <span>{dedupLabel(lesson.dedup, entryOtherScope)}</span>
             </>
           )}
           <MetaDot />
@@ -1823,7 +1851,7 @@ export function LessonRow({
         {lesson.dedup.verdict === 'new' ? null : (
           <>
             <MetaDot />
-            <span>{dedupLabel(lesson.dedup)}</span>
+            <span>{dedupLabel(lesson.dedup, entryOtherScope)}</span>
           </>
         )}
       </div>

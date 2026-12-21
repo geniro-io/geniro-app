@@ -11,6 +11,7 @@ import { CommandCenterThreadStart } from '../../../v1/command-center/entity/comm
 import { KnowledgeDocument } from '../../../v1/knowledge/entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../../v1/lessons/entity/lesson-proposal.entity';
+import { Memory } from '../../../v1/memory/entity/memory.entity';
 import { Project } from '../../../v1/projects/entity/project.entity';
 import { CallContext } from '../../../v1/runs/entity/call-context.entity';
 import { Goal } from '../../../v1/runs/entity/goal.entity';
@@ -74,6 +75,7 @@ export async function standFixtureDb() {
         MemberCommit,
         UiSurface,
         LessonProposal,
+        Memory,
         Schedule,
       ],
       allowGlobalContext: true,

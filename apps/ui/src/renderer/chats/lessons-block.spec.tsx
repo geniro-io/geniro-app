@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   LESSON_BROKEN_AGAIN,
   LESSON_CORRECTION,
+  LESSON_REFINES,
 } from '../__fixtures__/lessons';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { mountRoots } from '../__tests__/mount-into-document';
@@ -140,6 +141,53 @@ function shownText(el: HTMLElement): string {
   return [el.textContent ?? '', ...tips].join('\n');
 }
 
+const REFINES_ENTRY: LessonsEntry = {
+  ...ENTRY,
+  card: { ...ENTRY.card, proposals: [LESSON_REFINES] },
+};
+
+describe('LessonsBlock — Update rule', () => {
+  it('replaces Update with Save once the daemon says the refined entry is filed in another scope', async () => {
+    const api = lessonsApi({
+      listLessonProposals: vi.fn(async () => ({
+        proposals: [
+          { id: LESSON_REFINES.id, moveUp: null, entryOtherScope: true },
+        ],
+      })),
+      updateLessonRule: vi.fn(async () => ({})),
+    });
+    const el = await render(api, REFINES_ENTRY);
+
+    expect(api.listLessonProposals).toHaveBeenCalledWith({
+      status: 'proposed,check_failed',
+      sourceRunId: 'run-1',
+    });
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(shownText(el)).not.toContain('Update m12');
+
+    await press(primaryButton(el));
+
+    expect(api.updateLessonRule).not.toHaveBeenCalled();
+    expect(api.saveLesson).toHaveBeenCalledWith({
+      proposalId: LESSON_REFINES.id,
+      saveLessonDto: { target: LESSON_REFINES.target },
+    });
+  });
+
+  it('keeps Update while the daemon says the entry is in the lesson’s own scope', async () => {
+    const api = lessonsApi({
+      listLessonProposals: vi.fn(async () => ({
+        proposals: [
+          { id: LESSON_REFINES.id, moveUp: null, entryOtherScope: false },
+        ],
+      })),
+    });
+    const el = await render(api, REFINES_ENTRY);
+
+    expect(primaryButton(el).textContent).toBe('Update m12');
+  });
+});
+
 describe('LessonsBlock — Move up', () => {
   it('asks the daemon whether a broken-again lesson can still move up, for the open thread', async () => {
     const api = lessonsApi({
@@ -189,7 +237,7 @@ describe('LessonsBlock — Move up', () => {
     });
   });
 
-  it('asks the daemon nothing when no lesson could move up', async () => {
+  it('asks the daemon nothing when no lesson names an entry', async () => {
     const api = lessonsApi({
       listLessonProposals: vi.fn(async () => ({ proposals: [] })),
     });

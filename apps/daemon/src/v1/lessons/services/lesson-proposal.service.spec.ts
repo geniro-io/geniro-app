@@ -1700,3 +1700,94 @@ describe('LessonProposalService.reflectionFacts for the check', () => {
     });
   });
 });
+
+describe('LessonProposalService wire: a refined entry in another scope', () => {
+  const GLOBAL_TARGET = JSON.stringify({
+    kind: 'memory',
+    scope: 'global',
+    type: 'feedback',
+  });
+  const refines = JSON.stringify({ verdict: 'refines', handle: 'm7' });
+  const brokenAgain = JSON.stringify({ verdict: 'broken_again', handle: 'm7' });
+
+  async function wireOf(
+    row: LessonProposal,
+    entry: Record<string, unknown> | null,
+  ) {
+    const f = build(null, undefined, entry);
+    f.proposals.list.mockResolvedValueOnce([row]);
+    const [wire] = await f.service.list({});
+    return wire!;
+  }
+
+  it('flags a waiting lesson aimed at global memory that refines a project entry, so the card offers no Update rule that would be refused', async () => {
+    const wire = await wireOf(
+      proposal({ target: GLOBAL_TARGET, dedup: refines }),
+      FILED_ENTRY,
+    );
+
+    expect(wire.entryOtherScope).toBe(true);
+  });
+
+  it('flags the other direction too: a project lesson that refines a global entry', async () => {
+    const wire = await wireOf(proposal({ dedup: refines }), {
+      ...FILED_ENTRY,
+      projectId: null,
+    });
+
+    expect(wire.entryOtherScope).toBe(true);
+  });
+
+  it('does not flag a lesson whose entry is filed where the lesson aims', async () => {
+    const wire = await wireOf(proposal({ dedup: refines }), FILED_ENTRY);
+
+    expect(wire.entryOtherScope).toBe(false);
+  });
+
+  it('does not flag a new lesson, a decided one or one whose entry is gone', async () => {
+    const aimedAtGlobal = { target: GLOBAL_TARGET };
+    const fresh = await wireOf(
+      proposal({
+        ...aimedAtGlobal,
+        dedup: JSON.stringify({ verdict: 'new', handle: null }),
+      }),
+      FILED_ENTRY,
+    );
+    const decided = await wireOf(
+      proposal({
+        ...aimedAtGlobal,
+        dedup: refines,
+        status: 'saved',
+        resultRef: 'm7',
+      }),
+      FILED_ENTRY,
+    );
+    const gone = await wireOf(
+      proposal({ ...aimedAtGlobal, dedup: refines }),
+      null,
+    );
+
+    expect([fresh, decided, gone].map((wire) => wire.entryOtherScope)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it('offers no Move up for a rule broken again whose entry is filed in another scope, since Move up would be refused', async () => {
+    const elsewhere = await wireOf(
+      proposal({ target: GLOBAL_TARGET, dedup: brokenAgain }),
+      { ...FILED_ENTRY, indexed: false },
+    );
+    const here = await wireOf(proposal({ dedup: brokenAgain }), {
+      ...FILED_ENTRY,
+      indexed: false,
+    });
+
+    expect([elsewhere.moveUp, elsewhere.entryOtherScope]).toEqual([null, true]);
+    expect([here.moveUp, here.entryOtherScope]).toEqual([
+      'memory_index',
+      false,
+    ]);
+  });
+});

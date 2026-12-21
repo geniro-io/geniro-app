@@ -158,14 +158,14 @@ export class LessonProposalService {
       rows.map((row) => row.sourceRunId),
       em,
     );
-    const moveUps = await this.moveUpsOf(rows);
+    const named = await this.namedEntriesOf(rows);
     const pending = await this.pendingEntriesOf(rows);
     const rooms = await this.instructionsRoomsOf(rows);
     return rows.map((row) =>
       toWire(
         row,
         existing.has(row.sourceRunId),
-        moveUps.get(row.id) ?? null,
+        named.get(row.id) ?? NO_NAMED_ENTRY,
         pending.has(row.id),
         rooms.get(row.id) ?? null,
       ),
@@ -567,17 +567,8 @@ export class LessonProposalService {
     row: LessonProposal,
     em: EntityManager,
   ): Promise<LessonProposalWire> {
-    const existing = await this.runDao.existingIds([row.sourceRunId], em);
-    const moveUps = await this.moveUpsOf([row]);
-    const pending = await this.pendingEntriesOf([row]);
-    const rooms = await this.instructionsRoomsOf([row]);
-    return toWire(
-      row,
-      existing.has(row.sourceRunId),
-      moveUps.get(row.id) ?? null,
-      pending.has(row.id),
-      rooms.get(row.id) ?? null,
-    );
+    const [wire] = await this.wiresOf([row], em);
+    return wire!;
   }
 
   /** The lessons whose own memory entry still waits for the user's review. */
@@ -597,22 +588,36 @@ export class LessonProposalService {
     return pending;
   }
 
-  private async moveUpsOf(
+  /**
+   * What the entry a refining or broken-again lesson names lets the card
+   * offer: "Move up" while the entry is outside the index, and neither it nor
+   * "Update rule" once the entry is filed outside the lesson's scope.
+   */
+  private async namedEntriesOf(
     rows: readonly LessonProposal[],
-  ): Promise<Map<string, LessonMoveUpPlace>> {
-    const places = new Map<string, LessonMoveUpPlace>();
+  ): Promise<Map<string, NamedEntry>> {
+    const named = new Map<string, NamedEntry>();
     for (const row of rows) {
-      const place = moveUpOf(row);
       const handle = dedupOf(row).handle;
-      if (place === null || handle === null) {
+      const place = moveUpOf(row);
+      const asksUpdate =
+        isWaitingStatus(row.status) &&
+        dedupOf(row).verdict !== 'new' &&
+        targetOf(row).kind === 'memory';
+      if (handle === null || (place === null && !asksUpdate)) {
         continue;
       }
       const entry = await this.entryByHandle(handle);
-      if (entry !== null && !entry.indexed) {
-        places.set(row.id, place);
+      if (entry === null) {
+        continue;
       }
+      const otherScope = asksUpdate && !entryInTargetPlace(row, entry);
+      named.set(row.id, {
+        moveUp: place !== null && !entry.indexed && !otherScope ? place : null,
+        otherScope,
+      });
     }
-    return places;
+    return named;
   }
 
   /**
@@ -884,14 +889,28 @@ export function ruleLine(rule: string): string {
   return `- ${rule.trim().replace(/\s*\n\s*/g, ' ')}`;
 }
 
+interface NamedEntry {
+  moveUp: LessonMoveUpPlace | null;
+  otherScope: boolean;
+}
+
+const NO_NAMED_ENTRY: NamedEntry = { moveUp: null, otherScope: false };
+
+function entryInTargetPlace(
+  row: LessonProposal,
+  entry: { projectId: string | null; teamSlug: string | null },
+): boolean {
+  const target = targetOf(row);
+  const expected =
+    target.kind === 'memory' ? instructionPlace(target.scope, row) : undefined;
+  return expected !== undefined && samePlace(expected, entry);
+}
+
 function assertEntryScope(
   row: LessonProposal,
   entry: { projectId: string | null; teamSlug: string | null },
 ): void {
-  const target = targetOf(row);
-  const expected =
-    target.kind === 'memory' ? instructionPlace(target.scope, row) : undefined;
-  if (!expected || !samePlace(expected, entry)) {
+  if (!entryInTargetPlace(row, entry)) {
     throw new ConflictException(
       'LESSON_DIFFERENT_SCOPE',
       'The original entry belongs to another scope. Save the rule separately in the intended place.',
@@ -1072,7 +1091,7 @@ function autoAppliedOf(row: LessonProposal): LessonAutoApplied | null {
 function toWire(
   row: LessonProposal,
   sourceExists: boolean,
-  moveUp: LessonMoveUpPlace | null,
+  named: NamedEntry,
   memoryPending: boolean,
   instructionsRoom: LessonInstructionsRoom | null,
 ): LessonProposalWire {
@@ -1099,7 +1118,8 @@ function toWire(
     resultRef: row.resultRef,
     places: placesOf(row),
     instructionsRoom,
-    moveUp,
+    moveUp: named.moveUp,
+    entryOtherScope: named.otherScope,
     undoable: ownsEntry(row) || autoAppliedOf(row) !== null,
     memoryPending,
     sourceExists,

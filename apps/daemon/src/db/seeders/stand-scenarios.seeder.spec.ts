@@ -44,6 +44,7 @@ import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command
 import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
+import { Memory } from '../../v1/memory/entity/memory.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
@@ -2315,7 +2316,7 @@ describe('StandScenariosSeeder', () => {
       expect(textOf(reply as Item)).toBe('Notes are ready for review.');
     });
 
-    it('holds three lessons waiting for review, from two threads', async () => {
+    it('holds four lessons waiting for review, from two threads', async () => {
       await seed(['command-center']);
       const lessons = await db.em
         .fork()
@@ -2324,8 +2325,25 @@ describe('StandScenariosSeeder', () => {
         'proposed',
         'proposed',
         'proposed',
+        'proposed',
       ]);
       expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(2);
+    });
+
+    it('holds a global lesson that refines a project entry, the shape whose Update rule is refused', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      const lesson = await em.findOneOrFail(LessonProposal, {
+        id: `${PREFIX}cc-lesson-bulk-removal`,
+      });
+      const entry = await em.findOneOrFail(Memory, { handle: 957 });
+
+      expect(JSON.parse(lesson.target)).toMatchObject({ scope: 'global' });
+      expect(JSON.parse(lesson.dedup)).toEqual({
+        verdict: 'refines',
+        handle: 'm957',
+      });
+      expect(entry.projectId).toBe(lesson.projectId);
     });
 
     it('opens a cursor sign-in notice on the manager chat that nothing has resolved', async () => {

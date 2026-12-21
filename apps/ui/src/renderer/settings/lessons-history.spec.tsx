@@ -51,6 +51,7 @@ function wire(overrides: Partial<LessonProposal>): LessonProposal {
     places: { project: true, team: false, projectId: 'proj-1', members: [] },
     instructionsRoom: null,
     moveUp: null,
+    entryOtherScope: false,
     undoable: false,
     memoryPending: false,
     sourceExists: true,

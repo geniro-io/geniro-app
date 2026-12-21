@@ -643,6 +643,11 @@ export const LessonProposalWireSchema = z
       .describe(
         'Where "Move up" would put a rule that was broken again; null when it does not apply or its entry is already in the index',
       ),
+    entryOtherScope: z
+      .boolean()
+      .describe(
+        'A waiting lesson that refines, or was broken again for, a memory entry filed outside the scope the lesson aims at, so neither Update rule nor Move up is applied to it; false otherwise, and for a lesson whose entry is gone',
+      ),
     undoable: z
       .boolean()
       .describe(

@@ -11,7 +11,7 @@ import {
   type LessonsLook,
   type LessonsReflectionView,
   type LessonView,
-  moveUpOf,
+  namesMemoryEntry,
 } from '../components/lessons-card';
 import type { DaemonApis } from '../daemon-api';
 import { formatDuration } from '../stats/stats-format';
@@ -76,26 +76,31 @@ function useRunFacts(
   return facts;
 }
 
+interface LiveEntryFacts {
+  moveUps: Readonly<Record<string, LessonMoveUpPlace | null>>;
+  otherScope: Readonly<Record<string, boolean>>;
+}
+
 /**
- * The daemon's "Move up" for each undecided lesson that could move up, read
- * once its card is drawn: only the daemon knows whether the entry the lesson
- * names is already in the memory index. Null while it has not answered, and
- * when no lesson could move up.
+ * The daemon's word on each undecided lesson that names a memory entry, read
+ * once its card is drawn: only the daemon knows whether that entry is already
+ * in the memory index ("Move up") and whether it is filed outside the scope
+ * the lesson aims at (no "Update rule"). Null while it has not answered, and
+ * when no lesson names an entry.
  */
-function useMoveUps(
+function useLiveEntryFacts(
   api: DaemonApis['lessons'] | null,
   sourceRunId: string | null,
   lessons: readonly LessonView[],
   outcomes: LessonsEntry['outcomes'],
-): Readonly<Record<string, LessonMoveUpPlace | null>> | null {
+): LiveEntryFacts | null {
   const [answer, setAnswer] = useState<{
     key: string;
-    moveUps: Readonly<Record<string, LessonMoveUpPlace | null>>;
+    facts: LiveEntryFacts;
   } | null>(null);
   const key = lessons
     .filter(
-      (lesson) =>
-        outcomes[lesson.id] === undefined && moveUpOf(lesson) !== null,
+      (lesson) => outcomes[lesson.id] === undefined && namesMemoryEntry(lesson),
     )
     .map((lesson) => lesson.id)
     .join(',');
@@ -112,9 +117,17 @@ function useMoveUps(
           if (live) {
             setAnswer({
               key,
-              moveUps: Object.fromEntries(
-                proposals.map((proposal) => [proposal.id, proposal.moveUp]),
-              ),
+              facts: {
+                moveUps: Object.fromEntries(
+                  proposals.map((proposal) => [proposal.id, proposal.moveUp]),
+                ),
+                otherScope: Object.fromEntries(
+                  proposals.map((proposal) => [
+                    proposal.id,
+                    proposal.entryOtherScope,
+                  ]),
+                ),
+              },
             });
           }
         },
@@ -125,7 +138,7 @@ function useMoveUps(
     };
   }, [api, sourceRunId, key]);
 
-  return answer !== null && answer.key === key ? answer.moveUps : null;
+  return answer !== null && answer.key === key ? answer.facts : null;
 }
 
 function footerOf(
@@ -166,7 +179,12 @@ export function LessonsBlock({
   const identities = useContext(AgentIdentityContext);
   const sourceRunId = useContext(ThreadUiMemoryContext);
   const { card } = entry;
-  const moveUps = useMoveUps(api, sourceRunId, card.proposals, entry.outcomes);
+  const facts = useLiveEntryFacts(
+    api,
+    sourceRunId,
+    card.proposals,
+    entry.outcomes,
+  );
   const reflectionFacts = useRunFacts(api, card.reflectionRunId);
   const checkFacts = useRunFacts(api, card.check?.runId ?? null);
   const agentsApi = useContext(AgentsApiContext);
@@ -206,7 +224,8 @@ export function LessonsBlock({
       check={check}
       places={card.places}
       readDocuments={documentsReaderOf(knowledgeApi)}
-      moveUps={moveUps}
+      moveUps={facts?.moveUps ?? null}
+      otherScope={facts?.otherScope ?? null}
       onShowInThread={jump ?? undefined}
       onSave={
         api === null

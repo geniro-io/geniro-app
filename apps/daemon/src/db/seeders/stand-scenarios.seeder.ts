@@ -46,6 +46,7 @@ import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command
 import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
+import { Memory } from '../../v1/memory/entity/memory.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { Item } from '../../v1/runs/entity/item.entity';
@@ -267,6 +268,7 @@ export class StandScenariosSeeder extends Seeder<StandScenariosContext> {
     await em.nativeDelete(LessonProposal, {
       id: { $like: `${STAND_PREFIX}%` },
     });
+    await em.nativeDelete(Memory, { id: { $like: `${STAND_PREFIX}%` } });
     await em.nativeDelete(CommandCenterNotice, {
       id: { $like: `${STAND_PREFIX}%` },
     });
@@ -1195,6 +1197,8 @@ function writeLessonProposal(
     projectId: string;
     title: string;
     type: string;
+    scope?: string;
+    refines?: string;
   },
   at: Date,
 ): void {
@@ -1216,10 +1220,14 @@ function writeLessonProposal(
       evidenceQuote: spec.title,
       target: JSON.stringify({
         kind: 'memory',
-        scope: 'project',
+        scope: spec.scope ?? 'project',
         type: spec.type,
       }),
-      dedup: JSON.stringify({ verdict: 'new', handle: null }),
+      dedup: JSON.stringify(
+        spec.refines === undefined
+          ? { verdict: 'new', handle: null }
+          : { verdict: 'refines', handle: spec.refines },
+      ),
       status: 'proposed',
       rejectReason: null,
       checkRunId: null,
@@ -2367,6 +2375,39 @@ function writeCommandCenter(
       type: 'project',
     },
     at,
+  );
+  writeLessonProposal(
+    em,
+    {
+      id: 'bulk-removal',
+      sourceRunId: 'stand-cc-migrate',
+      sourceTitle: 'Migrate billing webhooks to v2',
+      projectId: app.id,
+      title:
+        'Run bulk worktree removal as a detached script that logs each path.',
+      type: 'feedback',
+      scope: 'global',
+      refines: 'm957',
+    },
+    at,
+  );
+  em.create(
+    Memory,
+    {
+      id: fixtureId('stand-cc-memory-bulk-removal'),
+      handle: 957,
+      title: 'Remove stale worktrees in one pass',
+      body: 'Remove stale worktrees of this project in one pass and list what was removed.',
+      type: 'feedback',
+      projectId: app.id,
+      teamSlug: null,
+      status: 'active',
+      rev: 1,
+      sourceActor: 'user',
+      createdAt: at,
+      updatedAt: at,
+    },
+    { partial: true },
   );
 
   em.create(

@@ -10961,6 +10961,12 @@ export interface LessonProposal {
      */
     moveUp: LessonProposalMoveUpEnum | null;
     /**
+     * A waiting lesson that refines, or was broken again for, a memory entry filed outside the scope the lesson aims at, so neither Update rule nor Move up is applied to it; false otherwise, and for a lesson whose entry is gone
+     * @type {boolean}
+     * @memberof LessonProposal
+     */
+    entryOtherScope: boolean;
+    /**
      * Undo applies: saved to memory as an entry of its own (Edit applies too), or a change filing made by itself to the memory entry it names
      * @type {boolean}
      * @memberof LessonProposal

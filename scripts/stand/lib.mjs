@@ -3,9 +3,12 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -275,6 +278,78 @@ export function writeStandProfileSettings(profile, realAgents = false) {
   );
   if (!realAgents) {
     writeStandAgentsOff(profile);
+  }
+}
+
+const STAND_DENIED_CLAUDE_MCP_SERVERS = ['claude-artifacts', 'claude-in-chrome'];
+
+const STAND_LOGIN_PATHS = [
+  ['Library', 'Keychains'],
+  ['.codex', 'auth.json'],
+];
+
+export const standHomeDir = (profile) => join(profile, 'home');
+
+function unlinkSymlink(path) {
+  try {
+    if (lstatSync(path).isSymbolicLink()) {
+      unlinkSync(path);
+    }
+  } catch {
+    // nothing at that path
+  }
+}
+
+/**
+ * The home every process of a stand runs under, so the CLIs and the daemon read
+ * the MCP servers of this folder and never the Mac's own. Claude's account
+ * connectors and its own artifacts and browser servers come from the login, not
+ * from a config file, so they are denied in the folder's settings. With
+ * `realAgents` the logins the CLIs need (the Keychain, codex's auth file) are
+ * linked in from `realHome`; without it nothing of the Mac's is linked.
+ */
+export function prepareStandHome(
+  profile,
+  { realAgents = false, realHome = homedir() } = {},
+) {
+  const home = standHomeDir(profile);
+  mkdirSync(join(home, '.claude'), { recursive: true });
+  const denied = STAND_DENIED_CLAUDE_MCP_SERVERS.map((serverName) => ({
+    serverName,
+  }));
+  writeFileSync(
+    join(home, '.claude', 'settings.json'),
+    `${JSON.stringify(
+      {
+        deniedMcpServers: denied,
+        permissions: {
+          deny: STAND_DENIED_CLAUDE_MCP_SERVERS.map(
+            (serverName) => `mcp__${serverName}`,
+          ),
+        },
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  removeStandLogins(profile);
+  if (realAgents) {
+    for (const parts of STAND_LOGIN_PATHS) {
+      const target = join(realHome, ...parts);
+      if (existsSync(target)) {
+        const link = join(home, ...parts);
+        mkdirSync(dirname(link), { recursive: true });
+        symlinkSync(target, link);
+      }
+    }
+  }
+  return home;
+}
+
+/** Takes the login links out of a stand's home; a file a CLI wrote there is left. */
+export function removeStandLogins(profile) {
+  for (const parts of STAND_LOGIN_PATHS) {
+    unlinkSymlink(join(standHomeDir(profile), ...parts));
   }
 }
 
@@ -676,6 +751,8 @@ export function standUiEnv(
   const env = withStandMode(
     {
       ...base,
+      HOME: standHomeDir(profile),
+      ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
       GENIRO_UI_USER_DATA: profile,
       GENIRO_USER_DATA: profile,
       GENIRO_PORT: String(daemonPort),

@@ -45,6 +45,7 @@ import {
   parseViteUrl,
   pause,
   pickSlot,
+  prepareStandHome,
   readAllStandStates,
   readProfileSettings,
   readProcessTable,
@@ -80,7 +81,10 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
                     codex and grok that a seed has not stubbed to a stub in <profile>/${STAND_AGENTS_OFF_DIR}/
                     that answers --version and fails every turn with a message, so nothing pressed on the
                     stand (a message, Move stage, Run now) starts a real agent on your account; this flag
-                    spends it, and working-threads needs it unless a seed stubs that agent
+                    spends it, and working-threads needs it unless a seed stubs that agent. Every stand runs
+                    under its own HOME (<profile>/home) with claude's account connectors off, so its agents
+                    and Settings → MCP servers show only the MCP servers of that folder; this flag links the
+                    Mac's Keychain and codex login into it so the real CLIs stay signed in
   --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken`;
 
 const tail = (path, lines = 25) => {
@@ -166,6 +170,7 @@ export function prepareProfile(worktree, slot, values) {
   }
   mkdirSync(profile, { recursive: true });
   writeStandProfileSettings(profile, values['real-agents']);
+  prepareStandHome(profile, { realAgents: values['real-agents'] });
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;
 }

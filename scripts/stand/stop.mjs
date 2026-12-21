@@ -19,6 +19,7 @@ import {
   pause,
   readProcessTable,
   readStandState,
+  removeStandLogins,
   resolveWorktree,
   sameProcess,
   signalList,
@@ -146,6 +147,7 @@ async function main() {
     state?.worktree === worktree
   ) {
     rmSync(standStatePath(worktree), { force: true });
+    removeStandLogins(state.profile);
   }
   const result = {
     worktree,

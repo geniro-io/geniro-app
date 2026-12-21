@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -28,6 +30,8 @@ import {
   parseSlot,
   parseViteUrl,
   pickSlot,
+  prepareStandHome,
+  removeStandLogins,
   isStandAlive,
   protectedReason,
   resolveWorktree,
@@ -42,6 +46,7 @@ import {
   standAgentsOffPath,
   writeStandAgentsOff,
   writeStandProfileSettings,
+  standHomeDir,
   standSettings,
   standUiEnv,
   slotPorts,
@@ -852,6 +857,16 @@ describe('standUiEnv', () => {
     assert.equal(env.GENIRO_PORT, '47625');
   });
 
+  it('runs every process under a home of the stand with the claude account connectors off', () => {
+    const env = standUiEnv(
+      { HOME: '/Users/dev', ENABLE_CLAUDEAI_MCP_SERVERS: 'true' },
+      { ...stand, headless: true },
+    );
+    assert.equal(env.HOME, standHomeDir(stand.profile));
+    assert.notEqual(env.HOME, '/Users/dev');
+    assert.equal(env.ENABLE_CLAUDEAI_MCP_SERVERS, 'false');
+  });
+
   it('marks the daemon as a stand, so it starts nothing by itself', () => {
     assert.equal(
       standUiEnv({}, { ...stand, headless: false }).GENIRO_STAND,
@@ -867,6 +882,91 @@ describe('standUiEnv', () => {
     assert.equal('GENIRO_STAND' in env, false);
     assert.equal(env.GENIRO_USER_DATA, stand.profile);
     assert.equal(env.PATH, '/usr/bin');
+  });
+});
+
+describe('prepareStandHome', () => {
+  const roots = [];
+  const scratch = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stand home '));
+    roots.push(dir);
+    return dir;
+  };
+  const macHome = () => {
+    const realHome = scratch();
+    mkdirSync(join(realHome, 'Library', 'Keychains'), { recursive: true });
+    mkdirSync(join(realHome, '.codex'), { recursive: true });
+    writeFileSync(join(realHome, '.codex', 'auth.json'), '{}');
+    return realHome;
+  };
+  after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+  it('denies the servers a claude login brings, in a home of its own', () => {
+    const profile = scratch();
+    const home = prepareStandHome(profile, { realHome: macHome() });
+    assert.equal(home, standHomeDir(profile));
+    const settings = JSON.parse(
+      readFileSync(join(home, '.claude', 'settings.json'), 'utf8'),
+    );
+    assert.deepEqual(
+      settings.deniedMcpServers.map((entry) => entry.serverName),
+      ['claude-artifacts', 'claude-in-chrome'],
+    );
+    assert.deepEqual(settings.permissions.deny, [
+      'mcp__claude-artifacts',
+      'mcp__claude-in-chrome',
+    ]);
+  });
+
+  it('links nothing of the real home unless the real agents were asked for', () => {
+    const profile = scratch();
+    const home = prepareStandHome(profile, { realHome: macHome() });
+    assert.equal(existsSync(join(home, 'Library')), false);
+    assert.equal(existsSync(join(home, '.codex')), false);
+  });
+
+  it('links the logins in for real agents and takes them out again', () => {
+    const profile = scratch();
+    const realHome = macHome();
+    const home = prepareStandHome(profile, { realAgents: true, realHome });
+    const keychains = join(home, 'Library', 'Keychains');
+    assert.equal(lstatSync(keychains).isSymbolicLink(), true);
+    assert.equal(
+      lstatSync(join(home, '.codex', 'auth.json')).isSymbolicLink(),
+      true,
+    );
+    removeStandLogins(profile);
+    assert.equal(existsSync(keychains), false);
+    assert.equal(existsSync(join(home, '.codex', 'auth.json')), false);
+    assert.equal(existsSync(join(realHome, 'Library', 'Keychains')), true);
+    assert.equal(existsSync(join(realHome, '.codex', 'auth.json')), true);
+  });
+
+  it('drops the links when a later boot is not for real agents, and skips a login the Mac has not', () => {
+    const profile = scratch();
+    const home = prepareStandHome(profile, {
+      realAgents: true,
+      realHome: macHome(),
+    });
+    prepareStandHome(profile, { realHome: macHome() });
+    assert.equal(existsSync(join(home, 'Library', 'Keychains')), false);
+    const bare = prepareStandHome(scratch(), {
+      realAgents: true,
+      realHome: scratch(),
+    });
+    assert.equal(existsSync(join(bare, 'Library')), false);
+  });
+
+  it('leaves a login file a CLI wrote into the home', () => {
+    const profile = scratch();
+    const home = prepareStandHome(profile, { realHome: macHome() });
+    mkdirSync(join(home, '.codex'), { recursive: true });
+    writeFileSync(join(home, '.codex', 'auth.json'), '{"own":true}');
+    removeStandLogins(profile);
+    assert.equal(
+      readFileSync(join(home, '.codex', 'auth.json'), 'utf8'),
+      '{"own":true}',
+    );
   });
 });
 

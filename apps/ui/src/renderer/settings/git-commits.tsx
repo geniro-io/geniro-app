@@ -40,7 +40,7 @@ const EXAMPLE_FACTS: CommitMemberFacts = {
   teamName: 'Dev Team',
   teamSlug: 'dev-team',
   agent: 'claude',
-  model: 'Opus 5.5',
+  model: 'opus',
 };
 
 const AUTHOR_WARNING =

@@ -18,7 +18,7 @@ export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
   },
   agentTrailer: {
     label: 'Add CLI and model line',
-    description: 'Adds a Geniro-Agent line, such as “claude · Opus 5.5”.',
+    description: 'Adds a Geniro-Agent line, such as “claude · opus”.',
     hint: 'On: each marked commit also gets a Geniro-Agent line naming the CLI and the model that made it, so a history read outside Geniro shows them too. Some CLIs already write their own model line; this one is Geniro’s and is off by default.',
   },
 });

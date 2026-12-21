@@ -425,7 +425,7 @@ describe('Git & commits settings', () => {
     expect(writes).toEqual([{ commitAttribution: { agentTrailer: true } }]);
     expect(previewLines()).toEqual([
       DEFAULT_DEV_TEAM_LINE,
-      'Geniro-Agent: claude · Opus 5.5',
+      'Geniro-Agent: claude · opus',
     ]);
   });
 

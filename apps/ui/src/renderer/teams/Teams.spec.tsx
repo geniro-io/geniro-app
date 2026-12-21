@@ -2973,7 +2973,7 @@ describe('Teams — commit marking and a member’s commit address', () => {
     expect(addressField()?.getAttribute('aria-invalid')).toBe('true');
     expect(
       container.querySelector('[data-slot="member-sheet"]')?.textContent,
-    ).toContain('not an email address, so commits use the generated one');
+    ).toContain('Not an address; commits use the generated one.');
     await wait(900);
 
     expect(lastSaved().members[1]?.commitEmail).toBe('not an address');
@@ -2983,7 +2983,7 @@ describe('Teams — commit marking and a member’s commit address', () => {
     expect(addressField()?.getAttribute('aria-invalid')).toBeNull();
     expect(
       container.querySelector('[data-slot="member-sheet"]')?.textContent,
-    ).not.toContain('not an email address');
+    ).not.toContain('Not an address');
   });
 
   it('keeps the line under the commit address in place while its message comes and goes, so the fields below never move', async () => {
@@ -2999,7 +2999,7 @@ describe('Teams — commit marking and a member’s commit address', () => {
     expect(line()?.textContent).toBe('');
 
     await type(addressField(), 'not an address');
-    expect(line()?.textContent).toContain('not an email address');
+    expect(line()?.textContent).toContain('Not an address');
 
     await type(addressField(), 'ada@example.com');
     expect(line()).not.toBeNull();

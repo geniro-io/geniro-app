@@ -175,7 +175,7 @@ function commitAddressProblem(typed: string): string | null {
   const address = typed.trim();
   return address === '' || isCommitAddress(address)
     ? null
-    : 'This is not an email address, so commits use the generated one instead.';
+    : 'Not an address; commits use the generated one.';
 }
 
 /** A text read from a store, so the field around it keeps still while it changes. */

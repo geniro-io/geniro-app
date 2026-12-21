@@ -55,14 +55,14 @@ export function addressTemplateProblem(value: string): string | null {
   }
   const text = value.trim();
   if (!text.includes(COMMIT_MEMBER_PLACEHOLDER)) {
-    return `Put ${COMMIT_MEMBER_PLACEHOLDER} in it, or every member signs with one address.`;
+    return `Add ${COMMIT_MEMBER_PLACEHOLDER}, so each member gets its own.`;
   }
   if (
     text !== DEFAULT_COMMIT_ADDRESS_TEMPLATE &&
     commitAddress(text, PROBE) ===
       commitAddress(DEFAULT_COMMIT_ADDRESS_TEMPLATE, PROBE)
   ) {
-    return 'That does not make an email address. Put {member} and {team} before an @ and a domain, such as {member}.{team}@agents.geniro.invalid.';
+    return 'That does not make an email address.';
   }
   return null;
 }

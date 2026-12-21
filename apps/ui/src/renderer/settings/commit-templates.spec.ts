@@ -54,6 +54,21 @@ describe('addressTemplateProblem', () => {
     expect(addressTemplateProblem('@example.com')).not.toBeNull();
   });
 
+  it('keeps every refusal to one short line, so the row under the field never grows', () => {
+    const refusals = [
+      addressTemplateProblem(''),
+      addressTemplateProblem(`${'a'.repeat(2000)}@example.com`),
+      addressTemplateProblem('{member}@example.com\u0007'),
+      addressTemplateProblem('{team}@bots.example.com'),
+      addressTemplateProblem('{member}.{team}'),
+      nameTemplateProblem('a'.repeat(2000)),
+    ];
+    for (const refusal of refusals) {
+      expect(refusal).not.toBeNull();
+      expect(refusal!.length).toBeLessThanOrEqual(44);
+    }
+  });
+
   it('refuses an empty template, a long one and a control character', () => {
     expect(addressTemplateProblem('')).not.toBeNull();
     expect(addressTemplateProblem(`${'a'.repeat(250)}@example.com`)).toContain(

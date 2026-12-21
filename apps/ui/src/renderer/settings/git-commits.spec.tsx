@@ -520,7 +520,7 @@ describe('Git & commits settings', () => {
     await wait(2000);
 
     expect(rowOf('settings-commit-address').textContent).toContain(
-      'every member signs with one address',
+      'Add {member}, so each member gets its own.',
     );
     expect(writes).toEqual([]);
   });

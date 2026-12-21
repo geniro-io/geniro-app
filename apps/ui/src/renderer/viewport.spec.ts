@@ -81,6 +81,8 @@ describe('the phone viewport', () => {
     expect(row).toMatch(/\bposition: sticky;/);
     expect(row).toMatch(/\bbottom: 0;/);
     expect(row).toMatch(/\bbackground-color: var\(--color-background\);/);
+    expect(row).not.toMatch(/\bpadding/);
+    expect(row).toMatch(/0 -8px 0 var\(--color-background\)/);
   });
 
   it('keeps the caret typed in a surface above its docked actions row', () => {
@@ -89,7 +91,7 @@ describe('the phone viewport', () => {
         GLOBAL_CSS,
       )?.[1];
     expect(body).toMatch(
-      /\bscroll-padding-bottom: calc\(var\(--control-height\) \+ 34px\);/,
+      /\bscroll-padding-bottom: var\(--keyboard-actions-room, 0px\);/,
     );
   });
 });

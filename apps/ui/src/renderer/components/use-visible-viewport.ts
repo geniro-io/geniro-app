@@ -5,6 +5,11 @@ import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 export const VISIBLE_VIEWPORT_TOP = '--visible-viewport-top';
 export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
+/** The bottom room a docked actions row takes in the typed field's body, its scroll padding. */
+export const KEYBOARD_ACTIONS_ROOM = '--keyboard-actions-room';
+
+/** The 8px of the surface's ground a docked row draws above itself (`styles/global.css`). */
+const DOCKED_ROW_SHADOW_PX = 8;
 
 /** Marks a surface placed by {@link VISIBLE_VIEWPORT_BOX}: its body keeps the typed field in sight. */
 export const VISIBLE_VIEWPORT_SURFACE = 'data-visible-viewport';
@@ -44,10 +49,13 @@ function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
   return null;
 }
 
+function lineOf(style: CSSStyleDeclaration): number {
+  return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 0;
+}
+
 function firstLineInset(field: HTMLElement, edge: 'top' | 'bottom'): number {
   const style = getComputedStyle(field);
-  const line =
-    parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 0;
+  const line = lineOf(style);
   const padding = edge === 'top' ? style.paddingTop : style.paddingBottom;
   const border =
     edge === 'top' ? style.borderTopWidth : style.borderBottomWidth;
@@ -58,8 +66,42 @@ function caretAtEnd(field: HTMLElement): boolean {
   return (
     (field instanceof HTMLInputElement ||
       field instanceof HTMLTextAreaElement) &&
+    field.value !== '' &&
     field.selectionEnd === field.value.length
   );
+}
+
+/**
+ * The room the actions row of the typed field's form takes at the bottom of the
+ * body it scrolls in: the row, the 8px drawn above it and the body's own bottom
+ * padding, never so much that less than a line of the body stays in sight.
+ */
+function actionsRoom(): number {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLElement) || !takesTyping(field)) {
+    return 0;
+  }
+  const surface = field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
+  const scroller = surface === null ? null : scrollerOf(field, surface);
+  if (scroller === null) {
+    return 0;
+  }
+  for (
+    let node = field.parentElement;
+    node !== null && scroller.contains(node);
+    node = node.parentElement
+  ) {
+    const row = node.querySelector('[data-keyboard-actions]');
+    if (row !== null) {
+      const room =
+        row.getBoundingClientRect().height +
+        DOCKED_ROW_SHADOW_PX +
+        (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
+      const sight = scroller.clientHeight - lineOf(getComputedStyle(field));
+      return Math.max(0, Math.min(room, sight));
+    }
+  }
+  return 0;
 }
 
 /**
@@ -120,18 +162,22 @@ export function useVisibleViewport(): void {
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
+      root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${actionsRoom()}px`);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
     write();
     viewport.addEventListener('resize', write);
     viewport.addEventListener('scroll', write);
+    document.addEventListener('focusin', write);
     return () => {
       cancelAnimationFrame(frame);
       viewport.removeEventListener('resize', write);
       viewport.removeEventListener('scroll', write);
+      document.removeEventListener('focusin', write);
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
+      root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);
       root.removeAttribute(SOFT_KEYBOARD_ROOT);
     };
   }, [active]);

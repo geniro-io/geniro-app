@@ -60,6 +60,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   document.documentElement.style.removeProperty('--visible-viewport-top');
   document.documentElement.style.removeProperty('--visible-viewport-height');
+  document.documentElement.style.removeProperty('--keyboard-actions-room');
 });
 
 function Probe(): null {
@@ -73,6 +74,7 @@ function mountWith(viewport: FakeViewport): HTMLTextAreaElement {
   act(() => {
     root!.render(<Probe />);
   });
+
   const field = document.createElement('textarea');
   container.appendChild(field);
   return field;
@@ -185,6 +187,91 @@ describe('useVisibleViewport', () => {
     expect(viewport.listeners).toBe(0);
     expect(published()).toEqual({ top: '', height: '' });
     expect(marked()).toBe(false);
+  });
+
+  /** A marked surface whose body scrolls, a form in it with a field and its actions row. */
+  function formIn(body: {
+    clientHeight: number;
+    scrolls?: boolean;
+  }): HTMLTextAreaElement {
+    const surface = document.createElement('div');
+    surface.setAttribute('data-visible-viewport', '');
+    const scroller = document.createElement('div');
+    scroller.style.overflowY = 'auto';
+    scroller.style.paddingBottom = '14px';
+    Object.defineProperty(scroller, 'scrollHeight', {
+      value: body.scrolls === false ? body.clientHeight : 900,
+    });
+    Object.defineProperty(scroller, 'clientHeight', {
+      value: body.clientHeight,
+    });
+    const form = document.createElement('div');
+    const field = document.createElement('textarea');
+    field.style.lineHeight = '20px';
+    const row = document.createElement('div');
+    row.setAttribute('data-keyboard-actions', '');
+    row.getBoundingClientRect = () => new DOMRect(0, 0, 390, 40);
+    form.append(field, row);
+    scroller.appendChild(form);
+    surface.appendChild(scroller);
+    container!.appendChild(surface);
+    return field;
+  }
+
+  const room = (): string =>
+    document.documentElement.style.getPropertyValue('--keyboard-actions-room');
+
+  it("gives the typed field's body the room its actions row takes: the row, the 8px above it and the body's bottom padding", () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(room()).toBe(`${40 + 8 + 14}px`);
+  });
+
+  it('leaves a line of the body in sight when the row would take nearly all of it', () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 80 });
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(room()).toBe(`${80 - 20}px`);
+  });
+
+  it('measures the room again when the focus moves to a field of another form with the keyboard up', () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const first = formIn({ clientHeight: 300, scrolls: false });
+    const second = formIn({ clientHeight: 300 });
+    act(() => {
+      first.focus();
+    });
+    expect(room()).toBe('0px');
+
+    act(() => {
+      second.focus();
+    });
+
+    expect(room()).toBe(`${40 + 8 + 14}px`);
+  });
+
+  it('gives no room in a body that does not scroll, where the row stands in place', () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300, scrolls: false });
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(room()).toBe('0px');
   });
 
   it('publishes nothing on a phone while no field takes typing', () => {
@@ -337,6 +424,30 @@ describe('keepTypedFieldInView', () => {
     keepTypedFieldInView();
 
     expect(body.scrollTop).toBe(450 - 33 + 162 - (450 - 62));
+  });
+
+  it('shows the start of a field that fits the body but not the part of it the actions row leaves', () => {
+    const field = typedField();
+    const body = surfaceWith(field);
+    body.style.scrollPaddingBottom = '62px';
+    placeAt(field, 600, 360);
+    focusWithCaret(field, 'start');
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(600 - 50);
+  });
+
+  it('shows an empty field from its start, where the caret is, when it does not fit', () => {
+    const field = Object.assign(typedField(), { value: '' });
+    const body = surfaceWith(field);
+    body.style.scrollPaddingBottom = '62px';
+    placeAt(field, 600, 360);
+    focusWithCaret(field, 'end');
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(600 - 50);
   });
 
   it.each([

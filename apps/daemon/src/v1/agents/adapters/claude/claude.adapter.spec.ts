@@ -2329,11 +2329,16 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     content: unknown[],
     input: { questions: unknown[] } = QUESTION_INPUT,
     reply = 'Blue',
-  ): Promise<{ answers: Record<string, string>; response: string }> {
+    modelParameters: Record<string, string> = {},
+  ): Promise<{
+    answers: Record<string, string>;
+    response: string;
+    annotations?: Record<string, { notes: string }>;
+  }> {
     const { spawn, child } = fakeSpawn();
     const adapter = new ClaudeAdapter({ spawn, waitForMcpServers: false });
     const handle = adapter.start(
-      { prompt: 'p', cwd: '/proj', approvalMode: 'ask' },
+      { prompt: 'p', cwd: '/proj', approvalMode: 'ask', modelParameters },
       () => {},
     );
     child.stdout.emitData(
@@ -2359,7 +2364,11 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     const response = JSON.parse(
       child.stdin.written.split('\n').filter(Boolean).at(-1)!,
     ).response.response as {
-      updatedInput: { answers: Record<string, string>; response: string };
+      updatedInput: {
+        answers: Record<string, string>;
+        response: string;
+        annotations?: Record<string, { notes: string }>;
+      };
     };
     child.emit('close', 0, null);
     await handle.done;
@@ -2372,6 +2381,30 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     name: 'AskUserQuestion',
     input: QUESTION_INPUT,
   };
+
+  it('keeps a multi-line answer whole on response in a Code Mode turn, the summary notice on the question', async () => {
+    const reply = 'Wait:\n1. Comment on the ticket.\n2. Ask for a sample.';
+    const verdict = await answerAfter(
+      [
+        {
+          type: 'thinking',
+          thinking: 'Here is the frame from the stand.\n\n',
+          signature: 'sig-b',
+        },
+        askToolUse,
+      ],
+      QUESTION_INPUT,
+      reply,
+      { [CLAUDE_CODE_MODE_PARAMETER_ID]: 'true' },
+    );
+    const question = QUESTION_INPUT.questions[0]!.question;
+
+    expect(verdict.response).toBe(reply);
+    expect(verdict.answers[question]).toBe(reply);
+    expect(verdict.annotations?.[question]?.notes).toContain(
+      'the user saw only this summary: «Here is the frame from the stand.»',
+    );
+  });
 
   it('tells the agent its pre-question text reached the screen only as a summary', async () => {
     const { response: answer } = await answerAfter([

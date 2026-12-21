@@ -60,6 +60,7 @@ interface CostAsk {
 /** What the driver needs from the adapter, injected so a spec needs no process. */
 export interface ClaudeTurnDriverDeps {
   requestedModel?: string | null;
+  codeMode?: boolean;
   mapMessage: (obj: unknown) => AgentEvent[];
   buildApprovalResponse: (
     id: string,
@@ -121,7 +122,7 @@ interface OpenPoll {
  */
 export class ClaudeTurnDriver implements TurnDriver {
   private readonly modelMismatch: ClaudeModelMismatchNotice;
-  private readonly questionLeadIn = new ClaudeQuestionLeadIn();
+  private readonly questionLeadIn: ClaudeQuestionLeadIn;
   private polls = 0;
   private openPoll: OpenPoll | null = null;
   /**
@@ -157,6 +158,7 @@ export class ClaudeTurnDriver implements TurnDriver {
 
   constructor(private readonly deps: ClaudeTurnDriverDeps) {
     this.modelMismatch = new ClaudeModelMismatchNotice(deps.requestedModel);
+    this.questionLeadIn = new ClaudeQuestionLeadIn(deps.codeMode);
   }
 
   /**

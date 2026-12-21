@@ -3287,7 +3287,7 @@ export class ClaudeAdapter extends AgentAdapter {
       // nothing to wait for, rather than a gate that resolves instantly.
       const driver = super.createTurnDriver(input);
       const modelMismatch = new ClaudeModelMismatchNotice(input.model);
-      const questionLeadIn = new ClaudeQuestionLeadIn();
+      const questionLeadIn = new ClaudeQuestionLeadIn(this.turnCodeMode(input));
       return {
         ...driver,
         onStdinReady: (io) => {
@@ -3314,6 +3314,7 @@ export class ClaudeAdapter extends AgentAdapter {
     }
     return new ClaudeTurnDriver({
       requestedModel: input.model,
+      codeMode: this.turnCodeMode(input),
       mapMessage,
       buildApprovalResponse: (id, allow, updatedInput, option, denyMessage) =>
         this.buildApprovalResponse(

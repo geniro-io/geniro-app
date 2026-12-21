@@ -192,6 +192,13 @@ export interface BoardApi {
   projectsLoaded: boolean;
   /** Why the FIRST project read failed; later failures go to `error`. */
   projectsError: string | null;
+  /**
+   * Why the FIRST read of the board on view failed, when no read of that
+   * board has answered yet — `tasks` is then no answer, and an empty board
+   * would say "nothing here" about a board that was never read. A failure of
+   * a re-read goes to `error`, over the cards already drawn.
+   */
+  tasksError: string | null;
   /** The open project, or null for every project's cards on one board. */
   selectedProjectId: string | null;
   tasks: TaskDto[];
@@ -267,6 +274,8 @@ export interface BoardApi {
   dismissError: () => void;
   /** Re-read the project list — the board calls this when it becomes visible. */
   refreshProjects: () => void;
+  /** Re-read the board on view — the Retry of a first read that failed. */
+  refreshTasks: () => void;
   /**
    * Disarm the open project's autopilot.
    *
@@ -323,6 +332,11 @@ export function useBoard(
   const [tasks, setTasks] = useState<TaskDto[]>([]);
   const [activeTasks, setActiveTasks] = useState<ActiveTask[]>([]);
   const [loading, setLoading] = useState(false);
+  const [tasksFailure, setTasksFailure] = useState<{
+    projectId: string | null;
+    message: string;
+  } | null>(null);
+  const answeredBoard = useRef<{ projectId: string | null } | null>(null);
   const selectedRef = useRef(selectedProjectId);
   selectedRef.current = selectedProjectId;
   const [failure, setFailure] = useState<BoardFailure | null>(null);
@@ -459,6 +473,8 @@ export function useBoard(
       setTasks([]);
       setQueue(null);
       setActiveTasks([]);
+      setTasksFailure(null);
+      answeredBoard.current = null;
       return;
     }
     let cancelled = false;
@@ -494,13 +510,23 @@ export function useBoard(
         if (cancelled) {
           return;
         }
+        answeredBoard.current = { projectId: selectedProjectId };
+        setTasksFailure(null);
         setTasks(
           rows.map((row) => withEditsInFlight(row, editsInFlight.current)),
         );
       })
       .catch((err: unknown) => {
-        if (!cancelled) {
+        if (cancelled) {
+          return;
+        }
+        if (answeredBoard.current?.projectId === selectedProjectId) {
           setError(describeDaemonError(err), selectedProjectId);
+        } else {
+          setTasksFailure({
+            projectId: selectedProjectId,
+            message: describeDaemonError(err),
+          });
         }
       })
       .finally(() => {
@@ -1203,6 +1229,10 @@ export function useBoard(
     projects,
     projectsLoaded,
     projectsError,
+    tasksError:
+      tasksFailure !== null && tasksFailure.projectId === selectedProjectId
+        ? tasksFailure.message
+        : null,
     selectedProjectId,
     tasks,
     activeTasks: selectedProjectId === null ? everyProjectActive : activeTasks,
@@ -1227,6 +1257,7 @@ export function useBoard(
     startingTaskId,
     dismissError,
     refreshProjects,
+    refreshTasks: reload,
     queue,
     stopAutopilot,
     updateAutopilot: patchProject,

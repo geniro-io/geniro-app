@@ -1657,6 +1657,185 @@ describe('useBoard', () => {
   });
 });
 
+describe('the first read of the board failing', () => {
+  const busy = (): Error => new Error('the database is busy');
+
+  it('says why in tasksError, leaves the banner out, and answers no cards', async () => {
+    const { apis, reconcileTasks } = stubApis();
+    reconcileTasks.mockRejectedValueOnce(busy());
+
+    const board = await mount(apis);
+
+    expect(board.current.tasksError).toContain('the database is busy');
+    expect(board.current.error).toBeNull();
+    expect(board.current.tasks).toEqual([]);
+    expect(board.current.loading).toBe(false);
+  });
+
+  it('reads the board again on refreshTasks, and answers once it does', async () => {
+    const { apis, reconcileTasks } = stubApis();
+    reconcileTasks.mockRejectedValueOnce(busy());
+    const board = await mount(apis);
+
+    await act(async () => {
+      board.current.refreshTasks();
+    });
+
+    expect(reconcileTasks).toHaveBeenCalledTimes(2);
+    expect(board.current.tasksError).toBeNull();
+    expect(board.current.tasks.map((row) => row.id)).toEqual(['t1']);
+  });
+
+  it('holds the failure while the read after Retry is on its way', async () => {
+    const { apis, reconcileTasks } = stubApis();
+    reconcileTasks.mockRejectedValueOnce(busy());
+    const board = await mount(apis);
+    let answer: (rows: TaskDto[]) => void = () => undefined;
+    reconcileTasks.mockReturnValueOnce(
+      new Promise<TaskDto[]>((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    await act(async () => {
+      board.current.refreshTasks();
+    });
+    expect(board.current.tasksError).toContain('the database is busy');
+
+    await act(async () => {
+      answer([task()]);
+    });
+    expect(board.current.tasksError).toBeNull();
+  });
+
+  it('keeps the failure when the read after Retry fails too', async () => {
+    const { apis, reconcileTasks } = stubApis();
+    reconcileTasks.mockRejectedValue(busy());
+    const board = await mount(apis);
+
+    await act(async () => {
+      board.current.refreshTasks();
+    });
+
+    expect(reconcileTasks).toHaveBeenCalledTimes(2);
+    expect(board.current.tasksError).toContain('the database is busy');
+    expect(board.current.error).toBeNull();
+  });
+
+  it('puts a failed re-read of an answered board in error, over the cards it holds', async () => {
+    const { apis, reconcileTasks } = stubApis();
+    const board = await mount(apis);
+    reconcileTasks.mockRejectedValueOnce(busy());
+
+    await act(async () => {
+      board.current.refreshTasks();
+    });
+
+    expect(board.current.tasksError).toBeNull();
+    expect(board.current.error).toContain('the database is busy');
+    expect(board.current.tasks.map((row) => row.id)).toEqual(['t1']);
+  });
+
+  it('counts the first read after the daemon went away as a first read, since the cards were dropped', async () => {
+    const { apis, reconcileTasks } = stubApis();
+    const handle = { current: null as unknown as BoardApi };
+    function Probe({ over }: { over: DaemonApis | null }): null {
+      handle.current = useBoard(over, null);
+      return null;
+    }
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(<Probe over={apis} />);
+    });
+    expect(handle.current.tasks.map((row) => row.id)).toEqual(['t1']);
+    await act(async () => {
+      root!.render(<Probe over={null} />);
+    });
+    expect(handle.current.tasks).toEqual([]);
+    reconcileTasks.mockRejectedValueOnce(busy());
+
+    await act(async () => {
+      root!.render(<Probe over={apis} />);
+    });
+
+    expect(handle.current.tasksError).toContain('the database is busy');
+    expect(handle.current.error).toBeNull();
+  });
+
+  describe('with two projects', () => {
+    const twoProjectBoard = async (): Promise<{
+      stub: Stub;
+      board: { current: BoardApi };
+    }> => {
+      const stub = stubApis();
+      (
+        stub.apis.projects.listProjects as ReturnType<typeof vi.fn>
+      ).mockResolvedValue([
+        project({ id: 'p1' }),
+        project({ id: 'p2', name: 'Atlas' }),
+      ]);
+      const board = await mount(stub.apis);
+      return { stub, board };
+    };
+
+    it('judges each board on its own: another board that never answered fails as a first read', async () => {
+      const { stub, board } = await twoProjectBoard();
+      stub.reconcileTasks.mockRejectedValueOnce(busy());
+
+      await act(async () => {
+        board.current.selectProject('p2');
+      });
+
+      expect(board.current.tasksError).toContain('the database is busy');
+      expect(board.current.error).toBeNull();
+    });
+
+    it('does not carry one board’s failure onto another, not even while that one is read', async () => {
+      const { stub, board } = await twoProjectBoard();
+      stub.reconcileTasks.mockRejectedValueOnce(busy());
+      await act(async () => {
+        board.current.selectProject('p2');
+      });
+      expect(board.current.tasksError).not.toBeNull();
+      let answer: (rows: TaskDto[]) => void = () => undefined;
+      stub.reconcileTasks.mockReturnValueOnce(
+        new Promise<TaskDto[]>((resolve) => {
+          answer = resolve;
+        }),
+      );
+
+      await act(async () => {
+        board.current.selectProject('p1');
+      });
+      expect(board.current.tasksError).toBeNull();
+      expect(board.current.error).toBeNull();
+
+      await act(async () => {
+        answer([task()]);
+      });
+      expect(board.current.tasksError).toBeNull();
+      expect(board.current.tasks.map((row) => row.id)).toEqual(['t1']);
+    });
+
+    it('shows a board’s failure again when it is selected back and is read once more', async () => {
+      const { stub, board } = await twoProjectBoard();
+      stub.reconcileTasks.mockRejectedValue(busy());
+      await act(async () => {
+        board.current.selectProject('p2');
+      });
+      await act(async () => {
+        board.current.selectProject('p1');
+      });
+      await act(async () => {
+        board.current.selectProject('p2');
+      });
+
+      expect(board.current.tasksError).toContain('the database is busy');
+      expect(board.current.error).toBeNull();
+    });
+  });
+});
+
 describe('useBoard error text and refresh scope', () => {
   it('shows the sentence the daemon wrote, not its whole error envelope', () => {
     // The refused move arrives as the transport's uniform envelope

@@ -992,6 +992,7 @@ describe('ResetWakeChip', () => {
     continuesAt: at,
     resetsAt: '6:10pm (UTC)',
     callIds: ['call-11'],
+    members: [],
   };
 
   it('draws nothing while geniro has promised no continue', () => {
@@ -1028,7 +1029,10 @@ describe('ResetWakeChip', () => {
     );
 
     await press(el, 'reset-wake');
-    expect(el.textContent).toContain('call-11 stopped at the usage limit');
+    expect(el.textContent).toContain(
+      'call-11 stopped at the usage limit, which resets at 18:10. Geniro continues it right after, at 18:11.',
+    );
+    expect(el.textContent).not.toContain('6:10pm');
     const button = [...el.querySelectorAll('button')].find((b) =>
       b.textContent?.includes('continue'),
     );
@@ -1373,6 +1377,7 @@ describe('the shelf — separate chips, one per kind', () => {
               continuesAt: 60_000,
               resetsAt: '5pm',
               callIds: ['call-1'],
+              members: [],
             },
           ]}
           onCancel={() => {}}

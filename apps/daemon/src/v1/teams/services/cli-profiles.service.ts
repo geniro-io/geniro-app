@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { normalize } from 'node:path';
 
@@ -215,7 +216,21 @@ function folderOf(path: string): string {
 }
 
 function sameFolder(one: string, other: string): boolean {
-  return folderOf(one) === folderOf(other);
+  const a = folderOf(one);
+  const b = folderOf(other);
+  if (a === b) {
+    return true;
+  }
+  const real = realFolderOf(a);
+  return real !== null && real === realFolderOf(b);
+}
+
+function realFolderOf(folder: string): string | null {
+  try {
+    return realpathSync.native(folder);
+  } catch {
+    return null;
+  }
 }
 
 function keyOf(agent: AgentKind | null, configDir: string): string {

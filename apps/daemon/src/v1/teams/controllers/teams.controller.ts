@@ -78,6 +78,8 @@ import {
   SaveTeamDto,
   SaveTeamOverlayDto,
   SetPoolMemberResultDto,
+  SetRunMemberSettingsDto,
+  SetRunMemberSettingsResultDto,
   SetTeamRunPoolMemberDto,
   StageMoveResultDto,
   StalledCallSettledDto,
@@ -99,6 +101,7 @@ import { AnalysisJudgeService } from '../services/analysis-judge.service';
 import { AvatarStoreService } from '../services/avatar-store.service';
 import { FreshSessionBaseService } from '../services/fresh-session-base.service';
 import { InstructionSizesService } from '../services/instruction-sizes.service';
+import { RunMemberSettingsService } from '../services/run-member-settings.service';
 import { RunTeamService } from '../services/run-team.service';
 import { StageWakeService } from '../services/stage-wake.service';
 import { TeamActionsService } from '../services/team-actions.service';
@@ -121,6 +124,7 @@ import type {
   ResetWakesCancelled,
   RunTeamSnapshotWire,
   SetPoolMemberResult,
+  SetRunMemberSettingsResult,
   StageMoveResultWire,
   TeamHealth,
   TeamOverlayScope,
@@ -157,6 +161,7 @@ export class TeamsController {
     private readonly overlays: TeamOverlayService,
     private readonly freshSessionBases: FreshSessionBaseService,
     private readonly reviews: TeamReviewService,
+    private readonly memberSettings: RunMemberSettingsService,
   ) {}
 
   /**
@@ -196,6 +201,23 @@ export class TeamsController {
     @Body() dto: SetTeamRunPoolMemberDto,
   ): Promise<SetPoolMemberResult> {
     return this.executor.setOwnPoolMember(runId, memberId, dto.member);
+  }
+
+  /**
+   * Run one member on another CLI, model, effort or profile for this run only,
+   * from its next turn — the lead included. Another profile of the same CLI
+   * carries its session over where the CLI can; another CLI starts a new
+   * session from the transcript.
+   */
+  @Put('runs/:runId/members/:memberId/settings')
+  @ApiOperation({ operationId: 'setTeamRunMemberSettings' })
+  @ZodResponse({ status: 200, type: SetRunMemberSettingsResultDto })
+  setMemberSettings(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: SetRunMemberSettingsDto,
+  ): Promise<SetRunMemberSettingsResult> {
+    return this.memberSettings.change(runId, memberId, dto);
   }
 
   /**

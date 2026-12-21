@@ -28,6 +28,8 @@ import {
   SaveTeamOverlaySchema,
   SetPoolMemberRequestSchema,
   SetPoolMemberResultSchema,
+  SetRunMemberSettingsRequestSchema,
+  SetRunMemberSettingsResultSchema,
   StageMoveRequestSchema,
   StageMoveResultSchema,
   StartTeamChatSchema,
@@ -248,6 +250,12 @@ export class SetTeamRunPoolMemberDto extends createZodDto(
 ) {}
 export class SetPoolMemberResultDto extends createZodDto(
   SetPoolMemberResultSchema,
+) {}
+export class SetRunMemberSettingsDto extends createZodDto(
+  SetRunMemberSettingsRequestSchema,
+) {}
+export class SetRunMemberSettingsResultDto extends createZodDto(
+  SetRunMemberSettingsResultSchema,
 ) {}
 
 export const teamHealthQuerySchema = z.object({

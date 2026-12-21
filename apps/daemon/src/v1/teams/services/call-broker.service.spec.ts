@@ -6226,7 +6226,7 @@ describe('CallBroker — waking a caller when a usage limit resets', () => {
     );
     expect(said?.memberId).toBe('orch');
     expect(said?.payload.message).toContain(
-      'call-1 stopped at the usage limit — geniro continues it',
+      'call-1 stopped at the usage limit — Geniro continues it right after the limit resets at',
     );
     expect(said?.payload.resetWake).toEqual({
       phase: 'scheduled',
@@ -8630,9 +8630,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
         expect.objectContaining({ phase: 'scheduled' }),
         {
           phase: 'cancelled',
-          message: expect.stringContaining(
-            'because the call it was for was cancelled',
-          ),
+          message: expect.stringContaining('the call it was for was cancelled'),
         },
       ]);
       expect(h.launches.map((launch) => launch.callId)).toEqual([
@@ -8727,7 +8725,7 @@ describe('CallBroker — a call waits for the calls its callee made', () => {
             (item.payload.resetWake as { phase?: string } | undefined)
               ?.phase === 'cancelled',
         )?.payload.message,
-      ).toContain('because the call it was for was cancelled');
+      ).toContain('the call it was for was cancelled');
       // …and the reset continues nothing.
       expect(h.launches.map((launch) => launch.callId)).toEqual([
         'call-1',

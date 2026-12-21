@@ -1,5 +1,5 @@
 import { EntityManager } from '@mikro-orm/sqlite';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { ConflictException } from '@packages/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
@@ -8,6 +8,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import type { RunTeamSnapshotWire, Team } from '../teams.types';
 import { parseTeamSnapshot, teamSnapshotOf } from '../utils/team-snapshot';
 import { isUnattendedApproval, membersThatAsk } from '../utils/unattended';
+import { CliProfilesService } from './cli-profiles.service';
 import { TeamStoreService } from './team-store.service';
 
 /**
@@ -37,6 +38,8 @@ export class RunTeamService {
     private readonly em: EntityManager,
     private readonly runDao: RunDao,
     private readonly store: TeamStoreService,
+    /** Names the profiles the copy names. Optional for the positional specs. */
+    @Optional() private readonly cliProfiles?: CliProfilesService,
   ) {}
 
   /**
@@ -97,6 +100,17 @@ export class RunTeamService {
   async snapshotOfRun(runId: string): Promise<RunTeamSnapshotWire> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
-    return { team: await this.teamOf(run, em) };
+    const team = await this.teamOf(run, em);
+    const folders = team.members.flatMap((member) => [
+      member.configDir,
+      ...(member.pool ?? []).map((pool) => pool.configDir),
+    ]);
+    const profileNames: Record<string, string> = {};
+    for (const folder of folders) {
+      if (folder && this.cliProfiles !== undefined) {
+        profileNames[folder] = this.cliProfiles.cardNameOf(folder);
+      }
+    }
+    return { team, profileNames };
   }
 }

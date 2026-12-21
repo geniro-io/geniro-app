@@ -11,6 +11,7 @@ import {
   NotebookPen,
   Plug,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Terminal as TerminalIcon,
   Timer,
@@ -52,7 +53,7 @@ import { avatarToneOf, MemberAvatar } from '../components/member-avatar';
 import { ModelPrice } from '../components/model-price';
 import { PanelActionRow } from '../components/panel-link-row';
 import { PanelSection } from '../components/panel-section';
-import { Button } from '../components/ui/button';
+import { Button, buttonVariants } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Popover, POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
@@ -123,6 +124,8 @@ import type { PublishedArtifact } from './published-artifact';
 import { PullRequestAccessNote } from './pull-request-access';
 import { PullRequestOutcomeHistory } from './pull-request-outcome-history';
 import { PullRequestListRow } from './pull-request-row';
+import { RunMemberChip } from './run-member-chip';
+import type { MemberSettingsOffer } from './run-member-settings';
 import { pullRequestOutcomeKey } from './run-outcome';
 import { ProcessesSection, RunProcesses } from './run-processes';
 import {
@@ -1882,10 +1885,14 @@ function AgentFigures({
   return (
     <span
       data-slot="agent-figures"
-      className="flex min-w-0 items-center gap-1 truncate tabular-nums">
+      className="block min-w-0 truncate tabular-nums">
       {figures.map((figure, index) => (
         <Fragment key={index}>
-          {index === 0 ? null : <span aria-hidden="true">·</span>}
+          {index === 0 ? null : (
+            <span aria-hidden="true" className="mx-1">
+              ·
+            </span>
+          )}
           {figure}
         </Fragment>
       ))}
@@ -2074,6 +2081,7 @@ export function AgentsTab({
   onOpenSubagent,
   onResolveHandoff,
   onSetPoolMember,
+  memberSettings = null,
   terminalReasons,
   metricsRunId = null,
   metricsByNode = false,
@@ -2342,6 +2350,8 @@ export function AgentsTab({
     memberId: string,
     member: number,
   ) => Promise<SetPoolMemberResultDto>;
+  /** Changes an agent's CLI, model, effort or profile for this run; null where the run is not a live team run. */
+  memberSettings?: MemberSettingsOffer | null;
   /**
    * Per CLI kind: `null` if it can reopen a conversation INTERACTIVELY
    * (`--resume`), else the daemon's own sentence for why it cannot.
@@ -2835,6 +2845,27 @@ export function AgentsTab({
                               'ml-auto flex shrink-0 items-center gap-[2px]',
                               PHONE_TOUCH_CLUSTER_CLASS,
                             )}>
+                            {memberSettings === null ||
+                            departedMembers.includes(agent.id) ? null : (
+                              <RunMemberChip
+                                memberId={agent.id}
+                                offer={memberSettings}
+                                trigger={{
+                                  icon: (
+                                    <SlidersHorizontal className="size-3.5" />
+                                  ),
+                                  label: `Change ${agent.name}'s CLI, model or profile for this run`,
+                                  className: cn(
+                                    buttonVariants({
+                                      variant: 'ghost',
+                                      size: 'icon',
+                                    }),
+                                    'size-[22px] shrink-0 text-muted-foreground max-sm:size-control',
+                                    PHONE_TOUCH_REACH_CLASS,
+                                  ),
+                                }}
+                              />
+                            )}
                             {onMessageMember === undefined ? null : (
                               <Button
                                 type="button"

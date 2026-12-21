@@ -1177,6 +1177,7 @@ describe('parseRunStatus — the run_status twin', () => {
       continuesAt: 61_000,
       resetsAt: '6:10pm (UTC)',
       callIds: ['call-11'],
+      members: [{ memberId: 'lead', name: 'Lead' }],
     };
     expect(
       parseRunStatus({

@@ -204,6 +204,7 @@ const teamApi = vi.hoisted(() => ({
   // The graph an OPEN team run draws its agents from — the run's own copy,
   // not the library's (`GET /v1/teams/runs/:runId/team`).
   getTeamRunSnapshot: vi.fn(),
+  setTeamRunMemberSettings: vi.fn(),
   listTeamRuns: vi.fn(),
   // The per-node context readings a team run's rings fall back to
   // (`use-node-context.ts`). Every team case reaches it, so it is reset to
@@ -1485,6 +1486,7 @@ beforeEach(() => {
     ).team,
   }));
   teamApi.listTeamRuns.mockReset().mockResolvedValue([]);
+  teamApi.setTeamRunMemberSettings.mockReset().mockResolvedValue({});
   teamApi.listTeamRunNodes.mockReset().mockResolvedValue([]);
   teamApi.startTeamRun.mockReset();
   // Reset like its neighbours: a test asserting a team send has NOT gone
@@ -18263,6 +18265,67 @@ describe('Chats run composer chips', () => {
 
     expect(modelTrigger(container).disabled).toBe(false);
     expect(modelTrigger(container).title).toContain('next message');
+  });
+
+  it('a live team run’s composer chip opens the chat’s own model popover for its lead, a pick running the lead on it for this run', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'completed',
+        title: null,
+        agentKind: null,
+        teamId: 'review-team',
+        cwd: '/proj',
+        model: null,
+        archivedAt: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 1,
+        updatedAt: 'now',
+      },
+    ]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: [
+          {
+            id: 'a1',
+            name: 'Manager',
+            agent: 'claude',
+            model: 'sonnet',
+            approval: 'auto',
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'a1' }],
+        instructionBlocks: [],
+      },
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+
+    expect(modelTrigger(container).textContent).toContain('Manager');
+    await pickSetting(container, 'Model', 'opus');
+
+    expect(teamApi.setTeamRunMemberSettings).toHaveBeenCalledWith({
+      runId: 'w1',
+      memberId: 'a1',
+      setRunMemberSettingsDto: {
+        agent: 'claude',
+        model: 'opus',
+        effort: null,
+        configDir: null,
+      },
+    });
   });
 
   it('a team run shows team + folder chips, and its send goes to the team', async () => {

@@ -601,4 +601,43 @@ export class NodeStateDao extends BaseDao<NodeState> {
       },
     );
   }
+
+  /**
+   * Record where the member's session lives before a move to another CLI or
+   * profile; an earlier move not yet taken keeps its own record, since the
+   * session still lives there. See `NodeState.sessionMovedFrom`.
+   */
+  async noteSessionMove(
+    runId: string,
+    memberId: string,
+    from: string,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { runId, memberId, sessionMovedFrom: null },
+      { sessionMovedFrom: from },
+    );
+  }
+
+  /** The move was taken by the member's turn; `fresh` when its session was left behind. */
+  async takeSessionMove(
+    runId: string,
+    memberId: string,
+    fresh: boolean,
+    txEm?: EntityManager,
+  ): Promise<void> {
+    await this.getRepo(txEm).nativeUpdate(
+      { runId, memberId },
+      fresh
+        ? {
+            sessionMovedFrom: null,
+            agentSessionId: null,
+            contextTokens: null,
+            contextEstimated: null,
+            contextWindowTokens: null,
+            lastMetricsReading: null,
+          }
+        : { sessionMovedFrom: null, lastMetricsReading: null },
+    );
+  }
 }

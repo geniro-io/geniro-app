@@ -20287,6 +20287,31 @@ export interface RunResetWake {
      * @memberof RunResetWake
      */
     callIds: Array<string>;
+    /**
+     * 
+     * @type {Array<RunResetWakeMembersInner>}
+     * @memberof RunResetWake
+     */
+    members: Array<RunResetWakeMembersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface RunResetWakeMembersInner
+ */
+export interface RunResetWakeMembersInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    name: string;
 }
 /**
  * 
@@ -20608,6 +20633,12 @@ export interface RunTeamSnapshotDto {
      * @memberof RunTeamSnapshotDto
      */
     team: Team;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof RunTeamSnapshotDto
+     */
+    profileNames: { [key: string]: string; };
 }
 /**
  * 
@@ -22209,6 +22240,85 @@ export interface SetRunGroupDto {
      */
     groupId: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface SetRunMemberSettingsDto
+ */
+export interface SetRunMemberSettingsDto {
+    /**
+     * The CLI the member runs on from now on
+     * @type {AgentKind}
+     * @memberof SetRunMemberSettingsDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SetRunMemberSettingsResultDto
+ */
+export interface SetRunMemberSettingsResultDto {
+    /**
+     * False when the settings were already the member’s own
+     * @type {boolean}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    changed: boolean;
+    /**
+     * `same`: the next turn resumes the same session; `carry`: it moves the session to the new profile of the same CLI, or starts a new one from the transcript where the CLI cannot; `fresh`: another CLI, so it starts a new session from the transcript
+     * @type {string}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    session: SetRunMemberSettingsResultDtoSessionEnum;
+    /**
+     * `now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it
+     * @type {string}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    reaches: SetRunMemberSettingsResultDtoReachesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetRunMemberSettingsResultDtoSessionEnum = {
+    Same: 'same',
+    Carry: 'carry',
+    Fresh: 'fresh'
+} as const;
+export type SetRunMemberSettingsResultDtoSessionEnum = typeof SetRunMemberSettingsResultDtoSessionEnum[keyof typeof SetRunMemberSettingsResultDtoSessionEnum];
+
+/**
+ * @export
+ */
+export const SetRunMemberSettingsResultDtoReachesEnum = {
+    Now: 'now',
+    NextPass: 'next-pass'
+} as const;
+export type SetRunMemberSettingsResultDtoReachesEnum = typeof SetRunMemberSettingsResultDtoReachesEnum[keyof typeof SetRunMemberSettingsResultDtoReachesEnum];
+
 /**
  * 
  * @export

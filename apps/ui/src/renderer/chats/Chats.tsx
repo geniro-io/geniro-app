@@ -443,6 +443,13 @@ import {
   splitPinnedRuns,
 } from './run-group';
 import { inScope } from './run-list-pages';
+import { RunMemberChip } from './run-member-chip';
+import {
+  type MemberCliSettings,
+  memberRowSeqs,
+  type MemberSettingsOffer,
+  type RunMemberSettingsTarget,
+} from './run-member-settings';
 import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
@@ -7600,6 +7607,8 @@ export function Chats({
      * so its rows need no identity (see {@link rootAgentOf}).
      */
     rootId: string | null;
+    /** What a card calls each profile folder the run's copy names. */
+    profileNames?: Readonly<Record<string, string>>;
   }>({
     agents: [],
     triggers: [],
@@ -8307,7 +8316,7 @@ export function Chats({
     // chats should not be changed if i change current team").
     void teamApi
       .getTeamRunSnapshot({ runId })
-      .then(({ team }) => {
+      .then(({ team, profileNames }) => {
         if (cancelled) {
           return;
         }
@@ -8316,6 +8325,7 @@ export function Chats({
           triggers: runTriggersOf(team),
           allIds: new Set(team.members.map((member) => member.id)),
           rootId: rootAgentOf(team),
+          profileNames,
         };
         runSnapshots.current.delete(runId);
         runSnapshots.current.set(runId, read);
@@ -8358,6 +8368,80 @@ export function Chats({
       cancelled = true;
     };
   }, [activeRun?.id, activeRun?.teamId, activeTeamHash, teamApi]);
+  const memberRows = useMemo(() => memberRowSeqs(items), [items]);
+  const resetWakes = activeRun?.resetWakes;
+  const memberTargetOf = useLatestCallback(
+    (memberId: string): RunMemberSettingsTarget | null => {
+      const member = wfNodes.agents.find((node) => node.id === memberId);
+      return member === undefined
+        ? null
+        : {
+            id: member.id,
+            name: member.name ?? member.id,
+            settings: {
+              agent: member.agent,
+              model: member.model ?? null,
+              effort: member.effort ?? null,
+              configDir: member.configDir ?? null,
+            },
+            profileName:
+              member.configDir === undefined
+                ? null
+                : (wfNodes.profileNames?.[member.configDir] ?? null),
+          };
+    },
+    [wfNodes],
+  );
+  const applyMemberSettings = useLatestCallback(
+    async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (runId === null) {
+        return false;
+      }
+      try {
+        await apis.teams.setTeamRunMemberSettings({
+          runId,
+          memberId,
+          setRunMemberSettingsDto: settings,
+        });
+        if (activeRunIdRef.current === runId) {
+          setNodeReadingsNonce((nonce) => nonce + 1);
+        }
+        return true;
+      } catch (err) {
+        setError(
+          stripFailureOf(err, { action: 'change the agent’s settings' }),
+        );
+        return false;
+      }
+    },
+    [apis],
+  );
+  const memberSettingsOffer = useMemo(
+    (): MemberSettingsOffer | null =>
+      activeRun?.teamId && activeRun.archivedAt === null
+        ? {
+            targetOf: memberTargetOf,
+            apply: applyMemberSettings,
+            agentsApi: apis.agents,
+            cliDetections,
+            configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
+            rows: memberRows,
+            resetWakes: resetWakes ?? [],
+          }
+        : null,
+    [
+      activeRun?.teamId,
+      activeRun?.archivedAt,
+      memberTargetOf,
+      applyMemberSettings,
+      apis.agents,
+      cliDetections,
+      configDirReasonFor,
+      memberRows,
+      resetWakes,
+    ],
+  );
 
   /**
    * Why THIS run's CLI cannot be handed a message mid-turn, or null when it
@@ -13399,6 +13483,7 @@ export function Chats({
           signIn={resolveSignIn}
           retry={retryActiveRun}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}
+          memberSettings={memberSettingsOffer}
           callContext={resolveCallReading}
           approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}
@@ -15256,7 +15341,18 @@ export function Chats({
                                     wfNodes.triggers.length > 0 ? (
                                     <>
                                       {hosted?.hideRunSettings ===
-                                      true ? null : (
+                                      true ? null : memberSettingsOffer !==
+                                          null &&
+                                        memberSettingsOffer.targetOf(
+                                          wfNodes.triggers[0]!.id,
+                                        ) !== null ? (
+                                        <RunMemberChip
+                                          memberId={wfNodes.triggers[0]!.id}
+                                          offer={memberSettingsOffer}
+                                          openRequest={composerSettingsRequest}
+                                          oneLine={docked || compactComposer}
+                                        />
+                                      ) : (
                                         <WhoChip
                                           who={wfNodes.triggers[0]!.name}
                                         />
@@ -15433,6 +15529,7 @@ export function Chats({
                             onSetPoolMember: activeRun.teamId
                               ? setOwnPoolMember
                               : undefined,
+                            memberSettings: memberSettingsOffer,
                           }}
                           timeline={{
                             goals: runGoals,

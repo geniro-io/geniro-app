@@ -10,6 +10,13 @@ export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
 export const VISIBLE_VIEWPORT_SURFACE = 'data-visible-viewport';
 
 /**
+ * Set on the root while the on-screen keyboard is up on a phone: a form's
+ * actions row marked `data-keyboard-actions` then docks at the bottom of its
+ * body's sight (`styles/global.css`).
+ */
+export const SOFT_KEYBOARD_ROOT = 'data-soft-keyboard';
+
+/**
  * A phone surface fixed to the window, placed over the part of it the
  * on-screen keyboard leaves visible. iOS keeps the window as tall under the
  * keyboard, so a surface as tall as the window keeps its lower part, and the
@@ -63,7 +70,8 @@ function caretAtEnd(field: HTMLElement): boolean {
  * sight is left to the browser, which keeps the caret there itself, so a long
  * text typed at its end never jumps to its first line. Brought back, a field
  * shows its end when the caret is there or the whole field fits, and its
- * start otherwise.
+ * start otherwise. The body's bottom scroll padding, the room a docked actions
+ * row takes, is out of sight.
  */
 export function keepTypedFieldInView(): void {
   const field = document.activeElement;
@@ -77,16 +85,16 @@ export function keepTypedFieldInView(): void {
   }
   const box = field.getBoundingClientRect();
   const room = scroller.getBoundingClientRect();
-  const inSight =
-    Math.min(box.bottom, room.bottom) - Math.max(box.top, room.top);
-  if (
-    inSight >= firstLineInset(field, box.top >= room.top ? 'top' : 'bottom')
-  ) {
+  const top = room.top;
+  const bottom =
+    room.bottom -
+    (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
+  const inSight = Math.min(box.bottom, bottom) - Math.max(box.top, top);
+  if (inSight >= firstLineInset(field, box.top >= top ? 'top' : 'bottom')) {
     return;
   }
-  const showEnd =
-    caretAtEnd(field) || box.bottom - box.top <= room.bottom - room.top;
-  scroller.scrollTop += showEnd ? box.bottom - room.bottom : box.top - room.top;
+  const showEnd = caretAtEnd(field) || box.bottom - box.top <= bottom - top;
+  scroller.scrollTop += showEnd ? box.bottom - bottom : box.top - top;
 }
 
 /**
@@ -107,6 +115,7 @@ export function useVisibleViewport(): void {
       return;
     }
     const root = document.documentElement;
+    root.setAttribute(SOFT_KEYBOARD_ROOT, '');
     let frame = 0;
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
@@ -123,6 +132,7 @@ export function useVisibleViewport(): void {
       viewport.removeEventListener('scroll', write);
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
+      root.removeAttribute(SOFT_KEYBOARD_ROOT);
     };
   }, [active]);
 }

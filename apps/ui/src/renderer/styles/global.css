@@ -1135,6 +1135,28 @@
   clip-path: inset(0 0 100% 0);
 }
 
+/*
+ * While the on-screen keyboard is up on a phone (`use-visible-viewport.ts`), a
+ * form's actions row stays at the bottom of the part of its surface's body in
+ * sight, and that body reveals the caret above the row rather than under it:
+ * its scroll padding is the row (a control and its 8px above and below) and a
+ * body's own 14px bottom padding, which the shadow covers under a docked row.
+ */
+:root[data-soft-keyboard] [data-keyboard-actions] {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  padding-block: 8px;
+  background-color: var(--color-background);
+  box-shadow: 0 14px 0 var(--color-background);
+}
+
+:root[data-soft-keyboard]
+  [data-visible-viewport]
+  :has([data-keyboard-actions]) {
+  scroll-padding-bottom: calc(var(--control-height) + 34px);
+}
+
 /* The command center's graph: a node's entrance and a shown card's flash, each played once. */
 @keyframes cc-node-in {
   from {

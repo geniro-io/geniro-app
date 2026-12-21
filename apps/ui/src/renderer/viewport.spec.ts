@@ -72,4 +72,24 @@ describe('the phone viewport', () => {
     const body = /\n {2}body \{([^}]*)\}/.exec(GLOBAL_CSS)?.[1];
     expect(body).toMatch(/\bposition: relative;/);
   });
+
+  it("docks a form's actions row at the bottom of its body while the keyboard is up", () => {
+    const row =
+      /:root\[data-soft-keyboard\] \[data-keyboard-actions\] \{([^}]*)\}/.exec(
+        GLOBAL_CSS,
+      )?.[1];
+    expect(row).toMatch(/\bposition: sticky;/);
+    expect(row).toMatch(/\bbottom: 0;/);
+    expect(row).toMatch(/\bbackground-color: var\(--color-background\);/);
+  });
+
+  it('keeps the caret typed in a surface above its docked actions row', () => {
+    const body =
+      /:root\[data-soft-keyboard\]\s+\[data-visible-viewport\]\s+:has\(\[data-keyboard-actions\]\)\s*\{([^}]*)\}/.exec(
+        GLOBAL_CSS,
+      )?.[1];
+    expect(body).toMatch(
+      /\bscroll-padding-bottom: calc\(var\(--control-height\) \+ 34px\);/,
+    );
+  });
 });

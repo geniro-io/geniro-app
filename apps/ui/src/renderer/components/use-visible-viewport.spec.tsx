@@ -78,6 +78,9 @@ function mountWith(viewport: FakeViewport): HTMLTextAreaElement {
   return field;
 }
 
+const marked = (): boolean =>
+  document.documentElement.hasAttribute('data-soft-keyboard');
+
 const published = (): { top: string; height: string } => ({
   top: document.documentElement.style.getPropertyValue(
     '--visible-viewport-top',
@@ -100,6 +103,21 @@ describe('useVisibleViewport', () => {
     });
 
     expect(published()).toEqual({ top: '131px', height: '449px' });
+  });
+
+  it('marks the root while the keyboard is up on a phone, for the actions row that docks above it', () => {
+    stubDevice({ touch: true, phone: true });
+    const field = mountWith(new FakeViewport());
+
+    act(() => {
+      field.focus();
+    });
+    expect(marked()).toBe(true);
+
+    act(() => {
+      field.blur();
+    });
+    expect(marked()).toBe(false);
   });
 
   it('follows the visible part as the browser moves or resizes it', () => {
@@ -149,6 +167,7 @@ describe('useVisibleViewport', () => {
 
     expect(viewport.listeners).toBe(0);
     expect(published()).toEqual({ top: '', height: '' });
+    expect(marked()).toBe(false);
   });
 
   it.each([
@@ -165,6 +184,7 @@ describe('useVisibleViewport', () => {
 
     expect(viewport.listeners).toBe(0);
     expect(published()).toEqual({ top: '', height: '' });
+    expect(marked()).toBe(false);
   });
 
   it('publishes nothing on a phone while no field takes typing', () => {
@@ -305,6 +325,18 @@ describe('keepTypedFieldInView', () => {
     keepTypedFieldInView();
 
     expect(body.scrollTop).toBe(0);
+  });
+
+  it("counts the room a docked actions row takes at the body's bottom, its scroll padding, as out of sight", () => {
+    const field = typedField();
+    const body = surfaceWith(field);
+    body.style.scrollPaddingBottom = '62px';
+    placeAt(field, 450 - 33, 162);
+    focusWithCaret(field, 'start');
+
+    keepTypedFieldInView();
+
+    expect(body.scrollTop).toBe(450 - 33 + 162 - (450 - 62));
   });
 
   it.each([

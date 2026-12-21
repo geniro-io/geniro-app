@@ -621,6 +621,20 @@ describe('the schedule dialog: the agent that runs it', () => {
   });
 });
 
+describe('the schedule dialog: its actions over the keyboard', () => {
+  it('keeps Cancel and Save in the row that docks above the on-screen keyboard', async () => {
+    await openNewSchedule();
+
+    const row = saveButton().closest('[data-keyboard-actions]');
+
+    expect(
+      [...(row?.querySelectorAll('button') ?? [])].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Cancel', 'Save']);
+  });
+});
+
 describe('the schedule dialog: when it runs', () => {
   it('sets the time with an hour and a minute list, not a native time input', async () => {
     await openNewSchedule();

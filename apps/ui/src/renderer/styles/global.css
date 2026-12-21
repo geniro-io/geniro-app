@@ -37,14 +37,14 @@
 
 /*
  * `compact:` is the phone's layout: below `sm`, or inside a `fitsColumn` block
- * (`@container/block`, marked `data-fits-column`) narrower than 480px; `roomy:`
+ * (`@container/work-block`, marked `data-fits-column`) narrower than 480px; `roomy:`
  * is its twin, and `tight:` a block narrower than 320px, under any phone.
  */
 @custom-variant compact {
   @media (width < theme(--breakpoint-sm)) {
     @slot;
   }
-  @container block (width < 480px) {
+  @container work-block (width < 480px) {
     @slot;
   }
 }
@@ -54,14 +54,14 @@
     &:where(:not([data-fits-column] *)) {
       @slot;
     }
-    @container block (width >= 480px) {
+    @container work-block (width >= 480px) {
       @slot;
     }
   }
 }
 
 @custom-variant tight {
-  @container block (width < 320px) {
+  @container work-block (width < 320px) {
     @slot;
   }
 }

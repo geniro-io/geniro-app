@@ -943,7 +943,7 @@ export function BlockShell({
       data-fits-column={fitsColumn ? '' : undefined}
       className={cn(
         'group/card relative w-full min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground',
-        fitsColumn && '@container/block',
+        fitsColumn && '@container/work-block',
       )}>
       {needsYou ? (
         <span

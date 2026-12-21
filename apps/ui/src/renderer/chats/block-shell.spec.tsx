@@ -58,7 +58,7 @@ describe('BlockShell column fit', () => {
 
   it('is the block container its compact, roomy and tight classes measure', () => {
     const shell = renderShell(true);
-    expect(shell.classList).toContain('@container/block');
+    expect(shell.classList).toContain('@container/work-block');
     expect(shell.getAttribute('data-fits-column')).toBe('');
   });
 

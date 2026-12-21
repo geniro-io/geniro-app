@@ -4059,7 +4059,7 @@ describe('a call’s figures in the team activity header', () => {
   it('judges its own column: the Team activity block is the container its compact and tight classes measure', () => {
     renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {});
     const shell = container.querySelector('[data-role="block-shell"]')!;
-    expect(shell.classList).toContain('@container/block');
+    expect(shell.classList).toContain('@container/work-block');
     expect(shell.hasAttribute('data-fits-column')).toBe(true);
   });
 

@@ -561,6 +561,24 @@ describe('ChatHeader', () => {
       expect(aside.closest('.invisible')).toBeNull();
     });
 
+    it('gives an ordinary chat its title and status back after a system chat whose title side was cleared, in both directions', () => {
+      const { el, rerender } = mountSystemHeader(
+        headerFor(KEEPS_TITLE - 60, 86),
+        86,
+      );
+      expect(titleDrawn(el)).toBe('none');
+
+      rerender({ systemKind: null, systemSource: null, systemActions: [] });
+      expect(titleDrawn(el)).toBe('title');
+      expect(el.querySelector('h2')!.classList.contains('sr-only')).toBe(false);
+      expect(el.querySelector('[data-slot="thread-status"]')).not.toBeNull();
+
+      rerender({});
+      expect(titleDrawn(el)).toBe('none');
+      rerender({ systemKind: null, systemSource: null, systemActions: [] });
+      expect(titleDrawn(el)).toBe('title');
+    });
+
     it.each([86, 191])(
       'flips the badge and the title side once each going up through their boundaries and once each going down, never twice, under a %ipx status pill',
       (pill) => {

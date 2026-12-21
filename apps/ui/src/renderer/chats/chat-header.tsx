@@ -1210,6 +1210,7 @@ export function ChatHeader({
     setRoomForTitle((held) => keeps(held, room.withoutKind));
   }, [headerElement, headerSize.width, systemKind, titleRoomKey]);
   const readoutInMenu = narrow || (systemKind !== null && !roomForReadout);
+  const titleCleared = systemKind !== null && !roomForTitle;
   const menuTrigger = React.useRef<HTMLButtonElement | null>(null);
   const [menuOpen, setMenuOpen] = React.useState(false);
   const [sheetOpen, setSheetOpen] = React.useState(false);
@@ -1511,7 +1512,7 @@ export function ChatHeader({
           className={cn(
             'flex min-w-0 flex-1 items-center gap-[10px]',
             systemKind !== null && 'overflow-hidden',
-            !roomForTitle && 'invisible',
+            titleCleared && 'invisible',
           )}>
           {systemKind === null ? null : (
             <Tag
@@ -1528,8 +1529,8 @@ export function ChatHeader({
           <h2
             className={cn(
               'min-w-0 truncate text-[14px] font-semibold text-foreground',
-              (hideTitle || !roomForTitle) && 'sr-only',
-              !roomForTitle && 'visible',
+              (hideTitle || titleCleared) && 'sr-only',
+              titleCleared && 'visible',
             )}>
             {label}
           </h2>

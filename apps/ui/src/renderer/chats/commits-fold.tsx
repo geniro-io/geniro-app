@@ -209,20 +209,26 @@ export function CommitsFold({
   lazy = false,
   place = null,
   reloadKey = 0,
+  open,
+  onOpenChange,
 }: {
   source: CommitSource;
   lazy?: boolean;
   place?: string | null;
   reloadKey?: number;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }): React.JSX.Element {
   const context = useRunCommitMembersContext();
-  const [asked, setAsked] = useState(!lazy);
+  const [asked, setAsked] = useState(!lazy || open === true);
   const reading = useCommitReading(source, asked, reloadKey);
   return (
     <CommitsFoldView
       reading={reading}
       context={context}
       place={place}
+      open={open}
+      onOpenChange={onOpenChange}
       onOpen={() => setAsked(true)}
     />
   );
@@ -233,16 +239,21 @@ export function CommitsFoldView({
   context,
   place = null,
   defaultOpen = false,
+  open: openProp,
+  onOpenChange,
   onOpen,
 }: {
   reading: CommitReading;
   context: RunCommitMembers | null;
   place?: string | null;
   defaultOpen?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onOpen?: () => void;
 }): React.JSX.Element {
   const bodyId = useId();
-  const [open, setOpen] = useState(defaultOpen);
+  const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  const open = openProp ?? ownOpen;
   const count =
     reading.commits === null
       ? ''
@@ -259,7 +270,8 @@ export function CommitsFoldView({
         className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-card px-3 py-2 text-left focus-outline"
         onClick={() => {
           onOpen?.();
-          setOpen((was) => !was);
+          setOwnOpen(!open);
+          onOpenChange?.(!open);
         }}>
         <FoldChevron open={open} className="size-4 text-muted-foreground" />
         <span className="type-group-title tabular-nums">{`Commits${count}`}</span>

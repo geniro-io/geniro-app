@@ -3400,6 +3400,62 @@ describe('ChangesReviewDialog — the commits of each group', () => {
     expect(listCommits).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps an opened fold open while the screen reads its changes again on Refresh', async () => {
+    listCommits.mockResolvedValue(answered([COMMIT]));
+    await mount(screen());
+    await press(
+      document.querySelector<HTMLElement>(
+        '[data-slot="commits-fold"] > button',
+      )!,
+    );
+
+    await update(screen({ loading: true }));
+    await update(screen());
+
+    expect(
+      document
+        .querySelector('[data-slot="commits-fold"]')
+        ?.getAttribute('data-state'),
+    ).toBe('open');
+    expect(
+      document.querySelector('[data-slot="commit-row"]')?.textContent,
+    ).toContain('feat: pad the total');
+  });
+
+  it('keeps an opened worktree fold open across a window focus read, and the closed one closed', async () => {
+    listCommits.mockResolvedValue(answered([COMMIT]));
+    const withWorktree = (over: Partial<ScreenInput> = {}): ScreenInput =>
+      screen({
+        elsewhere: [
+          {
+            folder: WORKTREE,
+            changes: [FILE_A],
+            upstreamBase: null,
+            baseSha: WORKTREE_BASE,
+          },
+        ],
+        ...over,
+      });
+    await mount(withWorktree());
+    await press(
+      document.querySelectorAll<HTMLElement>(
+        '[data-slot="commits-fold"] > button',
+      )[1]!,
+    );
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await update(withWorktree({ loading: true }));
+    await update(withWorktree());
+
+    expect(
+      [
+        ...document.querySelectorAll<HTMLElement>('[data-slot="commits-fold"]'),
+      ].map((fold) => fold.getAttribute('data-state')),
+    ).toEqual(['closed', 'open']);
+  });
+
   it('keeps the fold on a phone-width screen', async () => {
     stubViewport(true);
     listCommits.mockResolvedValue(answered([COMMIT]));

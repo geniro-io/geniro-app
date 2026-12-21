@@ -401,6 +401,22 @@ export function ChangesReviewDialog({
   onClose: () => void;
 }): React.JSX.Element {
   const [commitsReadTick, setCommitsReadTick] = useState(0);
+  const [openCommits, setOpenCommits] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const commitFolds: CommitFolds = {
+    open: openCommits,
+    set: (key, open) =>
+      setOpenCommits((was) => {
+        const next = new Set(was);
+        if (open) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+        return next;
+      }),
+  };
   useEffect(() => {
     if (!open) {
       return;
@@ -985,6 +1001,7 @@ export function ChangesReviewDialog({
                         <GroupCommits
                           group={group}
                           reloadKey={commitsReadTick}
+                          commitFolds={commitFolds}
                         />
                         {goneBlock(group)}
                       </GroupFrame>
@@ -1000,6 +1017,7 @@ export function ChangesReviewDialog({
                         <GroupCommits
                           group={group}
                           reloadKey={commitsReadTick}
+                          commitFolds={commitFolds}
                         />
                         <div data-review-key={selected.key}>
                           {card(selected)}
@@ -1045,6 +1063,7 @@ export function ChangesReviewDialog({
                         <GroupCommits
                           group={group}
                           reloadKey={commitsReadTick}
+                          commitFolds={commitFolds}
                         />
                         {cards}
                       </section>
@@ -1058,7 +1077,11 @@ export function ChangesReviewDialog({
                       pullRequests={plan.hasPullRequests}
                       onToggle={() => setFold(group.key, !opened)}>
                       {note}
-                      <GroupCommits group={group} reloadKey={commitsReadTick} />
+                      <GroupCommits
+                        group={group}
+                        reloadKey={commitsReadTick}
+                        commitFolds={commitFolds}
+                      />
                       {cards}
                       {goneBlock(group)}
                     </GroupFrame>
@@ -1089,20 +1112,32 @@ export function ChangesReviewDialog({
 }
 
 /** The group's commits: a pull request read from its host once opened, a folder from its own base commit. */
+interface CommitFolds {
+  open: ReadonlySet<string>;
+  set: (groupKey: string, open: boolean) => void;
+}
+
 function GroupCommits({
   group,
   reloadKey,
+  commitFolds,
 }: {
   group: ReviewGroup;
   reloadKey: number;
+  commitFolds: CommitFolds;
 }): React.JSX.Element | null {
   const { root } = group;
+  const open = commitFolds.open.has(group.key);
+  const onOpenChange = (next: boolean): void =>
+    commitFolds.set(group.key, next);
   if (root.kind === 'pull-request' && root.local === null) {
     return (
       <CommitsFold
         lazy
         source={{ kind: 'pull-request', ref: root.result.ref }}
         reloadKey={reloadKey}
+        open={open}
+        onOpenChange={onOpenChange}
       />
     );
   }
@@ -1120,6 +1155,8 @@ function GroupCommits({
       }}
       place={reading.primary ? null : folderName(reading.folder)}
       reloadKey={reloadKey}
+      open={open}
+      onOpenChange={onOpenChange}
     />
   );
 }

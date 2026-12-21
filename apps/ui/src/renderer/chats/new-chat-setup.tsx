@@ -31,10 +31,11 @@ export function NewChatSetup({
   fastActions: React.ReactNode;
   /** The saved configurations. */
   configurations: React.ReactNode;
-  /** A refusal or a note: drawn over the rows under the composer, so the centred column does not move (above the composer on a phone, where it docks). */
+  /** A refusal or a note: drawn over the rows under the composer, which go out of sight meanwhile, so the centred column does not move (above the composer on a phone, where it docks). */
   notice?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
+  const hasNotice = notice !== undefined && notice !== null;
   if (phone) {
     return (
       <div
@@ -64,17 +65,16 @@ export function NewChatSetup({
           {configurations}
         </div>
         <div className="mx-[10px] mb-[6px] shrink-0">
-          {notice === undefined || notice === null ? null : (
+          {hasNotice ? (
             <div data-slot="new-chat-notice" className="pb-[8px]">
               {notice}
             </div>
-          )}
+          ) : null}
           {composer}
         </div>
       </div>
     );
   }
-  const hasNotice = notice !== undefined && notice !== null;
   return (
     <div
       data-slot="new-chat-setup"
@@ -90,15 +90,13 @@ export function NewChatSetup({
         {composer}
         {hasNotice ? (
           <div data-slot="new-chat-notice" className="relative h-0">
-            <div className="absolute inset-x-0 top-0 z-10 rounded-lg bg-background">
-              {notice}
-            </div>
+            <div className="absolute inset-x-0 top-0">{notice}</div>
           </div>
         ) : null}
-        <div className={cn('mt-[12px]', hasNotice && 'invisible')}>
-          {fastActions}
+        <div className={cn(hasNotice && 'invisible')}>
+          <div className="mt-[12px]">{fastActions}</div>
+          {configurations}
         </div>
-        {configurations}
       </div>
     </div>
   );

@@ -323,12 +323,55 @@ describe('doneMarksOf', () => {
       expect(seqs(1103, rows)).toEqual([]);
     });
 
+    it('gives no text mark to any pull request a report heading names together, and keeps a recorded outcome', () => {
+      const rows = [
+        at(
+          21,
+          '2026-12-19T12:00:00Z',
+          '## DELIVERY REPORT — #1198 and #1199\n\nBoth are ready.',
+        ),
+        at(
+          22,
+          '2026-12-19T12:01:00Z',
+          '## DONE CHECK — https://github.com/geniro-io/geniro-app/pull/1198 and https://github.com/geniro-io/geniro-app/pull/1199\n\n- checks green',
+        ),
+      ];
+      const recorded: RunPullRequestOutcomes = {
+        owner: 'geniro-io',
+        repo: 'geniro-app',
+        number: 1198,
+        url: 'https://github.com/geniro-io/geniro-app/pull/1198',
+        changesRequestedRounds: 0,
+        msToAccepted: null,
+        outcomes: [
+          {
+            seq: 30,
+            at: '2026-12-19T12:30:00.000Z',
+            draft: false,
+            reviewRounds: 0,
+            acceptance: 'not_yet',
+            questionsAsked: 0,
+            summary: null,
+            nodeId: 'manager',
+          },
+        ],
+      };
+
+      expect(seqs(1199, rows)).toEqual([]);
+      expect(
+        doneMarksOf(pr(1198), recorded, rows).map((mark) => [
+          mark.seq,
+          mark.source,
+        ]),
+      ).toEqual([[30, 'record_outcome']]);
+    });
+
     it('shows no mark when a report names several pull requests and none as its own', () => {
       const rows = [
         at(
           11,
           '2026-12-19T11:00:00Z',
-          'The batch is checked.\n\nDONE CHECK passed: #1104 and #1106 are both green.',
+          'DONE CHECK passed for the batch: #1104 and #1106 are both green.',
         ),
       ];
 

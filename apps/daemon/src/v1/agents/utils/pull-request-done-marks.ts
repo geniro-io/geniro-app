@@ -158,21 +158,25 @@ function namedNumbers(text: string, ref: PullRequestIdentity): Set<number> {
 
 /**
  * Whether a delivery block is this pull request's own report. Overlaps,
- * dependencies, history and open-PR lists never count. When the block names
- * its own pull requests — in its opening paragraph, a heading, or a `PR:`,
- * `Draft:` or `Revision:` line — it reports exactly those, so several
- * reports in one message each name theirs; otherwise it is the pull request's
- * only when it names no other.
+ * dependencies, history and open-PR lists never count. The block's own pull
+ * request is the one a line of its opening paragraph, a heading, or a `PR:`,
+ * `Draft:` or `Revision:` line names alone — several reports in one message
+ * each name theirs on a line of their own; a line naming several pull requests
+ * names no own one, so a block whose such lines all name several marks none.
+ * A block with no such line is the pull request's only when it names no other.
  */
 function reportsOn(text: string, ref: PullRequestIdentity): boolean {
   const lines = ownLines(text);
-  const targets = lines.filter(
-    ({ line, lead }) =>
-      (lead || HEADING.test(line) || TARGET_LABEL.test(line)) &&
-      namedNumbers(line, ref).size > 0,
-  );
-  if (targets.length > 0) {
-    return targets.some(({ line }) => namesPullRequest(line, ref));
+  const named = lines
+    .filter(
+      ({ line, lead }) => lead || HEADING.test(line) || TARGET_LABEL.test(line),
+    )
+    .map(({ line }) => ({ line, count: namedNumbers(line, ref).size }))
+    .filter(({ count }) => count > 0);
+  if (named.length > 0) {
+    return named.some(
+      ({ line, count }) => count === 1 && namesPullRequest(line, ref),
+    );
   }
   const own = lines.map(({ line }) => line).join('\n');
   if (!namesPullRequest(own, ref)) {

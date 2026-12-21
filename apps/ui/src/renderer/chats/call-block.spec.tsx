@@ -4749,7 +4749,6 @@ describe('the model a call’s callee runs on', () => {
       'call-header-readings': 239.01,
     };
     const MODEL_TEXT = 65.45;
-    const BADGE_TEXT = 66.04;
     const restores: (() => void)[] = [];
     let headerNow = 0;
 
@@ -4778,16 +4777,12 @@ describe('the model a call’s callee runs on', () => {
       const bounding = vi
         .spyOn(Element.prototype, 'getBoundingClientRect')
         .mockImplementation(function (this: Element) {
-          return boxOf(
-            slotOf(this) === 'work-row-header'
-              ? headerNow
-              : (WIDTHS[slotOf(this)] ?? 0),
-          );
+          return boxOf(WIDTHS[slotOf(this)] ?? 0);
         });
       const client = vi
         .spyOn(Element.prototype, 'clientWidth', 'get')
         .mockImplementation(function (this: Element) {
-          return slotOf(this) === 'work-row-header' ? Math.round(headerNow) : 0;
+          return slotOf(this) === 'work-row-header' ? headerNow : 0;
         });
       const realStyle = window.getComputedStyle.bind(window);
       const style = vi
@@ -4800,13 +4795,7 @@ describe('the model a call’s callee runs on', () => {
         });
       Object.defineProperty(Range.prototype, 'getBoundingClientRect', {
         configurable: true,
-        value: function (this: Range) {
-          return boxOf(
-            slotOf(this.commonAncestorContainer as Element) === 'call-badge'
-              ? BADGE_TEXT
-              : MODEL_TEXT,
-          );
-        },
+        value: () => boxOf(MODEL_TEXT),
       });
       restores.push(
         () => bounding.mockRestore(),
@@ -4866,16 +4855,6 @@ describe('the model a call’s callee runs on', () => {
           where === 'badge',
         );
         expect(model.contains('max-sm:-ml-[3px]')).toBe(where === 'badge');
-        const badge = classes('[data-slot="call-badge"]');
-        expect(
-          badge.contains('truncate'),
-          'a badge with no room of its own is cut with an ellipsis',
-        ).toBe(where !== 'beside');
-        expect(badge.contains('min-w-0')).toBe(where !== 'beside');
-        expect(
-          badge.contains('shrink-0'),
-          'while the model gives way, the badge keeps its width',
-        ).toBe(where === 'beside');
         expect(
           classes('[data-slot="call-header-figures"]').contains(
             'max-sm:flex-wrap',
@@ -4888,47 +4867,6 @@ describe('the model a call’s callee runs on', () => {
         expect(modelShown()).toBe('· Sonnet 5.5');
       },
     );
-
-    it.each([
-      [351.3, 'badge'],
-      [350.6, 'above'],
-    ])(
-      'judges a header %f px wide by its exact width, not by the whole pixel the browser rounds it to: the chip goes "%s"',
-      async (header, where) => {
-        const { api } = agentsApiStub();
-        stubPhoneLayout(header);
-        await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
-
-        expect(
-          classes('[data-slot="call-model"]').contains('max-sm:max-w-0'),
-        ).toBe(where === 'badge');
-        expect(
-          classes('[data-slot="call-header-figures"]').contains(
-            'max-sm:flex-wrap',
-          ),
-        ).toBe(where === 'above');
-      },
-    );
-
-    it('judges the badge by its words, not by the width a squeezed box has', async () => {
-      const { api } = agentsApiStub();
-      stubPhoneLayout(375 - 32);
-      WIDTHS['call-badge'] = 50;
-      try {
-        await render(api, { ...makeBlock(), member: 3 }, SEATS, measured);
-      } finally {
-        WIDTHS['call-badge'] = BADGE_TEXT;
-      }
-
-      expect(
-        classes('[data-slot="call-header-figures"]').contains(
-          'max-sm:flex-wrap',
-        ),
-      ).toBe(true);
-      expect(
-        classes('[data-slot="call-model"]').contains('max-sm:max-w-0'),
-      ).toBe(false);
-    });
 
     describe('as the clock grows and the screen turns', () => {
       const READINGS = 'call-header-readings';

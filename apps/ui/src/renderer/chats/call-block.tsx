@@ -907,8 +907,6 @@ function CallTotals({
  * way to the readings with an ellipsis, and goes whole once it would keep less
  * than a few letters (`useCallModelRoom`); only a chip that does not fit beside
  * the readings even without its model takes a line above them, model and all.
- * Once the model is off or the chip is above, the badge itself is cut with an
- * ellipsis if its room is ever short, never sliced by the chip's edge.
  * The clock ends its line at the row's right edge, so the context and the spend
  * arriving never move it.
  */
@@ -997,13 +995,7 @@ function CallStatsCluster({
                 : 'max-w-[240px] min-w-0 shrink gap-[3px] max-sm:h-[16px] max-sm:overflow-hidden'
             }>
             {agentBadge === null ? null : (
-              <span
-                data-slot="call-badge"
-                className={
-                  modelName === null || modelRoom === 'beside'
-                    ? 'shrink-0'
-                    : 'min-w-0 truncate'
-                }>
+              <span data-slot="call-badge" className="shrink-0">
                 {agentBadge}
               </span>
             )}

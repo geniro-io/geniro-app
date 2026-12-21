@@ -12,7 +12,8 @@ const REFRESH_DELAY_MS = 1500;
 
 export interface CommandCenterTimelineState {
   events: readonly CommandCenterTimelineEvent[];
-  loading: boolean;
+  /** An older page is being read; the newest page's own reads never set it. */
+  loadingOlder: boolean;
   /** The newest page answered once, so no events means nothing happened yet. */
   answered: boolean;
   error: string | null;
@@ -55,25 +56,26 @@ export function useCommandCenterTimeline(
 ): CommandCenterTimelineState {
   const [events, setEvents] = useState<CommandCenterTimelineEvent[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
   const [answered, setAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const generation = useRef(0);
   const olderLoaded = useRef(false);
+  const loadingOlderRef = useRef(false);
 
   const readNewest = useLatestCallback(() => {
     const mine = ++generation.current;
-    setLoading(true);
     void apis.commandCenter
       .listCommandCenterTimeline({ limit: PAGE_SIZE })
       .then((page) => {
         if (mine !== generation.current) {
           return;
         }
-        setEvents((held) =>
-          mergeNewestPage(held, page.events, !olderLoaded.current),
-        );
-        if (!olderLoaded.current) {
+        // An older page on its way joins the rows already read, so the newest
+        // page merges into them and the cursor it was sent under stays.
+        const whole = !olderLoaded.current && !loadingOlderRef.current;
+        setEvents((held) => mergeNewestPage(held, page.events, whole));
+        if (whole) {
           setNextBefore(page.nextBefore);
         }
         setAnswered(true);
@@ -83,26 +85,18 @@ export function useCommandCenterTimeline(
         if (mine === generation.current) {
           setError(describeDaemonError(err));
         }
-      })
-      .finally(() => {
-        if (mine === generation.current) {
-          setLoading(false);
-        }
       });
   }, [apis]);
 
   const loadOlder = useLatestCallback(() => {
-    if (nextBefore === null || loading) {
+    if (nextBefore === null || loadingOlderRef.current) {
       return;
     }
-    const mine = ++generation.current;
-    setLoading(true);
+    loadingOlderRef.current = true;
+    setLoadingOlder(true);
     void apis.commandCenter
       .listCommandCenterTimeline({ before: nextBefore, limit: PAGE_SIZE })
       .then((page) => {
-        if (mine !== generation.current) {
-          return;
-        }
         olderLoaded.current = true;
         setEvents((held) => {
           const ids = new Set(held.map((event) => event.id));
@@ -115,16 +109,13 @@ export function useCommandCenterTimeline(
         setError(null);
       })
       .catch((err: unknown) => {
-        if (mine === generation.current) {
-          setError(describeDaemonError(err));
-        }
+        setError(describeDaemonError(err));
       })
       .finally(() => {
-        if (mine === generation.current) {
-          setLoading(false);
-        }
+        loadingOlderRef.current = false;
+        setLoadingOlder(false);
       });
-  }, [apis, nextBefore, loading]);
+  }, [apis, nextBefore]);
 
   useEffect(() => {
     if (!open) {
@@ -162,7 +153,7 @@ export function useCommandCenterTimeline(
 
   return {
     events,
-    loading,
+    loadingOlder,
     answered,
     error,
     hasMore: nextBefore !== null,

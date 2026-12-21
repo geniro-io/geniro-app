@@ -139,6 +139,19 @@ describe('ConfirmDialog', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
+  it('holds its ✕ while busy, dimmed and announced as unavailable, and closes nothing on it', () => {
+    const onCancel = vi.fn();
+    render({ busy: true, onCancel });
+
+    const close = button('Close');
+    expect(close.getAttribute('aria-disabled')).toBe('true');
+    click(close);
+    expect(onCancel).not.toHaveBeenCalled();
+
+    render({ busy: false, onCancel });
+    expect(button('Close').hasAttribute('aria-disabled')).toBe(false);
+  });
+
   it('closes on Escape when idle', () => {
     const onCancel = vi.fn();
     render({ onCancel });

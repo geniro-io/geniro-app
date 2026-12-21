@@ -132,12 +132,15 @@ import {
   useProjectRefs,
 } from '../projects/use-projects';
 import { randomId } from '../random-id';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
 import {
+  clearFailureFrom,
+  type StripFailure,
   stripFailureOf,
   type StripMessage,
   stripMessageOf,
@@ -286,6 +289,7 @@ import {
 } from './conversation-work';
 import type { ConversationWorkSource } from './conversation-work-chips';
 import { DecisionStrip } from './decision-strip';
+import { FOLDER_NEEDED_SOURCE, folderNeededStrip } from './directory-select';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { ExpiryCauseContext } from './expired-note';
 import { FastActionBar } from './fast-action-bar';
@@ -523,12 +527,13 @@ import { SettingsNoticesScope } from './settings-notices-scope';
 import { settleMomentOf } from './settled-status';
 import { groupRunningShells, type ShellRun, shellRuns } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
-import { shellStopFailure, shellStopText } from './shell-stop';
+import { refuseShellStop, shellStopFailure, shellStopText } from './shell-stop';
 import { signInResolverFor } from './sign-in-resolver';
 import { SignInsCard } from './sign-ins-card';
 import {
   applySkill,
   filterSkills,
+  openingSlashCommand,
   slashQuery,
   unknownSlashCommand,
   withAgentSlashSpelling,
@@ -691,6 +696,7 @@ import type { TaskReader } from './use-live-task';
 import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
+import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
 import { type PluginBlocksEvents, usePluginBlocks } from './use-plugin-blocks';
 import { useReviewComments } from './use-review-comments';
@@ -1733,6 +1739,7 @@ export function Chats({
    */
   const [runConfigs, setRunConfigs] = useState<RunConfig[]>([]);
   const [runConfigsLoaded, setRunConfigsLoaded] = useState(false);
+  const [settingsRead, setSettingsRead] = useState(false);
   const [runConfigPickerOpen, setRunConfigPickerOpen] = useState(false);
   /** Whether the dialog opens on the LIST or straight into a new entry. */
   const [runConfigPickerMode, setRunConfigPickerMode] = useState<
@@ -3823,7 +3830,10 @@ export function Chats({
   }, [chatApi, refreshRuns, isHosted]);
 
   useEffect(() => {
-    void window.geniro.getSettings().then((s) => {
+    const read = window.geniro.getSettings();
+    const reveal = (): void => setSettingsRead(true);
+    void read.then(reveal, reveal);
+    void read.then((s) => {
       setFolder(s.projectFolder);
       setRecentFolders(s.recentFolders ?? []);
       setConfigDirs(s.configDirs ?? {});
@@ -4695,12 +4705,13 @@ export function Chats({
         5,
       );
       setRecentFolders(next);
+      setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
       void window.geniro.updateSettings({
         projectFolder: chosen,
         recentFolders: next,
       });
     },
-    [recentFolders],
+    [recentFolders, setError],
   );
 
   const pickFolder = useLatestCallback(async (): Promise<void> => {
@@ -4711,17 +4722,37 @@ export function Chats({
   }, [chooseFolder]);
 
   // Resolve the working directory for a new chat: reuse the default, else
-  // prompt. Returns null when the user cancels the picker.
-  const ensureFolder = useLatestCallback(async (): Promise<string | null> => {
-    if (folder) {
-      return folder;
-    }
-    const chosen = await window.geniro.pickProjectFolder();
-    if (chosen) {
+  // prompt. Answers the strip to show when the picker is cancelled, or when
+  // this device has none (a paired phone: the dialog is the Mac's).
+  const ensureFolder = useLatestCallback(
+    async (
+      subject: 'chat' | 'run',
+    ): Promise<{ cwd: string } | { missing: StripFailure }> => {
+      if (folder) {
+        return { cwd: folder };
+      }
+      let chosen: string | null;
+      try {
+        chosen = await window.geniro.pickProjectFolder();
+      } catch (err) {
+        if (err instanceof RemoteChannelDeniedError) {
+          return {
+            missing: folderNeededStrip(
+              subject,
+              recentFolders.length > 0 ? 'recents' : 'mac',
+            ),
+          };
+        }
+        throw err;
+      }
+      if (!chosen) {
+        return { missing: folderNeededStrip(subject, 'dialog') };
+      }
       chooseFolder(chosen);
-    }
-    return chosen;
-  }, [folder, chooseFolder]);
+      return { cwd: chosen };
+    },
+    [folder, chooseFolder, recentFolders],
+  );
 
   /**
    * Keep a profile among the recents without making it any chat's default —
@@ -5371,11 +5402,12 @@ export function Chats({
         return { runId: activeRunIdRef.current, created: null };
       }
       const composer = composerChatFields();
-      const cwd = await ensureFolder();
-      if (!cwd) {
-        setError('Choose a folder for this chat first.');
+      const answer = await ensureFolder('chat');
+      if ('missing' in answer) {
+        setError(answer.missing);
         return null;
       }
+      const cwd = answer.cwd;
       const run = await startChatFrom(
         sendAttempts,
         NEW_CHAT_DRAFT,
@@ -5447,7 +5479,11 @@ export function Chats({
    * sidebar. The dialog still says which of the two it is asking about — only
    * the running arm loses anything, and only it is drawn destructive.
    */
-  const { ask: askArchive, dialog: archiveDialog } = useArchiveThread({
+  const {
+    ask: askArchive,
+    dismissFor: dismissArchiveFor,
+    dialog: archiveDialog,
+  } = useArchiveThread({
     lessonsApi: apis.lessons,
     agentsApi,
     teamsApi: teamApi,
@@ -5823,6 +5859,13 @@ export function Chats({
    */
   const skillsRef = useRef<readonly AgentSkill[]>([]);
   const withheldCommandsRef = useRef<readonly AgentWithheldCommand[]>([]);
+  const commandScopeRef = useRef('');
+  /** The strip a refused command put up is true of that command and those agents only. */
+  const [commandRefusal, setCommandRefusal] = useState<{
+    command: string;
+    scope: string;
+    shown: string;
+  } | null>(null);
 
   /**
    * Refuse a slash command this agent does not have, rather than letting it
@@ -5831,19 +5874,27 @@ export function Chats({
    * showing why, with the text still in the box to be corrected.
    */
   const refuseUnknownCommand = useLatestCallback((text: string): boolean => {
+    const refuse = (message: string): true => {
+      const command = openingSlashCommand(text);
+      setError(message);
+      setCommandRefusal(
+        command === null
+          ? null
+          : { command, scope: commandScopeRef.current, shown: message },
+      );
+      return true;
+    };
     const withheld = withheldSlashCommand(text, withheldCommandsRef.current);
     if (withheld !== null) {
-      setError(withheld.reason);
-      return true;
+      return refuse(withheld.reason);
     }
     const unknown = unknownSlashCommand(text, skillsRef.current);
     if (unknown === null) {
       return false;
     }
-    setError(
+    return refuse(
       `No /${unknown} command for this agent — press / to see what it has.`,
     );
-    return true;
   }, []);
 
   /** The new-run composer's start: seed a fresh team run (fired from its
@@ -5879,11 +5930,12 @@ export function Chats({
       // A team target ALWAYS seeds a fresh run — never routes the task
       // into whatever run happens to be open (activateRun leaves the old room).
       if (teamSlug) {
-        const cwd = await ensureFolder();
-        if (!cwd) {
-          setError('Choose a folder for this run first.');
+        const answer = await ensureFolder('run');
+        if ('missing' in answer) {
+          setError(answer.missing);
           return;
         }
+        const cwd = answer.cwd;
         const project = projectFieldOf(composerProject);
         const run = await teamApi.startTeamRun({
           slug: teamSlug,
@@ -7646,6 +7698,22 @@ export function Chats({
     teamSlug,
     teamTargetMembers,
   ]);
+  const commandScope = `${teamSlug ?? ''}|${skillTargets
+    .map((target) => `${target.kind}:${target.configDir ?? ''}`)
+    .join(',')}`;
+  commandScopeRef.current = commandScope;
+  const openedCommand = useComposerTextFact(composerText, openingSlashCommand);
+  useEffect(() => {
+    if (
+      commandRefusal === null ||
+      (commandRefusal.command === openedCommand &&
+        commandRefusal.scope === commandScope)
+    ) {
+      return;
+    }
+    setCommandRefusal(null);
+    setError((shown) => (shown === commandRefusal.shown ? null : shown));
+  }, [commandRefusal, openedCommand, commandScope, setError]);
   // The model rows come from the CLI itself — never a list baked into the app.
   // Which CLI to ask follows whichever composer is on screen: an open chat's
   // own agent, or the agent the next run would start (none for a team,
@@ -9895,6 +9963,8 @@ export function Chats({
    * press is the common race — but it is still worth SAYING, because the user
    * pressed a button and the process they were looking at was not the thing
    * that stopped. The daemon writes the sentence; nothing here composes one.
+   * It is said in the Stop confirmation, which stays open with it: the strip
+   * under the composer sits behind the Terminals popover the press came from.
    *
    * It re-reads either way. A kill on a live run moves `Run.shellsOpen`, which
    * the hook already watches, but the case this exists for is the other one: a
@@ -9907,10 +9977,7 @@ export function Chats({
         return;
       }
       setError(null);
-      const failure = await stopShell(shell);
-      if (failure !== null) {
-        setError(failure);
-      }
+      refuseShellStop(await stopShell(shell));
     },
     [activeRunId, setError, stopShell],
   );
@@ -11378,16 +11445,29 @@ export function Chats({
    * it was opened from.
    */
   const [detailSubagentId, setDetailSubagentId] = useState<string | null>(null);
+  const liveShellIds = useMemo(
+    () =>
+      new Set(
+        [...shellsByAgent.values()].flatMap((shells) =>
+          shells.map((shell) => shell.id),
+        ),
+      ),
+    [shellsByAgent],
+  );
   /**
    * The command whose output is open, or null.
    *
    * The ROW rather than its id, unlike the sub-agent detail beside it: a shell
    * leaves the running list the moment it settles, so following the live fold
    * would close the dialog under the reader at exactly the moment they came to
-   * see how it ended. The command, its clock and its status are a snapshot; the
-   * OUTPUT is what stays live, and that is re-read from the daemon.
+   * see how it ended. The command and its clock are a snapshot; its status
+   * follows the live list, and the OUTPUT is re-read from the daemon.
    */
-  const [openShell, setOpenShell] = useState<ShellRun | null>(null);
+  const {
+    shell: openShell,
+    open: setOpenShell,
+    stop: stopOpenShell,
+  } = useOpenShell(liveShellIds);
   const detailSubagent = useMemo(
     (): SubagentBlockEntry | null =>
       detailSubagentId === null
@@ -12789,6 +12869,13 @@ export function Chats({
       // The run-details drawer belongs to the thread being left; open, it
       // would cover the next thread tapped.
       if (activeRunId !== null) {
+        dismissArchiveFor(activeRunId);
+        if (subagentCancelAsk?.runId === activeRunId) {
+          answerCancelAsk(false);
+        }
+        if (deleting?.id === activeRunId && !deleteBusy) {
+          setDeleting(null);
+        }
         deactivateRun();
       } else {
         // `deactivateRun` clears the shared error on the thread arm; a
@@ -13916,7 +14003,9 @@ export function Chats({
                           <section
                             className={cn(
                               'flex min-h-0 flex-col',
-                              phoneListPage && 'hidden',
+                              (phoneListPage ||
+                                (!narrowViewport && !settingsRead)) &&
+                                'hidden',
                             )}>
                             <NewChatSetup
                               phone={narrowViewport}
@@ -15471,7 +15560,10 @@ export function Chats({
                           openShell === null
                             ? undefined
                             : async () => {
-                                const failure = await stopShell(openShell);
+                                const failure = await stopOpenShell(
+                                  openShell.id,
+                                  () => stopShell(openShell),
+                                );
                                 return failure === null
                                   ? null
                                   : shellStopText(failure);

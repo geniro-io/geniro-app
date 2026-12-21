@@ -431,31 +431,40 @@ describe('textNamesPullRequest', () => {
 
   it('answers repeated gh pr text in linear time', () => {
     const PARTS = 16;
+    const MEASURED_MS = 50;
     const flood = (times: number): string =>
       row(`${'gh pr x '.repeat(times)} 72071`);
     const part = flood(300);
     const whole = flood(300 * PARTS);
-    const cpuMs = (read: () => void): number => {
+    // A thread's CPU clock ticks in whole milliseconds on Linux, so a read is
+    // repeated until the clock has moved far enough past its step to tell it.
+    const meanCpuMs = (read: () => boolean): number => {
       const started = process.threadCpuUsage();
-      read();
-      const { user, system } = process.threadCpuUsage(started);
-      return (user + system) / 1000;
+      let reads = 0;
+      let named = false;
+      let spent: number;
+      do {
+        named = read() || named;
+        reads += 1;
+        const { user, system } = process.threadCpuUsage(started);
+        spent = (user + system) / 1000;
+      } while (spent < MEASURED_MS);
+      expect(named).toBe(false);
+      return spent / reads;
     };
     const inParts: number[] = [];
     const atOnce: number[] = [];
     for (let round = 0; round < 5; round += 1) {
       inParts.push(
-        cpuMs(() => {
+        meanCpuMs(() => {
+          let named = false;
           for (let read = 0; read < PARTS; read += 1) {
-            expect(textNamesPullRequest(part, pr)).toBe(false);
+            named = textNamesPullRequest(part, pr) || named;
           }
+          return named;
         }),
       );
-      atOnce.push(
-        cpuMs(() => {
-          expect(textNamesPullRequest(whole, pr)).toBe(false);
-        }),
-      );
+      atOnce.push(meanCpuMs(() => textNamesPullRequest(whole, pr)));
     }
     // The same text in one piece costs what it costs in parts when the read is
     // linear, and PARTS times as much when it is quadratic, on any machine.

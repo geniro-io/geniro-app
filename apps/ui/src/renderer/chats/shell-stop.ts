@@ -32,3 +32,13 @@ export async function shellStopFailure(
 export function shellStopText(failure: StripMessage): string {
   return stripMessageOf(failure).message;
 }
+
+/**
+ * Throws a Stop's failure for the confirmation it was pressed in, which keeps
+ * it on screen above any popover listing the command.
+ */
+export function refuseShellStop(failure: StripMessage | null): void {
+  if (failure !== null) {
+    throw new Error(shellStopText(failure));
+  }
+}

@@ -18,6 +18,7 @@ import { Button } from '../components/ui/button';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Menu } from '../components/ui/menu';
 import { Skeleton } from '../components/ui/skeleton';
+import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
@@ -318,6 +319,7 @@ function PreviewArtifactCard({
   const saver = useArtifactSaver();
   // A menu entry is offered only where the control it stands for would draw.
   const canSave = saver.canSave;
+  const saving = saver.savingFrom !== null;
   const canShare = useContext(ArtifactShareContext) !== null;
   // The reader's own press outranks the derived default.
   const open = override ?? latest;
@@ -407,8 +409,14 @@ function PreviewArtifactCard({
                           {
                             value: 'save',
                             label: 'Save as an HTML file',
-                            icon: <Download aria-hidden="true" />,
+                            icon: saving ? (
+                              <Spinner className="size-[14px]" />
+                            ) : (
+                              <Download aria-hidden="true" />
+                            ),
                             action: true,
+                            disabled: saving,
+                            title: saving ? 'Saving…' : undefined,
                           },
                         ]
                       : []),

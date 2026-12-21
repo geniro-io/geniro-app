@@ -9,6 +9,7 @@ import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredConnection } from '../alert-strip';
 import { watchHardwareKeyboard } from '../hardware-keyboard';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
+import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { Dialog, DOUBLE_TAP_MS } from './dialog';
 import { Popover } from './popover';
 import { Select } from './select';
@@ -692,6 +693,80 @@ describe('Dialog — closeHeld', () => {
     expect(outer).not.toHaveBeenCalled();
   });
 
+  it('keeps keyboard focus inside while held when the backdrop is pressed, so Tab still walks the dialog and not the page under it', () => {
+    renderHeld(true);
+    const press = (target: Element): boolean =>
+      target.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      );
+
+    expect(press(overlay().firstElementChild!)).toBe(false);
+    expect(press(closeButton())).toBe(true);
+  });
+
+  it('lets a press reach a field of a dialog opened from inside another one, whose events bubble through the outer one', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={vi.fn()} title="MCP servers">
+          <Dialog open onClose={vi.fn()} title="Sign in">
+            <input aria-label="Client ID" />
+          </Dialog>
+        </Dialog>,
+      );
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Client ID"]',
+    )!;
+
+    expect(
+      field.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps an open thread, and the held dialog on it, through the platform’s Back, and lets Back close the thread once released', async () => {
+    const leaveThread = vi.fn();
+    function Thread({ held }: { held: boolean }): React.JSX.Element {
+      const [open, setOpen] = React.useState(true);
+      usePhoneBackEntry('chats', open, () => {
+        leaveThread();
+        setOpen(false);
+      });
+      return open ? (
+        <Dialog open closeHeld={held} onClose={vi.fn()} title="Move stage">
+          <p>Moving</p>
+        </Dialog>
+      ) : (
+        <p>Chats</p>
+      );
+    }
+    const draw = async (held: boolean): Promise<void> => {
+      await act(async () => {
+        root.render(<Thread held={held} />);
+      });
+    };
+    await draw(false);
+    await draw(true);
+
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(leaveThread).not.toHaveBeenCalled();
+    expect(overlay()).not.toBeNull();
+
+    const landed = new Promise<void>((resolve) => {
+      window.addEventListener('popstate', () => resolve(), { once: true });
+    });
+    await draw(false);
+    await act(async () => {
+      await landed;
+    });
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(leaveThread).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
   it('pops no history entry of a held viewer, so a Back later still has its entry to close it', async () => {
     const onClose = vi.fn();
     await act(async () => {
@@ -1111,6 +1186,13 @@ describe('Dialog — the phone tab bar', () => {
 
     expect(overlayOf().classList).toContain('max-sm:bottom-tab-bar');
     expect(overlayOf().classList).toContain('max-sm:h-auto');
+    expect(overlayOf().classList).not.toContain(
+      'max-sm:top-[var(--visible-viewport-top,0px)]',
+    );
+    expect(overlayOf().classList).not.toContain(
+      'max-sm:h-[var(--visible-viewport-height,100%)]',
+    );
+    expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(false);
   });
 
   it('reaches the bottom edge while the keyboard is up', () => {
@@ -1136,6 +1218,42 @@ describe('Dialog — the phone tab bar', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it.each([
+    ['a full-screen dialog', true],
+    ['a card', false],
+  ])(
+    'stands over the part of the window the keyboard leaves visible while it is up: %s',
+    (_name, fullScreen) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: query === '(pointer: coarse)',
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+      try {
+        renderPhoneDialog({ fullScreen });
+        act(() => {
+          container
+            .querySelector<HTMLTextAreaElement>('[data-slot="composer"]')!
+            .focus();
+        });
+
+        expect(overlayOf().classList).toContain(
+          'max-sm:top-[var(--visible-viewport-top,0px)]',
+        );
+        expect(overlayOf().classList).toContain(
+          'max-sm:h-[var(--visible-viewport-height,100%)]',
+        );
+        expect(overlayOf().classList).toContain('inset-0');
+        expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it('dims the tab bar under it with its scrim, which a press goes through', () => {
     renderPhoneDialog({ fullScreen: true });

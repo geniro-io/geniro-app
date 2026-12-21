@@ -1598,6 +1598,108 @@ describe('the column surface', () => {
     expect(el.textContent).toContain('the database is busy');
   });
 
+  describe('the first read of the cards failing', () => {
+    const retryButton = (el: HTMLElement): HTMLButtonElement | undefined =>
+      [...el.querySelectorAll('button')].find(
+        (node) => node.textContent === 'Retry',
+      );
+
+    it('shows what failed with Retry, not an empty board that says there is nothing here', async () => {
+      mocks.reconcileTasks.mockRejectedValueOnce(
+        new Error('the database is busy'),
+      );
+      const el = await board();
+
+      const failed = el.querySelector('[data-slot="load-failed"]');
+      expect(failed?.textContent).toContain('Couldn’t load your tasks.');
+      expect(failed?.textContent).toContain('the database is busy');
+      expect(el.textContent).not.toContain('No tasks yet');
+      expect(columnNamed(el, 'Backlog')).toBeUndefined();
+      expect(
+        el.querySelector('[role="alert"]:not([data-slot="load-failed"])'),
+      ).toBeNull();
+    });
+
+    it('reads the board again on Retry and draws the cards once it answers', async () => {
+      mocks.reconcileTasks.mockRejectedValueOnce(
+        new Error('the database is busy'),
+      );
+      const el = await board();
+
+      await act(async () => {
+        retryButton(el)!.click();
+      });
+
+      expect(mocks.reconcileTasks).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
+      expect(cardNode(el)).not.toBeNull();
+    });
+
+    it('keeps the failure, and the button, while Retry fails again', async () => {
+      mocks.reconcileTasks.mockRejectedValue(new Error('the database is busy'));
+      const el = await board();
+      retryButton(el)!.focus();
+
+      await act(async () => {
+        retryButton(el)!.click();
+      });
+
+      expect(mocks.reconcileTasks).toHaveBeenCalledTimes(2);
+      expect(el.querySelector('[data-slot="load-failed"]')).not.toBeNull();
+      expect(document.activeElement).toBe(retryButton(el));
+    });
+
+    it('says the same on a phone, without the status tabs and their zero counts', async () => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(max-width: 639px)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }));
+      try {
+        mocks.reconcileTasks.mockRejectedValueOnce(
+          new Error('the database is busy'),
+        );
+        const el = await board();
+
+        expect(
+          el.querySelector('[data-slot="load-failed"]')?.textContent,
+        ).toContain('Couldn’t load your tasks.');
+        expect(el.textContent).not.toContain('No tasks yet');
+        expect(el.querySelector('[aria-pressed]')).toBeNull();
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it('keeps the cards and shows a banner when a later read of the board fails', async () => {
+      const client = new DaemonClient(handle, {});
+      const listeners: Parameters<DaemonClient['onTaskChanged']>[0][] = [];
+      vi.spyOn(client, 'onTaskChanged').mockImplementation((listener) => {
+        listeners.push(listener);
+        return () => undefined;
+      });
+      const el = await board(client);
+      expect(cardNode(el)).not.toBeNull();
+
+      mocks.reconcileTasks.mockRejectedValueOnce(
+        new Error('the database is busy'),
+      );
+      await act(async () => {
+        for (const announce of listeners) {
+          announce({
+            taskId: 't1',
+            projectId: project.id,
+            status: TaskStatus.Todo,
+          });
+        }
+      });
+
+      expect(el.querySelector('[data-slot="load-failed"]')).toBeNull();
+      expect(cardNode(el)).not.toBeNull();
+      expect(el.textContent).toContain('the database is busy');
+    });
+  });
+
   it('says what a project is on the empty board', async () => {
     mocks.listProjects.mockResolvedValue([]);
     const el = await board();

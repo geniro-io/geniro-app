@@ -7,6 +7,7 @@ import type { CliKind } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { sharePanelsStub } from '../__tests__/share-panels';
 import { subagentBlock } from '../__tests__/subagent-block-fixture';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
@@ -271,6 +272,7 @@ describe('AgentsTab — Pages', () => {
       link: vi.fn(),
       revoke: vi.fn(),
       refresh: vi.fn(),
+      ...sharePanelsStub(),
       signIn: {} as ArtifactSharing['signIn'],
     };
     const el = render(

@@ -150,7 +150,7 @@ export function TeamMetaDialog({
           </div>
         </Field>
         {error ? <ErrorText>{error}</ErrorText> : null}
-        <div className="flex justify-end gap-2">
+        <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>
             Cancel
           </Button>

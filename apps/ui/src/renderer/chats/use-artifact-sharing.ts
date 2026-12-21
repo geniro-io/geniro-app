@@ -66,6 +66,25 @@ export function revokeManyFailedMessage(
   return `${failed} of ${total} links could not be removed: ${detail ?? 'unknown error'}. They may still work — try again.`;
 }
 
+/** What a page's share panel knows, kept beside its share so every opening and every control of the page reads the same. */
+export interface SharePanelState {
+  /** The page's link, once read or created. */
+  url: string | null;
+  /** Why the link could not be read. */
+  linkError: string | null;
+  /** A create or update is on its way. */
+  busy: boolean;
+  /** The last failure of a create, update or revoke. */
+  error: string | null;
+}
+
+export const IDLE_SHARE_PANEL: SharePanelState = {
+  url: null,
+  linkError: null,
+  busy: false,
+  error: null,
+};
+
 /** What a page's Share control can do, for the run on screen. */
 export interface ArtifactSharing {
   /** This page's share — live, or waiting on sign-in — or null when it has none. */
@@ -78,6 +97,13 @@ export interface ArtifactSharing {
   share: (artifact: PublishedArtifact) => Promise<string | null>;
   link: (shareId: string) => Promise<string>;
   revoke: (shareId: string) => Promise<RevokeShareDto>;
+  /**
+   * The page's share panel state, with the `key` that {@link patchPanel}
+   * writes it under. Keyed by run and page, so a page of another run that
+   * shares its id never reads it.
+   */
+  panelOf: (artifactId: string) => SharePanelState & { key: string };
+  patchPanel: (key: string, patch: Partial<SharePanelState>) => void;
   /** Reads the run's shares again: what a paired device, which hears no `shares_changed`, does on each opening. */
   refresh: () => void;
   /**
@@ -207,6 +233,30 @@ export function useArtifactSharing(
 
   const refresh = useLatestCallback(() => setBump((n) => n + 1), []);
 
+  const [panels, setPanels] = useState<Record<string, SharePanelState>>({});
+
+  const panelOf = useLatestCallback(
+    (artifactId: string) => {
+      const key = `${runId}/${artifactId}`;
+      return { ...(panels[key] ?? IDLE_SHARE_PANEL), key };
+    },
+    [panels, runId],
+  );
+
+  // A patch that changes nothing returns the state held: this hook lives in
+  // `Chats`, which every state change here re-renders whole.
+  const patchPanel = useLatestCallback(
+    (key: string, patch: Partial<SharePanelState>) =>
+      setPanels((held) => {
+        const before = held[key] ?? IDLE_SHARE_PANEL;
+        const same = (Object.keys(patch) as (keyof SharePanelState)[]).every(
+          (field) => before[field] === patch[field],
+        );
+        return same ? held : { ...held, [key]: { ...before, ...patch } };
+      }),
+    [],
+  );
+
   return useMemo(
     () =>
       api === null
@@ -216,9 +266,11 @@ export function useArtifactSharing(
             share,
             link,
             revoke,
+            panelOf,
+            patchPanel,
             refresh,
             signIn: isRemoteRuntime() ? null : api,
           },
-    [api, shareOf, share, link, revoke, refresh],
+    [api, shareOf, share, link, revoke, panelOf, patchPanel, refresh],
   );
 }

@@ -5,12 +5,17 @@ import { mediaMatches } from '../use-media-query';
 import { narrowViewportQuery } from '../use-narrow-viewport';
 import { counterZoomStyle } from './css-zoom';
 import { pushEscapeLayer } from './escape-layers';
+import { tabStops } from './focus-trap';
 import { closeOnFrameFocus } from './frame-focus';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
-import { useReturnFocus } from './return-focus';
-import { showInTopLayer } from './top-layer';
+import {
+  focusHomeIfLost,
+  focusOnNothing,
+  useReturnFocus,
+} from './return-focus';
+import { showInTopLayer, TOP_LAYER_PANEL } from './top-layer';
 import { cn } from './utils';
 
 /**
@@ -115,6 +120,7 @@ export function Popover({
   label,
   className,
   panelTabIndex,
+  focusInside = false,
   children,
 }: {
   open: boolean;
@@ -152,6 +158,19 @@ export function Popover({
   anchor?: 'ancestor' | 'viewport';
   /** `-1` keeps a panel that scrolls from being a Tab stop of its own; its controls stay reachable. */
   panelTabIndex?: number;
+  /**
+   * Take focus into the panel, onto its first control, when the control that
+   * opened it was focused by the keyboard (it matches `:focus-visible`): a
+   * panel that leaves focus on its trigger makes the keyboard walk the page
+   * behind it to reach what it just opened. A press or a tap leaves focus
+   * where it was. Closing gives focus back to the opener either way. The key
+   * that opened it, still held, does not repeat onto that control — Enter held
+   * on the opener would otherwise press a switch as it arrives.
+   *
+   * Off by default: a panel opened by hover, or by a trigger's own focus
+   * (`HoverPopover`), must not pull focus off that trigger.
+   */
+  focusInside?: boolean;
   /** Accessible name for the panel. */
   label: string;
   className?: string;
@@ -274,7 +293,79 @@ export function Popover({
   }, [open, onClose, triggerRef]);
 
   useReportOverlayOpen(open);
-  useReturnFocus(open, () => triggerRef?.current);
+  useReturnFocus(
+    open,
+    () => triggerRef?.current,
+    () => panelRef.current,
+  );
+  const keyboardOpener = React.useRef<HTMLElement | null>(null);
+  React.useLayoutEffect(() => {
+    const opener = document.activeElement;
+    keyboardOpener.current =
+      open &&
+      focusInside &&
+      opener instanceof HTMLElement &&
+      opener.matches(':focus-visible')
+        ? opener
+        : null;
+  }, [open, focusInside]);
+  React.useEffect(() => {
+    const opener = keyboardOpener.current;
+    if (panelEl === null || opener === null) {
+      return;
+    }
+    keyboardOpener.current = null;
+    const first = tabStops(panelEl)[0];
+    if (document.activeElement !== opener || first === undefined) {
+      return;
+    }
+    first.focus({ preventScroll: true });
+    const stop = (): void => {
+      document.removeEventListener('keydown', swallowHeldKey, true);
+      document.removeEventListener('keyup', stop, true);
+    };
+    const swallowHeldKey = (event: KeyboardEvent): void => {
+      if (event.repeat) {
+        event.preventDefault();
+      } else {
+        stop();
+      }
+    };
+    document.addEventListener('keydown', swallowHeldKey, true);
+    document.addEventListener('keyup', stop, true);
+    return stop;
+  }, [panelEl]);
+  const heldRef = React.useRef<Element | null>(null);
+  React.useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const track = (event: FocusEvent): void => {
+      heldRef.current =
+        event.target instanceof Element &&
+        (panelRef.current?.contains(event.target) ?? false)
+          ? event.target
+          : null;
+    };
+    document.addEventListener('focusin', track, true);
+    return () => document.removeEventListener('focusin', track, true);
+  }, [open]);
+  React.useLayoutEffect(() => {
+    const gone = heldRef.current;
+    if (gone === null || gone.isConnected) {
+      return;
+    }
+    heldRef.current = null;
+    if (!focusOnNothing(document.activeElement)) {
+      return;
+    }
+    const trigger = triggerRef?.current;
+    if (trigger?.isConnected) {
+      trigger.focus({ preventScroll: true });
+    } else {
+      focusHomeIfLost();
+    }
+  });
 
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
@@ -330,7 +421,7 @@ export function Popover({
         box === null &&
           (side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'),
         box === null && (align === 'start' ? 'left-0' : 'right-0'),
-        box !== null && 'inset-auto m-0 p-0 text-inherit',
+        box !== null && TOP_LAYER_PANEL,
         className,
       )}>
       {/* A FLOATING panel is a clipping container, so it declares itself one.

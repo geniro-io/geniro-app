@@ -36,6 +36,37 @@
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 /*
+ * `compact:` is the phone's layout: below `sm`, or inside a `fitsColumn` block
+ * (`@container/work-block`, marked `data-fits-column`) narrower than 480px; `roomy:`
+ * is its twin, and `tight:` a block narrower than 320px, under any phone.
+ */
+@custom-variant compact {
+  @media (width < theme(--breakpoint-sm)) {
+    @slot;
+  }
+  @container work-block (width < 480px) {
+    @slot;
+  }
+}
+
+@custom-variant roomy {
+  @media (width >= theme(--breakpoint-sm)) {
+    &:where(:not([data-fits-column] *)) {
+      @slot;
+    }
+    @container work-block (width >= 480px) {
+      @slot;
+    }
+  }
+}
+
+@custom-variant tight {
+  @container work-block (width < 320px) {
+    @slot;
+  }
+}
+
+/*
  * Design tokens live ONE PER THEME in `./themes/`, imported above; this file
  * maps them onto utilities and never carries a value of its own. Adding a
  * theme is a file there plus a row in `shared/themes.ts` — nothing here.
@@ -1133,6 +1164,30 @@
 /* An overlay opening over the in-app browser's page waits until the page steps aside (`browser-occlusion.ts`). */
 :root[data-browser-covering] [data-covers-browser] {
   clip-path: inset(0 0 100% 0);
+}
+
+/* A form's actions row docks above the on-screen keyboard; its body keeps the caret above it (`use-visible-viewport.ts`). */
+:root[data-keyboard-actions-docked]
+  [data-visible-viewport]
+  [data-keyboard-actions] {
+  --keyboard-actions-paint: var(
+    --keyboard-actions-ground,
+    var(--color-background)
+  );
+  --keyboard-actions-skirt: 14px;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background-color: var(--keyboard-actions-paint);
+  box-shadow:
+    0 calc(-1 * var(--keyboard-actions-lift)) 0 var(--keyboard-actions-paint),
+    0 var(--keyboard-actions-skirt) 0 var(--keyboard-actions-paint);
+}
+
+:root[data-keyboard-actions-docked]
+  [data-visible-viewport]
+  :has([data-keyboard-actions]) {
+  scroll-padding-bottom: var(--keyboard-actions-room, 0px);
 }
 
 /* The command center's graph: a node's entrance and a shown card's flash, each played once. */

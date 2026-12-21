@@ -3,10 +3,14 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
+import { rowTextHoldsBleedOf } from '../__tests__/row-text-focus';
 import {
   CardAge,
   CardCaptionProvider,
   CardLayoutProvider,
+  EVENT_ROW_PEEK_PANEL_CLASS,
+  EVENT_ROW_PEEK_TRIGGER_CLASS,
+  EventRow,
   TranscriptCard,
   TranscriptCardBody,
   TranscriptCardFooter,
@@ -398,5 +402,50 @@ describe('TranscriptCard attention bar', () => {
     expect(footer?.className.split(' ')).toContain('z-[1]');
     act(() => root.unmount());
     container.remove();
+  });
+});
+
+describe('EventRow peek', () => {
+  function rowOf(peek: boolean): { rowText: Element; press: Element } {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    act(() =>
+      root.render(
+        <EventRow icon={<span />} peek={peek}>
+          <button type="button" className={EVENT_ROW_PEEK_TRIGGER_CLASS}>
+            Saved to memory
+          </button>
+        </EventRow>,
+      ),
+    );
+    const rowText = container.querySelector('[data-slot="row-text"]');
+    const press = container.querySelector('button');
+    act(() => root.unmount());
+    container.remove();
+    if (rowText === null || press === null) {
+      throw new Error('no row drawn');
+    }
+    return { rowText, press };
+  }
+
+  it('holds the whole backdrop of its press inside its own clip, with its words where they were', () => {
+    const { rowText, press } = rowOf(true);
+    expect(rowTextHoldsBleedOf(rowText, press)).toBe(true);
+  });
+
+  it('leaves a row with no press unpadded', () => {
+    const { rowText, press } = rowOf(false);
+    expect(rowTextHoldsBleedOf(rowText, press)).toBe(false);
+    expect(rowText.className).not.toMatch(/(^|\s)(-mx|px)-/);
+  });
+});
+
+describe('EVENT_ROW_PEEK_PANEL_CLASS', () => {
+  it('caps the panel at the width its popover leaves it, never at one taken from the viewport', () => {
+    const classes = EVENT_ROW_PEEK_PANEL_CLASS.split(' ');
+    expect(classes).toContain('w-[28rem]');
+    expect(classes).toContain('max-w-full');
+    expect(EVENT_ROW_PEEK_PANEL_CLASS).not.toContain('vw');
   });
 });

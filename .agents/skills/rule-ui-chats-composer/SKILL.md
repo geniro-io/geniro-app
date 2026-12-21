@@ -8,7 +8,7 @@ description: "Chats page — the composer's chips and model control, fast action
 
 **Composer and chips:**
 
-- `directory-select` is the one directory chip.
+- `directory-select` is the one directory chip. Its browse row opens the Mac's dialog, so on a paired phone it stays in the list greyed (`directoryMenuGroups`, which reads `isRemoteRuntime()`) and a menu that draws hints says "On your Mac" beside it (the where pill's). `Select`'s phone sheet (`BottomSheetOptions`) draws no hints, so Settings → Plugins' folder row and a project run configuration's are greyed with no caption there; give that sheet hints only as a change of the shared sheet, checked on every `Select` that carries one. The phone picks among the recents. A new chat or run with no folder (`Chats`' `ensureFolder`) asks for the dialog and, when a phone's call is refused (`RemoteChannelDeniedError`), says `folderNeededSentence` (the recents, or the Mac alone when there are none) without a Retry, on a strip that choosing any folder takes away (`FOLDER_NEEDED_SOURCE`); `failureCause` words that refusal anywhere else as "that can only be done on your Mac", never the channel's name.
 - The model control's Profile row is absent (never disabled) when the CLI's `configDirs[]` row names a reason; an axis with an empty listing has no row.
 - Every surface outside the composer reaches that control through `ChoiceModelSettings`; a team member or pool member passes `allowCustom` for a "Custom…" model id the CLI does not list.
 - `target-select`: a CLI this machine cannot run is shown disabled, never hidden. The current target is never refused.
@@ -29,6 +29,7 @@ description: "Chats page — the composer's chips and model control, fast action
 - An action is a name and a description, nothing else. A press appends the description to the message box. It sends nothing and touches no chip. Never add run setup to an action.
 - `persistFastActions` calls `window.geniro.updateSettings` directly, not the screen's `persist`, which swallows the rejection the rollback needs.
 - The editor refuses locally whatever `settingsPatchSchema` would refuse. That boundary throws on the whole patch.
+- The new-chat screen at desktop width is not laid out until `Chats`' first `getSettings` read settles (`settingsRead`; a rejected read lifts the hold too). Its column is centred with the fast actions and saved configurations inside it, so drawn earlier it puts the composer 50–90 px low and then moves it. The phone layout is never held: its composer is docked.
 
 **Run configurations** (`chats/run-config.ts`, `new-chat-button.tsx`, `run-config-picker.tsx`, `projects/project-run-configs.tsx`, `Settings.runConfigs`):
 

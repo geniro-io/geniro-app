@@ -3459,7 +3459,8 @@ export type ResourceCardVocabulary =
   | 'taskStatus'
   | 'memoryWrites'
   | 'knowledgeWrites'
-  | 'lessonsMode';
+  | 'lessonsMode'
+  | 'commitAttribution';
 
 /** What every card shows for a field that holds nothing. */
 export const RESOURCE_CARD_UNSET = '—';
@@ -10733,6 +10734,12 @@ export const RunWireSchema = z.object({
     .nullable()
     .describe(
       'Whether the run folder already had uncommitted changes at that moment; null = never measured, which is not the same as clean',
+    ),
+  commitAddressTemplate: z
+    .string()
+    .nullable()
+    .describe(
+      "The address template the run's commit marking was created with (its own snapshot, Run.commitIdentity), so a commit is matched to a member under the template it was made with; null for a run without commit marking",
     ),
   model: z.string().nullable(),
   approval: ChatApprovalModeSchema.nullable().describe(

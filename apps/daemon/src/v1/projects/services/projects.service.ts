@@ -67,6 +67,7 @@ export type ProjectPatch = {
   configDir?: string | null;
   teamSlug?: string | null;
   lessons?: Project['lessons'];
+  commitAttribution?: Project['commitAttribution'];
   autopilotEnabled?: boolean;
   autopilotIntakeStatus?: Project['autopilotIntakeStatus'];
   autopilotMaxConcurrent?: number;
@@ -374,6 +375,9 @@ export class ProjectsService {
     }
     if (patch.lessons !== undefined) {
       project.lessons = patch.lessons;
+    }
+    if (patch.commitAttribution !== undefined) {
+      project.commitAttribution = patch.commitAttribution;
     }
     if (patch.autopilotEnabled !== undefined) {
       project.autopilotEnabled = patch.autopilotEnabled;
@@ -749,6 +753,7 @@ function toWire(project: Project): ProjectWire {
     autopilotLimitUntil: limitHoldUntil(project)?.toISOString() ?? null,
     provider: project.provider,
     lessons: project.lessons,
+    commitAttribution: project.commitAttribution,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
   };

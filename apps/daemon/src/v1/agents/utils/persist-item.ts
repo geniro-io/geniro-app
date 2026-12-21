@@ -20,6 +20,7 @@ import type { AgentEventBus } from '../services/agent-events.bus';
 import type { ItemCallIndexService } from '../services/item-call-index.service';
 import type { ItemSeqAllocator } from '../services/item-seq.allocator';
 import { chatTeamSizeOf, readTeamDepartures } from './chat-team';
+import { readCommitAttributionSnapshot } from './commit-identity';
 import { inCallWire, withReadableCallTitle } from './item-wire';
 import { threadPreviewOf } from './message-preview';
 import { readModelParameters } from './model-parameters';
@@ -275,6 +276,9 @@ export function runToWire(
     cwd: run.cwd,
     startSha: run.startSha,
     startDirty: run.startDirty,
+    commitAddressTemplate:
+      readCommitAttributionSnapshot(run.commitIdentity)?.addressTemplate ??
+      null,
     model: run.model,
     approval: run.approval,
     effort: run.effort,

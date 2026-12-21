@@ -25,6 +25,7 @@ import { Schedule } from '../../../v1/schedules/entity/schedule.entity';
 import { ArtifactShare } from '../../../v1/shares/entity/artifact-share.entity';
 import { LineBaseline } from '../../../v1/stats/entity/line-baseline.entity';
 import { MemberAssessmentRecord } from '../../../v1/stats/entity/member-assessment.entity';
+import { MemberCommit } from '../../../v1/stats/entity/member-commit.entity';
 import { TeamRecommendation } from '../../../v1/stats/entity/team-recommendation.entity';
 import { TeamVersion } from '../../../v1/stats/entity/team-version.entity';
 import { ToolCallEvent } from '../../../v1/stats/entity/tool-call-event.entity';
@@ -70,6 +71,7 @@ export async function standFixtureDb() {
         KnowledgeRevision,
         TeamRecommendation,
         TeamVersion,
+        MemberCommit,
         UiSurface,
         LessonProposal,
         Schedule,

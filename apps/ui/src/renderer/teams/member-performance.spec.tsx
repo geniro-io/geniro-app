@@ -240,6 +240,34 @@ describe('MemberPerformance — an unjudged mark', () => {
   });
 });
 
+describe('MemberPerformance — commits', () => {
+  it("reads the member's commits from the daemon's count, beside its turns", () => {
+    render({ ...REVIEWER, commits: 1234 });
+
+    expect(reading('commits')).toEqual({ value: '1,234', detail: null });
+    expect(
+      container
+        .querySelector('[data-reading="commits"]')
+        ?.getAttribute('title'),
+    ).toContain('Commits it made in the team’s runs');
+    const keys = [
+      ...container.querySelectorAll('[data-slot="member-reading"]'),
+    ].map((tile) => tile.getAttribute('data-reading'));
+    expect(keys.indexOf('commits')).toBe(keys.indexOf('turns') + 1);
+  });
+
+  it('draws a member with no commits as zero, and fills the last row of the grid with empty cells', () => {
+    render({ ...REVIEWER, commits: 0 });
+
+    expect(reading('commits').value).toBe('0');
+    const grid = container.querySelector('dl[aria-label="Results"]')!;
+    expect(grid.querySelectorAll('[data-slot="member-reading"]')).toHaveLength(
+      7,
+    );
+    expect(grid.querySelectorAll('[aria-hidden="true"]')).toHaveLength(2);
+  });
+});
+
 describe('MemberPerformance — reliability, changes and judges', () => {
   it('reads the median of its cost and time per run, the range in the tile’s tooltip', () => {
     render(REVIEWER);

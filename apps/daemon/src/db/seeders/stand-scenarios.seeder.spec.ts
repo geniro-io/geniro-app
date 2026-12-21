@@ -55,6 +55,7 @@ import { UiSurface } from '../../v1/runs/entity/ui-surface.entity';
 import { ItemKindSchema } from '../../v1/runs/runs.types';
 import { LineBaselineDao } from '../../v1/stats/dao/line-baseline.dao';
 import { MemberAssessmentDao } from '../../v1/stats/dao/member-assessment.dao';
+import { MemberCommitDao } from '../../v1/stats/dao/member-commit.dao';
 import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../../v1/stats/dao/team-recommendation.dao';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
@@ -553,6 +554,7 @@ describe('StandScenariosSeeder', () => {
       ),
       versionDao,
       changeLog,
+      new MemberCommitDao(em),
     );
   }
 

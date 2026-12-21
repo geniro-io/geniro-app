@@ -157,6 +157,7 @@ describe('a read_analyzed_thread call starts no read past its deadline', () => {
       other(),
       other(),
       other(),
+      other(),
     );
 
     const { failure } = await settled(() => stats.population('team'));

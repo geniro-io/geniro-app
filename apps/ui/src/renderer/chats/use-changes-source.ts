@@ -25,6 +25,8 @@ export interface FolderReading {
   primary: boolean;
   changes: readonly GitChange[];
   upstreamBase: GitChanges['upstreamBase'];
+  /** The commit this folder is measured from, where its commits begin. */
+  baseSha?: string | null;
   pullRequest: GitChangesPullRequest | null;
 }
 

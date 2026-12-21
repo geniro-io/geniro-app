@@ -58,6 +58,7 @@ import {
   type ChangeTreeNode,
   inTreeOrder,
 } from './changes-tree';
+import { CommitsFold } from './commits-fold';
 import { folderName } from './directory-select';
 import { foldOnPress } from './fold-press';
 import { PullRequestAccessNote } from './pull-request-access';
@@ -399,13 +400,34 @@ export function ChangesReviewDialog({
   onRefresh: () => void;
   onClose: () => void;
 }): React.JSX.Element {
+  const [commitsReadTick, setCommitsReadTick] = useState(0);
+  const [openCommits, setOpenCommits] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
+  const commitFolds: CommitFolds = {
+    open: openCommits,
+    set: (key, open) =>
+      setOpenCommits((was) => {
+        const next = new Set(was);
+        if (open) {
+          next.add(key);
+        } else {
+          next.delete(key);
+        }
+        return next;
+      }),
+  };
   useEffect(() => {
     if (!open) {
       return;
     }
     onRefresh();
-    window.addEventListener('focus', onRefresh);
-    return () => window.removeEventListener('focus', onRefresh);
+    const onFocus = (): void => {
+      onRefresh();
+      setCommitsReadTick((tick) => tick + 1);
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [open, onRefresh]);
 
   const hostRefs = useMemo(() => hostRefsOf(plan), [plan]);
@@ -742,6 +764,7 @@ export function ChangesReviewDialog({
   const refresh = (): void => {
     onRefresh();
     fromHost.refresh();
+    setCommitsReadTick((tick) => tick + 1);
   };
   const floor =
     truncated || plan.omitted > 0 || groups.some((group) => unreadGroup(group));
@@ -975,6 +998,11 @@ export function ChangesReviewDialog({
                           failure={hostFailure(group)}
                           onRetry={fromHost.refresh}
                         />
+                        <GroupCommits
+                          group={group}
+                          reloadKey={commitsReadTick}
+                          commitFolds={commitFolds}
+                        />
                         {goneBlock(group)}
                       </GroupFrame>
                     );
@@ -985,7 +1013,16 @@ export function ChangesReviewDialog({
                     }
                     const shown = !framed || groupOpen(group);
                     const only = (
-                      <div data-review-key={selected.key}>{card(selected)}</div>
+                      <>
+                        <GroupCommits
+                          group={group}
+                          reloadKey={commitsReadTick}
+                          commitFolds={commitFolds}
+                        />
+                        <div data-review-key={selected.key}>
+                          {card(selected)}
+                        </div>
+                      </>
                     );
                     return framed ? (
                       <GroupFrame
@@ -1023,6 +1060,11 @@ export function ChangesReviewDialog({
                         data-group={group.key}
                         className="flex flex-col gap-3">
                         {note}
+                        <GroupCommits
+                          group={group}
+                          reloadKey={commitsReadTick}
+                          commitFolds={commitFolds}
+                        />
                         {cards}
                       </section>
                     );
@@ -1035,6 +1077,11 @@ export function ChangesReviewDialog({
                       pullRequests={plan.hasPullRequests}
                       onToggle={() => setFold(group.key, !opened)}>
                       {note}
+                      <GroupCommits
+                        group={group}
+                        reloadKey={commitsReadTick}
+                        commitFolds={commitFolds}
+                      />
                       {cards}
                       {goneBlock(group)}
                     </GroupFrame>
@@ -1061,6 +1108,56 @@ export function ChangesReviewDialog({
         </BottomSheet>
       ) : null}
     </Dialog>
+  );
+}
+
+/** The group's commits: a pull request read from its host once opened, a folder from its own base commit. */
+interface CommitFolds {
+  open: ReadonlySet<string>;
+  set: (groupKey: string, open: boolean) => void;
+}
+
+function GroupCommits({
+  group,
+  reloadKey,
+  commitFolds,
+}: {
+  group: ReviewGroup;
+  reloadKey: number;
+  commitFolds: CommitFolds;
+}): React.JSX.Element | null {
+  const { root } = group;
+  const open = commitFolds.open.has(group.key);
+  const onOpenChange = (next: boolean): void =>
+    commitFolds.set(group.key, next);
+  if (root.kind === 'pull-request' && root.local === null) {
+    return (
+      <CommitsFold
+        lazy
+        source={{ kind: 'pull-request', ref: root.result.ref }}
+        reloadKey={reloadKey}
+        open={open}
+        onOpenChange={onOpenChange}
+      />
+    );
+  }
+  const reading = root.kind === 'folder' ? root.reading : root.local!;
+  const baseSha = reading.baseSha ?? null;
+  if (baseSha === null || reading.folder === '') {
+    return null;
+  }
+  return (
+    <CommitsFold
+      source={{
+        kind: 'folder',
+        folder: reading.folder,
+        baseSha,
+      }}
+      place={reading.primary ? null : folderName(reading.folder)}
+      reloadKey={reloadKey}
+      open={open}
+      onOpenChange={onOpenChange}
+    />
   );
 }
 

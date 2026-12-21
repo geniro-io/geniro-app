@@ -57,6 +57,12 @@ const base: AppSettingsValues = {
     sources: { memory: true, knowledge: true, chats: true },
     chatWindowDays: null,
   },
+  commitAttribution: {
+    mode: 'coauthor',
+    nameTemplate: '{name} ({team})',
+    addressTemplate: '{member}.{team}@agents.geniro.invalid',
+    agentTrailer: false,
+  },
   keptSessionIdleMinutes: 60,
   keptSessionLimit: null,
 };
@@ -95,6 +101,31 @@ describe('planSettingsChange', () => {
       expected: { theme: 'system' },
     });
     expect(input.primary).toBe('Apply');
+  });
+
+  it('changes commit marking field by field, its mode in its vocabulary, and warns before the author mode', () => {
+    const input = cardOf({ commitAttribution: { mode: 'author' } });
+
+    expect(input.changes).toEqual([
+      {
+        label: 'Commit marking',
+        was: 'coauthor',
+        becomes: 'author',
+        tag: 'changed',
+        vocabulary: 'commitAttribution',
+      },
+    ]);
+    expect(input.settings?.patch).toEqual({
+      commitAttribution: { ...base.commitAttribution, mode: 'author' },
+    });
+    expect(input.notices?.join(' ')).toContain('DCO');
+    expect(
+      planSettingsChange(
+        base,
+        { commitAttribution: { nameTemplate: 'bad\u0007name' } },
+        dirs,
+      ),
+    ).toMatchObject({ ok: false, code: 'INVALID_SETTINGS' });
   });
 
   it('names a run configuration by its profile name and never shows the folder path of the profile', () => {

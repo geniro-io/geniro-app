@@ -1,5 +1,6 @@
 import {
   Clock,
+  GitCommitHorizontal,
   History,
   Inbox,
   type LucideIcon,
@@ -142,7 +143,7 @@ function perRunFigure(
   };
 }
 
-/** The six figures the member's Results tab opens with: totals, then the measured work. */
+/** The seven figures the member's Results tab opens with: totals, then the measured work. */
 export function resultReadings(row: TeamStatsMember): MemberReading[] {
   const work = row.work === null ? null : workReadings(row.work);
   const measured = (key: string): string =>
@@ -169,6 +170,13 @@ export function resultReadings(row: TeamStatsMember): MemberReading[] {
       icon: MessagesSquare,
       label: 'Turns',
       value: formatCount(row.turns),
+    },
+    {
+      key: 'commits',
+      icon: GitCommitHorizontal,
+      label: 'Commits',
+      value: formatCount(row.commits),
+      title: 'Commits it made in the team’s runs, marked with its name',
     },
     {
       key: 'clean',
@@ -285,7 +293,9 @@ function ReadingTile({
   );
 }
 
-/** The figures as one hairline grid of three columns. */
+const FIGURE_COLUMNS = 3;
+
+/** The figures as one hairline grid of three columns; the last row's empty cells stay on the card's ground. */
 function FigureGrid({
   readings,
   label,
@@ -293,12 +303,17 @@ function FigureGrid({
   readings: readonly MemberReading[];
   label: string;
 }): React.JSX.Element {
+  const spare =
+    (FIGURE_COLUMNS - (readings.length % FIGURE_COLUMNS)) % FIGURE_COLUMNS;
   return (
     <dl
       aria-label={label}
       className="m-0 grid grid-cols-3 gap-px overflow-hidden rounded-card bg-border ring-1 ring-border">
       {readings.map((reading) => (
         <ReadingTile key={reading.key} reading={reading} />
+      ))}
+      {Array.from({ length: spare }, (_, index) => (
+        <div key={`spare-${index}`} aria-hidden className="bg-card" />
       ))}
     </dl>
   );

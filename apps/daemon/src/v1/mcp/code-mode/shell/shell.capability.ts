@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 
+import { CommitAttributionService } from '../../../agents/services/commit-attribution.service';
 import { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
 import { currentRunOwner } from '../../../agents/services/run-process-attribution.service';
@@ -131,6 +132,7 @@ export class ShellCapability implements ScriptCapability {
   constructor(
     private readonly mode: GeniroToolsModeService,
     private readonly processes: ProcessRegistry,
+    @Optional() private readonly commits?: CommitAttributionService,
   ) {
     this.functions = new Map([['run', this.run()]]);
   }
@@ -185,7 +187,13 @@ export class ShellCapability implements ScriptCapability {
               timeoutMs,
               processes: this.processes,
               cwd: real,
-              env: runTagEnv(scope.runId, currentRunOwner()),
+              env: {
+                ...(await this.commits?.envForRun(
+                  scope.runId,
+                  scope.memberId ?? null,
+                )),
+                ...runTagEnv(scope.runId, currentRunOwner()),
+              },
               signal: scope.signal,
               endGroupOnExit: true,
               maxOutputChars: SHELL_OUTPUT_CHARS + 1,

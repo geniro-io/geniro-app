@@ -61,6 +61,7 @@ function Stateful({
             Always-on instructions: ~1.2k tokens
           </p>
         }
+        commitPlaceholder="ada.dev-team@agents.geniro.invalid"
         performance={
           <MemberPerformance
             row={REVIEWER}
@@ -107,6 +108,18 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = { render: () => <Stateful initial={ADA} /> };
+
+export const WithItsOwnCommitAddress: Story = {
+  render: () => (
+    <Stateful initial={{ ...ADA, commitEmail: 'ada@example.com' }} />
+  ),
+};
+
+export const WithACommitAddressThatIsNoAddress: Story = {
+  render: () => (
+    <Stateful initial={{ ...ADA, commitEmail: 'not an address' }} />
+  ),
+};
 
 export const WithProblems: Story = {
   render: () => (

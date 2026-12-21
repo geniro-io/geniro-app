@@ -591,6 +591,7 @@ export class CodeModeService {
         signal: innerStop.signal,
         charge: readBudget(),
         runId: context.runId,
+        memberId: context.memberId,
         readDenied: async () => {
           const read = await readRules().catch(() => null);
           return (path) => readDenied(read, path);

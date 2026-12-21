@@ -31,8 +31,11 @@ import { CallList, type MemberOf, StageFiguresTable } from './team-metrics';
 type StatsMember = TeamStatsDto['byMember'][number];
 type StatsOutcomes = TeamStatsDto['outcomes'];
 
-const MEMBER_TEMPLATE = 'minmax(0,1.3fr) 60px 64px 68px minmax(0,1.2fr) 80px';
+const MEMBER_TEMPLATE =
+  'minmax(0,1.3fr) 60px 64px 76px 68px minmax(0,1.2fr) 80px';
 const MEMBER_PHONE_TEMPLATE = 'minmax(0,1fr)';
+const COMMITS_TITLE =
+  'Commits it made in the team’s runs, marked with its name';
 const MEMBER_WORK_TEMPLATE =
   'minmax(0,1fr) minmax(0,1.5fr) 92px 86px 92px 92px 92px';
 
@@ -185,6 +188,10 @@ export function TeamStatsTab({
       )}
     </div>
   );
+}
+
+function counted(count: number, noun: string): string {
+  return `${formatCount(count)} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 function OutcomesFigure({
@@ -373,7 +380,7 @@ function MemberTable({
               </span>
               <ShareTrack share={shareOf(stats, row)} />
               <span className="type-meta text-right whitespace-nowrap text-hint tabular-nums">
-                {`${formatCount(row.runs)} runs · ${workedText(row)}`}
+                {`${counted(row.runs, 'run')} · ${counted(row.commits, 'commit')} · ${workedText(row)}`}
               </span>
             </span>
           ),
@@ -397,6 +404,12 @@ function MemberTable({
           cell: (row) => formatCount(row.turns),
         },
         {
+          header: 'Commits',
+          align: 'end',
+          cell: (row) => formatCount(row.commits),
+          title: () => COMMITS_TITLE,
+        },
+        {
           header: 'Cost',
           align: 'end',
           cell: costText,
@@ -409,7 +422,7 @@ function MemberTable({
             const share = shareOf(stats, row);
             return (
               <span className="flex min-w-24 flex-row-reverse items-center gap-2">
-                <span className="w-[30px] text-right text-muted-foreground tabular-nums">
+                <span className="w-[36px] text-right text-muted-foreground tabular-nums">
                   {share === null ? NOT_MEASURED : `${share}%`}
                 </span>
                 <span className="flex-1">

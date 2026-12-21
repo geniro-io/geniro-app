@@ -3,6 +3,12 @@ import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 
 import {
+  COMMIT_ADDRESS_MAX_LENGTH,
+  COMMIT_ATTRIBUTION_MODES,
+  COMMIT_MEMBER_PLACEHOLDER,
+  COMMIT_TEMPLATE_MAX_LENGTH,
+} from '../shared/commit-identity';
+import {
   BROWSER_TAB_NAME_MAX,
   BROWSER_TAB_NAME_PATTERN,
   CLI_KINDS,
@@ -332,6 +338,31 @@ export const sharingSchema = z.strictObject({
  * `memoryRemoveNotUseful`, pushed as `autoForgetAfterDays` and `removeNotUseful`.
  * `memory-config-push.ts` pushes them all together.
  */
+const commitTemplate = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    // eslint-disable-next-line no-control-regex -- a newline here would start another trailer
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: 'must not contain control characters',
+    });
+
+const commitAddressTemplate = () =>
+  commitTemplate(COMMIT_ADDRESS_MAX_LENGTH).refine(
+    (value) => value.includes(COMMIT_MEMBER_PLACEHOLDER),
+    { message: `must contain ${COMMIT_MEMBER_PLACEHOLDER}` },
+  );
+
+/** TWIN PARSER: `CommitAttributionSettingsSchema` in apps/daemon/src/v1/app-settings/app-settings.types.ts. */
+export const commitAttributionSchema = z.strictObject({
+  mode: z.enum(COMMIT_ATTRIBUTION_MODES),
+  nameTemplate: commitTemplate(COMMIT_TEMPLATE_MAX_LENGTH),
+  addressTemplate: commitAddressTemplate(),
+  agentTrailer: z.boolean(),
+});
+
 export const memorySchema = z.strictObject({
   enabled: z.boolean(),
   agentWrites: z.enum(['active', 'pending']),
@@ -577,6 +608,7 @@ export const settingsPatchSchema = z.strictObject({
   remoteAccessEnabled: z.boolean().optional(),
   sharing: sharingSchema.optional(),
   memory: memorySchema.optional(),
+  commitAttribution: commitAttributionSchema.optional(),
   lessons: lessonsSchema.optional(),
   knowledge: knowledgeSchema.optional(),
   semanticSearch: semanticSearchSchema.optional(),
@@ -672,6 +704,7 @@ export const settingsPatchSchema = z.strictObject({
 export const settingsDeepPatchSchema = settingsPatchSchema.extend({
   codeModeBridges: codeModeBridgesSchema.partial().optional(),
   memory: memorySchema.partial().optional(),
+  commitAttribution: commitAttributionSchema.partial().optional(),
   knowledge: knowledgeSchema.partial().optional(),
   lessons: lessonsSchema.partial().optional(),
   resourceAlerts: resourceAlertsSchema.partial().optional(),

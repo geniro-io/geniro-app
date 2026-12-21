@@ -1,3 +1,4 @@
+import type { CommitAttributionMode } from '../../shared/commit-identity';
 import type {
   KnowledgeAgentWrites,
   MemorySettings,
@@ -89,3 +90,23 @@ export const REFLECTION_MODES = [
   { value: 'off', label: 'Off' },
   { value: 'auto', label: 'Automatically when a thread is archived' },
 ];
+
+/** Settings → Git & commits → Commit marking, and every page that overrides it, as a segmented control words the modes. */
+export const COMMIT_MARKING_OPTIONS: readonly {
+  id: CommitAttributionMode;
+  label: string;
+}[] = [
+  { id: 'off', label: 'Off' },
+  { id: 'coauthor', label: 'Co-author' },
+  { id: 'author', label: 'Author' },
+];
+
+/** What each commit marking mode does to a member's commits, in one line. */
+export const COMMIT_MARKING_CONSEQUENCES: Readonly<
+  Record<CommitAttributionMode, string>
+> = {
+  off: 'Commits stay as your agents’ CLIs write them.',
+  coauthor:
+    'You stay the author; each commit gets a Co-authored-by line naming the member.',
+  author: 'The member is the commit’s author; you stay the committer.',
+};

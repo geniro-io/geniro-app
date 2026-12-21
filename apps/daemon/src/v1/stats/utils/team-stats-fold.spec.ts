@@ -76,6 +76,7 @@ describe('foldTeamStats', () => {
         turns: 2,
         workedMs: null,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: 0,
         perRun: { costUsd: null, workedMs: null },
         work: null,

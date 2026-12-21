@@ -8,6 +8,7 @@ import {
 import { AgentKindSchema } from '../../runs/runs.types';
 import { TaskSourceSchema, TaskStatusSchema } from '../../tasks/tasks.types';
 import {
+  CommitAttributionModeSchema,
   KNOWLEDGE_FATES,
   KnowledgeRenamedSchema,
   LessonOverrideSchema,
@@ -123,6 +124,7 @@ export const updateProjectSchema = z
     configDir: z.string().min(1).nullable().optional(),
     teamSlug: z.string().min(1).nullable().optional(),
     lessons: LessonOverrideSchema.nullable().optional(),
+    commitAttribution: CommitAttributionModeSchema.nullable().optional(),
     /**
      * The three policy fields break the nullable pattern of every field above
      * them, and the reason is the column: these are NOT NULL with defaults, so

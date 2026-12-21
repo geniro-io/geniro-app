@@ -27,6 +27,12 @@ const settings: AppSettingsValues = {
     sources: { memory: true, knowledge: true, chats: true },
     chatWindowDays: null,
   },
+  commitAttribution: {
+    mode: 'coauthor',
+    nameTemplate: '{name} ({team})',
+    addressTemplate: '{member}.{team}@agents.geniro.invalid',
+    agentTrailer: false,
+  },
   keptSessionLimit: null,
 };
 

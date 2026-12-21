@@ -8,12 +8,14 @@ import {
   type CliDetection,
   type CliInstallResult,
   type CliUpdateResult,
+  type CommitList,
   type DaemonHandle,
   DEFAULT_SETTINGS,
   type FileSaveResult,
   type GeniroApi,
   type GitInfo,
   type PullRequestChanges,
+  type PullRequestCommits,
   type PullRequestRefResult,
   type Settings,
   type TaskRunStartResult,
@@ -444,6 +446,25 @@ export function createPreloadStub(
         refs.map((ref) => ({
           ref,
           changes: [],
+          truncated: false,
+          unavailableReason: 'The fixture has no host to read.',
+        })),
+      );
+    },
+    listCommits: (): Promise<CommitList> => {
+      note('listCommits');
+      return Promise.resolve({
+        commits: [],
+        truncated: false,
+        unavailableReason: null,
+      });
+    },
+    getPullRequestCommits: (refs): Promise<PullRequestCommits[]> => {
+      note('getPullRequestCommits');
+      return Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          commits: [],
           truncated: false,
           unavailableReason: 'The fixture has no host to read.',
         })),

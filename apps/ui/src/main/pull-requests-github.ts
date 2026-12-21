@@ -9,6 +9,13 @@ import type {
 } from '../shared/contracts';
 import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
 import { boundedDiff } from './git-changes';
+import {
+  collectCommits,
+  COMMITS_PER_PAGE,
+  COMMITS_UNREAD,
+  githubCommit,
+  type ProviderCommits,
+} from './pull-request-commits';
 import { numberOrNull, timeOrUndefined } from './pull-request-fields';
 import {
   collectFiles,
@@ -432,6 +439,41 @@ async function readGithubFiles(
   }, githubFile);
 }
 
+async function readGithubCommits(
+  ref: PullRequestRef,
+  run: ProviderContext['run'],
+): Promise<ProviderCommits> {
+  if (climbs(ref.owner) || climbs(ref.repo)) {
+    return {
+      commits: [],
+      truncated: false,
+      unavailableReason: `${COMMITS_UNREAD}`,
+    };
+  }
+  const endpoint = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}/commits?per_page=${COMMITS_PER_PAGE}`;
+  return collectCommits(async (page) => {
+    const result = await run(['api', `${endpoint}&page=${page}`]);
+    if (result.stdout.length === 0 && SIGNED_OUT.test(result.stderr)) {
+      return {
+        failure: { unavailableReason: COMMITS_UNREAD, access: signedOutAccess },
+      };
+    }
+    const body = parseJson(result.stdout);
+    if (Array.isArray(body)) {
+      return { rows: body };
+    }
+    const message = (body as { message?: unknown } | null | undefined)?.message;
+    return {
+      failure: {
+        unavailableReason: failureSentence(
+          COMMITS_UNREAD.slice(0, -1),
+          message,
+        ),
+      },
+    };
+  }, githubCommit);
+}
+
 export const GITHUB_PROVIDER: PullRequestProvider = {
   kind: 'github',
   missing: () => ({
@@ -516,6 +558,19 @@ export const GITHUB_PROVIDER: PullRequestProvider = {
       const why = unread.get(key);
       return why === undefined ? { pullRequest } : { pullRequest, unread: why };
     });
+  },
+  async readCommits(refs, { run }) {
+    const [first, ...rest] = refs;
+    if (first === undefined) {
+      return [];
+    }
+    const answer = await readGithubCommits(first, run);
+    return [
+      answer,
+      ...(answer.access?.reason === 'signed-out'
+        ? rest.map(() => answer)
+        : await readSideBySide(rest, (ref) => readGithubCommits(ref, run))),
+    ];
   },
   async readChanges(refs, { run }) {
     const [first, ...rest] = refs;

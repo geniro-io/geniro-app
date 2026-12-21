@@ -301,6 +301,21 @@ describe('runToWire', () => {
     expect(runToWire(new Run()).teamHash).toBeNull();
   });
 
+  it("serves the address template of the run's own commit marking, null without one", () => {
+    const run = new Run();
+    run.commitIdentity = JSON.stringify({
+      mode: 'coauthor',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}@old.example',
+      agentTrailer: false,
+    });
+
+    expect(runToWire(run).commitAddressTemplate).toBe('{member}@old.example');
+    expect(runToWire(new Run()).commitAddressTemplate).toBeNull();
+    run.commitIdentity = '{not json';
+    expect(runToWire(run).commitAddressTemplate).toBeNull();
+  });
+
   it('projects the run an analysis chat analyses, and the seq it stops at', () => {
     const run = new Run();
     run.analysisSourceRunId = 'source-run';

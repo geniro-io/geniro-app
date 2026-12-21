@@ -21,6 +21,21 @@ import {
   terminalWriteDataSchema,
 } from './ipc-schemas';
 
+describe('commit marking settings', () => {
+  it('refuses an address template without {member}, whole or as a field patch', () => {
+    expect(
+      settingsDeepPatchSchema.safeParse({
+        commitAttribution: { addressTemplate: '{team}@bots.example.com' },
+      }).success,
+    ).toBe(false);
+    expect(
+      settingsDeepPatchSchema.safeParse({
+        commitAttribution: { addressTemplate: 'agents+{member}@example.com' },
+      }).success,
+    ).toBe(true);
+  });
+});
+
 describe('browserBoundsSchema', () => {
   const box = { x: 10, y: 20, width: 300, height: 200 };
 

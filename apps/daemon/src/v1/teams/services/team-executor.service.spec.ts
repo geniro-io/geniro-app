@@ -121,6 +121,7 @@ import {
   COMMAND_END_WAKE_BATCH_MS,
   CommandEndWakeService,
 } from '../../agents/services/command-end-wake.service';
+import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
@@ -169,6 +170,10 @@ import {
   callMembershipOf,
   OUTSIDE_ANY_CALL,
 } from '../../agents/utils/call-membership';
+import {
+  type CommitAttributionMode,
+  DEFAULT_COMMIT_ATTRIBUTION,
+} from '../../agents/utils/commit-identity';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import { lateResultNotice } from '../../agents/utils/late-script-result';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
@@ -1470,6 +1475,8 @@ const ONE_MONITOR_RUNNING = {
 function setup(
   runtimePort: number | null = 4870,
   opts: {
+    /** How members mark their commits, when a test reads a turn's env. */
+    commitAttribution?: CommitAttributionService;
     /** The monitors a run reads as still running, when a test needs one. */
     monitors?: Pick<
       MonitorRegistry,
@@ -2127,6 +2134,11 @@ function setup(
     opts.notices,
     opts.signIns,
     opts.threadAnswers as ThreadAnswerService | undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    opts.commitAttribution,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
   service.onModuleInit();
@@ -30365,5 +30377,86 @@ describe('TeamExecutorService — the model each call ran on', () => {
     expect(
       callee.callFigures.find((call) => call.callId === 'call-2'),
     ).toMatchObject({ model: 'claude-haiku-5-5', modelPoolMember: 2 });
+  });
+});
+
+describe('commit marking', () => {
+  const team = teamOf(
+    [
+      member('orch', { name: 'Tony Stark · Senior Engineer' }),
+      member('helper', { name: 'Peter Parker' }),
+    ],
+    { name: 'Dev Team' },
+  );
+
+  function commitsOf(mode: CommitAttributionMode): {
+    service: CommitAttributionService;
+    setMode: (next: CommitAttributionMode) => void;
+  } {
+    const service = new CommitAttributionService(
+      { fork: () => ({}) } as never,
+      { getById: () => Promise.resolve(null) } as never,
+      {} as never,
+    );
+    let settings = { ...DEFAULT_COMMIT_ATTRIBUTION, mode };
+    service.useAppSettings(() => settings);
+    return {
+      service,
+      setMode: (next) => {
+        settings = { ...settings, mode: next };
+      },
+    };
+  }
+
+  it('gives the lead and its callee each their own identity, kept for the run after the settings change', async () => {
+    const commits = commitsOf('coauthor');
+    const { service, claude, callBroker, runDao } = setup(4870, {
+      commitAttribution: commits.service,
+    });
+    const run = await service.startRun({
+      slug: 'dev-team',
+      team,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+
+    expect(claude.starts[0]!.input.env).toEqual({
+      __GENIRO_COMMIT_TRAILERS:
+        'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <orch.dev-team@agents.geniro.invalid>',
+    });
+    expect(runDao.runs.get(run.id)?.commitIdentity).toContain('"coauthor"');
+
+    commits.setMode('off');
+    await callBroker.callAgent(run.id, 'orch', {
+      agent: 'helper',
+      message: 'look',
+      title: 'Look',
+      mode: 'async',
+    });
+    await drain();
+
+    expect(claude.starts[1]!.input.env).toEqual({
+      __GENIRO_COMMIT_TRAILERS:
+        'Co-authored-by: Peter Parker (Dev Team) <helper.dev-team@agents.geniro.invalid>',
+    });
+  });
+
+  it('marks nothing in a run created while marking is off, and names the member as author in the author mode', async () => {
+    const commits = commitsOf('off');
+    const { service, claude } = setup(4870, {
+      commitAttribution: commits.service,
+    });
+    await service.startRun({ slug: 'dev-team', team, cwd: dir, prompt: 'go' });
+    await drain();
+    expect(claude.starts.at(-1)!.input.env).toEqual({});
+
+    commits.setMode('author');
+    await service.startRun({ slug: 'dev-team', team, cwd: dir, prompt: 'go' });
+    await drain();
+    expect(claude.starts.at(-1)!.input.env).toEqual({
+      GIT_AUTHOR_NAME: 'Tony Stark · Senior Engineer (Dev Team)',
+      GIT_AUTHOR_EMAIL: 'orch.dev-team@agents.geniro.invalid',
+    });
   });
 });

@@ -263,6 +263,7 @@ export function useChatChanges(
               primary: true,
               changes,
               upstreamBase,
+              baseSha,
               pullRequest,
             },
             ...shown.map((held) => ({
@@ -270,10 +271,11 @@ export function useChatChanges(
               primary: false,
               changes: held.changes,
               upstreamBase: held.upstreamBase,
+              baseSha: held.baseSha,
               pullRequest: held.pullRequest,
             })),
           ],
-    [cwd, startSha, changes, upstreamBase, pullRequest, shown],
+    [cwd, startSha, changes, upstreamBase, baseSha, pullRequest, shown],
   );
 
   return {

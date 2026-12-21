@@ -4,6 +4,7 @@ import { AGENTS_SETTINGS } from './agents';
 import { CHANGELOG_SETTINGS } from './changelog';
 import { FAST_ACTIONS_SETTINGS } from './fast-actions';
 import { GENERAL_SETTINGS } from './general';
+import { GIT_COMMITS_SETTINGS } from './git-commits';
 import { INSTRUCTIONS_SETTINGS } from './instructions';
 import { KNOWLEDGE_SETTINGS } from './knowledge';
 import { MCP_SETTINGS } from './mcp';
@@ -21,6 +22,7 @@ const BY_SECTION: readonly Readonly<Record<string, CatalogEntry>>[] = [
   FAST_ACTIONS_SETTINGS,
   PLUGINS_SETTINGS,
   ...(MCP_REGISTRY_VISIBLE ? [MCP_SETTINGS] : []),
+  GIT_COMMITS_SETTINGS,
   MEMORY_SETTINGS,
   KNOWLEDGE_SETTINGS,
   SEARCH_SETTINGS,

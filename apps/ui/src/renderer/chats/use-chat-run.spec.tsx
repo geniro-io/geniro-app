@@ -93,6 +93,7 @@ const run1: ChatRun = {
   cwd: '/proj',
   startSha: null,
   startDirty: null,
+  commitAddressTemplate: null,
   model: null,
   approval: null,
   effort: null,

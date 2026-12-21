@@ -235,6 +235,31 @@ describe('readSettings', () => {
     expect(readSettings().lastChangeChatApproval).toBe('ask');
   });
 
+  it('commit marking defaults to the co-author mode and keeps every good field when one is broken', () => {
+    expect(readSettings().commitAttribution).toEqual({
+      mode: 'coauthor',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}.{team}@agents.geniro.invalid',
+      agentTrailer: false,
+    });
+
+    writeRaw({
+      commitAttribution: {
+        mode: 'author',
+        nameTemplate: 'bad\u0007name',
+        addressTemplate: '{member}@example.org',
+        agentTrailer: 'yes',
+      },
+    });
+
+    expect(readSettings().commitAttribution).toEqual({
+      mode: 'author',
+      nameTemplate: '{name} ({team})',
+      addressTemplate: '{member}@example.org',
+      agentTrailer: false,
+    });
+  });
+
   it('a memory sort’s choice survives a read, and a malformed one costs only that key', () => {
     const choice = {
       agent: 'codex',

@@ -49,6 +49,8 @@ export interface TeamStatsInput {
   assessments?: ReadonlyMap<string, readonly MemberAssessmentEntryWire[]>;
   /** Each member's changes between versions, newest first (`foldMemberChanges`). */
   changes?: ReadonlyMap<string, readonly MemberChangeWire[]>;
+  /** Each member's commits over every run of the team (`MemberCommitDao.countsBySlug`). */
+  commits?: ReadonlyMap<string, number>;
 }
 
 /** Usage rows with geniro's clock in place of a missing CLI time, keyed by `wallTurnKey(runId, seq)`. */
@@ -222,6 +224,7 @@ export function foldTeamStats(
     ...(input.memberWork?.keys() ?? []),
     ...(input.assessments?.keys() ?? []),
     ...(input.changes?.keys() ?? []),
+    ...(input.commits?.keys() ?? []),
   ]) {
     memberOf(memberId);
   }
@@ -267,6 +270,7 @@ export function foldTeamStats(
         turns: cell.spend.turns,
         workedMs: cell.spend.workedMs,
         measuredWorkedMs: cell.measuredMs,
+        commits: input.commits?.get(memberId) ?? 0,
         runs: input.memberWork?.get(memberId)?.runs ?? 0,
         perRun: input.memberWork?.get(memberId)?.perRun ?? {
           costUsd: null,

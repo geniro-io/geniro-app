@@ -2638,7 +2638,7 @@ describe('Settings — sections', () => {
     ).toEqual(['App', 'Agents', 'What agents know', 'Access']);
   });
 
-  it('lists the fourteen sections in the nav’s order', async () => {
+  it('lists the fifteen sections in the nav’s order', async () => {
     await mount();
     expect(navKeys()).toEqual([
       'general',
@@ -2650,6 +2650,7 @@ describe('Settings — sections', () => {
       'fast-actions',
       'plugins',
       'mcp',
+      'git-commits',
       'memory',
       'knowledge',
       'search',
@@ -3482,7 +3483,7 @@ describe('Settings explains itself', () => {
         'nav[aria-label="Settings sections"] button',
       ),
     ];
-    expect(items).toHaveLength(14);
+    expect(items).toHaveLength(15);
     for (const item of items) {
       // The section's own icon, beside the phone-only chevron.
       expect(item.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(2);
@@ -3592,7 +3593,7 @@ describe('Settings — search across settings', () => {
       container.querySelectorAll(
         'nav[aria-label="Settings sections"] button[data-section]',
       ),
-    ).toHaveLength(14);
+    ).toHaveLength(15);
   });
 
   it('opens the section of a picked result and tints its row, then lets go of it', async () => {

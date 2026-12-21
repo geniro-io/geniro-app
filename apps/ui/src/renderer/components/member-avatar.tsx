@@ -53,7 +53,14 @@ const avatarVariants = cva(
         picture: 'bg-muted',
         user: 'bg-avatar-user text-primary-foreground',
       },
+      letters: { 1: '', 2: '', 3: '' },
     },
+    compoundVariants: [
+      { size: 20, letters: 2, className: 'text-[8px]' },
+      { size: 20, letters: 3, className: 'text-[6.5px]' },
+      { size: 24, letters: 3, className: 'text-[8px]' },
+      { size: 28, letters: 3, className: 'text-[9px]' },
+    ],
   },
 );
 
@@ -167,16 +174,22 @@ export function MemberAvatar({
     look?.kind === 'initials' && look.value?.trim()
       ? look.value.trim().slice(0, 3).toUpperCase()
       : initialsOf(name);
+  const letters = Math.min(Math.max([...initials].length, 1), 3) as 1 | 2 | 3;
   return (
     <span
       data-slot="avatar"
       data-avatar-kind={kind}
+      data-letters={kind === 'initials' ? letters : undefined}
       role={labelled ? 'img' : undefined}
       aria-label={labelled ? name : undefined}
       aria-hidden={labelled ? undefined : true}
       title={title ?? name}
       className={cn(
-        avatarVariants({ size, look: kind }),
+        avatarVariants({
+          size,
+          look: kind,
+          letters: kind === 'initials' ? letters : undefined,
+        }),
         (kind === 'initials' || kind === 'emoji') && toneClass(tone),
         className,
       )}>
@@ -249,6 +262,7 @@ export function AvatarStack({
   size = 24,
   ringClassName = 'ring-background',
   className,
+  title,
 }: {
   people: readonly AvatarPerson[];
   /** How many there are in all, when `people` is only the first few. */
@@ -258,12 +272,17 @@ export function AvatarStack({
   /** The ring colour — the surface the stack sits on. */
   ringClassName?: string;
   className?: string;
+  /** One hover text for the whole stack, in place of each face's own name. */
+  title?: string;
 }): React.JSX.Element {
   const shown = people.slice(0, max);
   const rest = Math.max((total ?? people.length) - shown.length, 0);
   return (
     <span
       data-slot="avatar-stack"
+      role={title === undefined ? undefined : 'img'}
+      aria-label={title}
+      title={title}
       className={cn(stackVariants({ size }), className)}>
       {shown.map((person) => (
         <MemberAvatar
@@ -272,6 +291,7 @@ export function AvatarStack({
           avatar={person.avatar}
           colorKey={person.key}
           size={size}
+          title={title === undefined ? undefined : ''}
           className={cn(
             person.working
               ? 'ring-[3.5px] ring-info'

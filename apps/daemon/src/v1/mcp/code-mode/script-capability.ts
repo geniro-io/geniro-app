@@ -108,6 +108,8 @@ export interface PreparedScriptCall {
 export interface ScriptCallScope {
   /** The run the script acts for — what a command it starts is tagged with. */
   runId: string;
+  /** The team member whose script it is, whose commits a command marks; absent in a chat. */
+  memberId?: string | null;
   /** The folders the script may read, real paths, the run's own first. */
   roots(): Promise<readonly string[]>;
   /** Trips when the script is stopped or the agent's request went away. */

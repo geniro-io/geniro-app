@@ -6,6 +6,7 @@ import type {
   GitChange,
   PullRequestAccess,
   PullRequestChanges,
+  PullRequestCommits,
   PullRequestInfo,
   PullRequestRef,
   PullRequestRefResult,
@@ -17,6 +18,7 @@ import {
   pullRequestRefOf,
 } from '../shared/pull-request-ref';
 import { neutralEnv } from './probe-env';
+import { COMMITS_UNREAD, type ProviderCommits } from './pull-request-commits';
 import { GITHUB_PROVIDER } from './pull-requests-github';
 import { GITLAB_PROVIDER } from './pull-requests-gitlab';
 import { resolveBinary } from './resolve-binary';
@@ -80,6 +82,10 @@ export interface PullRequestProvider {
     refs: readonly ParsedPullRequestRef[],
     context: ProviderContext,
   ) => Promise<ProviderChanges[]>;
+  readCommits: (
+    refs: readonly ParsedPullRequestRef[],
+    context: ProviderContext,
+  ) => Promise<ProviderCommits[]>;
 }
 
 const PROVIDERS: readonly { cli: string; provider: PullRequestProvider }[] = [
@@ -250,6 +256,30 @@ export async function readPullRequestChanges(
       changes: [],
       truncated: false,
       unavailableReason: FILES_UNREAD,
+      ...(outcome ? { access: outcome.missing } : {}),
+    };
+  });
+}
+
+/** A hosted pull request's commits, through the same CLIs and checks as its files. */
+export async function readPullRequestCommits(
+  refs: readonly PullRequestRef[],
+): Promise<PullRequestCommits[]> {
+  const outcomes = await askProviders(
+    refs,
+    FILES_MAX_BUFFER,
+    (provider, live, context) => provider.readCommits(live, context),
+  );
+  return refs.map((ref, at): PullRequestCommits => {
+    const outcome = outcomes[at];
+    if (outcome !== null && outcome !== undefined && 'answer' in outcome) {
+      return { ref, ...outcome.answer };
+    }
+    return {
+      ref,
+      commits: [],
+      truncated: false,
+      unavailableReason: COMMITS_UNREAD,
       ...(outcome ? { access: outcome.missing } : {}),
     };
   });

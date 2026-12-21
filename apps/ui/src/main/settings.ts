@@ -13,7 +13,9 @@ import { app } from 'electron';
 import {
   applySettingsDeepPatch,
   type CodeModeBridgesSettings,
+  type CommitAttributionSettings,
   DEFAULT_CODE_MODE_BRIDGES,
+  DEFAULT_COMMIT_ATTRIBUTION,
   DEFAULT_KNOWLEDGE,
   DEFAULT_LESSONS,
   DEFAULT_MEMORY,
@@ -40,6 +42,7 @@ import {
   autoRevokeAfterDaysSchema,
   cliKindSchema,
   codeModeBridgesSchema,
+  commitAttributionSchema,
   knowledgeSchema,
   lessonChoiceSchema,
   lessonsSchema,
@@ -149,6 +152,10 @@ export function readSettings(): Settings {
       }
       if (key === 'memory') {
         salvaged[key] = salvageMemory(record[key]);
+        continue;
+      }
+      if (key === 'commitAttribution') {
+        salvaged[key] = salvageCommitAttribution(record[key]);
         continue;
       }
       if (key === 'codeModeBridges') {
@@ -325,6 +332,27 @@ function salvageCodeModeBridges(value: unknown): CodeModeBridgesSettings {
     edits: codeModeBridgesSchema.shape.edits
       .catch(DEFAULT_CODE_MODE_BRIDGES.edits)
       .parse(record.edits),
+  };
+}
+
+/** Commit marking field by field: one bad value keeps the others. */
+function salvageCommitAttribution(value: unknown): CommitAttributionSettings {
+  if (typeof value !== 'object' || value === null) {
+    return DEFAULT_COMMIT_ATTRIBUTION;
+  }
+  const record = value as Record<string, unknown>;
+  const { shape } = commitAttributionSchema;
+  return {
+    mode: shape.mode.catch(DEFAULT_COMMIT_ATTRIBUTION.mode).parse(record.mode),
+    nameTemplate: shape.nameTemplate
+      .catch(DEFAULT_COMMIT_ATTRIBUTION.nameTemplate)
+      .parse(record.nameTemplate),
+    addressTemplate: shape.addressTemplate
+      .catch(DEFAULT_COMMIT_ATTRIBUTION.addressTemplate)
+      .parse(record.addressTemplate),
+    agentTrailer: shape.agentTrailer
+      .catch(DEFAULT_COMMIT_ATTRIBUTION.agentTrailer)
+      .parse(record.agentTrailer),
   };
 }
 

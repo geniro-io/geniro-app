@@ -111,6 +111,7 @@ import { CodeModeBroker } from './services/code-mode.broker';
 import { CommandCenterBroker } from './services/command-center.broker';
 import { CommandCenterOpsBroker } from './services/command-center-ops.broker';
 import { CommandEndWakeService } from './services/command-end-wake.service';
+import { CommitAttributionService } from './services/commit-attribution.service';
 import { ComparisonBroker } from './services/comparison.broker';
 import { ConfigDirPinService } from './services/config-dir-pin.service';
 import { ContextWindowStore } from './services/context-window.store';
@@ -285,6 +286,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   providers: [
     DesktopOnlyGuard,
+    CommitAttributionService,
     AgentOptionsService,
     GeniroToolsModeService,
     ArchiveLessonsRegistry,
@@ -810,6 +812,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
   ],
   exports: [
+    CommitAttributionService,
     ScriptWaits,
     RunScripts,
     // For code mode's `fs`, which reads the worktrees a run's own calls name.

@@ -53,6 +53,34 @@ describe('MemberAvatar', () => {
     expect(avatar().textContent).toBe('AR');
   });
 
+  it('sets two initials smaller in a 20px face, so wide letters stay inside the circle', () => {
+    act(() => root.render(<MemberAvatar name="Walter White" size={20} />));
+    expect(avatar().textContent).toBe('WW');
+    expect(avatar().dataset.letters).toBe('2');
+    expect(avatar().className).toContain('text-[8px]');
+    expect(avatar().className).not.toContain('text-[10px]');
+
+    act(() => root.render(<MemberAvatar name="Walter" size={20} />));
+    expect(avatar().className).toContain('text-[10px]');
+
+    act(() => root.render(<MemberAvatar name="Walter White" size={24} />));
+    expect(avatar().className).toContain('text-[10px]');
+  });
+
+  it('sets three typed initials smaller from 28px down', () => {
+    act(() =>
+      root.render(
+        <MemberAvatar
+          name="Walter White"
+          avatar={{ kind: 'initials', value: 'WMW' }}
+          size={24}
+        />,
+      ),
+    );
+    expect(avatar().textContent).toBe('WMW');
+    expect(avatar().className).toContain('text-[8px]');
+  });
+
   it('renders emoji on the chosen tone', () => {
     act(() =>
       root.render(
@@ -228,5 +256,42 @@ describe('AvatarStack', () => {
     expect(
       container.querySelector('[data-slot="avatar-stack-rest"]'),
     ).toBeNull();
+  });
+
+  it('keeps each face’s own name on hover until the stack is given one text', () => {
+    act(() => root.render(<AvatarStack people={people.slice(0, 2)} />));
+    const stack = container.querySelector<HTMLElement>(
+      '[data-slot="avatar-stack"]',
+    )!;
+    expect(stack.getAttribute('title')).toBeNull();
+    expect(
+      [...stack.querySelectorAll('[data-slot="avatar"]')].map((face) =>
+        face.getAttribute('title'),
+      ),
+    ).toEqual(['Ada', 'Linus']);
+  });
+
+  it('puts one hover text, and one accessible name, on the whole stack in place of the faces’ own', () => {
+    act(() =>
+      root.render(
+        <AvatarStack
+          people={people.slice(0, 3)}
+          max={2}
+          title="Ada, Linus, Grace"
+        />,
+      ),
+    );
+    const stack = container.querySelector<HTMLElement>(
+      '[data-slot="avatar-stack"]',
+    )!;
+
+    expect(stack.getAttribute('title')).toBe('Ada, Linus, Grace');
+    expect(stack.getAttribute('role')).toBe('img');
+    expect(stack.getAttribute('aria-label')).toBe('Ada, Linus, Grace');
+    expect(
+      [...stack.querySelectorAll('[data-slot="avatar"]')].map((face) =>
+        face.getAttribute('title'),
+      ),
+    ).toEqual(['', '']);
   });
 });

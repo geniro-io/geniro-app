@@ -8,6 +8,13 @@ import type {
 } from '../shared/contracts';
 import type { PullRequestRef } from '../shared/pull-request-ref';
 import { boundedDiff, countDiffLines } from './git-changes';
+import {
+  collectCommits,
+  COMMITS_PER_PAGE,
+  COMMITS_UNREAD,
+  gitlabCommit,
+  type ProviderCommits,
+} from './pull-request-commits';
 import { numberOrNull, timeOrUndefined } from './pull-request-fields';
 import {
   collectFiles,
@@ -433,6 +440,41 @@ async function readGitlabFiles(
   }, gitlabFile);
 }
 
+async function readGitlabCommits(
+  ref: PullRequestRef,
+  login: HostLogin,
+  run: ProviderContext['run'],
+): Promise<ProviderCommits> {
+  const path = apiPath(ref.path, login.subfolder);
+  const endpoint = `projects/${encodeURIComponent(path)}/merge_requests/${ref.number}/commits?per_page=${COMMITS_PER_PAGE}`;
+  return collectCommits(async (page) => {
+    const { stdout } = await run([
+      'api',
+      '--hostname',
+      ref.host,
+      `${endpoint}&page=${page}`,
+    ]);
+    const body = parseJson(stdout);
+    if (Array.isArray(body)) {
+      return { rows: body };
+    }
+    const said = objectOf(body)?.message ?? objectOf(body)?.error;
+    if (typeof said === 'string' && said.startsWith('404')) {
+      return {
+        failure: {
+          unavailableReason: COMMITS_UNREAD,
+          access: noAccess(ref.host, { path, number: ref.number }),
+        },
+      };
+    }
+    return {
+      failure: {
+        unavailableReason: failureSentence(COMMITS_UNREAD.slice(0, -1), said),
+      },
+    };
+  }, gitlabCommit);
+}
+
 export const GITLAB_PROVIDER: PullRequestProvider = {
   kind: 'gitlab',
   missing: (ref) => ({
@@ -469,6 +511,20 @@ export const GITLAB_PROVIDER: PullRequestProvider = {
       });
     }
     return answers;
+  },
+  async readCommits(refs, context) {
+    const logins = await hostLogins(context);
+    return readSideBySide(refs, async (ref): Promise<ProviderCommits> => {
+      const on = loginOn(logins, ref.host);
+      return 'access' in on
+        ? {
+            commits: [],
+            truncated: false,
+            unavailableReason: COMMITS_UNREAD,
+            access: on.access,
+          }
+        : readGitlabCommits(ref, on.login, context.run);
+    });
   },
   async readChanges(refs, context) {
     const logins = await hostLogins(context);

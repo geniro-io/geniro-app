@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DaemonHandle } from '../../shared/contracts';
+import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { DEV_TEAM_VERSIONS } from '../__fixtures__/team-versions';
 import { afterPopstate } from '../__tests__/after-popstate';
@@ -2842,6 +2842,191 @@ describe('Teams — a team’s lessons setting', () => {
 
     expect(lessonsOption('On').getAttribute('aria-pressed')).toBe('true');
     expect(lessonsOption('Inherit').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('Teams — commit marking and a member’s commit address', () => {
+  function opens(commitAttribution: 'off' | 'author' | undefined): void {
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: {
+        ...teamOf({
+          members: [{ ...LEAD }, { ...LEAD, id: 'qa', name: 'QA' }],
+        }),
+        ...(commitAttribution === undefined ? {} : { commitAttribution }),
+      },
+    }));
+  }
+
+  function appMarking(
+    mode: 'off' | 'coauthor' | 'author',
+    addressTemplate = '{member}.{team}@agents.geniro.invalid',
+  ): void {
+    window.geniro = createPreloadStub({
+      getSettings: () =>
+        Promise.resolve({
+          ...DEFAULT_SETTINGS,
+          commitAttribution: {
+            ...DEFAULT_SETTINGS.commitAttribution,
+            mode,
+            addressTemplate,
+          },
+        }),
+    });
+  }
+
+  const marking = (label: string): HTMLButtonElement => {
+    const option = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Commit marking"] button',
+      ),
+    ].find((button) => button.textContent === label);
+    if (option === undefined) {
+      throw new Error(`no commit marking option ${label}`);
+    }
+    return option;
+  };
+
+  const addressField = (): HTMLInputElement | null =>
+    container.querySelector<HTMLInputElement>('#member-commit-email');
+
+  it('saves the team’s choice with the team, Off included, and inherits again when set back', async () => {
+    opens(undefined);
+    await openBuilder();
+
+    await act(async () => {
+      marking('Off').click();
+    });
+    await wait(900);
+    expect(lastSaved().commitAttribution).toBe('off');
+
+    await act(async () => {
+      marking('Inherit').click();
+    });
+    await wait(900);
+    expect('commitAttribution' in lastSaved()).toBe(false);
+  });
+
+  it('keeps the team’s choice in the next save, when only a member changed', async () => {
+    opens('author');
+    await openBuilder();
+    await selectMember('QA');
+
+    await type(container.querySelector('#member-name'), 'Tester');
+    await wait(900);
+
+    expect(lastSaved().commitAttribution).toBe('author');
+    expect(lastSaved().members[1]?.name).toBe('Tester');
+  });
+
+  it('shows the team’s own choice as pressed', async () => {
+    opens('author');
+    await openBuilder();
+
+    expect(marking('Author').getAttribute('aria-pressed')).toBe('true');
+    expect(marking('Inherit').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('names what inheriting means under the app setting', async () => {
+    opens(undefined);
+    appMarking('off');
+    await openBuilder();
+    await wait(50);
+
+    expect(marking('Inherit').getAttribute('aria-pressed')).toBe('true');
+    expect(
+      container.querySelector('section[aria-label="Commit marking"]')
+        ?.textContent,
+    ).toContain('Inherit — Off, from the app setting.');
+  });
+
+  it('writes a member’s own commit address, trimmed, once the user pauses, and drops it when emptied', async () => {
+    opens(undefined);
+    await openBuilder();
+    await selectMember('QA');
+
+    await type(addressField(), '  ada@example.com ');
+    expect(saveTeam).not.toHaveBeenCalled();
+    await wait(900);
+    expect(lastSaved().members[1]?.commitEmail).toBe('ada@example.com');
+
+    await type(addressField(), '');
+    await wait(900);
+    expect(lastSaved().members[1]?.commitEmail).toBeUndefined();
+  });
+
+  it('shows the generated address as the placeholder, from the app setting’s template and the team’s short name', async () => {
+    opens(undefined);
+    await openBuilder();
+    await selectMember('QA');
+    expect(addressField()?.placeholder).toBe(
+      'qa.dev-team@agents.geniro.invalid',
+    );
+  });
+
+  it('follows the app setting’s address template in the placeholder', async () => {
+    opens(undefined);
+    appMarking('coauthor', 'agents+{member}@example.com');
+    await openBuilder();
+    await selectMember('QA');
+    await wait(50);
+    expect(addressField()?.placeholder).toBe('agents+qa@example.com');
+  });
+
+  it('says a value that is no address will not be used, and still saves it, as the daemon accepts it', async () => {
+    opens(undefined);
+    await openBuilder();
+    await selectMember('QA');
+
+    await type(addressField(), 'not an address');
+    expect(addressField()?.getAttribute('aria-invalid')).toBe('true');
+    expect(
+      container.querySelector('[data-slot="member-sheet"]')?.textContent,
+    ).toContain('Not an address; commits use the generated one.');
+    await wait(900);
+
+    expect(lastSaved().members[1]?.commitEmail).toBe('not an address');
+    expect(saveStateOf()).not.toBe('error');
+
+    await type(addressField(), 'ada@example.com');
+    expect(addressField()?.getAttribute('aria-invalid')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="member-sheet"]')?.textContent,
+    ).not.toContain('Not an address');
+  });
+
+  it('keeps the line under the commit address in place while its message comes and goes, so the fields below never move', async () => {
+    opens(undefined);
+    await openBuilder();
+    await selectMember('QA');
+    const line = (): Element | null =>
+      addressField()?.parentElement?.querySelector(
+        '[data-slot="field-error-line"]',
+      ) ?? null;
+
+    expect(line()).not.toBeNull();
+    expect(line()?.textContent).toBe('');
+
+    await type(addressField(), 'not an address');
+    expect(line()?.textContent).toContain('Not an address');
+
+    await type(addressField(), 'ada@example.com');
+    expect(line()).not.toBeNull();
+    expect(line()?.textContent).toBe('');
+  });
+
+  it('holds the save and says why for an address past the daemon’s limit', async () => {
+    opens(undefined);
+    await openBuilder();
+    await selectMember('QA');
+
+    await type(addressField(), `${'e'.repeat(255)}@example.com`);
+    await wait(2000);
+
+    expect(saveTeam).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('[data-slot="member-sheet"]')?.textContent,
+    ).toContain('A commit address may have at most 254 characters');
   });
 });
 

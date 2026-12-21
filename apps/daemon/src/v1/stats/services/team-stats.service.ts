@@ -16,6 +16,7 @@ import { TeamChangeLogService } from '../../teams/services/team-change-log.servi
 import type { Team } from '../../teams/teams.types';
 import { teamOfCanonical } from '../../teams/utils/team-version';
 import { MemberAssessmentDao } from '../dao/member-assessment.dao';
+import { MemberCommitDao } from '../dao/member-commit.dao';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../dao/team-recommendation.dao';
 import { TeamVersionDao } from '../dao/team-version.dao';
@@ -75,6 +76,7 @@ export class TeamStatsService {
     private versions: TeamVersionsService,
     private versionDao: TeamVersionDao,
     private changeLog: TeamChangeLogService,
+    private commits: MemberCommitDao,
   ) {
     this.activityDao = budgetedReads(activityDao);
     this.usageDao = budgetedReads(usageDao);
@@ -87,6 +89,7 @@ export class TeamStatsService {
     this.versions = budgetedReads(versions);
     this.versionDao = budgetedReads(versionDao);
     this.changeLog = budgetedReads(changeLog);
+    this.commits = budgetedReads(commits);
   }
 
   async read(slug: string): Promise<TeamStatsWire> {
@@ -147,6 +150,7 @@ export class TeamStatsService {
       outcomes: await this.activityDao.runOutcomes({ teamSlug: slug }, em),
       memberWork,
       changes,
+      commits: await this.commits.countsBySlug(slug, em),
       assessments: await this.assessmentsOf(
         slug,
         rows,

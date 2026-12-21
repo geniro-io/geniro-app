@@ -139,6 +139,7 @@ import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
+import { useMemberCommits } from '../stats/use-member-commits';
 import {
   clearFailureFrom,
   type StripFailure,
@@ -429,6 +430,7 @@ import {
 import { countComments } from './review-comments-mark';
 import { OpenReviewCommentContext } from './review-message-card';
 import { rowsShownOnCards } from './rows-shown-on-cards';
+import { useRunCommitMembers } from './run-commit-members';
 import type { RunConfigDraft } from './run-config';
 import {
   applyRunConfig,
@@ -4717,6 +4719,11 @@ export function Chats({
     (): void => setChangesOpen(false),
     [],
   );
+  useEffect(() => {
+    if (!active) {
+      setChangesOpen(false);
+    }
+  }, [active]);
 
   /**
    * Close the search and forget what it found.
@@ -7607,6 +7614,7 @@ export function Chats({
      * so its rows need no identity (see {@link rootAgentOf}).
      */
     rootId: string | null;
+    teamName: string | null;
     /** What a card calls each profile folder the run's copy names. */
     profileNames?: Readonly<Record<string, string>>;
   }>({
@@ -7614,6 +7622,7 @@ export function Chats({
     triggers: [],
     allIds: new Set(),
     rootId: null,
+    teamName: null,
   });
   /**
    * The member a message written into the open team run goes to — the run's
@@ -7634,6 +7643,10 @@ export function Chats({
     const fed = new Set(feedIds);
     return wfNodes.agents.filter((node) => fed.has(node.id));
   }, [wfNodes, feedIds]);
+  const runCommitMembers = useRunCommitMembers(activeRun ?? null, {
+    name: wfNodes.teamName,
+    members: wfNodes.agents,
+  });
   // ── The composer's `/` skill autocomplete ──────────────────────────────
   // Which agents the current composer's message reaches, under which account,
   // and in which folder. A new-run team target resolves through its
@@ -8303,6 +8316,7 @@ export function Chats({
         triggers: [],
         allIds: new Set(),
         rootId: null,
+        teamName: null,
       });
       return;
     }
@@ -8325,6 +8339,7 @@ export function Chats({
           triggers: runTriggersOf(team),
           allIds: new Set(team.members.map((member) => member.id)),
           rootId: rootAgentOf(team),
+          teamName: team.name,
           profileNames,
         };
         runSnapshots.current.delete(runId);
@@ -8347,6 +8362,7 @@ export function Chats({
           triggers: [],
           allIds: new Set(),
           rootId: null,
+          teamName: null,
         });
         setSnapshotRunId(runId);
         // A deleted team is not a failure to report as one: the request
@@ -12618,6 +12634,9 @@ export function Chats({
   // Here rather than in the shell because a thread's folder and start commit
   // are on the run rows this screen holds — see use-line-snapshots.
   useLineSnapshots({ apis, client, runs: notifiedRuns });
+  // The commits a team's members made, counted in the team's statistics. Silent
+  // on a paired phone, as the line totals above are.
+  useMemberCommits({ apis, client, runs: notifiedRuns });
 
   /**
    * Open the thread a clicked notification was about. Main has already raised
@@ -13478,6 +13497,7 @@ export function Chats({
       <OpenReviewCommentContext.Provider
         value={isHosted ? null : openReviewComment}>
         <ChatProviders
+          runCommitMembers={runCommitMembers}
           jumpMark={mark}
           queuedMessages={openQueued}
           signIn={resolveSignIn}

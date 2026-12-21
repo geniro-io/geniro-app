@@ -30,6 +30,7 @@ import { cn } from '../components/ui/utils';
 import type { CardReportSent, DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
 import {
+  COMMIT_MARKING_OPTIONS,
   KNOWLEDGE_AGENT_WRITES,
   MEMORY_AGENT_WRITES,
   REFLECTION_MODES,
@@ -76,7 +77,8 @@ export type ResourceCardVocabulary =
   | 'taskStatus'
   | 'memoryWrites'
   | 'knowledgeWrites'
-  | 'lessonsMode';
+  | 'lessonsMode'
+  | 'commitAttribution';
 type LineVocabulary = Partial<Record<string, ResourceCardVocabulary>>;
 
 export interface ResourceCardRow {
@@ -195,6 +197,7 @@ const VOCABULARIES: readonly ResourceCardVocabulary[] = [
   'memoryWrites',
   'knowledgeWrites',
   'lessonsMode',
+  'commitAttribution',
 ];
 
 const CHANGE_TAG_OF: Readonly<
@@ -307,6 +310,8 @@ export function valueWordOf(
       return labelOf(KNOWLEDGE_AGENT_WRITES, value);
     case 'lessonsMode':
       return labelOf(REFLECTION_MODES, value);
+    case 'commitAttribution':
+      return labelOf(COMMIT_MARKING_OPTIONS, value);
   }
 }
 

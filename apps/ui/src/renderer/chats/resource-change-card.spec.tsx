@@ -382,6 +382,33 @@ describe('the card body', () => {
     expect(el.textContent).toContain('default');
   });
 
+  it('words a commit marking change by its vocabulary', () => {
+    const { el } = renderCard('save_settings', {
+      ...settingsInput,
+      changes: [
+        {
+          label: 'Commit marking',
+          was: 'coauthor',
+          becomes: 'author',
+          tag: 'changed',
+          vocabulary: 'commitAttribution',
+        },
+        {
+          label: 'Commit marking before',
+          was: 'off',
+          becomes: 'unheard-of',
+          tag: 'changed',
+          vocabulary: 'commitAttribution',
+        },
+      ],
+    });
+    const text = el.querySelector('[data-tag="changed"]')?.textContent ?? '';
+    expect(text).toContain('Co-author');
+    expect(text).toContain('Author');
+    expect(text).not.toContain('coauthor');
+    expect(el.textContent).toContain('unheard-of');
+  });
+
   it('draws what a delete has none of as a line with no tag', () => {
     const { el } = renderCard('delete_project', {
       ...deleteInput,

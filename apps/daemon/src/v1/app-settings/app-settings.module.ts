@@ -1,6 +1,7 @@
 import { Module, type OnModuleInit } from '@nestjs/common';
 
 import { AgentsModule } from '../agents/agents.module';
+import { CommitAttributionService } from '../agents/services/commit-attribution.service';
 import { ResourceCardService } from '../agents/services/resource-card.service';
 import { ProjectsModule } from '../projects/projects.module';
 import { AppSettingsController } from './controllers/app-settings.controller';
@@ -18,6 +19,7 @@ export class AppSettingsModule implements OnModuleInit {
   constructor(
     private readonly resources: ResourceCardService,
     private readonly snapshots: AppSettingsSnapshotService,
+    private readonly commitAttribution: CommitAttributionService,
   ) {}
 
   /** Every resource card names a CLI profile the user's way, from the copy the app pushed. */
@@ -28,6 +30,9 @@ export class AppSettingsModule implements OnModuleInit {
         configDir: profile.dir,
         agentKind: profile.agent,
       })),
+    );
+    this.commitAttribution.useAppSettings(
+      () => this.snapshots.read()?.settings.commitAttribution ?? null,
     );
   }
 }

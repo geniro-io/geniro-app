@@ -104,6 +104,7 @@ import { MEMORY_SETTINGS } from './catalog/memory';
 import { ChangelogPage } from './changelog';
 import { ConfigProfileList, newConfigProfile } from './config-profiles';
 import { type FastActionDraft, FastActionsPane } from './fast-actions';
+import { GitCommits } from './git-commits';
 import { Knowledge } from './knowledge';
 import { McpRegistrySettings } from './mcp-registry-settings';
 import { addInitialOf, type McpAddInitial } from './mcp-server-draft';
@@ -2377,6 +2378,8 @@ export function Settings({
                     onMcpAddRequestDone?.();
                   }}
                 />
+              ) : section === 'git-commits' ? (
+                <GitCommits teamsApi={apis?.teams ?? null} />
               ) : section === 'search' ? (
                 <SearchSettings
                   api={apis?.embeddings ?? null}

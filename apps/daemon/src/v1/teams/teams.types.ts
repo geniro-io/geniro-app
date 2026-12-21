@@ -37,12 +37,12 @@ import {
   MAX_ANALYSED_TEAM_DAYS,
 } from '../agents/dto/chat.dto';
 import { TURN_INSTRUCTION_SOURCES } from '../agents/utils/agent-instructions';
+import { COMMIT_ADDRESS_MAX_LENGTH } from '../agents/utils/commit-identity';
 import {
   CommitAttributionModeSchema,
   LessonOverrideSchema,
   ProjectInstructionBlockSchema,
 } from '../projects/projects.types';
-import { COMMIT_ADDRESS_MAX_LENGTH } from '../agents/utils/commit-identity';
 import type { ProjectBlockInput } from '../projects/utils/project-instruction-blocks';
 import {
   type AgentKind,

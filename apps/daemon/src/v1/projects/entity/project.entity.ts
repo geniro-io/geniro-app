@@ -5,9 +5,9 @@ import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { TimestampsEntity } from '@packages/mikroorm';
 
 import type { ChatApprovalMode } from '../../agents/chat.types';
+import type { CommitAttributionMode } from '../../agents/utils/commit-identity';
 import type { AgentKind } from '../../runs/runs.types';
 import type { TaskSource, TaskStatus } from '../../tasks/tasks.types';
-import type { CommitAttributionMode } from '../../agents/utils/commit-identity';
 import {
   type LessonOverride,
   PROJECT_DEFAULT_MAX_CONCURRENT,

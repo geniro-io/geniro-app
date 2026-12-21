@@ -8,6 +8,13 @@ import type {
 } from '../shared/contracts';
 import { GITHUB_HOST, type PullRequestRef } from '../shared/pull-request-ref';
 import { boundedDiff } from './git-changes';
+import {
+  collectCommits,
+  COMMITS_PER_PAGE,
+  COMMITS_UNREAD,
+  githubCommit,
+  type ProviderCommits,
+} from './pull-request-commits';
 import { numberOrNull, timeOrUndefined } from './pull-request-fields';
 import {
   collectFiles,
@@ -16,13 +23,6 @@ import {
   parseJson,
   readSideBySide,
 } from './pull-request-files';
-import {
-  collectCommits,
-  COMMITS_PER_PAGE,
-  COMMITS_UNREAD,
-  githubCommit,
-  type ProviderCommits,
-} from './pull-request-commits';
 import type {
   ProviderAnswer,
   ProviderChanges,
@@ -410,7 +410,11 @@ async function readGithubCommits(
   run: ProviderContext['run'],
 ): Promise<ProviderCommits> {
   if (climbs(ref.owner) || climbs(ref.repo)) {
-    return { commits: [], truncated: false, unavailableReason: `${COMMITS_UNREAD}` };
+    return {
+      commits: [],
+      truncated: false,
+      unavailableReason: `${COMMITS_UNREAD}`,
+    };
   }
   const endpoint = `repos/${encodeURIComponent(ref.owner)}/${encodeURIComponent(ref.repo)}/pulls/${ref.number}/commits?per_page=${COMMITS_PER_PAGE}`;
   return collectCommits(async (page) => {
@@ -426,7 +430,12 @@ async function readGithubCommits(
     }
     const message = (body as { message?: unknown } | null | undefined)?.message;
     return {
-      failure: { unavailableReason: failureSentence(COMMITS_UNREAD.slice(0, -1), message) },
+      failure: {
+        unavailableReason: failureSentence(
+          COMMITS_UNREAD.slice(0, -1),
+          message,
+        ),
+      },
     };
   }, githubCommit);
 }

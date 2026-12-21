@@ -7,8 +7,8 @@ import {
   teamStatsParamsSchema,
   teamVersionsQuerySchema,
 } from '../dto/stats.dto';
-import { ScriptTurnsService } from '../services/script-turns.service';
 import type { MemberCommitsService } from '../services/member-commits.service';
+import { ScriptTurnsService } from '../services/script-turns.service';
 import type { StatsService } from '../services/stats.service';
 import type { TeamStatsService } from '../services/team-stats.service';
 import type { TeamVersionsService } from '../services/team-versions.service';

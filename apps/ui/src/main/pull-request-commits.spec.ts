@@ -15,8 +15,16 @@ const GITHUB_ROWS = [
   {
     sha: SHA_A,
     commit: {
-      author: { name: 'Sam User', email: 'sam@example.com', date: '2026-12-20T09:00:00Z' },
-      committer: { name: 'Sam User', email: 'sam@example.com', date: '2026-12-20T09:00:00Z' },
+      author: {
+        name: 'Sam User',
+        email: 'sam@example.com',
+        date: '2026-12-20T09:00:00Z',
+      },
+      committer: {
+        name: 'Sam User',
+        email: 'sam@example.com',
+        date: '2026-12-20T09:00:00Z',
+      },
       message:
         'feat: one\n\nCo-authored-by: Peter Parker (Dev Team) <middle.dev-team@agents.geniro.invalid>',
       verification: { verified: true },
@@ -30,7 +38,11 @@ const GITHUB_ROWS = [
         email: 'engineer.dev-team@agents.geniro.invalid',
         date: '2026-12-20T10:00:00Z',
       },
-      committer: { name: 'Sam User', email: 'sam@example.com', date: '2026-12-20T10:00:00Z' },
+      committer: {
+        name: 'Sam User',
+        email: 'sam@example.com',
+        date: '2026-12-20T10:00:00Z',
+      },
       message: 'fix: two',
       verification: { verified: false },
     },
@@ -106,7 +118,10 @@ describe('hosted pull request commits', () => {
         ),
       githubCommit,
     );
-    expect(list).toMatchObject({ truncated: true, unavailableReason: 'rate limited' });
+    expect(list).toMatchObject({
+      truncated: true,
+      unavailableReason: 'rate limited',
+    });
     expect(list.commits).toHaveLength(COMMITS_PER_PAGE);
   });
 });

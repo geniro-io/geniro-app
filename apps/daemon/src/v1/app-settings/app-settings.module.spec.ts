@@ -52,7 +52,11 @@ describe('AppSettingsModule', () => {
   it('hands new team runs the commit marking the app pushed, the default before any push', async () => {
     const commits = commitAttribution();
     const snapshots = new AppSettingsSnapshotService();
-    new AppSettingsModule(new ResourceCardService(), snapshots, commits).onModuleInit();
+    new AppSettingsModule(
+      new ResourceCardService(),
+      snapshots,
+      commits,
+    ).onModuleInit();
 
     expect(JSON.parse(await commits.snapshot(null, undefined))).toMatchObject({
       mode: 'coauthor',
@@ -75,7 +79,11 @@ describe('AppSettingsModule', () => {
   it("names a CLI profile the user's way once the app has pushed its settings", () => {
     const resources = new ResourceCardService();
     const snapshots = new AppSettingsSnapshotService();
-    new AppSettingsModule(resources, snapshots, commitAttribution()).onModuleInit();
+    new AppSettingsModule(
+      resources,
+      snapshots,
+      commitAttribution(),
+    ).onModuleInit();
 
     expect(resources.profileName('/profiles/home')).toBe('home');
     snapshots.replace({ revision: 'rev-1', settings });

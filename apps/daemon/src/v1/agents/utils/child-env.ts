@@ -20,8 +20,8 @@
  * child is spawned, so no spawn can see a partial set.
  */
 import { withChildKillGuard } from './child-kill-guard';
-import { COMMIT_TRAILERS_ENV } from './commit-identity';
 import { withUtf8Locale } from './child-locale';
+import { COMMIT_TRAILERS_ENV } from './commit-identity';
 
 const isolatedKeys = new Set<string>();
 

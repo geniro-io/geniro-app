@@ -103,7 +103,6 @@ import {
   AgentMcpService,
 } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
-import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -124,6 +123,7 @@ import {
   CommandEndWakeService,
   memberWakeOwner,
 } from '../../agents/services/command-end-wake.service';
+import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
 import { FlagBroker } from '../../agents/services/flag.broker';
 import { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';

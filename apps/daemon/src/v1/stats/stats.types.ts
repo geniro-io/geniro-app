@@ -868,7 +868,9 @@ export const MemberCommitsInputSchema = z.object({
 export type MemberCommitsInputWire = z.infer<typeof MemberCommitsInputSchema>;
 
 export const MemberCommitsAckSchema = z.object({
-  recorded: z.number().describe('commits named by this post, recorded now or before'),
+  recorded: z
+    .number()
+    .describe('commits named by this post, recorded now or before'),
 });
 
 /**

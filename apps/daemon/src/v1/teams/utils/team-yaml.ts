@@ -207,7 +207,8 @@ function patchById<T extends { id: string }>(
 type TopLevelPatch = (doc: Document, root: YAMLMap, team: Team) => void;
 
 function patchScalar(
-  key: 'name' | 'description' | 'maxActiveTurns' | 'lessons' | 'commitAttribution',
+  key:
+    'name' | 'description' | 'maxActiveTurns' | 'lessons' | 'commitAttribution',
 ): TopLevelPatch {
   return (_doc, root, team) => setOrDelete(root, key, team[key]);
 }

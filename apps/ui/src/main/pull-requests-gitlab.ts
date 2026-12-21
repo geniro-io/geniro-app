@@ -8,6 +8,13 @@ import type {
 } from '../shared/contracts';
 import type { PullRequestRef } from '../shared/pull-request-ref';
 import { boundedDiff, countDiffLines } from './git-changes';
+import {
+  collectCommits,
+  COMMITS_PER_PAGE,
+  COMMITS_UNREAD,
+  gitlabCommit,
+  type ProviderCommits,
+} from './pull-request-commits';
 import { numberOrNull, timeOrUndefined } from './pull-request-fields';
 import {
   collectFiles,
@@ -16,13 +23,6 @@ import {
   parseJson,
   readSideBySide,
 } from './pull-request-files';
-import {
-  collectCommits,
-  COMMITS_PER_PAGE,
-  COMMITS_UNREAD,
-  gitlabCommit,
-  type ProviderCommits,
-} from './pull-request-commits';
 import type {
   ProviderAnswer,
   ProviderChanges,
@@ -438,7 +438,9 @@ async function readGitlabCommits(
       };
     }
     return {
-      failure: { unavailableReason: failureSentence(COMMITS_UNREAD.slice(0, -1), said) },
+      failure: {
+        unavailableReason: failureSentence(COMMITS_UNREAD.slice(0, -1), said),
+      },
     };
   }, gitlabCommit);
 }

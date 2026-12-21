@@ -51,7 +51,12 @@ describe('commitIdentity', () => {
   });
 
   it('keeps every co-author line within the footer limit while the address leaves room', () => {
-    for (const name of ['A', 'B'.repeat(60), 'Ü'.repeat(120), '🕷️'.repeat(70)]) {
+    for (const name of [
+      'A',
+      'B'.repeat(60),
+      'Ü'.repeat(120),
+      '🕷️'.repeat(70),
+    ]) {
       const identity = commitIdentity(DEFAULT_COMMIT_ATTRIBUTION, {
         ...DEV,
         memberName: name,
@@ -83,21 +88,35 @@ describe('commitIdentity', () => {
 
   it('leaves the CLI and model out unless the switch is on', () => {
     const facts = { ...DEV, agent: 'claude', model: 'Opus 5.5' };
-    expect(commitIdentity(DEFAULT_COMMIT_ATTRIBUTION, facts)?.trailers).toHaveLength(1);
     expect(
-      commitIdentity({ ...DEFAULT_COMMIT_ATTRIBUTION, agentTrailer: true }, facts)
-        ?.trailers[1],
+      commitIdentity(DEFAULT_COMMIT_ATTRIBUTION, facts)?.trailers,
+    ).toHaveLength(1);
+    expect(
+      commitIdentity(
+        { ...DEFAULT_COMMIT_ATTRIBUTION, agentTrailer: true },
+        facts,
+      )?.trailers[1],
     ).toBe('Geniro-Agent: claude · Opus 5.5');
   });
 });
 
 describe('resolveCommitAttributionMode', () => {
   it('takes the project, then the team, then the app', () => {
-    expect(resolveCommitAttributionMode('coauthor', null, null)).toBe('coauthor');
-    expect(resolveCommitAttributionMode('coauthor', null, 'author')).toBe('author');
-    expect(resolveCommitAttributionMode('coauthor', 'off', 'author')).toBe('off');
-    expect(resolveCommitAttributionMode('off', null, 'coauthor')).toBe('coauthor');
-    expect(resolveCommitAttributionMode('author', 'coauthor', 'off')).toBe('coauthor');
+    expect(resolveCommitAttributionMode('coauthor', null, null)).toBe(
+      'coauthor',
+    );
+    expect(resolveCommitAttributionMode('coauthor', null, 'author')).toBe(
+      'author',
+    );
+    expect(resolveCommitAttributionMode('coauthor', 'off', 'author')).toBe(
+      'off',
+    );
+    expect(resolveCommitAttributionMode('off', null, 'coauthor')).toBe(
+      'coauthor',
+    );
+    expect(resolveCommitAttributionMode('author', 'coauthor', 'off')).toBe(
+      'coauthor',
+    );
   });
 });
 

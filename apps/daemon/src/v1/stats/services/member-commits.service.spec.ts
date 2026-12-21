@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemberCommitsService } from './member-commits.service';
 
 const SHA = 'a'.repeat(40);
-const TEAM = JSON.stringify({ name: 'Dev Team', members: [{ id: 'lead' }, { id: 'qa' }] });
+const TEAM = JSON.stringify({
+  name: 'Dev Team',
+  members: [{ id: 'lead' }, { id: 'qa' }],
+});
 
 function serviceOf(run: Record<string, unknown> | null) {
   const record = vi.fn(() => Promise.resolve());
@@ -23,9 +26,15 @@ const commit = (memberId: string) => ({
 
 describe('MemberCommitsService', () => {
   it("records a library team run's commits under its slug", async () => {
-    const { service, record } = serviceOf({ id: 'r1', teamId: 'dev-team', teamSnapshot: TEAM });
+    const { service, record } = serviceOf({
+      id: 'r1',
+      teamId: 'dev-team',
+      teamSnapshot: TEAM,
+    });
 
-    await expect(service.record({ runId: 'r1', commits: [commit('qa')] })).resolves.toBe(1);
+    await expect(
+      service.record({ runId: 'r1', commits: [commit('qa')] }),
+    ).resolves.toBe(1);
     expect(record).toHaveBeenCalledWith([
       {
         runId: 'r1',
@@ -39,13 +48,21 @@ describe('MemberCommitsService', () => {
 
   it("refuses a member the run's team does not hold, a chat team and a missing run", async () => {
     await expect(
-      serviceOf({ id: 'r1', teamId: 'dev-team', teamSnapshot: TEAM }).service.record({
+      serviceOf({
+        id: 'r1',
+        teamId: 'dev-team',
+        teamSnapshot: TEAM,
+      }).service.record({
         runId: 'r1',
         commits: [commit('stranger')],
       }),
     ).rejects.toMatchObject({ errorCode: 'UNKNOWN_MEMBER' });
     await expect(
-      serviceOf({ id: 'r1', teamId: 'chat:r1', teamSnapshot: TEAM }).service.record({
+      serviceOf({
+        id: 'r1',
+        teamId: 'chat:r1',
+        teamSnapshot: TEAM,
+      }).service.record({
         runId: 'r1',
         commits: [commit('lead')],
       }),

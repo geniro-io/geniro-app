@@ -53,7 +53,10 @@ export function commitMarksOf(message: string): CommitMarks {
       if (person !== null) {
         coAuthors.push(person);
       }
-    } else if (lower === AGENT_TRAILER_KEY.toLowerCase() && value!.trim() !== '') {
+    } else if (
+      lower === AGENT_TRAILER_KEY.toLowerCase() &&
+      value!.trim() !== ''
+    ) {
       agentLine = value!.trim();
     }
   }

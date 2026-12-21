@@ -25,16 +25,16 @@ import {
   canonicalGraphOf,
 } from '../../teams/utils/team-version';
 import { MemberAssessmentDao } from '../dao/member-assessment.dao';
+import { MemberCommitDao } from '../dao/member-commit.dao';
 import { MetricLedgerDao } from '../dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../dao/team-recommendation.dao';
 import { TeamVersionDao } from '../dao/team-version.dao';
 import { UsageActivityDao } from '../dao/usage-activity.dao';
 import { UsageEventDao } from '../dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../entity/member-assessment.entity';
+import { MemberCommit } from '../entity/member-commit.entity';
 import { TeamRecommendation } from '../entity/team-recommendation.entity';
 import { TeamVersion } from '../entity/team-version.entity';
-import { MemberCommitDao } from '../dao/member-commit.dao';
-import { MemberCommit } from '../entity/member-commit.entity';
 import { ToolCallEvent } from '../entity/tool-call-event.entity';
 import { UsageActivity } from '../entity/usage-activity.entity';
 import { UsageEvent } from '../entity/usage-event.entity';
@@ -337,8 +337,13 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       committedAt: new Date('2026-12-20T10:00:00Z'),
     });
     await commits.record([row('dev-1', 'lead', 'a'), row('dev-1', 'qa', 'b')]);
-    await commits.record([row('dev-1', 'lead', 'a'), row('dev-2', 'lead', 'c')]);
-    await commits.record([{ ...row('ops-1', 'lead', 'd'), teamSlug: 'ops-team' }]);
+    await commits.record([
+      row('dev-1', 'lead', 'a'),
+      row('dev-2', 'lead', 'c'),
+    ]);
+    await commits.record([
+      { ...row('ops-1', 'lead', 'd'), teamSlug: 'ops-team' },
+    ]);
 
     const stats = await service.read('dev-team');
 

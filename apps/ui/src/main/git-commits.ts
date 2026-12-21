@@ -5,8 +5,8 @@ import { commitMarksOf } from '../shared/commit-trailers';
 import {
   type CommitEntry,
   type CommitList,
-  type CommitSignature,
   COMMITS_MAX,
+  type CommitSignature,
 } from '../shared/contracts';
 import { readSafeConfig } from './git-safe-config';
 
@@ -60,7 +60,10 @@ async function repositoryNamesSigner(
 }
 
 /** One `git log` record: sha, author, address, date, signature, message. */
-export function parseCommitLog(stdout: string, checked: boolean): CommitEntry[] {
+export function parseCommitLog(
+  stdout: string,
+  checked: boolean,
+): CommitEntry[] {
   return stdout
     .split(RECORD)
     .map((record) => record.replace(/^\n/, ''))

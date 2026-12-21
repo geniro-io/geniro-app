@@ -105,8 +105,6 @@ import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.regist
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import type { AgentMcpService } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
-import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
-import { DEFAULT_COMMIT_ATTRIBUTION, type CommitAttributionMode } from '../../agents/utils/commit-identity';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -121,6 +119,7 @@ import {
   COMMAND_END_WAKE_BATCH_MS,
   CommandEndWakeService,
 } from '../../agents/services/command-end-wake.service';
+import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
 import type { FlagBroker } from '../../agents/services/flag.broker';
 import type { FreshSessionContextRecorder } from '../../agents/services/fresh-session-context.recorder';
 import { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
@@ -169,6 +168,10 @@ import {
   callMembershipOf,
   OUTSIDE_ANY_CALL,
 } from '../../agents/utils/call-membership';
+import {
+  type CommitAttributionMode,
+  DEFAULT_COMMIT_ATTRIBUTION,
+} from '../../agents/utils/commit-identity';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {

@@ -8,9 +8,9 @@ import {
 import { AgentKindSchema } from '../../runs/runs.types';
 import { TaskSourceSchema, TaskStatusSchema } from '../../tasks/tasks.types';
 import {
+  CommitAttributionModeSchema,
   KNOWLEDGE_FATES,
   KnowledgeRenamedSchema,
-  CommitAttributionModeSchema,
   LessonOverrideSchema,
   MAX_PROJECT_INSTRUCTION_BLOCKS,
   PROJECT_DESCRIPTION_MAX,

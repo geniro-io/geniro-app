@@ -46,7 +46,9 @@ describe('commitMarksOf', () => {
   });
 
   it('reads no trailers from a body paragraph that is prose, or from a one-line message', () => {
-    expect(commitMarksOf('fix: x\n\nSee: the notes\nand more prose')).toMatchObject({
+    expect(
+      commitMarksOf('fix: x\n\nSee: the notes\nand more prose'),
+    ).toMatchObject({
       coAuthors: [],
     });
     expect(commitMarksOf('Co-authored-by: A <a@b.c>')).toEqual({
@@ -58,7 +60,10 @@ describe('commitMarksOf', () => {
 
   it('passes over a co-author with no address', () => {
     expect(personOf('Nobody')).toBeNull();
-    expect(personOf(' A B <a@b.c> ')).toEqual({ name: 'A B', address: 'a@b.c' });
+    expect(personOf(' A B <a@b.c> ')).toEqual({
+      name: 'A B',
+      address: 'a@b.c',
+    });
   });
 });
 
@@ -79,7 +84,10 @@ describe('memberOfCommit', () => {
     ).toBe(TONY);
     expect(
       memberOfCommit(
-        { authorEmail: '123+peter[bot]@users.noreply.github.com', coAuthors: [] },
+        {
+          authorEmail: '123+peter[bot]@users.noreply.github.com',
+          coAuthors: [],
+        },
         [TONY, PETER],
         '{member}@changed.example',
       ),
@@ -89,7 +97,10 @@ describe('memberOfCommit', () => {
   it('still finds a member under the default template after the template changed', () => {
     expect(
       memberOfCommit(
-        { authorEmail: 'engineer.dev-team@agents.geniro.invalid', coAuthors: [] },
+        {
+          authorEmail: 'engineer.dev-team@agents.geniro.invalid',
+          coAuthors: [],
+        },
         [TONY],
         '{member}@changed.example',
       ),
@@ -98,7 +109,11 @@ describe('memberOfCommit', () => {
 
   it('reads a commit no member signed as nobody’s', () => {
     expect(
-      memberOfCommit({ authorEmail: 'sam@example.com', coAuthors: [] }, [TONY], TEMPLATE),
+      memberOfCommit(
+        { authorEmail: 'sam@example.com', coAuthors: [] },
+        [TONY],
+        TEMPLATE,
+      ),
     ).toBeNull();
   });
 });

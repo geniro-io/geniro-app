@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
 import { ProjectDao } from '../../projects/dao/project.dao';
+import { RunDao } from '../dao/run.dao';
 import {
   type CommitAttributionMode,
   type CommitAttributionSettings,
@@ -11,7 +12,6 @@ import {
   readCommitAttributionSnapshot,
   resolveCommitAttributionMode,
 } from '../utils/commit-identity';
-import { RunDao } from '../dao/run.dao';
 
 /** The member of a team copy whose turn is starting, as far as its commits need it. */
 export interface CommitMemberOfTeam {

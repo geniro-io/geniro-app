@@ -128,8 +128,11 @@ import {
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
-import { readPullRequestChanges,
-  readPullRequestCommits, readPullRequestsByRef } from './pull-requests';
+import {
+  readPullRequestChanges,
+  readPullRequestCommits,
+  readPullRequestsByRef,
+} from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
 import { revealPath } from './reveal-path';

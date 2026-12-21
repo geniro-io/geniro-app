@@ -35,7 +35,16 @@ beforeAll(() => {
   git(repo, 'commit', '-q', '--allow-empty', '-m', 'chore: start');
   base = git(repo, 'rev-parse', 'HEAD');
   git(repo, 'commit', '-q', '--allow-empty', '-m', 'feat: one', '-m', MEMBER);
-  git(repo, 'commit', '-q', '--allow-empty', '-m', 'fix: two', '-m', 'Body: prose\nnot a trailer');
+  git(
+    repo,
+    'commit',
+    '-q',
+    '--allow-empty',
+    '-m',
+    'fix: two',
+    '-m',
+    'Body: prose\nnot a trailer',
+  );
 });
 
 afterAll(() => {
@@ -71,7 +80,9 @@ describe('readCommits', () => {
     git(repo, 'config', 'gpg.program', '/tmp/not-a-program');
     try {
       const list = await readCommits(repo, base);
-      expect(list.commits.every((commit) => commit.signature === 'unknown')).toBe(true);
+      expect(
+        list.commits.every((commit) => commit.signature === 'unknown'),
+      ).toBe(true);
     } finally {
       git(repo, 'config', '--unset', 'gpg.program');
     }
@@ -79,7 +90,10 @@ describe('readCommits', () => {
 
   it('answers its reason, never a throw, for a folder that is no repository', async () => {
     const list = await readCommits(root, base);
-    expect(list).toMatchObject({ commits: [], unavailableReason: expect.any(String) });
+    expect(list).toMatchObject({
+      commits: [],
+      unavailableReason: expect.any(String),
+    });
   });
 });
 

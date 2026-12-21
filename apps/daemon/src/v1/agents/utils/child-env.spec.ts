@@ -77,12 +77,14 @@ describe('buildChildEnv', () => {
 
   it('strips commit marking it inherited and keeps the one a member is handed', () => {
     const saved = process.env.__GENIRO_COMMIT_TRAILERS;
-    process.env.__GENIRO_COMMIT_TRAILERS = 'Co-authored-by: Outer <outer@agents.geniro.invalid>';
+    process.env.__GENIRO_COMMIT_TRAILERS =
+      'Co-authored-by: Outer <outer@agents.geniro.invalid>';
     try {
       expect('__GENIRO_COMMIT_TRAILERS' in buildChildEnv()).toBe(false);
       expect(
-        buildChildEnv({ __GENIRO_COMMIT_TRAILERS: 'Co-authored-by: Inner <i@x.invalid>' })
-          .__GENIRO_COMMIT_TRAILERS,
+        buildChildEnv({
+          __GENIRO_COMMIT_TRAILERS: 'Co-authored-by: Inner <i@x.invalid>',
+        }).__GENIRO_COMMIT_TRAILERS,
       ).toBe('Co-authored-by: Inner <i@x.invalid>');
     } finally {
       if (saved === undefined) {

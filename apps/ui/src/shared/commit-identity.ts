@@ -79,10 +79,13 @@ export function isCommitAttributionMode(
 }
 
 function cleanText(value: string): string {
-  return value
-    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029<>]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+  return (
+    value
+      // eslint-disable-next-line no-control-regex -- control characters are what a commit name may not carry
+      .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029<>]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+  );
 }
 
 /** One address piece: lower-case ASCII letters, digits and dashes. */
@@ -98,6 +101,7 @@ export function addressSlug(value: string): string {
 export function isCommitAddress(value: string): boolean {
   return (
     value.length <= COMMIT_ADDRESS_MAX_LENGTH &&
+    // eslint-disable-next-line no-control-regex -- control characters are what an address may not carry
     /^[^\s<>@\u0000-\u001f\u007f]+@[^\s<>@.\u0000-\u001f\u007f]+(\.[^\s<>@.\u0000-\u001f\u007f]+)+$/.test(
       value,
     )

@@ -1,5 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,7 +22,11 @@ const root = mkdtempSync(join(tmpdir(), 'git-wrapper-spec-'));
 const guardDir = join(root, 'Application Support', "it's guard");
 const home = join(root, 'home');
 const globalConfig = join(root, 'gitconfig');
-const NO_KILLS = { builtin: ['false'], external: '/usr/bin/false', ps: '/usr/bin/false' };
+const NO_KILLS = {
+  builtin: ['false'],
+  external: '/usr/bin/false',
+  ps: '/usr/bin/false',
+};
 const MEMBER =
   'Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>';
 const AGENT = 'Geniro-Agent: claude · Opus 5.5';
@@ -98,13 +108,22 @@ describe('the git wrapper on a member PATH', () => {
     ['-m', 'git commit -q --allow-empty -m "feat: x"'],
     ['-F', 'printf "feat: x\\n" > msg && git commit -q --allow-empty -F msg'],
     ['-C dir', 'git -C . commit -q --allow-empty -m "feat: x"'],
-    ['-c key=value', 'git -c commit.cleanup=strip commit -q --allow-empty -m "feat: x"'],
-    ['--git-dir and --work-tree', 'git --git-dir=.git --work-tree . commit -q --allow-empty -m "feat: x"'],
+    [
+      '-c key=value',
+      'git -c commit.cleanup=strip commit -q --allow-empty -m "feat: x"',
+    ],
+    [
+      '--git-dir and --work-tree',
+      'git --git-dir=.git --work-tree . commit -q --allow-empty -m "feat: x"',
+    ],
     ['an editor', 'GIT_EDITOR="$PWD/../editor.sh" git commit -q --allow-empty'],
-  ])('adds the member line once to a commit made with %s', (_label, command) => {
-    sh(command, marked());
-    expect(trailers()).toEqual([MEMBER, AGENT]);
-  });
+  ])(
+    'adds the member line once to a commit made with %s',
+    (_label, command) => {
+      sh(command, marked());
+      expect(trailers()).toEqual([MEMBER, AGENT]);
+    },
+  );
 
   it('keeps the CLI model trailer and adds the member beside it', () => {
     sh(`git commit -q --allow-empty -m "feat: x" -m "${MODEL}"`, marked());
@@ -118,21 +137,30 @@ describe('the git wrapper on a member PATH', () => {
   });
 
   it('leaves other subcommands and a subcommand named after commit alone', () => {
-    sh('git commit-tree -h >/dev/null 2>&1 || true; git status --short', marked());
+    sh(
+      'git commit-tree -h >/dev/null 2>&1 || true; git status --short',
+      marked(),
+    );
     sh('git -c alias.ci=commit ci -q --allow-empty -m "feat: alias"', marked());
     expect(trailers()).toEqual([]);
   });
 
   it('lets the repository hook see the final message, plain and husky-style', () => {
     const plain = join(repo, '.git', 'hooks', 'commit-msg');
-    writeFileSync(plain, '#!/bin/sh\ncp "$1" "$(dirname "$0")/../../plain-seen"\n');
+    writeFileSync(
+      plain,
+      '#!/bin/sh\ncp "$1" "$(dirname "$0")/../../plain-seen"\n',
+    );
     chmodSync(plain, 0o755);
     sh('git commit -q --allow-empty -m "feat: x"', marked());
     expect(sh('cat plain-seen')).toContain(MEMBER);
 
     mkdirSync(join(repo, '.husky', '_'), { recursive: true });
     const husky = join(repo, '.husky', '_', 'commit-msg');
-    writeFileSync(husky, '#!/bin/sh\ngrep -q "Co-authored-by: Tony" "$1" || exit 1\n');
+    writeFileSync(
+      husky,
+      '#!/bin/sh\ngrep -q "Co-authored-by: Tony" "$1" || exit 1\n',
+    );
     chmodSync(husky, 0o755);
     sh('git config core.hooksPath .husky/_');
     sh('git commit -q --allow-empty -m "feat: y"', marked());
@@ -151,9 +179,17 @@ describe('the git wrapper on a member PATH', () => {
       ZDOTDIR: guardDir,
       BASH_ENV: join(guardDir, 'bash-env'),
     });
-    sh('PATH=/usr/bin:/bin:$PATH git commit -q --allow-empty -m "feat: zsh"', env, '/bin/zsh');
+    sh(
+      'PATH=/usr/bin:/bin:$PATH git commit -q --allow-empty -m "feat: zsh"',
+      env,
+      '/bin/zsh',
+    );
     expect(trailers()).toEqual([MEMBER, AGENT]);
-    sh('PATH=/usr/bin:/bin:$PATH git commit -q --allow-empty -m "feat: bash"', env, '/bin/bash');
+    sh(
+      'PATH=/usr/bin:/bin:$PATH git commit -q --allow-empty -m "feat: bash"',
+      env,
+      '/bin/bash',
+    );
     expect(trailers()).toEqual([MEMBER, AGENT]);
   });
 
@@ -192,7 +228,10 @@ describe('signed commits', () => {
   it('stay valid and signed by the user in both modes', () => {
     const key = join(root, `key-${Date.now()}`);
     sh(`ssh-keygen -q -t ed25519 -N "" -C sam -f '${key}'`);
-    writeFileSync(`${key}.allowed`, `sam@example.com ${sh(`cat '${key}.pub'`).trim()}\n`);
+    writeFileSync(
+      `${key}.allowed`,
+      `sam@example.com ${sh(`cat '${key}.pub'`).trim()}\n`,
+    );
     sh(
       `git config gpg.format ssh && git config user.signingkey '${key}.pub' && git config commit.gpgsign true && git config gpg.ssh.allowedSignersFile '${key}.allowed'`,
     );
@@ -202,6 +241,8 @@ describe('signed commits', () => {
       [GIT_AUTHOR_NAME_ENV]: 'Tony Stark',
       [GIT_AUTHOR_EMAIL_ENV]: 'engineer.dev-team@agents.geniro.invalid',
     });
-    expect(sh('git log -1 --format=%G?%n%GS%n%cn')).toBe('G\nsam@example.com\nSam User\n');
+    expect(sh('git log -1 --format=%G?%n%GS%n%cn')).toBe(
+      'G\nsam@example.com\nSam User\n',
+    );
   });
 });

@@ -198,6 +198,7 @@ const commitTemplate = (max: number) =>
     .trim()
     .min(1)
     .max(max)
+    // eslint-disable-next-line no-control-regex -- a newline here would start another trailer
     .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
       message: 'must not contain control characters',
     });

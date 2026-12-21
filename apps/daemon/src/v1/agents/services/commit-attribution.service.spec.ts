@@ -25,16 +25,23 @@ function serviceOf(
 describe('CommitAttributionService', () => {
   it("snapshots the project's choice over the team's and the app's", async () => {
     const service = serviceOf({ commitAttribution: 'off' });
-    service.useAppSettings(() => ({ ...DEFAULT_COMMIT_ATTRIBUTION, mode: 'author' }));
+    service.useAppSettings(() => ({
+      ...DEFAULT_COMMIT_ATTRIBUTION,
+      mode: 'author',
+    }));
 
     expect(JSON.parse(await service.snapshot('p1', 'coauthor'))).toEqual({
       ...DEFAULT_COMMIT_ATTRIBUTION,
       mode: 'off',
     });
     expect(
-      JSON.parse(await serviceOf({ commitAttribution: null }).snapshot('p1', 'author')),
+      JSON.parse(
+        await serviceOf({ commitAttribution: null }).snapshot('p1', 'author'),
+      ),
     ).toMatchObject({ mode: 'author' });
-    expect(JSON.parse(await serviceOf(null).snapshot(null, undefined))).toMatchObject({
+    expect(
+      JSON.parse(await serviceOf(null).snapshot(null, undefined)),
+    ).toMatchObject({
       mode: 'coauthor',
     });
   });
@@ -47,7 +54,8 @@ describe('CommitAttributionService', () => {
     });
 
     expect(await service.envForRun('run-1', 'middle')).toEqual({
-      __GENIRO_COMMIT_TRAILERS: 'Co-authored-by: Peter Parker (Dev Team) <peter@example.org>',
+      __GENIRO_COMMIT_TRAILERS:
+        'Co-authored-by: Peter Parker (Dev Team) <peter@example.org>',
     });
     expect(await service.envForRun('run-1', null)).toEqual({});
     expect(await service.envForRun('run-1', 'nobody')).toEqual({});
@@ -61,6 +69,8 @@ describe('CommitAttributionService', () => {
         commitIdentity: null,
       }).envForRun('run-1', 'engineer'),
     ).toEqual({});
-    expect(await serviceOf(null, null).envForRun('run-1', 'engineer')).toEqual({});
+    expect(await serviceOf(null, null).envForRun('run-1', 'engineer')).toEqual(
+      {},
+    );
   });
 });

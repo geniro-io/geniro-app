@@ -29935,9 +29935,9 @@ describe('Chats — the phone layout (narrow viewport)', () => {
     const { client } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'review-team');
-    const deleteRun = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
-      (button) => button.textContent === 'Delete this run',
-    );
+    const deleteRun = [
+      ...container.querySelectorAll<HTMLButtonElement>('button'),
+    ].find((button) => button.textContent === 'Delete this run');
     expect(deleteRun).toBeDefined();
     await clickEl(deleteRun!);
     expect(document.body.textContent).toContain('Delete run');

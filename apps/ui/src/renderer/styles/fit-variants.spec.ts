@@ -23,7 +23,11 @@ async function utilitiesFor(candidates: string[]): Promise<string> {
           id === 'tailwindcss'
             ? require.resolve('tailwindcss/index.css')
             : join(base, id);
-        return { path, base: dirname(path), content: readFileSync(path, 'utf8') };
+        return {
+          path,
+          base: dirname(path),
+          content: readFileSync(path, 'utf8'),
+        };
       },
     },
   );
@@ -54,7 +58,9 @@ describe('the column fit variants', () => {
   });
 
   it('draws tight: only inside a block container under 320px, after compact: so it wins', async () => {
-    const css = squash(await utilitiesFor(['tight:h-auto', 'compact:h-[16px]']));
+    const css = squash(
+      await utilitiesFor(['tight:h-auto', 'compact:h-[16px]']),
+    );
     const tight =
       '@container block (width < 320px) { .tight\\:h-auto { height: auto; } }';
     expect(css).toContain(tight);

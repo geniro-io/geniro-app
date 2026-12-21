@@ -960,8 +960,7 @@ export function BlockShell({
           hasFigures &&
             !figuresInline &&
             'compact:flex-wrap compact:gap-y-[2px] compact:pb-[6px]',
-          figuresInline &&
-            'compact:gap-[6px] tight:flex-wrap tight:gap-y-0',
+          figuresInline && 'compact:gap-[6px] tight:flex-wrap tight:gap-y-0',
         )}>
         {collapsible ? (
           <button

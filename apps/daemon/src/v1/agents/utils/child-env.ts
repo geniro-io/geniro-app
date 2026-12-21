@@ -20,6 +20,7 @@
  * child is spawned, so no spawn can see a partial set.
  */
 import { withChildKillGuard } from './child-kill-guard';
+import { COMMIT_TRAILERS_ENV } from './commit-identity';
 import { withUtf8Locale } from './child-locale';
 
 const isolatedKeys = new Set<string>();
@@ -35,6 +36,14 @@ const isolatedKeys = new Set<string>();
  */
 const DAEMON_RUNTIME_ENV_KEYS: ReadonlySet<string> = new Set([
   'ELECTRON_RUN_AS_NODE',
+]);
+
+/**
+ * A member's commit marking, which a daemon started from that member's shell
+ * inherits: only the member it was made for may carry it, through `extra`.
+ */
+const INHERITED_MARKING_KEYS: ReadonlySet<string> = new Set([
+  COMMIT_TRAILERS_ENV,
 ]);
 
 /**
@@ -66,6 +75,7 @@ export function buildChildEnv(
     if (
       !key.startsWith('GENIRO_') &&
       !DAEMON_RUNTIME_ENV_KEYS.has(key) &&
+      !INHERITED_MARKING_KEYS.has(key) &&
       !isolatedKeys.has(key)
     ) {
       env[key] = value;

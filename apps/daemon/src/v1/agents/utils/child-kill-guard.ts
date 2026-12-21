@@ -9,6 +9,7 @@ import { join } from 'node:path';
 
 import { Logger } from '@nestjs/common';
 
+import { COMMIT_TRAILERS_ENV } from './commit-identity';
 import { MACOS_CORE_ROOTS } from './macos-system-roots';
 
 /** The kill guard's folder's name under the userData dir. */
@@ -171,6 +172,81 @@ function checkScript(ps: string): string {
   ].join('\n');
 }
 
+/** git's options before the subcommand that take the next word as their value. */
+const GIT_VALUE_OPTIONS = [
+  '-C',
+  '-c',
+  '--git-dir',
+  '--work-tree',
+  '--namespace',
+  '--super-prefix',
+  '--config-env',
+  '--attr-source',
+] as const;
+
+/**
+ * The `git` on a member's PATH: the first other `git` on PATH, unchanged
+ * unless the member's commits are marked; then `git commit` gets one
+ * `--trailer` per line of {@link COMMIT_TRAILERS_ENV}, so the repository's
+ * own hooks still run and see the final message, and no config is written.
+ */
+function gitWrapper(dir: string): string {
+  const trailers = `$${COMMIT_TRAILERS_ENV}`;
+  return [
+    '#!/bin/sh',
+    `guard_bin=${shellWord(join(dir, BIN_DIR))}`,
+    'real=',
+    'saved_ifs=$IFS',
+    'IFS=:',
+    'set -f',
+    'for folder in $PATH; do',
+    '  case "$folder" in "" | "$guard_bin") continue ;; esac',
+    `  [ -e "$folder/../${KILL_GUARD_MARKER_FILE}" ] && continue`,
+    '  if [ -f "$folder/git" ] && [ -x "$folder/git" ]; then real="$folder/git"; break; fi',
+    'done',
+    'set +f',
+    'IFS=$saved_ifs',
+    'if [ -z "$real" ]; then',
+    "  printf 'git: command not found\\n' >&2",
+    '  exit 127',
+    'fi',
+    `if [ -z "${'{'}${COMMIT_TRAILERS_ENV}:-}" ]; then exec "$real" "$@"; fi`,
+    'count=$#',
+    'state=global',
+    'while [ "$count" -gt 0 ]; do',
+    '  arg=$1',
+    '  shift',
+    '  count=$((count - 1))',
+    '  set -- "$@" "$arg"',
+    '  case "$state" in',
+    '    value) state=global ;;',
+    '    global)',
+    '      case "$arg" in',
+    `        ${GIT_VALUE_OPTIONS.join('|')}) state=value ;;`,
+    '        -*) ;;',
+    '        commit)',
+    '          state=commit',
+    "          IFS='",
+    "'",
+    '          set -f',
+    `          for line in ${trailers}; do set -- "$@" --trailer "$line"; done`,
+    '          set +f',
+    '          IFS=$saved_ifs ;;',
+    '        *) state=other ;;',
+    '      esac ;;',
+    '  esac',
+    'done',
+    '[ "$state" = commit ] || exec "$real" "$@"',
+    'exec "$real" -c trailer.ifexists=addIfDifferent "$@"',
+    '',
+  ].join('\n');
+}
+
+/** Only while the member's commits are marked, so a `PATH` the agent reorders still reaches the wrapper. */
+function gitFunction(dir: string): string {
+  return `if [ -n "$${'{'}${COMMIT_TRAILERS_ENV}:-}" ]; then function git { ${shellWord(join(dir, BIN_DIR, 'git'))} "$@"; }; fi`;
+}
+
 function killFunction(dir: string, kills: KillGuardKills): string {
   return `function kill { ${shellWord(join(dir, CHECK_FILE))} "$@" || return 1; ${kills.builtin.map(shellWord).join(' ')} "$@"; }`;
 }
@@ -181,6 +257,7 @@ function zshGuard(dir: string, kills: KillGuardKills): string {
     'unalias kill 2>/dev/null',
     `path=(${bin} ${'${path:#'}${bin}})`,
     killFunction(dir, kills),
+    gitFunction(dir),
     '',
   ].join('\n');
 }
@@ -213,6 +290,7 @@ function bashEnv(dir: string, kills: KillGuardKills): string {
     `case "$PATH:" in ${bin}:*) ;; *) PATH=${bin}:"$PATH" ;; esac`,
     'unalias kill 2>/dev/null',
     killFunction(dir, kills),
+    gitFunction(dir),
     '',
   ].join('\n');
 }
@@ -242,6 +320,7 @@ export function killGuardFiles(
       ].join('\n'),
       executable: true,
     },
+    [`${BIN_DIR}/git`]: { content: gitWrapper(dir), executable: true },
     ...Object.fromEntries(
       BY_NAME_KILLERS.map((program) => [
         `${BIN_DIR}/${program}`,

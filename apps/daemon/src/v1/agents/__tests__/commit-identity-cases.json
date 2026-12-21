@@ -1,0 +1,318 @@
+[
+  {
+    "title": "Dev Team default",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "engineer",
+      "memberName": "Tony Stark · Senior Engineer",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team",
+      "agent": "claude",
+      "model": "Opus 5.5"
+    },
+    "identity": {
+      "name": "Tony Stark · Senior Engineer (Dev Team)",
+      "address": "engineer.dev-team@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>"
+    }
+  },
+  {
+    "title": "long team name drops the team",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "researcher",
+      "memberName": "Doctor Strange · Researcher",
+      "teamName": "Platform Reliability Guild",
+      "teamSlug": "platform-reliability-guild"
+    },
+    "identity": {
+      "name": "Doctor Strange · Researcher (Platform Reliability Guild)",
+      "address": "researcher.platform-reliability-guild@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Doctor Strange · Rese… <researcher.platform-reliability-guild@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Doctor Strange · Rese… <researcher.platform-reliability-guild@agents.geniro.invalid>"
+    }
+  },
+  {
+    "title": "very long name is cut, address kept",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "qa",
+      "memberName": "Thanos the Mad Titan, Bringer of Balance and Independent Quality Assurance Lead",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team"
+    },
+    "identity": {
+      "name": "Thanos the Mad Titan, Bringer of Balance and Independent Quality Assurance Lead (Dev Team)",
+      "address": "qa.dev-team@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and In… <qa.dev-team@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and In… <qa.dev-team@agents.geniro.invalid>"
+    }
+  },
+  {
+    "title": "angle brackets, newlines and emoji are cleaned",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": true
+    },
+    "facts": {
+      "memberId": "Peter_Parker",
+      "memberName": "Peter <Spidey>\nParker 🕷️",
+      "teamName": "Dev\tTeam",
+      "teamSlug": "Dev Team",
+      "agent": "codex",
+      "model": null
+    },
+    "identity": {
+      "name": "Peter Spidey Parker 🕷️ (Dev Team)",
+      "address": "peter-parker.dev-team@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Peter Spidey Parker 🕷️ (Dev Team) <peter-parker.dev-team@agents.geniro.invalid>",
+        "Geniro-Agent: codex"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Peter Spidey Parker 🕷️ (Dev Team) <peter-parker.dev-team@agents.geniro.invalid>\nGeniro-Agent: codex"
+    }
+  },
+  {
+    "title": "own address wins",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name}",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "engineer",
+      "memberName": "Tony Stark",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team",
+      "commitEmail": "123+tony-bot[bot]@users.noreply.github.com"
+    },
+    "identity": {
+      "name": "Tony Stark",
+      "address": "123+tony-bot[bot]@users.noreply.github.com",
+      "trailers": [
+        "Co-authored-by: Tony Stark <123+tony-bot[bot]@users.noreply.github.com>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark <123+tony-bot[bot]@users.noreply.github.com>"
+    }
+  },
+  {
+    "title": "invalid own address falls back",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name}",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "engineer",
+      "memberName": "Tony Stark",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team",
+      "commitEmail": "not an address"
+    },
+    "identity": {
+      "name": "Tony Stark",
+      "address": "engineer.dev-team@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+    }
+  },
+  {
+    "title": "invalid address template falls back to the default",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name}",
+      "addressTemplate": "{member} at {team}",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "engineer",
+      "memberName": "Tony Stark",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team"
+    },
+    "identity": {
+      "name": "Tony Stark",
+      "address": "engineer.dev-team@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Tony Stark <engineer.dev-team@agents.geniro.invalid>"
+    }
+  },
+  {
+    "title": "author mode sets the author, no co-author line",
+    "settings": {
+      "mode": "author",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "engineer",
+      "memberName": "Tony Stark · Senior Engineer",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team",
+      "agent": "claude",
+      "model": "Opus 5.5"
+    },
+    "identity": {
+      "name": "Tony Stark · Senior Engineer (Dev Team)",
+      "address": "engineer.dev-team@agents.geniro.invalid",
+      "trailers": [],
+      "authorName": "Tony Stark · Senior Engineer (Dev Team)"
+    },
+    "env": {
+      "GIT_AUTHOR_NAME": "Tony Stark · Senior Engineer (Dev Team)",
+      "GIT_AUTHOR_EMAIL": "engineer.dev-team@agents.geniro.invalid"
+    }
+  },
+  {
+    "title": "author mode with the agent line",
+    "settings": {
+      "mode": "author",
+      "nameTemplate": "{name} · {agent}",
+      "addressTemplate": "{member}.{team}@example.org",
+      "agentTrailer": true
+    },
+    "facts": {
+      "memberId": "middle",
+      "memberName": "Peter Parker",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team",
+      "agent": "claude",
+      "model": "Sonnet 5.5"
+    },
+    "identity": {
+      "name": "Peter Parker · claude",
+      "address": "middle.dev-team@example.org",
+      "trailers": [
+        "Geniro-Agent: claude · Sonnet 5.5"
+      ],
+      "authorName": "Peter Parker · claude"
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Geniro-Agent: claude · Sonnet 5.5",
+      "GIT_AUTHOR_NAME": "Peter Parker · claude",
+      "GIT_AUTHOR_EMAIL": "middle.dev-team@example.org"
+    }
+  },
+  {
+    "title": "off writes nothing",
+    "settings": {
+      "mode": "off",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": true
+    },
+    "facts": {
+      "memberId": "engineer",
+      "memberName": "Tony Stark",
+      "teamName": "Dev Team",
+      "teamSlug": "dev-team",
+      "agent": "claude"
+    },
+    "identity": null,
+    "env": {}
+  },
+  {
+    "title": "cyrillic ids are slugged",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "Ревьюер",
+      "memberName": "Ревьюер",
+      "teamName": "Команда",
+      "teamSlug": "komanda"
+    },
+    "identity": {
+      "name": "Ревьюер (Команда)",
+      "address": "mtyiydr.komanda@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Ревьюер (Команда) <mtyiydr.komanda@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Ревьюер (Команда) <mtyiydr.komanda@agents.geniro.invalid>"
+    }
+  },
+  {
+    "title": "long id keeps the local part to 64",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name}",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "a-very-long-member-identifier-that-keeps-going-and-going-forever",
+      "memberName": "Long",
+      "teamName": "T",
+      "teamSlug": "some-team"
+    },
+    "identity": {
+      "name": "Long",
+      "address": "a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Long <a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Long <a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.invalid>"
+    }
+  }
+]

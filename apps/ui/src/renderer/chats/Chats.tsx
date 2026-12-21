@@ -1730,6 +1730,7 @@ export function Chats({
    */
   const [runConfigs, setRunConfigs] = useState<RunConfig[]>([]);
   const [runConfigsLoaded, setRunConfigsLoaded] = useState(false);
+  const [settingsRead, setSettingsRead] = useState(false);
   const [runConfigPickerOpen, setRunConfigPickerOpen] = useState(false);
   /** Whether the dialog opens on the LIST or straight into a new entry. */
   const [runConfigPickerMode, setRunConfigPickerMode] = useState<
@@ -3820,7 +3821,10 @@ export function Chats({
   }, [chatApi, refreshRuns, isHosted]);
 
   useEffect(() => {
-    void window.geniro.getSettings().then((s) => {
+    const read = window.geniro.getSettings();
+    const reveal = (): void => setSettingsRead(true);
+    void read.then(reveal, reveal);
+    void read.then((s) => {
       setFolder(s.projectFolder);
       setRecentFolders(s.recentFolders ?? []);
       setConfigDirs(s.configDirs ?? {});
@@ -13909,7 +13913,9 @@ export function Chats({
                           <section
                             className={cn(
                               'flex min-h-0 flex-col',
-                              phoneListPage && 'hidden',
+                              (phoneListPage ||
+                                (!narrowViewport && !settingsRead)) &&
+                                'hidden',
                             )}>
                             <NewChatSetup
                               phone={narrowViewport}

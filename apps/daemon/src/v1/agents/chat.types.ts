@@ -1255,14 +1255,6 @@ export const RecommendationItemSchema = z.object({
   tool: RecommendationToolSchema.optional().describe(
     'A system analysis G- item about one tool or capability: which, as view=digest toolUsage names it, and the verdict. The daemon copies its figures onto the card; never restate them',
   ),
-  misreadAt: z
-    .number()
-    .int()
-    .min(0)
-    .optional()
-    .describe(
-      'A project item (kind update) rewording a rule the thread loaded and its agent named: the seq of the agent row showing it read the rule as meaning something else. Without it such an item is refused',
-    ),
   rootCause: z.string().min(1).max(600),
   impact: RecommendationImpactSchema,
   risk: z.object({

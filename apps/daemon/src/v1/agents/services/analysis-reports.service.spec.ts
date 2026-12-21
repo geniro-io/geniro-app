@@ -3088,7 +3088,6 @@ describe('AnalysisReportsService — a card whose runs stopped folding partway t
 });
 
 describe('AnalysisReportsService — tool first in a thread analysis', () => {
-  const RULE = 'Check every published page renders before you report it.';
   const DROPPED_PR = {
     tool: 'record_outcome',
     seq: 32,
@@ -3111,31 +3110,11 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
             id,
             teamId: null,
             projectId: 'p-acme',
-            projectInstructions: `Project: acme-web\n${RULE}`,
           } as Run),
       } as unknown as RunDao,
       {
         existingSeqs: (_runId: string, seqs: number[]) =>
           Promise.resolve(new Set(seqs)),
-        rowsOfKinds: () =>
-          Promise.resolve([
-            {
-              seq: 40,
-              kind: 'message',
-              role: 'assistant',
-              payload: JSON.stringify({
-                text: 'The project rule says to check every published page renders before I report it, but you said cat preview.html is enough, so I report it now.',
-              }),
-            },
-            {
-              seq: 44,
-              kind: 'message',
-              role: 'user',
-              payload: JSON.stringify({
-                text: 'Open the published page itself.',
-              }),
-            },
-          ] as Item[]),
         rowsAtSeqs: (_runId: string, seqs: number[]) =>
           Promise.resolve(
             seqs
@@ -3210,91 +3189,6 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
         ),
     };
   }
-
-  it('refuses rewording a loaded rule the agent named, and adding a sentence beside it', async () => {
-    const { send, written } = threadAnalysis();
-
-    const rewrite = await send([
-      {
-        title: 'Say how a page render is checked',
-        change: `${RULE} Open the published page itself (browser_open, then browser_snapshot); reading a local HTML file with cat is not a render check.`,
-        rootCause: 'the rule did not say a preview file is not enough',
-      },
-    ]);
-    const beside = await send([
-      {
-        kind: 'add',
-        title: 'Published pages are checked on the page itself',
-        change:
-          'A published page is checked by opening the published page itself before you report that it renders, never a local preview file.',
-        rootCause: 'the agent checked a stand-in',
-      },
-    ]);
-
-    for (const filed of [rewrite, beside]) {
-      expect(filed).toMatchObject({
-        status: 'refused',
-        reason: expect.stringContaining('P-1: LOADED_RULE_NAMED'),
-      });
-      expect(filed).toMatchObject({
-        reason: expect.stringContaining('named it at seq 40'),
-      });
-    }
-    expect(written).toEqual([]);
-  });
-
-  it('rewords the rule only with misreadAt naming an agent row, and keeps an unrelated project fact', async () => {
-    const { send } = threadAnalysis();
-
-    expect(
-      await send([
-        {
-          title: 'Say what renders means',
-          change:
-            'Check every published page renders in a browser before you report it.',
-          rootCause: 'the agent read renders as "the file exists"',
-          misreadAt: 40,
-        },
-        {
-          kind: 'add',
-          title: 'Where the acme-web stand lives',
-          change:
-            'The acme-web stand lives in ~/acme-stand; start it with npm run stand.',
-          rootCause: 'the user had to give the folder',
-        },
-      ]),
-    ).toMatchObject({ status: 'recorded' });
-    expect(
-      await send([
-        {
-          kind: 'add',
-          title: 'Checks open the page',
-          change: `${RULE} Open it in a browser.`,
-          rootCause: 'misread',
-          misreadAt: 40,
-        },
-      ]),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining('LOADED_RULE_NAMED'),
-    });
-    expect(
-      await send([
-        {
-          title: 'Say what renders means',
-          change:
-            'Check every published page renders in a browser before you report it.',
-          rootCause: 'misread',
-          misreadAt: 44,
-        },
-      ]),
-    ).toMatchObject({
-      status: 'refused',
-      reason: expect.stringContaining(
-        "misreadAt 44 is no row of the thread's agent",
-      ),
-    });
-  });
 
   it('refuses a card that files nothing for a tool call whose retry dropped input, and takes one with an X- item naming the tool', async () => {
     const { send } = threadAnalysis({ undone: [DROPPED_PR] });

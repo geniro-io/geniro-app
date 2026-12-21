@@ -1,16 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  loadedRules,
-  namesTool,
-  ruleAbout,
-  undoneFailuresOf,
-} from './analysis-tool-first';
+import { namesTool, undoneFailuresOf } from './analysis-tool-first';
 import type { FailureGroup } from './failure-groups';
-
-const RULES = loadedRules(
-  'Project: acme-web\nA shop for widgets.\n- Check every published page renders before you report it.',
-);
 
 const group = (
   tool: string,
@@ -26,35 +17,6 @@ const group = (
   examples,
   error: 'refused',
   ...extra,
-});
-
-describe('loadedRules and ruleAbout', () => {
-  it('reads the rule lines of loaded instructions, never the project line', () => {
-    expect(RULES).toEqual([
-      'Check every published page renders before you report it.',
-    ]);
-  });
-
-  it('finds the rule a rewrite or an added sentence is about, and no rule for an unrelated fact', () => {
-    expect(
-      ruleAbout(
-        RULES,
-        'Check every published page renders: open the published page itself, then report it. Reading a local HTML file is not a render check.',
-      ),
-    ).toBe(RULES[0]);
-    expect(
-      ruleAbout(
-        RULES,
-        'A published page is checked by opening the published page itself before you report that it renders, never a local preview file.',
-      ),
-    ).toBe(RULES[0]);
-    expect(
-      ruleAbout(
-        RULES,
-        'The acme-web stand lives in ~/acme-stand; start it with npm run stand.',
-      ),
-    ).toBeNull();
-  });
 });
 
 describe('namesTool', () => {

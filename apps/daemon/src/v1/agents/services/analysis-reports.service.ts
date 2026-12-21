@@ -51,17 +51,8 @@ import {
   overlayProjectIdsOf,
 } from '../utils/analysed-runs';
 import { laneOf } from '../utils/analysis-lane';
-import {
-  contentWords,
-  coverage,
-  loadedRules,
-  namesTool,
-  RULE_MATCH,
-  ruleAbout,
-  undoneBy,
-} from '../utils/analysis-tool-first';
+import { namesTool, undoneBy } from '../utils/analysis-tool-first';
 import { toolUsageIn } from '../utils/digest-tool-usage';
-import { payloadFieldText } from '../utils/payload-field-text';
 import {
   everySelectedMarked,
   knowledgeWriteOf,
@@ -381,7 +372,6 @@ export class AnalysisReportsService {
       : null;
     problems.push(...checkToolItems(report, sourceKind, toolUsage));
     if (whole && !turn.team && !turn.system) {
-      problems.push(...(await this.loadedRuleProblems(turn, report, em)));
       problems.push(...(await this.toolFailureProblems(turn, report, em)));
     }
     // Each cited row is checked against the run it names, at that run's own
@@ -523,76 +513,6 @@ export class AnalysisReportsService {
       return null;
     }
     return toolUsageIn(JSON.parse(run.analysisDigest));
-  }
-
-  /**
-   * A thread analysis's project items about a rule the thread loaded and its
-   * agent named: the rule's text was not the cause, so it gets no added
-   * sentence, and is reworded only where an agent row shows a misreading.
-   */
-  private async loadedRuleProblems(
-    turn: AnalysisTurn,
-    report: RecommendationsReport,
-    em: EntityManager,
-  ): Promise<string[]> {
-    const items = report.items.filter(
-      (item) =>
-        item.target === 'project' &&
-        (item.kind === 'update' || item.kind === 'add'),
-    );
-    if (items.length === 0) {
-      return [];
-    }
-    const run = await this.runDao.getById(turn.sourceRunId, em);
-    const project =
-      run === null ? null : await this.projectScope.projectOfRun(run);
-    const rules = loadedRules(run?.projectInstructions ?? null);
-    if (project === null || rules.length === 0) {
-      return [];
-    }
-    const said = (
-      await this.itemDao.rowsOfKinds(
-        turn.sourceRunId,
-        ['message', 'reasoning'],
-        { before: turn.snapshotSeq + 1 },
-        em,
-      )
-    )
-      .filter((row) => row.role !== 'user')
-      .map((row) => ({
-        seq: row.seq,
-        words: contentWords(payloadFieldText(row.payload, 'text')),
-      }));
-    const problems: string[] = [];
-    for (const item of items.filter((entry) => entry.location === project.id)) {
-      const rule = ruleAbout(
-        rules,
-        [item.title, item.change ?? '', item.rootCause].join('\n'),
-      );
-      const ruleWords = rule === null ? null : contentWords(rule);
-      const named =
-        ruleWords === null
-          ? undefined
-          : said.find((row) => coverage(ruleWords, row.words) >= RULE_MATCH);
-      if (rule === null || named === undefined) {
-        continue;
-      }
-      const misread =
-        item.misreadAt === undefined
-          ? undefined
-          : said.find((row) => row.seq === item.misreadAt);
-      if (item.kind === 'update' && misread !== undefined) {
-        continue;
-      }
-      problems.push(
-        `${item.id}: LOADED_RULE_NAMED — the thread loaded the project rule "${rule.slice(0, 160)}" and its agent named it at seq ${named.seq}, so the rule's text is not the cause: leave it word for word and add no sentence to it or beside it. File what would have caught the mistake at that tool or check (X-, R-), or the principle as an item of its own for everyone who can make that mistake (U-) when it holds beyond this rule; otherwise file nothing for it.${
-          item.misreadAt !== undefined && misread === undefined
-            ? ` misreadAt ${item.misreadAt} is no row of the thread's agent.`
-            : ''
-        } Only when an agent row shows it read the rule as meaning something else: kind "update" replacing words, with misreadAt naming that row's seq`,
-      );
-    }
-    return problems;
   }
 
   /**

@@ -1,6 +1,6 @@
 import type { DaemonHandle } from '../shared/contracts';
 
-const PUSH_TIMEOUT_MS = 5_000;
+export const PUSH_TIMEOUT_MS = 5_000;
 
 /** What one pushed value is called in a report, and what a refusal leaves. */
 export interface DaemonConfigPushLabels {

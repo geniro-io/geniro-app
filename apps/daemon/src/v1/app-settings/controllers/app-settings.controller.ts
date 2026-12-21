@@ -1,4 +1,11 @@
-import { Body, Controller, Put, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  HttpCode,
+  Post,
+  Put,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ZodResponse } from 'nestjs-zod';
 
@@ -13,7 +20,8 @@ import { AppSettingsSnapshotService } from '../services/app-settings-snapshot.se
  * The app's settings copy, pushed by Electron main.
  *
  * TWIN PARSER: `AppSettingsSnapshotPush` in apps/ui/src/main/app-settings-push.ts
- * sends this body.
+ * sends the snapshot body, and `announceSettingsWritten` in
+ * apps/ui/src/main/app-settings-announce.ts calls `changed`.
  */
 @Controller('v1/app-settings')
 @ApiTags('app-settings')
@@ -29,5 +37,14 @@ export class AppSettingsController {
   put(@Body() dto: AppSettingsSnapshotDto): AppSettingsRevisionDto {
     this.snapshots.replace(dto);
     return { revision: dto.revision };
+  }
+
+  /** Desktop only: main wrote settings.json; paired devices read it again. */
+  @Post('changed')
+  @HttpCode(204)
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'announceAppSettingsChanged' })
+  changed(): void {
+    this.snapshots.announce();
   }
 }

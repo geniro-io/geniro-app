@@ -16,7 +16,10 @@ export function recordOutcomeInstructions(): string {
     'changes the answer. An agent answering a call marks nothing: its reply goes to its caller. ' +
     'A thread outcome: `outcome` (`success`, `partial`, `failed` or `abandoned`) and a `summary` ' +
     'of what was done and what is left, once at the very end of a task, or when the user calls it ' +
-    'off; a later call replaces it. When the user writes to the thread after you recorded it and a later ' +
+    "off; a later call replaces it. In a team the lead's `success` is refused while a goal is still open: " +
+    'check each against what the user asked most recently and close it with goals (achieved with evidence, ' +
+    'dropped, or not_achieved with the reason), then send it again — geniro closes none for you — or record ' +
+    '`partial` or `failed`. When the user writes to the thread after you recorded it and a later ' +
     'turn changes what was done or what they must decide, record the outcome again at the end of that ' +
     'turn — their message closes the decision you asked for, and until you record again the thread shows ' +
     'only your newest reply. A later turn of yours that ends without a new record closes it too, so when ' +

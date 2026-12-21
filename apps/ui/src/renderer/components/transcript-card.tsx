@@ -314,7 +314,7 @@ export function EventRow({
       {result === undefined || result === null ? null : (
         <span
           data-slot="event-row-result"
-          className="-ml-[4px] shrink-0 whitespace-nowrap">
+          className="-ml-[4.5px] shrink-0 whitespace-nowrap">
           {result}
         </span>
       )}

@@ -334,7 +334,7 @@ export class TeamProposalService {
       return {
         ok: false,
         code: 'MOVE_SPLIT',
-        message: `${half.id} and ${half.movesWith} are one move: name both in recommendation_ids on one card`,
+        message: `${half.id} adds a rule that ${half.movesWith} takes out of the team: they are one move, so name both in recommendation_ids on this card, or neither`,
       };
     }
     return {

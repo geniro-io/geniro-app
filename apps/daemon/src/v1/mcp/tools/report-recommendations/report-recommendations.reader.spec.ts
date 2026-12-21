@@ -342,7 +342,9 @@ describe('ReportRecommendationsTool — knowledge items', () => {
     await expect(
       refusalOf([{ ...item('R-1'), movesWith: 'K-1' }, adding]),
     ).resolves.toMatchObject({
-      text: expect.stringContaining('only a knowledge item'),
+      text: expect.stringContaining(
+        'R-1: movesWith goes on a knowledge item (K-…), or on the project or overlay item',
+      ),
     });
   });
 });

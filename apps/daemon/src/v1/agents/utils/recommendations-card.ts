@@ -384,7 +384,7 @@ async function movedRuleRefusal(
   if (ruleWrites === undefined) {
     return {
       error: 'MOVE_RULE_UNVERIFIED',
-      message: `${destinations[0]!.movesWith} moves its rule into ${destinations[0]!.id}, and whether that was written cannot be checked here. Keep the rule in the team.`,
+      message: `${destinations[0]!.movesWith} takes a rule out of the team that ${destinations[0]!.id} adds, and this call cannot check that ${destinations[0]!.id} was written, so nothing was saved and the rule stays in the team. Mark ${destinations[0]!.movesWith} failed with this reason and tell the user the move is unfinished.`,
     };
   }
   const written = await ruleWrites(runId, cardSeq);
@@ -396,6 +396,6 @@ async function movedRuleRefusal(
     ? null
     : {
         error: 'MOVE_RULE_FIRST',
-        message: `${waiting.movesWith} moves its rule into ${waiting.id}: write ${waiting.id} and mark it applied first, so the rule is never in neither place. If ${waiting.id} failed or was declined, mark ${waiting.movesWith} skipped and keep the rule in the team.`,
+        message: `${waiting.movesWith} takes a rule out of the team that ${waiting.id} adds, and ${waiting.id} is not yet written and marked applied, so the rule stays in the team. Write ${waiting.id} and mark it applied first, or name both in recommendation_ids on one propose_team card. If ${waiting.id} failed or was declined, mark ${waiting.movesWith} skipped.`,
       };
 }

@@ -967,7 +967,7 @@ function teamItemProblems(item: RecommendationItem): string[] {
       if (!quotesTeam || (item.sources?.length ?? 0) === 0) {
         problems.push(
           quotesTeam
-            ? `${id}: cite at least one row of the analysed runs, or quote in \`sources\` the rule ${item.movesWith} takes out of the team`
+            ? `${id}: cite at least one row of the analysed runs, or quote in \`sources\` the rule ${item.movesWith} takes out of the team, word for word with the field it stands in`
             : `${id}: cite at least one row of the analysed runs`,
         );
       } else if (
@@ -975,7 +975,7 @@ function teamItemProblems(item: RecommendationItem): string[] {
         (item.impact.costSavedUsd ?? 0) !== 0
       ) {
         problems.push(
-          `${id}: no run is cited, so it claims no time or money — minutesSaved 0 and costSavedUsd null; ${item.movesWith} carries what the move saves`,
+          `${id}: no run is cited, so it claims no time or money — send minutesSaved 0 and costSavedUsd null; a saving the runs show goes on ${item.movesWith}, with the row that shows it`,
         );
       }
     }
@@ -1039,23 +1039,25 @@ function ruleMoveProblems(
 ): string[] {
   const problems: string[] = [];
   if (item.document !== undefined) {
-    problems.push(`${item.id}: only a knowledge item (K-…) names a document`);
+    problems.push(
+      `${item.id}: \`document\` goes on a knowledge item (K-…) only — leave it out of an item that adds a rule moved out of the team`,
+    );
   }
   const movesWith = item.movesWith!;
   const source = byId.get(movesWith);
   if (source === undefined) {
     problems.push(
-      `${item.id}: movesWith names ${movesWith}, which is not on this card`,
+      `${item.id}: movesWith names ${movesWith}, which is not on this card — file the W- item that takes the rule out of the team on the same card, or leave movesWith out and cite a row of the runs`,
     );
     return problems;
   }
   if (source.target !== 'team') {
     problems.push(
-      `${item.id}: a rule moves into a project or overlay out of a team item (W-…), not ${movesWith}`,
+      `${item.id}: movesWith on a project or overlay item names the W- item that takes the rule out of the team, and ${movesWith} is not a team item — name that W- item, or leave movesWith out`,
     );
   } else if (source.options !== undefined) {
     problems.push(
-      `${item.id}: ${movesWith} is a contradiction the user decides first — move a rule once its text is settled`,
+      `${item.id}: ${movesWith} is a contradiction, which the user settles by picking an option — leave movesWith out here and file the move on a later card, once one rule stands`,
     );
   }
   const also = [...byId.values()].find(
@@ -1063,7 +1065,7 @@ function ruleMoveProblems(
   );
   if (also !== undefined) {
     problems.push(
-      `${movesWith} moves with both ${item.id} and ${also.id} — one place per rule`,
+      `${movesWith} moves with both ${item.id} and ${also.id} — a rule moves to one place: keep one of them, or give each its own W- item`,
     );
   }
   return problems;
@@ -1082,7 +1084,7 @@ function knowledgeItemProblems(
     return item.document === undefined && item.movesWith === undefined
       ? []
       : [
-          `${item.id}: only a knowledge item (K-…), or a project or overlay item taking a rule out of the team, names what it moves with`,
+          `${item.id}: movesWith goes on a knowledge item (K-…), or on the project or overlay item that adds a rule a W- item takes out of the team, never on that W- item; \`document\` goes on a knowledge item only — leave them out here`,
         ];
   }
   if (!writable) {

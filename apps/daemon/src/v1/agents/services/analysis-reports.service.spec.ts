@@ -434,9 +434,7 @@ describe('checkItems', () => {
           { ...PROSE, id: 'R-7', target: 'repo' },
           { ...ruleIn, movesWith: 'R-7' },
         ]),
-      ).toContainEqual(
-        expect.stringContaining('out of a team item (W-…), not R-7'),
-      );
+      ).toContainEqual(expect.stringContaining('and R-7 is not a team item'));
       expect(
         check([
           {

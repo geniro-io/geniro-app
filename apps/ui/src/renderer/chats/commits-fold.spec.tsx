@@ -12,6 +12,8 @@ import type {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
+import type { DaemonApis } from '../daemon-api';
+import { AgentsApiContext } from './agents-api-context';
 import { CommitsFold } from './commits-fold';
 import {
   commitMembersOf,
@@ -131,6 +133,12 @@ const getPullRequestCommits =
 const openRoot = mountRoots();
 let root: Root;
 
+let agentsApi: DaemonApis['agents'] | null = null;
+
+afterEach(() => {
+  agentsApi = null;
+});
+
 async function mount(
   props: Partial<Parameters<typeof CommitsFold>[0]> = {},
   context: RunCommitMembers | null = CONTEXT,
@@ -145,9 +153,11 @@ async function render(
 ): Promise<void> {
   await act(async () => {
     root.render(
-      <RunCommitMembersContext.Provider value={context}>
-        <CommitsFold source={FOLDER_SOURCE} {...props} />
-      </RunCommitMembersContext.Provider>,
+      <AgentsApiContext.Provider value={agentsApi}>
+        <RunCommitMembersContext.Provider value={context}>
+          <CommitsFold source={FOLDER_SOURCE} {...props} />
+        </RunCommitMembersContext.Provider>
+      </AgentsApiContext.Provider>,
     );
   });
 }
@@ -274,6 +284,35 @@ describe('CommitsFold — a folder', () => {
 
     expect(part(rows()[0]!, 'label').textContent).toBe(
       'Tony Stark · Senior Engineer · cursor-agent · Sonnet 5.5',
+    );
+  });
+
+  it('names the model as the CLI lists it, as the team page does, never by its raw id', async () => {
+    agentsApi = {
+      listAgentVocabulary: vi.fn().mockResolvedValue({
+        models: [{ id: 'haiku', label: 'Haiku 5.5', source: 'cli' }],
+        efforts: { efforts: [], unavailableReason: null },
+        contextWindows: {
+          windows: [],
+          unavailableReason: null,
+          unavailableKind: null,
+        },
+        modelParameters: { parameters: [], unavailableReason: 'none' },
+      }),
+    } as unknown as DaemonApis['agents'];
+    listCommits.mockResolvedValue(
+      list([{ ...BY_ENGINEER, agentLine: 'claude · haiku' }]),
+    );
+    await mount();
+    await open();
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    expect(part(rows()[0]!, 'label').textContent).toBe(
+      'Tony Stark · Senior Engineer · claude · Haiku 5.5',
     );
   });
 

@@ -72,19 +72,18 @@ export function commitLines(
   };
 }
 
-/** The commit's own `Geniro-Agent` line wins over the team copy's CLI and model: a fallback seat may have made it. */
-export function commitMemberLabel(
-  member: RunCommitMember,
+/** The CLI and model a commit names: its own `Geniro-Agent` line wins over the team copy's, as a fallback seat may have made it. */
+export function commitSeatOf(
+  member: Pick<RunCommitMember, 'agent' | 'model'>,
   agentLine: string | null = null,
-): string {
+): { agent: string | null; model: string | null } {
   const line = agentLine?.trim() ?? '';
-  const seat = [member.agent, member.model]
-    .map((part) => part?.trim() ?? '')
-    .filter((part) => part !== '')
-    .join(' · ');
-  return [member.memberName, line === '' ? seat : line]
-    .filter((part) => part !== '')
-    .join(' · ');
+  const [agent, ...model] =
+    line === '' ? [member.agent ?? '', member.model ?? ''] : line.split(' · ');
+  return {
+    agent: agent?.trim() || null,
+    model: model.join(' · ').trim() || null,
+  };
 }
 
 /** The templates a run's commits are matched under: its own snapshot first, then the app's current one. */

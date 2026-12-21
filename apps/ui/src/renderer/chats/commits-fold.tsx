@@ -1,5 +1,5 @@
 import { Check, ShieldAlert } from 'lucide-react';
-import { useId, useMemo, useState } from 'react';
+import { useContext, useId, useMemo, useState } from 'react';
 
 import { type CommitEntry, COMMITS_MAX } from '../../shared/contracts';
 import { CopyButton } from '../components/copy-button';
@@ -10,11 +10,12 @@ import { QuickFilters } from '../components/quick-filters';
 import { FoldChevron } from '../components/ui/fold-chevron';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
+import { AgentsApiContext } from './agents-api-context';
 import { formatAgo, formatDateTime } from './relative-time';
 import {
   type CommitLine,
   commitLines,
-  commitMemberLabel,
+  commitSeatOf,
   type RunCommitMembers,
   useRunCommitMembersContext,
 } from './run-commit-members';
@@ -23,6 +24,7 @@ import {
   type CommitSource,
   useCommitReading,
 } from './use-commit-list';
+import { useSeatWords } from './use-seat-words';
 
 const EVERYONE = 'everyone';
 const SHORT_SHA_LENGTH = 7;
@@ -61,10 +63,19 @@ function SignatureMark({
 
 function CommitRow({ line }: { line: CommitLine }): React.JSX.Element {
   const { commit, member } = line;
+  const seat =
+    member === null
+      ? { agent: null, model: null }
+      : commitSeatOf(member, commit.agentLine);
+  const seatWords = useSeatWords(
+    useContext(AgentsApiContext),
+    seat.agent,
+    seat.model,
+  );
   const label =
     member === null
       ? commit.authorName
-      : commitMemberLabel(member, commit.agentLine);
+      : [member.memberName, seatWords].filter((part) => part !== '').join(' · ');
   const ago = formatAgo(commit.committedAt);
   return (
     <li

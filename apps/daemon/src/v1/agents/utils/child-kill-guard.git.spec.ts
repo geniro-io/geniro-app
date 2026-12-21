@@ -153,6 +153,49 @@ describe('the git wrapper on a member PATH', () => {
     );
   });
 
+  it('names only the lines the commit kept, read through the same -C, when the editor removed one', () => {
+    writeFileSync(
+      join(repo, '..', 'strip-coauthor.sh'),
+      '#!/bin/sh\n{ printf "feat: x\\n"; grep -v "^Co-authored-by:" "$1"; } > "$1.new" && mv "$1.new" "$1"\n',
+    );
+    chmodSync(join(repo, '..', 'strip-coauthor.sh'), 0o755);
+    const result = spawnSync(
+      '/bin/sh',
+      [
+        '-c',
+        'GIT_EDITOR="$PWD/../strip-coauthor.sh" git -C . commit -q --allow-empty',
+      ],
+      {
+        cwd: repo,
+        env: shellEnv(marked()),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    expect(result.status).toBe(0);
+    expect(trailers()).toEqual([AGENT]);
+    expect(result.stderr).toBe(`${COMMIT_MARKED_NOTICE}\n  ${AGENT}\n`);
+
+    writeFileSync(
+      join(repo, '..', 'strip-all.sh'),
+      '#!/bin/sh\nprintf "feat: bare\\n" > "$1"\n',
+    );
+    chmodSync(join(repo, '..', 'strip-all.sh'), 0o755);
+    const bare = spawnSync(
+      '/bin/sh',
+      ['-c', 'GIT_EDITOR="$PWD/../strip-all.sh" git commit -q --allow-empty'],
+      {
+        cwd: repo,
+        env: shellEnv(marked()),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    expect(bare.status).toBe(0);
+    expect(trailers()).toEqual([]);
+    expect(bare.stderr).toBe('');
+  });
+
   it('says nothing and keeps git exit code when the marked commit fails or commits are not marked', () => {
     const failed = spawnSync(
       '/bin/sh',

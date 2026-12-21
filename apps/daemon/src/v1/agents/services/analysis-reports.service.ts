@@ -372,7 +372,7 @@ export class AnalysisReportsService {
       : null;
     problems.push(...checkToolItems(report, sourceKind, toolUsage));
     if (whole && !turn.team && !turn.system) {
-      problems.push(...(await this.toolFailureProblems(turn, report, em)));
+      problems.push(...(await this.toolFailureProblems(turn, report)));
     }
     // Each cited row is checked against the run it names, at that run's own
     // snapshot — a team analysis cites several.
@@ -523,13 +523,13 @@ export class AnalysisReportsService {
   private async toolFailureProblems(
     turn: AnalysisTurn,
     report: RecommendationsReport,
-    em: EntityManager,
   ): Promise<string[]> {
-    const undone = await this.threads.undoneHostToolFailures({
+    const run = {
       runId: turn.sourceRunId,
       snapshotSeq: turn.snapshotSeq,
       working: turn.sourceWorking,
-    });
+    };
+    const undone = await this.threads.undoneHostToolFailures(run);
     if (undone.length === 0) {
       return [];
     }
@@ -546,18 +546,6 @@ export class AnalysisReportsService {
     const live = left.some((entry) => entry.why === 'no_tool_project')
       ? await this.projectScope.liveProjects()
       : [];
-    const later = new Map(
-      (
-        await this.itemDao.rowsAtSeqs(
-          turn.sourceRunId,
-          left.flatMap((entry) =>
-            entry.laterSeq === undefined ? [] : [entry.laterSeq],
-          ),
-          turn.snapshotSeq,
-          em,
-        )
-      ).map((row) => [row.seq, row.payload]),
-    );
     const problems: string[] = [];
     for (const { tool, seq, retry } of undone) {
       if (filedAt(tool)) {
@@ -574,16 +562,13 @@ export class AnalysisReportsService {
         continue;
       }
       if (entry.why === 'made_good') {
-        const payload =
-          entry.laterSeq === undefined ? undefined : later.get(entry.laterSeq);
-        if (
-          entry.laterSeq === undefined ||
-          entry.laterSeq <= seq ||
-          payload === undefined ||
-          !isToolCallPayload(payload)
-        ) {
+        const gap =
+          entry.laterSeq === undefined
+            ? 'it has no laterSeq'
+            : await this.threads.madeGoodGap(run, seq, entry.laterSeq, retry);
+        if (gap !== null) {
           problems.push(
-            `toolFailuresLeft ${tool} at seq ${seq}: "made_good" takes laterSeq, the seq of a tool call after ${seq} in the thread that carried the part left undone`,
+            `toolFailuresLeft ${tool} at seq ${seq}: "made_good" takes laterSeq, a later call of ${tool} that succeeded and sent what seq ${seq} ${retry === null ? 'asked for' : `lost (${retry.dropped.join(', ')})`}, and ${gap} — name that call, or file it at the tool`,
           );
         }
         continue;
@@ -1424,20 +1409,4 @@ export function checkItems(
     }
   }
   return problems;
-}
-
-/** Whether a row's payload is a tool call's: a tool name and its input. */
-function isToolCallPayload(payload: string): boolean {
-  try {
-    const row: unknown = JSON.parse(payload);
-    return (
-      typeof row === 'object' &&
-      row !== null &&
-      'name' in row &&
-      typeof row.name === 'string' &&
-      'input' in row
-    );
-  } catch {
-    return false;
-  }
 }

@@ -72,6 +72,7 @@ import { handedOnCallOf, handsOnCall } from '../utils/failure-incidents';
 import {
   type FailureRetry,
   inputKeysOf,
+  RETRY_KEY_CHARS,
   retryKeyChange,
   retrySpanOf,
 } from '../utils/failure-retry';
@@ -2171,6 +2172,55 @@ export class ThreadReaderService {
       `mcp__${HOST_MCP_SERVER_NAME}__`,
       HOST_EXECUTE_TOOL,
     );
+  }
+
+  /**
+   * Why the call at `laterSeq` did not carry what the failed call at
+   * `failedSeq` left undone, or null when it did: a later call of the same
+   * tool that succeeded and sent every input key the failed call lost —
+   * those its retry dropped, or all of its keys when it had no retry.
+   */
+  async madeGoodGap(
+    run: AnalysedRun,
+    failedSeq: number,
+    laterSeq: number,
+    retry: FailureRetry | null,
+  ): Promise<string | null> {
+    const reading = await this.timelines.read(
+      run.runId,
+      run.snapshotSeq,
+      run.working,
+    );
+    const spans = reading?.timeline.tools ?? [];
+    const failed = spans.find((span) => span.seq === failedSeq);
+    const later = spans.find((span) => span.seq === laterSeq);
+    if (failed === undefined || later === undefined || laterSeq <= failedSeq) {
+      return `seq ${laterSeq} is no tool call after ${failedSeq}`;
+    }
+    if (later.name !== failed.name) {
+      return `seq ${laterSeq} is a call of ${later.name}, not of ${failed.name}`;
+    }
+    if (later.failed) {
+      return `the call at seq ${laterSeq} failed too`;
+    }
+    const inputs = new Map(
+      (
+        await this.itemDao.rowsAtSeqs(
+          run.runId,
+          [failedSeq, laterSeq],
+          run.snapshotSeq,
+          this.em.fork(),
+        )
+      ).map((row) => [row.seq, inputKeysOf(row.payload)]),
+    );
+    const lost = retry?.dropped ?? inputs.get(failedSeq) ?? [];
+    const sent = (inputs.get(laterSeq) ?? []).map((key) =>
+      key.slice(0, RETRY_KEY_CHARS),
+    );
+    const missing = lost.filter((key) => !sent.includes(key));
+    return missing.length === 0
+      ? null
+      : `the call at seq ${laterSeq} did not send ${missing.join(', ')} either`;
   }
 
   private async failureGroups(

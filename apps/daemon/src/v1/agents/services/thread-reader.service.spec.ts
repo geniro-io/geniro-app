@@ -55,6 +55,7 @@ import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
 import { systemAnalysisTurn } from '../utils/analysed-runs';
 import { ReadTimeSpent } from '../utils/before-deadline';
+import type { FailureRetry } from '../utils/failure-retry';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
@@ -4818,6 +4819,30 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
         await call(14, { a: 1 }, { result: 'ok' }, 'reviewer');
 
         expect((await editGroup()).examples[0]!.retry).toBeNull();
+      });
+
+      it('takes a later call as making good only when it succeeded and sent what the failed call lost', async () => {
+        await call(12, { a: 1, pr: 2 }, { error: 'refused: too long' });
+        await call(14, { a: 1, summary: 3 }, { result: 'ok' });
+        await call(16, { a: 1, pr: 2 }, { error: 'refused: too long' });
+        await call(18, { a: 1, pr: 2 }, { result: 'ok' });
+        const run = { runId: 'source', snapshotSeq: 20, working: false };
+        const retry = (await editGroup()).examples[0]!.retry as FailureRetry;
+
+        expect(retry).toMatchObject({ seq: 14, dropped: ['pr'] });
+        expect(await reader.madeGoodGap(run, 12, 14, retry)).toBe(
+          'the call at seq 14 did not send pr either',
+        );
+        expect(await reader.madeGoodGap(run, 12, 16, retry)).toBe(
+          'the call at seq 16 failed too',
+        );
+        expect(await reader.madeGoodGap(run, 12, 13, retry)).toBe(
+          'seq 13 is no tool call after 12',
+        );
+        expect(await reader.madeGoodGap(run, 12, 18, retry)).toBeNull();
+        expect(await reader.madeGoodGap(run, 12, 14, null)).toBe(
+          'the call at seq 14 did not send pr either',
+        );
       });
 
       it('leaves retry out when the read ran out of time, rather than calling it none', async () => {

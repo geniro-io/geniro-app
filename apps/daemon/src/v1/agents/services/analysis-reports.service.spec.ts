@@ -3093,6 +3093,17 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
     seq: 32,
     retry: { seq: 37, failed: false, dropped: ['pr'], added: ['summary'] },
   };
+  const CALL_INPUTS: Record<number, Record<string, string>> = {
+    32: { pr: 'https://github.com/acme/web/pull/7', outcome: 'success' },
+    37: { outcome: 'success', summary: 'PR #7 is open' },
+    45: { pr: 'https://github.com/acme/web/pull/7' },
+  };
+  const CALL_SPANS = [32, 37, 45].map((seq) => ({
+    seq,
+    resultSeq: seq + 1,
+    name: 'mcp__geniro__record_outcome',
+    failed: seq === 32,
+  }));
 
   function threadAnalysis({
     undone = [],
@@ -3102,6 +3113,38 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
     live?: { name: string; folder: string; description: string | null }[];
   } = {}) {
     const written: unknown[] = [];
+    const items = {
+      existingSeqs: (_runId: string, seqs: number[]) =>
+        Promise.resolve(new Set(seqs)),
+      rowsAtSeqs: (_runId: string, seqs: number[]) =>
+        Promise.resolve(
+          seqs.flatMap((seq) => {
+            const input = CALL_INPUTS[seq];
+            return input === undefined
+              ? []
+              : [
+                  {
+                    seq,
+                    payload: JSON.stringify({
+                      name: 'mcp__geniro__record_outcome',
+                      input,
+                    }),
+                  },
+                ];
+          }),
+        ),
+    } as unknown as ItemDao;
+    const timelines = {
+      read: () =>
+        Promise.resolve({
+          fold: { lanes: [] },
+          timeline: {
+            ...folded('source').timeline,
+            sinks: [],
+            tools: CALL_SPANS,
+          },
+        }),
+    } as unknown as ThreadTimelineService;
     const service = new AnalysisReportsService(
       { fork: () => ({}) } as unknown as EntityManager,
       {
@@ -3112,32 +3155,18 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
             projectId: 'p-acme',
           } as Run),
       } as unknown as RunDao,
-      {
-        existingSeqs: (_runId: string, seqs: number[]) =>
-          Promise.resolve(new Set(seqs)),
-        rowsAtSeqs: (_runId: string, seqs: number[]) =>
-          Promise.resolve(
-            seqs
-              .filter((seq) => seq === 45)
-              .map((seq) => ({
-                seq,
-                payload: JSON.stringify({
-                  name: 'mcp__geniro__record_outcome',
-                  input: { pr: 'https://github.com/acme/web/pull/7' },
-                }),
-              })),
-          ),
-      } as unknown as ItemDao,
-      {
-        read: () =>
-          Promise.resolve({
-            fold: { lanes: [] },
-            timeline: { ...folded('source').timeline, sinks: [] },
-          }),
-      } as unknown as ThreadTimelineService,
+      items,
+      timelines,
       { enabled: true } as MemoryService,
       {
         undoneHostToolFailures: () => Promise.resolve(undone),
+        madeGoodGap: (
+          ...args: Parameters<ThreadReaderService['madeGoodGap']>
+        ) =>
+          ThreadReaderService.prototype.madeGoodGap.call(
+            { timelines, itemDao: items, em: { fork: () => ({}) } } as never,
+            ...args,
+          ),
       } as unknown as ThreadReaderService,
       {
         projectOfRun: () => Promise.resolve({ id: 'p-acme' }),
@@ -3253,9 +3282,19 @@ describe('AnalysisReportsService — tool first in a thread analysis', () => {
     expect(await reasonOf({ why: 'made_good', laterSeq: 45 })).toMatchObject({
       status: 'recorded',
     });
+    expect(await reasonOf({ why: 'made_good', laterSeq: 37 })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        'toolFailuresLeft record_outcome at seq 32: "made_good" takes laterSeq, a later call of record_outcome that succeeded and sent what seq 32 lost (pr), and the call at seq 37 did not send pr either',
+      ),
+    });
     expect(await reasonOf({ why: 'made_good', laterSeq: 46 })).toMatchObject({
       status: 'refused',
-      reason: expect.stringContaining('"made_good" takes laterSeq'),
+      reason: expect.stringContaining('seq 46 is no tool call after 32'),
+    });
+    expect(await reasonOf({ why: 'made_good' })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('it has no laterSeq'),
     });
     expect(
       await reasonOf(

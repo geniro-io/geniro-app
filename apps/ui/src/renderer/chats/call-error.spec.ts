@@ -35,6 +35,21 @@ describe('callErrorOf — one plain line for how a call ended', () => {
       'Usage limit reached · resets Sun 16:00',
     ],
     [
+      'a reset the vendor writes on the line after the limit',
+      `CALLEE_FAILED[rate_limited]: Usage limit reached\nPlan resets 11:59pm (UTC)${THREAD}`,
+      'Usage limit reached · resets 11:59pm (UTC)',
+    ],
+    [
+      'the reset the envelope adds after a message of several lines that names none',
+      'CALLEE_FAILED[rate_limited]: Usage limit reached\nTry again later — resets Mon 09:00',
+      'Usage limit reached · resets Mon 09:00',
+    ],
+    [
+      'a sentence that uses the word resets without naming a time',
+      'CALLEE_FAILED[rate_limited]: Usage limit reached\nThe counter resets for every customer on the first day of each billing month, whatever the plan',
+      'Usage limit reached',
+    ],
+    [
       'a usage limit that names no reset',
       'CALLEE_FAILED[rate_limited]: Weekly usage limit reached before the review finished.',
       'Usage limit reached',

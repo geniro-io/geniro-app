@@ -61,6 +61,14 @@ function oneLine(text: string): string {
     : first;
 }
 
+/** When the window reopens, from the line of the whole reason that says so, however many lines the vendor wrote before it. */
+function resetsOf(reason: string): string | undefined {
+  return [...reason.matchAll(RESETS)]
+    .map((found) => found[1] ?? '')
+    .filter((time) => time !== '' && time.length <= RESETS_MAX)
+    .at(-1);
+}
+
 /** What the last line of a CLI's stderr says, after `: `, or nothing. */
 function afterColon(detail: string | undefined): string {
   const last = oneLine((detail ?? '').split('\n').reverse().join('\n'));
@@ -92,7 +100,9 @@ function stoppedLine(reason: string): string | null {
     : null;
 }
 
-const RESETS = /\bresets?\s+(.+?)\s*$/i;
+const RESETS = /\bresets?\s+(.+?)\s*$/gim;
+/** What follows "resets" is a time or a date; a longer remainder is a sentence that merely uses the word. */
+const RESETS_MAX = 60;
 const EXITED = /\bexited with code (\d+)(?::\s*([\s\S]*))?$/;
 const ENDED_EARLY = /\bexited without completing the turn(?::\s*([\s\S]*))?$/;
 const SILENT = /\bproduced nothing for (\d+) minutes?\b/;
@@ -108,7 +118,7 @@ function failedLine(
   const first = oneLine(reason);
   switch (failureClass) {
     case 'rate_limited': {
-      const resets = RESETS.exec(first)?.[1];
+      const resets = resetsOf(reason);
       return resets === undefined
         ? 'Usage limit reached'
         : `Usage limit reached · resets ${resets}`;

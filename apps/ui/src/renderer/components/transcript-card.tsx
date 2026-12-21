@@ -275,6 +275,9 @@ export function CardAge({
  * press: its backdrop reaches 4px past the words, so the row's clip is drawn
  * 4px wider on each side, by padding the negative margin takes back.
  * `result` stands after the words and is never cut: the words give way first.
+ * Where the words wrap (`wrapOnPhone` below `sm`, `wraps` on every width,
+ * for words a reader must see whole, as a refusal's reason) the result moves
+ * under them once they need the whole width, rather than squeezing them.
  */
 export function EventRow({
   icon,
@@ -282,6 +285,7 @@ export function EventRow({
   time,
   result,
   wrapOnPhone = false,
+  wraps = false,
   peek = false,
   className,
   ...props
@@ -290,10 +294,21 @@ export function EventRow({
   time?: React.ReactNode;
   result?: React.ReactNode;
   wrapOnPhone?: boolean;
+  wraps?: boolean;
   peek?: boolean;
 } & Omit<React.ComponentProps<'div'>, 'children'> & {
     children: React.ReactNode;
   }): React.JSX.Element {
+  const words = (
+    <RowText
+      wrapOnPhone={wrapOnPhone}
+      className={cn(
+        peek && '-mx-1 px-1',
+        wraps && 'whitespace-normal break-words',
+      )}>
+      {children}
+    </RowText>
+  );
   return (
     <Row
       gap={2}
@@ -306,16 +321,27 @@ export function EventRow({
       <span className="flex shrink-0 items-center text-hint [&_svg]:size-[14px]">
         {icon}
       </span>
-      <RowText
-        wrapOnPhone={wrapOnPhone}
-        className={peek ? '-mx-1 px-1' : undefined}>
-        {children}
-      </RowText>
-      {result === undefined || result === null ? null : (
+      {result === undefined || result === null ? (
+        words
+      ) : (
         <span
-          data-slot="event-row-result"
-          className="-ml-[4.5px] shrink-0 whitespace-nowrap">
-          {result}
+          data-slot="event-row-words"
+          className={cn(
+            'flex min-w-0 items-center',
+            wraps ? 'flex-wrap' : wrapOnPhone && 'max-sm:flex-wrap',
+          )}>
+          {words}
+          <span
+            data-slot="event-row-result"
+            className={cn(
+              '-ml-[4.5px] shrink-0 whitespace-nowrap',
+              wraps
+                ? 'ml-0 min-w-0 shrink whitespace-normal'
+                : wrapOnPhone &&
+                    'max-sm:ml-0 max-sm:min-w-0 max-sm:shrink max-sm:whitespace-normal',
+            )}>
+            {result}
+          </span>
         </span>
       )}
       {time === undefined || time === null ? null : (

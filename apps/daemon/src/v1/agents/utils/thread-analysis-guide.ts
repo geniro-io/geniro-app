@@ -82,7 +82,7 @@ const KNOWLEDGE_APPLY = `- First, knowledge items of kind add or update: call \`
 const KNOWLEDGE_RETIRE = `
 - Last, knowledge items of kind retire: the same call, once the item each \`movesWith\` names is marked applied. It archives the document; the user can restore it from the Knowledge page.`;
 
-const OVERLAY_TARGET = `project overlay changes (target "overlay", only for a team whose runs belong to a project: what only that project changes about the shared team — a member's model group or pool there, \`allMembers\` defaults per CLI, extra instructions for a member, overlay instruction blocks; view=team shows the overlay the run started with under \`overlay\` and the project's overlay as it stands now under \`overlayNow\` (\`active\` false when the project defaults to another team: its runs would not use an overlay, so file no O- item for it); \`location\` is the projectId; \`change\` is the overlay YAML fragment. A W- item changes the team every project shares; an O- item changes it for that project only; a P- item reaches every agent of the project, whatever team or chat)`;
+const OVERLAY_TARGET = `project overlay changes (target "overlay", only for a team whose runs belong to a project: what only that project changes about the shared team — a member's model group (\`members.<id>.settings\`) or pool (\`members.<id>.pool\`) there, \`allMembers\` defaults per CLI, extra instructions for a member (\`members.<id>.extraInstructions\`, added after its own), overlay instruction blocks (\`instructionBlocks\`); view=team shows the overlay the run started with under \`overlay\` and the project's overlay as it stands now under \`overlayNow\` (\`active\` false when the project defaults to another team: its runs would not use an overlay, so file no O- item for it); \`location\` is the projectId; \`change\` is the overlay YAML fragment in those keys: an overlay holds no \`instructions\`, \`role\` or other team key, and a fragment with one is refused. A W- item changes the team every project shares; an O- item changes it for that project only; a P- item reaches every agent of the project, whatever team or chat)`;
 
 const projectApply = (proposed: boolean): string =>
   `- Last, project items${proposed ? ' not on that card' : ''}: read view=project, then call \`${HOST_PROJECT_INSTRUCTIONS_TOOL}\` once per project with the instructions as they should read in full, every selected item for that project made in them, the \`instructionsRevision\` you read as baseRevision and those items' ids. The user sees what changes on a card and nothing is written without their Apply there. When the call answers, mark that project's items with \`${HOST_RECOMMENDATION_MARKS_TOOL}\`: applied when saved, skipped when the user rejected it, failed when it was not saved. When it answers that the card is posted instead, end your turn at once; the verdict arrives as your next message — mark that project's items then, and only then raise the next project's card. Never change the project's description, and never write its instructions any other way. If it is refused because the revision changed, read view=project again and re-apply.`;
@@ -162,7 +162,7 @@ Every team analysis reviews what the team tells its members, whether or not a ru
 }
 
 const TOOL_ECONOMY =
-  'Tool economy. Failed tool calls (`failed`, `failedToolCalls`), the same call repeated, oversized outputs, tools whose time or tokens outweighed what they returned, and turns that ran many model requests where one script (`execute`) would have made the same calls at once. A call that failed on its input, was repeated or was chosen wrongly is a finding about that tool first (Where a fix belongs), also when its refusal named the way on: ask what would have made the first call right — what the agent is told before it calls, whether one refusal names every problem, what the tool could check or report itself.';
+  'Tool economy. Failed tool calls (`failed`, `failedToolCalls`), the same call repeated, oversized outputs, tools whose time or tokens outweighed what they returned, and turns that ran many model requests where one script (`execute`) would have made the same calls at once. A call that failed on its input, was repeated or was chosen wrongly is a finding about that tool first (Where a fix belongs), also when its refusal named the way on and the call cost seconds: ask what would have made the first call right — what the agent is told before it calls, whether one refusal names every problem, what the tool could check or report itself. Then read the rows after it for what the call was sent to do, not only for a later call that passed: a retry that left out part of the input, or no retry, left that part undone, and the hotspot says what.';
 
 const INFORMATION_ACCESS =
   'Information access. A fact the agent needed but could not reach — a log, a running service, a doc, read access to a system — so it guessed or asked instead.';
@@ -211,7 +211,7 @@ function theBar(
   return `## Every proposal goes on the card
 
 The card is the one place the user acts on what you found, so every change you would propose is an item on it, however small or unsure, and your reply proposes nothing the card lacks but a fix no item here can carry:
-- every finding behind a hotspot. A cause that lies in a tool, Geniro's own or another, is an item for that tool, never a rule about it elsewhere; a hotspot with no item says in its \`why\` why no change can reach it;
+- every finding behind a hotspot. A cause that lies in a tool, Geniro's own or another, is an item for that tool, never a rule about it elsewhere; a hotspot with no item says in its \`why\` why no change can reach it, and that it cost little is no such reason;
 ${team ? '- every weak or poor instruction-quality mark: an item that fixes it — the line reworded, deleted, or moved to where it applies;\n- an earlier recommendation worth asking again (Method, Earlier recommendations);\n' : ''}- whatever you would otherwise offer in words: a task to file, something to check on the next runs, a follow-up in another repository.
 
 A change you are unsure of goes on the card with a low \`confidence\` and the doubt in its \`basis\`, never only into your reply. Each item clears this bar:
@@ -233,7 +233,7 @@ function whatToSend(
 
 1. ${summary}
 2. Then call \`${HOST_RECOMMENDATIONS_TOOL}\` ONCE with every item, costliest first${team ? `, and in \`members\` your assessment of each member${textReview ? ', and in `instructionReview` the account of your review of the text' : ''}` : ''}. Ids are ${team ? 'W-1, W-2… for team items, ' : ''}R-1, R-2… for repo items, U-1, U-2… for user items${memory ? ', M-1, M-2… for memory items' : ''}${knowledge ? ', K-1, K-2… for knowledge items' : ''}${team ? ', P-1, P-2… for project items, O-1, O-2… for overlay items and X-1, X-2… for external items' : ', P-1, P-2… for project items and X-1, X-2… for external items'}. Do not list the items${team ? ' or the marks' : ''} again in text — the user sees them as a card with checkboxes${team ? ", each member's marks and verdict beside its measured figures" : ''}. A refusal names every problem at once and keeps the card: fix them in one call with \`patch\`, never the whole card again. Record no outcome (\`${HOST_RECORD_OUTCOME_TOOL}\`) before the receipt says the card is recorded.
-3. The card is where the user decides, so it explains itself: its \`hotspots\` are where the time and money went, costliest first — each one line, then why it costs that (the mechanism, with the tool's figures), ${team ? 'the member it is about, ' : ''}and the ids of the items that address it; each item's \`impact\` gives minutes and dollars saved per run (dollars null when the runs report no cost, negative when the change adds) and its \`outcome\`, the figure it moves from what to what. The card draws the measured figures${team ? ' over every analysed run' : ''} itself and projects them with the items the user ticks.
+3. The card is where the user decides, so it explains itself: its \`hotspots\` are where the time and money went, costliest first, then what went wrong without costing time (a failed call, a result left undone) — each one line, then why it costs that (the mechanism, with the tool's figures), ${team ? 'the member it is about, ' : ''}and the ids of the items that address it; each item's \`impact\` gives minutes and dollars saved per run (dollars null when the runs report no cost, negative when the change adds) and its \`outcome\`, the figure it moves from what to what. The card draws the measured figures${team ? ' over every analysed run' : ''} itself and projects them with the items the user ticks.
 
 Then stop. Change nothing until the user applies.`;
 }
@@ -349,7 +349,7 @@ ${subAgents('view=overview')}`,
       TERRITORIES,
       ...(team ? [TEAM_ITEM_EDITS] : []),
       theBar(
-        '- Evidence: at least one cited seq with a verbatim quote from that row.\n- Counterfactual: had the change been in place, this run would have been measurably shorter, cheaper or better — say by how many minutes and dollars, from which spans, and what the next run looks like with it.\n- Generality: it holds for the next runs, not just this one, and would hold in another project or with another tool unless the item is filed for one place only. Phrase a rule as "WHEN <situation> → <action>", without the story of what happened.',
+        '- Evidence: at least one cited seq with a verbatim quote from that row.\n- Counterfactual: had the change been in place, this run would have been measurably shorter, cheaper or better — say by how many minutes and dollars, from which spans, and what the next run looks like with it. When the run lost no time to it, the minutes are 0, the dollars null, and `outcome` names what the change removes: the failed call, the misreading, or the result that was left undone.\n- Generality: it holds for the next runs, not just this one, and would hold in another project or with another tool unless the item is filed for one place only. Phrase a rule as "WHEN <situation> → <action>", without the story of what happened.',
         'A generic best practice no row of this thread bears out is not a finding: leave it out.',
         memory,
         false,
@@ -357,7 +357,7 @@ ${subAgents('view=overview')}`,
       whatToSend(
         team,
         memory,
-        'A short summary in your reply (a few sentences: where the time went, with the numbers, and the one change that matters most), citing seqs.',
+        'A short summary in your reply (a few sentences: where the time went, with the numbers, the one change that matters most, and every fix no item can carry), citing seqs.',
         knowledge,
       ),
       whenTheUserApplies(

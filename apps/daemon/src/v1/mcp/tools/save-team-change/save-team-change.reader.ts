@@ -110,6 +110,7 @@ export function readSaveTeamChangeArgs(
       }
     }),
     args,
+    { nullIsValue: ['overlayHash'] },
   );
 }
 

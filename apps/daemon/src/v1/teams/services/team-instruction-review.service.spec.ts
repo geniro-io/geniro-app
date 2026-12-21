@@ -377,6 +377,30 @@ describe('TeamInstructionReviewService', () => {
       expect(problems[0]).toContain('not in it word for word');
     });
 
+    it('refuses an overlay item whose change writes a key the overlay does not have, and takes one it has', async () => {
+      const overlay = (change: string) =>
+        teamItem('O-1', {
+          target: 'overlay',
+          location: 'p1',
+          edits: undefined,
+          change,
+        });
+
+      const problems = await problemsOf(
+        overlay('members.reviewer.instructions: Label every smoke-test PR.'),
+      );
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('O-1');
+      expect(problems[0]).toContain('members.reviewer.instructions');
+      expect(
+        await problemsOf(
+          overlay(
+            'members.reviewer.extraInstructions: Label every smoke-test PR.',
+          ),
+        ),
+      ).toEqual([]);
+    });
+
     it('names every misquote and every path that holds no text at once', async () => {
       const problems = await problemsOf(
         teamItem('W-1', {

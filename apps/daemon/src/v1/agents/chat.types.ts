@@ -1171,7 +1171,7 @@ export const RecommendationItemSchema = z.object({
     .max(12_000)
     .optional()
     .describe(
-      "Every item but a team one: the exact change — replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes. A team item leaves it out and carries `edits`",
+      "Every item but a team one: the exact change — replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes. A team item leaves it out and carries `edits`. For an overlay item, a YAML fragment in the overlay's own keys (members.<id>.extraInstructions, never instructions).",
     ),
   edits: z
     .array(TeamEditSchema)
@@ -1275,7 +1275,9 @@ export const RecommendationHotspotSchema = z.object({
     .string()
     .min(1)
     .max(160)
-    .describe('Where the time or money went, in one line'),
+    .describe(
+      'Where the time or money went, then what went wrong without costing time, in one line',
+    ),
   node: z
     .string()
     .min(1)
@@ -1376,7 +1378,7 @@ export const RecommendationsReportSchema = z.object({
     .array(RecommendationHotspotSchema)
     .max(MAX_RECOMMENDATION_HOTSPOTS)
     .describe(
-      'Where the time and money went, costliest first, and why — the card draws them over the figures the daemon measured',
+      'Where the time and money went, costliest first, then what went wrong without costing time, and why — the card draws them over the figures the daemon measured',
     ),
   items: z.array(RecommendationItemSchema).max(MAX_RECOMMENDATIONS),
   members: z

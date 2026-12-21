@@ -937,6 +937,22 @@ describe('TeamChangeService', () => {
       });
     });
 
+    it('refuses an overlay with a key a project overlay does not hold, writing nothing', async () => {
+      applies = [{ cardSeq: 3, ids: ['O-1'] }];
+
+      await expect(
+        overlaySave({
+          overlay: { members: { reviewer: { instructions: 'x' } } },
+        }),
+      ).resolves.toMatchObject({
+        error: 'OVERLAY_UNKNOWN_KEYS',
+        message: expect.stringContaining(
+          'overlay sets members.reviewer.instructions',
+        ),
+      });
+      expect(await overlayStore.get('dev-team', 'p1')).toBeNull();
+    });
+
     it('refuses an id not in the newest Apply', async () => {
       await expect(overlaySave()).resolves.toMatchObject({
         error: 'NOT_SELECTED',

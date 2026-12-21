@@ -84,6 +84,19 @@ export const Kinds: Story = {
             <b>Already in release-checklist-for-staging-and-production</b>
           </EventRow>
         </div>
+        <div className="w-[280px]">
+          <EventRow
+            icon={<Flag />}
+            time="15:05"
+            wraps
+            result={
+              <span className="text-destructive">
+                {' · '}near-duplicate of an existing entry
+              </span>
+            }>
+            Memory not saved — <b>Staging smoke checklist before a release</b>
+          </EventRow>
+        </div>
         <ReceiptRow
           outcome="no"
           verb="You denied"

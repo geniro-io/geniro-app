@@ -849,7 +849,11 @@ export function KnowledgeToolRow({
   const time = entry.at ?? null;
   if (documents.length === 0 && !searchesItself) {
     return (
-      <EventRow icon={<Icon aria-hidden="true" />} time={time} {...rowProps}>
+      <EventRow
+        icon={<Icon aria-hidden="true" />}
+        time={time}
+        wraps={entry.tool === 'knowledge_save' && entry.outcome === 'refused'}
+        {...rowProps}>
         {words}
       </EventRow>
     );

@@ -26,6 +26,10 @@ import {
 } from '../utils/card-edits';
 import { editTeam } from '../utils/edit-team';
 import { instructionAudit } from '../utils/instruction-audit';
+import {
+  unknownOverlayKeys,
+  unknownOverlayKeysRefusal,
+} from '../utils/overlay-change-keys';
 import { readTeamSource } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
 import { applyTeamEdits, type TeamEdit } from '../utils/team-edits';
@@ -181,6 +185,15 @@ export class TeamInstructionReviewService {
     for (const item of items) {
       if (item.target !== 'team') {
         problems.push(...misquotesIn(team, item));
+        const unknown =
+          item.target === 'overlay'
+            ? unknownOverlayKeys(item.change ?? '')
+            : [];
+        if (unknown.length > 0) {
+          problems.push(
+            unknownOverlayKeysRefusal(`${item.id}: \`change\``, unknown),
+          );
+        }
         continue;
       }
       const found = this.reviewItem(team, before, item);

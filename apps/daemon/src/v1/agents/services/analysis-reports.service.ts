@@ -478,6 +478,7 @@ export class AnalysisReportsService {
     const items = report.items.filter(
       (item) =>
         item.target === 'team' ||
+        item.target === 'overlay' ||
         (movesRuleIn(item) && item.sources !== undefined),
     );
     if (reviewTeamText === null || (!turn.team && items.length === 0)) {

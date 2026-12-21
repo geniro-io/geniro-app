@@ -666,7 +666,11 @@ export function MemoryToolRow({
   };
   if (handles.length === 0) {
     return (
-      <EventRow icon={<Icon aria-hidden="true" />} time={time} {...rowProps}>
+      <EventRow
+        icon={<Icon aria-hidden="true" />}
+        time={time}
+        wraps={entry.tool === 'memory_save' && entry.outcome === 'refused'}
+        {...rowProps}>
         {words}
       </EventRow>
     );

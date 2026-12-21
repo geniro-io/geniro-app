@@ -457,7 +457,7 @@ describe('knowledge_save', () => {
     );
   });
 
-  it('lets a refused save wrap on a phone, so its reason can be read, and leaves a saved one cut to a line', () => {
+  it('lets a refused save wrap on every width, so its reason can be read, and leaves a saved one cut to a line', () => {
     const rowText = () =>
       container.querySelector('[data-slot="row-text"]')?.className ?? '';
     draw(
@@ -477,6 +477,7 @@ describe('knowledge_save', () => {
       { status: 'error' },
     );
     expect(rowText()).toContain('max-sm:whitespace-normal');
+    expect(rowText().split(' ')).toContain('whitespace-normal');
     draw(
       pair(
         'knowledge_save',
@@ -492,6 +493,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(rowText()).not.toContain('max-sm:whitespace-normal');
+    expect(rowText().split(' ')).not.toContain('whitespace-normal');
   });
 
   it('stops clipping its line while the peek trigger holds keyboard focus, so the focus ring is drawn whole', () => {

@@ -443,6 +443,15 @@ describe('team instruction review, end to end', () => {
           logged.push(record);
           return Promise.resolve();
         },
+        idsWrittenBy: (chatRunId: string, cardSeq: number) =>
+          Promise.resolve(
+            logged
+              .filter(
+                (entry) =>
+                  entry.chatRunId === chatRunId && entry.cardSeq === cardSeq,
+              )
+              .flatMap((entry) => entry.recommendationIds),
+          ),
       } as unknown as TeamChangeLogDao,
       new ProjectInstructionChangeDao(em),
     );
@@ -820,6 +829,71 @@ describe('team instruction review, end to end', () => {
     ).toBe('Use pnpm only.');
   });
 
+  it('moves a rule out of the team into the overlay of a project that has none yet', async () => {
+    const RULE = 'Read the whole diff before judging it.';
+    await rm(overlayStore.pathOf('dev-team', 'p1'));
+    await orm.em
+      .fork()
+      .nativeUpdate(
+        Run,
+        { id: 'source' },
+        { projectId: 'p1', projectSource: 'explicit' },
+      );
+    const quoted = [{ path: 'members/reviewer/instructions', quote: RULE }];
+    const answer = await report({
+      items: [
+        item('W-1', {
+          location: 'reviewer',
+          finding: 'audience',
+          sources: quoted,
+          edits: [
+            {
+              find: `\n${RULE}`,
+              replace: '',
+              path: 'members/reviewer/instructions',
+            },
+          ],
+        }),
+        item('O-1', {
+          target: 'overlay',
+          location: 'p1',
+          change: `members.reviewer.extraInstructions: ${RULE}`,
+          movesWith: 'W-1',
+          sources: quoted,
+        }),
+      ],
+    });
+    expect(answer.isError, answer.text).toBe(false);
+    const { seq } = await card();
+    await press(seq, { ids: ['W-1', 'O-1'] });
+
+    await expect(save(['W-1'])).resolves.toMatchObject({
+      error: 'MOVE_RULE_FIRST',
+    });
+    const overlaid = await saveTool.call(
+      'save_team_change',
+      {
+        ids: ['O-1'],
+        overlay: { members: { reviewer: { extraInstructions: RULE } } },
+        overlayProjectId: 'p1',
+        overlayHash: null,
+      },
+      context('analysis'),
+    );
+    const overlayText = (overlaid.content[0] as { text: string }).text;
+    expect(overlaid.isError ?? false, overlayText).toBe(false);
+    expect(overlayText).toContain('"saved":true');
+
+    await expect(save(['W-1'])).resolves.toMatchObject({ saved: true });
+    expect(
+      (await library()).members.find((each) => each.id === 'reviewer')
+        ?.instructions,
+    ).toBe(BRIEF_REVIEWER);
+    expect((await overlayStore.get('dev-team', 'p1'))?.overlay).toEqual({
+      members: { reviewer: { extraInstructions: RULE } },
+    });
+  });
+
   it('writes nothing once the user rewrote the text an option changes', async () => {
     const { seq } = await filed();
     await press(seq);
@@ -991,6 +1065,15 @@ describe('team instruction review, end to end', () => {
           logged.push(record);
           return Promise.resolve();
         },
+        idsWrittenBy: (chatRunId: string, cardSeq: number) =>
+          Promise.resolve(
+            logged
+              .filter(
+                (entry) =>
+                  entry.chatRunId === chatRunId && entry.cardSeq === cardSeq,
+              )
+              .flatMap((entry) => entry.recommendationIds),
+          ),
       } as unknown as TeamChangeLogDao,
       new ProjectInstructionChangeDao(em),
     );

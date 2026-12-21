@@ -12,15 +12,20 @@ import type { ToolArgs } from '../mcp.types';
  * pass it STRICT — a misspelt `run_id` must not quietly widen a search to
  * every project, nor a misspelt field slip past a card's checks. A model routinely sends `null` for an
  * optional argument it leaves unset; reading that as absent costs nothing,
- * refusing it costs a retry.
+ * refusing it costs a retry. A field named in `nullIsValue` keeps it, since
+ * there null says something absence does not (`save_team_change`'s
+ * `overlayHash`: the project has no overlay yet).
  */
 export function readToolArgs<TQuery>(
   strictSchema: z.ZodType<TQuery>,
   args: Record<string, unknown>,
-  options: { limitsInWords?: boolean } = {},
+  options: { limitsInWords?: boolean; nullIsValue?: readonly string[] } = {},
 ): ToolArgs<TQuery> {
   const given = Object.fromEntries(
-    Object.entries(args).filter(([, value]) => value !== null),
+    Object.entries(args).filter(
+      ([key, value]) =>
+        value !== null || options.nullIsValue?.includes(key) === true,
+    ),
   );
   const worded = options.limitsInWords === true;
   const parsed = strictSchema.safeParse(

@@ -24,6 +24,8 @@ const knowledgeApi = vi.hoisted(() => ({
   readKnowledge: vi.fn(),
   createKnowledge: vi.fn(),
   updateKnowledge: vi.fn(),
+  previewKnowledgeMove: vi.fn(),
+  moveKnowledge: vi.fn(),
   listKnowledgeRevisions: vi.fn(),
   readKnowledgeRevision: vi.fn(),
   approveKnowledgeRevision: vi.fn(),
@@ -1452,7 +1454,162 @@ describe('Knowledge — a new document', () => {
     );
     await press(form, 'Save');
 
-    expect(form.textContent).toContain('This handle is taken in this place.');
+    expect(form.textContent).toContain('This handle is taken in Atlas.');
+  });
+});
+
+const movePreview = (over = {}) => ({
+  document: aKnowledgeHead(),
+  from: 'project:p1',
+  to: 'global',
+  handle: 'release-checklist',
+  unchanged: false,
+  conflict: null,
+  gains: [{ place: 'global', except: 'project:p1' }],
+  loses: [],
+  shadowedBy: [],
+  hides: [],
+  references: [],
+  ...over,
+});
+
+async function pickPlace(el: HTMLElement, label: string): Promise<void> {
+  await act(async () => {
+    el.querySelector<HTMLButtonElement>(
+      '[data-menu-trigger][aria-label="Place"]',
+    )!.click();
+  });
+  const option = [
+    ...document.querySelectorAll<HTMLElement>('[role="option"]'),
+  ].find((candidate) => candidate.textContent?.includes(label));
+  await act(async () => {
+    option!.click();
+  });
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 300);
+    });
+  });
+  await settle();
+}
+
+describe('Knowledge — moving a document from its form', () => {
+  it('shows who gains it before the save, then moves the same document and writes no new revision', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', projectId: null }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledWith({
+      id: 'd1',
+      to: 'global',
+      handle: 'release-checklist',
+    });
+    const preview = pane(el).querySelector(
+      '[data-slot="knowledge-move-preview"]',
+    );
+    expect(preview?.textContent).toContain('Moves from Atlas to Global');
+    expect(preview?.textContent).toContain(
+      'Gains access: every chat, apart from those of Atlas',
+    );
+
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: { to: 'global', rev: 7 },
+    });
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Moved to Global');
+  });
+
+  it('offers the free handle when the new place holds the same one, and moves under it', async () => {
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      async ({ handle }: { handle: string }) =>
+        movePreview(
+          handle === 'release-checklist'
+            ? {
+                conflict: {
+                  handle: 'release-checklist',
+                  suggested: 'release-checklist-2',
+                },
+              }
+            : { handle },
+        ),
+    );
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', handle: 'release-checklist-2' }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-move-conflict"]')
+        ?.textContent,
+    ).toContain(
+      'release-checklist is taken in Global; nothing there is overwritten.',
+    );
+    await press(pane(el), 'Use release-checklist-2');
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 300);
+      });
+    });
+    expect(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
+    ).toBe('release-checklist-2');
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-move-conflict"]'),
+    ).toBeNull();
+
+    await press(pane(el), 'Save');
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: {
+        to: 'global',
+        rev: 7,
+        handle: 'release-checklist-2',
+      },
+    });
+  });
+
+  it('keeps the form and names the place when the move is refused for a taken handle', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/knowledge/d1/move failed (409): {"code":"HANDLE_TAKEN","message":"taken"}',
+      ),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    await press(pane(el), 'Save');
+
+    expect(pane(el).textContent).toContain('This handle is taken in Global.');
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+  });
+
+  it('saves a text edit in place with no move', async () => {
+    knowledgeApi.updateKnowledge.mockResolvedValue(aKnowledgeHead({ rev: 8 }));
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+      'Release list',
+    );
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
+    expect(knowledgeApi.previewKnowledgeMove).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Saved as rev 8');
   });
 });
 

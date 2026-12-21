@@ -231,6 +231,20 @@ describe('resourceCardOf', () => {
     });
   });
 
+  it('reads a knowledge document card and names it so in its header', () => {
+    const card = resourceCardOf({
+      ...createInput,
+      resource: 'knowledge',
+      action: 'change',
+      name: 'release-checklist',
+      primary: 'Move',
+    });
+    expect(card).toMatchObject({ resource: 'knowledge', primary: 'Move' });
+    expect(resourceHeaderOf('claude', card!).title).toBe(
+      'claude proposes changes to knowledge document release-checklist',
+    );
+  });
+
   it('refuses an input with an unknown action or no primary label', () => {
     expect(resourceCardOf({ ...createInput, action: 'rename' })).toBeNull();
     expect(resourceCardOf({ ...createInput, primary: undefined })).toBeNull();

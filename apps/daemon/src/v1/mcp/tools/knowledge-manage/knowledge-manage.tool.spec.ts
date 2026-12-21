@@ -114,7 +114,7 @@ describe('KnowledgeManageTool', () => {
     const { tool, prepared, knowledge } = setUp(projectChat());
 
     const properties = Object.keys(
-      (tool.list(CALL)[0]?.inputSchema.properties ?? {}) as object,
+      tool.list(CALL)[0]?.inputSchema.properties ?? {},
     );
     await tool.call(
       HOST_KNOWLEDGE_MANAGE_TOOL,
@@ -133,9 +133,7 @@ describe('KnowledgeManageTool', () => {
   it('lets an ordinary chat name a team and never a project, and a team member neither', async () => {
     const ordinary = setUp(ordinaryChat());
     expect(
-      Object.keys(
-        (ordinary.tool.list(CALL)[0]?.inputSchema.properties ?? {}) as object,
-      ),
+      Object.keys(ordinary.tool.list(CALL)[0]?.inputSchema.properties ?? {}),
     ).not.toContain('project');
     const refused = await ordinary.tool.call(
       HOST_KNOWLEDGE_MANAGE_TOOL,

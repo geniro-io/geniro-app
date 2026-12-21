@@ -92,7 +92,13 @@ describe('a knowledge tool naming another place', () => {
     const { knowledge } = fakeKnowledge();
     const tool = new KnowledgeSearchTool(knowledge, gates());
 
-    expect(propertiesOf(tool)).toEqual(['query', 'limit', 'status', 'project', 'team']);
+    expect(propertiesOf(tool)).toEqual([
+      'query',
+      'limit',
+      'status',
+      'project',
+      'team',
+    ]);
     expect(tool.list(CALL)[0]?.description).toContain(
       'it can also act on another project or team',
     );

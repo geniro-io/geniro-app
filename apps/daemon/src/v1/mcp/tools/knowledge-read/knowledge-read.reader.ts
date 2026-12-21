@@ -3,6 +3,10 @@ import { z } from 'zod';
 import { leadWithCall } from '../../../../utils/tool-arg-synonyms';
 import { HOST_KNOWLEDGE_SEARCH_TOOL } from '../../../agents/chat.types';
 import { PAGE_BYTES } from '../../../agents/services/thread-reader.service';
+import type {
+  KnowledgeHead,
+  KnowledgeRevisionHeadDto,
+} from '../../../knowledge/knowledge.types';
 import {
   KNOWLEDGE_HANDLE_MAX_CHARS,
   KNOWLEDGE_READ_CALL,
@@ -10,10 +14,6 @@ import {
 } from '../../../knowledge/knowledge.types';
 import { levelOfKey } from '../../../knowledge/utils/knowledge-text';
 import { knowledgePlaceWords } from '../../../knowledge/utils/knowledge-text';
-import type {
-  KnowledgeHead,
-  KnowledgeRevisionHeadDto,
-} from '../../../knowledge/knowledge.types';
 import type { ToolArgs } from '../../mcp.types';
 import { knowledgeHitLine } from '../knowledge-mcp-tool';
 import type { NameablePlaces } from '../knowledge-place-args';

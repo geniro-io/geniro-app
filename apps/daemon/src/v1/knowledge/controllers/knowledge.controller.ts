@@ -24,12 +24,12 @@ import {
   KnowledgeListQueryDto,
   KnowledgeMovePreviewDto,
   KnowledgeMovePreviewQueryDto,
-  MoveKnowledgeDto,
   KnowledgeRemovedDto,
   KnowledgeRevisionDetailDto,
   KnowledgeRevisionListDto,
   KnowledgeRunSearchDto,
   KnowledgeRunSearchQueryDto,
+  MoveKnowledgeDto,
   RestoreKnowledgeRevisionDto,
   UpdateKnowledgeDto,
 } from '../dto/knowledge.dto';

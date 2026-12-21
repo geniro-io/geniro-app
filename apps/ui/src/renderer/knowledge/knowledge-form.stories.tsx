@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
 
+import { aKnowledgeHead } from '../__fixtures__/knowledge';
 import { useOwnLiveValue } from '../components/live-value';
 import { KnowledgeForm, type KnowledgeFormValue } from './knowledge-form';
 
@@ -61,6 +62,35 @@ export const New: Story = {
 
 export const HandleTaken: Story = {
   args: { errors: { handle: 'This handle is taken in this place.' } },
+};
+
+export const Moving: Story = {
+  args: {
+    initial: { ...VALUE, place: 'global' },
+    saved: { place: 'project:p1', handle: 'release-checklist' },
+    checkMove: async (to: string, handle: string) => ({
+      document: aKnowledgeHead(),
+      from: 'project:p1',
+      to,
+      handle,
+      unchanged: false,
+      conflict: { handle, suggested: `${handle}-2` },
+      gains: [{ place: 'global', except: 'project:p1' }],
+      loses: [],
+      shadowedBy: [],
+      hides: [],
+      references: [
+        {
+          kind: 'document' as const,
+          label: 'Deploy guide',
+          id: 'd9',
+          readers: 'project:p1',
+          before: 'all' as const,
+          after: 'none' as const,
+        },
+      ],
+    }),
+  },
 };
 
 export const TitleMissing: Story = {

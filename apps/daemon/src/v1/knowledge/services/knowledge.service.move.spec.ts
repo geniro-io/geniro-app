@@ -57,8 +57,10 @@ describe('KnowledgeService — moving a document in place', () => {
     }
     return outcome.document;
   };
-  const seen = async (place: typeof NOWHERE, handle: string) =>
-    (await knowledge.read(place, handle)).kind === 'found';
+  const seen = async (
+    place: { projectId: string | null; teamSlug: string | null },
+    handle: string,
+  ) => (await knowledge.read(place, handle)).kind === 'found';
   const watchEvents = () => {
     const seenEvents: KnowledgeChangedEvent[] = [];
     const bus = (

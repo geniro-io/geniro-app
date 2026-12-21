@@ -17,7 +17,6 @@ import { ResourceCardService } from './resource-card.service';
 const TEAM = `team:${SHARED_TEAM}`;
 const TEAM_IN_A = { projectId: PROJECT_A, teamSlug: SHARED_TEAM };
 const CHAT_IN_B = { projectId: PROJECT_B, teamSlug: null };
-const PRESS = { runId: 'run-1', requestId: 'req-1' };
 
 describe('KnowledgeManageCard', () => {
   let world: Awaited<ReturnType<typeof knowledgeWorld>>;
@@ -50,8 +49,7 @@ describe('KnowledgeManageCard', () => {
     }
     return answer.card;
   };
-  const write = (prepared: HostResourceCard) =>
-    card.write(prepared.plan, PRESS);
+  const write = (prepared: HostResourceCard) => card.write(prepared.plan);
 
   beforeEach(async () => {
     world = await knowledgeWorld();

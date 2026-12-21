@@ -356,7 +356,9 @@ export function Knowledge({
   const refuseField = (err: unknown): void => {
     const code = daemonErrorCode(err);
     if (code === 'HANDLE_TAKEN') {
-      setFormErrors({ handle: 'This handle is taken in this place.' });
+      setFormErrors({
+        handle: `This handle is taken in ${placeLabel(form.get().place, places)}.`,
+      });
     } else if (code === 'KNOWLEDGE_STALE') {
       setStale(true);
     } else {
@@ -389,6 +391,20 @@ export function Knowledge({
     }
   };
 
+  const checkMove = useLatestCallback(
+    (to: string, handle: string) => {
+      if (apis === null || document === null) {
+        return Promise.reject(new Error('No document is open.'));
+      }
+      return apis.knowledge.previewKnowledgeMove({
+        id: document.id,
+        to,
+        handle,
+      });
+    },
+    [apis, document],
+  );
+
   const save = async (): Promise<void> => {
     if (apis === null || document === null) {
       return;
@@ -396,18 +412,43 @@ export function Knowledge({
     setBusy(true);
     try {
       const value = form.get();
-      const saved = await apis.knowledge.updateKnowledge({
-        id: document.id,
-        updateKnowledgeDto: {
-          rev: document.rev,
-          title: value.title,
-          whenToRead: value.whenToRead,
-          body: value.body,
-          handle: value.handle,
-        },
-      });
-      await openDocument(saved.id);
-      setNotice(`Saved as rev ${saved.rev}`);
+      const handle = value.handle.trim();
+      const refiled =
+        value.place !== document.place || handle !== document.handle;
+      const rewritten =
+        value.title !== document.title ||
+        value.whenToRead !== document.whenToRead ||
+        value.body !== document.body;
+      if (refiled) {
+        await apis.knowledge.moveKnowledge({
+          id: document.id,
+          moveKnowledgeDto: {
+            to: value.place,
+            rev: document.rev,
+            ...(handle === document.handle ? {} : { handle }),
+          },
+        });
+      }
+      const saved = rewritten
+        ? await apis.knowledge.updateKnowledge({
+            id: document.id,
+            updateKnowledgeDto: {
+              rev: document.rev,
+              title: value.title,
+              whenToRead: value.whenToRead,
+              body: value.body,
+              handle,
+            },
+          })
+        : null;
+      await openDocument(document.id);
+      setNotice(
+        saved !== null
+          ? `Saved as rev ${saved.rev}${refiled ? ` in ${placeLabel(value.place, places)}` : ''}`
+          : refiled
+            ? `Moved to ${placeLabel(value.place, places)}`
+            : 'Nothing changed',
+      );
     } catch (err: unknown) {
       refuseField(err);
     } finally {
@@ -600,6 +641,12 @@ export function Knowledge({
               errors={formErrors}
               onEdit={() => setFormErrors(clearErrors)}
               onSubmit={() => void (isNew ? create() : save())}
+              saved={
+                isNew || document === null
+                  ? null
+                  : { place: document.place, handle: document.handle }
+              }
+              checkMove={checkMove}
             />
           </div>
         </div>

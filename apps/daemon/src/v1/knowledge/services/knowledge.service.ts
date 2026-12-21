@@ -71,17 +71,15 @@ import {
   type KnowledgeItemOutcome,
   type KnowledgeItemWrite,
   type KnowledgeList,
+  type KnowledgeListQuery,
   type KnowledgeManageInput,
   type KnowledgeManageOutcome,
   type KnowledgeMovePreview,
   type KnowledgeMovePreviewQuery,
-  type KnowledgeReference,
-  type KnowledgeReferenceSource,
-  type KnowledgeStatus,
-  type KnowledgeTeamTexts,
-  type KnowledgeListQuery,
   type KnowledgePatch,
   type KnowledgeRead,
+  type KnowledgeReference,
+  type KnowledgeReferenceSource,
   type KnowledgeRefusal,
   type KnowledgeRefusalCode,
   type KnowledgeRevisionDetail,
@@ -91,9 +89,10 @@ import {
   type KnowledgeSaveInput,
   type KnowledgeSaveOutcome,
   type KnowledgeSearchResult,
+  type KnowledgeStatus,
+  type KnowledgeTeamTexts,
   type KnowledgeWriteOutcome,
 } from '../knowledge.types';
-import { firstHeadOf } from '../utils/knowledge-outcome';
 import {
   audienceChange,
   mentionsHandle,
@@ -107,6 +106,7 @@ import {
   knowledgeDiff,
   knowledgeExportMarkdown,
 } from '../utils/knowledge-export';
+import { firstHeadOf } from '../utils/knowledge-outcome';
 import {
   applyEdits,
   firstHiddenLine,

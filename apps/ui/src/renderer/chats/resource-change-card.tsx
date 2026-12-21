@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Download,
   FileText,
   FolderPlus,
@@ -66,7 +67,8 @@ export type ResourceCardResource =
   | 'team'
   | 'plugin'
   | 'settings'
-  | 'mcp_server';
+  | 'mcp_server'
+  | 'knowledge';
 export type ResourceCardAction =
   'create' | 'change' | 'delete' | 'import' | 'export';
 type ChangeTag = 'added' | 'changed' | 'removed';
@@ -166,6 +168,7 @@ const RESOURCE_NOUNS: Readonly<Record<ResourceCardResource, string>> = {
   plugin: 'plugin',
   settings: 'settings',
   mcp_server: 'MCP server',
+  knowledge: 'knowledge document',
 };
 const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'project',
@@ -175,6 +178,7 @@ const RESOURCE_KINDS: readonly ResourceCardResource[] = [
   'plugin',
   'settings',
   'mcp_server',
+  'knowledge',
 ];
 const RESOURCE_ACTIONS: readonly ResourceCardAction[] = [
   'create',
@@ -535,6 +539,7 @@ const RESOURCE_ICON_OF: Readonly<Partial<Record<string, LucideIcon>>> = {
   'mcp_server:create': Plug,
   'mcp_server:change': Plug,
   'mcp_server:import': Plug,
+  'knowledge:change': BookOpen,
 };
 const ACTION_ICON_OF: Readonly<Record<ResourceCardAction, LucideIcon>> = {
   create: FolderPlus,

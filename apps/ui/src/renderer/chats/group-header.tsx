@@ -407,7 +407,7 @@ export const GroupHeader = memo(function GroupHeader({
                   and a folder path on its own does not say it. */}
               <p className="m-0 pt-0.5 text-xs leading-snug text-muted-foreground">
                 {group.autoCwd === null
-                  ? 'Pick a folder and every new chat you start in it lands in this group.'
+                  ? `${macOnly ? 'Choose a folder on your Mac' : 'Pick a folder'} and every new chat you start in it lands in this group.`
                   : `New chats started in this folder land here.${macOnly ? ' Change it on your Mac.' : ''}`}
               </p>
               {group.autoCwd === null ? (

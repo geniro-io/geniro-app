@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type * as remoteRemoteSessionModule from '../remote/remote-session';
+import { runtime } from '../__tests__/remote-runtime';
 import {
   DIRECTORY_BROWSE,
   directoryMenuGroups,
@@ -11,11 +11,11 @@ import {
   shortenPath,
 } from './directory-select';
 
-const runtime = vi.hoisted(() => ({ remote: false }));
-vi.mock('../remote/remote-session', async (importOriginal) => ({
-  ...(await importOriginal<typeof remoteRemoteSessionModule>()),
-  isRemoteRuntime: () => runtime.remote,
-}));
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 const menuGroups = (remote: boolean) => {
   runtime.remote = remote;

@@ -225,6 +225,89 @@ describe('GroupHeader options menu', () => {
     expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-clear' });
   });
 
+  it('says where the folder is chosen when the group has none, on a phone only', () => {
+    const onCommand = vi.fn();
+    runtime.remote = true;
+    const phone = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      phone
+        .querySelector<HTMLButtonElement>(
+          `[aria-label="Group options for ${GROUP.name}"]`,
+        )!
+        .click();
+    });
+    expect(phone.textContent).toContain(
+      'Choose a folder on your Mac and every new chat you start in it lands in this group.',
+    );
+    expect(phone.textContent).not.toContain('Pick a folder');
+  });
+
+  it('keeps the Mac’s folder chooser live, with its line about picking a folder', () => {
+    const onCommand = vi.fn();
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        `[aria-label="Group options for ${GROUP.name}"]`,
+      )!.click();
+    });
+    expect(el.textContent).toContain(
+      'Pick a folder and every new chat you start in it lands in this group.',
+    );
+    const choose = buttonNamed(el, 'Choose folder…');
+    expect(choose.disabled).toBe(false);
+    expect(choose.textContent).not.toContain('On your Mac');
+    act(() => {
+      choose.click();
+    });
+    expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-folder' });
+  });
+
+  it('keeps choosing another folder live on the Mac', () => {
+    const onCommand = vi.fn();
+    const el = render(
+      <GroupHeader
+        group={{ ...GROUP, autoCwd: '/Users/x/app' }}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        `[aria-label="Group options for ${GROUP.name}"]`,
+      )!.click();
+    });
+    const another = el.querySelector<HTMLButtonElement>(
+      `[aria-label="Choose another folder for ${GROUP.name}"]`,
+    )!;
+    expect(another.disabled).toBe(false);
+    act(() => {
+      another.click();
+    });
+    expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-folder' });
+    expect(el.textContent).not.toContain('Change it on your Mac.');
+  });
+
   it('files every run of a team into the group, by picking it', () => {
     // The second auto-file rule, and the one a folder cannot express: a team
     // graph runs over many repositories, so nothing about WHERE it started

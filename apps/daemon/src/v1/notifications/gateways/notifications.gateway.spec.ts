@@ -184,13 +184,13 @@ describe('NotificationsGateway', () => {
     const to = vi.fn();
     gw.afterInit({ emit, to } as unknown as Server);
 
-    snapshots.replace({ revision: 'r1', settings: {} as never });
+    snapshots.announce();
     expect(emit).toHaveBeenCalledWith('app_settings_changed', {});
     expect(to).not.toHaveBeenCalled();
 
     gw.onModuleDestroy();
     emit.mockClear();
-    snapshots.replace({ revision: 'r2', settings: {} as never });
+    snapshots.announce();
     expect(emit).not.toHaveBeenCalled();
   });
 

@@ -213,11 +213,14 @@ export function useVisibleViewport(): void {
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
     write();
+    const themes = new MutationObserver(write);
+    themes.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     viewport.addEventListener('resize', write);
     viewport.addEventListener('scroll', write);
     document.addEventListener('focusin', write);
     return () => {
       cancelAnimationFrame(frame);
+      themes.disconnect();
       viewport.removeEventListener('resize', write);
       viewport.removeEventListener('scroll', write);
       document.removeEventListener('focusin', write);

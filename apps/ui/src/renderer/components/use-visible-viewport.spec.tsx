@@ -64,6 +64,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--keyboard-actions-lift');
   document.documentElement.style.removeProperty('--keyboard-actions-ground');
   document.documentElement.removeAttribute('data-keyboard-actions-docked');
+  document.documentElement.removeAttribute('data-theme');
 });
 
 function Probe(): null {
@@ -309,6 +310,25 @@ describe('useVisibleViewport', () => {
     });
 
     expect(rootValue('--keyboard-actions-ground')).toBe(painted);
+  });
+
+  it('paints the row again in the new ground when the theme changes with the keyboard up', async () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
+    const card = field.parentElement!;
+    card.style.backgroundColor = 'rgb(33, 33, 33)';
+    act(() => {
+      field.focus();
+    });
+
+    card.style.backgroundColor = 'rgb(255, 255, 255)';
+    await act(async () => {
+      document.documentElement.setAttribute('data-theme', 'light');
+      await Promise.resolve();
+    });
+
+    expect(rootValue('--keyboard-actions-ground')).toBe('rgb(255, 255, 255)');
   });
 
   it('leaves the ground to the page when nothing under the row paints one', () => {

@@ -1027,6 +1027,68 @@ describe('McpServerRuntime.check — the Check press', () => {
   });
 });
 
+describe('McpServerRuntime.check — a check the press took over', () => {
+  /** A server whose every answer takes 400 ms, and the Add-style check that begins on it before any press. */
+  async function slowAdd(h: Harness) {
+    const offers: LoopbackMcpOffers = { tools: ['echo', 'add'], delayMs: 400 };
+    const live = await serve(offers);
+    await putServer(h.store, null, 'slow', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    const pool = pools.at(-1);
+    if (pool === undefined) {
+      throw new Error('the harness made no pool');
+    }
+    const add = h.runtime.check(null, 'slow');
+    await vi.waitFor(() => expect(live.connects()).toBe(1));
+    return { add, pool, live };
+  }
+
+  async function knownTools(h: Harness): Promise<unknown> {
+    return h.runtime.knownList(
+      await h.runtime.launch(null, 'slow', '/work'),
+      'tools',
+    );
+  }
+
+  it("leaves the press's failure as it is when the Add's check answers after it", async () => {
+    const h = harness();
+    const { add, pool } = await slowAdd(h);
+    pool.connectTimeoutMs = 150;
+
+    await h.runtime.check(null, 'slow', undefined, { press: true });
+    const failed = await stateOf(h, null, 'slow');
+    expect(failed).toMatchObject({ status: 'failed' });
+
+    await add;
+
+    expect(await stateOf(h, null, 'slow')).toEqual(failed);
+    expect(await knownTools(h)).toBeNull();
+  });
+
+  it("shows nothing of the Add's check that answers before the press has, and then the press's own outcome", async () => {
+    const h = harness();
+    const { add, pool } = await slowAdd(h);
+    pool.connectTimeoutMs = 1_200;
+
+    const press = h.runtime.check(null, 'slow', undefined, { press: true });
+    await add;
+
+    expect(await stateOf(h, null, 'slow')).toMatchObject({
+      status: 'not_checked',
+      inventory: null,
+    });
+    expect(await knownTools(h)).toBeNull();
+    await press;
+    expect(await stateOf(h, null, 'slow')).toMatchObject({
+      status: 'ready',
+      inventory: { tools: 2 },
+    });
+  });
+});
+
 describe('McpServerRuntime.forget', () => {
   it('drops what a check found of a server, so it reads as not checked', async () => {
     const h = harness();

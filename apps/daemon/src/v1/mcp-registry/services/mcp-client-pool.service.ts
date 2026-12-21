@@ -89,6 +89,21 @@ interface Entry {
   connecting: boolean;
 }
 
+/** What a use asks of the pool besides the work itself. */
+export interface McpUseOptions<T> {
+  listOnly?: boolean;
+  /** The user's own press: a connect still under way is not joined, but taken over. */
+  fresh?: boolean;
+  /**
+   * What the use leaves behind (the lists it read, what the server offers),
+   * handed the work's value. It runs just before the outcome is recorded and
+   * only while this connection is still the one its key uses: a connect a fresh
+   * use took over, or one a close ended, leaves nothing and records nothing,
+   * whichever of the two finishes first.
+   */
+  keep?: (value: T) => void;
+}
+
 /**
  * One SDK client per registry server — per server AND folder for a command
  * server, whose process runs in the thread's folder — opened on first use and
@@ -125,7 +140,7 @@ export class McpClientPool implements OnApplicationShutdown {
   async use<T>(
     launch: McpServerLaunch,
     work: (client: Client, generation: number) => Promise<T>,
-    options: { listOnly?: boolean; fresh?: boolean } = {},
+    options: McpUseOptions<T> = {},
   ): Promise<T> {
     const entry = this.entryFor(launch, options.fresh === true);
     if (options.listOnly !== true) {
@@ -138,7 +153,10 @@ export class McpClientPool implements OnApplicationShutdown {
       const client = await entry.client;
       connected = true;
       const value = await work(client, entry.generation);
-      this.record(launch, null);
+      if (this.entries.get(launch.key) === entry) {
+        options.keep?.(value);
+        this.record(launch, null);
+      }
       return value;
     } catch (thrown) {
       const error = (connected ? answeredError(thrown) : null) ?? thrown;

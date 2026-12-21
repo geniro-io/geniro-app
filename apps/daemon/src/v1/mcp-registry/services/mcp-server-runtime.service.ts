@@ -530,10 +530,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         }
       }
     }
-    if (inventory === null) {
+    if (inventory === null && this.pool.lastOutcome(launch.id)?.ok === false) {
       this.inventories.delete(launch.id);
-    } else {
-      this.inventories.set(launch.id, { revision: launch.revision, inventory });
     }
     this.keepOutcome(launch.id);
     await this.settleIfRefused(launch.id);
@@ -551,7 +549,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     );
   }
 
-  /** Connect, list what the server offers and keep the lists; null when it cannot be reached. */
+  /**
+   * Connect and list what the server offers; null when it cannot be reached.
+   * The lists and the inventory are kept by the pool's `keep`, so a connect a
+   * press took over, which answers after the press's own, leaves neither.
+   */
   private reach(
     launch: McpServerLaunch,
     fresh: boolean,
@@ -559,32 +561,40 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     return this.pool
       .use(
         launch,
-        async (client) => {
+        async (client): Promise<OfferedLists> => {
           const offers = client.getServerCapabilities() ?? {};
-          const extensions = Object.keys(offers.extensions ?? {});
           const [tools, prompts, resources] = await Promise.all([
             offers.tools ? allTools(client) : null,
             offers.prompts ? client.listPrompts() : null,
             offers.resources ? client.listResources() : null,
           ]);
-          this.rememberList(launch, 'tools', tools ?? []);
-          if (prompts !== null) {
-            this.rememberList(launch, 'prompts', prompts);
-          }
-          if (resources !== null) {
-            this.rememberList(launch, 'resources', resources);
-          }
-          this.rememberList(launch, 'extensions', extensions);
           return {
-            tools: tools?.length ?? 0,
-            prompts: prompts?.prompts.length ?? 0,
-            resources: resources?.resources.length ?? 0,
-            extensions,
+            tools,
+            prompts,
+            resources,
+            extensions: Object.keys(offers.extensions ?? {}),
           };
         },
-        { listOnly: true, fresh },
+        {
+          listOnly: true,
+          fresh,
+          keep: (lists) => {
+            this.rememberList(launch, 'tools', lists.tools ?? []);
+            if (lists.prompts !== null) {
+              this.rememberList(launch, 'prompts', lists.prompts);
+            }
+            if (lists.resources !== null) {
+              this.rememberList(launch, 'resources', lists.resources);
+            }
+            this.rememberList(launch, 'extensions', lists.extensions);
+            this.inventories.set(launch.id, {
+              revision: launch.revision,
+              inventory: inventoryOfLists(lists),
+            });
+          },
+        },
       )
-      .catch(() => null);
+      .then(inventoryOfLists, () => null);
   }
 
   /** The OAuth token a launch sent when the server answered it with a 401, else null. */
@@ -802,6 +812,23 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       extensions: stringsOf(this.lists.known(id, definition, 'extensions')),
     };
   }
+}
+
+/** What one connection listed: null where the server offers none of that kind. */
+interface OfferedLists {
+  tools: Awaited<ReturnType<typeof allTools>> | null;
+  prompts: Awaited<ReturnType<Client['listPrompts']>> | null;
+  resources: Awaited<ReturnType<Client['listResources']>> | null;
+  extensions: string[];
+}
+
+function inventoryOfLists(lists: OfferedLists): McpServerInventory {
+  return {
+    tools: lists.tools?.length ?? 0,
+    prompts: lists.prompts?.prompts.length ?? 0,
+    resources: lists.resources?.resources.length ?? 0,
+    extensions: lists.extensions,
+  };
 }
 
 /** How many entries a kept list result holds under `key`. */

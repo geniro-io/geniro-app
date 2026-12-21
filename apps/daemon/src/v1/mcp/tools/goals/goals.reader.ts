@@ -23,6 +23,9 @@ export const GOAL_SYNONYMS: ArgSynonyms = { title: 'text' };
 /** `record_outcome`'s word for how something ended, taken on `complete`. */
 export const GOAL_ENDING_SYNONYMS: ArgSynonyms = { outcome: 'status' };
 
+const GOALS_EXAMPLE =
+  '{"action":"add","goals":[{"text":"The migration is shipped","source":"agent"}]}';
+
 export const GOAL_ACTIONS = [
   'list',
   'set',
@@ -121,7 +124,9 @@ export function readGoals(
   if (!renamed.ok) {
     return { error: renamed.error };
   }
-  const read = readToolArgs(GoalsArgsSchema, renamed.args);
+  const read = readToolArgs(GoalsArgsSchema, renamed.args, {
+    example: GOALS_EXAMPLE,
+  });
   if (!read.ok) {
     return { error: read.error };
   }

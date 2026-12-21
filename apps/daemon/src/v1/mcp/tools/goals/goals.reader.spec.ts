@@ -145,6 +145,22 @@ describe('readGoals', () => {
     expect(goals.items.required).toEqual(['source']);
   });
 
+  it('refuses a title sent beside the action with one line that names it, what the tool takes and a call it accepts', () => {
+    const read = readGoals({ action: 'add', title: 'Ship the migration' });
+    expect(read).toEqual({
+      error: expect.stringMatching(
+        /^unknown argument 'title' — this tool takes 'action', 'goals', 'id', 'text', 'status', 'evidence'; for example \{.*\}$/,
+      ),
+    });
+    const error = 'error' in read ? read.error : '';
+    expect(error).not.toContain('\n');
+    const example = JSON.parse(error.slice(error.indexOf('for example ') + 12));
+    expect(readGoals(example)).toEqual({
+      action: 'add',
+      goals: [{ text: 'The migration is shipped', source: 'agent' }],
+    });
+  });
+
   it('refuses what an action lacks, a blank evidence and unknown arguments', () => {
     const error = (args: Record<string, unknown>): string => {
       const read = readGoals(args);

@@ -4,4 +4,4 @@
 
 ### Fixed
 
-- A chat no longer says a Claude connector such as TickTick is still starting when Geniro already gives that same service to the chat
+- A chat no longer says a Claude connector is still starting when Geniro already gives that same server to the chat: the connector must be linked to a working Geniro server, so a server that only has a similar name is still named

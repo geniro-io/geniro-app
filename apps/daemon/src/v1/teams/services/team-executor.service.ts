@@ -8384,6 +8384,7 @@ export class TeamExecutorService
               token: mcpEndpoint.token,
               names: gateway.servers,
               toolsHidden: geniroTools === 'code',
+              sameServers: gateway.sameServers,
             });
       const sameServers = gatewaySameServerPrompt(
         mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],

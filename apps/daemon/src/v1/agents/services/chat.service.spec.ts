@@ -15486,6 +15486,27 @@ describe('ChatService — approval modes (parity M1)', () => {
     expect(startArg.mcpDisabled).toEqual(['linear']);
   });
 
+  it('hands the turn the CLI copies the registry confirms beside a server it is offered', async () => {
+    const gateway = new McpGatewayDirectory();
+    gateway.use({
+      forTurn: async () => ({
+        servers: ['linear'],
+        cliOff: [],
+        sameServers: [{ server: 'linear', copies: ['claude.ai Linear'] }],
+      }),
+      forPlace: () => Promise.resolve({ servers: [], cliOff: [] }),
+    });
+    const { service, claude } = setup({ mcpGateway: gateway });
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    await service.sendMessage(run.id, 'hi');
+
+    const startArg = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+    expect(startArg.mcpGateway?.[0]).toMatchObject({
+      serverName: 'geniro_linear',
+      copies: ['claude.ai Linear'],
+    });
+  });
+
   it('tells the thread when a Geniro server is left out of its turn, with the way to the setting', async () => {
     const gateway = new McpGatewayDirectory();
     gateway.use({

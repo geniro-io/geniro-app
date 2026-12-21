@@ -558,13 +558,20 @@ describe('holding the first prompt until the MCP servers are up', () => {
 });
 
 describe('a pending server the turn already has through Geniro', () => {
-  const pendingOnly =
-    (...names: string[]) =>
+  const TICKTICK = [
+    { copy: 'claude.ai TickTick', serverName: 'geniro_ticktick' },
+  ];
+
+  const rows =
+    (
+      pending: readonly string[],
+      connected: readonly string[] = ['geniro_ticktick'],
+    ) =>
     (id: string) =>
-      reply(
-        id,
-        names.map((name) => ({ name, status: 'pending' })),
-      );
+      reply(id, [
+        ...connected.map((name) => ({ name, status: 'connected' })),
+        ...pending.map((name) => ({ name, status: 'pending' })),
+      ]);
 
   const noticeOf = (events: readonly AgentEvent[]) => {
     const notice = events[0];
@@ -574,21 +581,19 @@ describe('a pending server the turn already has through Geniro', () => {
     return notice;
   };
 
-  it('says nothing when the only server left starting is the claude.ai copy of a Geniro one', async () => {
-    const g = gate(pendingOnly('claude.ai TickTick'), {
-      gatewayServerNames: ['geniro_ticktick'],
-    });
+  it('says nothing when the only server left starting is the confirmed copy of a working Geniro one', async () => {
+    const g = gate(rows(['claude.ai TickTick']), { servedCopies: TICKTICK });
 
     await g.driver.awaitPromptReady(g.io);
 
     expect(g.events).toEqual([]);
   });
 
-  it('waits exactly as long as it does with no gateway', async () => {
-    const alone = gate(pendingOnly('claude.ai TickTick'));
+  it('waits exactly as long as it does with no confirmed copy', async () => {
+    const alone = gate(rows(['claude.ai TickTick']));
     await alone.driver.awaitPromptReady(alone.io);
-    const served = gate(pendingOnly('claude.ai TickTick'), {
-      gatewayServerNames: ['geniro_ticktick'],
+    const served = gate(rows(['claude.ai TickTick']), {
+      servedCopies: TICKTICK,
     });
 
     await served.driver.awaitPromptReady(served.io);
@@ -598,9 +603,9 @@ describe('a pending server the turn already has through Geniro', () => {
     expect(served.polls).toBe(alone.polls);
   });
 
-  it('names only the servers Geniro does not serve', async () => {
-    const g = gate(pendingOnly('claude.ai TickTick', 'claude.ai Linear'), {
-      gatewayServerNames: ['geniro_ticktick'],
+  it('names only the servers no confirmed copy covers', async () => {
+    const g = gate(rows(['claude.ai TickTick', 'claude.ai Linear']), {
+      servedCopies: TICKTICK,
     });
 
     await g.driver.awaitPromptReady(g.io);
@@ -611,9 +616,21 @@ describe('a pending server the turn already has through Geniro', () => {
     expect(notice.message).not.toContain('TickTick');
   });
 
+  it('still names a server whose name only resembles a Geniro one', async () => {
+    const g = gate(rows(['qa_echo'], ['geniro_qa-echo']), {
+      servedCopies: TICKTICK,
+    });
+
+    await g.driver.awaitPromptReady(g.io);
+
+    expect(noticeOf(g.events).message).toContain('qa_echo');
+  });
+
   it('still names the Geniro server itself while it is the one starting', async () => {
-    const g = gate(pendingOnly('geniro_ticktick'), {
-      gatewayServerNames: ['geniro_ticktick'],
+    const g = gate(rows(['geniro_ticktick'], ['geniro_geniro-ticktick']), {
+      servedCopies: [
+        { copy: 'claude.ai TickTick', serverName: 'geniro_geniro-ticktick' },
+      ],
     });
 
     await g.driver.awaitPromptReady(g.io);
@@ -621,10 +638,29 @@ describe('a pending server the turn already has through Geniro', () => {
     expect(noticeOf(g.events).message).toContain('geniro_ticktick');
   });
 
+  it.each([
+    [
+      'failed',
+      (id: string) =>
+        reply(id, [
+          { name: 'geniro_ticktick', status: 'failed' },
+          { name: 'claude.ai TickTick', status: 'pending' },
+        ]),
+    ],
+    ['absent from the reading', rows(['claude.ai TickTick'], [])],
+  ])(
+    'still names the copy while the Geniro server is %s',
+    async (_state, answer) => {
+      const g = gate(answer, { servedCopies: TICKTICK });
+
+      await g.driver.awaitPromptReady(g.io);
+
+      expect(noticeOf(g.events).message).toContain('claude.ai TickTick');
+    },
+  );
+
   it('draws the notice that remains as a quiet captioned line', async () => {
-    const g = gate(pendingOnly('claude.ai Linear'), {
-      gatewayServerNames: ['geniro_ticktick'],
-    });
+    const g = gate(rows(['claude.ai Linear']), { servedCopies: TICKTICK });
 
     await g.driver.awaitPromptReady(g.io);
 

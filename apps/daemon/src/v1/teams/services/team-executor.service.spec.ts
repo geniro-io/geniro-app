@@ -16570,6 +16570,34 @@ describe('TeamExecutorService — agent calls', () => {
       expect([...claude.starts, ...cursor.starts]).toHaveLength(2);
     });
 
+    it('hands a member’s turn the CLI copies the registry confirms beside a server it is offered', async () => {
+      const gateway = new McpGatewayDirectory();
+      gateway.use({
+        forTurn: () =>
+          Promise.resolve({
+            servers: ['linear'],
+            cliOff: [],
+            sameServers: [{ server: 'linear', copies: ['claude.ai Linear'] }],
+          }),
+        forPlace: () => Promise.resolve(READY_GATEWAY_ANSWER),
+      });
+      const { service, claude } = setup(4870, { mcpGateway: gateway });
+      await service.startRun({
+        slug: 'confirmed-copies',
+        team: CALL_WF,
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(claude.starts[0]!.input.mcpGateway?.[0]).toMatchObject({
+        serverName: 'geniro_linear',
+        copies: ['claude.ai Linear'],
+      });
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+    });
+
     describe('a stop while a turn is still being prepared', () => {
       it('ends the run at once and launches no process when the lead was still being prepared', async () => {
         const { gateway, release } = gatewayBlockedAt(1);

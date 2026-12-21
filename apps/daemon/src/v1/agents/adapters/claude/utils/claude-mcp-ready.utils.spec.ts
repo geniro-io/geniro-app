@@ -5,7 +5,7 @@ import {
   mcpStatusRequestLine,
   pendingMcpServers,
   readMcpStatusReply,
-  withoutGatewayServed,
+  withoutServedCopies,
 } from './claude-mcp-ready.utils';
 
 /**
@@ -187,46 +187,64 @@ describe('the reading’s fingerprint', () => {
 });
 
 describe('which pending servers the turn already has through Geniro', () => {
-  it('drops the claude.ai connector of a service Geniro serves as geniro_<name>', () => {
+  const TICKTICK = {
+    copy: 'claude.ai TickTick',
+    serverName: 'geniro_ticktick',
+  };
+  const connected = (name: string) => ({ name, status: 'connected' });
+
+  it('drops a CLI copy the registry confirms is a Geniro server whose row is connected', () => {
     expect(
-      withoutGatewayServed(['claude.ai TickTick'], ['geniro_ticktick']),
+      withoutServedCopies(
+        ['claude.ai TickTick'],
+        [TICKTICK],
+        [connected('geniro_ticktick'), connected('geniro')],
+      ),
     ).toEqual([]);
   });
 
-  it('matches a connector by its name once spaces, case and dashes are set aside', () => {
+  it('keeps a server of a similar name that no confirmed link ties to a Geniro server', () => {
     expect(
-      withoutGatewayServed(
-        ['claude.ai Google Calendar', 'claude.ai Linear'],
-        ['geniro_google-calendar', 'geniro_ticktick'],
+      withoutServedCopies(
+        ['qa_echo', 'claude.ai Linear'],
+        [TICKTICK],
+        [connected('geniro_qa-echo'), connected('geniro_ticktick')],
       ),
-    ).toEqual(['claude.ai Linear']);
+    ).toEqual(['qa_echo', 'claude.ai Linear']);
   });
 
-  it('drops a CLI copy of the same service by its bare name', () => {
-    expect(withoutGatewayServed(['node_repl'], ['geniro_node-repl'])).toEqual(
-      [],
-    );
-  });
-
-  it('keeps a server whose name Geniro does not serve', () => {
+  it('never hides a pending geniro_<name>, whatever else the turn is given', () => {
     expect(
-      withoutGatewayServed(
-        ['claude.ai TickTick', 'claude.ai Wispr Flow'],
-        ['geniro_ticktick', 'geniro_wispr'],
+      withoutServedCopies(
+        ['geniro_ticktick'],
+        [
+          { copy: 'geniro_ticktick', serverName: 'geniro_geniro-ticktick' },
+          TICKTICK,
+        ],
+        [connected('geniro_geniro-ticktick'), connected('geniro_ticktick')],
       ),
-    ).toEqual(['claude.ai Wispr Flow']);
-  });
-
-  it('keeps the Geniro server itself while it is the one still dialling', () => {
-    expect(
-      withoutGatewayServed(['geniro_ticktick'], ['geniro_ticktick']),
     ).toEqual(['geniro_ticktick']);
   });
 
-  it('keeps every server when the turn has no gateway', () => {
-    expect(withoutGatewayServed(['claude.ai TickTick'], [])).toEqual([
-      'claude.ai TickTick',
-    ]);
+  it.each([
+    ['failed', [{ name: 'geniro_ticktick', status: 'failed' }]],
+    ['still pending', [{ name: 'geniro_ticktick', status: 'pending' }]],
+    ['needing sign-in', [{ name: 'geniro_ticktick', status: 'needs-auth' }]],
+    ['missing from the reading', []],
+  ])('keeps the copy while the Geniro server is %s', (_state, reading) => {
+    expect(
+      withoutServedCopies(['claude.ai TickTick'], [TICKTICK], reading),
+    ).toEqual(['claude.ai TickTick']);
+  });
+
+  it('keeps every server when the registry confirms no copy', () => {
+    expect(
+      withoutServedCopies(
+        ['claude.ai TickTick'],
+        [],
+        [connected('geniro_ticktick')],
+      ),
+    ).toEqual(['claude.ai TickTick']);
   });
 });
 

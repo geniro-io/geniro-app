@@ -1155,6 +1155,9 @@ export const CLAUDE_MCP_STATUS_ROWS_KEY = 'mcpServers';
 /** The one row status that means "still dialling"; every other is settled. */
 export const CLAUDE_MCP_STATUS_PENDING = 'pending';
 
+/** The row status of a server the CLI holds a live connection to. */
+export const CLAUDE_MCP_STATUS_CONNECTED = 'connected';
+
 /**
  * Gap between readiness polls. Small enough that the gate releases within a
  * poll of the last server settling (measured: the servers went quiet at 6.0s

@@ -6499,9 +6499,11 @@ describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway serv
     approvalMode: 'auto',
   };
 
-  const gateway = [
-    { serverName: 'geniro_ticktick', url: 'http://127.0.0.1:1/x', token: 't' },
-  ];
+  const gatewayServer = {
+    serverName: 'geniro_ticktick',
+    url: 'http://127.0.0.1:1/x',
+    token: 't',
+  };
 
   type NoticeEvent = Extract<AgentEvent, { type: 'notice' }>;
 
@@ -6521,7 +6523,10 @@ describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway serv
               subtype: 'success',
               request_id: id,
               response: {
-                mcpServers: [{ name: 'claude.ai TickTick', status: 'pending' }],
+                mcpServers: [
+                  { name: 'geniro_ticktick', status: 'connected' },
+                  { name: 'claude.ai TickTick', status: 'pending' },
+                ],
               },
             },
           });
@@ -6540,8 +6545,11 @@ describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway serv
     }
   }
 
-  it('names a claude.ai connector that is still starting when Geniro serves nothing by that name', async () => {
-    const notices = await noticesFor(turn);
+  it('names a claude.ai connector that is still starting when no copy is confirmed', async () => {
+    const notices = await noticesFor({
+      ...turn,
+      mcpGateway: [gatewayServer],
+    });
 
     expect(notices).toHaveLength(1);
     expect(notices[0]).toMatchObject({
@@ -6551,7 +6559,12 @@ describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway serv
     expect(notices[0]?.message).toContain('claude.ai TickTick');
   });
 
-  it('says nothing when the same service is one of the turn’s geniro_<name> servers', async () => {
-    expect(await noticesFor({ ...turn, mcpGateway: gateway })).toEqual([]);
+  it('says nothing when the registry confirms the connector is a copy of one of the turn’s geniro_<name> servers', async () => {
+    expect(
+      await noticesFor({
+        ...turn,
+        mcpGateway: [{ ...gatewayServer, copies: ['claude.ai TickTick'] }],
+      }),
+    ).toEqual([]);
   });
 });

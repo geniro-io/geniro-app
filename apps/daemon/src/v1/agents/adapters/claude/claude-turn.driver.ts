@@ -26,12 +26,13 @@ import {
 import type { ClaudeDelegateSettler } from './utils/claude-delegate-spend.utils';
 import {
   type ClaudeMcpStatusRow,
+  type ClaudeServedCopy,
   mcpReadingKey,
   mcpStatusRequestLine,
   pendingMcpServers,
   readHookSignal,
   readMcpStatusReply,
-  withoutGatewayServed,
+  withoutServedCopies,
 } from './utils/claude-mcp-ready.utils';
 import {
   mcpReconnectRequestLine,
@@ -75,8 +76,8 @@ export interface ClaudeTurnDriverDeps {
   logger?: { warn(message: string): void; debug?(message: string): void };
   /** Settles each delegate's figures from its own transcript as it ends. */
   delegateSettler?: ClaudeDelegateSettler;
-  /** The `geniro_<name>` servers this turn is given, whose services need no notice if the CLI's own copy is slow. */
-  gatewayServerNames?: readonly string[];
+  /** The CLI copies of this turn's `geniro_<name>` servers, which need no notice while the CLI's own copy is slow. */
+  servedCopies?: readonly ClaudeServedCopy[];
   /** The id this process's session was opened under, announced at its start. */
   assignedSessionId?: string | null;
   /** What bills this session's `result` lines, told of money filed without one. */
@@ -182,6 +183,7 @@ export class ClaudeTurnDriver implements TurnDriver {
     let previousKey: string | null = null;
     let sawServers = false;
     let pending: string[] = [];
+    let lastReading: ClaudeMcpStatusRow[] = [];
     // When the CLI first ANSWERED a poll — null until it has. The empty grace
     // counts from here, and "never answered" is what the notice below reports.
     let firstAnswerAt: number | null = null;
@@ -232,6 +234,7 @@ export class ClaudeTurnDriver implements TurnDriver {
       }
       firstAnswerAt ??= now();
       pending = pendingMcpServers(reading);
+      lastReading = reading;
       if (reading.length > 0) {
         sawServers = true;
       }
@@ -262,9 +265,10 @@ export class ClaudeTurnDriver implements TurnDriver {
     }
 
     if (pending.length > 0) {
-      const missing = withoutGatewayServed(
+      const missing = withoutServedCopies(
         pending,
-        this.deps.gatewayServerNames ?? [],
+        this.deps.servedCopies ?? [],
+        lastReading,
       );
       if (missing.length === 0) {
         return;

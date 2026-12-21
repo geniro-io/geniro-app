@@ -3,11 +3,13 @@ import { reportRendererIssue } from '../debug/report-ui-errors';
 import { compactionFacts, writtenByCompaction } from './compaction-payload';
 import {
   entryEndSeq,
+  entryStartSeq,
   isPairCardEntry,
   type ToolPair,
   type TranscriptEntry,
 } from './transcript-groups';
 import { payloadString } from './transcript-payload';
+import { readWakeReason } from './wake-payload';
 
 const KEY_PREFIX = 'geniro.readMark.';
 const INDEX_KEY = `${KEY_PREFIX}index`;
@@ -150,15 +152,27 @@ function isOwnMessage(entry: TranscriptEntry): boolean {
 
 const STANDING_STATUSES = new Set(['running', 'completed']);
 
+/** A note that the lead was told mid-turn that a call finished: the call's own card already says so. */
+function isToldCallFinished(item: ChatItem): boolean {
+  if (item.kind !== 'system' || typeof item.payload !== 'object') {
+    return false;
+  }
+  const told = readWakeReason(
+    (item.payload as { toldWorking?: unknown } | null)?.toldWorking,
+  );
+  return told?.reason === 'finished';
+}
+
 /**
  * Housekeeping, never a message to the reader: a compaction's row or a step
- * taken on the way to its summary, and a row that only records where a turn or
- * a member stands — a completed turn's end, a member's status that is no
- * failure.
+ * taken on the way to its summary, a row that only records where a turn or a
+ * member stands — a completed turn's end, a member's status that is no
+ * failure — and the note that a call the lead started finished.
  */
 function isHousekeeping(item: ChatItem): boolean {
   return (
     (item.kind === 'system' && compactionFacts(item.payload) !== null) ||
+    isToldCallFinished(item) ||
     writtenByCompaction(item.payload) ||
     item.kind === 'turn_complete' ||
     (item.kind === 'status' &&
@@ -170,7 +184,7 @@ function isNewMessageRow(item: ChatItem, newFrom: number): boolean {
   return item.seq > newFrom && item.seq < LIVE_SEQ && !isHousekeeping(item);
 }
 
-function isOwnMessageRow(item: ChatItem): boolean {
+export function isOwnMessageRow(item: ChatItem): boolean {
   return item.kind === 'message' && item.role === 'user';
 }
 
@@ -207,24 +221,58 @@ export function holdsNewMessage(
 }
 
 /**
- * The first entry, in drawn order, holding a row past `newFrom` that the reader
- * did not write and that is not a compaction's — what the "New messages" line
- * stands above. Null when nothing
- * is new, or when rows past `newFrom` may stand above the loaded window.
+ * Whether `entry` is news in its own right: it starts past `newFrom` and holds
+ * a row the reader did not write. Rows landing in a block that stood before
+ * (a callee's rows in its call card, a late tool result) update it and are not
+ * news; a turn block is news where one of its own pieces is.
+ */
+export function isNewEntry(entry: TranscriptEntry, newFrom: number): boolean {
+  if (entry.type === 'turn-block') {
+    return entry.entries.some((inner) => isNewEntry(inner, newFrom));
+  }
+  const start = entryStartSeq(entry);
+  return (
+    start !== null &&
+    start > newFrom &&
+    !isOwnMessage(entry) &&
+    holdsNewMessage(entry, newFrom)
+  );
+}
+
+/** Where the "New messages" line stands: above `entry`, with every row up to `from` read. */
+export interface NewMessagesStart {
+  entry: TranscriptEntry;
+  from: number;
+}
+
+/**
+ * The first new entry in drawn order — what the "New messages" line stands
+ * above. The reader's own delivered message reads everything before it, so the
+ * line never stands above it. Null when nothing is new, or when rows past
+ * `newFrom` may stand above the loaded window.
  */
 export function firstNewEntry(
   entries: readonly TranscriptEntry[],
   newFrom: number | null,
   missingAbove: boolean,
-): TranscriptEntry | null {
+): NewMessagesStart | null {
   if (newFrom === null || missingAbove) {
     return null;
   }
-  return (
-    entries.find(
-      (entry) => !isOwnMessage(entry) && holdsNewMessage(entry, newFrom),
-    ) ?? null
-  );
+  let from = newFrom;
+  let after = 0;
+  entries.forEach((entry, index) => {
+    if (
+      entry.type === 'item' &&
+      isOwnMessage(entry) &&
+      entry.item.seq < LIVE_SEQ
+    ) {
+      from = Math.max(from, entry.item.seq);
+      after = index + 1;
+    }
+  });
+  const entry = entries.slice(after).find((each) => isNewEntry(each, from));
+  return entry === undefined ? null : { entry, from };
 }
 
 const ANCHOR_SELECTOR = '[data-transcript-seq],[data-row-seq],[data-call-seq]';

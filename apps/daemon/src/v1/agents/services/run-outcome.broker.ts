@@ -26,6 +26,7 @@ import {
 } from '../utils/pull-request-ref';
 import { originFields } from '../utils/row-origin';
 import {
+  openGoalsRefusal,
   readRunGoals,
   readThreadOutcome,
   threadOutcomeOf,
@@ -40,6 +41,7 @@ import {
 } from '../utils/run-outcomes';
 import { AgentEventBus } from './agent-events.bus';
 import { ChatArtifactsService } from './chat-artifacts.service';
+import { GoalWritersBroker } from './goal-writers.broker';
 import { HostSinkBroker, type HostSinkUnavailable } from './host-sink.broker';
 import { PullRequestCaptureService } from './pull-request-capture.service';
 import { RunOutcomeHistoryService } from './run-outcome-history.service';
@@ -95,6 +97,7 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     private readonly captures: PullRequestCaptureService,
     private readonly bus: AgentEventBus,
     private readonly artifacts: ChatArtifactsService,
+    private readonly goalWriters: GoalWritersBroker,
   ) {
     super();
   }
@@ -212,6 +215,18 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     if (run === null) {
       return { status: 'refused', reason: 'this run no longer exists' };
     }
+    const recorder = sink.recorder(caller);
+    if (
+      input.kind === 'success' &&
+      this.goalWriters.canWrite(runId, memberId, recorder.conversationId)
+    ) {
+      const open = readRunGoals(run.goals).filter(
+        (goal) => goal.status === 'open',
+      );
+      if (open.length > 0) {
+        return { status: 'refused', reason: openGoalsRefusal(open) };
+      }
+    }
     let published: boolean;
     try {
       published =
@@ -247,7 +262,6 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       ...(input.needsYou === null ? {} : { needsYou: input.needsYou }),
       ...(mainPage === null ? {} : { mainPage }),
     };
-    const recorder = sink.recorder(caller);
     const payload: ThreadOutcomePayload = {
       kind: input.kind,
       summary: input.summary,

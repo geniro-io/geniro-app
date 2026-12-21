@@ -19,6 +19,7 @@ import { SettingsList } from '../components/settings-panel';
 import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import type { DaemonApis } from '../daemon-api';
+import { plural } from '../plural';
 import { audienceReaches } from '../teams/member-schema';
 import { mcpAllowedWords, mcpSwitchesWords } from '../teams/node-mcp-switches';
 import { ProjectDot } from '../teams/project-mark';
@@ -29,10 +30,6 @@ import {
   overlayChanges,
   withoutChanges,
 } from '../teams/team-overlay-doc';
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 function poolWords(pool: readonly TeamAgentPoolMember[]): string {
   return pool.length === 0

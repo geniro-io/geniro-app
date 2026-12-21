@@ -132,3 +132,28 @@ describe('record_outcome with an empty main_page', () => {
     );
   });
 });
+
+describe('record_outcome with an answer beside a thread outcome', () => {
+  it('marks no answer when the outcome beside it is refused', async () => {
+    const recordThread = vi.fn().mockResolvedValue({
+      status: 'refused',
+      reason: 'Not recorded: goal g1 ("Cover the board") is still open',
+    });
+    const markAnswer = vi.fn();
+    const tool = new RecordOutcomeTool({
+      canUse: () => true,
+      recordThread,
+      markAnswer,
+    } as unknown as RunOutcomeBroker);
+
+    const result = await tool.call(
+      'record_outcome',
+      { outcome: 'success', summary: 'Done.', answer: 'final' },
+      CONTEXT,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain('g1');
+    expect(markAnswer).not.toHaveBeenCalled();
+  });
+});

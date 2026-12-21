@@ -58,6 +58,30 @@ export function outcomeKindFromGoals(
   return achieved > 0 ? 'partial' : 'failed';
 }
 
+const GOAL_TEXT_SHOWN = 80;
+
+/**
+ * What a success for the whole thread is refused with while goals stand open:
+ * their ids, and what to do with each. geniro closes none of them itself.
+ */
+export function openGoalsRefusal(
+  open: readonly Pick<RunGoal, 'id' | 'text'>[],
+): string {
+  const listed = open
+    .map((goal) => {
+      const text = goal.text.trim();
+      return `${goal.id} ("${text.length > GOAL_TEXT_SHOWN ? `${text.slice(0, GOAL_TEXT_SHOWN)}…` : text}")`;
+    })
+    .join(', ');
+  return (
+    `Not recorded: ${open.length === 1 ? 'goal' : 'goals'} ${listed} ${open.length === 1 ? 'is' : 'are'} still open, ` +
+    'and a success for the whole thread says every goal was met. Check each against what the user asked most recently, ' +
+    'then close it with goals complete: achieved with the evidence, dropped if the request no longer wants it, ' +
+    'or not_achieved with the reason. geniro closes none of them for you. ' +
+    'Then send the success again, or record partial or failed if some stay unmet.'
+  );
+}
+
 /**
  * Whether a recorded success contradicts the goals: a goal not dropped is
  * still open or was closed not achieved. Only a recorded outcome can diverge.

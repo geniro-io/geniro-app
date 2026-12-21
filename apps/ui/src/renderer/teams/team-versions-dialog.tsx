@@ -16,6 +16,7 @@ import { Dialog } from '../components/ui/dialog';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { plural } from '../plural';
 import { formatCount, NOT_MEASURED } from '../stats/stats-format';
 import { versionChangeRows } from './version-changes';
 
@@ -26,10 +27,6 @@ const DATE = new Intl.DateTimeFormat('en-US', {
 });
 
 const UNSET = '(unset)';
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
 
 /** A row's identity: its version, or the copy-less runs' row. */
 function rowKey(row: TeamVersionRow): string {

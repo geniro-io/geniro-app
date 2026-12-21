@@ -1905,6 +1905,7 @@ function setup(
     {
       read: async () => ({ artifacts: [] }),
     } as unknown as ChatArtifactsService,
+    opts.goalWriters ?? new GoalWritersBroker(),
   );
   const chatActions = new ChatActionsService(
     em,

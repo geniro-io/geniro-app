@@ -2,6 +2,7 @@ export function plural(
   count: number,
   one: string,
   many: string = `${one}s`,
+  format: (count: number) => string = String,
 ): string {
-  return `${count} ${count === 1 ? one : many}`;
+  return `${format(count)} ${count === 1 ? one : many}`;
 }

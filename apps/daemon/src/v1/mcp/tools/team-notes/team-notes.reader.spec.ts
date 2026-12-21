@@ -168,6 +168,15 @@ describe('readTeamNotes', () => {
     expect(error({ kind: ['status'] })).toContain('kind');
     expect(error({ run_id: 'x' })).toContain('run_id');
   });
+
+  it('names the wrong item of a kind list and every kind it may be', () => {
+    const read = readTeamNotes({ kind: ['invalid-kind'] });
+    const refusal = 'error' in read ? read.error : '';
+
+    expect(refusal).toContain('kind.0: expected one of "contract"|"decision"');
+    expect(refusal).toContain('"pointer"');
+    expect(refusal).not.toContain('Invalid input');
+  });
 });
 
 describe('teamNotesResultText', () => {

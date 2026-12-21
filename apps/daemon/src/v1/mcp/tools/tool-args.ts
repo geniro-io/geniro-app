@@ -1,11 +1,8 @@
 import { z } from 'zod';
 
-import {
-  issueProblems,
-  limitMessage,
-  listProblems,
-} from '../../agents/utils/schema-limits';
+import { limitMessage } from '../../agents/utils/schema-limits';
 import type { ToolArgs } from '../mcp.types';
+import { argumentRefusal } from './tool-arg-refusal';
 
 /**
  * A tool's arguments read with the zod schema they are parsed with. Readers
@@ -19,7 +16,11 @@ import type { ToolArgs } from '../mcp.types';
 export function readToolArgs<TQuery>(
   strictSchema: z.ZodType<TQuery>,
   args: Record<string, unknown>,
-  options: { limitsInWords?: boolean; nullIsValue?: readonly string[] } = {},
+  options: {
+    limitsInWords?: boolean;
+    nullIsValue?: readonly string[];
+    example?: string | ((given: Record<string, unknown>) => string | undefined);
+  } = {},
 ): ToolArgs<TQuery> {
   const given = Object.fromEntries(
     Object.entries(args).filter(
@@ -37,9 +38,13 @@ export function readToolArgs<TQuery>(
   }
   return {
     ok: false,
-    error: worded
-      ? listProblems(issueProblems(parsed.error))
-      : parsed.error.message,
+    error: argumentRefusal(
+      parsed.error,
+      strictSchema,
+      typeof options.example === 'function'
+        ? options.example(given)
+        : options.example,
+    ),
   };
 }
 

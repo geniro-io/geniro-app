@@ -56,7 +56,7 @@ describe('readKnowledgeReadArgs', () => {
     expect(readKnowledgeReadArgs({})).toEqual({
       ok: false,
       error: expect.stringMatching(
-        /^call knowledge_read\(\{handle: "<name>"\}\)\.\n[\s\S]*received undefined/,
+        /^call knowledge_read\(\{handle: "<name>"\}\)\.\nhandle is required — expected string$/,
       ),
     });
   });

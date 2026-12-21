@@ -62,6 +62,7 @@ import {
   ToolPairElementView,
 } from './tool-pair-element';
 import { type ToolBody, toolInputBody } from './tool-render';
+import { failureLine } from './tool-result-text';
 import {
   type CardEntry,
   isCardEntry,
@@ -554,7 +555,7 @@ function ScriptCallRow({
     call.state === 'failed' ||
     call.state === 'denied' ||
     call.state === 'unknown'
-      ? (told?.note ?? firstLine(call.text))
+      ? (told?.note ?? failureLine(call.text))
       : null;
   const response = responsePreview(call.text);
   const changeBody = editBodyOf(call);
@@ -719,7 +720,7 @@ function issueOf(view: ScriptView): PlainError | null {
     }
     return answer.error === null ? null : errorIssueOf(answer.error);
   }
-  return view.status === 'error' ? plainIssue(firstLine(view.text)) : null;
+  return view.status === 'error' ? plainIssue(failureLine(view.text)) : null;
 }
 
 function plainIssue(text: string | null): PlainError | null {
@@ -745,9 +746,4 @@ function errorLineOf(error: ScriptFailure): string {
     error.message.includes(` — line ${error.line}: `)
     ? head
     : `${head} (line ${error.line})`;
-}
-
-function firstLine(text: string | null): string | null {
-  const line = (text ?? '').split('\n')[0]?.trim() ?? '';
-  return line === '' ? null : line;
 }

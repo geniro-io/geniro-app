@@ -15,7 +15,7 @@ describe('readRemoveAction', () => {
       error: expect.stringContaining('action_id') as string,
     });
     expect(readRemoveAction({ id: 'x' })).toEqual({
-      error: expect.stringContaining('"id"') as string,
+      error: expect.stringContaining("unknown argument 'id'") as string,
     });
   });
 });

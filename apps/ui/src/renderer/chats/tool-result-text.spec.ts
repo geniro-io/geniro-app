@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { refusalReason } from './tool-result-text';
+import { failureLine, refusalReason } from './tool-result-text';
 
 const MISSING_SUMMARY =
   'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "summary"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]';
@@ -45,5 +45,28 @@ describe('refusalReason', () => {
     ).toBe('summary is over 300 characters');
     expect(refusalReason('  a bare line  \nnext')).toBe('a bare line');
     expect(refusalReason('')).toBe('');
+  });
+});
+
+describe('failureLine', () => {
+  const GOALS_REFUSAL =
+    'INVALID_ARGS: [\n  {\n    "code": "unrecognized_keys",\n    "keys": [\n      "title"\n    ],\n    "path": [],\n    "message": "Unrecognized key: \\"title\\""\n  }\n]';
+
+  it('reads a refusal that only opens a list as what the list says', () => {
+    expect(failureLine(GOALS_REFUSAL)).toBe('Unrecognized key: "title"');
+  });
+
+  it('keeps the first line of any other failure as it is, code included', () => {
+    expect(failureLine("INVALID_ARGS: unknown argument 'x'\nmore")).toBe(
+      "INVALID_ARGS: unknown argument 'x'",
+    );
+    expect(failureLine('  the user denied it  \nsecond')).toBe(
+      'the user denied it',
+    );
+  });
+
+  it('has no line for no text', () => {
+    expect(failureLine(null)).toBeNull();
+    expect(failureLine('  \n')).toBeNull();
   });
 });

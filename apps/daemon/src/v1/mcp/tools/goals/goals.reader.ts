@@ -33,6 +33,33 @@ export const GOAL_ACTIONS = [
   'reopen',
 ] as const;
 
+const NEW_GOALS = [{ text: 'The migration is shipped', source: 'agent' }];
+
+const GOALS_EXAMPLES: Readonly<
+  Record<(typeof GOAL_ACTIONS)[number], Record<string, unknown>>
+> = {
+  list: { action: 'list' },
+  set: { action: 'set', goals: NEW_GOALS },
+  add: { action: 'add', goals: NEW_GOALS },
+  update: { action: 'update', id: 'g1', text: 'The migration is shipped' },
+  remove: { action: 'remove', id: 'g1' },
+  reopen: { action: 'reopen', id: 'g1' },
+  complete: {
+    action: 'complete',
+    id: 'g1',
+    status: 'achieved',
+    evidence: 'the failing spec passes: pnpm test:unit',
+  },
+};
+
+/** A correct call for the action the refused one tried, or none when it named no action. */
+function goalsExampleFor(args: Record<string, unknown>): string | undefined {
+  const action = z.enum(GOAL_ACTIONS).safeParse(args.action);
+  return action.success
+    ? JSON.stringify(GOALS_EXAMPLES[action.data])
+    : undefined;
+}
+
 const GoalTextSchema = z
   .string()
   .trim()
@@ -121,7 +148,9 @@ export function readGoals(
   if (!renamed.ok) {
     return { error: renamed.error };
   }
-  const read = readToolArgs(GoalsArgsSchema, renamed.args);
+  const read = readToolArgs(GoalsArgsSchema, renamed.args, {
+    example: goalsExampleFor,
+  });
   if (!read.ok) {
     return { error: read.error };
   }

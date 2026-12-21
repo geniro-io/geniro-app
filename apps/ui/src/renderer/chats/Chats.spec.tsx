@@ -29689,6 +29689,92 @@ describe('Chats — the thread list is resizable', () => {
   });
 });
 
+describe('Chats — the new-chat screen is drawn once the settings are read', () => {
+  const settings = {
+    onboardingComplete: true,
+    projectFolder: '/proj',
+    recentFolders: [],
+    lastChatTarget: null,
+    cliPaths: {},
+    checkForUpdates: true,
+    fastActions: [
+      { id: 'fa-1', name: 'Review', description: 'Review what changed.' },
+    ],
+  };
+
+  const held = (container: HTMLElement): boolean =>
+    classesOf(
+      container.querySelector('[data-slot="new-chat-setup"]')!.parentElement!,
+    ).includes('hidden');
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps the screen out of the layout while the read is pending, then draws it with the rows it read', async () => {
+    let answer!: (value: unknown) => void;
+    window.geniro.getSettings = vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const container = await mount(makeClient().client);
+    expect(held(container)).toBe(true);
+
+    await act(async () => {
+      answer(settings);
+    });
+    expect(held(container)).toBe(false);
+    expect(
+      container.querySelectorAll('[data-slot="fast-action"]'),
+    ).toHaveLength(1);
+  });
+
+  it('draws the screen with its defaults when the read fails', async () => {
+    window.geniro.getSettings = vi
+      .fn()
+      .mockRejectedValue(new Error('settings unreadable'));
+    const framework = process.listeners('unhandledRejection');
+    process.removeAllListeners('unhandledRejection');
+    process.on('unhandledRejection', () => undefined);
+    try {
+      const container = await mount(makeClient().client, vi.fn());
+      await flushChats();
+
+      expect(held(container)).toBe(false);
+      expect(
+        container.querySelector('[data-slot="fast-action-add"]'),
+      ).not.toBeNull();
+    } finally {
+      process.removeAllListeners('unhandledRejection');
+      for (const listener of framework) {
+        process.on('unhandledRejection', listener);
+      }
+    }
+  });
+
+  it('never holds the phone layout back', async () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+      })),
+    );
+    window.geniro.getSettings = vi.fn().mockReturnValue(new Promise(() => {}));
+    const container = await mount(makeClient().client);
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button[aria-label="New chat"]')!
+        .click();
+    });
+
+    expect(held(container)).toBe(false);
+  });
+});
+
 describe('Chats — the phone layout (narrow viewport)', () => {
   /** The grid that lays the columns out — see the resizable-list block above. */
   const columns = (container: HTMLElement): string =>

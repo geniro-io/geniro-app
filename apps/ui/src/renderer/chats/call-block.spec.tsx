@@ -4668,7 +4668,7 @@ describe('the model a call’s callee runs on', () => {
     expect(chip()?.getAttribute('title')).toBe('Pool member 1 of 2');
   });
 
-  it('keeps a phone row with a model on one line, the model giving way with an ellipsis and the readings never, and leaves a row with none as it was', async () => {
+  it('keeps a phone row with a model on one line, the model giving way with an ellipsis and the readings never, and lets a row with none wrap its readings under the chip', async () => {
     const { api } = agentsApiStub();
     const classes = (selector: string): DOMTokenList =>
       container.querySelector(selector)!.classList;
@@ -4724,7 +4724,13 @@ describe('the model a call’s callee runs on', () => {
       { contextTokens: 436_100, contextWindowTokens: 1_000_000 },
     );
     const plain = classes('[data-slot="call-header-figures"]');
-    expect(plain.contains('max-sm:shrink')).toBe(false);
+    expect(plain.contains('max-sm:shrink')).toBe(true);
+    expect(plain.contains('max-sm:min-w-0')).toBe(true);
+    expect(
+      plain.contains('max-sm:flex-wrap'),
+      'a chip with no model has nothing to give way, so what does not fit wraps under it',
+    ).toBe(true);
+    expect(plain.contains('max-sm:gap-y-0'), 'the two lines touch').toBe(true);
     expect(plain.contains('max-sm:min-h-[20px]')).toBe(false);
     expect(chip()!.classList.contains('max-sm:h-[16px]')).toBe(false);
     expect(chip()!.classList.contains('max-sm:overflow-hidden')).toBe(false);

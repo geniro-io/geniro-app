@@ -980,6 +980,9 @@ function CallStatsCluster({
         // One 20px line on a phone: the model gives way, the readings never do.
         modelName !== null &&
           'max-sm:min-h-[20px] max-sm:min-w-0 max-sm:shrink max-sm:justify-end',
+        // A chip with no model has nothing to give way: the readings wrap under it.
+        modelName === null &&
+          'max-sm:min-w-0 max-sm:shrink max-sm:flex-wrap max-sm:justify-end max-sm:gap-y-0',
         chipAbove && 'max-sm:flex-wrap max-sm:content-center max-sm:gap-y-0',
       )}>
       <span

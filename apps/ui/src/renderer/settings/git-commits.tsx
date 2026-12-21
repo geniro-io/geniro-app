@@ -190,19 +190,17 @@ export function GitCommits({
                 {...settingRow(GIT_COMMITS_SETTINGS.mode)}
                 layout="choice"
                 description={COMMIT_MARKING_CONSEQUENCES[current.mode]}>
-                <div id="settings-commit-marking">
-                  <SegmentedControl
-                    ariaLabel="Commit marking"
-                    options={COMMIT_MARKING_OPTIONS}
-                    value={current.mode}
-                    size={narrow ? 'touch' : 'default'}
-                    onSelect={(mode) => {
-                      if (mode !== current.mode) {
-                        void write({ mode }).catch(() => undefined);
-                      }
-                    }}
-                  />
-                </div>
+                <SegmentedControl
+                  ariaLabel="Commit marking"
+                  options={COMMIT_MARKING_OPTIONS}
+                  value={current.mode}
+                  size={narrow ? 'touch' : 'default'}
+                  onSelect={(mode) => {
+                    if (mode !== current.mode) {
+                      void write({ mode }).catch(() => undefined);
+                    }
+                  }}
+                />
               </SettingsPanelRow>
               {current.mode === 'author' ? <AuthorWarning /> : null}
               <SettingsPanelRow

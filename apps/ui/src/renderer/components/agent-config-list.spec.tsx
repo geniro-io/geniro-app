@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   CliDetection,
@@ -12,6 +12,7 @@ import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { runtime } from '../__tests__/remote-runtime';
 import { AgentIdentityContext } from '../agent-identity';
 import {
   AgentConfigList,
@@ -28,6 +29,16 @@ import {
 } from './ui/touch-reach';
 
 const renders = vi.hoisted(() => ({ field: 0 }));
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
+
+afterEach(() => {
+  runtime.remote = false;
+});
 
 vi.mock('./field', async (importOriginal) => {
   const actual = await importOriginal<typeof fieldModule>();
@@ -235,6 +246,43 @@ describe('AgentConfigList — CLI sign-in control', () => {
     expect(row.className.split(/\s+/)).toEqual(
       expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
     );
+  });
+
+  it('greys Browse… on a paired phone, says where it works, and keeps the binary path typed', () => {
+    runtime.remote = true;
+    const onBrowse = vi.fn();
+    const el = render(<AgentConfigList {...baseProps} onBrowse={onBrowse} />);
+    const browse = [...el.querySelectorAll('button')].filter(
+      (b) => b.textContent?.trim() === 'Browse…',
+    );
+    expect(browse.length).toBeGreaterThan(0);
+    for (const button of browse) {
+      expect(button.disabled).toBe(true);
+      act(() => {
+        button.click();
+      });
+    }
+    expect(onBrowse).not.toHaveBeenCalled();
+    const paths = [
+      ...el.querySelectorAll<HTMLInputElement>('input[id^="agent-path-"]'),
+    ];
+    expect(paths.length).toBeGreaterThan(0);
+    expect(paths.every((input) => !input.disabled)).toBe(true);
+    expect(el.textContent).toContain('Type the path — Browse is on your Mac.');
+  });
+
+  it('opens the Mac’s dialog from Browse… on the Mac', () => {
+    const onBrowse = vi.fn();
+    const el = render(<AgentConfigList {...baseProps} onBrowse={onBrowse} />);
+    const browse = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Browse…',
+    )!;
+    expect(browse.disabled).toBe(false);
+    act(() => {
+      browse.click();
+    });
+    expect(onBrowse).toHaveBeenCalledWith('claude');
+    expect(el.textContent).not.toContain('Browse is on your Mac');
   });
 
   it('offers no sign-in control when the owner passes none — onboarding’s shape', () => {

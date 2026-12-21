@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
+import { runtime } from '../__tests__/remote-runtime';
 import {
   RunGroupColor,
   type RunGroupDto,
@@ -12,11 +13,21 @@ import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { GroupHeader } from './group-header';
 import type { RunGroupSummary } from './run-group';
 
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
+
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const render = mountIntoDocument();
+
+afterEach(() => {
+  runtime.remote = false;
+});
 
 const GROUP: RunGroupDto = {
   id: 'g1',
@@ -145,6 +156,73 @@ describe('GroupHeader options menu', () => {
     expect(buttonNamed(el, 'Choose folder…').className.split(/\s+/)).toContain(
       'max-sm:h-touch',
     );
+  });
+
+  it('greys the folder chooser on a paired phone, saying where it works, and sends no command', () => {
+    runtime.remote = true;
+    const onCommand = vi.fn();
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        `[aria-label="Group options for ${GROUP.name}"]`,
+      )!.click();
+    });
+
+    const choose = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.startsWith('Choose folder…'),
+    )!;
+    expect(choose.disabled).toBe(true);
+    expect(choose.textContent).toContain('On your Mac');
+    act(() => {
+      choose.click();
+    });
+    expect(onCommand).not.toHaveBeenCalled();
+  });
+
+  it('keeps removing the folder rule on a paired phone and greys choosing another one', () => {
+    runtime.remote = true;
+    const onCommand = vi.fn();
+    const el = render(
+      <GroupHeader
+        group={{ ...GROUP, autoCwd: '/Users/x/app' }}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={onCommand}
+        teams={[]}
+      />,
+    );
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        `[aria-label="Group options for ${GROUP.name}"]`,
+      )!.click();
+    });
+
+    const another = el.querySelector<HTMLButtonElement>(
+      `[aria-label="Choose another folder for ${GROUP.name}"]`,
+    )!;
+    expect(another.disabled).toBe(true);
+    act(() => {
+      another.click();
+    });
+    expect(onCommand).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Change it on your Mac.');
+
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        `[aria-label="Stop filing new chats into ${GROUP.name}"]`,
+      )!.click();
+    });
+    expect(onCommand).toHaveBeenCalledWith(GROUP.id, { kind: 'auto-clear' });
   });
 
   it('files every run of a team into the group, by picking it', () => {

@@ -17,6 +17,7 @@ import {
   settingRow,
   valueRow,
 } from '../__tests__/model-chip';
+import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
 import type {
@@ -43,6 +44,12 @@ import { AUTOSAVE_DELAY_MS } from './use-autosave';
 
 const memberRowRenders = vi.hoisted(() => ({ count: 0 }));
 const pageRenders = vi.hoisted(() => ({ teamPage: 0, longFields: 0 }));
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 vi.mock('./team-page', async (importOriginal) => {
   const actual = await importOriginal<typeof teamPageModule>();
@@ -519,6 +526,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  runtime.remote = false;
   act(() => root.unmount());
   container.remove();
   document.body.innerHTML = '';

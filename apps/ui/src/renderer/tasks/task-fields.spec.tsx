@@ -15,6 +15,7 @@ import {
   valueRow,
 } from '../__tests__/model-chip';
 import { dayCell } from '../__tests__/picker-dom';
+import { runtime } from '../__tests__/remote-runtime';
 import type {
   AgentEffort,
   AgentModel,
@@ -31,6 +32,12 @@ import {
   type TaskFieldsPatch,
   TaskRunConfigRows,
 } from './task-fields';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -57,6 +64,7 @@ afterEach(() => {
   container = null;
   vi.restoreAllMocks();
   vi.useRealTimers();
+  runtime.remote = false;
 });
 
 /** Flush the microtask queue a resolved daemon-API promise settles on. */
@@ -766,6 +774,30 @@ describe('the Folder row', () => {
     // The press is the picker's, so the path panel is not left pinned open
     // over the dialog it just opened.
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('does not open the Mac’s folder dialog from a paired phone, and says where the folder is chosen', async () => {
+    runtime.remote = true;
+    const pickProjectFolder = vi.fn(async () => '/Users/me/elsewhere');
+    window.geniro = createPreloadStub({ pickProjectFolder });
+    const { onChange } = renderRunConfig({
+      context: { project: { ...noProject, folder } },
+    });
+
+    const trigger = el().querySelector<HTMLButtonElement>(
+      '[data-slot="task-folder"] button',
+    )!;
+    await act(async () => {
+      trigger.click();
+    });
+
+    expect(pickProjectFolder).not.toHaveBeenCalled();
+    expect(onChange).not.toHaveBeenCalled();
+    // The press still shows the whole path, and the panel names the Mac.
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.body.textContent).toContain(folder);
+    expect(document.body.textContent).toContain('Choose one on your Mac.');
+    expect(document.body.textContent).not.toContain('Click to choose');
   });
 
   it('opens the profile browser inside the profile the card names, and saves the one picked', async () => {

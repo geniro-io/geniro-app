@@ -15,12 +15,19 @@ import {
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { runtime } from '../__tests__/remote-runtime';
 import { AgentIdentityContext } from '../agent-identity';
 import {
   addConfigProfile,
   ConfigProfileList,
   defaultName,
 } from './config-profiles';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -62,6 +69,7 @@ function render(
 
 afterEach(() => {
   vi.restoreAllMocks();
+  runtime.remote = false;
 });
 
 const openRoot = mountRoots();
@@ -198,6 +206,46 @@ describe('ConfigProfileList', () => {
       b.textContent?.includes('Add configuration'),
     );
     expect(add?.title).toContain('already uses');
+  });
+
+  it('greys Add configuration on a paired phone, saying where it works, and never asks for the Mac’s dialog', () => {
+    runtime.remote = true;
+    const pick = vi.fn(async () => '/Users/x/.claude-new');
+    const { el, changes } = render([profile()], pick);
+    const add = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Add configuration'),
+    )!;
+    expect(add.disabled).toBe(true);
+    expect(add.textContent).toContain('On your Mac');
+    act(() => {
+      add.click();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(changes).toEqual([]);
+  });
+
+  it('shows a row’s directory as text, not a button, on a paired phone, and keeps it a button on the Mac', () => {
+    runtime.remote = true;
+    const { el } = render([profile()]);
+    expect(
+      el.querySelector('button[aria-label^="Change the directory"]'),
+    ).toBeNull();
+    const dir = el.querySelector<HTMLElement>(
+      '[data-slot="config-profile-row"] span[title="/Users/x/.claude-work"]',
+    );
+    expect(dir?.textContent).toContain('.claude-work');
+    act(() => root.unmount());
+
+    runtime.remote = false;
+    const mac = render([profile()]);
+    expect(
+      mac.el.querySelector('button[aria-label^="Change the directory"]'),
+    ).not.toBeNull();
+    const addOnMac = [...mac.el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Add configuration'),
+    )!;
+    expect(addOnMac.disabled).toBe(false);
+    expect(addOnMac.textContent).not.toContain('On your Mac');
   });
 
   it('draws no explanatory line when there is nothing in it', () => {

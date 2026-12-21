@@ -1016,6 +1016,31 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     );
   });
 
+  it('keeps the room of the Edit button on a Move up card, hidden and out of reach', async () => {
+    const lessons = [LESSON_BROKEN_AGAIN];
+    const moveUps = { [LESSON_BROKEN_AGAIN.id]: 'memory_index' as const };
+    await mount({
+      lessons,
+      moveUps,
+      entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'checking' },
+      onSave: vi.fn(async () => undefined),
+    });
+    expect(buttonNamed(container!, 'Edit').disabled).toBe(false);
+
+    await rerender({
+      lessons,
+      moveUps,
+      entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'same' },
+      onMoveUp: vi.fn(async () => undefined),
+    });
+
+    const edit = buttonNamed(container!, 'Edit');
+    expect(edit.disabled).toBe(true);
+    expect(edit.getAttribute('aria-hidden')).toBe('true');
+    expect(edit.tabIndex).toBe(-1);
+    expect(edit.className).toContain('invisible');
+  });
+
   it('draws the held primary of a row layout as a busy Save, never Update', async () => {
     ({ root, container } = openRoot());
     await act(async () => {
@@ -1034,6 +1059,76 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
 
     expect(isBusyButton(buttonNamed(container, 'Save'))).toBe(true);
     expect(() => buttonNamed(container!, 'Update')).toThrow();
+  });
+
+  it('keeps the line naming where the lesson lives under every action, so the card keeps its height when the answer arrives', async () => {
+    const lines = (el: HTMLElement, label: string): number =>
+      [...el.querySelectorAll('p')].filter((p) => p.textContent === label)
+        .length;
+    for (const scope of ['checking', 'same', 'other', 'unknown'] as const) {
+      const refines = await mount({
+        lessons: [LESSON_REFINES],
+        entryScopes: { [LESSON_REFINES.id]: scope },
+      });
+      expect([scope, lines(refines, 'Memory · project')]).toEqual([scope, 1]);
+      const broken = await mount({
+        lessons: [LESSON_BROKEN_AGAIN],
+        moveUps: { [LESSON_BROKEN_AGAIN.id]: 'memory_index' },
+        entryScopes: { [LESSON_BROKEN_AGAIN.id]: scope },
+      });
+      expect([scope, lines(broken, 'Memory · global')]).toEqual([scope, 1]);
+    }
+  });
+
+  it('reserves the width of the action a held primary may become, and none for a lesson that names no entry', async () => {
+    const reserved = (el: HTMLElement): string | null | undefined =>
+      primaryButton(el)
+        .querySelector('[data-reserve]')
+        ?.getAttribute('data-reserve');
+    for (const scope of ['checking', 'same', 'other'] as const) {
+      expect(
+        reserved(
+          await mount({
+            lessons: [LESSON_REFINES],
+            entryScopes: { [LESSON_REFINES.id]: scope },
+          }),
+        ),
+      ).toBe('Update m12');
+    }
+    expect(
+      reserved(
+        await mount({
+          lessons: [LESSON_BROKEN_AGAIN],
+          entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'checking' },
+        }),
+      ),
+    ).toBe('Move up to the memory index');
+    expect(
+      reserved(await mount({ lessons: [LESSON_CORRECTION] })),
+    ).toBeUndefined();
+  });
+
+  it('drops the banner of a refused Update as soon as another way to save is picked', async () => {
+    const onUpdateRule = vi
+      .fn<NonNullable<LessonsCardProps['onUpdateRule']>>()
+      .mockRejectedValue(
+        new Error(
+          'The original entry belongs to another scope. Save the rule separately in the intended place.',
+        ),
+      );
+    const el = await mount({
+      lessons: [LESSON_REFINES],
+      onUpdateRule,
+      onSave: vi.fn(async () => undefined),
+    });
+    await press(buttonNamed(el, 'Update m12'));
+    expect(shownText(el)).toContain('belongs to another scope');
+
+    await press(targetTrigger(el));
+    await press(optionNamed('Memory · global'));
+
+    expect(shownText(el)).not.toContain('belongs to another scope');
+    expect(primaryButton(el).textContent).toBe('Save');
   });
 
   it('drops the banner of a refused Update once the daemon says the entry is in another scope', async () => {

@@ -1188,6 +1188,37 @@ const showArtifact = (
   payload: { artifactId, version: 1, title, summary },
 });
 
+/**
+ * The lessons of the thread "Clean up the stale worktrees", each naming a
+ * memory entry: a global lesson refining a project's entry (Update is
+ * refused), a project lesson refining its own project's, and a global rule
+ * broken again whose entry is outside the index (Move up).
+ */
+const CC_LESSONS = [
+  {
+    id: 'bulk-removal',
+    title:
+      'Run bulk worktree removal as a detached script that logs each path.',
+    scope: 'global',
+    dedup: { verdict: 'refines', handle: 'm957' },
+    entry: { handle: 957, inProject: true, actor: 'user' },
+  },
+  {
+    id: 'worktree-list',
+    title: 'List the worktrees before removing any of them.',
+    scope: 'project',
+    dedup: { verdict: 'refines', handle: 'm958' },
+    entry: { handle: 958, inProject: true, actor: 'user' },
+  },
+  {
+    id: 'cache-purge',
+    title: 'Purge a cache only once its readers have stopped.',
+    scope: 'global',
+    dedup: { verdict: 'broken_again', handle: 'm959' },
+    entry: { handle: 959, inProject: false, actor: 'agent' },
+  },
+] as const;
+
 function writeLessonProposal(
   em: EntityManager,
   spec: {
@@ -1198,7 +1229,7 @@ function writeLessonProposal(
     title: string;
     type: string;
     scope?: string;
-    refines?: string;
+    dedup?: { verdict: 'refines' | 'broken_again'; handle: string };
   },
   at: Date,
 ): void {
@@ -1223,11 +1254,7 @@ function writeLessonProposal(
         scope: spec.scope ?? 'project',
         type: spec.type,
       }),
-      dedup: JSON.stringify(
-        spec.refines === undefined
-          ? { verdict: 'new', handle: null }
-          : { verdict: 'refines', handle: spec.refines },
-      ),
+      dedup: JSON.stringify(spec.dedup ?? { verdict: 'new', handle: null }),
       status: 'proposed',
       rejectReason: null,
       checkRunId: null,
@@ -2262,18 +2289,16 @@ function writeCommandCenter(
           segmentId: fixtureId('stand-cc-segment-bulk-removal'),
           agentKind: AgentKind.Codex,
           model: null,
-          proposals: [
-            {
-              ...lessonProposal(
-                fixtureId('stand-cc-lesson-bulk-removal'),
-                'Run bulk worktree removal as a detached script that logs each path.',
-                'memory',
-                'global',
-                'feedback',
-              ),
-              dedup: { verdict: 'refines', handle: 'm957' },
-            },
-          ],
+          proposals: CC_LESSONS.map((lesson) => ({
+            ...lessonProposal(
+              fixtureId(`stand-cc-lesson-${lesson.id}`),
+              lesson.title,
+              'memory',
+              lesson.scope,
+              'feedback',
+            ),
+            dedup: lesson.dedup,
+          })),
           places: {
             project: true,
             team: false,
@@ -2418,39 +2443,40 @@ function writeCommandCenter(
     },
     at,
   );
-  writeLessonProposal(
-    em,
-    {
-      id: 'bulk-removal',
-      sourceRunId: 'stand-cc-lessons',
-      sourceTitle: 'Migrate billing webhooks to v2',
-      projectId: app.id,
-      title:
-        'Run bulk worktree removal as a detached script that logs each path.',
-      type: 'feedback',
-      scope: 'global',
-      refines: 'm957',
-    },
-    at,
-  );
-  em.create(
-    Memory,
-    {
-      id: fixtureId('stand-cc-memory-bulk-removal'),
-      handle: 957,
-      title: 'Remove stale worktrees in one pass',
-      body: 'Remove stale worktrees of this project in one pass and list what was removed.',
-      type: 'feedback',
-      projectId: app.id,
-      teamSlug: null,
-      status: 'active',
-      rev: 1,
-      sourceActor: 'user',
-      createdAt: at,
-      updatedAt: at,
-    },
-    { partial: true },
-  );
+  for (const lesson of CC_LESSONS) {
+    writeLessonProposal(
+      em,
+      {
+        id: lesson.id,
+        sourceRunId: 'stand-cc-lessons',
+        sourceTitle: 'Clean up the stale worktrees',
+        projectId: app.id,
+        title: lesson.title,
+        type: 'feedback',
+        scope: lesson.scope,
+        dedup: lesson.dedup,
+      },
+      at,
+    );
+    em.create(
+      Memory,
+      {
+        id: fixtureId(`stand-cc-memory-${lesson.id}`),
+        handle: lesson.entry.handle,
+        title: `Worktree note m${lesson.entry.handle}`,
+        body: `What the thread's agents were told about ${lesson.id.replace('-', ' ')}.`,
+        type: 'feedback',
+        projectId: lesson.entry.inProject ? app.id : null,
+        teamSlug: null,
+        status: 'active',
+        rev: 1,
+        sourceActor: lesson.entry.actor,
+        createdAt: at,
+        updatedAt: at,
+      },
+      { partial: true },
+    );
+  }
 
   em.create(
     CommandCenterNotice,

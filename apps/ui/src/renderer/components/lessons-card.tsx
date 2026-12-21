@@ -1282,6 +1282,29 @@ function actionGroups(
   ];
 }
 
+/**
+ * A label that keeps the room of the one it may turn into, so a button whose
+ * action is still being checked does not change size when the answer comes.
+ */
+function ReservedLabel({
+  label,
+  reserve,
+}: {
+  label: string;
+  reserve: string | null;
+}): React.JSX.Element {
+  if (reserve === null) {
+    return <>{label}</>;
+  }
+  return (
+    <span
+      data-reserve={reserve}
+      className="inline-flex flex-col items-center whitespace-nowrap after:invisible after:block after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]">
+      {label}
+    </span>
+  );
+}
+
 function MetaDot(): React.JSX.Element {
   return <span aria-hidden="true">·</span>;
 }
@@ -1506,6 +1529,13 @@ export function LessonRow({
       : action === 'moveUp'
         ? MOVE_UP_LABEL
         : `Save to ${selected?.label ?? targetWords(lesson.target, places)}`;
+  const candidateLabel = !namesEntry
+    ? null
+    : lesson.dedup.verdict === 'refines'
+      ? `Update ${lesson.dedup.handle}`
+      : MOVE_UP_LABEL;
+  const targetLine =
+    action === 'save' ? selected?.label : targetWords(lesson.target, places);
   const primaryHandler =
     action === 'update'
       ? onUpdateRule
@@ -1548,9 +1578,13 @@ export function LessonRow({
         onSelect={(next) => {
           vouch.drop();
           setPicked(next);
+          setError(null);
         }}
         onMenuOpen={loadDocuments}>
-        {compact && action === 'save' ? 'Save' : outcomeLabel}
+        <ReservedLabel
+          label={compact && action === 'save' ? 'Save' : outcomeLabel}
+          reserve={candidateLabel}
+        />
       </SplitButton>
     </MenuAnchorContext.Provider>
   );
@@ -1828,7 +1862,17 @@ export function LessonRow({
           <p className={LESSON_TITLE_CLASS}>{lesson.title}</p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {primary}
-            {action === 'moveUp' ? null : (
+            {action === 'moveUp' ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-hidden="true"
+                tabIndex={-1}
+                disabled
+                className="invisible">
+                Edit
+              </Button>
+            ) : (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1850,8 +1894,8 @@ export function LessonRow({
         </div>
         <LessonWhy lesson={lesson} onShowInThread={onShowInThread} />
         {placement}
-        {action === 'save' && selected && (
-          <p className="m-0 text-xs text-muted-foreground">{selected.label}</p>
+        {targetLine !== undefined && (
+          <p className="m-0 text-xs text-muted-foreground">{targetLine}</p>
         )}
         {errorPart}
       </div>

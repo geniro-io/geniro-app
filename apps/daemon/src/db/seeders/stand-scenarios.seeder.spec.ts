@@ -2316,12 +2316,14 @@ describe('StandScenariosSeeder', () => {
       expect(textOf(reply as Item)).toBe('Notes are ready for review.');
     });
 
-    it('holds four lessons waiting for review, from three threads', async () => {
+    it('holds six lessons waiting for review, from three threads', async () => {
       await seed(['command-center']);
       const lessons = await db.em
         .fork()
         .find(LessonProposal, { id: { $like: `${PREFIX}cc-lesson-%` } });
       expect(lessons.map((lesson) => lesson.status)).toEqual([
+        'proposed',
+        'proposed',
         'proposed',
         'proposed',
         'proposed',
@@ -2346,21 +2348,39 @@ describe('StandScenariosSeeder', () => {
       expect(entry.projectId).toBe(lesson.projectId);
     });
 
-    it('draws that lesson as a card in the thread it came from, under the id of its row', async () => {
+    it('draws its lessons as one card in the thread they came from, under the ids of their rows, with the entry each names', async () => {
       await seed(['command-center']);
-      const lesson = await db.em.fork().findOneOrFail(LessonProposal, {
-        id: `${PREFIX}cc-lesson-bulk-removal`,
+      const em = db.em.fork();
+      const lessons = await em.find(LessonProposal, {
+        sourceRunId: `${PREFIX}cc-lessons`,
       });
-      const card = (await itemsOf(lesson.sourceRunId)).find(
+      const card = (await itemsOf(`${PREFIX}cc-lessons`)).find(
         (row) => row.kind === 'lessons',
       );
+      const proposals = JSON.parse(card!.payload).proposals as {
+        id: string;
+        dedup: { verdict: string; handle: string };
+      }[];
 
-      expect(card).toBeDefined();
-      expect(JSON.parse(card!.payload).proposals).toEqual([
-        expect.objectContaining({
-          id: lesson.id,
-          dedup: { verdict: 'refines', handle: 'm957' },
-        }),
+      expect(lessons).toHaveLength(3);
+      expect(proposals.map((proposal) => proposal.id).sort()).toEqual(
+        lessons.map((lesson) => lesson.id).sort(),
+      );
+      expect(
+        proposals.map((proposal) => [
+          proposal.dedup.verdict,
+          proposal.dedup.handle,
+        ]),
+      ).toEqual([
+        ['refines', 'm957'],
+        ['refines', 'm958'],
+        ['broken_again', 'm959'],
+      ]);
+      const entries = await em.find(Memory, {
+        handle: { $in: [957, 958, 959] },
+      });
+      expect(entries.map((entry) => entry.handle).sort()).toEqual([
+        957, 958, 959,
       ]);
     });
 

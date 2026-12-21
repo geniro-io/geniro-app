@@ -189,12 +189,6 @@ function CommitList({
   );
 }
 
-/**
- * The commits of one group of the changes screen — a folder past the base its
- * changes are measured against, or a hosted pull request — as a fold closed
- * until pressed. A folder is read as the screen opens, so the fold states its
- * count; a pull request (`lazy`) is asked of the host only once it is opened.
- */
 export function CommitsFold({
   source,
   lazy = false,
@@ -203,9 +197,7 @@ export function CommitsFold({
 }: {
   source: CommitSource;
   lazy?: boolean;
-  /** Where the folder is, for a group that is not the thread's own. */
   place?: string | null;
-  /** Bump to read again. */
   reloadKey?: number;
 }): React.JSX.Element {
   const context = useRunCommitMembersContext();
@@ -221,7 +213,6 @@ export function CommitsFold({
   );
 }
 
-/** What {@link CommitsFold} draws from a reading: who made each commit, what it says, when, and whether it is signed. */
 export function CommitsFoldView({
   reading,
   context,

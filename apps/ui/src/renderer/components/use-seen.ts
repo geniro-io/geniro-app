@@ -1,18 +1,16 @@
 import { useEffect, useState } from 'react';
 
-/**
- * Whether the element has been on screen yet: false until it first scrolls
- * into view, then true for good. Where the page has no IntersectionObserver
- * it is true at once.
- */
-export function useSeen<Node extends Element>(): {
+/** True once the element has scrolled into view, and at once where the page has no IntersectionObserver. */
+export function useSeen<Node extends Element>(
+  watch = true,
+): {
   ref: (node: Node | null) => void;
   seen: boolean;
 } {
   const [node, setNode] = useState<Node | null>(null);
   const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined');
   useEffect(() => {
-    if (seen || node === null) {
+    if (!watch || seen || node === null) {
       return;
     }
     const observer = new IntersectionObserver((entries) => {
@@ -23,6 +21,6 @@ export function useSeen<Node extends Element>(): {
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [node, seen]);
+  }, [watch, node, seen]);
   return { ref: setNode, seen };
 }

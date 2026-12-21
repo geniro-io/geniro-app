@@ -262,6 +262,12 @@ describe('ThreadPullRequestRow — only while the row is on screen', () => {
     );
   });
 
+  it('watches nothing for a chat, where there is no one to name', async () => {
+    await mount(null);
+
+    expect(watches).toHaveLength(0);
+  });
+
   it('asks the host once the row scrolls into view, and not before', async () => {
     answer([byMember('engineer', 1)]);
     await mount();

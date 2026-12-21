@@ -8,7 +8,6 @@ export type CommitSource =
   | { kind: 'pull-request'; ref: PullRequestRef };
 
 export interface CommitReading {
-  /** Null until the first answer; a re-read keeps what is drawn. */
   commits: readonly CommitEntry[] | null;
   truncated: boolean;
   error: string | null;
@@ -52,11 +51,6 @@ function ask(source: CommitSource): Promise<Answer> {
   );
 }
 
-/**
- * A folder's commits past its base, or a hosted pull request's commits. Reads
- * once `enabled` is true and again whenever `reloadKey` moves; the commits
- * already drawn stay through a re-read, and a read that fails says why.
- */
 export function useCommitReading(
   source: CommitSource,
   enabled: boolean,

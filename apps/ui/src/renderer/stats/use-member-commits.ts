@@ -29,17 +29,7 @@ function isLibraryTeamRun(run: MemberRun): run is MemberRun & {
   );
 }
 
-/**
- * Tells the daemon which commits in a team run's folder its members made, for
- * the team's statistics: after a member's turn ends it lists the folder's
- * commits since the run's start, keeps those whose address or co-author is a
- * member of the run's own team copy, and posts the ones not posted yet. The
- * daemon counts a commit once per run, so a repeat is harmless.
- *
- * The daemon cannot run git, so this window does, as `useLineSnapshots` does,
- * and for the same reason it is silent on a paired device: the Mac's own
- * window reads the Mac's folders. Library teams only — a chat has no members.
- */
+/** The daemon cannot run git, so this window lists a team run's commits and posts the members' to its statistics. Silent on a paired device. */
 export function useMemberCommits({
   apis,
   client,

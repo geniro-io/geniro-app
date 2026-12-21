@@ -27,6 +27,7 @@ import { useSeen } from '../components/use-seen';
 import { ChatLink, ChatPanelLinkRow } from './browser/chat-link';
 import { pullRequestAccessText } from './pull-request-access';
 import { PullRequestCommitters } from './pull-request-committers';
+import { useRunCommitMembersContext } from './run-commit-members';
 import {
   AcceptanceIcon,
   AcceptanceLabel,
@@ -165,7 +166,9 @@ function PullRequestMeta({
   pullRequest: PullRequestInfo;
   outcome: PullRequestOutcome | null;
 }): React.JSX.Element {
-  const { ref, seen } = useSeen<HTMLSpanElement>();
+  const { ref, seen } = useSeen<HTMLSpanElement>(
+    useRunCommitMembersContext() !== null,
+  );
   return (
     <span ref={ref} className="flex items-baseline gap-2">
       <span className="tabular-nums text-foreground/80">{name}</span>

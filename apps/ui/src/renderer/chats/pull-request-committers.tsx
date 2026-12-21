@@ -3,7 +3,6 @@ import { AvatarStack } from '../components/member-avatar';
 import type { RunCommitMember } from './run-commit-members';
 import { usePullRequestCommitters } from './use-pull-request-committers';
 
-/** The team members who made commits in the pull request, once it is `active` and the host has answered. */
 export function PullRequestCommitters({
   pullRequest,
   active,
@@ -15,7 +14,6 @@ export function PullRequestCommitters({
   return members.length === 0 ? null : <CommitterStack members={members} />;
 }
 
-/** The team members who made commits in a pull request, as a stack of faces with their names on one hover. */
 export function CommitterStack({
   members,
 }: {

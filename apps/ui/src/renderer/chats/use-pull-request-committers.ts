@@ -14,7 +14,7 @@ interface Held {
   commits: Promise<readonly CommitEntry[] | null>;
 }
 
-/** One host read per pull request, shared by every row that names it, so scrolling a transcript does not ask again. */
+/** One host read per pull request, shared by every row that names it. */
 const held = new Map<string, Held>();
 
 function commitsOf(
@@ -39,11 +39,6 @@ export function forgetPullRequestCommits(): void {
   held.clear();
 }
 
-/**
- * The members of the open team run who made commits in a hosted pull request,
- * in team order; empty for a chat, until `active`, until the host has
- * answered and when it could not.
- */
 export function usePullRequestCommitters(
   ref: PullRequestRef,
   active: boolean,

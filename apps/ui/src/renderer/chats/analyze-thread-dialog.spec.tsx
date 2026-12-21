@@ -494,6 +494,9 @@ describe('AnalyzeThreadDialog', () => {
     const choose = button('Choose a folder');
     expect(choose.disabled).toBe(true);
     expect(choose.textContent).toContain('On your Mac');
+    const caption = choose.querySelector('[data-slot="button-caption"]')!;
+    expect(caption.textContent).toBe('On your Mac');
+    expect(caption.className.split(/\s+/)).toContain('text-muted-foreground');
     await press('Choose a folder');
     expect(pickProjectFolder).not.toHaveBeenCalled();
     expect(button('Start analysis').disabled).toBe(true);

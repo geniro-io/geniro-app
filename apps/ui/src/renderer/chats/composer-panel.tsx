@@ -10,7 +10,7 @@ import {
 } from '../components/ui/menu';
 import { Popover } from '../components/ui/popover';
 import { focusOnNothing } from '../components/ui/return-focus';
-import { Row, RowText } from '../components/ui/row';
+import { Row, rowHintInk, RowText } from '../components/ui/row';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import {
@@ -253,7 +253,12 @@ function PanelRowView({
             )}
           </span>
           {item.hint === undefined ? null : (
-            <span className="max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px] text-hint">
+            <span
+              data-slot="composer-panel-row-hint"
+              className={cn(
+                'max-w-[60%] min-w-0 truncate pl-[12px] text-[12px]/[16px]',
+                rowHintInk(item.disabled),
+              )}>
               {item.hint}
             </span>
           )}

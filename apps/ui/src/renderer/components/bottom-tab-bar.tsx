@@ -9,6 +9,7 @@ import { cn } from './ui/utils';
 import {
   afterPhoneBackSettles,
   forgetSheetSteps,
+  pushViewOverPage,
 } from './use-phone-back-entry';
 import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
@@ -94,7 +95,12 @@ export function BottomTabBar({
   const leave = (to: AppView): void => {
     closeOverlays();
     forgetSheetSteps();
-    afterPhoneBackSettles(() => onNavigate(to));
+    afterPhoneBackSettles(() => {
+      if (to !== view) {
+        pushViewOverPage();
+      }
+      onNavigate(to);
+    });
   };
   const moreCount = MORE_ITEMS.reduce(
     (sum, item) => sum + (counts[item.view] ?? 0),

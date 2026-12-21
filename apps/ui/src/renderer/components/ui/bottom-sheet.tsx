@@ -5,7 +5,10 @@ import { createPortal } from 'react-dom';
 import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { registerOverlayCloser } from '../overlay-closers';
-import { usePhoneBackEntry } from '../use-phone-back-entry';
+import {
+  BOTTOM_SHEET_BACK_OWNER,
+  usePhoneBackEntry,
+} from '../use-phone-back-entry';
 import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { pushEscapeLayer } from './escape-layers';
 import { trapTab } from './focus-trap';
@@ -15,9 +18,6 @@ import { showInTopLayer } from './top-layer';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
 import { useSheetDrag } from './use-sheet-drag';
 import { cn } from './utils';
-
-/** The history-entry owner of an open bottom sheet (see `usePhoneBackEntry`). */
-const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
 
 /**
  * The phone's sheet from the bottom edge: the block tone with its top corners

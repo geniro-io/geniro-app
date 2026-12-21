@@ -1,1 +1,2 @@
 Probe for the member co-author trailer of pull request 1111. Not read by anything.
+Second line: the member is the author.

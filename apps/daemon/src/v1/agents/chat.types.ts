@@ -1367,6 +1367,34 @@ export const InstructionReviewSchema = z.object({
 });
 export type InstructionReview = z.infer<typeof InstructionReviewSchema>;
 
+export const MAX_TOOL_FAILURES_LEFT = 40;
+
+/** A failed tool call a thread analysis files no item for, and why that is right. */
+export const ToolFailureLeftSchema = z.object({
+  tool: z
+    .string()
+    .min(1)
+    .max(120)
+    .describe('The tool by its bare name, e.g. record_outcome'),
+  seq: z
+    .number()
+    .int()
+    .min(0)
+    .describe('The failed call, as view=failures names it'),
+  why: z
+    .enum(['made_good', 'nothing_left', 'no_tool_project'])
+    .describe(
+      'made_good: a later call carried the part the retry left out (laterSeq); nothing_left: the call was never made again because nothing it asked for still needed doing — not for a retry that dropped input; no_tool_project: no local project holds the tool, so the fix is said in your reply',
+    ),
+  laterSeq: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('made_good: the later tool call that carried that part'),
+});
+export type ToolFailureLeft = z.infer<typeof ToolFailureLeftSchema>;
+
 /** The `report_recommendations` arguments. */
 export const RecommendationsReportSchema = z.object({
   summary: z
@@ -1391,6 +1419,13 @@ export const RecommendationsReportSchema = z.object({
   instructionReview: InstructionReviewSchema.optional().describe(
     "A team analysis, always, whatever its runs show: the account of your review of the team's instruction text",
   ),
+  toolFailuresLeft: z
+    .array(ToolFailureLeftSchema)
+    .max(MAX_TOOL_FAILURES_LEFT)
+    .optional()
+    .describe(
+      "A thread analysis: each failed call of geniro's own tools a refusal left undone that no external item (X-) names, and why",
+    ),
 });
 export type RecommendationsReport = z.infer<typeof RecommendationsReportSchema>;
 
@@ -1423,6 +1458,7 @@ export const RecommendationsPatchSchema = z
       .optional()
       .describe("Named by `member`: the fields sent replace that assessment's"),
     instructionReview: RecommendationsReportSchema.shape.instructionReview,
+    toolFailuresLeft: RecommendationsReportSchema.shape.toolFailuresLeft,
     remove: z
       .object({
         hotspots: z

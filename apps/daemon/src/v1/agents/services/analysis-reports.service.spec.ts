@@ -52,6 +52,10 @@ import {
 } from './thread-reader.service';
 import type { ThreadTimelineService } from './thread-timeline.service';
 
+const READER_WITHOUT_FAILURES = {
+  undoneHostToolFailures: () => Promise.resolve([]),
+} as unknown as ThreadReaderService;
+
 const PATCH_NOT_KEPT =
   'Nothing of this patch was kept — the card stands as it was before it: send one `patch` with every fix, these included';
 const KEPT_FOR_PATCH =
@@ -162,7 +166,7 @@ function sink(
     } as unknown as ItemDao,
     {} as ThreadTimelineService,
     { enabled: true } as MemoryService,
-    {} as ThreadReaderService,
+    READER_WITHOUT_FAILURES,
     {} as ProjectScopeService,
   );
   const analysis = service.sinkFor(
@@ -672,7 +676,7 @@ describe('AnalysisReportsService — project items', () => {
           }),
       } as unknown as ThreadTimelineService,
       { enabled: true } as MemoryService,
-      {} as ThreadReaderService,
+      READER_WITHOUT_FAILURES,
       {
         projectOfRun: (run: Pick<Run, 'projectId'>) =>
           Promise.resolve(run.projectId ? { id: run.projectId } : null),
@@ -1609,7 +1613,7 @@ describe('AnalysisReportsService — member assessments', () => {
           }),
       } as unknown as ThreadTimelineService,
       { enabled: true } as MemoryService,
-      {} as ThreadReaderService,
+      READER_WITHOUT_FAILURES,
       {} as ProjectScopeService,
     );
     const { report } = service.sinkFor(
@@ -2326,7 +2330,7 @@ function systemSink(toolUsage: DigestToolUsage | null = null) {
     } as unknown as ItemDao,
     {} as ThreadTimelineService,
     { enabled: true } as MemoryService,
-    {} as ThreadReaderService,
+    READER_WITHOUT_FAILURES,
     {} as ProjectScopeService,
   );
   const analysis = service.sinkFor(
@@ -2846,6 +2850,7 @@ describe('AnalysisReportsService — the instruction review', () => {
         cardFolds: () => Promise.resolve([]),
         withinCardTime: (work: () => Promise<unknown>) => work(),
         cardPullRequests: () => Promise.resolve(new Map()),
+        undoneHostToolFailures: () => Promise.resolve([]),
       } as unknown as ThreadReaderService,
       {} as ProjectScopeService,
     );
@@ -3079,5 +3084,223 @@ describe('AnalysisReportsService — a card whose runs stopped folding partway t
       await report(card([assessed('reviewer')], 'last-run-only')),
     ).toMatchObject({ status: 'recorded' });
     expect(written).toHaveLength(2);
+  });
+});
+
+describe('AnalysisReportsService — tool first in a thread analysis', () => {
+  const DROPPED_PR = {
+    tool: 'record_outcome',
+    seq: 32,
+    retry: { seq: 37, failed: false, dropped: ['pr'], added: ['summary'] },
+  };
+  const CALL_INPUTS: Record<number, Record<string, string>> = {
+    32: { pr: 'https://github.com/acme/web/pull/7', outcome: 'success' },
+    37: { outcome: 'success', summary: 'PR #7 is open' },
+    45: { pr: 'https://github.com/acme/web/pull/7' },
+  };
+  const CALL_SPANS = [32, 37, 45].map((seq) => ({
+    seq,
+    resultSeq: seq + 1,
+    name: 'mcp__geniro__record_outcome',
+    failed: seq === 32,
+  }));
+
+  function threadAnalysis({
+    undone = [],
+    live = [],
+  }: {
+    undone?: { tool: string; seq: number; retry: unknown }[];
+    live?: { name: string; folder: string; description: string | null }[];
+  } = {}) {
+    const written: unknown[] = [];
+    const items = {
+      existingSeqs: (_runId: string, seqs: number[]) =>
+        Promise.resolve(new Set(seqs)),
+      rowsAtSeqs: (_runId: string, seqs: number[]) =>
+        Promise.resolve(
+          seqs.flatMap((seq) => {
+            const input = CALL_INPUTS[seq];
+            return input === undefined
+              ? []
+              : [
+                  {
+                    seq,
+                    payload: JSON.stringify({
+                      name: 'mcp__geniro__record_outcome',
+                      input,
+                    }),
+                  },
+                ];
+          }),
+        ),
+    } as unknown as ItemDao;
+    const timelines = {
+      read: () =>
+        Promise.resolve({
+          fold: { lanes: [] },
+          timeline: {
+            ...folded('source').timeline,
+            sinks: [],
+            tools: CALL_SPANS,
+          },
+        }),
+    } as unknown as ThreadTimelineService;
+    const service = new AnalysisReportsService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      {
+        getById: (id: string) =>
+          Promise.resolve({
+            id,
+            teamId: null,
+            projectId: 'p-acme',
+          } as Run),
+      } as unknown as RunDao,
+      items,
+      timelines,
+      { enabled: true } as MemoryService,
+      {
+        undoneHostToolFailures: () => Promise.resolve(undone),
+        madeGoodGap: (
+          ...args: Parameters<ThreadReaderService['madeGoodGap']>
+        ) =>
+          ThreadReaderService.prototype.madeGoodGap.call(
+            { timelines, itemDao: items, em: { fork: () => ({}) } } as never,
+            ...args,
+          ),
+      } as unknown as ThreadReaderService,
+      {
+        projectOfRun: () => Promise.resolve({ id: 'p-acme' }),
+        liveProjects: () => Promise.resolve(live),
+        liveFolders: () => Promise.resolve(new Set([process.cwd()])),
+      } as unknown as ProjectScopeService,
+    );
+    const analysis = service.sinkFor(
+      {
+        analysisRunId: 'analysis',
+        sourceRunId: 'source',
+        snapshotSeq: 60,
+        sourceWorking: false,
+      },
+      (kind, payload) => {
+        written.push({ kind, payload });
+        return Promise.resolve({ seq: 70 } as ItemWire);
+      },
+    );
+    return {
+      written,
+      send: (
+        items: Partial<RecommendationItem>[],
+        extra: Partial<RecommendationsReport> = {},
+      ) =>
+        reportOf(analysis)(
+          {
+            whole: {
+              hotspots: [],
+              items: items.map((item, at) => ({
+                ...PROSE,
+                id: `P-${at + 1}`,
+                target: 'project',
+                kind: 'update',
+                location: 'p-acme',
+                impact: {
+                  ...ITEM.impact,
+                  costSavedUsd: null,
+                  outcome: 'the check happens',
+                },
+                evidence: [{ seq: 40, quote: 'cat preview.html is enough' }],
+                ...item,
+              })),
+              ...extra,
+            },
+          },
+          null,
+          null,
+        ),
+    };
+  }
+
+  it('refuses a card that files nothing for a tool call whose retry dropped input, and takes one with an X- item naming the tool', async () => {
+    const { send } = threadAnalysis({ undone: [DROPPED_PR] });
+
+    expect(await send([], { hotspots: [] })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        'TOOL_FAILURE_UNADDRESSED — record_outcome failed at seq 32 and was made again at seq 37 without pr',
+      ),
+    });
+    expect(
+      await send([
+        {
+          id: 'X-1',
+          target: 'external',
+          kind: 'instruction',
+          location: process.cwd(),
+          title: 'record_outcome names how to record a pull request',
+          change: 'Its refusal says which call records the pull request',
+          rootCause: 'the retry dropped pr',
+        },
+      ]),
+    ).not.toMatchObject({
+      reason: expect.stringContaining('TOOL_FAILURE_UNADDRESSED'),
+    });
+  });
+
+  it('takes a reason left in toolFailuresLeft only when the daemon can confirm it', async () => {
+    const holder = {
+      name: 'geniro-app',
+      folder: '/work/geniro-app',
+      description: 'Source of the Geniro app: record_outcome, show_artifact',
+    };
+    const reasonOf = async (
+      entry: Record<string, unknown>,
+      options: Parameters<typeof threadAnalysis>[0] = { undone: [DROPPED_PR] },
+    ) =>
+      threadAnalysis(options).send([], {
+        toolFailuresLeft: [
+          { tool: 'record_outcome', seq: 32, ...entry },
+        ] as RecommendationsReport['toolFailuresLeft'],
+      });
+
+    expect(await reasonOf({ why: 'no_tool_project' })).toMatchObject({
+      status: 'recorded',
+    });
+    expect(
+      await reasonOf(
+        { why: 'no_tool_project' },
+        { undone: [DROPPED_PR], live: [holder] },
+      ),
+    ).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        'the local project geniro-app says it holds record_outcome — file an external item (X-) with location /work/geniro-app',
+      ),
+    });
+    expect(await reasonOf({ why: 'nothing_left' })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('dropped pr, so something was left'),
+    });
+    expect(await reasonOf({ why: 'made_good', laterSeq: 45 })).toMatchObject({
+      status: 'recorded',
+    });
+    expect(await reasonOf({ why: 'made_good', laterSeq: 37 })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        'toolFailuresLeft record_outcome at seq 32: "made_good" takes laterSeq, a later call of record_outcome that succeeded and sent what seq 32 lost (pr), and the call at seq 37 did not send pr either',
+      ),
+    });
+    expect(await reasonOf({ why: 'made_good', laterSeq: 46 })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('seq 46 is no tool call after 32'),
+    });
+    expect(await reasonOf({ why: 'made_good' })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('it has no laterSeq'),
+    });
+    expect(
+      await reasonOf(
+        { why: 'nothing_left', seq: 27, tool: 'show_artifact' },
+        { undone: [{ tool: 'show_artifact', seq: 27, retry: null }] },
+      ),
+    ).toMatchObject({ status: 'recorded' });
   });
 });

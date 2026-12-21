@@ -51,6 +51,7 @@ import {
   overlayProjectIdsOf,
 } from '../utils/analysed-runs';
 import { laneOf } from '../utils/analysis-lane';
+import { namesTool, undoneBy } from '../utils/analysis-tool-first';
 import { toolUsageIn } from '../utils/digest-tool-usage';
 import {
   everySelectedMarked,
@@ -370,6 +371,9 @@ export class AnalysisReportsService {
       ? await this.frozenToolUsage(turn.analysisRunId, em)
       : null;
     problems.push(...checkToolItems(report, sourceKind, toolUsage));
+    if (whole && !turn.team && !turn.system) {
+      problems.push(...(await this.toolFailureProblems(turn, report)));
+    }
     // Each cited row is checked against the run it names, at that run's own
     // snapshot — a team analysis cites several.
     const cited = new Map<string, { snapshotSeq: number; seqs: Set<number> }>();
@@ -509,6 +513,84 @@ export class AnalysisReportsService {
       return null;
     }
     return toolUsageIn(JSON.parse(run.analysisDigest));
+  }
+
+  /**
+   * A thread analysis must file each failed call of geniro's own tools that a
+   * refusal left undone at the tool, or say in `toolFailuresLeft` why not —
+   * a clear refusal does not make up for the part never done.
+   */
+  private async toolFailureProblems(
+    turn: AnalysisTurn,
+    report: RecommendationsReport,
+  ): Promise<string[]> {
+    const run = {
+      runId: turn.sourceRunId,
+      snapshotSeq: turn.snapshotSeq,
+      working: turn.sourceWorking,
+    };
+    const undone = await this.threads.undoneHostToolFailures(run);
+    if (undone.length === 0) {
+      return [];
+    }
+    const left = report.toolFailuresLeft ?? [];
+    const filedAt = (tool: string): boolean =>
+      report.items.some(
+        (item) =>
+          (item.target === 'external' || item.target === 'geniro') &&
+          namesTool(
+            [item.title, item.change ?? '', item.rootCause].join('\n'),
+            tool,
+          ),
+      );
+    const live = left.some((entry) => entry.why === 'no_tool_project')
+      ? await this.projectScope.liveProjects()
+      : [];
+    const problems: string[] = [];
+    for (const { tool, seq, retry } of undone) {
+      if (filedAt(tool)) {
+        continue;
+      }
+      const entry = left.find(
+        (candidate) => candidate.seq === seq && candidate.tool === tool,
+      );
+      const failure = `${tool} failed at seq ${seq} and ${undoneBy(retry)}`;
+      if (entry === undefined) {
+        problems.push(
+          `TOOL_FAILURE_UNADDRESSED — ${failure}, so that part was left undone however clearly the refusal named the way on. File it at the tool: an external item (X-) whose location is the folder of the local project that holds ${tool} (view=project localProjects) and whose text names ${tool}. Otherwise add {tool: "${tool}", seq: ${seq}, why} to toolFailuresLeft: "made_good" with laterSeq naming the later call that carried that part, "nothing_left" when the call was never made again because nothing it asked for still needed doing, or "no_tool_project" when no local project holds ${tool} — then say the fix in your reply`,
+        );
+        continue;
+      }
+      if (entry.why === 'made_good') {
+        const gap =
+          entry.laterSeq === undefined
+            ? 'it has no laterSeq'
+            : await this.threads.madeGoodGap(run, seq, entry.laterSeq, retry);
+        if (gap !== null) {
+          problems.push(
+            `toolFailuresLeft ${tool} at seq ${seq}: "made_good" takes laterSeq, a later call of ${tool} that succeeded and sent what seq ${seq} ${retry === null ? 'asked for' : `lost (${retry.dropped.join(', ')})`}, and ${gap} — name that call, or file it at the tool`,
+          );
+        }
+        continue;
+      }
+      if (entry.why === 'nothing_left') {
+        if (retry !== null) {
+          problems.push(
+            `toolFailuresLeft ${tool} at seq ${seq}: its retry at seq ${retry.seq} dropped ${retry.dropped.join(', ')}, so something was left — file it at the tool, or name the later call that carried it ("made_good")`,
+          );
+        }
+        continue;
+      }
+      const holder = live.find((project) =>
+        namesTool(`${project.name}\n${project.description ?? ''}`, tool),
+      );
+      if (holder !== undefined) {
+        problems.push(
+          `toolFailuresLeft ${tool} at seq ${seq}: the local project ${holder.name} says it holds ${tool} — file an external item (X-) with location ${holder.folder}`,
+        );
+      }
+    }
+    return problems;
   }
 
   /** Each flag an item says it answers must be one agents raised. */

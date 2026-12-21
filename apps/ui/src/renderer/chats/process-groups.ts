@@ -70,6 +70,73 @@ const LAUNCHERS = new Set([
 /** Long enough to recognise a command, short enough for one row. */
 const MAX_COMMAND_CHARS = 80;
 
+/** A value past this is text the agent was given, not a setting worth reading. */
+const MAX_VALUE_CHARS = 60;
+/** A single word past this is a path or a blob; its end is what tells it apart. */
+const MAX_WORD_CHARS = 40;
+/** The most a shortened command line holds. */
+const MAX_SHORT_COMMAND_CHARS = 240;
+
+const FLAG = /^--?[A-Za-z][\w.-]*(=.*)?$/;
+
+function shortWord(word: string): string {
+  if (word.length <= MAX_WORD_CHARS) {
+    return word;
+  }
+  const slash = word.lastIndexOf('/');
+  return slash >= 0 && slash < word.length - 1
+    ? `…${word.slice(slash)}`
+    : `${word.slice(0, MAX_WORD_CHARS / 2)}…`;
+}
+
+/**
+ * A process's command line as a reader needs it: the binary by its name, each
+ * flag with a short value, and every long value — a system prompt, a blob of
+ * JSON, a folder deep in a temp directory — cut down to what tells it apart.
+ */
+export function shortCommand(args: string): string {
+  const words = args
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
+  const [binary, ...rest] = words;
+  if (binary === undefined) {
+    return '';
+  }
+  const out = [
+    binary.includes('/') ? (binary.split('/').at(-1) ?? binary) : binary,
+  ];
+  let value: string[] = [];
+  let ofFlag = false;
+  const flush = (): void => {
+    if (ofFlag && value.join(' ').length > MAX_VALUE_CHARS) {
+      out.push('…');
+    } else {
+      out.push(...value.map(shortWord));
+    }
+    value = [];
+  };
+  for (const word of rest) {
+    if (!FLAG.test(word)) {
+      value.push(word);
+      continue;
+    }
+    flush();
+    ofFlag = true;
+    const equals = word.indexOf('=');
+    out.push(
+      equals > 0 && word.length - equals - 1 > MAX_WORD_CHARS
+        ? `${word.slice(0, equals + 1)}…`
+        : word,
+    );
+  }
+  flush();
+  const line = out.join(' ');
+  return line.length > MAX_SHORT_COMMAND_CHARS
+    ? `${line.slice(0, MAX_SHORT_COMMAND_CHARS - 1)}…`
+    : line;
+}
+
 function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > MAX_COMMAND_CHARS
@@ -86,7 +153,7 @@ function oneLine(text: string): string {
 function commandLabel(subtree: readonly RunProcess[]): string {
   const real = subtree.find((process) => !SHELLS.has(process.name));
   if (real !== undefined) {
-    return oneLine(real.args);
+    return oneLine(shortCommand(real.args));
   }
   const top = subtree[0];
   if (top === undefined) {

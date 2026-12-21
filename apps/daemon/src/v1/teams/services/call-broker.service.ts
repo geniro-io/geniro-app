@@ -93,7 +93,7 @@ import {
   promptCacheStanding,
   statedPercent,
 } from '../utils/prompt-cache-standing';
-import { resetInstantFrom } from '../utils/reset-instant';
+import { resetClock, resetInstantFrom } from '../utils/reset-instant';
 import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
 import { PoolCooldowns, type PoolSite } from './pool-cooldowns.store';
 
@@ -4295,7 +4295,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // as stuck with nothing on screen explaining it.
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
-      message: `${callId} stopped at the usage limit — geniro continues it when the limit resets (${resetsAt}).`,
+      message: `${callId} stopped at the usage limit — geniro continues it when the limit resets at ${resetClock(instant)}.`,
       resetWake: {
         phase: 'scheduled',
         instant,
@@ -4355,7 +4355,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     this.saveResetWakes(runId);
     state.capability.persistItem(memberId, 'system', null, {
       severity: 'info',
-      message: `${name}'s turn stopped at the usage limit — geniro starts it again when the limit resets (${resetsAt}), unless you move it to another profile or model first.`,
+      message: `${name}'s turn stopped at the usage limit. Geniro starts it again when the limit resets at ${resetClock(instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
       resetWake: {
         phase: 'scheduled',
         instant,
@@ -4702,8 +4702,8 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
       // Inside the held call's block, as every row of the turn it opens is.
       ...(reached.heldCallId === null ? {} : { callId: reached.heldCallId }),
       message: told
-        ? `The usage limit reset (${resetsAt}) — told this agent to continue ${ids}.`
-        : `The usage limit reset (${resetsAt}), but this agent could not be reached to continue ${ids} — send it a message to pick them up.`,
+        ? `The usage limit reset at ${resetClock(instant)} — told this agent to continue ${ids}.`
+        : `The usage limit reset at ${resetClock(instant)}, but this agent could not be reached to continue ${ids} — send it a message to pick them up.`,
       resetWake: {
         phase: told ? 'fired' : 'unreachable',
         instant,

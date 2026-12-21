@@ -224,6 +224,7 @@ import { teamInstructionsHashOf } from '../utils/conversation-instructions';
 import { foldFreshStarts } from '../utils/fresh-session-base';
 import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import { turnsLeftForContinuation } from '../utils/open-call-work';
+import { resetClock } from '../utils/reset-instant';
 import { SETTINGS_MOVE_TRANSCRIPT_LEAD } from '../utils/run-member-settings';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { membersThatAsk } from '../utils/unattended';
@@ -29773,11 +29774,18 @@ describe('TeamExecutorService — chat teams', () => {
       ).toMatchObject([
         { resetsAt, owners: [{ owner: 'lead', calls: [], ownTurn: 'lead' }] },
       ]);
-      expect(
-        itemDao.items.some((item) =>
-          item.payload.includes("lead's turn stopped at the usage limit"),
-        ),
-      ).toBe(true);
+      const [promised] = JSON.parse(
+        runDao.runs.get(run.id)!.resetWakes ?? '[]',
+      ) as { instant: number }[];
+      const scheduled = itemDao.items.find((item) =>
+        item.payload.includes("lead's turn stopped at the usage limit"),
+      );
+      expect(JSON.parse(scheduled!.payload).message).toBe(
+        `lead's turn stopped at the usage limit. Geniro starts it again when the limit resets at ${resetClock(promised!.instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
+      );
+      expect(resetClock(promised!.instant)).toMatch(
+        /^\d{2}:\d{2}$|^\w{3} \d{2}:\d{2}$/,
+      );
 
       await service.sendMessage(run.id, 'carry on on another profile');
       await drain();

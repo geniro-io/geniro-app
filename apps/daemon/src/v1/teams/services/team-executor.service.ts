@@ -460,6 +460,7 @@ import {
   statedTtlOf,
   type TurnCacheClock,
 } from '../utils/prompt-cache-standing';
+import { resetClock } from '../utils/reset-instant';
 import { resetWakePrompt, resetWakeSubject } from '../utils/reset-wake-prompt';
 import {
   accountOf,
@@ -1953,7 +1954,7 @@ export class TeamExecutorService
         const callIds = owner.calls.map((call) => call.callId);
         await this.noteOnRun(runId, callerNodeOf(owner.owner), {
           severity: 'info',
-          message: `The usage limit reset (${wake.resetsAt}), but ${why} — send this agent a message to pick up ${resetWakeSubject(callIds, owner.ownTurn !== undefined)}.`,
+          message: `The usage limit reset at ${resetClock(wake.instant)}, but ${why} — send this agent a message to pick up ${resetWakeSubject(callIds, owner.ownTurn !== undefined)}.`,
           resetWake: {
             phase: 'unreachable',
             instant: wake.instant,
@@ -2002,7 +2003,7 @@ export class TeamExecutorService
         [],
         {
           severity: 'info',
-          message: `The usage limit reset (${wake.resetsAt}) — continuing ${resetWakeSubject(ids, ownTurn)}.`,
+          message: `The usage limit reset at ${resetClock(wake.instant)} — continuing ${resetWakeSubject(ids, ownTurn)}.`,
           resetWake: {
             phase: 'fired',
             instant: wake.instant,

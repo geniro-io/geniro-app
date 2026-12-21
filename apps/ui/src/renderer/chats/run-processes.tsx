@@ -41,6 +41,7 @@ import {
   type ProcessGroup,
   ROLE_CAPTION,
   ROLE_ORDER,
+  shortCommand,
 } from './process-groups';
 import { useThreadFlag } from './thread-ui-memory';
 
@@ -100,7 +101,7 @@ function processTitle(
         : `started under pid ${process.ppid}`;
   return [
     `pid ${process.pid}${uptime === null ? '' : ` · up ${uptime}`} · ${how}`,
-    process.args,
+    shortCommand(process.args),
   ].join('\n');
 }
 
@@ -791,7 +792,9 @@ export function ProcessesSection({
               key={group.key}
               icon={group.role === 'cli' ? Cpu : SquareTerminal}
               mono
-              title={group.processes.map((process) => process.args).join('\n')}
+              title={group.processes
+                .map((process) => shortCommand(process.args))
+                .join('\n')}
               trailing={
                 group.role === 'cli'
                   ? `pid ${group.processes[0]?.pid ?? '?'} · ${sectionMemory(group.rssBytes)}`

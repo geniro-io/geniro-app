@@ -150,7 +150,9 @@ export function RunTaskDialog({
           ) : null}
         </div>
 
-        <div className="flex justify-end gap-[8px] border-t border-border pt-[11px]">
+        <div
+          data-keyboard-actions=""
+          className="flex justify-end gap-[8px] border-t border-border pt-[11px]">
           <Button ref={cancelRef} variant="ghost" onClick={onClose}>
             Cancel
           </Button>

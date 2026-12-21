@@ -314,7 +314,9 @@ export function LabelInstructionsDialog({
           </div>
         )}
 
-        <div className="flex items-center gap-[8px] border-t border-border pt-[11px]">
+        <div
+          data-keyboard-actions=""
+          className="flex items-center gap-[8px] border-t border-border pt-[11px]">
           <Button
             variant="ghost"
             size="sm"

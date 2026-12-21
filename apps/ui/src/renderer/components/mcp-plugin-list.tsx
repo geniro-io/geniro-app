@@ -286,7 +286,7 @@ function PluginVariablesForm({
           values={values}
         />
       ))}
-      <div className="flex justify-end gap-1.5">
+      <div data-keyboard-actions="" className="flex justify-end gap-1.5">
         <Button
           type="button"
           variant="ghost"

@@ -271,7 +271,7 @@ export function MemoryForm({
         </Field>
       )}
       {error === null ? null : <ErrorText>{error}</ErrorText>}
-      <div className="flex justify-end gap-2">
+      <div data-keyboard-actions="" className="flex justify-end gap-2">
         <Button type="button" variant="ghost" size="sm" onClick={onCancel}>
           Cancel
         </Button>

@@ -657,7 +657,7 @@ export function TaskDetail({
       {paste.error === null ? null : (
         <ErrorBanner message={paste.error} onDismiss={paste.dismissError} />
       )}
-      <div className="flex justify-end gap-[8px]">
+      <div data-keyboard-actions="" className="flex justify-end gap-[8px]">
         <Button
           variant="ghost"
           size="sm"

@@ -225,7 +225,7 @@ function StageActionForm({
         </p>
       )}
       {error === null ? null : <ErrorText>{error}</ErrorText>}
-      <div className="flex justify-end gap-2">
+      <div data-keyboard-actions="" className="flex justify-end gap-2">
         <Button
           type="button"
           variant="outline"

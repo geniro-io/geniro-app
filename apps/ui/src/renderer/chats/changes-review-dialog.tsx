@@ -937,7 +937,7 @@ export function ChangesReviewDialog({
               </div>
             ) : null}
             <SearchResultList
-              className={framed ? 'rounded-none border-0' : undefined}
+              className={cn('overflow-clip', framed && 'rounded-none border-0')}
               loading={!plan.hasPullRequests && loading}
               loadingLabel="Reading the folder…"
               unavailableReason={
@@ -1188,7 +1188,7 @@ function GroupFrame({
     <section
       data-slot="review-group"
       data-group={group.key}
-      className="flex flex-col overflow-hidden rounded-card border border-border">
+      className="flex flex-col overflow-clip rounded-card border border-border">
       <GroupHeading
         group={group}
         open={foldable ? open : null}
@@ -1405,7 +1405,7 @@ function FinishReview({
         expandable={false}
         placeholder="A note for the whole review (optional)"
       />
-      <div className="flex justify-end gap-2">
+      <div data-keyboard-actions="" className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onClose}>
           Cancel
         </Button>

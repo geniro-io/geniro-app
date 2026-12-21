@@ -1135,6 +1135,30 @@
   clip-path: inset(0 0 100% 0);
 }
 
+/* A form's actions row docks above the on-screen keyboard; its body keeps the caret above it (`use-visible-viewport.ts`). */
+:root[data-keyboard-actions-docked]
+  [data-visible-viewport]
+  [data-keyboard-actions] {
+  --keyboard-actions-paint: var(
+    --keyboard-actions-ground,
+    var(--color-background)
+  );
+  --keyboard-actions-skirt: 14px;
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  background-color: var(--keyboard-actions-paint);
+  box-shadow:
+    0 calc(-1 * var(--keyboard-actions-lift)) 0 var(--keyboard-actions-paint),
+    0 var(--keyboard-actions-skirt) 0 var(--keyboard-actions-paint);
+}
+
+:root[data-keyboard-actions-docked]
+  [data-visible-viewport]
+  :has([data-keyboard-actions]) {
+  scroll-padding-bottom: var(--keyboard-actions-room, 0px);
+}
+
 /* The command center's graph: a node's entrance and a shown card's flash, each played once. */
 @keyframes cc-node-in {
   from {

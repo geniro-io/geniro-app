@@ -9,7 +9,7 @@ import {
   type TranscriptEntry,
 } from './transcript-groups';
 import { payloadString } from './transcript-payload';
-import { readWakeReason } from './wake-payload';
+import { readWakeNotice, readWakeReason } from './wake-payload';
 
 const KEY_PREFIX = 'geniro.readMark.';
 const INDEX_KEY = `${KEY_PREFIX}index`;
@@ -152,7 +152,7 @@ function isOwnMessage(entry: TranscriptEntry): boolean {
 
 const STANDING_STATUSES = new Set(['running', 'completed']);
 
-/** A note that the lead was told mid-turn that a call finished: the call's own card already says so. */
+/** A note that the lead was told, or woken, because calls finished: the calls' own cards already say so. */
 function isToldCallFinished(item: ChatItem): boolean {
   if (item.kind !== 'system' || typeof item.payload !== 'object') {
     return false;
@@ -160,7 +160,11 @@ function isToldCallFinished(item: ChatItem): boolean {
   const told = readWakeReason(
     (item.payload as { toldWorking?: unknown } | null)?.toldWorking,
   );
-  return told?.reason === 'finished';
+  if (told?.reason === 'finished') {
+    return true;
+  }
+  const woke = readWakeNotice(item.payload);
+  return woke !== null && woke.every((reason) => reason.reason === 'finished');
 }
 
 /**

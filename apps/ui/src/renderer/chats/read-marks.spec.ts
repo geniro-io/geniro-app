@@ -579,6 +579,29 @@ describe('the New messages line over updates to a block the reader saw', () => {
     expect(lineAt([...rows, said(29, 'the new reply')], 14)).toBe(29);
   });
 
+  it('is none for the note that a lead was woken because its old calls finished', () => {
+    const woke = at(27, {
+      kind: 'system',
+      role: null,
+      memberId: 'manager',
+      payload: {
+        severity: 'info',
+        message: 'poet finished call-1.',
+        wake: [
+          {
+            callId: 'call-1',
+            callee: 'poet',
+            reason: 'finished',
+            status: 'completed',
+          },
+        ],
+      },
+    });
+    const rows = [...card, said(19, 'got it'), own(18), memberSaid(24, 'done')];
+    expect(lineAt([...rows, woke], 19)).toBeNull();
+    expect(lineAt([...rows, woke, said(33, 'the new reply')], 19)).toBe(33);
+  });
+
   it('stands right before the reply that came after the member wrote into the old card', () => {
     const rows = [
       ...card,

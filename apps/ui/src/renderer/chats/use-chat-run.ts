@@ -50,6 +50,7 @@ import {
 import { discardsContextReading } from './compaction-payload';
 import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
+import type { TailCatchUp } from './jump-to-latest';
 import { liveMoneyOf, type LiveState } from './live-text';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
@@ -87,7 +88,6 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
-import type { TailCatchUp } from './tail-catch-up-status';
 import { laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {
@@ -1498,6 +1498,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       if (openedRunIdRef.current === runId || failedOpenRef.current === runId) {
         setCatchUp({ runId, phase: 'failed' });
+        return;
       }
       setError(
         stripFailureOf(err, {
@@ -2881,13 +2882,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           if (cached !== undefined) {
             failedOpenRef.current = runId;
             setCatchUp({ runId, phase: 'failed' });
+          } else {
+            setError(
+              stripFailureOf(err, {
+                action: 'open this chat',
+                source: 'history',
+              }),
+            );
           }
-          setError(
-            stripFailureOf(err, {
-              action: 'open this chat',
-              source: 'history',
-            }),
-          );
         }
       } finally {
         // Only for the thread still open: a switch made while this was in

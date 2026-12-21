@@ -6479,7 +6479,7 @@ describe('re-opening a thread from its window', () => {
     ).toHaveLength(1);
   });
 
-  it('keeps the window on screen and shows the error when the newest page cannot be read', async () => {
+  it('keeps the window on screen and says the newest did not load in the catch-up, not as an error, when the newest page cannot be read', async () => {
     const { client } = makeClient();
     const page = holdNewestPageOfR1();
     const harness = await mount(client, 2);
@@ -6491,9 +6491,8 @@ describe('re-opening a thread from its window', () => {
 
     expect(harness.state().items.map((item) => item.seq)).toEqual([1, 2]);
     expect(harness.state().loadingHistory).toBe(false);
-    expect(stripMessageOf(harness.state().error ?? '').message).toContain(
-      'daemon down',
-    );
+    expect(harness.state().catchUp).toEqual({ runId: 'r1', phase: 'failed' });
+    expect(harness.state().error).toBeNull();
   });
 
   it('falls back to the newest page when the delta read fails', async () => {
@@ -7031,7 +7030,7 @@ describe('a window that grows while it is open', () => {
       expect(seqs(harness)).toEqual(range(1, 8));
     });
 
-    it('reports a replay whose newest page cannot be read, and keeps the window', async () => {
+    it('reports a replay whose newest page cannot be read in the catch-up, not as an error, and keeps the window', async () => {
       const rows = [own(1), own(2)];
       const { harness, reconnect } = await openOver(rows);
       const newest = holdRead(rows, newestRead);
@@ -7041,9 +7040,8 @@ describe('a window that grows while it is open', () => {
       await flush();
 
       expect(seqs(harness)).toEqual([1, 2]);
-      expect(stripMessageOf(harness.state().error ?? '').message).toContain(
-        'daemon down',
-      );
+      expect(harness.state().catchUp?.phase).toBe('failed');
+      expect(harness.state().error).toBeNull();
     });
 
     it('drops the newest page a later reconnect has superseded', async () => {

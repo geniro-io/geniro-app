@@ -21,3 +21,23 @@ export const WithNewMessages: Story = {};
 export const WithoutCount: Story = {
   args: { count: 0 },
 };
+
+export const LoadingNewest: Story = {
+  args: { catchUp: { runId: 'r1', phase: 'loading' } },
+};
+
+export const LoadingNewestAtTail: Story = {
+  args: { visible: false, catchUp: { runId: 'r1', phase: 'loading' } },
+};
+
+export const NewestFailed: Story = {
+  args: { catchUp: { runId: 'r1', phase: 'failed' }, onRetry: () => {} },
+};
+
+export const Offline: Story = {
+  args: {
+    visible: false,
+    catchUp: { runId: 'r1', phase: 'offline' },
+    onRetry: () => {},
+  },
+};

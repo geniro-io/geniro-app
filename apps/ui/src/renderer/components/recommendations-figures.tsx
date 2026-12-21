@@ -1,5 +1,6 @@
 import { cva } from 'class-variance-authority';
 
+import { plural } from '../plural';
 import { FoldChevron } from './ui/fold-chevron';
 import { cn } from './ui/utils';
 
@@ -245,10 +246,6 @@ function usdOrDash(look: RecommendationsLook, usd: number | null): string {
 
 function msOrDash(look: RecommendationsLook, ms: number | null): string {
   return ms === null ? NOT_MEASURED : look.formatMs(ms);
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 function runsWord(count: number): string {

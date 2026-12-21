@@ -22,6 +22,7 @@ import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
+import { plural } from '../plural';
 import {
   REMOVAL_BLOCK_OF,
   type RemovalBlockId,
@@ -58,10 +59,6 @@ export type RemovalBlockState =
 type Phase = 'confirm' | 'changed' | 'running' | 'failed' | 'done';
 
 type StepStates = Partial<Record<RemovalStepId, RemovalStepState>>;
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 function some(count: number, one: string, many: string): string {
   return count === 1 ? `a ${one}` : `${count} ${many}`;

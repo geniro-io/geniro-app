@@ -6179,6 +6179,7 @@ function richThreadItems(
     ...richToolRows(),
     ...richDelegateRows(),
     ...richScriptRows(),
+    ...richRefusedScriptRows(),
     ...richFlagRows(),
     ...richSaveRows(),
     ...richWorkflowRows(),
@@ -6639,6 +6640,69 @@ function richScriptRows(): SeedItem[] {
     },
   ];
   return rows.map(leadOf);
+}
+
+const RICH_GOALS_REFUSAL_LIST =
+  'INVALID_ARGS: [\n  {\n    "code": "unrecognized_keys",\n    "keys": [\n      "title"\n    ],\n    "path": [],\n    "message": "Unrecognized key: \\"title\\""\n  }\n]';
+
+const RICH_GOALS_REFUSAL_LINE =
+  'INVALID_ARGS: unknown argument \'title\' — this tool takes \'action\', \'goals\', \'id\', \'text\', \'status\', \'evidence\'; for example {"action":"add","goals":[{"text":"The migration is shipped","source":"agent"}]}';
+
+/** A script whose goals calls were refused: once as the raw list older transcripts hold, once as the line the tool words now. */
+function richRefusedScriptRows(): SeedItem[] {
+  const id = 'rich-refused-goals';
+  const refusals = [
+    RICH_GOALS_REFUSAL_LIST,
+    RICH_GOALS_REFUSAL_LIST,
+    RICH_GOALS_REFUSAL_LINE,
+  ];
+  return [
+    {
+      kind: 'tool_call',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        input: {
+          description: 'Goals for the migration and closing the triage',
+          code: "const first = await geniro.goals({ action: 'add', title: 'The migration is shipped' });\nconst second = await geniro.goals({ action: 'add', title: 'The triage is closed' });\nconst third = await geniro.goals({ action: 'add', title: 'The release is cut' });\nreturn { first, second, third };",
+        },
+      },
+    },
+    ...refusals.flatMap((result, at): SeedItem[] => [
+      {
+        kind: 'tool_call',
+        payload: {
+          id: `${id}#${at + 1}`,
+          name: 'mcp__geniro__goals',
+          input: { action: 'add', title: 'The migration is shipped' },
+          parentCallId: id,
+        },
+      },
+      {
+        kind: 'tool_result',
+        payload: {
+          id: `${id}#${at + 1}`,
+          name: null,
+          result,
+          isError: true,
+          parentCallId: id,
+        },
+      },
+    ]),
+    {
+      kind: 'tool_result',
+      payload: {
+        id,
+        name: 'mcp__geniro__execute',
+        result: JSON.stringify({
+          result: null,
+          logs: [],
+          calls: refusals.length,
+        }),
+        isError: false,
+      },
+    },
+  ].map(leadOf);
 }
 
 const RICH_FLAG_RECEIPT =

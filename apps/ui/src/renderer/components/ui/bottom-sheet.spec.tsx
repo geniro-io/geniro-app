@@ -124,11 +124,14 @@ describe('BottomSheet — a pick that closes it', () => {
 
     await act(async () => {
       history.back();
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 50);
-      });
     });
 
+    await vi.waitFor(() => {
+      expect(leavePage).toHaveBeenCalledTimes(1);
+    });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 20);
+    });
     expect(leavePage).toHaveBeenCalledTimes(1);
   });
 });

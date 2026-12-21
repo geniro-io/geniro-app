@@ -68,19 +68,22 @@ export type KnownCommitMember = CommitMemberFacts;
 
 /**
  * The member a commit address belongs to: the member's own address, else the
- * one the current template generates, else the default template's (a commit
- * made before the template changed).
+ * one each template generates, in the order given (the run's own snapshot,
+ * then the current one), then the default template's.
  */
 export function memberOfAddress<Member extends KnownCommitMember>(
   address: string,
   members: readonly Member[],
-  addressTemplate: string,
+  addressTemplates: readonly string[],
 ): Member | null {
   const wanted = address.trim().toLowerCase();
   if (wanted === '') {
     return null;
   }
-  for (const template of [addressTemplate, DEFAULT_COMMIT_ADDRESS_TEMPLATE]) {
+  for (const template of new Set([
+    ...addressTemplates,
+    DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+  ])) {
     const found = members.find(
       (member) => commitAddress(template, member).toLowerCase() === wanted,
     );
@@ -95,13 +98,13 @@ export function memberOfAddress<Member extends KnownCommitMember>(
 export function memberOfCommit<Member extends KnownCommitMember>(
   commit: { authorEmail: string; coAuthors: readonly CommitPerson[] },
   members: readonly Member[],
-  addressTemplate: string,
+  addressTemplates: readonly string[],
 ): Member | null {
   for (const address of [
     commit.authorEmail,
     ...commit.coAuthors.map((person) => person.address),
   ]) {
-    const member = memberOfAddress(address, members, addressTemplate);
+    const member = memberOfAddress(address, members, addressTemplates);
     if (member !== null) {
       return member;
     }

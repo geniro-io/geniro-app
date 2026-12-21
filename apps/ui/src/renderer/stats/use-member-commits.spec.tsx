@@ -38,7 +38,10 @@ vi.mock('../debug/report-ui-errors', () => ({
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-type Thread = Pick<RunDto, 'id' | 'cwd' | 'startSha' | 'teamId' | 'teamOrigin'>;
+type Thread = Pick<
+  RunDto,
+  'id' | 'cwd' | 'startSha' | 'teamId' | 'teamOrigin' | 'commitAddressTemplate'
+>;
 
 const START = 'a'.repeat(40);
 const TEAM = {
@@ -67,6 +70,7 @@ const THREAD: Thread = {
   startSha: START,
   teamId: 'dev-team',
   teamOrigin: null,
+  commitAddressTemplate: null,
 };
 
 function addressOf(member: RunCommitMember, template = TEMPLATE): string {
@@ -360,6 +364,39 @@ describe('useMemberCommits', () => {
             memberId: 'engineer',
             committedAt: COAUTHORED.committedAt,
           },
+        ],
+      },
+    ]);
+  });
+
+  it('reads a member by the run’s own template after the settings changed it', async () => {
+    window.geniro = createPreloadStub({
+      listCommits,
+      getSettings: async () => {
+        const settings = await createPreloadStub().getSettings();
+        return {
+          ...settings,
+          commitAttribution: {
+            ...settings.commitAttribution,
+            addressTemplate: '{member}@new.example',
+          },
+        };
+      },
+    });
+    const old = commit({
+      sha: '6'.repeat(40),
+      coAuthors: [{ name: 'Peter Parker', address: 'middle@old.example' }],
+    });
+    listCommits.mockResolvedValue(list([old]));
+    await mount([{ ...THREAD, commitAddressTemplate: '{member}@old.example' }]);
+    await turnEnds();
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(posted()).toEqual([
+      {
+        runId: 'run-a',
+        commits: [
+          { sha: old.sha, memberId: 'middle', committedAt: old.committedAt },
         ],
       },
     ]);

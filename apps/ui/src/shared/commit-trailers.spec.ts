@@ -79,7 +79,7 @@ describe('memberOfCommit', () => {
           ],
         },
         [TONY, PETER],
-        TEMPLATE,
+        [TEMPLATE],
       ),
     ).toBe(TONY);
     expect(
@@ -89,7 +89,7 @@ describe('memberOfCommit', () => {
           coAuthors: [],
         },
         [TONY, PETER],
-        '{member}@changed.example',
+        ['{member}@changed.example'],
       ),
     ).toBe(PETER);
   });
@@ -102,9 +102,24 @@ describe('memberOfCommit', () => {
           coAuthors: [],
         },
         [TONY],
-        '{member}@changed.example',
+        ['{member}@changed.example'],
       ),
     ).toBe(TONY);
+  });
+
+  it('finds a member under the run’s own template when the current one has changed', () => {
+    const commit = {
+      authorEmail: 'sam@example.com',
+      coAuthors: [{ name: 'Tony', address: 'engineer@old.example' }],
+    };
+    expect(
+      memberOfCommit(
+        commit,
+        [TONY],
+        ['{member}@old.example', '{member}@new.example'],
+      ),
+    ).toBe(TONY);
+    expect(memberOfCommit(commit, [TONY], ['{member}@new.example'])).toBeNull();
   });
 
   it('reads a commit no member signed as nobody’s', () => {
@@ -112,7 +127,7 @@ describe('memberOfCommit', () => {
       memberOfCommit(
         { authorEmail: 'sam@example.com', coAuthors: [] },
         [TONY],
-        TEMPLATE,
+        [TEMPLATE],
       ),
     ).toBeNull();
   });

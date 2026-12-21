@@ -116,7 +116,7 @@ describe('commitMemberLabel', () => {
 describe('commitLines', () => {
   const context: RunCommitMembers = {
     members: commitMembersOf(TEAM, 'dev-team'),
-    addressTemplate: TEMPLATE,
+    addressTemplates: [TEMPLATE],
   };
   const qaAddress = 'thanos@example.com';
   const engineerAddress = commitAddress(TEMPLATE, context.members[0]!);
@@ -172,15 +172,20 @@ describe('useRunCommitMembers', () => {
   function Probe({
     teamId,
     teamOrigin = null,
+    commitAddressTemplate = null,
     name = 'Dev Team',
     members = TEAM.members,
   }: {
     teamId: string | null;
     teamOrigin?: 'chat' | null;
+    commitAddressTemplate?: string | null;
     name?: string | null;
     members?: readonly TeamMember[];
   }): null {
-    seen = useRunCommitMembers({ teamId, teamOrigin }, { name, members });
+    seen = useRunCommitMembers(
+      { teamId, teamOrigin, commitAddressTemplate },
+      { name, members },
+    );
     return null;
   }
 
@@ -218,7 +223,7 @@ describe('useRunCommitMembers', () => {
   it('gives the open team run’s members and the app’s address template, the run’s teamId as the team slug', async () => {
     await mount({ teamId: 'dev-team' });
 
-    expect(seen?.addressTemplate).toBe(TEMPLATE);
+    expect(seen?.addressTemplates).toEqual([TEMPLATE]);
     expect(seen?.members.map((one) => [one.memberId, one.teamSlug])).toEqual([
       ['engineer', 'dev-team'],
       ['qa', 'dev-team'],
@@ -247,6 +252,30 @@ describe('useRunCommitMembers', () => {
       changed?.();
     });
 
-    expect(seen?.addressTemplate).toBe('{team}.{member}@example.org');
+    expect(seen?.addressTemplates).toEqual(['{team}.{member}@example.org']);
+  });
+
+  it('matches a run’s commits under its own template first, after the settings moved on', async () => {
+    await mount({
+      teamId: 'dev-team',
+      commitAddressTemplate: '{member}@old.example',
+    });
+    template = '{member}@new.example';
+    await act(async () => {
+      changed?.();
+    });
+
+    expect(seen?.addressTemplates).toEqual([
+      '{member}@old.example',
+      '{member}@new.example',
+    ]);
+    expect(
+      commitMemberOf(
+        commit({
+          coAuthors: [{ name: 'Tony', address: 'engineer@old.example' }],
+        }),
+        seen,
+      )?.memberId,
+    ).toBe('engineer');
   });
 });

@@ -43,7 +43,7 @@ const TEMPLATE = '{member}.{team}@agents.geniro.invalid';
 const MEMBERS = commitMembersOf(TEAM, 'dev-team');
 const CONTEXT: RunCommitMembers = {
   members: MEMBERS,
-  addressTemplate: TEMPLATE,
+  addressTemplates: [TEMPLATE],
 };
 
 const hoursAgo = (hours: number): string =>

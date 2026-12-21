@@ -5036,6 +5036,12 @@ export interface CommandCenterCardRun {
      * @type {string}
      * @memberof CommandCenterCardRun
      */
+    commitAddressTemplate: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof CommandCenterCardRun
+     */
     model: string | null;
     /**
      * 
@@ -19316,6 +19322,12 @@ export interface RunDto {
      * @type {string}
      * @memberof RunDto
      */
+    commitAddressTemplate: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunDto
+     */
     model: string | null;
     /**
      * 
@@ -27209,6 +27221,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     startDirty: boolean | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    commitAddressTemplate: string | null;
     /**
      * 
      * @type {string}

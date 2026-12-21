@@ -68,7 +68,7 @@ const CONTEXT: RunCommitMembers = {
     },
     'dev-team',
   ),
-  addressTemplate: '{member}.{team}@agents.geniro.invalid',
+  addressTemplates: ['{member}.{team}@agents.geniro.invalid'],
 };
 
 function byMember(memberId: string, index: number): CommitEntry {
@@ -82,7 +82,7 @@ function byMember(memberId: string, index: number): CommitEntry {
     coAuthors: [
       {
         name: member.memberName,
-        address: commitAddress(CONTEXT.addressTemplate, member),
+        address: commitAddress(CONTEXT.addressTemplates[0]!, member),
       },
     ],
     agentLine: null,

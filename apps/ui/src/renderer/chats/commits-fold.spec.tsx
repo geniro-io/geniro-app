@@ -52,12 +52,12 @@ const TEAM = {
 
 const CONTEXT: RunCommitMembers = {
   members: commitMembersOf(TEAM, 'dev-team'),
-  addressTemplate: `{member}.{team}@${TEMPLATE}`,
+  addressTemplates: [`{member}.{team}@${TEMPLATE}`],
 };
 
 function addressOf(memberId: string): string {
   return commitAddress(
-    CONTEXT.addressTemplate,
+    CONTEXT.addressTemplates[0]!,
     CONTEXT.members.find((member) => member.memberId === memberId)!,
   );
 }

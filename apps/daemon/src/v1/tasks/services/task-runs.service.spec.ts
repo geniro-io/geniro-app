@@ -183,6 +183,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     cwd: worktree,
     startSha: null,
     startDirty: null,
+    commitAddressTemplate: null,
     model: null,
     approval: null,
     effort: null,

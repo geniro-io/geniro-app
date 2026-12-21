@@ -75,7 +75,9 @@ function CommitRow({ line }: { line: CommitLine }): React.JSX.Element {
   const label =
     member === null
       ? commit.authorName
-      : [member.memberName, seatWords].filter((part) => part !== '').join(' · ');
+      : [member.memberName, seatWords]
+          .filter((part) => part !== '')
+          .join(' · ');
   const ago = formatAgo(commit.committedAt);
   return (
     <li

@@ -174,10 +174,7 @@ export function MemberAvatar({
     look?.kind === 'initials' && look.value?.trim()
       ? look.value.trim().slice(0, 3).toUpperCase()
       : initialsOf(name);
-  const letters = Math.min(Math.max([...initials].length, 1), 3) as
-    | 1
-    | 2
-    | 3;
+  const letters = Math.min(Math.max([...initials].length, 1), 3) as 1 | 2 | 3;
   return (
     <span
       data-slot="avatar"

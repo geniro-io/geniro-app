@@ -6,6 +6,7 @@ import {
   groupMonitors,
   groupProcesses,
   shortCommand,
+  unbrokenFlags,
 } from './process-groups';
 
 function proc(
@@ -185,9 +186,9 @@ describe('shortCommand', () => {
   it('cuts a flag’s long value, given apart or after an equals sign', () => {
     expect(
       shortCommand(
-        'claude --append-system-prompt You are the manager of a team that builds a desktop app and talks to the user --verbose',
+        'claude --verbose --append-system-prompt You are the manager of a team that builds a desktop app and talks to the user',
       ),
-    ).toBe('claude --append-system-prompt … --verbose');
+    ).toBe('claude --verbose --append-system-prompt …');
     expect(
       shortCommand(
         'agent --instructions=aVeryLongValueThatIsNotWorthReadingInAHoverAtAllReally',
@@ -195,9 +196,28 @@ describe('shortCommand', () => {
     ).toBe('agent --instructions=…');
   });
 
+  it('never shows any of an appended prompt, even a word in it that reads as a flag', () => {
+    expect(
+      shortCommand(
+        'claude -p --append-system-prompt Open the pull request as a draft --draft so nobody is pinged, then report',
+      ),
+    ).toBe('claude -p --append-system-prompt …');
+    expect(
+      shortCommand('codex exec --instructions=Keep it short --verbose'),
+    ).toBe('codex exec --instructions=…');
+  });
+
   it('caps the whole line', () => {
     const line = shortCommand(`tool ${'--flag value '.repeat(40)}`);
     expect(line.length).toBe(240);
     expect(line.endsWith('…')).toBe(true);
+  });
+});
+
+describe('unbrokenFlags', () => {
+  it('joins a flag’s hyphens to what follows, and leaves other words alone', () => {
+    expect(unbrokenFlags('claude -p --input-format stream-json')).toBe(
+      'claude -\u2060p -\u2060-\u2060input-\u2060format stream-json',
+    );
   });
 });

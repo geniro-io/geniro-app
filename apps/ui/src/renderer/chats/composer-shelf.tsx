@@ -340,8 +340,8 @@ export function ResetWakeChip({
     <HoverPopover
       slot="reset-wake"
       openOn="click"
-      label={`geniro continues ${subjects.join(', ')} at ${at}, when the usage limit resets`}
-      title={`Continues at ${at}, when the usage limit resets`}
+      label={`Geniro continues ${subjects.join(', ')} at ${at}, right after the usage limit resets`}
+      title={`Continues at ${at}, right after the usage limit resets`}
       panelLabel="Continue after the usage limit"
       side="top"
       align="start"
@@ -360,9 +360,9 @@ export function ResetWakeChip({
             const stopped = resetWakeSubjects(wake);
             return (
               <p key={wake.instant} className="text-foreground">
-                {stopped.join(', ')} stopped at the usage limit (resets{' '}
-                {wake.resetsAt}). geniro continues{' '}
-                {stopped.length === 1 ? 'it' : 'them'} at{' '}
+                {stopped.join(', ')} stopped at the usage limit, which resets at{' '}
+                {formatContinueTime(wake.instant, now)}. Geniro continues{' '}
+                {stopped.length === 1 ? 'it' : 'them'} right after, at{' '}
                 {formatContinueTime(wake.continuesAt, now)}.
               </p>
             );

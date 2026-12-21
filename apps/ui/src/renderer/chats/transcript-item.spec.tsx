@@ -154,7 +154,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
 
     expect(container.textContent).toContain('Change CLI, model or profile');
     expect(note()).toContain(
-      `Or wait: the usage limit resets at ${formatClockTime(new Date(resetsAt).toISOString())}, and geniro starts it again right after.`,
+      `Or wait: the usage limit resets at ${formatClockTime(new Date(resetsAt).toISOString())}, and Geniro starts it again right after.`,
     );
   });
 

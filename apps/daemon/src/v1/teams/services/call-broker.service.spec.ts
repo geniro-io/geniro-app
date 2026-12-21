@@ -6226,7 +6226,7 @@ describe('CallBroker — waking a caller when a usage limit resets', () => {
     );
     expect(said?.memberId).toBe('orch');
     expect(said?.payload.message).toContain(
-      'call-1 stopped at the usage limit — geniro continues it',
+      'call-1 stopped at the usage limit — Geniro continues it right after the limit resets at',
     );
     expect(said?.payload.resetWake).toEqual({
       phase: 'scheduled',

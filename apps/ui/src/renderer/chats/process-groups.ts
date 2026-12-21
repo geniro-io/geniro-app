@@ -79,6 +79,17 @@ const MAX_SHORT_COMMAND_CHARS = 240;
 
 const FLAG = /^--?[A-Za-z][\w.-]*(=.*)?$/;
 
+/**
+ * Flags whose value is text the agent was given: it may hold words that read
+ * as flags, so the rest of the line after one is never shown.
+ */
+const PROMPT_FLAGS = new Set([
+  '--append-system-prompt',
+  '--system-prompt',
+  '--prompt',
+  '--instructions',
+]);
+
 function shortWord(word: string): string {
   if (word.length <= MAX_WORD_CHARS) {
     return word;
@@ -124,6 +135,11 @@ export function shortCommand(args: string): string {
     flush();
     ofFlag = true;
     const equals = word.indexOf('=');
+    const name = equals > 0 ? word.slice(0, equals) : word;
+    if (PROMPT_FLAGS.has(name)) {
+      out.push(equals > 0 ? `${name}=…` : `${name} …`);
+      break;
+    }
     out.push(
       equals > 0 && word.length - equals - 1 > MAX_WORD_CHARS
         ? `${word.slice(0, equals + 1)}…`
@@ -135,6 +151,18 @@ export function shortCommand(args: string): string {
   return line.length > MAX_SHORT_COMMAND_CHARS
     ? `${line.slice(0, MAX_SHORT_COMMAND_CHARS - 1)}…`
     : line;
+}
+
+/**
+ * `line` with every flag kept whole when it wraps: a word joiner after each of
+ * a flag's hyphens, so a tooltip never breaks `--input-format` after its dashes.
+ */
+export function unbrokenFlags(line: string): string {
+  return line.replace(
+    /(^|\s)(--?[A-Za-z][\w.-]*)/g,
+    (_, space: string, flag: string) =>
+      `${space}${flag.replaceAll('-', '-\u2060')}`,
+  );
 }
 
 function oneLine(text: string): string {

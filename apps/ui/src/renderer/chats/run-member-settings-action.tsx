@@ -39,7 +39,7 @@ export function ChangeMemberSettingsAction({
         className="min-w-0 flex-1 wrap-anywhere max-sm:basis-full">
         {resetsAt === null
           ? 'For this run only; the conversation carries on.'
-          : `Or wait: the usage limit resets at ${formatContinueTime(resetsAt, now)}, and geniro starts it again right after. The conversation carries on either way.`}
+          : `Or wait: the usage limit resets at ${formatContinueTime(resetsAt, now)}, and Geniro starts it again right after. The conversation carries on either way.`}
       </span>
     </div>
   );

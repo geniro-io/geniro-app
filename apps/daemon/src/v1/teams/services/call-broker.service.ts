@@ -4295,7 +4295,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     // as stuck with nothing on screen explaining it.
     state.capability.persistItem(callerNodeOf(owner), 'system', null, {
       severity: 'info',
-      message: `${callId} stopped at the usage limit — geniro continues it when the limit resets at ${resetClock(instant)}.`,
+      message: `${callId} stopped at the usage limit — Geniro continues it right after the limit resets at ${resetClock(instant)}.`,
       resetWake: {
         phase: 'scheduled',
         instant,
@@ -4355,7 +4355,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     this.saveResetWakes(runId);
     state.capability.persistItem(memberId, 'system', null, {
       severity: 'info',
-      message: `${name}'s turn stopped at the usage limit. Geniro starts it again when the limit resets at ${resetClock(instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
+      message: `${name}'s turn stopped at the usage limit. Geniro starts it again right after the limit resets at ${resetClock(instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
       resetWake: {
         phase: 'scheduled',
         instant,

@@ -29781,7 +29781,7 @@ describe('TeamExecutorService — chat teams', () => {
         item.payload.includes("lead's turn stopped at the usage limit"),
       );
       expect(JSON.parse(scheduled!.payload).message).toBe(
-        `lead's turn stopped at the usage limit. Geniro starts it again when the limit resets at ${resetClock(promised!.instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
+        `lead's turn stopped at the usage limit. Geniro starts it again right after the limit resets at ${resetClock(promised!.instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
       );
       expect(resetClock(promised!.instant)).toMatch(
         /^\d{2}:\d{2}$|^\w{3} \d{2}:\d{2}$/,

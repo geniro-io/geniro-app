@@ -634,7 +634,8 @@ describe('RunProcesses — the agent CLI’s command line on hover', () => {
       .querySelector('[data-role="cli"] [title]')
       ?.getAttribute('title');
 
-    expect(title).toContain(`\n${SHORT}`);
+    expect(title).toContain('-\u2060-\u2060output-\u2060format');
+    expect(title?.replaceAll('\u2060', '')).toContain(`\n${SHORT}`);
     expect(title).not.toContain('Questions to the user');
     expect(title).not.toContain('/var/folders');
   });
@@ -646,6 +647,6 @@ describe('RunProcesses — the agent CLI’s command line on hover', () => {
       .querySelector('[data-slot="inspector-processes"] [title]')
       ?.getAttribute('title');
 
-    expect(title).toBe(SHORT);
+    expect(title?.replaceAll('\u2060', '')).toBe(SHORT);
   });
 });

@@ -17,6 +17,8 @@ import { Label } from '../components/ui/label';
 import type { DaemonApis } from '../daemon-api';
 import { FolderPath } from '../projects/folder-path';
 import { PROJECT_MEANING } from '../projects/project-meaning';
+import { BROWSE_ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 import {
   ProjectRunConfig,
   type ProjectRunDefaults,
@@ -67,6 +69,7 @@ export function NewProjectDialog({
   const [presetDropped, setPresetDropped] = useState(false);
   const sample = presetDropped ? null : (preset ?? null);
   const presetName = preset?.name ?? null;
+  const remote = isRemoteRuntime();
   /**
    * Seeded from the composer's own remembered target, which is what makes this
    * field cost the user nothing: a project created without touching it runs as
@@ -188,24 +191,37 @@ export function NewProjectDialog({
               </p>
             </>
           ) : (
-            <div className="flex gap-2">
-              <LiveInput
-                id="new-project-folder"
-                text={folderText}
-                placeholder="/path/to/repo"
-              />
-              <Button
-                variant="outline"
-                onClick={() => {
-                  void window.geniro.pickProjectFolder().then((chosen) => {
-                    if (chosen) {
-                      folderText.set(chosen);
-                    }
-                  });
-                }}>
-                Browse
-              </Button>
-            </div>
+            <>
+              <div className="flex gap-2">
+                <LiveInput
+                  id="new-project-folder"
+                  text={folderText}
+                  placeholder="/path/to/repo"
+                  aria-describedby={
+                    remote ? 'new-project-folder-note' : undefined
+                  }
+                />
+                <Button
+                  variant="outline"
+                  disabled={remote}
+                  onClick={() => {
+                    void window.geniro.pickProjectFolder().then((chosen) => {
+                      if (chosen) {
+                        folderText.set(chosen);
+                      }
+                    });
+                  }}>
+                  Browse
+                </Button>
+              </div>
+              {remote ? (
+                <p
+                  id="new-project-folder-note"
+                  className="text-[12px] leading-[17px] text-muted-foreground">
+                  {BROWSE_ON_YOUR_MAC}
+                </p>
+              ) : null}
+            </>
           )}
         </div>
         {/* DEFAULT again, on the folder's own terms — a card may name its own

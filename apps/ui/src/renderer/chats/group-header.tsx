@@ -21,6 +21,8 @@ import {
 } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { shortenPath } from './directory-select';
 import {
   GROUP_COLOR_LABEL,
@@ -134,6 +136,7 @@ export const GroupHeader = memo(function GroupHeader({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const macOnly = isRemoteRuntime();
   // `?? null` rather than a bare read: a daemon older than this field answers
   // with no key at all, and `undefined === null` is false — so every group read
   // as though its team rule were already set, and the panel said so.
@@ -405,16 +408,22 @@ export const GroupHeader = memo(function GroupHeader({
               <p className="m-0 pt-0.5 text-xs leading-snug text-muted-foreground">
                 {group.autoCwd === null
                   ? 'Pick a folder and every new chat you start in it lands in this group.'
-                  : 'New chats started in this folder land here.'}
+                  : `New chats started in this folder land here.${macOnly ? ' Change it on your Mac.' : ''}`}
               </p>
               {group.autoCwd === null ? (
                 <Button
                   type="button"
                   variant="outline"
                   className="mt-2 w-full justify-start gap-2 px-2 text-xs max-sm:h-touch"
+                  disabled={macOnly}
                   onClick={() => onCommand(group.id, { kind: 'auto-folder' })}>
                   <FolderOpen className="size-3.5 shrink-0" />
                   Choose folder…
+                  {macOnly ? (
+                    <span className="ml-auto text-muted-foreground">
+                      {ON_YOUR_MAC}
+                    </span>
+                  ) : null}
                 </Button>
               ) : (
                 <div className="mt-2 flex items-center gap-1">
@@ -433,7 +442,8 @@ export const GroupHeader = memo(function GroupHeader({
                     size="icon"
                     className="shrink-0 text-muted-foreground"
                     aria-label={`Choose another folder for ${group.name}`}
-                    title="Choose another folder"
+                    title={macOnly ? undefined : 'Choose another folder'}
+                    disabled={macOnly}
                     onClick={() =>
                       onCommand(group.id, { kind: 'auto-folder' })
                     }>

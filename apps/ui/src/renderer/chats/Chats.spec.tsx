@@ -23475,6 +23475,10 @@ describe('Chats — signing a server in', () => {
   });
 
   it('switches the profile of the chat it was browsed from, though another was opened meanwhile', async () => {
+    runtimeOverride.remote = false;
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+    });
     api.listChats.mockResolvedValue([
       chatIn('r1', 'First chat', '/proj-a'),
       chatIn('r2', 'Second chat', '/proj-b'),
@@ -23497,6 +23501,7 @@ describe('Chats — signing a server in', () => {
         }),
     );
     const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
     const container = await mount(client);
     await clickRun(container, 'First chat');
     await pickSetting(container, 'Profile', 'Choose config directory…');
@@ -28609,6 +28614,10 @@ describe('Chats — the sidebar groups threads into folders', () => {
   });
 
   it('points a group at a folder so new chats there file themselves', async () => {
+    runtimeOverride.remote = false;
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+    });
     groupApi.listRunGroups.mockResolvedValue([work]);
     groupApi.updateRunGroup.mockResolvedValue({
       ...work,
@@ -28617,7 +28626,9 @@ describe('Chats — the sidebar groups threads into folders', () => {
     (
       window as unknown as { geniro: Partial<GeniroApi> }
     ).geniro.pickProjectFolder = vi.fn().mockResolvedValue('/proj/app');
-    const container = await mount(makeClient().client);
+    const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
+    const container = await mount(client);
 
     await openMenu(container, 'Group options for Work');
     // The panel SAYS what the rule does before the folder is chosen — a path

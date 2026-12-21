@@ -9,7 +9,9 @@ import {
   CLAUDE_CONTROL_REQUEST_ID_PREFIX,
   CLAUDE_LIVE_COST_ASK_INTERVAL_MS,
   CLAUDE_LIVE_COST_REPLY_TIMEOUT_MS,
+  CLAUDE_MCP_NOT_READY_CAPTION,
   CLAUDE_MCP_NOT_READY_MESSAGE,
+  CLAUDE_MCP_READINESS_UNCONFIRMED_CAPTION,
   CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE,
   CLAUDE_MCP_READY_EMPTY_GRACE_MS,
   CLAUDE_MCP_READY_MAX_WAIT_MS,
@@ -29,6 +31,7 @@ import {
   pendingMcpServers,
   readHookSignal,
   readMcpStatusReply,
+  withoutGatewayServed,
 } from './utils/claude-mcp-ready.utils';
 import {
   mcpReconnectRequestLine,
@@ -72,6 +75,8 @@ export interface ClaudeTurnDriverDeps {
   logger?: { warn(message: string): void; debug?(message: string): void };
   /** Settles each delegate's figures from its own transcript as it ends. */
   delegateSettler?: ClaudeDelegateSettler;
+  /** The `geniro_<name>` servers this turn is given, whose services need no notice if the CLI's own copy is slow. */
+  gatewayServerNames?: readonly string[];
   /** The id this process's session was opened under, announced at its start. */
   assignedSessionId?: string | null;
   /** What bills this session's `result` lines, told of money filed without one. */
@@ -257,12 +262,20 @@ export class ClaudeTurnDriver implements TurnDriver {
     }
 
     if (pending.length > 0) {
+      const missing = withoutGatewayServed(
+        pending,
+        this.deps.gatewayServerNames ?? [],
+      );
+      if (missing.length === 0) {
+        return;
+      }
       // The turn is about to run without these, which is the old broken
       // behaviour — so it is said out loud rather than left for the user to
       // rediscover as "the agent can't use it".
       io.emit({
         type: 'notice',
-        message: CLAUDE_MCP_NOT_READY_MESSAGE.replace('%s', pending.join(', ')),
+        message: CLAUDE_MCP_NOT_READY_MESSAGE.replace('%s', missing.join(', ')),
+        caption: CLAUDE_MCP_NOT_READY_CAPTION,
         // INFO, and this REPLACES an earlier deliberate choice of the advisory
         // (warning) chrome on the grounds that a turn missing tools is a
         // degrade. The degrade is real; the chrome was still wrong, and the
@@ -284,6 +297,7 @@ export class ClaudeTurnDriver implements TurnDriver {
         type: 'notice',
         message: CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE,
         severity: 'info',
+        caption: CLAUDE_MCP_READINESS_UNCONFIRMED_CAPTION,
       });
     }
   }

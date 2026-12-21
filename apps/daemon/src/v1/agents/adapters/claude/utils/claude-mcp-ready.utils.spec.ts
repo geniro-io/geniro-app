@@ -5,6 +5,7 @@ import {
   mcpStatusRequestLine,
   pendingMcpServers,
   readMcpStatusReply,
+  withoutGatewayServed,
 } from './claude-mcp-ready.utils';
 
 /**
@@ -182,6 +183,50 @@ describe('the reading’s fingerprint', () => {
         { name: 'b', status: 'connected' },
       ]),
     );
+  });
+});
+
+describe('which pending servers the turn already has through Geniro', () => {
+  it('drops the claude.ai connector of a service Geniro serves as geniro_<name>', () => {
+    expect(
+      withoutGatewayServed(['claude.ai TickTick'], ['geniro_ticktick']),
+    ).toEqual([]);
+  });
+
+  it('matches a connector by its name once spaces, case and dashes are set aside', () => {
+    expect(
+      withoutGatewayServed(
+        ['claude.ai Google Calendar', 'claude.ai Linear'],
+        ['geniro_google-calendar', 'geniro_ticktick'],
+      ),
+    ).toEqual(['claude.ai Linear']);
+  });
+
+  it('drops a CLI copy of the same service by its bare name', () => {
+    expect(withoutGatewayServed(['node_repl'], ['geniro_node-repl'])).toEqual(
+      [],
+    );
+  });
+
+  it('keeps a server whose name Geniro does not serve', () => {
+    expect(
+      withoutGatewayServed(
+        ['claude.ai TickTick', 'claude.ai Wispr Flow'],
+        ['geniro_ticktick', 'geniro_wispr'],
+      ),
+    ).toEqual(['claude.ai Wispr Flow']);
+  });
+
+  it('keeps the Geniro server itself while it is the one still dialling', () => {
+    expect(
+      withoutGatewayServed(['geniro_ticktick'], ['geniro_ticktick']),
+    ).toEqual(['geniro_ticktick']);
+  });
+
+  it('keeps every server when the turn has no gateway', () => {
+    expect(withoutGatewayServed(['claude.ai TickTick'], [])).toEqual([
+      'claude.ai TickTick',
+    ]);
   });
 });
 

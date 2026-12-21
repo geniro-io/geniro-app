@@ -1,4 +1,6 @@
+import { MCP_GATEWAY_SERVER_PREFIX } from '../../../utils/mcp-gateway';
 import {
+  CLAUDE_AI_CONNECTOR_NAME_PREFIX,
   CLAUDE_HOOK_RESPONSE_SUBTYPE,
   CLAUDE_HOOK_STARTED_SUBTYPE,
   CLAUDE_MCP_STATUS_PENDING,
@@ -97,6 +99,40 @@ export function pendingMcpServers(
   return rows
     .filter((row) => row.status === CLAUDE_MCP_STATUS_PENDING)
     .map((row) => row.name);
+}
+
+function withoutPrefix(name: string, prefix: string): string {
+  return name.startsWith(prefix) ? name.slice(prefix.length) : name;
+}
+
+function serviceKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * The pending servers whose service the turn does not already get through
+ * Geniro's gateway: a claude.ai connector or a CLI copy named like a
+ * `geniro_<name>` server is the same service. A pending `geniro_<name>` is
+ * kept, since it is the gateway's own copy that is missing from the turn.
+ */
+export function withoutGatewayServed(
+  pending: readonly string[],
+  gatewayServerNames: readonly string[],
+): string[] {
+  const served = new Set(
+    gatewayServerNames.map((name) =>
+      serviceKey(withoutPrefix(name, MCP_GATEWAY_SERVER_PREFIX)),
+    ),
+  );
+  return pending.filter(
+    (name) =>
+      !served.has(
+        serviceKey(withoutPrefix(name, CLAUDE_AI_CONNECTOR_NAME_PREFIX)),
+      ),
+  );
 }
 
 /**

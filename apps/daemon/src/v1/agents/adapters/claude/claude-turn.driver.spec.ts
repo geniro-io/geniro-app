@@ -4,6 +4,7 @@ import type { AgentEvent, TurnIo } from '../adapter.types';
 import {
   CLAUDE_LIVE_COST_ASK_INTERVAL_MS,
   CLAUDE_LIVE_COST_REPLY_TIMEOUT_MS,
+  CLAUDE_MCP_NOT_READY_CAPTION,
   CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE,
   CLAUDE_MCP_READY_MAX_WAIT_MS,
   CLAUDE_MCP_READY_POLL_MS,
@@ -13,7 +14,10 @@ import {
   CLAUDE_MCP_RECONNECTED_MESSAGE,
   CLAUDE_STOP_CLOSE_GRACE_MS,
 } from './claude.const';
-import { ClaudeTurnDriver } from './claude-turn.driver';
+import {
+  ClaudeTurnDriver,
+  type ClaudeTurnDriverDeps,
+} from './claude-turn.driver';
 import {
   BACKGROUND_AGENT,
   BACKGROUND_CALL,
@@ -159,7 +163,10 @@ describe('the model this turn served', () => {
  * a real CLI does relative to the driver's own timers, so the gate's ordering
  * is exercised rather than simulated.
  */
-function gate(answer: (id: string, poll: number) => unknown | null) {
+function gate(
+  answer: (id: string, poll: number) => unknown | null,
+  deps: Partial<ClaudeTurnDriverDeps> = {},
+) {
   const events: AgentEvent[] = [];
   const mapMessage = vi.fn((): AgentEvent[] => []);
   let clock = 0;
@@ -184,6 +191,7 @@ function gate(answer: (id: string, poll: number) => unknown | null) {
   const driver = new ClaudeTurnDriver({
     mapMessage,
     buildApprovalResponse: () => undefined,
+    ...deps,
     now: () => clock,
     // Only the POLL gap moves the clock. The reply-timeout timer is armed on
     // every poll and never fires when the CLI answers, so counting it would
@@ -382,6 +390,7 @@ describe('holding the first prompt until the MCP servers are up', () => {
         type: 'notice',
         message: CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE,
         severity: 'info',
+        caption: expect.any(String),
       },
     ]);
   });
@@ -426,6 +435,7 @@ describe('holding the first prompt until the MCP servers are up', () => {
         type: 'notice',
         message: CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE,
         severity: 'info',
+        caption: expect.any(String),
       },
     ]);
   });
@@ -544,6 +554,84 @@ describe('holding the first prompt until the MCP servers are up', () => {
     // the next message has them. A red banner here was read as a fault to
     // report ("i see this error") on a turn that had worked.
     expect(notice.severity).toBe('info');
+  });
+});
+
+describe('a pending server the turn already has through Geniro', () => {
+  const pendingOnly =
+    (...names: string[]) =>
+    (id: string) =>
+      reply(
+        id,
+        names.map((name) => ({ name, status: 'pending' })),
+      );
+
+  const noticeOf = (events: readonly AgentEvent[]) => {
+    const notice = events[0];
+    if (notice?.type !== 'notice') {
+      throw new Error(`expected a notice, got ${String(notice?.type)}`);
+    }
+    return notice;
+  };
+
+  it('says nothing when the only server left starting is the claude.ai copy of a Geniro one', async () => {
+    const g = gate(pendingOnly('claude.ai TickTick'), {
+      gatewayServerNames: ['geniro_ticktick'],
+    });
+
+    await g.driver.awaitPromptReady(g.io);
+
+    expect(g.events).toEqual([]);
+  });
+
+  it('waits exactly as long as it does with no gateway', async () => {
+    const alone = gate(pendingOnly('claude.ai TickTick'));
+    await alone.driver.awaitPromptReady(alone.io);
+    const served = gate(pendingOnly('claude.ai TickTick'), {
+      gatewayServerNames: ['geniro_ticktick'],
+    });
+
+    await served.driver.awaitPromptReady(served.io);
+
+    expect(alone.events).toHaveLength(1);
+    expect(served.clock).toBe(alone.clock);
+    expect(served.polls).toBe(alone.polls);
+  });
+
+  it('names only the servers Geniro does not serve', async () => {
+    const g = gate(pendingOnly('claude.ai TickTick', 'claude.ai Linear'), {
+      gatewayServerNames: ['geniro_ticktick'],
+    });
+
+    await g.driver.awaitPromptReady(g.io);
+
+    expect(g.events).toHaveLength(1);
+    const notice = noticeOf(g.events);
+    expect(notice.message).toContain('claude.ai Linear');
+    expect(notice.message).not.toContain('TickTick');
+  });
+
+  it('still names the Geniro server itself while it is the one starting', async () => {
+    const g = gate(pendingOnly('geniro_ticktick'), {
+      gatewayServerNames: ['geniro_ticktick'],
+    });
+
+    await g.driver.awaitPromptReady(g.io);
+
+    expect(noticeOf(g.events).message).toContain('geniro_ticktick');
+  });
+
+  it('draws the notice that remains as a quiet captioned line', async () => {
+    const g = gate(pendingOnly('claude.ai Linear'), {
+      gatewayServerNames: ['geniro_ticktick'],
+    });
+
+    await g.driver.awaitPromptReady(g.io);
+
+    const notice = noticeOf(g.events);
+    expect(notice.severity).toBe('info');
+    expect(notice.caption).toBe('MCP servers still starting');
+    expect(notice.caption).toBe(CLAUDE_MCP_NOT_READY_CAPTION);
   });
 });
 

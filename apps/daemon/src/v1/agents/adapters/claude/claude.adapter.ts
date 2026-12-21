@@ -3327,6 +3327,9 @@ export class ClaudeAdapter extends AgentAdapter {
       delegateSettler,
       assignedSessionId,
       spend: this.costLedger,
+      gatewayServerNames: (input.mcpGateway ?? []).map(
+        (server) => server.serverName,
+      ),
     });
   }
 

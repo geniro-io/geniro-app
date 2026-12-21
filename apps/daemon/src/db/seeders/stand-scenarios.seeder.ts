@@ -173,6 +173,7 @@ export const STAND_SCENARIO_NAMES = [
   'waterfall-figures',
   'large-team-transcript',
   'busy-team-thread',
+  'pool-big-figures',
   'board-states',
   'chat-cards',
   'command-center-feed',
@@ -444,6 +445,7 @@ const SCENARIOS: Record<StandScenarioName, Scenario> = {
   'team-analysis-runs': writeTeamAnalysisRuns,
   'large-team-transcript': writeLargeTeamTranscript,
   'busy-team-thread': writeBusyTeamThread,
+  'pool-big-figures': writePoolFigures,
   'board-states': writeBoardStates,
   'chat-cards': writeChatCards,
   'command-center-feed': writeCommandCenterFeed,
@@ -3984,6 +3986,265 @@ function writeBusyTeamThread(em: EntityManager, cwd: string): void {
       members: ['lead', 'builder', 'reviewer', 'researcher', 'qa'].map(
         (id) => ({ id, agentKind: 'claude' as const }),
       ),
+    },
+    items,
+  });
+}
+
+const POOL_FIGURES_TEAM_ID = 'stand-pool-figures-team';
+
+/** The pool-figures thread's id, before {@link fixtureId}. */
+export const POOL_FIGURES_THREAD = 'stand-pool-figures';
+
+const POOL_FIGURES_TEAM = TeamSchema.parse({
+  name: 'Pool figures team',
+  members: [
+    {
+      id: 'lead',
+      name: 'Lead',
+      role: 'Runs the work and answers the user',
+      agent: 'claude',
+      model: 'opus',
+      approval: 'auto',
+    },
+    {
+      id: 'builder',
+      name: 'Builder',
+      role: 'Makes the change',
+      agent: 'claude',
+      model: 'opus',
+      pool: [
+        { agent: 'claude', model: 'haiku' },
+        { agent: 'claude', model: 'sonnet' },
+      ],
+      approval: 'auto',
+    },
+    {
+      id: 'reviewer',
+      name: 'Reviewer',
+      role: 'Reviews the change',
+      agent: 'codex',
+      model: 'gpt-5.5',
+      pool: [
+        { agent: 'codex', model: 'gpt-5.4' },
+        { agent: 'codex', model: 'gpt-5.3-codex' },
+      ],
+      approval: 'auto',
+    },
+    {
+      id: 'tester',
+      name: 'Tester',
+      role: 'Runs the checks',
+      agent: 'claude',
+      pool: [{ agent: 'claude' }, { agent: 'claude' }],
+      approval: 'auto',
+    },
+  ],
+  triggers: [{ kind: 'first-message', member: 'lead' }],
+  instructionBlocks: [],
+});
+
+interface PoolFiguresCall {
+  callee: 'builder' | 'reviewer' | 'tester';
+  member: number;
+  /** Absent for a seat whose CLI names no model. */
+  turnModel?: string;
+  costUsd: number;
+  contextTokens: number;
+  contextWindowTokens: number;
+  /** What the call's clock reads, in seconds. */
+  seconds: number;
+}
+
+/**
+ * One call per pool seat with the widest figures a phone row carries: the
+ * owner's own call (member 3 of the builder, 436.1k / 1M, $41.57, 13h 49m 13s),
+ * a clock past a day, a context past 900k, a Codex pool of three, a seat of a
+ * member with no model, and a short row that stays on one line.
+ */
+export const POOL_FIGURES_CALLS: readonly PoolFiguresCall[] = [
+  {
+    callee: 'builder',
+    member: 3,
+    turnModel: 'Sonnet 5.5',
+    costUsd: 41.57,
+    contextTokens: 436_100,
+    contextWindowTokens: 1_000_000,
+    seconds: 49_753,
+  },
+  {
+    callee: 'builder',
+    member: 1,
+    turnModel: 'Opus 5.5',
+    costUsd: 124.8,
+    contextTokens: 998_300,
+    contextWindowTokens: 1_000_000,
+    seconds: 109_302,
+  },
+  {
+    callee: 'builder',
+    member: 2,
+    turnModel: 'Haiku 5.5',
+    costUsd: 4.4,
+    contextTokens: 151_400,
+    contextWindowTokens: 200_000,
+    seconds: 7_509,
+  },
+  {
+    callee: 'reviewer',
+    member: 3,
+    turnModel: 'gpt-5.3-codex',
+    costUsd: 41.57,
+    contextTokens: 436_100,
+    contextWindowTokens: 1_000_000,
+    seconds: 49_753,
+  },
+  {
+    callee: 'reviewer',
+    member: 1,
+    turnModel: 'gpt-5.5',
+    costUsd: 3.18,
+    contextTokens: 98_400,
+    contextWindowTokens: 400_000,
+    seconds: 3_599,
+  },
+  {
+    callee: 'builder',
+    member: 2,
+    turnModel: 'Haiku 5.5',
+    costUsd: 0.92,
+    contextTokens: 84_200,
+    contextWindowTokens: 200_000,
+    seconds: 540,
+  },
+  {
+    callee: 'tester',
+    member: 3,
+    costUsd: 41.57,
+    contextTokens: 436_100,
+    contextWindowTokens: 1_000_000,
+    seconds: 49_753,
+  },
+];
+
+/** A call of the pool-figures thread: the lead's start, the callee's clock from running to completed, its turn and the lead's result. */
+function poolFiguresCall(
+  call: PoolFiguresCall,
+  n: number,
+  startedAgo: number,
+): SeedItem[] {
+  const callId = `pool-call-${n}`;
+  const endedAgo = startedAgo - call.seconds;
+  const ends = {
+    callId,
+    callerNodeId: 'lead',
+    calleeNodeId: call.callee,
+  };
+  const of = (
+    secondsAgo: number,
+    kind: ItemKind,
+    payload: Record<string, unknown>,
+    role: string | null = null,
+  ): SeedItem => ({
+    kind,
+    role,
+    memberId: call.callee,
+    payload: { ...payload, callId },
+    secondsAgo,
+  });
+  return [
+    {
+      ...leadOf({
+        kind: 'call_started',
+        payload: {
+          ...ends,
+          mode: 'sync',
+          member: call.member,
+          title: `Batch ${n + 1} of the migration`,
+          message:
+            'Work through your share of the batch and report the totals.',
+        },
+      }),
+      secondsAgo: startedAgo,
+    },
+    of(startedAgo, 'status', { nodeId: call.callee, status: 'running' }),
+    of(
+      Math.round((startedAgo + endedAgo) / 2),
+      'message',
+      { text: 'Halfway through my share of the batch.' },
+      'assistant',
+    ),
+    of(endedAgo, 'turn_complete', {
+      ...(call.turnModel === undefined ? {} : { turnModel: call.turnModel }),
+      turnPoolMember: call.member,
+      usage: {
+        costUsd: call.costUsd,
+        durationMs: call.seconds * 1000,
+        contextTokens: call.contextTokens,
+        contextWindowTokens: call.contextWindowTokens,
+        status: 'ok',
+        result: 'My share of the batch is done.',
+      },
+    }),
+    of(endedAgo, 'status', { nodeId: call.callee, status: 'completed' }),
+    {
+      ...leadOf({
+        kind: 'call_result',
+        payload: {
+          ...ends,
+          mode: 'sync',
+          sessionId: null,
+          status: 'ok',
+          result: 'My share of the batch is done.',
+        },
+      }),
+      secondsAgo: endedAgo,
+    },
+  ];
+}
+
+/**
+ * One finished team thread whose Team activity block holds a call on pool
+ * seats of two members with a pool of three (Claude and Codex), each with
+ * figures as wide as a phone row ever carries, for the row that must stay on
+ * one line at 360px.
+ */
+function writePoolFigures(em: EntityManager, cwd: string): void {
+  const gap = 60;
+  const total = POOL_FIGURES_CALLS.reduce(
+    (sum, call) => sum + call.seconds + gap,
+    gap,
+  );
+  let ago = total;
+  const items: SeedItem[] = [
+    {
+      ...say('Run the whole batch on every pool seat and compare the figures.'),
+      secondsAgo: ago,
+    },
+  ];
+  ago -= gap;
+  POOL_FIGURES_CALLS.forEach((call, n) => {
+    items.push(...poolFiguresCall(call, n, ago));
+    ago -= call.seconds + gap;
+  });
+  items.push(
+    { ...leadOf(reply('Every seat reported.')), secondsAgo: ago },
+    { ...leadOf(turnComplete()), secondsAgo: ago },
+  );
+  writeChat(em, {
+    id: POOL_FIGURES_THREAD,
+    title: 'Pool of three — big figures',
+    minutesAgo: Math.ceil(total / 60),
+    cwd,
+    team: {
+      teamId: POOL_FIGURES_TEAM_ID,
+      snapshot: teamSnapshotOf(POOL_FIGURES_TEAM),
+      members: [
+        { id: 'lead', agentKind: AgentKind.Claude },
+        { id: 'builder', agentKind: AgentKind.Claude },
+        { id: 'reviewer', agentKind: AgentKind.Codex },
+        { id: 'tester', agentKind: AgentKind.Claude },
+      ],
     },
     items,
   });

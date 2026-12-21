@@ -1829,6 +1829,8 @@ export function Chats({
    * newer rows are still arriving is not a reader at the tail — and each
    * change of the rows' height lands on the line again.
    */
+  /** The thread opened at the place the reader left it, until they move: rows that come in its opening still land on the line. */
+  const openedAtKeptPlaceRef = useRef<string | null>(null);
   const landingHeldRef = useRef<{
     left: number;
     timer: ReturnType<typeof setTimeout>;
@@ -4090,6 +4092,9 @@ export function Chats({
   /** Ends a landing's hold; at its natural end a reader left at the tail follows it again. */
   const letGoOfLanding = useLatestCallback((atEnd: boolean): void => {
     settlingRef.current = null;
+    if (!atEnd) {
+      openedAtKeptPlaceRef.current = null;
+    }
     const held = landingHeldRef.current;
     if (held === null) {
       return;
@@ -9316,7 +9321,7 @@ export function Chats({
       pendingScrollRef.current ||
       !active ||
       !scroller ||
-      !followingRef.current ||
+      (!followingRef.current && openedAtKeptPlaceRef.current !== activeRunId) ||
       newMessagesKey === null
     ) {
       return;
@@ -9540,6 +9545,7 @@ export function Chats({
     const kept =
       activeRunId === null ? undefined : keptReadingPlace(activeRunId);
     if (kept && restoreReadingPlace(scroller, kept)) {
+      openedAtKeptPlaceRef.current = activeRunId;
       const atTail = isScrolledToBottom(scroller);
       followingRef.current = atTail;
       setAboveTail(!atTail);

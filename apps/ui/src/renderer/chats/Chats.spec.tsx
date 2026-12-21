@@ -79,6 +79,7 @@ import {
   revealInspectorTab,
   setInspectorOpen,
 } from './panel-flags';
+import { forgetReadingPlaces } from './reading-places';
 import { RUN_LIST_PAGE } from './run-list-pages';
 import { FRAME_GESTURE_EVENT, TOUCH_SETTLE_MS } from './scroll-follow';
 import {
@@ -1177,6 +1178,7 @@ const notify = vi.fn();
 const retractNotification = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
+  forgetReadingPlaces();
   // The composer's queues persist in localStorage (`queued-message-store.ts`),
   // and every spec here reuses the same run ids — so a queue one test left
   // behind would be drained into the next one's run.
@@ -4254,6 +4256,39 @@ describe('Chats transcript auto-scroll', () => {
         expect(newMessagesLine(container)).toBeNull();
         expect(scrollToCalls()).not.toHaveBeenCalled();
         expect(viewTop(5)).toBe(before);
+      });
+    });
+
+    it('still lands on the line over rows read back as it opens a thread at the place the reader left it', async () => {
+      api.listChats.mockResolvedValue([
+        run1,
+        { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+      ]);
+      const { container, scroller } = await openWithStoredMark(6);
+      const state = { top: 0, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async () => {
+        readerGoesTo(scroller, state, 400);
+        await act(async () => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 250);
+          });
+        });
+        await clickRun(container, 'Second chat');
+        api.listRunItems.mockImplementation(
+          ({ afterSeq }: { afterSeq?: number }) =>
+            Promise.resolve(
+              [1, 2, 3, 4, 5, 6, 7]
+                .filter((seq) => afterSeq === undefined || seq > afterSeq)
+                .map((seq) => msg(seq, 'assistant', `row ${seq}`)),
+            ),
+        );
+        await clickRun(container, 'My chat');
+
+        expect(rowAfterLine(container)).toContain('row 7');
+        expect(
+          newMessagesLine(container)!.getBoundingClientRect().top - 100,
+        ).toBe(8);
       });
     });
 

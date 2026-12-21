@@ -20,6 +20,10 @@ export function keepReadingPlace(
   }
 }
 
+export function forgetReadingPlaces(): void {
+  places.clear();
+}
+
 /** The place kept for `runId`; undefined when this window never showed it. */
 export function keptReadingPlace(
   runId: string,

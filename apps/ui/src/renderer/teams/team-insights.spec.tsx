@@ -482,6 +482,10 @@ describe('TeamStatsTab', () => {
         container.querySelector('table[aria-label="By member"] tbody tr')
           ?.textContent,
       ).toContain('6 runs · 12 commits · 9h 0m');
+      const lines = [
+        ...container.querySelectorAll('table[aria-label="By member"] tbody tr'),
+      ].map((row) => row.textContent);
+      expect(lines[1]).toContain('1 run · 0 commits ·');
     } finally {
       window.matchMedia = original;
     }

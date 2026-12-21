@@ -190,6 +190,10 @@ export function TeamStatsTab({
   );
 }
 
+function counted(count: number, noun: string): string {
+  return `${formatCount(count)} ${noun}${count === 1 ? '' : 's'}`;
+}
+
 function OutcomesFigure({
   outcomes,
 }: {
@@ -376,7 +380,7 @@ function MemberTable({
               </span>
               <ShareTrack share={shareOf(stats, row)} />
               <span className="type-meta text-right whitespace-nowrap text-hint tabular-nums">
-                {`${formatCount(row.runs)} runs · ${formatCount(row.commits)} commits · ${workedText(row)}`}
+                {`${counted(row.runs, 'run')} · ${counted(row.commits, 'commit')} · ${workedText(row)}`}
               </span>
             </span>
           ),

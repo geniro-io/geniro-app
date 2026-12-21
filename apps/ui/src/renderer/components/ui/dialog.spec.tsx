@@ -382,14 +382,30 @@ describe('Dialog — the key that opened it, still held', () => {
     expect(onKey).toHaveBeenCalledTimes(1);
   });
 
-  it('presses again once the key is released', () => {
-    renderDialog(true);
+  const release = (key: string): void => {
     act(() => {
       document.activeElement?.dispatchEvent(
-        new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }),
+        new KeyboardEvent('keyup', { key, bubbles: true }),
       );
     });
+  };
 
+  it('presses again once the key is released', () => {
+    renderDialog(true);
+    press('Enter', { repeat: true });
+    release('Enter');
+
+    expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+  });
+
+  it('keeps guarding when only a modifier of the chord that opened it is released', () => {
+    renderDialog(true);
+    release('Shift');
+    expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+    release('Shift');
+    expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+
+    release('Enter');
     expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
   });
 

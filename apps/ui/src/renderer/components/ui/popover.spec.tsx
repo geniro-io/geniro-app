@@ -1087,6 +1087,7 @@ describe('Popover — focus into the panel', () => {
     it('presses it again once the key is released', () => {
       render(<Panel focusInside />);
       openWith('Settings', true);
+      press('Enter', { repeat: true });
       act(() => {
         document.activeElement?.dispatchEvent(
           new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }),
@@ -1094,6 +1095,18 @@ describe('Popover — focus into the panel', () => {
       });
 
       expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+    });
+
+    it('keeps guarding when only a modifier of the chord is released', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', true);
+      act(() => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }),
+        );
+      });
+
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
     });
 
     it('lets a new key through, and its repeats', () => {

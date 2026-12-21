@@ -264,11 +264,12 @@ export function usePhoneBackHold(active: boolean): void {
       }
       if (typeof place === 'number' && place > 0) {
         const landed = (): void => {
+          clearTimeout(fallback);
           window.removeEventListener('popstate', landed);
           setTimeout(() => endHold(token), 0);
         };
         window.addEventListener('popstate', landed);
-        setTimeout(landed, HOLD_STEP_MS);
+        const fallback = setTimeout(landed, HOLD_STEP_MS);
         goBack(place);
         return;
       }

@@ -512,6 +512,27 @@ describe('usePhoneBackHold', () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it('clears the wait for the step back once it has landed, so no timer outlives the page', async () => {
+    const onBack = vi.fn();
+    const set = vi.spyOn(globalThis, 'setTimeout');
+    const clear = vi.spyOn(globalThis, 'clearTimeout');
+    await drawHeld(false, onBack);
+    await drawHeld(true, onBack);
+    await systemBack();
+
+    await release(onBack);
+    await flushTimers();
+
+    const waits = set.mock.calls
+      .map((call, index) => ({
+        delay: call[1],
+        id: set.mock.results[index]?.value,
+      }))
+      .filter((entry) => entry.delay === 1000);
+    expect(waits).toHaveLength(1);
+    expect(clear).toHaveBeenCalledWith(waits[0]!.id);
+  });
+
   it('pushes nothing where no open page holds the entry, as in the desktop window', async () => {
     function Bare({ hold }: { hold: boolean }): null {
       usePhoneBackHold(hold);

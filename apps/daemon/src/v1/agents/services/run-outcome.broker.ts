@@ -215,6 +215,18 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
     if (run === null) {
       return { status: 'refused', reason: 'this run no longer exists' };
     }
+    const recorder = sink.recorder(caller);
+    if (
+      input.kind === 'success' &&
+      this.goalWriters.canWrite(runId, memberId, recorder.conversationId)
+    ) {
+      const open = readRunGoals(run.goals).filter(
+        (goal) => goal.status === 'open',
+      );
+      if (open.length > 0) {
+        return { status: 'refused', reason: openGoalsRefusal(open) };
+      }
+    }
     let published: boolean;
     try {
       published =
@@ -245,18 +257,6 @@ export class RunOutcomeBroker extends HostSinkBroker<RunOutcomeSink> {
       ))
     ) {
       return { status: 'unchanged', seq: standing.seq };
-    }
-    const recorder = sink.recorder(caller);
-    if (
-      input.kind === 'success' &&
-      this.goalWriters.canWrite(runId, memberId, recorder.conversationId)
-    ) {
-      const open = readRunGoals(run.goals).filter(
-        (goal) => goal.status === 'open',
-      );
-      if (open.length > 0) {
-        return { status: 'refused', reason: openGoalsRefusal(open) };
-      }
     }
     const asked = {
       ...(input.needsYou === null ? {} : { needsYou: input.needsYou }),

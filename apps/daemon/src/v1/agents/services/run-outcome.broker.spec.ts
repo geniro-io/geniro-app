@@ -1059,6 +1059,28 @@ describe('RunOutcomeBroker — a success while goals stand open', () => {
     expect(harness.run!.threadOutcome).toBeNull();
   });
 
+  it('refuses the same success again once a goal was reopened, never answering it as unchanged', async () => {
+    const harness = leadRun(goal('g1', 'achieved'));
+    expect(await recordSuccess(harness)).toMatchObject({ status: 'recorded' });
+    const standing = harness.run!.threadOutcome;
+    const rows = harness.rows.length;
+    harness.run!.goals = JSON.stringify([goal('g1', 'open')]);
+
+    const again = await recordSuccess(harness);
+
+    expect(again).toMatchObject({ status: 'refused' });
+    expect((again as { reason: string }).reason).toContain('g1');
+    expect(harness.rows).toHaveLength(rows);
+    expect(harness.run!.threadOutcome).toBe(standing);
+  });
+
+  it('still answers an identical success as unchanged while every goal is closed', async () => {
+    const harness = leadRun(goal('g1', 'achieved'));
+    await recordSuccess(harness);
+
+    expect(await recordSuccess(harness)).toMatchObject({ status: 'unchanged' });
+  });
+
   it('leaves every goal exactly as it was', async () => {
     const harness = leadRun(goal('g1', 'open'), goal('g2', 'open'));
     const before = harness.run!.goals;

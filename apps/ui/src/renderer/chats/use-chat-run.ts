@@ -50,6 +50,7 @@ import {
 import { discardsContextReading } from './compaction-payload';
 import { parkedReason, settleReleasesQueue } from './follow-up-delivery';
 import { isCallRow, mergeAnchorRows } from './history-anchors';
+import type { TailCatchUp } from './jump-to-latest';
 import { liveMoneyOf, type LiveState } from './live-text';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
@@ -87,7 +88,6 @@ import {
   settledRunStatus,
 } from './settled-status';
 import { unsentMessageIds } from './system-payload';
-import type { TailCatchUp } from './tail-catch-up-status';
 import { laterInstant } from './unread';
 import { useCallPages } from './use-call-pages';
 import {

@@ -1,89 +1,122 @@
-import { ArrowDown } from 'lucide-react';
+import { ArrowDown, TriangleAlert, WifiOff } from 'lucide-react';
 
+import { Button } from '../components/ui/button';
+import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 
+/** The open thread's rows on screen may lag the daemon's. */
+export interface TailCatchUp {
+  runId: string;
+  phase: 'loading' | 'failed' | 'offline';
+}
+
+const LABELS: Record<TailCatchUp['phase'], string> = {
+  loading: 'Loading newest…',
+  failed: 'Newest didn’t load',
+  offline: 'Not connected · may be behind',
+};
+
 /**
- * The transcript's "jump to the latest" control — shown only while the reader
- * is somewhere above the tail.
+ * The transcript's one floating pill: the jump to the latest message while the
+ * reader is above the tail, and whether the newest rows are still being read.
  *
- * The tail-follow is deliberately silent (`scroll-follow.ts`): scrolling a
- * reader back down while they are looking at something further up is the defect
- * that rule exists to prevent, and it was shipped with "no jump-to-latest
- * affordance by design". What that left is the other half of the same problem —
- * REPORTED as "он не всегда автоматически скроллит вниз… хочу кнопочку типа
- * стрелочку вниз". Once the follow is off there is no way back to the tail but
- * to drag the scrollbar, and a transcript that grew a screenful of tool output
- * while you were reading is a long drag.
- *
- * It floats over the transcript's bottom edge rather than sitting in the
- * layout: a control that appears and disappears with the scroll position would
- * otherwise resize the transcript underneath the reader every time it
- * toggles — which moves the very text they stopped to read.
- *
- * Rendering is the CALLER's decision (`visible`), because only the transcript
- * knows where its own scroller is; this owns the look and the shape.
+ * It hangs over the transcript's bottom edge from a zero-height row, so
+ * nothing it shows or hides resizes the transcript under the reader. Both
+ * halves share one pill, centred in the column, so they can never cover each
+ * other.
  */
 export function JumpToLatest({
   visible,
   onJump,
   count = 0,
-  corner = false,
+  catchUp = null,
+  onRetry,
   className,
 }: {
   visible: boolean;
   onJump: () => void;
   /** Messages that arrived while the reader was above the tail. */
   count?: number;
-  /** Draw the phone's round corner button at every width. */
-  corner?: boolean;
+  catchUp?: TailCatchUp | null;
+  onRetry?: () => void;
   className?: string;
 }): React.JSX.Element {
+  const shown = visible || catchUp !== null;
+  const loadingOnly = !visible && catchUp?.phase === 'loading';
   return (
-    // A zero-height row so the button hangs ABOVE the composer without taking
-    // part in the column's sizing, and `pointer-events-none` so the strip it
-    // spans never swallows a click meant for the transcript behind it — the
-    // button itself takes its own back. Its own layer keeps a positioned row
-    // of the transcript (a sticky header) from painting over the button.
     <div
       data-slot="jump-to-latest-row"
       className={cn(
         'pointer-events-none relative z-10 h-0 w-full overflow-visible',
         className,
       )}>
-      <button
-        type="button"
-        data-slot="jump-to-latest"
-        aria-label="Jump to the latest message"
-        title="Jump to the latest message"
-        // `hidden` rather than an absent element: mounted either way, so the
-        // transition below has something to animate and no layout is computed
-        // at the moment it appears.
-        aria-hidden={!visible}
-        tabIndex={visible ? 0 : -1}
-        onClick={onJump}
+      <div
+        data-slot="tail-pill"
+        aria-hidden={!shown}
         className={cn(
-          'pointer-events-auto absolute bottom-3 left-1/2 flex h-[28px] -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-border/60 bg-card pr-3 pl-[9px] text-[12px] font-medium text-foreground shadow-panel-lg outline-none transition-opacity duration-fast hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50',
-          // On a phone a round corner button: centred over the column it sat
-          // on whatever field or text ended the transcript there.
-          'max-sm:right-3 max-sm:left-auto max-sm:size-[40px] max-sm:translate-x-0 max-sm:justify-center max-sm:px-0',
-          corner &&
-            'right-3 left-auto size-[40px] translate-x-0 justify-center px-0',
-          visible ? 'opacity-100' : 'pointer-events-none opacity-0',
+          'absolute bottom-3 left-1/2 flex h-[28px] max-w-[calc(100%-24px)] -translate-x-1/2 items-center overflow-hidden rounded-full border border-border/60 bg-card text-[12px] whitespace-nowrap text-foreground shadow-panel-lg transition-opacity duration-fast max-sm:h-[40px]',
+          shown ? 'pointer-events-auto opacity-100' : 'opacity-0',
+          loadingOnly && 'animate-fade-in-late',
         )}>
-        <ArrowDown className="size-3.5 shrink-0" />
-        <span className={cn('max-sm:sr-only', corner && 'sr-only')}>
-          Latest
-        </span>
-        {count > 0 ? (
-          <span
-            className={cn(
-              'font-normal text-muted-foreground max-sm:sr-only',
-              corner && 'sr-only',
-            )}>
-            · {count} new
-          </span>
+        <button
+          type="button"
+          data-slot="jump-to-latest"
+          aria-label="Jump to the latest message"
+          title="Jump to the latest message"
+          aria-hidden={!visible}
+          tabIndex={visible ? 0 : -1}
+          onClick={onJump}
+          className={cn(
+            'flex h-full shrink-0 cursor-pointer items-center gap-1.5 pr-3 pl-[9px] text-[12px] font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset',
+            catchUp === null && 'rounded-full',
+            !visible && 'hidden',
+          )}>
+          <ArrowDown className="size-3.5 shrink-0" />
+          <span>Latest</span>
+          {count > 0 ? (
+            <span className="font-normal text-muted-foreground">
+              · {count} new
+            </span>
+          ) : null}
+        </button>
+        {visible && catchUp !== null ? (
+          <span aria-hidden className="h-3.5 w-px shrink-0 bg-border" />
         ) : null}
-      </button>
+        <span
+          role="status"
+          data-slot="tail-catch-up"
+          className={cn(
+            'flex min-w-0 items-center gap-[6px]',
+            catchUp !== null && 'pr-3 pl-[10px]',
+            catchUp !== null && catchUp.phase !== 'loading' && 'pr-[3px]',
+            visible && catchUp?.phase === 'loading' && 'animate-fade-in-late',
+          )}>
+          {catchUp === null ? null : (
+            <>
+              {catchUp.phase === 'loading' ? (
+                <Spinner />
+              ) : catchUp.phase === 'offline' ? (
+                <WifiOff className="size-3 shrink-0 text-destructive" />
+              ) : (
+                <TriangleAlert className="size-3 shrink-0 text-destructive" />
+              )}
+              <span className="truncate text-muted-foreground">
+                {LABELS[catchUp.phase]}
+              </span>
+              {catchUp.phase === 'loading' || onRetry === undefined ? null : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-[22px] shrink-0 rounded-full px-[8px] text-[12px] max-sm:h-[34px]"
+                  onClick={onRetry}>
+                  Retry
+                </Button>
+              )}
+            </>
+          )}
+        </span>
+      </div>
     </div>
   );
 }

@@ -362,10 +362,7 @@ import {
   savedConfigurationGroups,
 } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
-import {
-  NEW_MESSAGES_DIVIDER_SLOT,
-  NewMessagesDivider,
-} from './new-messages-divider';
+import { NewMessagesDivider } from './new-messages-divider';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
@@ -399,27 +396,15 @@ import {
 } from './published-artifact';
 import { questionAttachmentSetOf } from './question-attachments-payload';
 import { QueuedStrip, QueueSummary } from './queued-strip';
-import {
-  firstNewEntry,
-  forgetReadMark,
-  isNewToReader,
-  isOwnMessageRow,
-  lastSeqOnScreen,
-  laterReadFrom,
-  newFromOf,
-  type ReadMark,
-  readReadMark,
-  writeReadMark,
-} from './read-marks';
+import { forgetReadMark } from './read-marks';
 import { readRowsAfter } from './read-rows-after';
 import { readRunById } from './read-run';
 import {
   holdReadingPlace,
   type ReadingPlace,
-  readReadingPlace,
   restoreReadingPlace,
 } from './reading-anchor';
-import { keepReadingPlace, keptReadingPlace } from './reading-places';
+import { keptReadingPlace } from './reading-places';
 import type {
   RecommendationsApplier,
   RecommendationsKeeper,
@@ -567,7 +552,6 @@ import {
   systemKindLabelOf,
 } from './system-chat';
 import { systemChatActions } from './system-chat-actions';
-import { TailCatchUpStatus } from './tail-catch-up-status';
 import type { AgentTaskGroup } from './task-list';
 import {
   type AgentTaskRow,
@@ -706,6 +690,12 @@ import { type GitNotice, useGitInfo } from './use-git-info';
 import type { TaskReader } from './use-live-task';
 import { type QueueSendTerms, useMessageQueue } from './use-message-queue';
 import { useMinuteClock } from './use-minute-clock';
+import {
+  type LandingHold,
+  NEW_MESSAGES_MARGIN_PX,
+  newMessagesLineOffset,
+  useNewMessagesLine,
+} from './use-new-messages-line';
 import { ownPoolOf, useNodeDurableReadingsState } from './use-node-context';
 import { useOpenShell } from './use-open-shell';
 import { usePendingSends } from './use-pending-sends';
@@ -798,32 +788,7 @@ import { WorkingThreadsCorner } from './working-threads-card';
  */
 const SESSION_SEARCH_DEBOUNCE_MS = 350;
 
-const SEEN_SETTLE_MS = 200;
-
-const NEW_MESSAGES_MARGIN_PX = 8;
-
-const LAND_ON_NEW_WINDOW_MS = 3_000;
-
-const RETURN_GRACE_MS = 2_000;
-// A page shown again lays its scroller out at its own min-height first, and nothing it measures then is the reader's place.
-const COLLAPSED_VIEW_PX = 40;
-
 const noRosterRefresh = (): void => {};
-
-/** How far below the scroller's top edge the New messages line stands, in the scroller's own pixels; null with no line. */
-function newMessagesLineOffset(scroller: HTMLElement): number | null {
-  const divider = scroller.querySelector<HTMLElement>(
-    `[data-slot="${NEW_MESSAGES_DIVIDER_SLOT}"]`,
-  );
-  return divider === null
-    ? null
-    : (divider.getBoundingClientRect().top -
-        scroller.getBoundingClientRect().top) /
-        cssZoomOf(scroller);
-}
-
-/** How many times a landing on the line is redone as the window's rows land and settle their height. */
-const LAND_ON_NEW_RETRIES = 12;
 
 /**
  * How many merged rows the picker shows.
@@ -1822,18 +1787,18 @@ export function Chats({
   const settleRef = useRef<() => void>(() => {});
   /**
    * A landing on the New messages line that still owns the scroll position:
-   * from the landing until `LAND_ON_NEW_WINDOW_MS` later, the reader's own
-   * touch, wheel, press or key, or a jump. While it holds, the transcript does
-   * not follow its tail — a landing that hit the bottom of a window whose
-   * newer rows are still arriving is not a reader at the tail — and each
-   * change of the rows' height lands on the line again.
+   * from the landing until the opening's rows have all been read and the line
+   * stands where it landed, the reader's own touch, wheel, press or key, or a
+   * jump. While it holds, the transcript does not follow its tail — a landing
+   * that hit the bottom of a window whose newer rows are still arriving is not
+   * a reader at the tail — and each change of the rows' height lands on the
+   * line again.
    */
   /** The thread opened at the place the reader left it, until they move: rows that come in its opening still land on the line. */
   const openedAtKeptPlaceRef = useRef<string | null>(null);
-  const landingHeldRef = useRef<{
-    left: number;
-    timer: ReturnType<typeof setTimeout>;
-  } | null>(null);
+  const landingHeldRef = useRef<LandingHold | null>(null);
+  /** Whether the open thread's opening has read all its rows, so a landing may let go. */
+  const landingSettledRef = useRef(false);
   /**
    * Whether a finger owns the scroll position — while it does, the tail is not
    * followed (see `createTouchScrollGuard`). Created once: its state is two
@@ -4098,7 +4063,6 @@ export function Chats({
     if (held === null) {
       return;
     }
-    clearTimeout(held.timer);
     landingHeldRef.current = null;
     const scroller = transcriptEndRef.current?.parentElement;
     if (atEnd && scroller && isScrolledToBottom(scroller)) {
@@ -4310,8 +4274,15 @@ export function Chats({
         followingRef.current = true;
         return false;
       }
-      if (held.left > 0 && Math.abs(offset - NEW_MESSAGES_MARGIN_PX) > 1) {
+      if (landingSettledRef.current && held.left === 0) {
+        letGoOfLanding(true);
+        return false;
+      }
+      const moved = Math.abs(offset - NEW_MESSAGES_MARGIN_PX) > 1;
+      if (held.left > 0 && (moved || landingSettledRef.current)) {
         held.left -= 1;
+      }
+      if (moved) {
         scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
       }
       setAboveTail(!isScrolledToBottom(scroller));
@@ -7135,15 +7106,6 @@ export function Chats({
     }
   }, [activeRunId, loadingHistory, threadOpening]);
   const shownCatchUp = threadOpening || awayFromTail ? null : catchUp;
-  // Latest makes room for the pill only once the pill is painted, so a read
-  // that lands within its late fade moves nothing.
-  const catchUpShowing = shownCatchUp !== null;
-  const [catchUpPainted, setCatchUpPainted] = useState(false);
-  useEffect(() => {
-    if (!catchUpShowing) {
-      setCatchUpPainted(false);
-    }
-  }, [catchUpShowing]);
   const whenDrawn = useWhenDrawn(
     threadOpening ? null : activeRunId,
     activeRunId,
@@ -8959,420 +8921,37 @@ export function Chats({
         : items.filter((item) => item.seq > awayFromSeq).length,
     [items, awayFromSeq],
   );
-  const readOpeningRef = useRef<{
-    runId: string | null;
-    opening: number;
-    stored: ReadMark | null;
-    seenAt: string | null;
-    runKnown: boolean;
-  }>({ runId: null, opening: 0, stored: null, seenAt: null, runKnown: false });
-  if (readOpeningRef.current.runId !== activeRunId) {
-    readOpeningRef.current = {
-      runId: activeRunId,
-      opening: readOpeningRef.current.opening + 1,
-      stored: activeRunId === null ? null : readReadMark(activeRunId),
-      seenAt: activeRun?.seenAt ?? null,
-      runKnown: activeRun !== null,
-    };
-  } else if (!readOpeningRef.current.runKnown && activeRun !== null) {
-    // An opening before the listing named the run (a reload on its address)
-    // takes the row's seenAt as the listing first gives it, before this device
-    // marks the thread seen.
-    readOpeningRef.current.seenAt = activeRun.seenAt ?? null;
-    readOpeningRef.current.runKnown = true;
-  }
-  const openingSeenAt = readOpeningRef.current.seenAt;
-  const opening = readOpeningRef.current.opening;
-  const [readFrom, setReadFrom] = useState<{
-    opening: number;
-    seq: number | null;
-  } | null>(null);
-  const openingNewFrom = useMemo(
-    () =>
-      threadOpening
-        ? null
-        : newFromOf(readOpeningRef.current.stored, items, openingSeenAt),
-    [threadOpening, items, opening, openingSeenAt],
-  );
-  const newFrom = laterReadFrom(
-    readFrom !== null && readFrom.opening === opening ? readFrom.seq : null,
-    openingNewFrom,
-  );
-  useEffect(() => {
-    if (
-      activeRunId !== null &&
-      !threadOpening &&
-      (readFrom?.opening !== opening || readFrom.seq !== newFrom)
-    ) {
-      setReadFrom({ opening, seq: newFrom });
-    }
-  }, [activeRunId, threadOpening, readFrom, opening, newFrom]);
-  const newMessages = useMemo(() => {
-    const oldest = items.reduce(
-      (min, item) => Math.min(min, item.seq),
-      Number.POSITIVE_INFINITY,
-    );
-    const start = firstNewEntry(
-      transcriptEntries,
-      newFrom,
-      hasOlder && newFrom !== null && oldest > newFrom,
-    );
-    if (start === null) {
-      return { key: null, inside: false, from: null };
-    }
-    return {
-      key: transcriptEntryKey(start.entry),
-      inside:
-        start.entry.type === 'turn-block' &&
-        (entryStartSeq(start.entry) ?? Number.POSITIVE_INFINITY) <= start.from,
-      from: start.from,
-    };
-  }, [transcriptEntries, newFrom, hasOlder, items]);
-  const newMessagesKey = newMessages.key;
-  const newMessagesFrom = newMessages.from;
-  const newMessagesInside = useMemo(
-    () =>
-      newMessages.inside && newMessagesKey !== null && newMessagesFrom !== null
-        ? { blockKey: newMessagesKey, newFrom: newMessagesFrom }
-        : null,
-    [newMessages.inside, newMessagesKey, newMessagesFrom],
-  );
-  const seenThroughRef = useRef<{ runId: string | null; seq: number }>({
-    runId: null,
-    seq: 0,
+  const {
+    newMessagesKey,
+    insideBlock: newMessagesInsideBlock,
+    newMessagesInside,
+    landOnNewMessages,
+    syncShown,
+  } = useNewMessagesLine({
+    activeRunId,
+    activeRun,
+    items,
+    transcriptEntries,
+    hasOlder,
+    threadOpening,
+    active,
+    catchUp,
+    newestSeq,
+    newestSeqRef,
+    transcriptEndRef,
+    followingRef,
+    shownRef,
+    settlingRef,
+    leavePlaceRef,
+    settleRef,
+    landingHeldRef,
+    landingSettledRef,
+    openedAtKeptPlaceRef,
+    pendingScrollRef,
+    onRowRef,
+    setAboveTail,
+    letGoOfLanding,
   });
-  const noteSeen = useLatestCallback((): void => {
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (
-      activeRunId === null ||
-      !active ||
-      threadOpening ||
-      !scroller ||
-      settlingRef.current !== null ||
-      document.visibilityState !== 'visible'
-    ) {
-      return;
-    }
-    const seq = isScrolledToBottom(scroller)
-      ? newestSeqRef.current
-      : lastSeqOnScreen(scroller);
-    if (seenThroughRef.current.runId !== activeRunId) {
-      seenThroughRef.current = { runId: activeRunId, seq: 0 };
-    }
-    seenThroughRef.current.seq = Math.max(seenThroughRef.current.seq, seq);
-    keepReadingPlace(
-      activeRunId,
-      isScrolledToBottom(scroller) ? null : readReadingPlace(scroller),
-    );
-  }, []);
-  /**
-   * Writes what the reader saw and when they stopped seeing it — only while
-   * this screen shows the thread: a page hidden or closed while another view
-   * is on screen left the thread when that view opened, and stamping that
-   * leave later would hide what another device read meanwhile.
-   */
-  const keepSeen = useLatestCallback((): void => {
-    const { runId, seq } = seenThroughRef.current;
-    if (runId !== null && seq > 0 && shownRef.current) {
-      writeReadMark(runId, seq, Date.now());
-    }
-  }, []);
-  const landOnNewAtRef = useRef<number | null>(null);
-  const [landOnNewTick, setLandOnNewTick] = useState(0);
-  const armLandOnNew = useLatestCallback((): void => {
-    landOnNewAtRef.current = Date.now();
-    setLandOnNewTick((tick) => tick + 1);
-  }, []);
-  /** When the reader left this thread's screen, and the newest row the thread held then. */
-  const awayRef = useRef<{ runId: string; seq: number; at: number } | null>(
-    null,
-  );
-  /** Until when a row read back, not heard live, still counts as one that came while the reader was away. */
-  const graceUntilRef = useRef(0);
-  /** Where "new" starts once the first row that came while the reader was away is read back after their return. */
-  const pendingFromRef = useRef<{ runId: string; seq: number } | null>(null);
-  /** The row the reader looks at, kept across the commit that moves the line. */
-  const placeRef = useRef<ReadingPlace | null>(null);
-  const [returnTick, setReturnTick] = useState(0);
-  const newMessagesKeyRef = useRef<string | null>(null);
-  newMessagesKeyRef.current = newMessagesKey;
-  const threadOpeningRef = useRef(threadOpening);
-  threadOpeningRef.current = threadOpening;
-  useEffect(() => {
-    if (!threadOpening) {
-      graceUntilRef.current = Date.now() + RETURN_GRACE_MS;
-    }
-  }, [threadOpening, activeRunId]);
-  const moveNewFrom = useLatestCallback((seq: number): void => {
-    const scroller = transcriptEndRef.current?.parentElement;
-    placeRef.current =
-      settlingRef.current ?? (scroller ? readReadingPlace(scroller) : null);
-    setReadFrom((held) => {
-      const opening = readOpeningRef.current.opening;
-      return {
-        opening,
-        seq: laterReadFrom(held?.opening === opening ? held.seq : null, seq),
-      };
-    });
-  }, []);
-  onRowRef.current = (row, live) => {
-    if (!shownRef.current || threadOpeningRef.current) {
-      return;
-    }
-    const inGrace = Date.now() < graceUntilRef.current;
-    const pending = pendingFromRef.current;
-    if (
-      pending !== null &&
-      !live &&
-      inGrace &&
-      isNewToReader(row, pending.seq)
-    ) {
-      pendingFromRef.current = null;
-      moveNewFrom(pending.seq);
-      return;
-    }
-    if (live) {
-      pendingFromRef.current = null;
-    }
-    if (live && isOwnMessageRow(row)) {
-      newMessagesKeyRef.current = null;
-      if (!followingRef.current) {
-        moveNewFrom(row.seq);
-        return;
-      }
-    }
-    if (newMessagesKeyRef.current !== null || (!live && inGrace)) {
-      return;
-    }
-    setReadFrom((held) => {
-      const opening = readOpeningRef.current.opening;
-      return held?.opening === opening && held.seq !== null
-        ? { opening, seq: Math.max(held.seq, row.seq) }
-        : held;
-    });
-  };
-  /**
-   * The reader is back on this thread: the line goes above the first row that
-   * came while they were away, and nothing else moves — they are where they
-   * were, so what they are following is read off where they stand. A line that
-   * stood stays unless something came meanwhile.
-   */
-  const returnToThread = useLatestCallback(
-    (away: { runId: string; seq: number; at: number } | null): void => {
-      const scroller = transcriptEndRef.current?.parentElement;
-      const place = leavePlaceRef.current;
-      leavePlaceRef.current = null;
-      settlingRef.current = place;
-      if (place !== null) {
-        setReturnTick((tick) => tick + 1);
-      } else if (scroller) {
-        const atTail = isScrolledToBottom(scroller);
-        followingRef.current = atTail;
-        setAboveTail(!atTail);
-      }
-      pendingFromRef.current = null;
-      if (
-        activeRunId === null ||
-        threadOpening ||
-        away === null ||
-        away.runId !== activeRunId ||
-        away.seq <= 0
-      ) {
-        return;
-      }
-      graceUntilRef.current = Date.now() + RETURN_GRACE_MS;
-      const seq = newFromOf(
-        { seq: away.seq, at: away.at },
-        items,
-        activeRun?.seenAt ?? null,
-      );
-      if (seq === null) {
-        return;
-      }
-      if (items.some((item) => isNewToReader(item, seq))) {
-        moveNewFrom(seq);
-      } else {
-        pendingFromRef.current = { runId: activeRunId, seq };
-      }
-    },
-    [],
-  );
-  /**
-   * The one place that tells being on the thread from being away from it: the
-   * screen shown and the page visible. Leaving records what the thread held and
-   * lets any landing go; coming back is `returnToThread`. While away nothing
-   * scrolls the transcript.
-   */
-  const syncShown = useLatestCallback((): void => {
-    const shown = active && document.visibilityState === 'visible';
-    if (shown === shownRef.current) {
-      return;
-    }
-    if (!shown) {
-      keepSeen();
-      shownRef.current = false;
-      landOnNewAtRef.current = null;
-      letGoOfLanding(false);
-      awayRef.current =
-        activeRunId === null
-          ? null
-          : { runId: activeRunId, seq: newestSeqRef.current, at: Date.now() };
-      const scroller = transcriptEndRef.current?.parentElement;
-      leavePlaceRef.current =
-        scroller && scroller.clientHeight > COLLAPSED_VIEW_PX
-          ? readReadingPlace(scroller)
-          : null;
-      return;
-    }
-    shownRef.current = true;
-    const away = awayRef.current;
-    awayRef.current = null;
-    returnToThread(away);
-  }, []);
-  useEffect(() => {
-    if (activeRunId !== null) {
-      armLandOnNew();
-    }
-  }, [activeRunId, armLandOnNew]);
-  /** A line the reader scrolled past to the end is read: it goes, and the text under them stays put. */
-  const dropReadLine = useLatestCallback((): void => {
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (
-      newMessagesKeyRef.current === null ||
-      !scroller ||
-      !shownRef.current ||
-      threadOpeningRef.current ||
-      landingHeldRef.current !== null ||
-      settlingRef.current !== null ||
-      !isScrolledToBottom(scroller)
-    ) {
-      return;
-    }
-    const offset = newMessagesLineOffset(scroller);
-    if (offset !== null && offset < 0) {
-      moveNewFrom(newestSeqRef.current);
-    }
-  }, []);
-  useEffect(() => {
-    if (followingRef.current) {
-      noteSeen();
-    }
-  }, [newestSeq, threadOpening, active, noteSeen]);
-  useEffect(() => {
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (!scroller || activeRunId === null) {
-      return;
-    }
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const onScroll = (): void => {
-      dropReadLine();
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-      timer = setTimeout(() => {
-        timer = null;
-        noteSeen();
-      }, SEEN_SETTLE_MS);
-    };
-    scroller.addEventListener('scroll', onScroll, { passive: true });
-    return () => {
-      scroller.removeEventListener('scroll', onScroll);
-      if (timer !== null) {
-        clearTimeout(timer);
-      }
-    };
-  }, [activeRunId, threadOpening, noteSeen, dropReadLine]);
-  // A layout cleanup, as the hold's: the thread left is written before the
-  // next thread's landing notes what it shows.
-  useLayoutEffect(() => {
-    if (activeRunId === null) {
-      return;
-    }
-    return () => keepSeen();
-  }, [activeRunId, keepSeen]);
-  useEffect(() => {
-    const onVisibility = (): void => syncShown();
-    document.addEventListener('visibilitychange', onVisibility);
-    document.addEventListener('resume', onVisibility);
-    window.addEventListener('pageshow', onVisibility);
-    window.addEventListener('focus', onVisibility);
-    window.addEventListener('pagehide', keepSeen);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      document.removeEventListener('resume', onVisibility);
-      window.removeEventListener('pageshow', onVisibility);
-      window.removeEventListener('focus', onVisibility);
-      window.removeEventListener('pagehide', keepSeen);
-    };
-  }, [syncShown, keepSeen]);
-  const landOnNewMessages = useLatestCallback(
-    (scroller: HTMLElement): boolean => {
-      const offset = newMessagesLineOffset(scroller);
-      if (offset === null) {
-        return false;
-      }
-      letGoOfLanding(false);
-      followingRef.current = false;
-      scroller.scrollTop += offset - NEW_MESSAGES_MARGIN_PX;
-      landingHeldRef.current = {
-        left: LAND_ON_NEW_RETRIES,
-        timer: setTimeout(() => letGoOfLanding(true), LAND_ON_NEW_WINDOW_MS),
-      };
-      setAboveTail(!isScrolledToBottom(scroller));
-      noteSeen();
-      return true;
-    },
-    [],
-  );
-  useLayoutEffect(() => {
-    const scroller = transcriptEndRef.current?.parentElement;
-    const armedAt = landOnNewAtRef.current;
-    if (
-      armedAt === null ||
-      Date.now() - armedAt > LAND_ON_NEW_WINDOW_MS ||
-      pendingScrollRef.current ||
-      !active ||
-      !scroller ||
-      (!followingRef.current && openedAtKeptPlaceRef.current !== activeRunId) ||
-      newMessagesKey === null
-    ) {
-      return;
-    }
-    if (landOnNewMessages(scroller)) {
-      landOnNewAtRef.current = null;
-    }
-  }, [landOnNewTick, newMessagesKey, active, landOnNewMessages]);
-  settleRef.current = (): void => {
-    const place = settlingRef.current;
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (
-      place === null ||
-      !scroller ||
-      scroller.clientHeight <= COLLAPSED_VIEW_PX
-    ) {
-      return;
-    }
-    settlingRef.current = null;
-    restoreReadingPlace(scroller, place);
-    const atTail = isScrolledToBottom(scroller);
-    followingRef.current = atTail;
-    setAboveTail(!atTail);
-  };
-  useLayoutEffect(() => {
-    if (settlingRef.current !== null) {
-      settleRef.current();
-      return;
-    }
-    const place = placeRef.current;
-    if (place === null) {
-      return;
-    }
-    placeRef.current = null;
-    const scroller = transcriptEndRef.current?.parentElement;
-    if (scroller) {
-      restoreReadingPlace(scroller, place);
-    }
-  }, [readFrom, returnTick]);
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the
    * open requests: an undecided card scrolled away as a request did.
@@ -9551,7 +9130,6 @@ export function Chats({
     }
     pendingScrollRef.current = false;
     if (landOnNewMessages(scroller)) {
-      landOnNewAtRef.current = null;
       return;
     }
     const kept =
@@ -14920,7 +14498,7 @@ export function Chats({
                                     // drift apart.
                                     const holdsLine =
                                       key === newMessagesKey &&
-                                      !newMessages.inside;
+                                      !newMessagesInsideBlock;
                                     const wrap = (
                                       children: React.ReactNode,
                                     ): React.JSX.Element => (
@@ -15047,16 +14625,11 @@ export function Chats({
                                 <JumpToLatest
                                   visible={aboveTail || awayFromTail}
                                   count={arrivedBelowCount}
-                                  corner={catchUpShowing && catchUpPainted}
+                                  catchUp={shownCatchUp}
+                                  onRetry={retryCatchUp}
                                   onJump={
                                     awayFromTail ? backToTail : jumpToLatest
                                   }
-                                />
-                                <TailCatchUpStatus
-                                  catchUp={shownCatchUp}
-                                  aside={aboveTail}
-                                  onRetry={retryCatchUp}
-                                  onShown={() => setCatchUpPainted(true)}
                                 />
                               </div>
 

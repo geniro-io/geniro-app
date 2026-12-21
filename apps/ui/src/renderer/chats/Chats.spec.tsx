@@ -2880,6 +2880,96 @@ describe('Chats transcript auto-scroll', () => {
     }
   });
 
+  it('puts the line over rows a slow catch-up reads back, and lands on it, however long the read took', async () => {
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'user', 'hi'),
+      msg(2, 'assistant', 'read before'),
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickRun(container, 'Second chat');
+
+    const held: ((rows: ChatItem[]) => void)[] = [];
+    api.listRunItems.mockImplementation(({ runId }: { runId: string }) =>
+      runId === 'r1'
+        ? new Promise<ChatItem[]>((resolve) => {
+            held.push(resolve);
+          })
+        : Promise.resolve([]),
+    );
+    const tops = new WeakMap<Element, number>();
+    const isScroller = (el: Element): boolean =>
+      (el.getAttribute('class') ?? '').includes('overflow-y-auto');
+    const spies = [
+      vi
+        .spyOn(Element.prototype, 'scrollHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 6000 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'clientHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 400 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'get')
+        .mockImplementation(function (this: Element) {
+          return tops.get(this) ?? 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'set')
+        .mockImplementation(function (this: Element, value: number) {
+          tops.set(this, value);
+        }),
+      vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const at =
+            this.getAttribute('data-slot') === 'new-messages-divider'
+              ? 2400
+              : 0;
+          return {
+            top: at,
+            bottom: at,
+            left: 0,
+            right: 0,
+            width: 0,
+            height: 0,
+          } as DOMRect;
+        }),
+    ];
+    const now = Date.now();
+    try {
+      await clickRun(container, 'My chat');
+      const scroller = [...container.querySelectorAll('div')].find(isScroller)!;
+      expect(newMessagesLine(container)).toBeNull();
+
+      spies.push(vi.spyOn(Date, 'now').mockReturnValue(now + 10_000));
+      await act(async () => {
+        for (const resolve of held.splice(0)) {
+          resolve([
+            msg(1, 'user', 'hi'),
+            msg(2, 'assistant', 'read before'),
+            msg(3, 'assistant', 'came while away'),
+          ]);
+        }
+      });
+      await flushChats();
+
+      expect(rowAfterLine(container)).toContain('came while away');
+      expect(scroller.scrollTop).toBe(2400 - 8);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  });
+
   it('moves the line past rows read on another device once a kept window’s newer rows land', async () => {
     api.listChats.mockResolvedValue([
       run1,
@@ -4580,9 +4670,11 @@ describe('Chats transcript auto-scroll', () => {
         expect.arrayContaining(['relative', 'z-10']),
       );
     }
-    expect(jumpControl(container)!.className.split(/\s+/)).toContain(
-      'absolute',
-    );
+    expect(
+      container
+        .querySelector('[data-slot="tail-pill"]')!
+        .className.split(/\s+/),
+    ).toContain('absolute');
     expect(transcript.className).not.toMatch(
       /(^|\s)(z-|relative|absolute|isolate|transform|will-change)/,
     );
@@ -7096,8 +7188,12 @@ describe('Chats — the changes chip', () => {
 describe('Chats — newest messages of a thread still being read', () => {
   const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
 
-  const indicator = (container: HTMLElement): HTMLElement | null =>
-    container.querySelector('[data-slot="tail-catch-up"]');
+  const indicator = (container: HTMLElement): HTMLElement | null => {
+    const status = container.querySelector<HTMLElement>(
+      '[data-slot="tail-catch-up"]',
+    );
+    return status !== null && status.textContent !== '' ? status : null;
+  };
   const retryButton = (container: HTMLElement): HTMLButtonElement | undefined =>
     [...(indicator(container)?.querySelectorAll('button') ?? [])].find(
       (button) => button.textContent === 'Retry',
@@ -7170,9 +7266,7 @@ describe('Chats — newest messages of a thread still being read', () => {
 
     expect(transcriptText(container)).toContain('hi');
     expect(container.querySelector('[data-slot="thread-loading"]')).toBeNull();
-    expect(indicator(container)?.textContent).toContain(
-      'Loading newest messages…',
-    );
+    expect(indicator(container)?.textContent).toContain('Loading newest…');
     expect(
       container
         .querySelector('[data-slot="transcript"]')
@@ -7220,17 +7314,13 @@ describe('Chats — newest messages of a thread still being read', () => {
     await reads.fail();
     await reads.fail();
 
-    expect(indicator(container)?.textContent).toContain(
-      'Newest messages didn’t load',
-    );
+    expect(indicator(container)?.textContent).toContain('Newest didn’t load');
     expect(transcriptText(container)).toContain('hi');
 
     await act(async () => {
       retryButton(container)?.click();
     });
-    expect(indicator(container)?.textContent).toContain(
-      'Loading newest messages…',
-    );
+    expect(indicator(container)?.textContent).toContain('Loading newest…');
     await reads.answer([msg(1, 'assistant', 'the newest reply')]);
 
     expect(transcriptText(container)).toContain('the newest reply');
@@ -7243,17 +7333,13 @@ describe('Chats — newest messages of a thread still being read', () => {
     const container = await reopenFromKeptWindow(client);
     await reads.fail();
     await reads.fail();
-    expect(indicator(container)?.textContent).toContain(
-      'Newest messages didn’t load',
-    );
+    expect(indicator(container)?.textContent).toContain('Newest didn’t load');
 
     await act(async () => {
       fireDisconnect();
       fireReconnect();
     });
-    expect(indicator(container)?.textContent).toContain(
-      'Loading newest messages…',
-    );
+    expect(indicator(container)?.textContent).toContain('Loading newest…');
     await reads.answer([msg(1, 'assistant', 'the newest reply')]);
 
     expect(transcriptText(container)).toContain('the newest reply');
@@ -7279,9 +7365,7 @@ describe('Chats — newest messages of a thread still being read', () => {
     await act(async () => {
       fireReconnect();
     });
-    expect(indicator(container)?.textContent).toContain(
-      'Loading newest messages…',
-    );
+    expect(indicator(container)?.textContent).toContain('Loading newest…');
     await reads.answer([msg(1, 'assistant', 'written while offline')]);
 
     expect(transcriptText(container)).toContain('written while offline');
@@ -7301,9 +7385,7 @@ describe('Chats — newest messages of a thread still being read', () => {
     });
     await reads.fail();
 
-    expect(indicator(container)?.textContent).toContain(
-      'Newest messages didn’t load',
-    );
+    expect(indicator(container)?.textContent).toContain('Newest didn’t load');
 
     api.listRunItems.mockClear();
     await act(async () => {
@@ -7360,23 +7442,40 @@ describe('Chats — newest messages of a thread still being read', () => {
     expect(indicator(container)).toBeNull();
   });
 
-  it('moves Latest into the corner only once the pill is painted', async () => {
+  it('says the newest are loading in the same pill as Latest, centred in the column', async () => {
     holdNewerReads();
     const { client } = makeClient();
     const container = await reopenFromKeptWindow(client);
-    const latest = (): string[] =>
-      classesOf(container.querySelector('[data-slot="jump-to-latest"]')!);
-
-    expect(indicator(container)).not.toBeNull();
-    expect(latest()).not.toContain('right-3');
-
+    const scroller = [...container.querySelectorAll('div')].find((el) =>
+      el.className.includes('overflow-y-auto'),
+    )!;
     await act(async () => {
-      indicator(container)!.dispatchEvent(
-        new Event('webkitAnimationStart', { bubbles: true }),
-      );
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: -400 }));
+      for (const [key, value] of Object.entries({
+        scrollTop: 0,
+        scrollHeight: 4000,
+        clientHeight: 400,
+      })) {
+        Object.defineProperty(scroller, key, { value, configurable: true });
+      }
+      scroller.dispatchEvent(new Event('scroll'));
     });
+    const pill = container.querySelector<HTMLElement>(
+      '[data-slot="tail-pill"]',
+    )!;
 
-    expect(latest()).toContain('right-3');
+    expect(pill.contains(indicator(container))).toBe(true);
+    expect(
+      pill
+        .querySelector('[data-slot="jump-to-latest"]')
+        ?.getAttribute('aria-hidden'),
+    ).toBe('false');
+    expect(classesOf(pill)).toEqual(
+      expect.arrayContaining(['left-1/2', '-translate-x-1/2']),
+    );
+    expect(container.querySelectorAll('[data-slot="tail-pill"]')).toHaveLength(
+      1,
+    );
   });
 });
 
@@ -25644,9 +25743,7 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
     expect(
       floats.querySelector('[data-slot="jump-to-latest-row"]'),
     ).not.toBeNull();
-    expect(
-      floats.querySelector('[data-slot="tail-catch-up-row"]'),
-    ).not.toBeNull();
+    expect(floats.querySelector('[data-slot="tail-pill"]')).not.toBeNull();
   });
 
   it('names a pinned approval as an approval in the header and the transcript', async () => {

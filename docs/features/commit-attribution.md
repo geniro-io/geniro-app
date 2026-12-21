@@ -33,7 +33,7 @@ A team run takes the settings in force when it starts; a change applies to team 
 
 ## The name and the address
 
-- The name follows a template, `{name} ({team})` by default; `{agent}` and `{model}` are offered too. Commit linters cap a trailer line at 100 characters, so a long line drops the team name first, then shortens the member's name; the address is never cut. The Settings preview shows the exact lines and their length.
+- The name follows a template, `{name} ({team})` by default; `{agent}` and `{model}` are offered too. Commit linters cap a trailer line at 100 characters, and some hooks count bytes, so a line is kept within 100 UTF-8 bytes: a long one drops the team name first, then shortens the member's name with `...`; the address is never cut. The Settings preview shows the exact lines and their length in bytes.
 - The address is `<member>.<team>@agents.geniro.invalid` by default, and a template must contain `{member}`, so each member signs with its own address. `.invalid` is a reserved name that never belongs to anyone, so no one can claim your history through it, and it shows no avatar outside Geniro.
 - Nothing of yours beyond the member's and the team's names, and an address you chose, goes into a commit.
 

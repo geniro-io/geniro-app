@@ -2,6 +2,7 @@ import {
   COMMIT_TRAILER_MAX_LENGTH,
   type CommitAttributionSettings,
   commitIdentity,
+  commitLineLength,
   type CommitMemberFacts,
 } from '../../shared/commit-identity';
 import { SettingsGroup } from '../components/settings-group';
@@ -9,7 +10,7 @@ import { SettingsPanel } from '../components/settings-panel';
 import { cn } from '../components/ui/utils';
 
 const TOO_LONG_TITLE =
-  'Longer than the 100 characters commit checks usually allow in a footer line.';
+  'Longer than the 100 bytes commit checks usually allow in a footer line.';
 
 function CommitLine({
   text,
@@ -18,7 +19,8 @@ function CommitLine({
   text: string;
   counted?: boolean;
 }): React.JSX.Element {
-  const over = counted && text.length > COMMIT_TRAILER_MAX_LENGTH;
+  const length = commitLineLength(text);
+  const over = counted && length > COMMIT_TRAILER_MAX_LENGTH;
   return (
     <li
       data-slot="commit-preview-line"
@@ -35,7 +37,7 @@ function CommitLine({
             'shrink-0 type-meta tabular-nums',
             over ? 'text-destructive' : 'text-hint',
           )}>
-          {text.length}/{COMMIT_TRAILER_MAX_LENGTH}
+          {length}/{COMMIT_TRAILER_MAX_LENGTH}
           {over ? ' · too long' : ''}
         </span>
       ) : null}

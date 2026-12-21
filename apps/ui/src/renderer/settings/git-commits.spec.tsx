@@ -277,7 +277,7 @@ describe('Git & commits settings', () => {
 
     expect(previewLines()).toEqual([DEFAULT_DEV_TEAM_LINE]);
     expect(DEFAULT_DEV_TEAM_LINE).toHaveLength(97);
-    expect(previewLengths()).toEqual(['97/100']);
+    expect(previewLengths()).toEqual(['98/100']);
     expect(container.textContent).toContain('example');
     expect(
       container
@@ -298,7 +298,7 @@ describe('Git & commits settings', () => {
     expect(container.textContent).not.toContain('example');
   });
 
-  it('shows a team name too long for the line as the shortened line, within 100 characters', async () => {
+  it('shows a team name too long for the line as the shortened line, within 100 bytes', async () => {
     await render(
       teamsApi([
         team(
@@ -311,16 +311,18 @@ describe('Git & commits settings', () => {
 
     const [line] = previewLines();
     expect(line).toBeDefined();
-    expect(line!.length).toBeLessThanOrEqual(100);
+    expect(Buffer.byteLength(line!, 'utf8')).toBeLessThanOrEqual(100);
     expect(line).toContain('Grace Hopper');
     expect(line).not.toContain('Platform Reliability Engineering Group');
     expect(line).toContain(
       '<grace-hopper.platform-reliability@agents.geniro.invalid>',
     );
-    expect(previewLengths()).toEqual([`${line!.length}/100`]);
+    expect(previewLengths()).toEqual([
+      `${Buffer.byteLength(line!, 'utf8')}/100`,
+    ]);
   });
 
-  it('flags a line the address alone keeps over 100 characters', async () => {
+  it('flags a line the address alone keeps over 100 bytes', async () => {
     await render(
       teamsApi([
         team(

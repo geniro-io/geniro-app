@@ -50,7 +50,7 @@ describe('commitIdentity', () => {
     });
   });
 
-  it('keeps every co-author line within the footer limit while the address leaves room', () => {
+  it('keeps every co-author line within 100 UTF-8 bytes while the address leaves room, cut with an ASCII ellipsis', () => {
     for (const name of [
       'A',
       'B'.repeat(60),
@@ -62,9 +62,10 @@ describe('commitIdentity', () => {
         memberName: name,
         teamName: 'A team whose name runs on for a while',
       });
-      expect(identity?.trailers[0]?.length).toBeLessThanOrEqual(
-        COMMIT_TRAILER_MAX_LENGTH,
-      );
+      expect(
+        Buffer.byteLength(identity?.trailers[0] ?? '', 'utf8'),
+      ).toBeLessThanOrEqual(COMMIT_TRAILER_MAX_LENGTH);
+      expect(identity?.trailers[0]).not.toContain('…');
       expect(identity?.trailers[0]).toContain(
         '<engineer.dev-team@agents.geniro.invalid>',
       );

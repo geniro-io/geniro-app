@@ -17,7 +17,7 @@ export const DEFAULT_COMMIT_ADDRESS_TEMPLATE =
 export const COMMIT_MEMBER_PLACEHOLDER = '{member}';
 export const COMMIT_TEMPLATE_MAX_LENGTH = 200;
 export const COMMIT_ADDRESS_MAX_LENGTH = 254;
-/** commitlint's `footer-max-line-length` in config-conventional. */
+/** commitlint's `footer-max-line-length` in config-conventional, held in UTF-8 bytes so a byte-counting hook (BSD awk) passes it too. */
 export const COMMIT_TRAILER_MAX_LENGTH = 100;
 export const COAUTHOR_TRAILER_KEY = 'Co-authored-by';
 export const AGENT_TRAILER_KEY = 'Geniro-Agent';
@@ -28,7 +28,8 @@ export const GIT_AUTHOR_NAME_ENV = 'GIT_AUTHOR_NAME';
 export const GIT_AUTHOR_EMAIL_ENV = 'GIT_AUTHOR_EMAIL';
 
 const LOCAL_PART_MAX_LENGTH = 64;
-const ELLIPSIS = '…';
+const ELLIPSIS = '...';
+const UTF8 = new TextEncoder();
 const MIN_NAME_ROOM = 4;
 
 export interface CommitAttributionSettings {
@@ -187,17 +188,28 @@ export function commitAddress(
     : generatedAddress(DEFAULT_COMMIT_ADDRESS_TEMPLATE, facts);
 }
 
-/** Cut to `length` UTF-16 units, as commitlint counts, never inside a surrogate pair. */
-function cut(value: string, length: number): string {
-  if (value.length <= length) {
+/**
+ * A commit line's length in UTF-8 bytes: what a byte-counting hook (BSD awk)
+ * measures, and never fewer than the UTF-16 units commitlint counts.
+ */
+export function commitLineLength(value: string): number {
+  return UTF8.encode(value).length;
+}
+
+/** Cut to `bytes` UTF-8 bytes with an ASCII ellipsis, never inside a character. */
+function cut(value: string, bytes: number): string {
+  if (commitLineLength(value) <= bytes) {
     return value;
   }
   let kept = '';
+  let used = 0;
   for (const char of value) {
-    if (kept.length + char.length > length - ELLIPSIS.length) {
+    const size = commitLineLength(char);
+    if (used + size > bytes - ELLIPSIS.length) {
       break;
     }
     kept += char;
+    used += size;
   }
   return `${kept.trimEnd()}${ELLIPSIS}`;
 }
@@ -216,7 +228,7 @@ export function coAuthorTrailer(
   address: string,
 ): string {
   const full = coAuthorLine(commitName(template, facts), address);
-  if (full.length <= COMMIT_TRAILER_MAX_LENGTH) {
+  if (commitLineLength(full) <= COMMIT_TRAILER_MAX_LENGTH) {
     return full;
   }
   const withoutTeam =
@@ -224,10 +236,11 @@ export function coAuthorTrailer(
     cleanText(facts.memberName) ||
     facts.memberId;
   const shorter = coAuthorLine(withoutTeam, address);
-  if (shorter.length <= COMMIT_TRAILER_MAX_LENGTH) {
+  if (commitLineLength(shorter) <= COMMIT_TRAILER_MAX_LENGTH) {
     return shorter;
   }
-  const room = COMMIT_TRAILER_MAX_LENGTH - coAuthorLine('', address).length;
+  const room =
+    COMMIT_TRAILER_MAX_LENGTH - commitLineLength(coAuthorLine('', address));
   return coAuthorLine(
     room < MIN_NAME_ROOM ? withoutTeam : cut(withoutTeam, room),
     address,

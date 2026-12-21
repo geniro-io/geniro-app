@@ -45,12 +45,12 @@
       "name": "Doctor Strange · Researcher (Platform Reliability Guild)",
       "address": "researcher.platform-reliability-guild@agents.geniro.invalid",
       "trailers": [
-        "Co-authored-by: Doctor Strange · Rese… <researcher.platform-reliability-guild@agents.geniro.invalid>"
+        "Co-authored-by: Doctor Strange · R... <researcher.platform-reliability-guild@agents.geniro.invalid>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Doctor Strange · Rese… <researcher.platform-reliability-guild@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Doctor Strange · R... <researcher.platform-reliability-guild@agents.geniro.invalid>"
     }
   },
   {
@@ -71,12 +71,12 @@
       "name": "Thanos the Mad Titan, Bringer of Balance and Independent Quality Assurance Lead (Dev Team)",
       "address": "qa.dev-team@agents.geniro.invalid",
       "trailers": [
-        "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and In… <qa.dev-team@agents.geniro.invalid>"
+        "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and... <qa.dev-team@agents.geniro.invalid>"
       ],
       "authorName": null
     },
     "env": {
-      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and In… <qa.dev-team@agents.geniro.invalid>"
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Thanos the Mad Titan, Bringer of Balance and... <qa.dev-team@agents.geniro.invalid>"
     }
   },
   {
@@ -313,6 +313,34 @@
     },
     "env": {
       "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Long <a-very-long-member-identifier-that-keeps-going-and-going-forever@agents.geniro.invalid>"
+    }
+  },
+  {
+    "title": "non-Latin long name cut by bytes, not characters",
+    "settings": {
+      "mode": "coauthor",
+      "nameTemplate": "{name} ({team})",
+      "addressTemplate": "{member}.{team}@agents.geniro.invalid",
+      "agentTrailer": false
+    },
+    "facts": {
+      "memberId": "reviewer",
+      "memberName": "Наташа Романова · Старший инженер по качеству и надёжности",
+      "teamName": "Команда разработки",
+      "teamSlug": "dev-team",
+      "agent": "claude",
+      "model": "haiku"
+    },
+    "identity": {
+      "name": "Наташа Романова · Старший инженер по качеству и надёжности (Команда разработки)",
+      "address": "reviewer.dev-team@agents.geniro.invalid",
+      "trailers": [
+        "Co-authored-by: Наташа Романова · Ста... <reviewer.dev-team@agents.geniro.invalid>"
+      ],
+      "authorName": null
+    },
+    "env": {
+      "__GENIRO_COMMIT_TRAILERS": "Co-authored-by: Наташа Романова · Ста... <reviewer.dev-team@agents.geniro.invalid>"
     }
   }
 ]

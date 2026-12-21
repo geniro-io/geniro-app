@@ -8,7 +8,7 @@ export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
   nameTemplate: {
     label: 'Name',
     description: 'Placeholders: {name}, {team}, {agent}, {model}.',
-    hint: 'The name a member signs with. {name} is the member’s name, {team} the team’s name, {agent} the agent that ran the turn (such as claude) and {model} its model. A placeholder this does not know stays as typed.\n\nA Co-authored-by line is kept within 100 characters, the limit commit checks usually set: a long one loses the team first, then the end of the name. The address is never cut.',
+    hint: 'The name a member signs with. {name} is the member’s name, {team} the team’s name, {agent} the agent that ran the turn (such as claude) and {model} its model. A placeholder this does not know stays as typed.\n\nA Co-authored-by line is kept within 100 bytes, the limit commit checks usually set (a letter outside English takes two or more): a long one loses the team first, then the end of the name. The address is never cut.',
   },
   addressTemplate: {
     label: 'Address',

@@ -18,6 +18,7 @@ import type { ChatService } from '../../agents/services/chat.service';
 import type { HostWakeBus } from '../../agents/services/host-wake.bus';
 import type { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import type { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
+import type { NotifyBroker } from '../../agents/services/notify.broker';
 import type { ProcessRegistry } from '../../agents/services/process-registry';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { ThreadInboxService } from '../../agents/services/thread-inbox.service';
@@ -283,6 +284,7 @@ function harness(
   }));
   const published: HostWake[] = [];
   const statuses = new Subject<RunStatusEvent>();
+  const notify = { clear: vi.fn(async () => undefined) };
   const service = new ThreadDeliveryService(
     { fork: () => ({}) } as never,
     {
@@ -322,6 +324,7 @@ function harness(
     {} as ItemDao,
     {} as ItemCallIndexService,
     { reserve: async () => 1 } as unknown as ItemSeqAllocator,
+    notify as unknown as NotifyBroker,
     opts.ownRuns === undefined
       ? undefined
       : ({
@@ -342,6 +345,7 @@ function harness(
     approvals,
     executor,
     published,
+    notify,
     settle: async (status: RunStatusEvent['status'], runId = TARGET) => {
       statuses.next({ runId, status });
       await new Promise((resolve) => {
@@ -1459,5 +1463,99 @@ describe('ThreadDeliveryService: the reply credit', () => {
 
     expect(reply).toEqual({ outcome: 'woken', title: 'Sender' });
     expect(managerWakes(h)).toHaveLength(1);
+  });
+});
+
+describe('ThreadDeliveryService: a message the user sends through the command center', () => {
+  function fromCommandCenter(h: ReturnType<typeof harness>): void {
+    h.runs.set(SENDER, { ...h.runs.get(SENDER)!, commandCenter: true });
+  }
+
+  it('wakes a chat whose last turn failed, and the wake stays due while it is still failed', async () => {
+    const h = harness({ status: 'failed' });
+    fromCommandCenter(h);
+
+    const answer = await h.send('the network is back, carry on');
+
+    expect(answer).toEqual({ outcome: 'woken', title: 'Target' });
+    expect(h.published).toHaveLength(1);
+    expect(await h.published[0]!.stale?.()).toBe(false);
+  });
+
+  it('wakes a team whose lead’s pass failed', async () => {
+    const h = harness({ status: 'failed', teamId: 'dev-team' });
+    fromCommandCenter(h);
+
+    const answer = await h.send('the network is back, carry on');
+
+    expect(answer).toEqual({ outcome: 'woken', title: 'Target' });
+    expect(h.executor.wakeLeadForThreadMessage).toHaveBeenCalledWith(
+      TARGET,
+      THREAD_WAKE_PROMPT,
+      expect.anything(),
+      expect.any(Function),
+      true,
+    );
+  });
+
+  it('starts nothing again on its own when the woken turn fails too', async () => {
+    const h = harness({ status: 'failed' });
+    fromCommandCenter(h);
+    await h.send();
+
+    await h.settle('failed');
+
+    expect(h.published).toHaveLength(1);
+    expect(h.messages[0]!.reason).toBe('failed');
+  });
+
+  it('leaves a message from another thread waiting on a failed thread', async () => {
+    const h = harness({ status: 'failed' });
+
+    const answer = await h.send();
+
+    expect(answer).toEqual({
+      outcome: 'waiting',
+      reason: 'failed',
+      title: 'Target',
+    });
+    expect(h.published).toHaveLength(0);
+  });
+
+  it('lowers the thread’s flag once the message wakes it', async () => {
+    const h = harness();
+    fromCommandCenter(h);
+
+    await h.send('VPN is on');
+
+    expect(h.notify.clear).toHaveBeenCalledWith(TARGET);
+  });
+
+  it('lowers the thread’s flag once the message joins its running turn', async () => {
+    const h = harness({ status: 'running' }, { running: true });
+    fromCommandCenter(h);
+
+    const answer = await h.send('VPN is on');
+
+    expect(answer.outcome).toBe('joined');
+    expect(h.notify.clear).toHaveBeenCalledWith(TARGET);
+  });
+
+  it('keeps the flag while the message waits', async () => {
+    const h = harness({ status: 'cancelled' });
+    fromCommandCenter(h);
+
+    const answer = await h.send('VPN is on');
+
+    expect(answer.outcome).toBe('waiting');
+    expect(h.notify.clear).not.toHaveBeenCalled();
+  });
+
+  it('keeps the flag when another thread’s message wakes it', async () => {
+    const h = harness();
+
+    await h.send();
+
+    expect(h.notify.clear).not.toHaveBeenCalled();
   });
 });

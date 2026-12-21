@@ -3138,6 +3138,73 @@ describe('TeamExecutorService', () => {
       expect(claude.starts).toHaveLength(turns);
     });
 
+    it('after a restart, walks a failed run again when the user’s words wake it', async () => {
+      const before = setup();
+      const run = await before.service.startRun({
+        slug: 's',
+        team: teamOf([member('a')], { name: 's' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      before.claude.starts[0]!.emit({
+        type: 'error',
+        message: 'network is down',
+      });
+      before.claude.starts[0]!.finish();
+      await drain();
+      expect(before.runDao.runs.get(run.id)?.status).toBe('failed');
+      const after = setup(4870, { threadInbox: inboxOf([entry]) });
+      after.runDao.runs.set(run.id, before.runDao.runs.get(run.id)!);
+
+      await expect(
+        after.service.wakeLeadForThreadMessage(
+          run.id,
+          'a turn for you',
+          { severity: 'info', message: 'Woken', woke: true },
+          () => undefined,
+          true,
+        ),
+      ).resolves.toBe('woken');
+      await drain();
+
+      expect(after.claude.starts).toHaveLength(1);
+      expect(after.claude.starts[0]!.input.prompt).toContain(
+        'the schema moved',
+      );
+    });
+
+    it('after a restart, starts nothing on a failed run for another thread’s wake', async () => {
+      const before = setup();
+      const run = await before.service.startRun({
+        slug: 's',
+        team: teamOf([member('a')], { name: 's' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      before.claude.starts[0]!.emit({
+        type: 'error',
+        message: 'network is down',
+      });
+      before.claude.starts[0]!.finish();
+      await drain();
+      const after = setup();
+      after.runDao.runs.set(run.id, before.runDao.runs.get(run.id)!);
+
+      await expect(
+        after.service.wakeLeadForThreadMessage(
+          run.id,
+          'a turn for you',
+          { severity: 'info', message: 'Woken', woke: true },
+          () => undefined,
+        ),
+      ).resolves.toBe('refused');
+      await drain();
+
+      expect(after.claude.starts).toHaveLength(0);
+    });
+
     it('drains only into the lead’s own conversation, never a callee’s', async () => {
       const threadInbox = inboxOf([entry]);
       const { service, claude, callBroker } = setup(4870, { threadInbox });

@@ -55,13 +55,13 @@ import {
 import { TaskOpenContext, ThreadOpenContext } from './thread-title';
 import { ToolBodyView } from './tool-body-view';
 import { toolPairStatus } from './tool-group';
-import { failureLine } from './tool-result-text';
 import {
   type ToolPairElement,
   toolPairElementOf,
   ToolPairElementView,
 } from './tool-pair-element';
 import { type ToolBody, toolInputBody } from './tool-render';
+import { failureLine } from './tool-result-text';
 import { plural } from './tool-row-parts';
 import {
   type CardEntry,

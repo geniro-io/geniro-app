@@ -7,6 +7,8 @@ import { counterZoomStyle } from './css-zoom';
 import { pushEscapeLayer } from './escape-layers';
 import { tabStops } from './focus-trap';
 import { closeOnFrameFocus } from './frame-focus';
+import { swallowHeldKey } from './held-key';
+import { pointerWasLastInput } from './last-input';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
@@ -304,6 +306,7 @@ export function Popover({
     keyboardOpener.current =
       open &&
       focusInside &&
+      !pointerWasLastInput() &&
       opener instanceof HTMLElement &&
       opener.matches(':focus-visible')
         ? opener
@@ -320,20 +323,7 @@ export function Popover({
       return;
     }
     first.focus({ preventScroll: true });
-    const stop = (): void => {
-      document.removeEventListener('keydown', swallowHeldKey, true);
-      document.removeEventListener('keyup', stop, true);
-    };
-    const swallowHeldKey = (event: KeyboardEvent): void => {
-      if (event.repeat) {
-        event.preventDefault();
-      } else {
-        stop();
-      }
-    };
-    document.addEventListener('keydown', swallowHeldKey, true);
-    document.addEventListener('keyup', stop, true);
-    return stop;
+    return swallowHeldKey();
   }, [panelEl]);
   const heldRef = React.useRef<Element | null>(null);
   React.useEffect(() => {

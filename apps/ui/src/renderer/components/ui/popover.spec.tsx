@@ -948,7 +948,21 @@ describe('Popover — focus into the panel', () => {
     opener.focus();
     focusVisible.afterKey(afterKey);
     act(() => {
+      opener.dispatchEvent(
+        afterKey
+          ? new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+          : new PointerEvent('pointerdown', { bubbles: true }),
+      );
       opener.click();
+    });
+  };
+
+  /** A mouse click or a tap on the control, which Chrome still reports as focus-visible after a key put focus there. */
+  const pressOn = (name: string): void => {
+    const target = button(name);
+    act(() => {
+      target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      target.click();
     });
   };
 
@@ -1065,6 +1079,30 @@ describe('Popover — focus into the panel', () => {
     expect(document.activeElement).toBe(button('Tag'));
   });
 
+  it('leaves focus on the trigger when a press opens it after the keyboard opened and closed it', () => {
+    render(<Panel focusInside />);
+    openWith('Settings', true);
+    expect(document.activeElement).toBe(button('First'));
+    press('Escape');
+    expect(document.activeElement).toBe(button('Settings'));
+
+    pressOn('Settings');
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
+    expect(document.activeElement).toBe(button('Settings'));
+  });
+
+  it('takes focus again when the keyboard opens it after a press did', () => {
+    render(<Panel focusInside />);
+    pressOn('Settings');
+    pressOn('Settings');
+    expect(document.activeElement).toBe(button('Settings'));
+
+    openWith('Settings', true);
+
+    expect(document.activeElement).toBe(button('First'));
+  });
+
   it('takes focus again each time the keyboard opens it', () => {
     render(<Panel focusInside />);
     openWith('Settings', true);
@@ -1087,6 +1125,7 @@ describe('Popover — focus into the panel', () => {
     it('presses it again once the key is released', () => {
       render(<Panel focusInside />);
       openWith('Settings', true);
+      press('Enter', { repeat: true });
       act(() => {
         document.activeElement?.dispatchEvent(
           new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }),
@@ -1094,6 +1133,18 @@ describe('Popover — focus into the panel', () => {
       });
 
       expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+    });
+
+    it('keeps guarding when only a modifier of the chord is released', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', true);
+      act(() => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }),
+        );
+      });
+
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
     });
 
     it('lets a new key through, and its repeats', () => {

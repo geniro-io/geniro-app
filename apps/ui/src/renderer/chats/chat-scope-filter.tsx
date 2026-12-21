@@ -179,6 +179,7 @@ export function ChatScopeFilter({
         side="bottom"
         align="end"
         anchor="viewport"
+        focusInside
         label="Custom activity range"
         className={SIDEBAR_MENU_WIDTH}>
         <div className="flex flex-col gap-2 p-3">

@@ -45,6 +45,106 @@ export function focusHomeIfLost(): void {
   home.focus({ preventScroll: true });
 }
 
+interface RetryWait {
+  what: string;
+  /** The dialog card focus was handed to while the read ran again. */
+  handedTo: HTMLElement | null;
+  end: () => void;
+}
+
+/** A Retry that never hears back stops being waited for after the longest read's own wait. */
+const RETRY_WAIT_MS = 30_000;
+
+let retryWait: RetryWait | null = null;
+
+/**
+ * Remembers that the keyboard user pressed Retry on a failed read of `what`:
+ * the read draws its loader while it runs again, which takes the button (and
+ * focus with it) off the page, and if it fails again its new Retry should
+ * have focus back. Any later key press or pointer press, or time, ends the
+ * wait, so a user who has moved on is never pulled back.
+ */
+export function waitOnRetryFocus(what: string): void {
+  retryWait?.end();
+  const end = (): void => {
+    clearTimeout(timer);
+    document.removeEventListener('keydown', moveOn, true);
+    document.removeEventListener('pointerdown', moveOn, true);
+    if (retryWait === wait) {
+      retryWait = null;
+    }
+  };
+  const moveOn = (event: Event): void => {
+    if (!(event instanceof KeyboardEvent && event.repeat)) {
+      end();
+    }
+  };
+  const timer = setTimeout(end, RETRY_WAIT_MS);
+  const wait: RetryWait = { what, handedTo: null, end };
+  retryWait = wait;
+  document.addEventListener('keydown', moveOn, true);
+  document.addEventListener('pointerdown', moveOn, true);
+}
+
+/**
+ * A Retry for `what` has just appeared: when the user pressed the one it
+ * replaces and focus has stayed on nothing since, it takes focus.
+ */
+export function resumeRetryFocus(
+  what: string,
+  button: HTMLElement | null,
+): void {
+  const wait = retryWait;
+  if (wait === null || wait.what !== what || button === null) {
+    return;
+  }
+  const active = document.activeElement;
+  if (focusOnNothing(active) || active === wait.handedTo) {
+    button.focus({ preventScroll: true });
+  }
+  wait.end();
+}
+
+/**
+ * Hands focus on when the element that holds it leaves the page with its
+ * owner: a Retry pressed, and its pane then drawing the data. The browser drops
+ * focus to the body, so the keyboard would restart from the top of the window.
+ * Focus goes to the card of the dialog or sheet the element stood in, else to
+ * the app's content region, and only while it is still on nothing.
+ */
+export function useFocusHandOff(
+  root: React.RefObject<HTMLElement | null>,
+): void {
+  React.useLayoutEffect(() => {
+    const node = root.current;
+    return () => {
+      if (node === null || !node.contains(document.activeElement)) {
+        return;
+      }
+      const scope = node.closest<HTMLElement>('[role="dialog"]');
+      queueMicrotask(() => {
+        if (!focusOnNothing(document.activeElement)) {
+          return;
+        }
+        const card =
+          scope?.isConnected === true
+            ? scope.matches('[tabindex]')
+              ? scope
+              : scope.querySelector<HTMLElement>('[tabindex="-1"]')
+            : null;
+        if (card === null) {
+          focusHomeIfLost();
+        } else {
+          card.focus({ preventScroll: true });
+          if (retryWait !== null) {
+            retryWait.handedTo = card;
+          }
+        }
+      });
+    };
+  }, [root]);
+}
+
 /** The overlays open now that named what they hold, each with where focus goes back to. */
 const openOverlays = new Set<OpenOverlay>();
 

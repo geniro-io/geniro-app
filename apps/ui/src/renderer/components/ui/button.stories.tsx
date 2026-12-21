@@ -149,6 +149,26 @@ export const Sheet: Story = {
   ),
 };
 
+/**
+ * A disabled button that says why in a caption: the label and icon dim, the
+ * caption keeps its muted ink at full strength so it stays readable.
+ */
+export const Captioned: Story = {
+  render: () => (
+    <ThemePair>
+      <div className="flex flex-wrap items-center gap-3">
+        <Button variant="outline" disabled caption="On your Mac">
+          <Plus />
+          Choose a folder…
+        </Button>
+        <Button variant="ghost" disabled caption="On your Mac">
+          Import
+        </Button>
+      </div>
+    </ThemePair>
+  ),
+};
+
 /** The phone's full-width touch button, drawn at the phone column's width. */
 export const Phone: Story = {
   render: () => (

@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { act } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
+import { stubFocusVisible } from '../__tests__/stub-focus-visible';
+import { stubTopLayer } from '../__tests__/stub-top-layer';
 import {
   RunGroupColor,
   type RunGroupDto,
@@ -536,5 +538,74 @@ describe('GroupHeader options menu', () => {
       }
     }
     expect(onToggle).not.toHaveBeenCalled();
+  });
+});
+
+describe('GroupHeader options menu — focus', () => {
+  let focusVisible: ReturnType<typeof stubFocusVisible>;
+  let topLayer: ReturnType<typeof stubTopLayer>;
+  beforeEach(() => {
+    focusVisible = stubFocusVisible();
+    topLayer = stubTopLayer();
+  });
+  afterEach(() => {
+    focusVisible.restore();
+    topLayer.restore();
+  });
+
+  function open(afterKey: boolean): HTMLButtonElement {
+    const el = render(
+      <GroupHeader
+        group={GROUP}
+        summary={SUMMARY}
+        onToggle={() => {}}
+        onRename={() => Promise.resolve()}
+        onCommand={() => {}}
+        teams={[]}
+      />,
+    );
+    const trigger = el.querySelector<HTMLButtonElement>(
+      'button[aria-haspopup="dialog"]',
+    )!;
+    trigger.focus();
+    focusVisible.afterKey(afterKey);
+    act(() => {
+      trigger.click();
+    });
+    return trigger;
+  }
+
+  it('moves focus onto the first option when the keyboard opened it', () => {
+    open(true);
+
+    expect(document.activeElement?.textContent).toBe('Rename group');
+  });
+
+  it('leaves focus on the trigger when a press opened it', () => {
+    const trigger = open(false);
+
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('leaves focus on the trigger when a press opens it after a key opened and closed it', () => {
+    const trigger = open(true);
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.activeElement).toBe(trigger);
+
+    act(() => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      trigger.click();
+    });
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(trigger);
   });
 });

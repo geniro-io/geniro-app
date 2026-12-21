@@ -17,6 +17,7 @@ import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
+import { swallowHeldKey } from './held-key';
 import { MenuAnchorContext } from './menu-anchor';
 import {
   focusHomeIfLost,
@@ -279,7 +280,9 @@ export function Dialog({
     // On a touch screen a field focused by script raises the keyboard and puts
     // the tab bar aside, so the card takes focus until the user picks a field.
     (focusRaisesKeyboard(initial ?? null) ? card : (initial ?? card))?.focus();
+    const stopHeldKey = swallowHeldKey();
     return () => {
+      stopHeldKey();
       // Restore the opener on close — otherwise focus falls to <body> and a
       // keyboard user restarts from the top of the window. An opener that went
       // with its sheet hands over to where that sheet gives focus back; a

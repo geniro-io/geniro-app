@@ -78,4 +78,14 @@ function RowText({
  */
 const ROW_TEXT_PRESS_CLASS = 'max-w-full min-w-0 truncate text-left';
 
-export { Row, ROW_TEXT_PRESS_CLASS, RowText, rowVariants };
+/**
+ * The ink of the muted words a row carries at its right (a qualifier, a count,
+ * where the row works). A withheld row's words say why it is withheld, so they
+ * read in the body's muted ink, never in the lighter hint ink the row's own
+ * label takes when it is dimmed.
+ */
+function rowHintInk(disabled: boolean | undefined): string {
+  return disabled === true ? 'text-muted-foreground' : 'text-hint';
+}
+
+export { Row, ROW_TEXT_PRESS_CLASS, rowHintInk, RowText, rowVariants };

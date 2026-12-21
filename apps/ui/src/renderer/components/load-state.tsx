@@ -4,6 +4,11 @@ import { readableDaemonError } from '../daemon-api';
 import { EmptyState } from './empty-state';
 import { CopyableDetails, DetailsToggle } from './error-details';
 import { Button } from './ui/button';
+import {
+  resumeRetryFocus,
+  useFocusHandOff,
+  waitOnRetryFocus,
+} from './ui/return-focus';
 import { Spinner } from './ui/spinner';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
@@ -34,6 +39,42 @@ export function LoadingState({
 }
 
 /**
+ * Asks again. The read draws its loader while it runs, which removes this
+ * button, so a press by the keyboard user is remembered and the Retry of a
+ * repeated failure takes focus back.
+ */
+function RetryButton({
+  what,
+  onRetry,
+  className,
+}: {
+  what: string;
+  onRetry: () => void;
+  className: string;
+}): React.JSX.Element {
+  const ref = React.useRef<HTMLButtonElement | null>(null);
+  React.useLayoutEffect(() => {
+    resumeRetryFocus(what, ref.current);
+  }, [what]);
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={className}
+      onClick={(event) => {
+        if (document.activeElement === event.currentTarget) {
+          waitOnRetryFocus(what);
+        }
+        onRetry();
+      }}>
+      Retry
+    </Button>
+  );
+}
+
+/**
  * A first read that failed: a sentence naming what did not load, the daemon's
  * own reason under it in small text, and a way to ask again. `inline` puts the
  * three on one line, for a read inside a row, a card or a list.
@@ -55,12 +96,15 @@ export function LoadFailed({
   layout?: 'block' | 'inline';
 }): React.JSX.Element {
   const [technicalOpen, setTechnicalOpen] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  useFocusHandOff(rootRef);
   const detail = readableDaemonError(message).trim();
   // Wide enough that the longer "Hide details" stays on the sentence's line.
   const textWidth = technical === null ? 'max-w-[420px]' : 'max-w-[520px]';
   if (layout === 'inline') {
     return (
       <div
+        ref={rootRef}
         role="alert"
         data-slot="load-failed"
         className={cn(
@@ -77,23 +121,21 @@ export function LoadFailed({
           </span>
         )}
         {onRetry === undefined ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
+          <RetryButton
+            what={what}
+            onRetry={onRetry}
             className={cn(
               'h-[24px] px-[8px] text-[12px]',
               PHONE_TOUCH_REACH_CLASS,
             )}
-            onClick={onRetry}>
-            Retry
-          </Button>
+          />
         )}
       </div>
     );
   }
   return (
     <div
+      ref={rootRef}
       role="alert"
       data-slot="load-failed"
       className={cn(
@@ -131,14 +173,11 @@ export function LoadFailed({
         </div>
       ) : null}
       {onRetry === undefined ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
+        <RetryButton
+          what={what}
+          onRetry={onRetry}
           className={PHONE_TOUCH_REACH_CLASS}
-          onClick={onRetry}>
-          Retry
-        </Button>
+        />
       )}
     </div>
   );

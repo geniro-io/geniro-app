@@ -194,12 +194,16 @@ export function BottomSheet({
 export interface BottomSheetOption {
   value: string;
   label: string;
+  /** Muted text at the row's right: a qualifier, a count, where the row works. */
+  hint?: string;
   disabled?: boolean;
 }
 
 /**
  * The sheet's list of values: each at least 46px, radius 10, 15px; the chosen
- * one in the hover tone with a check at its right.
+ * one in the hover tone with a check at its right. A hint stands before the
+ * check in the muted ink, 13px, cut by an ellipsis at 45% of the row. A
+ * disabled row dims its label only, never its hint: the hint is what says why.
  */
 export function BottomSheetOptions({
   options,
@@ -223,10 +227,19 @@ export function BottomSheetOptions({
             disabled={option.disabled}
             onClick={() => onSelect(option.value)}
             className={cn(
-              'flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed disabled:opacity-45',
+              'group/option flex min-h-[46px] w-full cursor-pointer items-center gap-[12px] rounded-card px-[12px] text-left text-[15px] text-foreground transition-colors duration-fast ease-standard focus-outline disabled:cursor-not-allowed',
               selected && 'bg-accent',
             )}>
-            <span className="min-w-0 flex-1 truncate">{option.label}</span>
+            <span className="min-w-0 flex-1 truncate group-disabled/option:opacity-45">
+              {option.label}
+            </span>
+            {option.hint === undefined ? null : (
+              <span
+                data-slot="bottom-sheet-option-hint"
+                className="max-w-[45%] shrink-0 truncate text-[13px] text-muted-foreground">
+                {option.hint}
+              </span>
+            )}
             {selected ? (
               <Check
                 aria-hidden="true"

@@ -5,6 +5,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { contrast, rgbOf, THEMES } from '../__tests__/theme-contrast';
 import { POINTER_GRACE_MS } from '../components/use-pointer-grace';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 
@@ -628,4 +629,75 @@ describe('ComposerPanel — a phone level that closes on a pick', () => {
       Reflect.deleteProperty(window, 'matchMedia');
     }
   });
+});
+
+describe('ComposerPanel — the hint of a withheld row', () => {
+  const ROWS: PanelPane[] = [
+    {
+      width: 248,
+      sections: [
+        {
+          items: [
+            { key: 'live', label: 'Branch', hint: 'main' },
+            {
+              key: 'withheld',
+              label: 'Choose config directory…',
+              hint: 'On your Mac',
+              disabled: true,
+            },
+          ],
+        },
+      ],
+    },
+  ];
+
+  const hintOf = (key: string): HTMLElement =>
+    rowOf(document.body, key).querySelector<HTMLElement>(
+      '[data-slot="composer-panel-row-hint"]',
+    )!;
+
+  function renderRows(): void {
+    ({ root, container } = openRoot());
+    const trigger = document.createElement('button');
+    document.body.appendChild(trigger);
+    act(() => {
+      root!.render(
+        <ComposerPanel
+          open
+          onClose={() => undefined}
+          triggerRef={{ current: trigger }}
+          label="Model"
+          panes={ROWS}
+        />,
+      );
+    });
+  }
+
+  it('reads in the muted ink, undimmed, while a live row keeps the hint ink', () => {
+    renderRows();
+
+    const withheld = hintOf('withheld').className.split(/\s+/);
+    expect(withheld).toContain('text-muted-foreground');
+    expect(withheld).not.toContain('text-hint');
+    expect(hintOf('live').className.split(/\s+/)).toContain('text-hint');
+    for (
+      let node: HTMLElement | null = hintOf('withheld');
+      node !== null && node !== document.body;
+      node = node.parentElement
+    ) {
+      expect(node.className).not.toMatch(/(^|\s)(disabled:)?opacity-/);
+    }
+  });
+
+  it.each(THEMES)(
+    '%s: that ink reads at 4.5:1 or more on the panel and on the phone sheet',
+    (theme) => {
+      const ink = rgbOf(theme, '--muted-foreground');
+
+      expect(contrast(ink, rgbOf(theme, '--popover'))).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      expect(contrast(ink, rgbOf(theme, '--card'))).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });

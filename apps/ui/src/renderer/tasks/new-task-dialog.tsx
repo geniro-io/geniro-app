@@ -447,6 +447,7 @@ function RunsAsLine({
       anchor="viewport"
       side="bottom"
       align="start"
+      focusInside
       label="Runs as"
       className="w-[420px] p-[11px]">
       <div className="flex flex-col gap-[8px]">

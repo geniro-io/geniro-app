@@ -14,6 +14,7 @@ import { PALETTE_BORDER_CLASS } from './palette';
 import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
 import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { useReturnFocus } from './return-focus';
+import { rowHintInk } from './row';
 import { showInTopLayer, TOP_LAYER_PANEL } from './top-layer';
 import { cn } from './utils';
 
@@ -1178,7 +1179,10 @@ export function Menu({
                       {item.hint !== undefined ? (
                         <span
                           data-slot="menu-item-hint"
-                          className="shrink-0 text-[12px]/[16px] text-hint">
+                          className={cn(
+                            'shrink-0 text-[12px]/[16px]',
+                            rowHintInk(item.disabled),
+                          )}>
                           {item.hint}
                         </span>
                       ) : null}

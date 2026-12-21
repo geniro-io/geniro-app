@@ -189,6 +189,7 @@ export function AudiencePick({
         side="bottom"
         align="end"
         anchor="viewport"
+        focusInside
         label="Who this block reaches"
         className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 p-3">
         <SegmentedControl

@@ -356,6 +356,7 @@ export function ConfigProfileList({
             size="sm"
             className="w-fit max-sm:h-touch"
             disabled={macOnly}
+            caption={macOnly ? ON_YOUR_MAC : undefined}
             title={
               macOnly
                 ? undefined
@@ -364,11 +365,6 @@ export function ConfigProfileList({
             onClick={() => void add()}>
             <FolderPlus className="size-[14px] shrink-0" />
             {onCreateNew ? 'Add existing folder' : 'Add configuration'}
-            {macOnly ? (
-              <span className="ml-[2px] text-muted-foreground">
-                {ON_YOUR_MAC}
-              </span>
-            ) : null}
           </Button>
         </div>
       ) : null}

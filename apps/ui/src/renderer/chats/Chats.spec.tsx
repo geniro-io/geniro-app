@@ -17409,6 +17409,35 @@ describe('Chats queued messages', () => {
       ).toBeNull();
     });
 
+    it('takes the question back, sending nothing, when the platform back leaves the thread on a phone', async () => {
+      history.replaceState(null, '');
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: true,
+          media: query,
+          addEventListener: () => undefined,
+          removeEventListener: () => undefined,
+        })),
+      );
+      try {
+        await pressSendPastSubagents();
+        expect(dialog()?.textContent).toContain('the 3 sub-agents');
+
+        await afterPopstate(() => history.back(), 'the platform back');
+        await act(async () => {
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 20);
+          });
+        });
+
+        expect(dialog()).toBeNull();
+        expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('keeps the message queued when declined', async () => {
       const container = await pressSendPastSubagents();
 
@@ -29879,6 +29908,54 @@ describe('Chats — the phone layout (narrow viewport)', () => {
 
     expect(listHidden(container)).toBe(false);
     expect(document.body.textContent).not.toContain('Archive this chat?');
+  });
+
+  it('takes back the delete question asked from a thread page when the platform back leaves that thread', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'completed' as const,
+        title: null,
+        agentKind: null,
+        teamId: 'review-team',
+        cwd: '/proj',
+        startSha: null,
+        startDirty: null,
+        model: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    teamApi.listTeams.mockResolvedValue([]);
+    teamApi.getTeam.mockRejectedValue(
+      new Error('daemon GET /v1/teams/review-team failed (404): Not Found'),
+    );
+    stubNarrowMatchMedia(true);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'review-team');
+    const deleteRun = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Delete this run',
+    );
+    expect(deleteRun).toBeDefined();
+    await clickEl(deleteRun!);
+    expect(document.body.textContent).toContain('Delete run');
+
+    await afterPopstate(() => history.back(), 'the platform back');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+
+    expect(listHidden(container)).toBe(false);
+    expect(
+      [...document.querySelectorAll('[role="dialog"]')].map(
+        (dialog) => dialog.textContent,
+      ),
+    ).toEqual([]);
+    expect(teamApi.deleteTeamRun).not.toHaveBeenCalled();
   });
 
   it('holds no history entry while the Chats screen is hidden, so another view’s back cannot close its thread', async () => {

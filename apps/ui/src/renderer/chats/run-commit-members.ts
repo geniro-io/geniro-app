@@ -93,8 +93,7 @@ export function runAddressTemplates(
   currentTemplate: string | null | undefined,
 ): string[] {
   return [runTemplate, currentTemplate].filter(
-    (template): template is string =>
-      typeof template === 'string' && template !== '',
+    (template): template is string => typeof template === 'string',
   );
 }
 

@@ -87,8 +87,6 @@ interface Entry {
   generation: number;
   /** The connect is still under way. */
   connecting: boolean;
-  /** A fresh use took its key over while it connected: it closes once its last user is done, and records nothing. */
-  retired: boolean;
 }
 
 /**
@@ -101,6 +99,8 @@ interface Entry {
 export class McpClientPool implements OnApplicationShutdown {
   private readonly logger = new Logger(McpClientPool.name);
   private readonly entries = new Map<string, Entry>();
+  /** Connects a fresh use took over while they were under way: out of `entries`, still open for the uses waiting on them. */
+  private readonly retired = new Set<Entry>();
   private readonly outcomes = new Map<string, McpConnectionOutcome>();
   private readonly listeners = new Set<(id: string) => void>();
   private readonly generations = new Map<string, number>();
@@ -155,9 +155,10 @@ export class McpClientPool implements OnApplicationShutdown {
       throw error;
     } finally {
       entry.users -= 1;
-      if (!entry.retired) {
+      if (!this.retired.has(entry)) {
         this.armIdle(launch.key, entry);
       } else if (entry.users === 0) {
+        this.retired.delete(entry);
         this.closeEntry(entry);
       }
     }
@@ -185,11 +186,17 @@ export class McpClientPool implements OnApplicationShutdown {
     };
   }
 
-  /** Close every client of a server, cancelling the tasks they follow; its outcome is kept. */
+  /** Close every client of a server, those a fresh use took over included, cancelling the tasks they follow; its outcome is kept. */
   close(id: string): void {
     for (const [key, entry] of this.entries) {
       if (entry.id === id) {
         this.drop(key, entry);
+      }
+    }
+    for (const entry of this.retired) {
+      if (entry.id === id) {
+        this.retired.delete(entry);
+        this.closeEntry(entry);
       }
     }
   }
@@ -206,6 +213,10 @@ export class McpClientPool implements OnApplicationShutdown {
     for (const [key, entry] of this.entries) {
       this.drop(key, entry);
     }
+    for (const entry of this.retired) {
+      this.closeEntry(entry);
+    }
+    this.retired.clear();
   }
 
   private entryFor(launch: McpServerLaunch, fresh: boolean): Entry {
@@ -226,7 +237,6 @@ export class McpClientPool implements OnApplicationShutdown {
       idle: null,
       generation,
       connecting: true,
-      retired: false,
     };
     const entry: Entry = Object.assign(pending, {
       client: this.connect(launch, pending),
@@ -349,11 +359,11 @@ export class McpClientPool implements OnApplicationShutdown {
     this.closeEntry(entry);
   }
 
-  /** Leave a connect under way to the uses already waiting on it; it closes with the last of them. */
+  /** Leave a connect under way to the uses already waiting on it; it closes with the last of them, or with a close of its server. */
   private retire(key: string, entry: Entry): void {
     this.entries.delete(key);
     this.clearIdle(entry);
-    entry.retired = true;
+    this.retired.add(entry);
   }
 
   private closeEntry(entry: Entry): void {

@@ -512,3 +512,42 @@ describe('McpClientPool — protocol eras and McpTasks', () => {
     await result;
   });
 });
+describe('McpClientPool — a connect a press took over', () => {
+  it.each([
+    ['close', (clients: McpClientPool) => clients.close(ID)],
+    ['forget', (clients: McpClientPool) => clients.forget(ID)],
+    ['shutdown', (clients: McpClientPool) => clients.onApplicationShutdown()],
+  ])(
+    'is closed with its server (%s), without waiting for the uses still waiting on it',
+    async (_how, end) => {
+      const live = await serve({ tools: ['echo'], delayMs: 200 });
+      const clients = pool();
+      const close = vi.spyOn(Client.prototype, 'close');
+      try {
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const waits = async (): Promise<void> => held;
+        const earlier = clients.use(launchAt(live.url), waits, {
+          listOnly: true,
+        });
+        await vi.waitFor(() => expect(live.connects()).toBe(1));
+        const press = clients.use(launchAt(live.url), waits, {
+          listOnly: true,
+          fresh: true,
+        });
+        await vi.waitFor(() => expect(live.connects()).toBe(2));
+
+        end(clients);
+
+        await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+        release();
+        await Promise.allSettled([earlier, press]);
+        expect(close).toHaveBeenCalledTimes(2);
+      } finally {
+        close.mockRestore();
+      }
+    },
+  );
+});

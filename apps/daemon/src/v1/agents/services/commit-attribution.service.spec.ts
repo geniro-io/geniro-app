@@ -39,9 +39,27 @@ describe('CommitAttributionService', () => {
         await serviceOf({ commitAttribution: null }).snapshot('p1', 'author'),
       ),
     ).toMatchObject({ mode: 'author' });
+  });
+
+  it('marks nothing at the app level until Electron has pushed the settings, while a project or team choice still applies', async () => {
+    expect(JSON.parse(await serviceOf(null).snapshot(null, undefined))).toEqual(
+      { ...DEFAULT_COMMIT_ATTRIBUTION, mode: 'off' },
+    );
     expect(
-      JSON.parse(await serviceOf(null).snapshot(null, undefined)),
-    ).toMatchObject({
+      JSON.parse(await serviceOf(null).snapshot(null, 'coauthor')),
+    ).toMatchObject({ mode: 'coauthor' });
+    expect(
+      JSON.parse(
+        await serviceOf({ commitAttribution: 'author' }).snapshot(
+          'p1',
+          undefined,
+        ),
+      ),
+    ).toMatchObject({ mode: 'author' });
+
+    const pushed = serviceOf(null);
+    pushed.useAppSettings(() => DEFAULT_COMMIT_ATTRIBUTION);
+    expect(JSON.parse(await pushed.snapshot(null, undefined))).toMatchObject({
       mode: 'coauthor',
     });
   });

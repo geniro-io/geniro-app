@@ -49,7 +49,7 @@ function commitAttribution(): CommitAttributionService {
 }
 
 describe('AppSettingsModule', () => {
-  it('hands new team runs the commit marking the app pushed, the default before any push', async () => {
+  it('hands new team runs the commit marking the app pushed, marking nothing before any push', async () => {
     const commits = commitAttribution();
     const snapshots = new AppSettingsSnapshotService();
     new AppSettingsModule(
@@ -59,7 +59,7 @@ describe('AppSettingsModule', () => {
     ).onModuleInit();
 
     expect(JSON.parse(await commits.snapshot(null, undefined))).toMatchObject({
-      mode: 'coauthor',
+      mode: 'off',
     });
     snapshots.replace({
       revision: 'rev-1',

@@ -13,6 +13,12 @@ import {
   resolveCommitAttributionMode,
 } from '../utils/commit-identity';
 
+/** Until Electron has pushed the user's settings, the app level marks nothing: a commit is never rewritten, so a guess must not mark one. */
+const APP_SETTINGS_UNKNOWN: CommitAttributionSettings = {
+  ...DEFAULT_COMMIT_ATTRIBUTION,
+  mode: 'off',
+};
+
 /** The member of a team copy whose turn is starting, as far as its commits need it. */
 export interface CommitMemberOfTeam {
   id: string;
@@ -80,7 +86,7 @@ export class CommitAttributionService {
     projectId: string | null,
     teamMode: CommitAttributionMode | undefined,
   ): Promise<string> {
-    const app = this.appSettings() ?? DEFAULT_COMMIT_ATTRIBUTION;
+    const app = this.appSettings() ?? APP_SETTINGS_UNKNOWN;
     const project =
       projectId === null
         ? null

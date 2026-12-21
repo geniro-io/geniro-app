@@ -1136,7 +1136,9 @@
 }
 
 /* A form's actions row docks above the on-screen keyboard; its body keeps the caret above it (`use-visible-viewport.ts`). */
-:root[data-keyboard-actions-docked] [data-visible-viewport] [data-keyboard-actions] {
+:root[data-keyboard-actions-docked]
+  [data-visible-viewport]
+  [data-keyboard-actions] {
   position: sticky;
   bottom: 0;
   z-index: 10;

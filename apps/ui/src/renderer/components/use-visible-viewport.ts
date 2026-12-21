@@ -168,7 +168,10 @@ export function useVisibleViewport(): void {
       return;
     }
     const root = document.documentElement;
-    root.style.setProperty(KEYBOARD_ACTIONS_LIFT, `${KEYBOARD_ACTIONS_LIFT_PX}px`);
+    root.style.setProperty(
+      KEYBOARD_ACTIONS_LIFT,
+      `${KEYBOARD_ACTIONS_LIFT_PX}px`,
+    );
     let frame = 0;
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);

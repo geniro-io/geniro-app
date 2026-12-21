@@ -99,7 +99,7 @@ describe('JumpToLatest', () => {
   it('says the thread may be behind while offline, with a Retry', () => {
     const el = render(false, behind('offline'));
 
-    expect(status(el).textContent).toContain('Not connected · may be behind');
+    expect(status(el).textContent).toContain('Not connected');
     expect(status(el).querySelector('button')?.textContent).toBe('Retry');
   });
 

@@ -41,6 +41,9 @@ import {
 
 const SEEN_SETTLE_MS = 200;
 
+/** What only the reader's own hand does to the transcript; a scroll alone may be the app following its tail. */
+const READER_MOVES = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
+
 export const NEW_MESSAGES_MARGIN_PX = 8;
 
 /** How many times a landing on the line is redone as the window's rows land and settle their height. */
@@ -247,8 +250,7 @@ export function useNewMessagesLine({
     [newMessages.inside, newMessagesKey, newMessagesFrom],
   );
   const catchingUp = catchUp !== null && catchUp.runId === activeRunId;
-  const settled =
-    !threadOpening && !(catchingUp && catchUp.phase === 'loading');
+  const settled = !threadOpening && !catchingUp;
   const seenThroughRef = useRef<{ runId: string | null; seq: number }>({
     runId: null,
     seq: 0,
@@ -443,10 +445,16 @@ export function useNewMessagesLine({
       armLandOnNew();
     }
   }, [activeRunId, armLandOnNew]);
+  /** Whether the reader moved the transcript themselves since its newest rows landed. */
+  const readerMovedRef = useRef(false);
+  useEffect(() => {
+    readerMovedRef.current = false;
+  }, [newestSeq, activeRunId]);
   /** A line the reader scrolled past to the end is read: it goes, and the text under them stays put. */
   const dropReadLine = useLatestCallback((): void => {
     const scroller = transcriptEndRef.current?.parentElement;
     if (
+      !readerMovedRef.current ||
       newMessagesKeyRef.current === null ||
       !scroller ||
       !shownRef.current ||
@@ -477,11 +485,20 @@ export function useNewMessagesLine({
       dropReadLine();
       meter.schedule();
     };
+    const onReaderMove = (): void => {
+      readerMovedRef.current = true;
+    };
     scroller.addEventListener('scroll', onScroll, { passive: true });
+    for (const kind of READER_MOVES) {
+      scroller.addEventListener(kind, onReaderMove, { passive: true });
+    }
     window.addEventListener('pointerdown', meter.flush, { capture: true });
     window.addEventListener('keydown', meter.flush, { capture: true });
     return () => {
       scroller.removeEventListener('scroll', onScroll);
+      for (const kind of READER_MOVES) {
+        scroller.removeEventListener(kind, onReaderMove);
+      }
       window.removeEventListener('pointerdown', meter.flush, { capture: true });
       window.removeEventListener('keydown', meter.flush, { capture: true });
       meter.cancel();

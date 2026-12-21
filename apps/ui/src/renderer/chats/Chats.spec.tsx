@@ -4382,6 +4382,27 @@ describe('Chats transcript auto-scroll', () => {
       });
     });
 
+    it('keeps the line when the transcript reaches its end without the reader moving it', async () => {
+      const { container, scroller, emitItem } = await openWithStoredMark(6);
+      const state = { top: 0, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async () => {
+        await act(async () => {
+          emitItem(msg(7, 'assistant', 'row 7'));
+        });
+        await act(async () => {
+          state.top = 600;
+          scroller.dispatchEvent(new Event('scroll'));
+        });
+        expect(rowAfterLine(container)).toContain('row 3');
+
+        await act(async () => {
+          readerGoesTo(scroller, state, 600);
+        });
+        expect(newMessagesLine(container)).toBeNull();
+      });
+    });
+
     it('takes the line away once the reader’s own message lands, and draws none for the answer that follows', async () => {
       const { container, emitItem } = await openWithStoredMark(6);
       expect(rowAfterLine(container)).toContain('row 3');
@@ -7327,6 +7348,91 @@ describe('Chats — newest messages of a thread still being read', () => {
     expect(indicator(container)).toBeNull();
   });
 
+  it('puts the line over rows a Retry reads, lands on it rather than at the end, and says the failure only in the pill', async () => {
+    const reads = holdNewerReads();
+    const { client } = makeClient();
+    api.listChats.mockResolvedValue([run1, run2]);
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    await clickRun(container, 'Second chat');
+    await flushChats();
+    localStorage.setItem(
+      'geniro.readMark.r1',
+      JSON.stringify({ seq: 1, at: Date.now() - 5_000 }),
+    );
+    await clickRun(container, 'My chat');
+    await flushChats();
+    await reads.fail();
+    await reads.fail();
+    expect(indicator(container)?.textContent).toContain('Newest didn’t load');
+    expect(container.textContent).not.toMatch(
+      /Couldn.t (load the newest messages|open this chat)/,
+    );
+
+    const tops = new WeakMap<Element, number>();
+    const isScroller = (el: Element): boolean =>
+      (el.getAttribute('class') ?? '').includes('overflow-y-auto');
+    const spies = [
+      vi
+        .spyOn(Element.prototype, 'scrollHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 6000 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'clientHeight', 'get')
+        .mockImplementation(function (this: Element) {
+          return isScroller(this) ? 400 : 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'get')
+        .mockImplementation(function (this: Element) {
+          return tops.get(this) ?? 0;
+        }),
+      vi
+        .spyOn(Element.prototype, 'scrollTop', 'set')
+        .mockImplementation(function (this: Element, value: number) {
+          tops.set(this, value);
+        }),
+      vi
+        .spyOn(Element.prototype, 'getBoundingClientRect')
+        .mockImplementation(function (this: Element) {
+          const scroller = [...container.querySelectorAll('div')].find(
+            isScroller,
+          );
+          const at =
+            this.getAttribute('data-slot') === 'new-messages-divider'
+              ? 2400 - (scroller ? (tops.get(scroller) ?? 0) : 0)
+              : 0;
+          return {
+            top: at,
+            bottom: at,
+            left: 0,
+            right: 0,
+            width: 0,
+            height: 0,
+          } as DOMRect;
+        }),
+    ];
+    try {
+      await act(async () => {
+        retryButton(container)?.click();
+      });
+      await reads.answer([msg(2, 'assistant', 'the newest reply')]);
+      const scroller = [...container.querySelectorAll('div')].find(isScroller)!;
+
+      expect(
+        container.querySelector('[data-slot="new-messages-divider"]')
+          ?.nextElementSibling?.textContent,
+      ).toContain('the newest reply');
+      expect(scroller.scrollTop).toBe(2400 - 8);
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+  });
+
   it('reads them again by itself once the connection returns after a failed open', async () => {
     const reads = holdNewerReads();
     const { client, fireDisconnect, fireReconnect } = makeClient();
@@ -7357,9 +7463,7 @@ describe('Chats — newest messages of a thread still being read', () => {
     await act(async () => {
       fireDisconnect();
     });
-    expect(indicator(container)?.textContent).toContain(
-      'Not connected · may be behind',
-    );
+    expect(indicator(container)?.textContent).toContain('Not connected');
     expect(retryButton(container)).toBeDefined();
 
     await act(async () => {

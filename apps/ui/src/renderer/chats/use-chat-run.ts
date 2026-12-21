@@ -1498,6 +1498,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       }
       if (openedRunIdRef.current === runId || failedOpenRef.current === runId) {
         setCatchUp({ runId, phase: 'failed' });
+        return;
       }
       setError(
         stripFailureOf(err, {
@@ -2881,13 +2882,14 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
           if (cached !== undefined) {
             failedOpenRef.current = runId;
             setCatchUp({ runId, phase: 'failed' });
+          } else {
+            setError(
+              stripFailureOf(err, {
+                action: 'open this chat',
+                source: 'history',
+              }),
+            );
           }
-          setError(
-            stripFailureOf(err, {
-              action: 'open this chat',
-              source: 'history',
-            }),
-          );
         }
       } finally {
         // Only for the thread still open: a switch made while this was in

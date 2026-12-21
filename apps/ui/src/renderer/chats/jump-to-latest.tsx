@@ -13,7 +13,7 @@ export interface TailCatchUp {
 const LABELS: Record<TailCatchUp['phase'], string> = {
   loading: 'Loading newest…',
   failed: 'Newest didn’t load',
-  offline: 'Not connected · may be behind',
+  offline: 'Not connected',
 };
 
 /**

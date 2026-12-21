@@ -455,7 +455,7 @@ function criticalPathOf(
     [],
   );
   return timeline.criticalPath.map((segment) => ({
-    kind: segment.kind,
+    kind: segment.kind === 'unconfirmed' ? 'work' : segment.kind,
     memberId: segment.memberId,
     startedAt: new Date(segment.startMs).toISOString(),
     durationMs: Math.round(segment.durationMs),

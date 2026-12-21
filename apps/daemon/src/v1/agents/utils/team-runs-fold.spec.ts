@@ -114,6 +114,7 @@ function nodeTime(patch: Partial<NodeTime>): NodeTime {
     waitingOnCalleeMs: 0,
     waitingOnUserMs: 0,
     busyMs: 0,
+    unconfirmedMs: 0,
     turns: 0,
     toolCalls: 0,
     delegateToolCalls: 0,

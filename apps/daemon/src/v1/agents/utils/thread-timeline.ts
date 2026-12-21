@@ -137,18 +137,53 @@ export function pairToolCalls(
  * going latest before the cursor — the "last finisher" chain. An interval that
  * runs PAST the cursor counts up to the cursor: it was busy right then, and
  * dropping it would report its stretch as idle. A stretch nothing on the chain
- * covers is a wait on the user when a card was open, else idle.
+ * covers is a wait on the user when a card was open, unconfirmed where a
+ * member's recovered turn spans it, else idle.
  *
  * Parallel work that finished earlier than its sibling is, by construction,
  * off the path: shortening it would not have ended the run any sooner.
  */
 function criticalPath(
   work: readonly { memberId: string | null; interval: Interval }[],
+  unconfirmed: readonly { memberId: string | null; interval: Interval }[],
   userWaits: readonly Interval[],
   from: number,
   to: number,
 ): CriticalSegment[] {
   const out: CriticalSegment[] = [];
+  const unattended = (start: number, end: number): void => {
+    let cursor = start;
+    while (cursor < end) {
+      const covering = unconfirmed
+        .filter(({ interval }) => interval[0] <= cursor && interval[1] > cursor)
+        .sort((a, b) => a.interval[0] - b.interval[0]);
+      const owner = covering[0];
+      if (owner === undefined) {
+        const next = Math.min(
+          end,
+          ...unconfirmed
+            .map(({ interval }) => interval[0])
+            .filter((startMs) => startMs > cursor),
+        );
+        out.push({
+          kind: 'idle',
+          memberId: null,
+          startMs: cursor,
+          durationMs: next - cursor,
+        });
+        cursor = next;
+        continue;
+      }
+      const next = Math.min(end, owner.interval[1]);
+      out.push({
+        kind: 'unconfirmed',
+        memberId: owner.memberId,
+        startMs: cursor,
+        durationMs: next - cursor,
+      });
+      cursor = next;
+    }
+  };
   const gap = (start: number, end: number): void => {
     if (end <= start) {
       return;
@@ -157,12 +192,7 @@ function criticalPath(
     let cursor = start;
     for (const [waitStart, waitEnd] of waited) {
       if (waitStart > cursor) {
-        out.push({
-          kind: 'idle',
-          memberId: null,
-          startMs: cursor,
-          durationMs: waitStart - cursor,
-        });
+        unattended(cursor, waitStart);
       }
       out.push({
         kind: 'waiting_on_user',
@@ -173,12 +203,7 @@ function criticalPath(
       cursor = waitEnd;
     }
     if (cursor < end) {
-      out.push({
-        kind: 'idle',
-        memberId: null,
-        startMs: cursor,
-        durationMs: end - cursor,
-      });
+      unattended(cursor, end);
     }
   };
   let remaining = work.filter(({ interval }) => interval[1] > interval[0]);
@@ -220,6 +245,18 @@ function criticalPath(
 /** How many of the largest critical-path holders a summary names. */
 const SINK_COUNT = 3;
 
+/**
+ * A turn geniro bracketed from its status rows that ended failed or cancelled:
+ * its CLI timed nothing, so its wall span is recovered, not measured — it can
+ * hold a sleep, a lost connection or a wait for a cancel.
+ */
+function recovered(turn: TimelineSpans['turns'][number]): boolean {
+  return (
+    turn.timingSource === 'derived' &&
+    (turn.outcome === 'failed' || turn.outcome === 'cancelled')
+  );
+}
+
 export function foldThreadTimeline(
   spans: TimelineSpans,
   tools: readonly ToolSpan[],
@@ -246,6 +283,7 @@ export function foldThreadTimeline(
     span(wait.startedAt, wait.durationMs),
   );
   const work: { memberId: string | null; interval: Interval }[] = [];
+  const unconfirmed: { memberId: string | null; interval: Interval }[] = [];
   const busyAll: Interval[] = [];
   const nodes: NodeTime[] = [...memberIds].map((memberId) => {
     const turns = spans.turns
@@ -262,14 +300,34 @@ export function foldThreadTimeline(
     const userWaits = spans.waits
       .filter((wait) => wait.memberId === memberId)
       .map((wait) => span(wait.startedAt, wait.durationMs));
+    const lane = tools.filter((tool) => tool.memberId === memberId);
+    const confirmed = [
+      ...spans.turns
+        .filter((turn) => turn.memberId === memberId && !recovered(turn))
+        .map((turn) => span(turn.startedAt, turn.durationMs)),
+      ...lane
+        .filter((tool) => tool.durationMs !== null)
+        .map((tool): Interval => [
+          tool.startMs,
+          tool.startMs + tool.durationMs!,
+        ]),
+    ];
+    const unknown = subtract(
+      spans.turns
+        .filter((turn) => turn.memberId === memberId && recovered(turn))
+        .map((turn) => span(turn.startedAt, turn.durationMs)),
+      [...confirmed, ...calleeWaits, ...userWaits],
+    );
     const onCallee = intersect(turns, calleeWaits);
     const onUser = subtract(intersect(turns, userWaits), onCallee);
-    const busy = subtract(turns, [...calleeWaits, ...userWaits]);
+    const busy = subtract(turns, [...calleeWaits, ...userWaits, ...unknown]);
     for (const interval of busy) {
       work.push({ memberId, interval });
       busyAll.push(interval);
     }
-    const lane = tools.filter((tool) => tool.memberId === memberId);
+    for (const interval of unknown) {
+      unconfirmed.push({ memberId, interval });
+    }
     const own = lane.filter((tool) => !tool.delegate);
     return {
       memberId,
@@ -277,6 +335,7 @@ export function foldThreadTimeline(
       waitingOnCalleeMs: length(onCallee),
       waitingOnUserMs: length(onUser),
       busyMs: length(busy),
+      unconfirmedMs: length(unknown),
       turns: turns.length,
       toolCalls: own.length,
       delegateToolCalls: lane.length - own.length,
@@ -287,7 +346,13 @@ export function foldThreadTimeline(
     };
   });
 
-  const path = criticalPath(work, allUserWaits, spans.from, spans.to);
+  const path = criticalPath(
+    work,
+    unconfirmed,
+    allUserWaits,
+    spans.from,
+    spans.to,
+  );
   const byNode = new Map<string | null, number>();
   for (const segment of path) {
     if (segment.kind === 'work') {
@@ -323,6 +388,7 @@ export function foldThreadTimeline(
     to: spans.to,
     wallMs: Math.max(0, spans.to - spans.from),
     activeMs: length(busyAll),
+    unconfirmedMs: length(unconfirmed.map(({ interval }) => interval)),
     waitingOnUserMs: length(allUserWaits),
     criticalPathMs: [...byNode.values()].reduce((sum, ms) => sum + ms, 0),
     criticalPath: path,

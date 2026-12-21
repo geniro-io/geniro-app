@@ -1882,6 +1882,8 @@ export interface TimelineSpans {
     memberId: string | null;
     startedAt: string;
     durationMs: number;
+    timingSource?: RunWaterfallTurn['timingSource'];
+    outcome?: RunWaterfallTurn['outcome'];
   }[];
   calls: readonly {
     callerMemberId: string | null;
@@ -1907,6 +1909,13 @@ export interface NodeTime {
   waitingOnUserMs: number;
   /** In a turn and blocked on neither — the member's own work. */
   busyMs: number;
+  /**
+   * In a turn that ended failed or cancelled with no CLI-reported duration,
+   * covered by none of the member's tool calls or measured turns: a recovered
+   * stretch (a sleep, a lost connection, a wait for the cancel) whose work is
+   * unknown — neither busy nor idle. Its calendar time stays in `inTurnsMs`.
+   */
+  unconfirmedMs: number;
   turns: number;
   /** The member's OWN tool calls. */
   toolCalls: number;
@@ -1919,7 +1928,8 @@ export interface NodeTime {
 }
 
 export interface CriticalSegment {
-  kind: 'work' | 'waiting_on_user' | 'idle';
+  /** `unconfirmed`: a stretch only a member's recovered turn spans (`NodeTime.unconfirmedMs`), named by that member. */
+  kind: 'work' | 'waiting_on_user' | 'unconfirmed' | 'idle';
   memberId: string | null;
   startMs: number;
   durationMs: number;
@@ -1943,6 +1953,8 @@ export interface ThreadTimeline {
   wallMs: number;
   /** Some member was doing its own work. */
   activeMs: number;
+  /** Only a recovered turn spans it, no member's confirmed work (`NodeTime.unconfirmedMs`). */
+  unconfirmedMs: number;
   /** A card was waiting on the user. */
   waitingOnUserMs: number;
   criticalPathMs: number;

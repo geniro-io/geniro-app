@@ -324,10 +324,14 @@ const it = (name: string, fn: () => Promise<void>): void => {
 
 // The first import of the Settings chunk compiles its whole module tree: 1.3s
 // on an idle machine and 5–7s at load average 30–80, which a test paying it
-// inside its own 5s budget ran out of. Paid once here, where the work is real
-// and bounded; App's own lazy import then finds the module loaded.
+// inside its own 5s budget ran out of. The Projects chunk is the same. Paid
+// once here, where the work is real and bounded; App's own lazy import then
+// finds the module loaded.
 beforeAll(async () => {
-  await import('./settings/Settings');
+  await Promise.all([
+    import('./settings/Settings'),
+    import('./projects/Projects'),
+  ]);
 }, 60_000);
 
 /** jsdom ships no `matchMedia`; the shell asks it for the narrow layout. */
@@ -370,6 +374,17 @@ const flush = async (): Promise<void> => {
       setTimeout(resolve, 0);
     });
   });
+};
+
+/** Lets the app work until `done` holds; a test that never gets there ends at its own timeout. */
+const waitUntil = async (done: () => boolean): Promise<void> => {
+  while (!testOver && !done()) {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 20);
+      });
+    });
+  }
 };
 
 const HANDLE: DaemonHandle = {
@@ -2323,25 +2338,13 @@ describe('App — the Projects address', () => {
     await act(async () => {
       root.render(<App />);
     });
-    for (
-      let tries = 0;
-      tries < 100 && !testOver && !backToGallery();
-      tries += 1
-    ) {
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 20);
-        });
-      });
-    }
+    await waitUntil(() => backToGallery() !== null);
     expect(backToGallery()).not.toBeNull();
 
     await act(async () => {
       location.hash = '#/projects';
-      await new Promise((resolve) => {
-        setTimeout(resolve, 20);
-      });
     });
+    await waitUntil(() => backToGallery() === null);
     await flush();
 
     expect(backToGallery()).toBeNull();
@@ -2554,15 +2557,6 @@ describe('App — phone pages and the tab bar', () => {
   const afterPop = async (go: () => void): Promise<void> => {
     await afterPopstate(go);
     await flush();
-  };
-  const waitUntil = async (done: () => boolean): Promise<void> => {
-    for (let tries = 0; tries < 250 && !testOver && !done(); tries += 1) {
-      await act(async () => {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 20);
-        });
-      });
-    }
   };
   /** A link moves the app as a pasted one does: its `hashchange`, in this same tab. */
   const followLink = async (hash: string): Promise<void> => {

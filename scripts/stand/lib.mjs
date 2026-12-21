@@ -3,9 +3,13 @@ import { createHash } from 'node:crypto';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
+  symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -276,6 +280,189 @@ export function writeStandProfileSettings(profile, realAgents = false) {
   if (!realAgents) {
     writeStandAgentsOff(profile);
   }
+}
+
+const STAND_DENIED_CLAUDE_MCP_SERVERS = ['claude-artifacts', 'claude-in-chrome'];
+
+const STAND_LOGIN_PATHS = [
+  ['Library', 'Keychains'],
+  ['.codex', 'auth.json'],
+];
+
+export const standHomeDir = (profile) => join(profile, 'home');
+
+function lstatOrNull(path) {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return null;
+    }
+    throw error;
+  }
+}
+
+function readJsonObject(path) {
+  let raw;
+  try {
+    raw = readFileSync(path, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return {};
+    }
+    throw error;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(
+      `${path} is not a JSON object: fix or remove it, or boot with --fresh`,
+    );
+  }
+  return parsed;
+}
+
+/** The stand's claude settings with the servers a login brings denied, everything else as it was. */
+export function standClaudeSettings(settings) {
+  const denied = Array.isArray(settings.deniedMcpServers)
+    ? settings.deniedMcpServers
+    : [];
+  const named = new Set(denied.map((entry) => entry?.serverName));
+  return {
+    ...settings,
+    deniedMcpServers: [
+      ...denied,
+      ...STAND_DENIED_CLAUDE_MCP_SERVERS.filter((name) => !named.has(name)).map(
+        (serverName) => ({ serverName }),
+      ),
+    ],
+  };
+}
+
+/**
+ * The home every process of a stand runs under, so the CLIs and the daemon read
+ * the MCP servers of this folder and never the Mac's own. Claude's own
+ * artifacts and browser servers come from the login, not from a config file,
+ * so the folder's claude settings deny them (merged into what is already
+ * there). A link a boot left behind is taken out; `linkStandLogins` adds them.
+ */
+export function prepareStandHome(profile) {
+  const settingsPath = join(standHomeDir(profile), '.claude', 'settings.json');
+  const settings = standClaudeSettings(readJsonObject(settingsPath));
+  mkdirSync(dirname(settingsPath), { recursive: true });
+  writeFileSync(settingsPath, `${JSON.stringify(settings, null, 2)}\n`);
+  removeStandLogins(profile);
+  return standHomeDir(profile);
+}
+
+/**
+ * The logins the real CLIs need, linked into the stand's home from `realHome`:
+ * the Keychain folder and codex's auth file. A login the stand already holds
+ * itself is left as it is. A write a CLI makes through a link reaches the real
+ * store, as it does under the real home: a refreshed token has to land there or
+ * the Mac's own login would go stale. All or nothing: when one link fails the
+ * ones made before it are taken out again. Returns the links made.
+ */
+export function linkStandLogins(profile, { realHome = homedir() } = {}) {
+  const linked = [];
+  try {
+    for (const parts of STAND_LOGIN_PATHS) {
+      const target = join(realHome, ...parts);
+      const link = join(standHomeDir(profile), ...parts);
+      if (existsSync(target) && lstatOrNull(link) === null) {
+        mkdirSync(dirname(link), { recursive: true });
+        symlinkSync(target, link);
+        linked.push(link);
+      }
+    }
+  } catch (error) {
+    const stuck = [];
+    for (const link of linked) {
+      try {
+        rmSync(link, { force: true });
+      } catch {
+        stuck.push(link);
+      }
+    }
+    if (stuck.length > 0 && error instanceof Error) {
+      error.message += ` (and ${stuck.join(', ')} could not be taken out again: stop.mjs removes them)`;
+    }
+    throw error;
+  }
+  return linked;
+}
+
+/** Takes the login links out of a stand's home; a login the stand holds itself is left. Throws when a link cannot be removed. */
+export function removeStandLogins(profile) {
+  for (const parts of STAND_LOGIN_PATHS) {
+    const path = join(standHomeDir(profile), ...parts);
+    if (lstatOrNull(path)?.isSymbolicLink()) {
+      unlinkSync(path);
+    }
+  }
+}
+
+const loginProfilesPath = (worktree) =>
+  join(STANDS_ROOT, `${worktreeKey(worktree)}.logins`);
+
+function readLoginProfiles(worktree) {
+  try {
+    const parsed = JSON.parse(readFileSync(loginProfilesPath(worktree), 'utf8'));
+    return Array.isArray(parsed)
+      ? parsed.filter((entry) => typeof entry === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Written before a boot links any login, so `stop.mjs` finds a `--profile` that never got a start record. */
+export function rememberLoginProfile(worktree, profile) {
+  const known = readLoginProfiles(worktree);
+  const path = resolve(profile);
+  if (!known.includes(path)) {
+    mkdirSync(STANDS_ROOT, { recursive: true });
+    writeFileSync(
+      loginProfilesPath(worktree),
+      `${JSON.stringify([...known, path])}\n`,
+    );
+  }
+}
+
+/** Drops profiles whose links are gone from what `rememberLoginProfile` wrote. */
+export function forgetLoginProfiles(worktree, profiles) {
+  const left = readLoginProfiles(worktree).filter(
+    (path) => !profiles.includes(path),
+  );
+  if (left.length === 0) {
+    rmSync(loginProfilesPath(worktree), { force: true });
+  } else {
+    writeFileSync(loginProfilesPath(worktree), `${JSON.stringify(left)}\n`);
+  }
+}
+
+/** Every profile of a worktree that may hold login links: the one a record names, the default one of each slot and every one a boot remembered. */
+export function standProfilesOf(worktree, state) {
+  const prefix = `${worktreeKey(worktree)}-slot`;
+  let named = [];
+  try {
+    named = readdirSync(STANDS_ROOT)
+      .filter((name) => name.startsWith(prefix))
+      .map((name) => join(STANDS_ROOT, name));
+  } catch {
+    // no stands folder yet
+  }
+  return [
+    ...new Set([
+      ...(state?.profile ? [state.profile] : []),
+      ...named,
+      ...readLoginProfiles(worktree),
+    ]),
+  ].filter((profile) => !isRealProfile(profile));
 }
 
 /**
@@ -676,12 +863,15 @@ export function standUiEnv(
   const env = withStandMode(
     {
       ...base,
+      HOME: standHomeDir(profile),
+      ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
       GENIRO_UI_USER_DATA: profile,
       GENIRO_USER_DATA: profile,
       GENIRO_PORT: String(daemonPort),
     },
     standMode,
   );
+  delete env.XDG_CONFIG_HOME;
   if (headless) {
     env.GENIRO_UI_HEADLESS = '1';
   } else {
@@ -695,6 +885,7 @@ const CLI_PROFILE_ENV_KEYS = [
   'CODEX_HOME',
   'CODEX_SQLITE_HOME',
   'CURSOR_CONFIG_DIR',
+  'CURSOR_DATA_DIR',
   'GROK_HOME',
 ];
 

@@ -13,16 +13,19 @@ import {
   closeBrowser,
   cwdPids,
   descendantsOf,
+  forgetLoginProfiles,
   formatProc,
   listenerPids,
   parseSlot,
   pause,
   readProcessTable,
   readStandState,
+  removeStandLogins,
   resolveWorktree,
   sameProcess,
   signalList,
   slotPorts,
+  standProfilesOf,
   standStatePath,
 } from './lib.mjs';
 
@@ -140,9 +143,26 @@ async function main() {
   const busy = ports
     ? [ports.daemon, ports.cdp].filter((port) => listenerPids(port).length > 0)
     : [];
+  const loginsLeft = [];
+  if (survivors.length === 0) {
+    const cleaned = [];
+    for (const profile of standProfilesOf(worktree, state)) {
+      try {
+        removeStandLogins(profile);
+        cleaned.push(profile);
+      } catch (error) {
+        loginsLeft.push(profile);
+        console.error(
+          `could not remove the login links of ${profile}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    forgetLoginProfiles(worktree, cleaned);
+  }
   if (
     survivors.length === 0 &&
     busy.length === 0 &&
+    loginsLeft.length === 0 &&
     state?.worktree === worktree
   ) {
     rmSync(standStatePath(worktree), { force: true });
@@ -154,9 +174,10 @@ async function main() {
     kept: kept.map((p) => p.pid),
     survivors: survivors.map((p) => p.pid),
     portsBusy: busy,
+    loginsLeft,
   };
   console.log(JSON.stringify(result));
-  if (survivors.length > 0 || busy.length > 0) {
+  if (survivors.length > 0 || busy.length > 0 || loginsLeft.length > 0) {
     process.exitCode = 1;
   }
 }

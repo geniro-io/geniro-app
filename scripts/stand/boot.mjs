@@ -45,10 +45,14 @@ import {
   parseViteUrl,
   pause,
   pickSlot,
+  linkStandLogins,
+  prepareStandHome,
   readAllStandStates,
   readProfileSettings,
   readProcessTable,
   readStandState,
+  rememberLoginProfile,
+  removeStandLogins,
   resolveWorktree,
   scrubbedEnv,
   signalList,
@@ -80,7 +84,13 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
                     codex and grok that a seed has not stubbed to a stub in <profile>/${STAND_AGENTS_OFF_DIR}/
                     that answers --version and fails every turn with a message, so nothing pressed on the
                     stand (a message, Move stage, Run now) starts a real agent on your account; this flag
-                    spends it, and working-threads needs it unless a seed stubs that agent
+                    spends it, and working-threads needs it unless a seed stubs that agent. Every stand runs
+                    under its own HOME (<profile>/home) with claude's account connectors off, so its agents
+                    and Settings → MCP servers show only the MCP servers of that folder; this flag links the
+                    Mac's Keychain folder and codex auth.json into it, just before the app starts, so the real
+                    CLIs stay signed in. A CLI writes through those links into the real stores, as it would under
+                    your own home (a refreshed token has to land there); the agents still run as you, so this
+                    hides config, it is no sandbox. The links go when the boot fails and when stop.mjs runs
   --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken`;
 
 const tail = (path, lines = 25) => {
@@ -166,6 +176,7 @@ export function prepareProfile(worktree, slot, values) {
   }
   mkdirSync(profile, { recursive: true });
   writeStandProfileSettings(profile, values['real-agents']);
+  prepareStandHome(profile);
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;
 }
@@ -648,24 +659,34 @@ async function main() {
     assertWorkingAgentRunnable(profile, values['working-agent']);
   }
 
-  const out = openSync(log, 'a');
-  const child = spawn(
-    process.execPath,
-    [electronVite, 'dev', '--', `--remote-debugging-port=${ports.cdp}`],
-    {
-      cwd: join(worktree, 'apps', 'ui'),
-      env: standUiEnv(env, {
-        profile,
-        daemonPort: ports.daemon,
-        headless: !values.headed,
-        standMode,
-      }),
-      detached: true,
-      stdio: ['ignore', out, out],
-    },
-  );
-  child.unref();
-  closeSync(out);
+  if (values['real-agents']) {
+    rememberLoginProfile(worktree, profile);
+    linkStandLogins(profile);
+  }
+  let child;
+  try {
+    const out = openSync(log, 'a');
+    child = spawn(
+      process.execPath,
+      [electronVite, 'dev', '--', `--remote-debugging-port=${ports.cdp}`],
+      {
+        cwd: join(worktree, 'apps', 'ui'),
+        env: standUiEnv(env, {
+          profile,
+          daemonPort: ports.daemon,
+          headless: !values.headed,
+          standMode,
+        }),
+        detached: true,
+        stdio: ['ignore', out, out],
+      },
+    );
+    child.unref();
+    closeSync(out);
+  } catch (error) {
+    removeStandLogins(profile);
+    throw error;
+  }
   const parentPid = child.pid;
 
   try {
@@ -803,7 +824,11 @@ async function main() {
     );
     console.log(JSON.stringify(stand));
   } catch (error) {
-    await stopWhatWeStarted(parentPid, ports);
+    try {
+      await stopWhatWeStarted(parentPid, ports);
+    } finally {
+      removeStandLogins(profile);
+    }
     throw error;
   }
 }

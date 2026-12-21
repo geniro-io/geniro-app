@@ -132,12 +132,15 @@ import {
   useProjectRefs,
 } from '../projects/use-projects';
 import { randomId } from '../random-id';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { currentRunSettings } from '../run-settings';
 import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
 import {
+  clearFailureFrom,
+  type StripFailure,
   stripFailureOf,
   type StripMessage,
   stripMessageOf,
@@ -286,6 +289,7 @@ import {
 } from './conversation-work';
 import type { ConversationWorkSource } from './conversation-work-chips';
 import { DecisionStrip } from './decision-strip';
+import { FOLDER_NEEDED_SOURCE, folderNeededStrip } from './directory-select';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { ExpiryCauseContext } from './expired-note';
 import { FastActionBar } from './fast-action-bar';
@@ -4696,12 +4700,13 @@ export function Chats({
         5,
       );
       setRecentFolders(next);
+      setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
       void window.geniro.updateSettings({
         projectFolder: chosen,
         recentFolders: next,
       });
     },
-    [recentFolders],
+    [recentFolders, setError],
   );
 
   const pickFolder = useLatestCallback(async (): Promise<void> => {
@@ -4712,17 +4717,37 @@ export function Chats({
   }, [chooseFolder]);
 
   // Resolve the working directory for a new chat: reuse the default, else
-  // prompt. Returns null when the user cancels the picker.
-  const ensureFolder = useLatestCallback(async (): Promise<string | null> => {
-    if (folder) {
-      return folder;
-    }
-    const chosen = await window.geniro.pickProjectFolder();
-    if (chosen) {
+  // prompt. Answers the strip to show when the picker is cancelled, or when
+  // this device has none (a paired phone: the dialog is the Mac's).
+  const ensureFolder = useLatestCallback(
+    async (
+      subject: 'chat' | 'run',
+    ): Promise<{ cwd: string } | { missing: StripFailure }> => {
+      if (folder) {
+        return { cwd: folder };
+      }
+      let chosen: string | null;
+      try {
+        chosen = await window.geniro.pickProjectFolder();
+      } catch (err) {
+        if (err instanceof RemoteChannelDeniedError) {
+          return {
+            missing: folderNeededStrip(
+              subject,
+              recentFolders.length > 0 ? 'recents' : 'mac',
+            ),
+          };
+        }
+        throw err;
+      }
+      if (!chosen) {
+        return { missing: folderNeededStrip(subject, 'dialog') };
+      }
       chooseFolder(chosen);
-    }
-    return chosen;
-  }, [folder, chooseFolder]);
+      return { cwd: chosen };
+    },
+    [folder, chooseFolder, recentFolders],
+  );
 
   /**
    * Keep a profile among the recents without making it any chat's default —
@@ -5372,11 +5397,12 @@ export function Chats({
         return { runId: activeRunIdRef.current, created: null };
       }
       const composer = composerChatFields();
-      const cwd = await ensureFolder();
-      if (!cwd) {
-        setError('Choose a folder for this chat first.');
+      const answer = await ensureFolder('chat');
+      if ('missing' in answer) {
+        setError(answer.missing);
         return null;
       }
+      const cwd = answer.cwd;
       const run = await startChatFrom(
         sendAttempts,
         NEW_CHAT_DRAFT,
@@ -5899,11 +5925,12 @@ export function Chats({
       // A team target ALWAYS seeds a fresh run — never routes the task
       // into whatever run happens to be open (activateRun leaves the old room).
       if (teamSlug) {
-        const cwd = await ensureFolder();
-        if (!cwd) {
-          setError('Choose a folder for this run first.');
+        const answer = await ensureFolder('run');
+        if ('missing' in answer) {
+          setError(answer.missing);
           return;
         }
+        const cwd = answer.cwd;
         const project = projectFieldOf(composerProject);
         const run = await teamApi.startTeamRun({
           slug: teamSlug,

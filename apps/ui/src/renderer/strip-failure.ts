@@ -6,6 +6,7 @@ import {
   describeDaemonError,
   transportCause,
 } from './daemon-api';
+import { RemoteChannelDeniedError } from './remote/install-remote-bridge';
 
 /** What an error strip says: the sentence, the technical text behind Details, and who raised it. */
 export interface StripFailure {
@@ -39,6 +40,9 @@ const SERVICE = "Geniro's background service";
 
 /** Why a call failed, read once for every strip that reports one. */
 export function failureCause(err: unknown): FailureCause {
+  if (err instanceof RemoteChannelDeniedError) {
+    return { kind: 'refused', said: 'that can only be done on your Mac.' };
+  }
   const said = daemonErrorDetail(err);
   if (said !== null) {
     return { kind: 'refused', said };

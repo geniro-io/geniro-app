@@ -135,6 +135,7 @@ export function createPreloadStub(
         daemon: { connected: false, handle: null, migrating: null },
         isPackaged: false,
         appVersion: '0.0.0-storybook',
+        standLaunch: null,
       });
     },
     getDaemonHandle: (): Promise<DaemonHandle | null> => {

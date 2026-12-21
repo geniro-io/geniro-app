@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, realpathSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import {
@@ -28,9 +29,40 @@ import {
   standProfilesOf,
   standStatePath,
 } from './lib.mjs';
+import {
+  parseLaunchId,
+  readLaunchRecord,
+  updateLaunchRecord,
+} from './launch.mjs';
 
 const USAGE =
-  'usage: node scripts/stand/stop.mjs <absolute worktree path> [--slot k] [--dry-run]';
+  'usage: node scripts/stand/stop.mjs <absolute worktree path> [--launch <id>] [--slot k] [--dry-run]';
+
+/** The launch a stop is scoped to: the one named, which must be this worktree's stand, else the one its last boot recorded. */
+export function launchToStop({
+  named,
+  worktree,
+  state,
+  read = readLaunchRecord,
+}) {
+  const id = named === undefined ? state?.launchId : parseLaunchId(named);
+  if (id === undefined || id === null) {
+    return null;
+  }
+  const record = read(id);
+  if (named === undefined) {
+    return record?.worktree === worktree ? record : null;
+  }
+  if (record === null) {
+    throw new Error(`no launch ${id} is recorded`);
+  }
+  if (record.kind !== 'stand' || record.worktree !== worktree) {
+    throw new Error(
+      `launch ${id} is ${record.kind === 'stand' ? `the stand of ${record.worktree}` : `a ${record.kind}`}, not a stand of ${worktree}; nothing was signalled`,
+    );
+  }
+  return record;
+}
 
 function targetWorktree(path) {
   if (path && existsSync(path)) {
@@ -54,6 +86,7 @@ async function main() {
     allowPositionals: true,
     options: {
       slot: { type: 'string' },
+      launch: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
       help: { type: 'boolean' },
     },
@@ -63,11 +96,17 @@ async function main() {
   }
   const { worktree, gone } = targetWorktree(positionals[0]);
   const state = readStandState(worktree);
-  const slot = parseSlot(values.slot) ?? state?.slot;
+  const launch = launchToStop({ named: values.launch, worktree, state });
+  const slot = parseSlot(values.slot) ?? launch?.slot ?? state?.slot;
   const ports = slot === undefined ? null : slotPorts(slot);
 
   const table = readProcessTable();
   const own = new Set(cwdPids(worktree));
+  for (const proc of [launch?.owner, launch?.parent]) {
+    if (proc && table.get(proc.pid)?.started === proc.started) {
+      own.add(proc.pid);
+    }
+  }
   const owned = descendantsOf(table, [...own]);
   const foreign = [];
   if (ports) {
@@ -85,9 +124,15 @@ async function main() {
   const { kill, kept, overCap } = buildKillList(table, [...own], {
     uid: process.getuid(),
     keep,
+    bundle: launch?.app ?? undefined,
   });
 
   console.log(`worktree ${worktree}${gone ? ' (folder gone)' : ''}`);
+  if (launch) {
+    console.log(
+      `launch ${launch.launchId} (${launch.mode ?? 'dev'}, ${launch.status})`,
+    );
+  }
   console.log(
     ports
       ? `slot ${slot}: daemon port ${ports.daemon}, cdp port ${ports.cdp}`
@@ -114,6 +159,7 @@ async function main() {
       JSON.stringify({
         dryRun: true,
         worktree,
+        launchId: launch?.launchId ?? null,
         slot: slot ?? null,
         stop: kill.map((p) => p.pid),
         kept: kept.map((p) => p.pid),
@@ -167,8 +213,15 @@ async function main() {
   ) {
     rmSync(standStatePath(worktree), { force: true });
   }
+  if (launch && survivors.length === 0 && busy.length === 0) {
+    updateLaunchRecord(launch.launchId, {
+      status: 'stopped',
+      stoppedAt: new Date().toISOString(),
+    });
+  }
   const result = {
     worktree,
+    launchId: launch?.launchId ?? null,
     slot: slot ?? null,
     stopped: kill.map((p) => p.pid),
     kept: kept.map((p) => p.pid),
@@ -182,7 +235,12 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 2;
-});
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 2;
+  });
+}

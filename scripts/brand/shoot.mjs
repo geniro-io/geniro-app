@@ -4,11 +4,16 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  LaunchRefused,
+  REFUSED_EXIT_CODE,
+  parseLaunchId,
+  proofTarget,
+  verifyLaunch,
+} from '../stand/launch.mjs';
+import {
   cdpSession,
   clickTargetProbe,
   cssFinder,
-  isRendererTarget,
-  pageTargets,
   pause,
   pointerClick,
   tap,
@@ -18,9 +23,10 @@ import { ALWAYS_MOCKED, SHOTS } from './shots.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-const USAGE = `usage: node scripts/brand/shoot.mjs <cdp port> [name …]
+const USAGE = `usage: node scripts/brand/shoot.mjs <launch id> [name …]
   Re-shoots docs/screenshots and docs/brand/linkedin/shots from a stand
-  booted with --seed readme. Names pick some shots; --list prints them all.`;
+  booted with --seed readme, checked as cdp.mjs checks it before every shot.
+  Names pick some shots; --list prints them all.`;
 
 const WAIT_MS = 10_000;
 
@@ -317,23 +323,27 @@ async function shoot(session, shot) {
 }
 
 async function main() {
-  const [port, ...rest] = process.argv.slice(2);
-  if (!port || !/^\d+$/.test(port)) {
-    console.error(USAGE);
-    process.exit(2);
-  }
-  if (rest.includes('--list')) {
+  const [launchArg, ...rest] = process.argv.slice(2);
+  if (rest.includes('--list') || launchArg === '--list') {
     for (const shot of SHOTS) console.log(`${shot.name}\t${shot.out}`);
     return;
   }
+  if (!launchArg) {
+    console.error(USAGE);
+    process.exit(2);
+  }
+  const launchId = parseLaunchId(launchArg);
   const shots = pickShots(SHOTS, rest);
-  const target = (await pageTargets(port)).find(isRendererTarget);
-  if (!target) throw new Error('no renderer target; is the stand up?');
+  const { record, targets } = await verifyLaunch(launchId);
+  const target = proofTarget(record, targets);
   const session = await cdpSession(target);
+  const verify = () => verifyLaunch(launchId, { session, targetId: target.id });
   let failed = 0;
   try {
+    await verify();
     await session.call('Page.enable');
     for (const shot of shots) {
+      await verify();
       try {
         console.log(`${shot.name}\t${await shoot(session, shot)}`);
       } catch (error) {
@@ -354,6 +364,6 @@ if (
 ) {
   main().catch((error) => {
     console.error(error.message);
-    process.exit(1);
+    process.exit(error instanceof LaunchRefused ? REFUSED_EXIT_CODE : 1);
   });
 }

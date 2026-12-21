@@ -642,6 +642,7 @@ describe('App — What’s new across an in-app update', () => {
           daemon: { connected: false, handle: null, migrating: null },
           isPackaged: true,
           appVersion: '9.0.0',
+          standLaunch: null,
         }),
       getSettings: () =>
         Promise.resolve({
@@ -698,6 +699,7 @@ describe('App — the Geniro guide', () => {
     daemon: { connected: false, handle: null, migrating: null },
     isPackaged: true,
     appVersion: '9.0.0',
+    standLaunch: null,
   };
   type Overrides = Parameters<typeof createPreloadStub>[0];
   const WHATS_NEW_RELEASE: ChangelogRelease = {

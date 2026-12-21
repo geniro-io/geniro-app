@@ -28,7 +28,7 @@ file at the start of each run and at every phase-boundary refresh via
   for headless/remote containers where Electron cannot launch and for scripted
   REPL driving of the real renderer bundle through that harness.
   **A Chrome you start yourself** — the paired phone above all — is
-  `node scripts/stand/phone.mjs start` (AGENTS.md → *A local stand*), never a
+  `node scripts/stand/phone.mjs start --launch <stand id>` (AGENTS.md → *A local stand*), never a
   hand-typed `Google Chrome for Testing --remote-debugging-port=…`: without
   `--use-mock-keychain --password-store=basic` macOS asks the user for their
   login Keychain ("Chromium Safe Storage"). agent-browser and Playwright add

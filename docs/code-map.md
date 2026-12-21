@@ -98,7 +98,7 @@ Base: the repository root
 | Cached checks: turbo inputs, full-check timing | `AGENTS.md` → Commands | `turbo.json`, `apps/ui/turbo.json`, `apps/daemon/turbo.json`, `scripts/perf/full-check-steps.mjs`, `scripts/__tests__/turbo-inputs.test.mjs` | CI: `.github/workflows/ci.yaml` |
 | A change fragment and a release note | `changelog.md` | `changelog/unreleased`, `scripts/release`, `apps/ui/scripts/changelog-cli.ts` | ui `settings/` What’s new |
 | Packaging, signing, the DMG | `packaging-config.md` | `scripts/build-mac.mjs`, `apps/ui/electron-builder.yml` | none |
-| A local stand, seeds, README screenshots | `AGENTS.md` → A local stand | `scripts/stand/boot.mjs`, `scripts/stand/cdp.mjs`, `scripts/stand/stop.mjs`, `apps/daemon/src/db/seed.ts`, `scripts/brand/shoot.mjs` | docs `docs/screenshots/` |
+| A local stand, seeds, README screenshots | `AGENTS.md` → A local stand | `scripts/stand/boot.mjs`, `scripts/stand/cdp.mjs`, `scripts/stand/launch.mjs`, `scripts/stand/stop.mjs`, `apps/daemon/src/db/seed.ts`, `scripts/brand/shoot.mjs` | docs `docs/screenshots/` |
 | A rule, a nested guide, the generated agent files | `INDEX.md` | `.claude/rules/INDEX.md`, `scripts/sync-agent-rules.mjs` | `.cursor/rules/`, `.agents/skills/` are generated |
 | A redesigned screen’s reference | `renderer-design-system.md` | `docs/redesign/README.md` | ui `styles/global.css` |
 | Vendored packages | `vendored-packages.md` | `packages/common`, `packages/mikroorm` | none |

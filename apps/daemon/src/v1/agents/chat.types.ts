@@ -1860,6 +1860,8 @@ export interface ToolSpan {
   seq: number;
   resultSeq: number | null;
   memberId: string | null;
+  /** The call whose conversation made it (`Item.inCall`): `''` the run's own flow, null not stamped. */
+  inCall: string | null;
   name: string;
   startMs: number;
   /** Null when no result was ever written and the run is no longer working. */

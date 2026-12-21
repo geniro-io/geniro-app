@@ -3468,11 +3468,11 @@ export class ItemDao extends BaseDao<Item> {
     runId: string,
     afterSeq: number,
     txEm?: EntityManager,
-  ): Promise<Pick<Item, 'seq' | 'memberId' | 'kind' | 'payload'>[]> {
+  ): Promise<Pick<Item, 'seq' | 'memberId' | 'inCall' | 'kind' | 'payload'>[]> {
     const rows = await (txEm ?? this.em.fork())
       .getKysely<ChatTextDatabase>({ convertValues: false })
       .selectFrom('items')
-      .select(['seq', 'member_id', 'kind', 'payload'])
+      .select(['seq', 'member_id', 'in_call', 'kind', 'payload'])
       .where('run_id', '=', runId)
       .where('kind', 'in', ['turn_complete', 'turn_cancelled', 'error'])
       .where('seq', '>', afterSeq)
@@ -3483,6 +3483,7 @@ export class ItemDao extends BaseDao<Item> {
     return rows.map((row) => ({
       seq: row.seq,
       memberId: row.member_id,
+      inCall: row.in_call,
       kind: row.kind,
       payload: row.payload,
     }));

@@ -6,7 +6,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { isChatTeamId } from '../../agents/utils/run-kind';
 import type { Run } from '../../runs/entity/run.entity';
 import { TaskDao } from '../../tasks/dao/task.dao';
-import { ProjectDao } from '../dao/project.dao';
+import { type LocalProjectRow, ProjectDao } from '../dao/project.dao';
 import type { Project } from '../entity/project.entity';
 import type {
   RunPlace,
@@ -163,8 +163,14 @@ export class ProjectScopeService {
 
   /** The folder of every live project, as stored (canonical). */
   async liveFolders(): Promise<ReadonlySet<string>> {
-    const live = await this.projects.listRefs(this.em.fork());
-    return new Set(live.map((project) => project.folder));
+    return new Set(
+      (await this.liveProjects()).map((project) => project.folder),
+    );
+  }
+
+  /** Every live project with its folder and description — the set {@link liveFolders} reads. */
+  async liveProjects(): Promise<LocalProjectRow[]> {
+    return this.projects.listLocal(this.em.fork());
   }
 
   /** The projects among `ids` that still exist, with their names and card keys, by id — one read per listing. */

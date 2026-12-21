@@ -113,7 +113,7 @@ function withNotes(
 }
 
 /** Whether a path, canonicalized, is the folder of one of these projects. */
-function isProjectFolder(
+export function isProjectFolder(
   folders: ReadonlySet<string>,
 ): (path: string) => boolean {
   return (path) => {
@@ -1314,7 +1314,7 @@ export function checkItems(
       (!isAbsolute(item.location) || !projectFolderAt(item.location))
     ) {
       problems.push(
-        `${item.id}: location must be the folder of a local project, exactly as list_projects names it, and ${item.location} is not one — find the project that holds that program or tool in list_projects and send its folder; when no project holds it, drop the item and name the fix in your reply and in its hotspot's \`why\``,
+        `${item.id}: location must be the folder of a local project, exactly as list_projects names it, and ${item.location} is not one — find the project that holds that program or tool under \`localProjects\` in view=project and send its \`folder\`; when no project holds it, drop the item and name the fix in your reply and in its hotspot's \`why\``,
       );
     }
   }

@@ -94,6 +94,7 @@ function tool(patch: Partial<Tool>): Tool {
     seq: 1,
     resultSeq: 2,
     memberId: 'dev',
+    inCall: '',
     name: 'Bash',
     startMs: 0,
     durationMs: 1,

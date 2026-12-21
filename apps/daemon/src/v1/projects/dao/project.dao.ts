@@ -13,6 +13,7 @@ interface ProjectRefTable {
     name: string;
     folder: string;
     task_key: string | null;
+    description: string | null;
     created_at: string;
     deleted_at: string | null;
   };
@@ -24,6 +25,11 @@ export interface ProjectRefRow {
   name: string;
   folder: string;
   taskKey: string | null;
+}
+
+/** A live project as an analysis lists it beside its runs' own. */
+export interface LocalProjectRow extends ProjectRefRow {
+  description: string | null;
 }
 
 @Injectable()
@@ -117,6 +123,18 @@ export class ProjectDao extends BaseDao<Project> {
       .getKysely<ProjectRefTable>({ convertValues: false })
       .selectFrom('projects')
       .select(['id', 'name', 'folder', 'task_key as taskKey'])
+      .where('deleted_at', 'is', null)
+      .orderBy('created_at', 'desc')
+      .limit(MAX_PROJECTS)
+      .execute();
+  }
+
+  /** Every live project of {@link listRefs}, with its description. */
+  async listLocal(txEm?: EntityManager): Promise<LocalProjectRow[]> {
+    return (txEm ?? this.em.fork())
+      .getKysely<ProjectRefTable>({ convertValues: false })
+      .selectFrom('projects')
+      .select(['id', 'name', 'folder', 'task_key as taskKey', 'description'])
       .where('deleted_at', 'is', null)
       .orderBy('created_at', 'desc')
       .limit(MAX_PROJECTS)

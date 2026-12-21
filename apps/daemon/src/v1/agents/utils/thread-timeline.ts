@@ -100,6 +100,7 @@ export function pairToolCalls(
         seq: row.seq,
         resultSeq: null,
         memberId: row.memberId,
+        inCall: row.inCall,
         name: row.name ?? 'unknown',
         startMs: row.at,
         durationMs: null,

@@ -49,6 +49,7 @@ import { WallTurnDao } from '../dao/wall-turn.dao';
 import { agentFlagSourceClaim } from '../utils/agent-flags';
 import { analysedRunIdsOf, analysedSourceOf } from '../utils/analysed-runs';
 import { CHAT_LANE, laneOf } from '../utils/analysis-lane';
+import { undoneFailuresOf } from '../utils/analysis-tool-first';
 import {
   beforeDeadline,
   budgetedReads,
@@ -2134,6 +2135,48 @@ export class ThreadReaderService {
     runs: readonly AnalysedRun[],
     tool: string | undefined,
   ): Promise<Answer> {
+    const { calls, groups, gone } = await this.failureGroups(runs, tool);
+    const byTool = new Map<string, { failed: number; groups: number }>();
+    for (const group of groups) {
+      const entry = byTool.get(group.tool) ?? { failed: 0, groups: 0 };
+      entry.failed += group.count;
+      entry.groups += 1;
+      byTool.set(group.tool, entry);
+    }
+    return {
+      note: FAILURES_NOTE,
+      threadsRead: runs.length - gone.length,
+      ...(gone.length === 0 ? {} : { threadsGone: gone }),
+      ...(tool === undefined ? {} : { tool }),
+      failedCalls: calls.length,
+      singleCallGroups: groups.filter((group) => group.count === 1).length,
+      byTool: [...byTool]
+        .map(([name, figures]) => ({ tool: name, ...figures }))
+        .sort((a, b) => b.failed - a.failed || a.tool.localeCompare(b.tool)),
+      groups,
+    };
+  }
+
+  /**
+   * The source thread's failed calls of geniro's own tools that a refusal left
+   * undone: the call was never made again in its turn, or made again without
+   * some of its input — one per failed call, oldest first.
+   */
+  async undoneHostToolFailures(
+    run: AnalysedRun,
+  ): Promise<{ tool: string; seq: number; retry: FailureRetry | null }[]> {
+    const { groups } = await this.failureGroups([run], undefined);
+    return undoneFailuresOf(
+      groups,
+      `mcp__${HOST_MCP_SERVER_NAME}__`,
+      HOST_EXECUTE_TOOL,
+    );
+  }
+
+  private async failureGroups(
+    runs: readonly AnalysedRun[],
+    tool: string | undefined,
+  ): Promise<{ calls: FailedCall[]; groups: FailureGroup[]; gone: string[] }> {
     const named = tool?.toLowerCase();
     const yieldTurn = eventLoopSlicer();
     const calls: FailedCall[] = [];
@@ -2229,25 +2272,7 @@ export class ThreadReaderService {
       groupFailures(calls, FAILED_SPAN_TEXT_CHARS),
       spansOf,
     );
-    const byTool = new Map<string, { failed: number; groups: number }>();
-    for (const group of groups) {
-      const entry = byTool.get(group.tool) ?? { failed: 0, groups: 0 };
-      entry.failed += group.count;
-      entry.groups += 1;
-      byTool.set(group.tool, entry);
-    }
-    return {
-      note: FAILURES_NOTE,
-      threadsRead: runs.length - gone.length,
-      ...(gone.length === 0 ? {} : { threadsGone: gone }),
-      ...(tool === undefined ? {} : { tool }),
-      failedCalls: calls.length,
-      singleCallGroups: groups.filter((group) => group.count === 1).length,
-      byTool: [...byTool]
-        .map(([name, figures]) => ({ tool: name, ...figures }))
-        .sort((a, b) => b.failed - a.failed || a.tool.localeCompare(b.tool)),
-      groups,
-    };
+    return { calls, groups, gone };
   }
 
   /**

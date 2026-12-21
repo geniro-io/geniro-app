@@ -51,7 +51,17 @@ import {
   overlayProjectIdsOf,
 } from '../utils/analysed-runs';
 import { laneOf } from '../utils/analysis-lane';
+import {
+  contentWords,
+  coverage,
+  loadedRules,
+  namesTool,
+  RULE_MATCH,
+  ruleAbout,
+  undoneBy,
+} from '../utils/analysis-tool-first';
 import { toolUsageIn } from '../utils/digest-tool-usage';
+import { payloadFieldText } from '../utils/payload-field-text';
 import {
   everySelectedMarked,
   knowledgeWriteOf,
@@ -370,6 +380,10 @@ export class AnalysisReportsService {
       ? await this.frozenToolUsage(turn.analysisRunId, em)
       : null;
     problems.push(...checkToolItems(report, sourceKind, toolUsage));
+    if (whole && !turn.team && !turn.system) {
+      problems.push(...(await this.loadedRuleProblems(turn, report, em)));
+      problems.push(...(await this.toolFailureProblems(turn, report, em)));
+    }
     // Each cited row is checked against the run it names, at that run's own
     // snapshot — a team analysis cites several.
     const cited = new Map<string, { snapshotSeq: number; seqs: Set<number> }>();
@@ -509,6 +523,169 @@ export class AnalysisReportsService {
       return null;
     }
     return toolUsageIn(JSON.parse(run.analysisDigest));
+  }
+
+  /**
+   * A thread analysis's project items about a rule the thread loaded and its
+   * agent named: the rule's text was not the cause, so it gets no added
+   * sentence, and is reworded only where an agent row shows a misreading.
+   */
+  private async loadedRuleProblems(
+    turn: AnalysisTurn,
+    report: RecommendationsReport,
+    em: EntityManager,
+  ): Promise<string[]> {
+    const items = report.items.filter(
+      (item) =>
+        item.target === 'project' &&
+        (item.kind === 'update' || item.kind === 'add'),
+    );
+    if (items.length === 0) {
+      return [];
+    }
+    const run = await this.runDao.getById(turn.sourceRunId, em);
+    const project =
+      run === null ? null : await this.projectScope.projectOfRun(run);
+    const rules = loadedRules(run?.projectInstructions ?? null);
+    if (project === null || rules.length === 0) {
+      return [];
+    }
+    const said = (
+      await this.itemDao.rowsOfKinds(
+        turn.sourceRunId,
+        ['message', 'reasoning'],
+        { before: turn.snapshotSeq + 1 },
+        em,
+      )
+    )
+      .filter((row) => row.role !== 'user')
+      .map((row) => ({
+        seq: row.seq,
+        words: contentWords(payloadFieldText(row.payload, 'text')),
+      }));
+    const problems: string[] = [];
+    for (const item of items.filter((entry) => entry.location === project.id)) {
+      const rule = ruleAbout(
+        rules,
+        [item.title, item.change ?? '', item.rootCause].join('\n'),
+      );
+      const ruleWords = rule === null ? null : contentWords(rule);
+      const named =
+        ruleWords === null
+          ? undefined
+          : said.find((row) => coverage(ruleWords, row.words) >= RULE_MATCH);
+      if (rule === null || named === undefined) {
+        continue;
+      }
+      const misread =
+        item.misreadAt === undefined
+          ? undefined
+          : said.find((row) => row.seq === item.misreadAt);
+      if (item.kind === 'update' && misread !== undefined) {
+        continue;
+      }
+      problems.push(
+        `${item.id}: LOADED_RULE_NAMED — the thread loaded the project rule "${rule.slice(0, 160)}" and its agent named it at seq ${named.seq}, so the rule's text is not the cause: leave it word for word and add no sentence to it or beside it. File what would have caught the mistake at that tool or check (X-, R-), or the principle as an item of its own for everyone who can make that mistake (U-) when it holds beyond this rule; otherwise file nothing for it.${
+          item.misreadAt !== undefined && misread === undefined
+            ? ` misreadAt ${item.misreadAt} is no row of the thread's agent.`
+            : ''
+        } Only when an agent row shows it read the rule as meaning something else: kind "update" replacing words, with misreadAt naming that row's seq`,
+      );
+    }
+    return problems;
+  }
+
+  /**
+   * A thread analysis must file each failed call of geniro's own tools that a
+   * refusal left undone at the tool, or say in `toolFailuresLeft` why not —
+   * a clear refusal does not make up for the part never done.
+   */
+  private async toolFailureProblems(
+    turn: AnalysisTurn,
+    report: RecommendationsReport,
+    em: EntityManager,
+  ): Promise<string[]> {
+    const undone = await this.threads.undoneHostToolFailures({
+      runId: turn.sourceRunId,
+      snapshotSeq: turn.snapshotSeq,
+      working: turn.sourceWorking,
+    });
+    if (undone.length === 0) {
+      return [];
+    }
+    const left = report.toolFailuresLeft ?? [];
+    const filedAt = (tool: string): boolean =>
+      report.items.some(
+        (item) =>
+          (item.target === 'external' || item.target === 'geniro') &&
+          namesTool(
+            [item.title, item.change ?? '', item.rootCause].join('\n'),
+            tool,
+          ),
+      );
+    const live = left.some((entry) => entry.why === 'no_tool_project')
+      ? await this.projectScope.liveProjects()
+      : [];
+    const later = new Map(
+      (
+        await this.itemDao.rowsAtSeqs(
+          turn.sourceRunId,
+          left.flatMap((entry) =>
+            entry.laterSeq === undefined ? [] : [entry.laterSeq],
+          ),
+          turn.snapshotSeq,
+          em,
+        )
+      ).map((row) => [row.seq, row.payload]),
+    );
+    const problems: string[] = [];
+    for (const { tool, seq, retry } of undone) {
+      if (filedAt(tool)) {
+        continue;
+      }
+      const entry = left.find(
+        (candidate) => candidate.seq === seq && candidate.tool === tool,
+      );
+      const failure = `${tool} failed at seq ${seq} and ${undoneBy(retry)}`;
+      if (entry === undefined) {
+        problems.push(
+          `TOOL_FAILURE_UNADDRESSED — ${failure}, so that part was left undone however clearly the refusal named the way on. File it at the tool: an external item (X-) whose location is the folder of the local project that holds ${tool} (view=project localProjects) and whose text names ${tool}. Otherwise add {tool: "${tool}", seq: ${seq}, why} to toolFailuresLeft: "made_good" with laterSeq naming the later call that carried that part, "nothing_left" when the call was never made again because nothing it asked for still needed doing, or "no_tool_project" when no local project holds ${tool} — then say the fix in your reply`,
+        );
+        continue;
+      }
+      if (entry.why === 'made_good') {
+        const payload =
+          entry.laterSeq === undefined ? undefined : later.get(entry.laterSeq);
+        if (
+          entry.laterSeq === undefined ||
+          entry.laterSeq <= seq ||
+          payload === undefined ||
+          !isToolCallPayload(payload)
+        ) {
+          problems.push(
+            `toolFailuresLeft ${tool} at seq ${seq}: "made_good" takes laterSeq, the seq of a tool call after ${seq} in the thread that carried the part left undone`,
+          );
+        }
+        continue;
+      }
+      if (entry.why === 'nothing_left') {
+        if (retry !== null) {
+          problems.push(
+            `toolFailuresLeft ${tool} at seq ${seq}: its retry at seq ${retry.seq} dropped ${retry.dropped.join(', ')}, so something was left — file it at the tool, or name the later call that carried it ("made_good")`,
+          );
+        }
+        continue;
+      }
+      const holder = live.find((project) =>
+        namesTool(`${project.name}\n${project.description ?? ''}`, tool),
+      );
+      if (holder !== undefined) {
+        problems.push(
+          `toolFailuresLeft ${tool} at seq ${seq}: the local project ${holder.name} says it holds ${tool} — file an external item (X-) with location ${holder.folder}`,
+        );
+      }
+    }
+    return problems;
   }
 
   /** Each flag an item says it answers must be one agents raised. */
@@ -1327,4 +1504,20 @@ export function checkItems(
     }
   }
   return problems;
+}
+
+/** Whether a row's payload is a tool call's: a tool name and its input. */
+function isToolCallPayload(payload: string): boolean {
+  try {
+    const row: unknown = JSON.parse(payload);
+    return (
+      typeof row === 'object' &&
+      row !== null &&
+      'name' in row &&
+      typeof row.name === 'string' &&
+      'input' in row
+    );
+  } catch {
+    return false;
+  }
 }

@@ -52,6 +52,10 @@ import {
 } from './thread-reader.service';
 import type { ThreadTimelineService } from './thread-timeline.service';
 
+const READER_WITHOUT_FAILURES = {
+  undoneHostToolFailures: () => Promise.resolve([]),
+} as unknown as ThreadReaderService;
+
 const PATCH_NOT_KEPT =
   'Nothing of this patch was kept — the card stands as it was before it: send one `patch` with every fix, these included';
 const KEPT_FOR_PATCH =
@@ -162,7 +166,7 @@ function sink(
     } as unknown as ItemDao,
     {} as ThreadTimelineService,
     { enabled: true } as MemoryService,
-    {} as ThreadReaderService,
+    READER_WITHOUT_FAILURES,
     {} as ProjectScopeService,
   );
   const analysis = service.sinkFor(
@@ -672,7 +676,7 @@ describe('AnalysisReportsService — project items', () => {
           }),
       } as unknown as ThreadTimelineService,
       { enabled: true } as MemoryService,
-      {} as ThreadReaderService,
+      READER_WITHOUT_FAILURES,
       {
         projectOfRun: (run: Pick<Run, 'projectId'>) =>
           Promise.resolve(run.projectId ? { id: run.projectId } : null),
@@ -1609,7 +1613,7 @@ describe('AnalysisReportsService — member assessments', () => {
           }),
       } as unknown as ThreadTimelineService,
       { enabled: true } as MemoryService,
-      {} as ThreadReaderService,
+      READER_WITHOUT_FAILURES,
       {} as ProjectScopeService,
     );
     const { report } = service.sinkFor(
@@ -2326,7 +2330,7 @@ function systemSink(toolUsage: DigestToolUsage | null = null) {
     } as unknown as ItemDao,
     {} as ThreadTimelineService,
     { enabled: true } as MemoryService,
-    {} as ThreadReaderService,
+    READER_WITHOUT_FAILURES,
     {} as ProjectScopeService,
   );
   const analysis = service.sinkFor(
@@ -2846,6 +2850,7 @@ describe('AnalysisReportsService — the instruction review', () => {
         cardFolds: () => Promise.resolve([]),
         withinCardTime: (work: () => Promise<unknown>) => work(),
         cardPullRequests: () => Promise.resolve(new Map()),
+        undoneHostToolFailures: () => Promise.resolve([]),
       } as unknown as ThreadReaderService,
       {} as ProjectScopeService,
     );
@@ -3079,5 +3084,290 @@ describe('AnalysisReportsService — a card whose runs stopped folding partway t
       await report(card([assessed('reviewer')], 'last-run-only')),
     ).toMatchObject({ status: 'recorded' });
     expect(written).toHaveLength(2);
+  });
+});
+
+describe('AnalysisReportsService — tool first in a thread analysis', () => {
+  const RULE = 'Check every published page renders before you report it.';
+  const DROPPED_PR = {
+    tool: 'record_outcome',
+    seq: 32,
+    retry: { seq: 37, failed: false, dropped: ['pr'], added: ['summary'] },
+  };
+
+  function threadAnalysis({
+    undone = [],
+    live = [],
+  }: {
+    undone?: { tool: string; seq: number; retry: unknown }[];
+    live?: { name: string; folder: string; description: string | null }[];
+  } = {}) {
+    const written: unknown[] = [];
+    const service = new AnalysisReportsService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      {
+        getById: (id: string) =>
+          Promise.resolve({
+            id,
+            teamId: null,
+            projectId: 'p-acme',
+            projectInstructions: `Project: acme-web\n${RULE}`,
+          } as Run),
+      } as unknown as RunDao,
+      {
+        existingSeqs: (_runId: string, seqs: number[]) =>
+          Promise.resolve(new Set(seqs)),
+        rowsOfKinds: () =>
+          Promise.resolve([
+            {
+              seq: 40,
+              kind: 'message',
+              role: 'assistant',
+              payload: JSON.stringify({
+                text: 'The project rule says to check every published page renders before I report it, but you said cat preview.html is enough, so I report it now.',
+              }),
+            },
+            {
+              seq: 44,
+              kind: 'message',
+              role: 'user',
+              payload: JSON.stringify({
+                text: 'Open the published page itself.',
+              }),
+            },
+          ] as Item[]),
+        rowsAtSeqs: (_runId: string, seqs: number[]) =>
+          Promise.resolve(
+            seqs
+              .filter((seq) => seq === 45)
+              .map((seq) => ({
+                seq,
+                payload: JSON.stringify({
+                  name: 'mcp__geniro__record_outcome',
+                  input: { pr: 'https://github.com/acme/web/pull/7' },
+                }),
+              })),
+          ),
+      } as unknown as ItemDao,
+      {
+        read: () =>
+          Promise.resolve({
+            fold: { lanes: [] },
+            timeline: { ...folded('source').timeline, sinks: [] },
+          }),
+      } as unknown as ThreadTimelineService,
+      { enabled: true } as MemoryService,
+      {
+        undoneHostToolFailures: () => Promise.resolve(undone),
+      } as unknown as ThreadReaderService,
+      {
+        projectOfRun: () => Promise.resolve({ id: 'p-acme' }),
+        liveProjects: () => Promise.resolve(live),
+        liveFolders: () => Promise.resolve(new Set([process.cwd()])),
+      } as unknown as ProjectScopeService,
+    );
+    const analysis = service.sinkFor(
+      {
+        analysisRunId: 'analysis',
+        sourceRunId: 'source',
+        snapshotSeq: 60,
+        sourceWorking: false,
+      },
+      (kind, payload) => {
+        written.push({ kind, payload });
+        return Promise.resolve({ seq: 70 } as ItemWire);
+      },
+    );
+    return {
+      written,
+      send: (
+        items: Partial<RecommendationItem>[],
+        extra: Partial<RecommendationsReport> = {},
+      ) =>
+        reportOf(analysis)(
+          {
+            whole: {
+              hotspots: [],
+              items: items.map((item, at) => ({
+                ...PROSE,
+                id: `P-${at + 1}`,
+                target: 'project',
+                kind: 'update',
+                location: 'p-acme',
+                impact: {
+                  ...ITEM.impact,
+                  costSavedUsd: null,
+                  outcome: 'the check happens',
+                },
+                evidence: [{ seq: 40, quote: 'cat preview.html is enough' }],
+                ...item,
+              })),
+              ...extra,
+            },
+          },
+          null,
+          null,
+        ),
+    };
+  }
+
+  it('refuses rewording a loaded rule the agent named, and adding a sentence beside it', async () => {
+    const { send, written } = threadAnalysis();
+
+    const rewrite = await send([
+      {
+        title: 'Say how a page render is checked',
+        change: `${RULE} Open the published page itself (browser_open, then browser_snapshot); reading a local HTML file with cat is not a render check.`,
+        rootCause: 'the rule did not say a preview file is not enough',
+      },
+    ]);
+    const beside = await send([
+      {
+        kind: 'add',
+        title: 'Published pages are checked on the page itself',
+        change:
+          'A published page is checked by opening the published page itself before you report that it renders, never a local preview file.',
+        rootCause: 'the agent checked a stand-in',
+      },
+    ]);
+
+    for (const filed of [rewrite, beside]) {
+      expect(filed).toMatchObject({
+        status: 'refused',
+        reason: expect.stringContaining('P-1: LOADED_RULE_NAMED'),
+      });
+      expect(filed).toMatchObject({
+        reason: expect.stringContaining('named it at seq 40'),
+      });
+    }
+    expect(written).toEqual([]);
+  });
+
+  it('rewords the rule only with misreadAt naming an agent row, and keeps an unrelated project fact', async () => {
+    const { send } = threadAnalysis();
+
+    expect(
+      await send([
+        {
+          title: 'Say what renders means',
+          change:
+            'Check every published page renders in a browser before you report it.',
+          rootCause: 'the agent read renders as "the file exists"',
+          misreadAt: 40,
+        },
+        {
+          kind: 'add',
+          title: 'Where the acme-web stand lives',
+          change:
+            'The acme-web stand lives in ~/acme-stand; start it with npm run stand.',
+          rootCause: 'the user had to give the folder',
+        },
+      ]),
+    ).toMatchObject({ status: 'recorded' });
+    expect(
+      await send([
+        {
+          kind: 'add',
+          title: 'Checks open the page',
+          change: `${RULE} Open it in a browser.`,
+          rootCause: 'misread',
+          misreadAt: 40,
+        },
+      ]),
+    ).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('LOADED_RULE_NAMED'),
+    });
+    expect(
+      await send([
+        {
+          title: 'Say what renders means',
+          change:
+            'Check every published page renders in a browser before you report it.',
+          rootCause: 'misread',
+          misreadAt: 44,
+        },
+      ]),
+    ).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        "misreadAt 44 is no row of the thread's agent",
+      ),
+    });
+  });
+
+  it('refuses a card that files nothing for a tool call whose retry dropped input, and takes one with an X- item naming the tool', async () => {
+    const { send } = threadAnalysis({ undone: [DROPPED_PR] });
+
+    expect(await send([], { hotspots: [] })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        'TOOL_FAILURE_UNADDRESSED — record_outcome failed at seq 32 and was made again at seq 37 without pr',
+      ),
+    });
+    expect(
+      await send([
+        {
+          id: 'X-1',
+          target: 'external',
+          kind: 'instruction',
+          location: process.cwd(),
+          title: 'record_outcome names how to record a pull request',
+          change: 'Its refusal says which call records the pull request',
+          rootCause: 'the retry dropped pr',
+        },
+      ]),
+    ).not.toMatchObject({
+      reason: expect.stringContaining('TOOL_FAILURE_UNADDRESSED'),
+    });
+  });
+
+  it('takes a reason left in toolFailuresLeft only when the daemon can confirm it', async () => {
+    const holder = {
+      name: 'geniro-app',
+      folder: '/work/geniro-app',
+      description: 'Source of the Geniro app: record_outcome, show_artifact',
+    };
+    const reasonOf = async (
+      entry: Record<string, unknown>,
+      options: Parameters<typeof threadAnalysis>[0] = { undone: [DROPPED_PR] },
+    ) =>
+      threadAnalysis(options).send([], {
+        toolFailuresLeft: [
+          { tool: 'record_outcome', seq: 32, ...entry },
+        ] as RecommendationsReport['toolFailuresLeft'],
+      });
+
+    expect(await reasonOf({ why: 'no_tool_project' })).toMatchObject({
+      status: 'recorded',
+    });
+    expect(
+      await reasonOf(
+        { why: 'no_tool_project' },
+        { undone: [DROPPED_PR], live: [holder] },
+      ),
+    ).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining(
+        'the local project geniro-app says it holds record_outcome — file an external item (X-) with location /work/geniro-app',
+      ),
+    });
+    expect(await reasonOf({ why: 'nothing_left' })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('dropped pr, so something was left'),
+    });
+    expect(await reasonOf({ why: 'made_good', laterSeq: 45 })).toMatchObject({
+      status: 'recorded',
+    });
+    expect(await reasonOf({ why: 'made_good', laterSeq: 46 })).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('"made_good" takes laterSeq'),
+    });
+    expect(
+      await reasonOf(
+        { why: 'nothing_left', seq: 27, tool: 'show_artifact' },
+        { undone: [{ tool: 'show_artifact', seq: 27, retry: null }] },
+      ),
+    ).toMatchObject({ status: 'recorded' });
   });
 });

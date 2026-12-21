@@ -132,6 +132,7 @@ function setup(
       withinCardTime: (work: () => Promise<unknown>) => work(),
       cardPullRequests: () => Promise.resolve(new Map()),
       analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
+      undoneHostToolFailures: () => Promise.resolve([]),
     } as unknown as ThreadReaderService,
     {
       liveFolders: () => Promise.resolve(projectFolders),

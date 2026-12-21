@@ -910,15 +910,16 @@ export function App(): React.JSX.Element {
   );
 
   const daemonConnection = useMemo((): AlertStripConnection | null => {
+    const reason = connectionError ?? startError;
     if (
       (handle === null && view !== 'settings') ||
       connected ||
-      (handle === null && startError === null)
+      reason === null
     ) {
       return null;
     }
     return {
-      reason: connectionError ?? startError,
+      reason,
       retrying: reconnecting || startingElsewhere || startingAfterRetry,
       onRetry: () => void connectDaemon({ retry: true }),
     };

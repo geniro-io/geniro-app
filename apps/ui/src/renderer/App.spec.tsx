@@ -107,6 +107,7 @@ vi.mock('./daemon-client', () => ({
     constructor(
       _handle: unknown,
       readonly events: {
+        onOpen?: () => void;
         onError?: (message: string) => void;
         onClose?: (reason: string) => void;
       },
@@ -382,6 +383,30 @@ const HANDLE: DaemonHandle = {
 const startupScreen = (): HTMLElement | null =>
   container.querySelector<HTMLElement>('[data-slot="startup-screen"]');
 
+interface SocketEvents {
+  onOpen?: () => void;
+  onError?: (message: string) => void;
+  onClose?: (reason: string) => void;
+}
+
+const socketEvent = async (
+  fire: (events: SocketEvents) => void,
+): Promise<void> => {
+  const client = [...daemonClients.live].at(-1) as { events: SocketEvents };
+  await act(async () => {
+    fire(client.events);
+  });
+  await flush();
+};
+
+const failSocket = (): Promise<void> =>
+  socketEvent((events) =>
+    events.onError?.('websocket error (127.0.0.1:47615)'),
+  );
+
+const alertStrip = (): HTMLElement | null =>
+  container.querySelector<HTMLElement>('[data-slot="alert-strip"]');
+
 const buttonNamed = (label: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll('button')].find(
     (button) => button.textContent?.trim() === label,
@@ -540,6 +565,7 @@ describe('App — its daemon effect run again', () => {
     await flush();
     const [ended] = [...daemonClients.live];
     expect(ended).toBeDefined();
+    await failSocket();
     daemonClients.live.delete(ended!);
 
     await act(async () => {
@@ -1719,7 +1745,7 @@ describe('App — the connection banner’s Retry', () => {
       root.render(<App />);
     });
     await flush();
-    // The socket never opened (the client is a stand-in), so the strip is up.
+    await failSocket();
     const retry = buttonNamed('Retry');
     expect(retry).toBeDefined();
     expect(startupScreen()).toBeNull();
@@ -1750,6 +1776,7 @@ describe('App — the connection banner’s Retry', () => {
       root.render(<App />);
     });
     await flush();
+    await failSocket();
     const before = daemonClients.reconnectsNow;
 
     await act(async () => {
@@ -1778,6 +1805,7 @@ describe('App — the connection banner’s Retry', () => {
       root.render(<App />);
     });
     await flush();
+    await failSocket();
     const before = daemonClients.reconnectsNow;
 
     await act(async () => {
@@ -2094,6 +2122,7 @@ describe('App — the connection banner’s Retry', () => {
       root.render(<App />);
     });
     await flush();
+    await failSocket();
 
     const strip = container.querySelector('[data-slot="alert-strip"]');
     const retry = [...(strip?.querySelectorAll('button') ?? [])].find(
@@ -2122,6 +2151,7 @@ describe('App — the connection banner’s Retry', () => {
       root.render(<App />);
     });
     await flush();
+    await failSocket();
     const covering = openRoot();
     await act(async () => {
       covering.root.render(<CoveredConnectionStrip />);
@@ -2143,6 +2173,131 @@ describe('App — the connection banner’s Retry', () => {
       root.render(<></>);
     });
     expect(covering.container.textContent).toBe('');
+  });
+});
+
+describe('App — the connection line on a normal launch', () => {
+  const boot = async (
+    overrides: Parameters<typeof createPreloadStub>[0] = {},
+  ): Promise<void> => {
+    window.geniro = createPreloadStub({
+      ensureDaemon: () => Promise.resolve(HANDLE),
+      ...overrides,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.reject(new Error('no daemon in this spec'))),
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    await act(async () => {
+      root.render(<App />);
+    });
+    await flush();
+  };
+
+  it('draws nothing while the first socket is still opening, on a Mac window', async () => {
+    runtimeOverride.remote = false;
+
+    await boot();
+
+    expect(startupScreen()).toBeNull();
+    expect(alertStrip()).toBeNull();
+    expect(container.textContent).not.toContain('Not connected');
+  });
+
+  it('draws nothing while the first socket is still opening, on a paired device', async () => {
+    runtimeOverride.remote = true;
+
+    await boot();
+
+    expect(startupScreen()).toBeNull();
+    expect(alertStrip()).toBeNull();
+    expect(container.textContent).not.toContain('Not connected');
+  });
+
+  it('stays silent through the start every launch reports, until the socket opens', async () => {
+    runtimeOverride.remote = false;
+    let follow: ((phase: DaemonStartPhase) => void) | null = null;
+    await boot({
+      onDaemonStarting: (listener) => {
+        follow = listener;
+        return () => undefined;
+      },
+    });
+
+    await act(async () => {
+      follow?.('starting');
+    });
+    await act(async () => {
+      follow?.('started');
+    });
+    await flush();
+
+    expect(follow).not.toBeNull();
+    expect(alertStrip()).toBeNull();
+    expect(container.textContent).not.toContain(CONNECTION_STARTING);
+
+    await socketEvent((events) => events.onOpen?.());
+
+    expect(alertStrip()).toBeNull();
+  });
+
+  it('draws the line as soon as the first attempt fails', async () => {
+    runtimeOverride.remote = false;
+    await boot();
+    expect(alertStrip()).toBeNull();
+
+    await failSocket();
+
+    expect(alertStrip()?.textContent).toContain(
+      'Not connected to the local engine.',
+    );
+    expect(alertStrip()?.textContent).toContain(SERVICE_NOT_ANSWERING);
+  });
+
+  it('draws the line as soon as the first attempt fails, on a paired device', async () => {
+    runtimeOverride.remote = true;
+    await boot();
+    expect(alertStrip()).toBeNull();
+
+    await failSocket();
+
+    expect(alertStrip()?.textContent).toContain(
+      'Not connected to the local engine.',
+    );
+  });
+
+  it('takes the line away when the socket opens, and draws it again when an open socket drops', async () => {
+    runtimeOverride.remote = false;
+    await boot();
+    await failSocket();
+    expect(alertStrip()).not.toBeNull();
+
+    await socketEvent((events) => events.onOpen?.());
+    expect(alertStrip()).toBeNull();
+
+    await socketEvent((events) => events.onClose?.('transport close'));
+    expect(alertStrip()?.textContent).toContain(SERVICE_NOT_ANSWERING);
+
+    await socketEvent((events) => events.onOpen?.());
+    expect(alertStrip()).toBeNull();
+  });
+
+  it('says why a daemon that could not be started is not answering, on Settings', async () => {
+    history.replaceState(null, '', '#/settings');
+    runtimeOverride.remote = false;
+
+    await boot({
+      ensureDaemon: () =>
+        Promise.reject(new Error('the data migration failed')),
+    });
+
+    expect(alertStrip()?.textContent).toContain(
+      'Not connected to the local engine.',
+    );
+    expect(alertStrip()?.textContent).toContain('the data migration failed');
   });
 });
 
@@ -3247,12 +3402,6 @@ describe('App — the title bar, the chat search and the notice host', () => {
       ?.getAttribute('aria-label');
   const chatSearchSignal = (): string | null | undefined =>
     container.querySelector('[data-slot="chat-search-signal"]')?.textContent;
-  const alertsChip = (): HTMLButtonElement | null =>
-    document.querySelector<HTMLButtonElement>(
-      'button[aria-label="1 more alert"]',
-    );
-  const lowDiskItem = (): HTMLElement | null =>
-    document.querySelector<HTMLElement>('[data-slot="alert-strip-item"]');
   const findButton = (label: string): HTMLButtonElement | undefined =>
     [...document.querySelectorAll<HTMLButtonElement>('button')].find(
       (button) => button.textContent?.trim() === label,
@@ -3350,10 +3499,6 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
   it('offers Open Storage for a low-disk alert on the desktop, and opens Settings on Storage', async () => {
     await bootAt('#/chats', false, [lowDisk]);
-    await waitUntil(() => alertsChip() !== null);
-    await act(async () => {
-      alertsChip()!.click();
-    });
     await waitUntil(() => findButton('Open Storage') !== undefined);
 
     await act(async () => {
@@ -3375,13 +3520,9 @@ describe('App — the title bar, the chat search and the notice host', () => {
 
   it('offers no Open Storage in a browser, where the window cannot open its Storage', async () => {
     await bootAt('#/chats', true, [lowDisk]);
-    await waitUntil(() => alertsChip() !== null);
-    await act(async () => {
-      alertsChip()!.click();
-    });
-    await waitUntil(() => lowDiskItem() !== null);
+    await waitUntil(() => alertStrip() !== null);
 
-    expect(lowDiskItem()?.textContent).toContain('free on the disk');
+    expect(alertStrip()?.textContent).toContain('free on the disk');
     expect(findButton('Open Storage')).toBeUndefined();
   });
 

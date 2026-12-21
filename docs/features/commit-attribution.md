@@ -29,12 +29,12 @@ Settings → **Git & commits** picks one of three modes. A project's own choice 
 - **Author** shows the member at the top of the commit on GitHub and in your git client, but repositories that check DCO sign-offs, CLAs or commit authors may refuse those commits, and GitHub's squash merge lists every member again as a co-author of the squashed commit.
 - **Add CLI and model line** (off by default) adds `Geniro-Agent: claude · Opus 5.5` too, for history read outside Geniro.
 
-A team run takes the settings in force when it starts; a change applies to team runs started after it. Commits you make yourself, chats that are not team runs and old commits are never touched, and Geniro never writes your git config.
+A team run takes the settings in force when it starts; a change applies to team runs started after it. Only teams from your Teams library are marked: commits you make yourself, chats without a team, teams put together in a chat and old commits are never touched, and Geniro never writes your git config.
 
 ## The name and the address
 
 - The name follows a template, `{name} ({team})` by default; `{agent}` and `{model}` are offered too. Commit linters cap a trailer line at 100 characters, so a long line drops the team name first, then shortens the member's name; the address is never cut. The Settings preview shows the exact lines and their length.
-- The address is `<member>.<team>@agents.geniro.invalid` by default. `.invalid` is a reserved name that never belongs to anyone, so no one can claim your history through it, and it shows no avatar outside Geniro.
+- The address is `<member>.<team>@agents.geniro.invalid` by default, and a template must contain `{member}`, so each member signs with its own address. `.invalid` is a reserved name that never belongs to anyone, so no one can claim your history through it, and it shows no avatar outside Geniro.
 - Nothing of yours beyond the member's and the team's names, and an address you chose, goes into a commit.
 
 ## Avatars
@@ -49,4 +49,4 @@ Outside Geniro, an avatar comes from the commit's address:
 
 ## What is not marked
 
-A commit made through an absolute `/usr/bin/git` path or by a program that does not run `git`, merges and cherry-picks in the co-author mode, and commits made by monitors, buttons or plain chats.
+A commit made through an absolute `/usr/bin/git` path or by a program that does not run `git`, merges and cherry-picks in the co-author mode, commits made by monitors, buttons or plain chats, and commits of a team put together in a chat (it has no library entry to choose for it or to count it under).

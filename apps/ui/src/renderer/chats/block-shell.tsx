@@ -911,7 +911,7 @@ export function BlockShell({
             data-slot="block-figures"
             className={cn(
               'flex min-w-0 items-center',
-              figuresInline ? 'shrink-0' : 'compact:order-4',
+              figuresInline ? 'shrink-0 tight:min-h-[28px]' : 'compact:order-4',
               stateMark === null && !figuresAtStart && 'compact:ml-auto',
             )}>
             {figures}
@@ -960,7 +960,8 @@ export function BlockShell({
           hasFigures &&
             !figuresInline &&
             'compact:flex-wrap compact:gap-y-[2px] compact:pb-[6px]',
-          figuresInline && 'compact:gap-[6px]',
+          figuresInline &&
+            'compact:gap-[6px] tight:flex-wrap tight:gap-y-0',
         )}>
         {collapsible ? (
           <button
@@ -970,7 +971,7 @@ export function BlockShell({
             onClick={fold.toggle}
             className={cn(
               'flex min-h-[36px] min-w-0 flex-1 items-center gap-[8px] rounded-md text-left text-[13px] font-normal focus-outline',
-              figuresInline && 'compact:gap-[6px]',
+              figuresInline && 'compact:gap-[6px] tight:flex-auto',
             )}>
             {identity}
           </button>
@@ -978,7 +979,8 @@ export function BlockShell({
           <div
             className={cn(
               'flex min-w-0 flex-1 items-center gap-[8px]',
-              figuresInline && 'compact:gap-[6px]',
+              figuresInline &&
+                'compact:gap-[6px] tight:min-h-[36px] tight:flex-auto',
             )}>
             {identity}
           </div>

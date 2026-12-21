@@ -2449,6 +2449,17 @@ describe('CallBlock', () => {
     expect(role?.className.split(/\s+/)).toEqual(
       expect.arrayContaining(['min-w-0', 'shrink-[100]', 'overflow-hidden']),
     );
+    expect(
+      role?.className.split(/\s+/),
+      'in a tight column the role goes whole to a clipped second line rather than to a sliver',
+    ).toEqual(expect.arrayContaining(['tight:grow', 'tight:basis-[4em]']));
+    expect(role?.parentElement?.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        'tight:h-[1lh]',
+        'tight:flex-wrap',
+        'tight:overflow-hidden',
+      ]),
+    );
   });
 
   it('opens the CALLEE conversation’s full readout from the footer ring — plan limits included', async () => {

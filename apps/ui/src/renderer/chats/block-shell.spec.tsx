@@ -940,6 +940,32 @@ describe('BlockShell figures', () => {
     ).toContain('compact:[&_svg]:hidden');
   });
 
+  it('moves inline figures under the title in a tight column only when they do not fit beside it', () => {
+    act(() =>
+      root.render(
+        <BlockShell
+          eyebrow="Team"
+          eyebrowIcon={<span />}
+          title="Team activity"
+          figuresInline
+          figures={<span>total</span>}>
+          <p>body</p>
+        </BlockShell>,
+      ),
+    );
+
+    const header = container.querySelector('[data-slot="block-header"]')!;
+    expect(header.className).toContain('tight:flex-wrap');
+    expect(header.className).toContain('tight:gap-y-0');
+    const identity = header.firstElementChild!;
+    expect(identity.className).toContain('tight:flex-auto');
+    expect(identity.className).toContain('tight:min-h-[36px]');
+    expect(identity.className).not.toContain('basis-full');
+    expect(
+      container.querySelector('[data-slot="block-figures"]')?.className,
+    ).toContain('tight:min-h-[28px]');
+  });
+
   it('right-aligns the figures on a phone when no state mark stands beside them', () => {
     act(() =>
       root.render(

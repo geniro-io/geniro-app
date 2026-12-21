@@ -1082,7 +1082,8 @@ export function CallActivityBlock({
 }
 
 /** In a call row's muted line the callee's role gives way before the words saying what the call does. */
-const ROLE_YIELDS_FIRST = 'flex min-w-0 shrink-[100] overflow-hidden';
+const ROLE_YIELDS_FIRST =
+  'flex min-w-0 shrink-[100] overflow-hidden tight:grow tight:basis-[4em]';
 
 /**
  * What follows the callee in a call row's muted line. Its width never depends
@@ -1093,7 +1094,8 @@ const CALL_LINE_REST = 'flex min-w-[40%] flex-[1_1_0%] items-center';
 /** On a phone what the callee is doing takes a line of its own under who was called, so neither costs the other its room. */
 const STANDING_BELOW_ON_PHONE = {
   detail: 'compact:flex-col compact:items-start compact:gap-[2px]',
-  identity: 'contents compact:flex compact:max-w-full compact:min-w-0',
+  identity:
+    'contents compact:flex compact:max-w-full compact:min-w-0 tight:h-[1lh] tight:flex-wrap tight:overflow-hidden',
   rest: 'compact:w-full compact:flex-none',
   lead: 'compact:hidden',
 };

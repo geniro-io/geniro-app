@@ -40,6 +40,15 @@ export type LessonScope = LessonMemoryTarget['scope'];
 export type LessonDedupVerdict = LessonDedup['verdict'];
 export type LessonMoveUpPlace = 'memory_index';
 
+/**
+ * Where the entry a refining or broken-again lesson names is filed against the
+ * scope the lesson aims at, as the daemon says: `same` offers Update rule and
+ * Move up, `other` only Save. Until it answers a card is `checking` and offers
+ * neither, and when it cannot be asked it is `unknown`: Save is always valid,
+ * an Update that would be refused is not.
+ */
+export type LessonEntryScope = 'same' | 'other' | 'checking' | 'unknown';
+
 /** One proposed lesson as the card draws it. */
 export interface LessonView {
   id: string;
@@ -142,6 +151,11 @@ export interface LessonsCardProps {
    * already in the memory index; a lesson it does not name reads `moveUpOf`.
    */
   moveUps?: Readonly<Record<string, LessonMoveUpPlace | null>> | null;
+  /**
+   * Whether the entry each lesson names is filed in the scope it aims at,
+   * which only the daemon can tell; a lesson this does not name reads `same`.
+   */
+  entryScopes?: Readonly<Record<string, LessonEntryScope>> | null;
   onSave?: (proposalId: string, request: LessonSaveRequest) => Promise<void>;
   onReject?: (proposalId: string, reason: string | null) => Promise<void>;
   onUpdateRule?: (proposalId: string, edit: LessonRuleEdit) => Promise<void>;
@@ -498,6 +512,14 @@ function pickerGroups(choices: readonly TargetChoice[]): MenuGroup[] {
  * index, the least-reaching step; the project's instructions stay a target in
  * the menu. Twin of the daemon's `moveUpOf`.
  */
+export function namesMemoryEntry(lesson: LessonView): boolean {
+  return (
+    lesson.dedup.verdict !== 'new' &&
+    lesson.dedup.handle !== null &&
+    lesson.target.kind === 'memory'
+  );
+}
+
 export function moveUpOf(lesson: LessonView): LessonMoveUpPlace | null {
   if (
     lesson.dedup.verdict !== 'broken_again' ||
@@ -509,17 +531,23 @@ export function moveUpOf(lesson: LessonView): LessonMoveUpPlace | null {
   return 'memory_index';
 }
 
-function dedupLabel(dedup: LessonView['dedup']): string {
-  switch (dedup.verdict) {
-    case 'new':
-      return 'New';
-    case 'refines':
-      return dedup.handle === null ? 'Refines' : `Refines ${dedup.handle}`;
-    case 'broken_again':
-      return dedup.handle === null
-        ? 'Broken again'
-        : `Broken again ${dedup.handle}`;
-  }
+function dedupLabel(
+  dedup: LessonView['dedup'],
+  entryOtherScope: boolean,
+): string {
+  const label = ((): string => {
+    switch (dedup.verdict) {
+      case 'new':
+        return 'New';
+      case 'refines':
+        return dedup.handle === null ? 'Refines' : `Refines ${dedup.handle}`;
+      case 'broken_again':
+        return dedup.handle === null
+          ? 'Broken again'
+          : `Broken again ${dedup.handle}`;
+    }
+  })();
+  return entryOtherScope ? `${label} (another scope)` : label;
 }
 
 function footerText(view: LessonsReflectionView, look: LessonsLook): string {
@@ -610,6 +638,7 @@ export function LessonsCard({
   places = EVERY_PLACE,
   readDocuments = null,
   moveUps = null,
+  entryScopes = null,
   onSave,
   onReject,
   onUpdateRule,
@@ -680,6 +709,7 @@ export function LessonsCard({
                 ? (moveUps[lesson.id] ?? null)
                 : moveUpOf(lesson)
             }
+            entryScope={entryScopes?.[lesson.id] ?? 'same'}
             readDocuments={readDocuments}
             onSave={onSave}
             onReject={onReject}
@@ -1252,6 +1282,29 @@ function actionGroups(
   ];
 }
 
+/**
+ * A label that keeps the room of the one it may turn into, so a button whose
+ * action is still being checked does not change size when the answer comes.
+ */
+function ReservedLabel({
+  label,
+  reserve,
+}: {
+  label: string;
+  reserve: string | null;
+}): React.JSX.Element {
+  if (reserve === null) {
+    return <>{label}</>;
+  }
+  return (
+    <span
+      data-reserve={reserve}
+      className="inline-flex flex-col items-center whitespace-nowrap after:invisible after:block after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]">
+      {label}
+    </span>
+  );
+}
+
 function MetaDot(): React.JSX.Element {
   return <span aria-hidden="true">·</span>;
 }
@@ -1267,7 +1320,8 @@ function MetaDot(): React.JSX.Element {
 export function LessonRow({
   lesson,
   places,
-  moveUp,
+  moveUp: offeredMoveUp,
+  entryScope = 'same',
   readDocuments = null,
   source = null,
   onSave,
@@ -1282,6 +1336,8 @@ export function LessonRow({
   lesson: LessonView;
   places: LessonPlaces;
   moveUp: LessonMoveUpPlace | null;
+  /** Where the entry the lesson names is filed; only `same` offers Update rule and Move up, and `checking` holds the primary action. */
+  entryScope?: LessonEntryScope;
   /** How the project's instructions would stand with this lesson's line, where the daemon measured it. */
   instructionsRoom?: LessonInstructionsRoom | null;
   readDocuments?: LessonDocumentsReader | null;
@@ -1297,15 +1353,23 @@ export function LessonRow({
 }): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const namesEntry = namesMemoryEntry(lesson);
+  const entryKnown = !namesEntry || entryScope === 'same';
+  const checking = namesEntry && entryScope === 'checking';
+  const moveUp = entryKnown ? offeredMoveUp : null;
   const refines =
-    lesson.dedup.verdict === 'refines' && lesson.target.kind === 'memory';
-  const [choice, setChoice] = useState(() =>
-    refines
+    lesson.dedup.verdict === 'refines' &&
+    lesson.target.kind === 'memory' &&
+    entryKnown;
+  const offered = `${refines ? 'update' : ''}|${moveUp ?? ''}`;
+  const [picked, setPicked] = useState<string | null>(null);
+  const choice =
+    picked ??
+    (refines
       ? UPDATE_CHOICE
       : moveUp !== null
         ? MOVE_UP_CHOICE
-        : targetKey(lesson.target),
-  );
+        : targetKey(lesson.target));
   const [documents, setDocuments] = useState<
     readonly LessonKnowledgeDocument[] | null
   >(null);
@@ -1318,7 +1382,14 @@ export function LessonRow({
   const [request, setRequest] = useState<
     'save' | 'update' | 'moveUp' | 'reject' | null
   >(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    message: string;
+    offered: string;
+  } | null>(null);
+  const error =
+    failure !== null && failure.offered === offered ? failure.message : null;
+  const setError = (message: string | null): void =>
+    setFailure(message === null ? null : { message, offered });
   const vouch = useVouch(setError);
   const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
   const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
@@ -1337,7 +1408,8 @@ export function LessonRow({
         ? 'moveUp'
         : 'save';
   const destination =
-    choice === MOVE_UP_CHOICE && moveUp === null
+    (choice === MOVE_UP_CHOICE && moveUp === null) ||
+    (choice === UPDATE_CHOICE && updateLabel === null)
       ? targetKey(lesson.target)
       : choice;
   const selected = usable.find((option) => option.key === destination);
@@ -1457,13 +1529,20 @@ export function LessonRow({
       : action === 'moveUp'
         ? MOVE_UP_LABEL
         : `Save to ${selected?.label ?? targetWords(lesson.target, places)}`;
+  const candidateLabel = !namesEntry
+    ? null
+    : lesson.dedup.verdict === 'refines'
+      ? `Update ${lesson.dedup.handle}`
+      : MOVE_UP_LABEL;
+  const targetLine =
+    action === 'save' ? selected?.label : targetWords(lesson.target, places);
   const primaryHandler =
     action === 'update'
       ? onUpdateRule
       : action === 'moveUp'
         ? onMoveUp
         : onSave;
-  const primaryBusy = request === action;
+  const primaryBusy = request === action || checking;
   const primaryDisabled =
     !primaryBusy &&
     (busy ||
@@ -1498,10 +1577,14 @@ export function LessonRow({
         onClick={runPrimary}
         onSelect={(next) => {
           vouch.drop();
-          setChoice(next);
+          setPicked(next);
+          setError(null);
         }}
         onMenuOpen={loadDocuments}>
-        {compact && action === 'save' ? 'Save' : outcomeLabel}
+        <ReservedLabel
+          label={compact && action === 'save' ? 'Save' : outcomeLabel}
+          reserve={candidateLabel}
+        />
       </SplitButton>
     </MenuAnchorContext.Provider>
   );
@@ -1527,7 +1610,7 @@ export function LessonRow({
               title="The lesson stays waiting here until you save or reject it."
               onClick={() => {
                 vouch.drop();
-                setChoice(wayOut.key);
+                setPicked(wayOut.key);
                 perform('save', wayOut);
               }}>
               {`Save to ${wayOut.label} instead`}
@@ -1704,7 +1787,7 @@ export function LessonRow({
           {lesson.dedup.verdict === 'new' ? null : (
             <>
               <MetaDot />
-              <span>{dedupLabel(lesson.dedup)}</span>
+              <span>{dedupLabel(lesson.dedup, entryScope === 'other')}</span>
             </>
           )}
           <MetaDot />
@@ -1779,7 +1862,17 @@ export function LessonRow({
           <p className={LESSON_TITLE_CLASS}>{lesson.title}</p>
           <div className="ml-auto flex shrink-0 items-center gap-1">
             {primary}
-            {action === 'moveUp' ? null : (
+            {action === 'moveUp' ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-hidden="true"
+                tabIndex={-1}
+                disabled
+                className="invisible">
+                Edit
+              </Button>
+            ) : (
               <Button
                 size="sm"
                 variant="ghost"
@@ -1801,8 +1894,8 @@ export function LessonRow({
         </div>
         <LessonWhy lesson={lesson} onShowInThread={onShowInThread} />
         {placement}
-        {action === 'save' && selected && (
-          <p className="m-0 text-xs text-muted-foreground">{selected.label}</p>
+        {targetLine !== undefined && (
+          <p className="m-0 text-xs text-muted-foreground">{targetLine}</p>
         )}
         {errorPart}
       </div>
@@ -1823,7 +1916,7 @@ export function LessonRow({
         {lesson.dedup.verdict === 'new' ? null : (
           <>
             <MetaDot />
-            <span>{dedupLabel(lesson.dedup)}</span>
+            <span>{dedupLabel(lesson.dedup, entryScope === 'other')}</span>
           </>
         )}
       </div>

@@ -87,6 +87,7 @@ function proposal(id: string): LessonProposal {
     places: PROJECT_PLACES,
     instructionsRoom: null,
     moveUp: null,
+    entryOtherScope: false,
     undoable: false,
     memoryPending: false,
     sourceExists: true,

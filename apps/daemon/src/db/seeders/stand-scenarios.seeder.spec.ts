@@ -44,6 +44,7 @@ import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command
 import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
+import { Memory } from '../../v1/memory/entity/memory.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
@@ -2315,7 +2316,7 @@ describe('StandScenariosSeeder', () => {
       expect(textOf(reply as Item)).toBe('Notes are ready for review.');
     });
 
-    it('holds three lessons waiting for review, from two threads', async () => {
+    it('holds six lessons waiting for review, from three threads', async () => {
       await seed(['command-center']);
       const lessons = await db.em
         .fork()
@@ -2324,8 +2325,63 @@ describe('StandScenariosSeeder', () => {
         'proposed',
         'proposed',
         'proposed',
+        'proposed',
+        'proposed',
+        'proposed',
       ]);
-      expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(2);
+      expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(3);
+    });
+
+    it('holds a global lesson that refines a project entry, the shape whose Update rule is refused', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      const lesson = await em.findOneOrFail(LessonProposal, {
+        id: `${PREFIX}cc-lesson-bulk-removal`,
+      });
+      const entry = await em.findOneOrFail(Memory, { handle: 957 });
+
+      expect(JSON.parse(lesson.target)).toMatchObject({ scope: 'global' });
+      expect(JSON.parse(lesson.dedup)).toEqual({
+        verdict: 'refines',
+        handle: 'm957',
+      });
+      expect(entry.projectId).toBe(lesson.projectId);
+    });
+
+    it('draws its lessons as one card in the thread they came from, under the ids of their rows, with the entry each names', async () => {
+      await seed(['command-center']);
+      const em = db.em.fork();
+      const lessons = await em.find(LessonProposal, {
+        sourceRunId: `${PREFIX}cc-lessons`,
+      });
+      const card = (await itemsOf(`${PREFIX}cc-lessons`)).find(
+        (row) => row.kind === 'lessons',
+      );
+      const proposals = JSON.parse(card!.payload).proposals as {
+        id: string;
+        dedup: { verdict: string; handle: string };
+      }[];
+
+      expect(lessons).toHaveLength(3);
+      expect(proposals.map((proposal) => proposal.id).sort()).toEqual(
+        lessons.map((lesson) => lesson.id).sort(),
+      );
+      expect(
+        proposals.map((proposal) => [
+          proposal.dedup.verdict,
+          proposal.dedup.handle,
+        ]),
+      ).toEqual([
+        ['refines', 'm957'],
+        ['refines', 'm958'],
+        ['broken_again', 'm959'],
+      ]);
+      const entries = await em.find(Memory, {
+        handle: { $in: [957, 958, 959] },
+      });
+      expect(entries.map((entry) => entry.handle).sort()).toEqual([
+        957, 958, 959,
+      ]);
     });
 
     it('opens a cursor sign-in notice on the manager chat that nothing has resolved', async () => {

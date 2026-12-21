@@ -55,6 +55,7 @@ function proposal(
     places: PROJECT_PLACES,
     instructionsRoom: null,
     moveUp: null,
+    entryOtherScope: false,
     undoable: false,
     memoryPending: false,
     sourceExists: true,
@@ -439,6 +440,29 @@ describe('LessonProposalRow row layout', () => {
       expect.objectContaining({ proposalId: 'p-1' }),
     );
     expect(api.saveLesson).not.toHaveBeenCalled();
+  });
+
+  it('offers Save, not Update, when the entry a refines lesson names is filed in another scope', async () => {
+    const api = lessonsApiMock([]);
+    const row = await renderRow(api, 'row', {
+      dedup: { verdict: 'refines', handle: 'm12' },
+      entryOtherScope: true,
+    });
+
+    expect(() => buttonNamed(row, 'Update')).toThrow();
+    expect(row.textContent).toContain('Refines m12 (another scope)');
+    const actions = await memoryRowActions(row);
+    expect(actions.some((label) => label.startsWith('Update'))).toBe(false);
+    expect(actions).toContain('Save to Memory · global');
+    await press(buttonNamed(row, 'Save'));
+
+    expect(api.saveLesson).toHaveBeenCalledWith({
+      proposalId: 'p-1',
+      saveLessonDto: {
+        target: { kind: 'memory', scope: 'project', type: 'feedback' },
+      },
+    });
+    expect(api.updateLessonRule).not.toHaveBeenCalled();
   });
 
   it('moves a broken-again lesson up into the memory index from the row’s Move up button', async () => {

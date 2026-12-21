@@ -201,6 +201,7 @@ export function LessonProposalRow({
         lesson={lessonOf(proposal)}
         places={proposal.places}
         moveUp={proposal.moveUp}
+        entryScope={proposal.entryOtherScope ? 'other' : 'same'}
         instructionsRoom={proposal.instructionsRoom}
         readDocuments={readDocuments}
         source={source}

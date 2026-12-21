@@ -1,0 +1,52 @@
+# Commits marked by team members
+
+When a Geniro team works on your repository, every commit its members make can say which member made it. You keep your name on your history; the member is named beside you.
+
+## What a marked commit looks like
+
+By default (**Co-author**), you stay the commit's author and committer, and the member is added as a co-author:
+
+```
+feat(ui): add the commits list
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>
+```
+
+The first trailer is written by the agent's own CLI and Geniro leaves it alone. The second one is Geniro's.
+
+## Modes
+
+Settings → **Git & commits** picks one of three modes. A project's own choice (its page → Settings) wins over the team's (the team's page), and the team's wins over Settings.
+
+| Mode | Author | Committer | Message |
+| --- | --- | --- | --- |
+| **Off** | you | you | as the agent wrote it |
+| **Co-author** (default) | you | you | plus one `Co-authored-by` line for the member |
+| **Author** | the member | you | as the agent wrote it |
+
+- **Co-author** changes nothing about who is accountable: signatures, DCO sign-offs and CLA checks keep working as they do for your own commits.
+- **Author** shows the member at the top of the commit on GitHub and in your git client, but repositories that check DCO sign-offs, CLAs or commit authors may refuse those commits, and GitHub's squash merge lists every member again as a co-author of the squashed commit.
+- **Add CLI and model line** (off by default) adds `Geniro-Agent: claude · Opus 5.5` too, for history read outside Geniro.
+
+A team run takes the settings in force when it starts; a change applies to team runs started after it. Commits you make yourself, chats that are not team runs and old commits are never touched, and Geniro never writes your git config.
+
+## The name and the address
+
+- The name follows a template, `{name} ({team})` by default; `{agent}` and `{model}` are offered too. Commit linters cap a trailer line at 100 characters, so a long line drops the team name first, then shortens the member's name; the address is never cut. The Settings preview shows the exact lines and their length.
+- The address is `<member>.<team>@agents.geniro.invalid` by default. `.invalid` is a reserved name that never belongs to anyone, so no one can claim your history through it, and it shows no avatar outside Geniro.
+- Nothing of yours beyond the member's and the team's names, and an address you chose, goes into a commit.
+
+## Avatars
+
+Inside Geniro, a member's commits show its own face: the picture or emoji you gave it, else its initials. The changes screen lists each group's commits with a filter by member, a pull request card shows the faces of the members who committed to it, and a team's Statistics count each member's commits.
+
+Outside Geniro, an avatar comes from the commit's address:
+
+- **GitHub** links an address only to an account that verified it, or to a GitHub App's bot address. To give a member a face on GitHub, create a GitHub App for it and set the member's **Commit address** (the member's sheet on the team page) to the App's bot address, `<bot id>+<app name>[bot]@users.noreply.github.com`; its commits then show the App's logo.
+- **Gravatar** (GitLab, many git clients) shows the picture registered for an address, and registering one needs a mailbox. Set the member's **Commit address** to an address on your own domain that receives mail, and register it at Gravatar.
+- **GitKraken** shows the GitHub avatar when its GitHub integration is on, else the Gravatar, else a generated pattern; Preferences → UI → "Display author initials" shows initials instead.
+
+## What is not marked
+
+A commit made through an absolute `/usr/bin/git` path or by a program that does not run `git`, merges and cherry-picks in the co-author mode, and commits made by monitors, buttons or plain chats.

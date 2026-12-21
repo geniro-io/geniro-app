@@ -1,0 +1,5 @@
+### New
+
+- **Teams:** commits a team member makes name that member
+
+  Each commit gets a `Co-authored-by` line naming the member, while you stay the author; Settings → Git & commits can make the member the author instead or turn it off, and a project or a team can choose its own. The changes screen lists every group's commits with the member's face and a filter by member, a pull request card shows who committed to it, and a team's statistics count each member's commits.

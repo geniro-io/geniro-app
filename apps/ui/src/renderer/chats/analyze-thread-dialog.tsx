@@ -511,6 +511,7 @@ export function AnalyzeThreadDialog({
               variant="outline"
               size="sm"
               disabled={starting || macOnly}
+              caption={macOnly ? ON_YOUR_MAC : undefined}
               onClick={() =>
                 browse((chosen) => {
                   setFolder(chosen);
@@ -519,11 +520,6 @@ export function AnalyzeThreadDialog({
               }>
               <FolderOpen className="size-3.5" aria-hidden />
               Choose a folder…
-              {macOnly ? (
-                <span className="ml-[2px] text-muted-foreground">
-                  {ON_YOUR_MAC}
-                </span>
-              ) : null}
             </Button>
             <span className="text-[12px] text-muted-foreground">
               {team === null

@@ -1178,7 +1178,12 @@ export function Menu({
                       {item.hint !== undefined ? (
                         <span
                           data-slot="menu-item-hint"
-                          className="shrink-0 text-[12px]/[16px] text-hint">
+                          className={cn(
+                            'shrink-0 text-[12px]/[16px]',
+                            item.disabled
+                              ? 'text-muted-foreground'
+                              : 'text-hint',
+                          )}>
                           {item.hint}
                         </span>
                       ) : null}

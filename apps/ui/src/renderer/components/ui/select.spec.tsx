@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../../__tests__/mount-into-document';
-import { Select } from './select';
+import { Select, type SelectGroup } from './select';
 
 const narrow = vi.hoisted(() => ({ phone: false }));
 vi.mock('../use-narrow-viewport', () => ({
@@ -192,6 +192,49 @@ describe('Select’s field look', () => {
 describe('Select on a narrow viewport', () => {
   afterEach(() => {
     narrow.phone = false;
+  });
+
+  it('draws each row’s hint in the sheet as the menu does, a greyed row’s included', () => {
+    narrow.phone = true;
+    const groups: SelectGroup[] = [
+      {
+        items: [
+          { value: 'main', label: 'main', hint: 'in geniro-app' },
+          { value: 'dev', label: 'dev' },
+          {
+            value: 'browse',
+            label: 'Choose a folder…',
+            hint: 'On your Mac',
+            disabled: true,
+            action: true,
+          },
+        ],
+      },
+    ];
+    const el = render(
+      <Select
+        groups={groups}
+        value="main"
+        onValueChange={() => {}}
+        aria-label="Folder"
+      />,
+    );
+
+    open(el);
+
+    const rows = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="bottom-sheet"] [role="option"]',
+      ),
+    ];
+    expect(
+      rows.map(
+        (row) =>
+          row.querySelector('[data-slot="bottom-sheet-option-hint"]')
+            ?.textContent ?? null,
+      ),
+    ).toEqual(['in geniro-app', null, 'On your Mac']);
+    expect(rows[2]!.disabled).toBe(true);
   });
 
   it('opens the bottom sheet options instead of the menu', () => {

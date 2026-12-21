@@ -414,16 +414,12 @@ export const GroupHeader = memo(function GroupHeader({
                 <Button
                   type="button"
                   variant="outline"
-                  className="mt-2 w-full justify-start gap-2 px-2 text-xs max-sm:h-touch"
+                  className="mt-2 w-full justify-start gap-2 px-2 text-xs max-sm:h-touch [&_[data-slot=button-caption]]:ml-auto"
                   disabled={macOnly}
+                  caption={macOnly ? ON_YOUR_MAC : undefined}
                   onClick={() => onCommand(group.id, { kind: 'auto-folder' })}>
                   <FolderOpen className="size-3.5 shrink-0" />
                   Choose folder…
-                  {macOnly ? (
-                    <span className="ml-auto text-muted-foreground">
-                      {ON_YOUR_MAC}
-                    </span>
-                  ) : null}
                 </Button>
               ) : (
                 <div className="mt-2 flex items-center gap-1">

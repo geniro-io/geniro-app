@@ -5,6 +5,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../../__tests__/mount-into-document';
+import { contrast, rgbOf, THEMES } from '../../__tests__/theme-contrast';
 import { closeOverlays } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
@@ -63,6 +64,74 @@ describe('BottomSheetOptions', () => {
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(onSelect).toHaveBeenCalledWith('month');
   });
+});
+
+describe('BottomSheetOptions — hints', () => {
+  const HINTED = [
+    { value: 'here', label: 'Here', hint: 'in geniro-app' },
+    {
+      value: 'browse',
+      label: 'Choose a folder…',
+      hint: 'On your Mac',
+      disabled: true,
+    },
+    { value: 'plain', label: 'Plain' },
+  ];
+
+  it('draws a row’s hint at its right, in the muted ink, and no hint for a row without one', () => {
+    const el = render(
+      <BottomSheetOptions options={HINTED} value="here" onSelect={() => {}} />,
+    );
+
+    const rows = [...el.querySelectorAll('[role="option"]')];
+    const hints = rows.map((row) =>
+      row.querySelector('[data-slot="bottom-sheet-option-hint"]'),
+    );
+    expect(hints.map((hint) => hint?.textContent ?? null)).toEqual([
+      'in geniro-app',
+      'On your Mac',
+      null,
+    ]);
+    expect(hints[0]!.className.split(/\s+/)).toContain('text-muted-foreground');
+    expect(rows[1]!.lastElementChild).toBe(hints[1]);
+    expect(rows[0]!.lastElementChild!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('dims a disabled row’s label and never its hint, so the hint is not under an opacity', () => {
+    const el = render(
+      <BottomSheetOptions options={HINTED} value="here" onSelect={() => {}} />,
+    );
+
+    const row = el.querySelectorAll<HTMLButtonElement>('[role="option"]')[1]!;
+    expect(row.disabled).toBe(true);
+    expect(row.className).not.toMatch(/(^|\s)(disabled:)?opacity-/);
+    const [label, hint] = [...row.children];
+    expect(label!.className).toContain('group-disabled/option:opacity-45');
+    expect(hint!.className).not.toMatch(/opacity/);
+  });
+
+  it('keeps a long hint from taking the row from its label', () => {
+    const el = render(
+      <BottomSheetOptions options={HINTED} value="here" onSelect={() => {}} />,
+    );
+
+    const hint = el.querySelector('[data-slot="bottom-sheet-option-hint"]')!;
+    expect(hint.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['max-w-[45%]', 'shrink-0', 'truncate']),
+    );
+  });
+
+  it.each(THEMES)(
+    '%s: the hint ink reads at 4.5:1 or more on the sheet and on the chosen row',
+    (theme) => {
+      const ink = rgbOf(theme, '--muted-foreground');
+
+      expect(contrast(ink, rgbOf(theme, '--card'))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(ink, rgbOf(theme, '--accent'))).toBeGreaterThanOrEqual(
+        4.5,
+      );
+    },
+  );
 });
 
 describe('BottomSheet', () => {

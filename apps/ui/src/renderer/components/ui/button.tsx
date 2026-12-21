@@ -72,6 +72,7 @@ function Button({
   asChild = false,
   busy = false,
   busyLabel,
+  caption,
   disabled,
   children,
   onClick,
@@ -94,12 +95,20 @@ function Button({
      * the two and never narrower than at rest.
      */
     busyLabel?: React.ReactNode;
+    /**
+     * Muted words after the label that say why the button is withheld ("On
+     * your Mac"). A disabled button dims as a whole, which would take the
+     * caption below readable contrast, so a captioned one dims its label
+     * and icon and leaves the caption at full strength.
+     */
+    caption?: React.ReactNode;
     /** False drops the phone's 40px press box of a `default`, `sm` or `lg` button. */
     reach?: boolean;
   }): React.JSX.Element {
   const Comp = asChild ? Slot : 'button';
   const spinning = busy && !asChild;
   const holdsPress = spinning && disabled !== true;
+  const captioned = caption !== undefined && caption !== null && !spinning;
   return (
     <Comp
       data-slot="button"
@@ -118,11 +127,23 @@ function Button({
         reach &&
           REACHING_SIZES.has(size ?? 'default') &&
           PHONE_TOUCH_REACH_TALL_CLASS,
+        captioned && 'group/button disabled:opacity-100',
         className,
         spinning && busyLabel === undefined && 'relative',
       )}
       {...props}>
-      {!spinning ? (
+      {captioned ? (
+        <>
+          <span
+            data-slot="button-label"
+            className="inline-flex items-center gap-[6px] group-disabled/button:opacity-45">
+            {children}
+          </span>
+          <span data-slot="button-caption" className="text-muted-foreground">
+            {caption}
+          </span>
+        </>
+      ) : !spinning ? (
         children
       ) : busyLabel === undefined ? (
         <>

@@ -575,6 +575,31 @@ describe('Menu', () => {
       'ACP',
     );
   });
+
+  it('keeps a greyed row’s hint in the muted ink, and a live row’s in the hint ink', () => {
+    const el = open([
+      {
+        items: [
+          { value: 'cursor', label: 'Cursor', hint: 'ACP' },
+          {
+            value: 'browse',
+            label: 'Choose a folder…',
+            hint: 'On your Mac',
+            disabled: true,
+          },
+        ],
+      },
+    ]);
+
+    const [live, greyed] = [
+      ...el.querySelectorAll('[data-slot="menu-item-hint"]'),
+    ].map((hint) => hint.className.split(/\s+/));
+    expect(live).toContain('text-hint');
+    expect(live).not.toContain('text-muted-foreground');
+    expect(greyed).toContain('text-muted-foreground');
+    expect(greyed).not.toContain('text-hint');
+    expect(greyed!.some((name) => name.includes('opacity'))).toBe(false);
+  });
 });
 
 describe('Menu — the second level', () => {

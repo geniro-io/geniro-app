@@ -71,14 +71,12 @@ export function TeamsLibrary({
                   : cn('gap-[6px] max-sm:px-0', PHONE_TOUCH_TILE_CLASS)
               }
               disabled={macOnly}
+              caption={macOnly ? ON_YOUR_MAC : undefined}
               onClick={onImport}>
               <Upload aria-hidden="true" className="size-[14px] shrink-0" />
               <span className={macOnly ? undefined : 'max-sm:sr-only'}>
                 Import
               </span>
-              {macOnly ? (
-                <span className="text-muted-foreground">{ON_YOUR_MAC}</span>
-              ) : null}
             </Button>
             {hasTeams ? <NewTeamButton onNew={onNew} iconOnPhone /> : null}
           </>

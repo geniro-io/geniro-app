@@ -190,4 +190,60 @@ describe('Button', () => {
     expect(button.hasAttribute('aria-busy')).toBe(false);
     expect(button.disabled).toBe(false);
   });
+
+  describe('caption', () => {
+    it('dims the label and icon of a disabled button but not its caption', () => {
+      ({ root, container } = openRoot());
+      act(() => {
+        root!.render(
+          <Button disabled caption="On your Mac">
+            <svg />
+            Choose folder…
+          </Button>,
+        );
+      });
+      const button = container.querySelector('button')!;
+      const label = button.querySelector('[data-slot="button-label"]')!;
+      const caption = button.querySelector('[data-slot="button-caption"]')!;
+
+      const own = button.className.split(/\s+/);
+      expect(own).toContain('disabled:opacity-100');
+      expect(own).not.toContain('disabled:opacity-45');
+      expect(own).toContain('group/button');
+      expect(label.className).toContain('group-disabled/button:opacity-45');
+      expect(label.textContent).toBe('Choose folder…');
+      expect(label.querySelector('svg')).not.toBeNull();
+      expect(caption.textContent).toBe('On your Mac');
+      expect(caption.className.split(/\s+/)).toContain('text-muted-foreground');
+      expect(caption.className).not.toContain('opacity');
+      expect(label.nextElementSibling).toBe(caption);
+    });
+
+    it('is a plain button without one: the whole button dims and nothing is wrapped', () => {
+      ({ root, container } = openRoot());
+      act(() => {
+        root!.render(<Button disabled>Choose folder…</Button>);
+      });
+      const button = container.querySelector('button')!;
+
+      expect(button.className.split(/\s+/)).toContain('disabled:opacity-45');
+      expect(button.querySelector('[data-slot="button-label"]')).toBeNull();
+      expect(button.querySelector('[data-slot="button-caption"]')).toBeNull();
+      expect(button.textContent).toBe('Choose folder…');
+    });
+
+    it('draws no caption while busy, where the spinner stands over the label', () => {
+      ({ root, container } = openRoot());
+      act(() => {
+        root!.render(
+          <Button busy caption="On your Mac">
+            Save
+          </Button>,
+        );
+      });
+      const button = container.querySelector('button')!;
+
+      expect(button.querySelector('[data-slot="button-caption"]')).toBeNull();
+    });
+  });
 });

@@ -1193,14 +1193,14 @@ export const RecommendationItemSchema = z.object({
     .enum(INSTRUCTION_FINDINGS)
     .optional()
     .describe(
-      "A team item from the review of the team's instruction text: duplicate (the same rule twice, reworded or in another language included), verbose (words that change nothing), stale (names what is gone), contradiction (two rules that cannot both be followed), audience (a rule reaching members it is not for) or language (text not in English)",
+      "A team item from the review of the team's instruction text: duplicate (the same rule twice, reworded or in another language included), verbose (words that change nothing), stale (names what is gone), contradiction (two rules that cannot both be followed), audience (a rule reaching members, or projects, it is not for) or language (text not in English)",
     ),
   sources: z
     .array(InstructionSourceSchema)
     .max(MAX_INSTRUCTION_SOURCES)
     .optional()
     .describe(
-      "An item with `finding`: every place it is read in the team's text, the copy that stays included — at least two for a duplicate or a contradiction",
+      "An item with `finding`: every place it is read in the team's text, the copy that stays included — at least two for a duplicate or a contradiction; on an overlay or project item with `movesWith`, the rule where the team has it",
     ),
   document: z
     .object({
@@ -1237,13 +1237,13 @@ export const RecommendationItemSchema = z.object({
     .optional()
     .describe('Knowledge items only: the document the item acts on'),
   movesWith: RecommendationIdSchema.optional().describe(
-    'Knowledge items only: the W-, R-, U-, P- or O- item on this card holding the other side of a move. The user selects the two together',
+    'The other side of a move, on this card: on a knowledge item, the W-, R-, U-, P- or O- item its text moves from or to; on an overlay or project item, the W- item that removes the rule it adds. The user selects the two together',
   ),
   evidence: z
     .array(RecommendationEvidenceSchema)
     .max(6)
     .describe(
-      "Rows of the analysed runs. [] only for an item with `finding` that the team's text alone shows: its `sources` are the evidence, and it claims no minutes or dollars",
+      "Rows of the analysed runs. [] only for an item with `finding` that the team's text alone shows, or the overlay or project item its rule moves to: its `sources` are the evidence, and it claims no minutes or dollars",
     ),
   addressesFlags: z
     .array(z.string().regex(/^F-[0-9a-f]{6}$/, 'a flag handle is F-<6 hex>'))

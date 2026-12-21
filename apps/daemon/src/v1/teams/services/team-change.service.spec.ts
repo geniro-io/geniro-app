@@ -86,6 +86,7 @@ describe('TeamChangeService', () => {
   let card: unknown;
   let applies: unknown[];
   let logged: TeamChangeLogRecord[];
+  let marks: { id: string; status: string }[];
   let overlayStore: TeamOverlayStoreService;
   let service: TeamChangeService;
   let measured: unknown[];
@@ -98,6 +99,7 @@ describe('TeamChangeService', () => {
     card = CARD;
     applies = [{ cardSeq: 3, ids: ['W-1', 'W-2'] }];
     logged = [];
+    marks = [];
     overlayStore = new TeamOverlayStoreService({ teamsDir: dir });
     measured = [];
     freshSessionBases = {
@@ -131,6 +133,13 @@ describe('TeamChangeService', () => {
                 }
               : null,
           ),
+        recommendationOutcomeRows: () =>
+          Promise.resolve([
+            {
+              seq: 9,
+              payload: JSON.stringify({ cardSeq: 3, outcomes: marks }),
+            },
+          ]),
       } as unknown as ItemDao,
       {
         for: (agent: string) => ({
@@ -151,6 +160,15 @@ describe('TeamChangeService', () => {
           logged.push(record);
           return Promise.resolve();
         },
+        idsWrittenBy: (chatRunId: string, cardSeq: number) =>
+          Promise.resolve(
+            logged
+              .filter(
+                (entry) =>
+                  entry.chatRunId === chatRunId && entry.cardSeq === cardSeq,
+              )
+              .flatMap((entry) => entry.recommendationIds),
+          ),
       } as unknown as TeamChangeLogDao),
       new TeamOverlayService(
         overlayStore,
@@ -834,6 +852,35 @@ describe('TeamChangeService', () => {
         },
       ]);
       expect((await store.get('dev-team')).team).toEqual(WF);
+    });
+
+    it('takes a rule out of the team only after its overlay half is written and marked applied', async () => {
+      card = {
+        ...CARD,
+        items: [
+          ...CARD.items.filter((entry) => entry.id !== 'O-1'),
+          {
+            ...CARD.items.find((entry) => entry.id === 'O-1')!,
+            movesWith: 'W-1',
+          },
+        ],
+      };
+      applies = [{ cardSeq: 3, ids: ['W-1', 'O-1'] }];
+
+      await expect(change()).resolves.toMatchObject({
+        error: 'MOVE_RULE_FIRST',
+      });
+      expect((await store.get('dev-team')).team).toEqual(WF);
+
+      await expect(overlaySave()).resolves.toMatchObject({ saved: true });
+      await expect(change()).resolves.toMatchObject({
+        error: 'MOVE_RULE_FIRST',
+      });
+      expect((await store.get('dev-team')).team).toEqual(WF);
+
+      marks = [{ id: 'O-1', status: 'applied' }];
+      await expect(change()).resolves.toMatchObject({ saved: true });
+      expect((await store.get('dev-team')).team).toEqual(FASTER);
     });
 
     it('refuses an id not in the newest Apply', async () => {

@@ -292,3 +292,120 @@ describe('moveOrderRefusal', () => {
     ).resolves.toMatchObject({ error: 'RECOMMENDATIONS_NOT_FOUND' });
   });
 });
+
+describe('moveOrderRefusal for a rule moving out of the team', () => {
+  const RULE_OUT = item({ id: 'W-1', target: 'team', location: 'team' });
+  const RULE_IN = item({
+    id: 'P-1',
+    target: 'project',
+    location: 'p1',
+    movesWith: 'W-1',
+  });
+  const apply = { cardSeq: CARD_SEQ, ids: ['W-1', 'P-1'] };
+  const logged =
+    (...ids: string[]) =>
+    async () =>
+      new Set(ids);
+
+  it.each([
+    ['nothing marked or logged', [], logged()],
+    ['the project half failed', [[{ id: 'P-1', status: 'failed' }]], logged()],
+    [
+      'the project half marked applied but never written',
+      [[{ id: 'P-1', status: 'applied' }]],
+      logged(),
+    ],
+    ['the project half written but not marked', [], logged('P-1')],
+  ])('keeps the rule in the team while %s', async (_name, marks, writes) => {
+    await expect(
+      moveOrderRefusal(
+        dao({ items: [RULE_OUT, RULE_IN], marks }),
+        'analysis',
+        apply,
+        ['W-1'],
+        undefined,
+        undefined,
+        writes,
+      ),
+    ).resolves.toMatchObject({ error: 'MOVE_RULE_FIRST' });
+  });
+
+  it('lets the rule leave the team once its new place is written and marked applied', async () => {
+    const writes = vi.fn(logged('P-1'));
+    await expect(
+      moveOrderRefusal(
+        dao({
+          items: [RULE_OUT, RULE_IN],
+          marks: [[{ id: 'P-1', status: 'applied' }]],
+        }),
+        'analysis',
+        apply,
+        ['W-1'],
+        undefined,
+        undefined,
+        writes,
+      ),
+    ).resolves.toBeNull();
+    expect(writes).toHaveBeenCalledWith('analysis', CARD_SEQ);
+  });
+
+  it('takes an overlay as the new place the same way', async () => {
+    const overlay = { ...RULE_IN, id: 'O-1', target: 'overlay' as const };
+    await expect(
+      moveOrderRefusal(
+        dao({ items: [RULE_OUT, overlay] }),
+        'analysis',
+        apply,
+        ['W-1'],
+        undefined,
+        undefined,
+        logged(),
+      ),
+    ).resolves.toMatchObject({ error: 'MOVE_RULE_FIRST' });
+  });
+
+  it('lets one write carry both halves at once, as a builder chat’s card does', async () => {
+    await expect(
+      moveOrderRefusal(
+        dao({ items: [RULE_OUT, RULE_IN] }),
+        'builder',
+        apply,
+        ['W-1', 'P-1'],
+        undefined,
+        undefined,
+        logged(),
+      ),
+    ).resolves.toBeNull();
+  });
+
+  it('keeps the rule when nothing can tell whether its new place was written', async () => {
+    await expect(
+      moveOrderRefusal(dao({ items: [RULE_OUT, RULE_IN] }), 'analysis', apply, [
+        'W-1',
+      ]),
+    ).resolves.toMatchObject({ error: 'MOVE_RULE_UNVERIFIED' });
+  });
+
+  it('still orders a knowledge move the old way beside it', async () => {
+    const doc = item({
+      id: 'K-1',
+      target: 'knowledge',
+      kind: 'add',
+      location: 'new',
+      change: 'The whole guide.',
+      document: { place: 'global', title: 'Guide', whenToRead: 'Starting.' },
+      movesWith: 'R-1',
+    });
+    await expect(
+      moveOrderRefusal(
+        dao({ items: [RULE_OUT, RULE_IN, item({}), doc] }),
+        'analysis',
+        { cardSeq: CARD_SEQ, ids: ['R-1', 'K-1', 'W-1', 'P-1'] },
+        ['R-1'],
+        undefined,
+        undefined,
+        logged(),
+      ),
+    ).resolves.toMatchObject({ error: 'MOVE_DOCUMENT_FIRST' });
+  });
+});

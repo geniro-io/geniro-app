@@ -291,6 +291,7 @@ export class TeamProposalService {
         ids,
         em,
         this.knowledge,
+        (chatRunId, cardSeq) => this.changeLog.idsWrittenBy(chatRunId, cardSeq),
       ));
     if (refusal !== null) {
       return { ok: false, code: refusal.error, message: refusal.message };
@@ -320,6 +321,20 @@ export class TeamProposalService {
         ok: false,
         code: 'OTHER_PROJECT',
         message: `${elsewhere.join(', ')} ${elsewhere.length === 1 ? 'was' : 'were'} not filed about the project this card changes`,
+      };
+    }
+    const half = card.items.find(
+      (item) =>
+        (item.target === 'project' || item.target === 'overlay') &&
+        item.movesWith !== undefined &&
+        ids.includes(item.id) &&
+        !ids.includes(item.movesWith),
+    );
+    if (half !== undefined) {
+      return {
+        ok: false,
+        code: 'MOVE_SPLIT',
+        message: `${half.id} and ${half.movesWith} are one move: name both in recommendation_ids on one card`,
       };
     }
     return {
@@ -1194,6 +1209,7 @@ export class TeamProposalService {
         proposal.recommendationIds,
         this.em.fork(),
         this.knowledge,
+        (chatRunId, cardSeq) => this.changeLog.idsWrittenBy(chatRunId, cardSeq),
       );
       if (problem) {
         throw new ConflictException(problem.error, problem.message);

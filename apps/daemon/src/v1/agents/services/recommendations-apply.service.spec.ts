@@ -236,6 +236,49 @@ describe('RecommendationsApplyService.apply', () => {
       },
     );
 
+    const RULE_MOVE: RecommendationsPayload = {
+      ...CARD,
+      items: [
+        item('W-1', 'Take the acme rule out of the team'),
+        {
+          ...item('P-1', 'Give the acme rule to its project'),
+          target: 'project',
+          location: 'p-acme',
+          evidence: [],
+          sources: [{ path: 'members/reviewer/instructions', quote: 'acme' }],
+          movesWith: 'W-1',
+        },
+      ],
+    };
+
+    it.each([[['W-1']], [['P-1']]])(
+      'refuses %j of a rule moving into a project alone, sending nothing',
+      async (ids) => {
+        const { service, sendMessage } = build({
+          card: { payload: JSON.stringify(RULE_MOVE) },
+        });
+
+        await expect(
+          service.apply('run-1', { cardSeq: 9, ids, clientMessageId: 'c' }),
+        ).rejects.toMatchObject({ errorCode: 'MOVE_SPLIT' });
+        expect(sendMessage).not.toHaveBeenCalled();
+      },
+    );
+
+    it('sends both halves of a rule moving into a project together', async () => {
+      const { service, sendMessage } = build({
+        card: { payload: JSON.stringify(RULE_MOVE) },
+      });
+
+      await service.apply('run-1', {
+        cardSeq: 9,
+        ids: ['P-1', 'W-1'],
+        clientMessageId: 'c',
+      });
+
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    });
+
     it('sends both sides, naming the document and what it moves with', async () => {
       const { service, sendMessage } = build({
         card: { payload: JSON.stringify(MOVE) },

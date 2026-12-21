@@ -359,6 +359,24 @@ describe('TeamInstructionReviewService', () => {
       ).toEqual([]);
     });
 
+    it('holds the quote of a rule moving into a project to the team’s text word for word', async () => {
+      const moved = (quote: string) =>
+        teamItem('P-1', {
+          target: 'project',
+          location: 'p1',
+          edits: undefined,
+          change: 'Add the rule.',
+          movesWith: 'W-1',
+          sources: [{ path: 'members/reviewer/role', quote }],
+        });
+
+      expect(await problemsOf(moved(SUITE))).toEqual([]);
+      const problems = await problemsOf(moved('Never run the suite.'));
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('P-1');
+      expect(problems[0]).toContain('not in it word for word');
+    });
+
     it('names every misquote and every path that holds no text at once', async () => {
       const problems = await problemsOf(
         teamItem('W-1', {

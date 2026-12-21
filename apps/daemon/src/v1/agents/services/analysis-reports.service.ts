@@ -468,7 +468,11 @@ export class AnalysisReportsService {
     report: RecommendationsReport,
     { reviewTeamText }: CardReaders,
   ): Promise<ReviewedText | { problem: string } | null> {
-    const items = report.items.filter((item) => item.target === 'team');
+    const items = report.items.filter(
+      (item) =>
+        item.target === 'team' ||
+        (movesRuleIn(item) && item.sources !== undefined),
+    );
     if (reviewTeamText === null || (!turn.team && items.length === 0)) {
       return null;
     }
@@ -953,13 +957,27 @@ function teamItemProblems(item: RecommendationItem): string[] {
     if (item.change === undefined) {
       problems.push(`${id}: \`change\` is missing — the exact change`);
     }
+    const quotesTeam = movesRuleIn(item);
     for (const field of ['edits', 'options', 'finding', 'sources'] as const) {
-      if (item[field] !== undefined) {
+      if (item[field] !== undefined && !(field === 'sources' && quotesTeam)) {
         problems.push(`${id}: only a team item (W-…) carries \`${field}\``);
       }
     }
     if (item.evidence.length === 0) {
-      problems.push(`${id}: cite at least one row of the analysed runs`);
+      if (!quotesTeam || (item.sources?.length ?? 0) === 0) {
+        problems.push(
+          quotesTeam
+            ? `${id}: cite at least one row of the analysed runs, or quote in \`sources\` the rule ${item.movesWith} takes out of the team`
+            : `${id}: cite at least one row of the analysed runs`,
+        );
+      } else if (
+        item.impact.minutesSaved !== 0 ||
+        (item.impact.costSavedUsd ?? 0) !== 0
+      ) {
+        problems.push(
+          `${id}: no run is cited, so it claims no time or money — minutesSaved 0 and costSavedUsd null; ${item.movesWith} carries what the move saves`,
+        );
+      }
     }
     return problems;
   }
@@ -1006,6 +1024,51 @@ function teamItemProblems(item: RecommendationItem): string[] {
   return problems;
 }
 
+/** A project or overlay item that adds a rule its `movesWith` W- item takes out of the team. */
+function movesRuleIn(item: RecommendationItem): boolean {
+  return (
+    item.movesWith !== undefined &&
+    (item.target === 'project' || item.target === 'overlay')
+  );
+}
+
+/** Why a rule's move out of the team cannot go on a card: both halves, one each. */
+function ruleMoveProblems(
+  item: RecommendationItem,
+  byId: ReadonlyMap<string, RecommendationItem>,
+): string[] {
+  const problems: string[] = [];
+  if (item.document !== undefined) {
+    problems.push(`${item.id}: only a knowledge item (K-…) names a document`);
+  }
+  const movesWith = item.movesWith!;
+  const source = byId.get(movesWith);
+  if (source === undefined) {
+    problems.push(
+      `${item.id}: movesWith names ${movesWith}, which is not on this card`,
+    );
+    return problems;
+  }
+  if (source.target !== 'team') {
+    problems.push(
+      `${item.id}: a rule moves into a project or overlay out of a team item (W-…), not ${movesWith}`,
+    );
+  } else if (source.options !== undefined) {
+    problems.push(
+      `${item.id}: ${movesWith} is a contradiction the user decides first — move a rule once its text is settled`,
+    );
+  }
+  const also = [...byId.values()].find(
+    (other) => other.id !== item.id && other.movesWith === movesWith,
+  );
+  if (also !== undefined) {
+    problems.push(
+      `${movesWith} moves with both ${item.id} and ${also.id} — one place per rule`,
+    );
+  }
+  return problems;
+}
+
 /** Why a knowledge item, or an item naming a document, cannot go on a card. */
 function knowledgeItemProblems(
   item: RecommendationItem,
@@ -1013,10 +1076,13 @@ function knowledgeItemProblems(
   writable: boolean,
 ): string[] {
   if (item.target !== 'knowledge') {
+    if (movesRuleIn(item)) {
+      return ruleMoveProblems(item, byId);
+    }
     return item.document === undefined && item.movesWith === undefined
       ? []
       : [
-          `${item.id}: only a knowledge item (K-…) names a document or what it moves with`,
+          `${item.id}: only a knowledge item (K-…), or a project or overlay item taking a rule out of the team, names what it moves with`,
         ];
   }
   if (!writable) {
@@ -1238,7 +1304,7 @@ export function checkItems(
       (!isAbsolute(item.location) || !repositoryAt(item.location))
     ) {
       problems.push(
-        `${item.id}: location must be the absolute root folder of that repository on this Mac, holding its .git, and ${item.location} is not one — a repository not on this Mac cannot get a card: say so in your reply instead`,
+        `${item.id}: location must be the absolute root folder of that repository on this Mac, holding its .git, and ${item.location} is not one — take the folder of the local project that holds it from list_projects; when no project does, drop the item and name the fix in your reply and in its hotspot's \`why\``,
       );
     }
   }

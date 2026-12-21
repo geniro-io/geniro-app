@@ -70,6 +70,23 @@ export class TeamChangeLogDao extends BaseDao<TeamChangeLogEntry> {
     );
   }
 
+  /** The recommendation ids one chat's writes logged under one card, the team's and its overlays' alike. */
+  async idsWrittenBy(
+    chatRunId: string,
+    cardSeq: number,
+    txEm?: EntityManager,
+  ): Promise<string[]> {
+    const rows = await (txEm ?? this.em.fork())
+      .getKysely<ChangeLogDatabase>({ convertValues: false })
+      .selectFrom('team_change_log')
+      .select('recommendation_ids')
+      .where('chat_run_id', '=', chatRunId)
+      .where('card_seq', '=', cardSeq)
+      .where('deleted_at', 'is', null)
+      .execute();
+    return rows.flatMap((row) => idsOf(row.recommendation_ids));
+  }
+
   /**
    * Every entry of one team's shared file — or, with `projectId`, of that
    * project's overlay of it — oldest first; entries written in the same

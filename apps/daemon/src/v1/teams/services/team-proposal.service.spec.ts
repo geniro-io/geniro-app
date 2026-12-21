@@ -364,6 +364,15 @@ describe('TeamProposalService', () => {
             logged.push(record);
             return Promise.resolve();
           },
+          idsWrittenBy: (chatRunId: string, cardSeq: number) =>
+            Promise.resolve(
+              logged
+                .filter(
+                  (entry) =>
+                    entry.chatRunId === chatRunId && entry.cardSeq === cardSeq,
+                )
+                .flatMap((entry) => entry.recommendationIds),
+            ),
         } as unknown as TeamChangeLogDao),
         overlays,
         projectsFake,
@@ -2024,6 +2033,25 @@ describe('TeamProposalService', () => {
       ]);
     });
 
+    it('raises one card carrying both halves of a rule moving into a project', async () => {
+      setCard([
+        cardItem('W-2', 'team', 'reviewer', 'parallelize'),
+        cardItem('P-1', 'project', 'p1', 'update', { movesWith: 'W-2' }),
+      ]);
+
+      await expect(
+        service.proposeChange('run-1', {
+          slug: 'team',
+          edits: MOVE,
+          project: PROJECT,
+          summary: 'The acme rule moves to its project',
+          reason: 'asked',
+          recommendationIds: ['W-2', 'P-1'],
+        }),
+      ).resolves.not.toMatchObject({ status: 'refused' });
+      expect(approvals.listByRun('run-1')).toHaveLength(1);
+    });
+
     it("keeps a project's origin a chat's, with no card, when the change names no recommendation", async () => {
       const update = vi.spyOn(projectsFake, 'update');
 
@@ -2118,6 +2146,26 @@ describe('TeamProposalService', () => {
             cardItem('P-1', 'project', 'p-other', 'update'),
           ]),
         { recommendationIds: ['P-1'], project: PROJECT },
+      ],
+      [
+        'a rule moving into a project with its team half left off the card',
+        'MOVE_SPLIT',
+        () =>
+          setCard([
+            cardItem('W-2', 'team', 'reviewer', 'parallelize'),
+            cardItem('P-1', 'project', 'p1', 'update', { movesWith: 'W-2' }),
+          ]),
+        { recommendationIds: ['P-1'], project: PROJECT },
+      ],
+      [
+        'a rule leaving the team with its project half left off the card',
+        'MOVE_RULE_FIRST',
+        () =>
+          setCard([
+            cardItem('W-2', 'team', 'reviewer', 'parallelize'),
+            cardItem('P-1', 'project', 'p1', 'update', { movesWith: 'W-2' }),
+          ]),
+        { recommendationIds: ['W-2'] },
       ],
       [
         'a move whose document is not marked',

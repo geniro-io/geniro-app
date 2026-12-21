@@ -178,7 +178,11 @@ export class TeamInstructionReviewService {
     const measured = new Map<string, MeasuredTeamItem>();
     const before = this.memberSizes(team);
     const sound: RecommendationItem[] = [];
-    for (const item of items.filter(({ target }) => target === 'team')) {
+    for (const item of items) {
+      if (item.target !== 'team') {
+        problems.push(...misquotesIn(team, item));
+        continue;
+      }
       const found = this.reviewItem(team, before, item);
       problems.push(...found.problems);
       if (found.problems.length === 0) {

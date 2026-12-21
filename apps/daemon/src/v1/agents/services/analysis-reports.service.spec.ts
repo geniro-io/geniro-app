@@ -403,6 +403,81 @@ describe('checkItems', () => {
     );
   });
 
+  describe('a rule moved out of the team into one project', () => {
+    const ruleOut: RecommendationItem = { ...ITEM, id: 'W-7' };
+    const ruleIn: RecommendationItem = {
+      ...projectItem,
+      id: 'P-7',
+      movesWith: 'W-7',
+      evidence: [],
+      sources: [{ path: 'members/reviewer/instructions', quote: 'In acme' }],
+      impact: { ...projectItem.impact, minutesSaved: 0, costSavedUsd: null },
+    };
+    const check = (items: RecommendationItem[]) =>
+      checkItems({ hotspots: [], items }, 'team', true, new Set(['p-billing']));
+
+    it('takes the project or overlay half quoting the team’s rule, with no row cited and no saving claimed', () => {
+      expect(check([ruleOut, ruleIn])).toEqual([]);
+      expect(
+        check([ruleOut, { ...ruleIn, id: 'O-7', target: 'overlay' }]),
+      ).toEqual([]);
+    });
+
+    it('refuses a half whose other side is missing, is no team item, or is a contradiction', () => {
+      expect(check([ruleIn])).toContainEqual(
+        expect.stringContaining(
+          'movesWith names W-7, which is not on this card',
+        ),
+      );
+      expect(
+        check([
+          { ...PROSE, id: 'R-7', target: 'repo' },
+          { ...ruleIn, movesWith: 'R-7' },
+        ]),
+      ).toContainEqual(
+        expect.stringContaining('out of a team item (W-…), not R-7'),
+      );
+      expect(
+        check([
+          {
+            ...ruleOut,
+            edits: undefined,
+            finding: 'contradiction',
+            options: [],
+          },
+          ruleIn,
+        ]),
+      ).toContainEqual(expect.stringContaining('W-7 is a contradiction'));
+    });
+
+    it('refuses one rule moving into two places', () => {
+      expect(
+        check([ruleOut, ruleIn, { ...ruleIn, id: 'O-7', target: 'overlay' }]),
+      ).toContainEqual(
+        expect.stringContaining('W-7 moves with both P-7 and O-7'),
+      );
+    });
+
+    it('takes a quote only on the half of a move, and holds it to no saving', () => {
+      expect(check([{ ...ruleIn, movesWith: undefined }])).toContainEqual(
+        expect.stringContaining('only a team item (W-…) carries `sources`'),
+      );
+      expect(
+        check([ruleOut, { ...ruleIn, sources: undefined }]),
+      ).toContainEqual(
+        expect.stringContaining(
+          'quote in `sources` the rule W-7 takes out of the team',
+        ),
+      );
+      expect(
+        check([
+          ruleOut,
+          { ...ruleIn, impact: { ...ruleIn.impact, minutesSaved: 3 } },
+        ]),
+      ).toContainEqual(expect.stringContaining('claims no time or money'));
+    });
+  });
+
   it('refuses an O- item for a project that defaults to another team', () => {
     expect(
       checkItems(

@@ -910,6 +910,7 @@ export class TeamChangeService {
         authority.ids,
         this.em.fork(),
         this.knowledge,
+        (chatRunId, cardSeq) => this.changeLog.idsWrittenBy(chatRunId, cardSeq),
       ));
     return refusal === null ? null : refuse(refusal.error, refusal.message);
   }

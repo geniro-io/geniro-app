@@ -268,10 +268,18 @@ export async function everySelectedMarked(
   return apply.ids.every((id) => marks.has(id));
 }
 
+/** The recommendation ids this chat's writes logged under the card at `cardSeq`. */
+export type MovedRuleWrites = (
+  chatRunId: string,
+  cardSeq: number,
+) => Promise<ReadonlySet<string>>;
+
 /**
  * Why `ids` may not be written yet: text leaves its source only once the
- * document it moves to is written, so it is never in neither place. A retire
- * goes the other way round (`KnowledgeItemsService`).
+ * document, project or overlay it moves to is written, so it is never in
+ * neither place. A retire goes the other way round (`KnowledgeItemsService`).
+ * A rule's new place counts as written once its own write logged it, or when
+ * `ids` write both halves at once.
  */
 export async function moveOrderRefusal(
   itemDao: ItemDao,
@@ -281,12 +289,17 @@ export async function moveOrderRefusal(
   ids: readonly string[],
   em?: EntityManager,
   knowledge?: Pick<KnowledgeService, 'destinationAvailable'>,
+  ruleWrites?: MovedRuleWrites,
 ): Promise<{ error: string; message: string } | null> {
   let card: RecommendationsPayload;
   try {
     card = await readCard(itemDao, runId, apply.cardSeq, em);
   } catch {
-    if (apply.ids && !apply.ids.some((id) => id.startsWith('K-'))) {
+    const mayMoveOut =
+      apply.ids?.some((id) => id.startsWith('K-')) === true ||
+      (ids.some((id) => id.startsWith('W-')) &&
+        apply.ids?.some((id) => /^[PO]-/.test(id)) === true);
+    if (apply.ids && !mayMoveOut) {
       return null;
     }
     return {
@@ -294,11 +307,26 @@ export async function moveOrderRefusal(
       message: 'Cannot verify the recommendation. Keep the source text.',
     };
   }
-  const documents = card.items.filter(
-    (item) =>
-      item.movesWith !== undefined &&
-      ids.includes(item.movesWith) &&
-      item.kind !== 'retire',
+  const partners = card.items.filter(
+    (item) => item.movesWith !== undefined && ids.includes(item.movesWith),
+  );
+  const ruleRefusal = await movedRuleRefusal(
+    partners.filter(
+      (item) =>
+        (item.target === 'project' || item.target === 'overlay') &&
+        !ids.includes(item.id),
+    ),
+    runId,
+    apply.cardSeq,
+    ruleWrites,
+    itemDao,
+    em,
+  );
+  if (ruleRefusal !== null) {
+    return ruleRefusal;
+  }
+  const documents = partners.filter(
+    (item) => item.target === 'knowledge' && item.kind !== 'retire',
   );
   if (documents.length === 0) {
     return null;
@@ -340,4 +368,34 @@ export async function moveOrderRefusal(
     error: 'MOVE_DOCUMENT_FIRST',
     message: `${waiting.movesWith} moves text into ${waiting.id}: write that document with knowledge_save and mark it applied first, so the text is never in neither place`,
   };
+}
+
+async function movedRuleRefusal(
+  destinations: readonly RecommendationsPayload['items'][number][],
+  runId: string,
+  cardSeq: number,
+  ruleWrites: MovedRuleWrites | undefined,
+  itemDao: ItemDao,
+  em: EntityManager | undefined,
+): Promise<{ error: string; message: string } | null> {
+  if (destinations.length === 0) {
+    return null;
+  }
+  if (ruleWrites === undefined) {
+    return {
+      error: 'MOVE_RULE_UNVERIFIED',
+      message: `${destinations[0]!.movesWith} moves its rule into ${destinations[0]!.id}, and whether that was written cannot be checked here. Keep the rule in the team.`,
+    };
+  }
+  const written = await ruleWrites(runId, cardSeq);
+  const applied = await appliedMarksOf(itemDao, runId, cardSeq, em);
+  const waiting = destinations.find(
+    (item) => !written.has(item.id) || !applied.has(item.id),
+  );
+  return waiting === undefined
+    ? null
+    : {
+        error: 'MOVE_RULE_FIRST',
+        message: `${waiting.movesWith} moves its rule into ${waiting.id}: write ${waiting.id} and mark it applied first, so the rule is never in neither place. If ${waiting.id} failed or was declined, mark ${waiting.movesWith} skipped and keep the rule in the team.`,
+      };
 }

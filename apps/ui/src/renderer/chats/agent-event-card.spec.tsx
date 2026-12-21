@@ -940,6 +940,88 @@ describe('MonitorEventCard inset', () => {
   });
 });
 
+describe('the card of a call that did not complete', () => {
+  const RAW =
+    "CALLEE_FAILED[crashed]: /bin/claude exited with code 1: no network — its conversation survives: thread: 'call-1' continues it instead of starting over";
+
+  const failedCard = () =>
+    render(
+      <MemberEventCard
+        kind="failed"
+        name="Builder"
+        memberId="m-builder"
+        callId="call-1"
+        tail="woke Lead"
+        outcome={{
+          text: 'CLI exited with code 1: no network',
+          tone: 'destructive',
+          detail: RAW,
+        }}
+        memoryKey="failed-card"
+      />,
+    );
+
+  it('says why on one line and keeps the whole text behind Details', () => {
+    const el = failedCard();
+
+    expect(slotText(el, 'agent-event-outcome')).toContain(
+      'CLI exited with code 1: no network',
+    );
+    expect(
+      el.querySelector('[data-slot="agent-event-outcome-detail"]'),
+    ).toBeNull();
+
+    act(() =>
+      el
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="agent-event-outcome-details"]',
+        )!
+        .click(),
+    );
+
+    expect(slotText(el, 'agent-event-outcome-detail')).toBe(RAW);
+  });
+
+  it('offers no Details for a reason the line already says whole', () => {
+    const el = render(
+      <MemberEventCard
+        kind="cancelled"
+        name="Builder"
+        memberId="m-builder"
+        callId="call-1"
+        outcome={{ text: 'Stopped', tone: 'destructive', detail: null }}
+      />,
+    );
+
+    expect(slotText(el, 'agent-event-outcome')).toContain('Stopped');
+    expect(
+      el.querySelector('[data-slot="agent-event-outcome-details"]'),
+    ).toBeNull();
+  });
+
+  it('keeps the reason and its Details inside the card on a phone', () => {
+    stubPhoneViewport();
+    try {
+      const el = failedCard();
+      act(() =>
+        el
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="agent-event-outcome-details"]',
+          )!
+          .click(),
+      );
+
+      expect(
+        sideInsetsOf(
+          el.querySelector('[data-slot="agent-event-outcome-detail"]')!,
+        ),
+      ).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('a Done card of a call whose agent works on after it returned', () => {
   const doneCard = (standing: ReturnType<typeof agentStanding> | null) =>
     render(

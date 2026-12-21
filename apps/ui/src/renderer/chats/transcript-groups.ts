@@ -396,7 +396,7 @@ export interface CallBlockEntry {
   result: string | null;
   /**
    * The error the LATEST call ended with, as its caller was handed it, code and
-   * all; absent unless it failed and a loaded row says why.
+   * all; absent unless it failed or was stopped and a loaded row says why.
    */
   failure?: string;
   /**
@@ -4858,7 +4858,10 @@ function foldCallBlock(
         payloadString(item.payload, 'status') === 'ok'
       ),
   );
-  const failure = status === 'failed' ? failureIn(inner, settle) : null;
+  const failure =
+    status === 'failed' || status === 'cancelled'
+      ? failureIn(inner, settle)
+      : null;
   const handOff = latestPoolHandOff(shell);
   const handOffMessage = payloadString(handOff?.payload, 'message');
   const member = callMemberOf(shell, settle, handOff);

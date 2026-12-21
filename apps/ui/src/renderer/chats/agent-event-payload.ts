@@ -16,6 +16,8 @@ export interface AgentCallEvent {
   calleeMemberId: string | null;
   status: WakeStatus | null;
   result: string | null;
+  /** Why the call did not complete, as its caller's envelope words it; null when it completed or the row does not say. */
+  error: string | null;
   question: string | null;
   options: string[];
   noAnswer: 'continues' | 'stopped' | null;
@@ -104,6 +106,7 @@ function eventOfReason(
     calleeMemberId: reason.calleeNodeId ?? null,
     status: reason.status ?? null,
     result: reason.result ?? null,
+    error: reason.error ?? null,
     question: reason.question ?? null,
     options: reason.options ?? [],
     noAnswer: null,
@@ -217,6 +220,7 @@ function unnamedEvent(
     calleeMemberId: null,
     status: null,
     result: null,
+    error: null,
     question: null,
     options: [],
     noAnswer: null,

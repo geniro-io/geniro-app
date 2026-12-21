@@ -577,6 +577,69 @@ describe('CallBlock', () => {
     ).toBe(raw);
   });
 
+  it.each([
+    [
+      'a call the user stopped',
+      'CALLEE_CANCELLED: Poet was stopped by the user while it was working',
+      'Stopped by you',
+    ],
+    [
+      'a call an app quit cut off',
+      'CALLEE_FAILED: interrupted — the app quit before the call finished',
+      'Cut off — the app quit before the call finished',
+    ],
+  ])(
+    'says why %s was stopped, as it says why one failed',
+    (_what, raw, line) => {
+      const [block] = groupTranscript([
+        item(
+          'call_started',
+          { callId: 'call-1', calleeNodeId: 'poet', mode: 'sync' },
+          'orch',
+        ),
+        item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+        item('status', { status: 'cancelled', callId: 'call-1' }, 'poet'),
+        item(
+          'call_result',
+          {
+            callId: 'call-1',
+            calleeNodeId: 'poet',
+            status: 'error',
+            error: raw,
+          },
+          'orch',
+        ),
+      ]);
+      act(() =>
+        root.render(
+          <TranscriptEntryView entry={block as CallBlockEntry} nodes={NODES} />,
+        ),
+      );
+      expect(stateWords()).toBe('Stopped');
+
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>('[data-slot="work-row-toggle"]')!
+          .click(),
+      );
+      const why = container.querySelector('[data-slot="call-failed"]');
+      expect(why?.textContent).toContain('Why it stopped');
+      expect(
+        why?.querySelector('[data-slot="call-failure"]')?.textContent,
+      ).toBe(`${line} Details`);
+      act(() =>
+        why
+          ?.querySelector<HTMLButtonElement>(
+            '[data-slot="call-failure-details"]',
+          )
+          ?.click(),
+      );
+      expect(
+        why?.querySelector('[data-slot="call-failure-detail"]')?.textContent,
+      ).toBe(raw);
+    },
+  );
+
   it('a CONTINUED conversation is one card: each ask drawn as a brief, in order, and the shut line is the newest call’s', () => {
     // One Poet conversation continued once through `thread` — reported as two
     // cards reading like two Poets at work.

@@ -20,6 +20,7 @@ import { createContext, memo, useContext } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { AttentionBar } from '../components/attention-bar';
+import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import {
   bareThreadIdentity,
   ThreadActionButton,
@@ -44,6 +45,7 @@ import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
 import { useMonitorStillRunning } from './running-monitors-context';
 import { StoppedMonitorStrip } from './stopped-monitor-strip';
+import { useThreadFlag } from './thread-ui-memory';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
 /** What happened between this thread and another one. */
@@ -250,6 +252,8 @@ export function EventLine({
 export interface EventOutcome {
   text: string;
   tone?: 'muted' | 'destructive';
+  /** The whole text behind `text`, opened by a Details press; null or absent when `text` says it all. */
+  detail?: string | null;
 }
 
 export interface AgentEventCardProps {
@@ -397,20 +401,63 @@ export function AgentEventCard({
       )}
       {body}
       {outcome === null ? null : (
-        <p
-          data-slot={`${slot}-outcome`}
-          className={cn(
-            'flex min-w-0 items-center gap-1.5 text-xs',
-            outcome.tone === 'destructive'
-              ? 'text-destructive'
-              : 'text-muted-foreground',
-          )}>
-          <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{outcome.text}</span>
-        </p>
+        <EventOutcomeLine outcome={outcome} slot={slot} memoryKey={memoryKey} />
       )}
       {foot}
     </article>
+  );
+}
+
+/** What became of an event, at the card's foot: one line, and the whole text behind it when the line leaves any out. */
+function EventOutcomeLine({
+  outcome,
+  slot,
+  memoryKey,
+}: {
+  outcome: EventOutcome;
+  slot: string;
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(
+    memoryKey === undefined ? undefined : `${memoryKey}:outcome`,
+    false,
+  );
+  const detail = outcome.detail ?? null;
+  return (
+    <>
+      <p
+        data-slot={`${slot}-outcome`}
+        className={cn(
+          'flex min-w-0 items-center gap-1.5 text-xs',
+          outcome.tone === 'destructive'
+            ? 'text-destructive'
+            : 'text-muted-foreground',
+        )}>
+        <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0" />
+        <span className="min-w-0 break-words">
+          {outcome.text}
+          {detail === null ? null : (
+            <>
+              {' '}
+              <DetailsToggle
+                data-slot={`${slot}-outcome-details`}
+                open={open}
+                onClick={() => setOpen((was) => !was)}
+              />
+            </>
+          )}
+        </span>
+      </p>
+      {detail !== null && open ? (
+        <div className="min-w-0 pl-5">
+          <CopyableDetails
+            text={detail}
+            slot={`${slot}-outcome-detail`}
+            textClassName="text-[12px]"
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 

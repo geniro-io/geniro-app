@@ -13,6 +13,7 @@ const finishedEvent = (
   calleeMemberId: null,
   status: null,
   result: null,
+  error: null,
   question: null,
   options: [],
   noAnswer: null,
@@ -48,6 +49,51 @@ describe('readAgentCallEvents — structured keys', () => {
     ]);
   });
 
+  it('reads why a failed call failed, and why a stopped one was', () => {
+    expect(
+      readAgentCallEvents({
+        wake: [
+          {
+            callId: 'call-1',
+            callee: 'Ada Lovelace',
+            reason: 'finished',
+            status: 'failed',
+            error: 'CALLEE_FAILED[crashed]: it broke',
+          },
+        ],
+      }),
+    ).toEqual([
+      finishedEvent({
+        callId: 'call-1',
+        callee: 'Ada Lovelace',
+        status: 'failed',
+        error: 'CALLEE_FAILED[crashed]: it broke',
+        delivery: 'woke',
+      }),
+    ]);
+    expect(
+      readAgentCallEvents({
+        toldWorking: {
+          callId: 'call-2',
+          callee: 'Peter Parker',
+          reason: 'finished',
+          status: 'cancelled',
+          error:
+            'CALLEE_CANCELLED: Peter was stopped by the user while it was working',
+        },
+      }),
+    ).toEqual([
+      finishedEvent({
+        callId: 'call-2',
+        callee: 'Peter Parker',
+        status: 'cancelled',
+        error:
+          'CALLEE_CANCELLED: Peter was stopped by the user while it was working',
+        delivery: 'told',
+      }),
+    ]);
+  });
+
   it('reads an asked wake reason with its question and string options only', () => {
     expect(
       readAgentCallEvents({
@@ -70,6 +116,7 @@ describe('readAgentCallEvents — structured keys', () => {
         calleeMemberId: 'node-peter',
         status: null,
         result: null,
+        error: null,
         question: 'Which stand?',
         options: ['Local', 'Sandbox'],
         noAnswer: null,
@@ -177,6 +224,7 @@ describe('readAgentCallEvents — structured keys', () => {
         calleeMemberId: 'node-peter',
         status: null,
         result: null,
+        error: null,
         question: 'Proceed?',
         options: ['yes', 'no'],
         noAnswer: null,
@@ -203,6 +251,7 @@ describe('readAgentCallEvents — structured keys', () => {
         calleeMemberId: 'node-peter',
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: 'continues',
@@ -229,6 +278,7 @@ describe('readAgentCallEvents — structured keys', () => {
         calleeMemberId: 'node-peter',
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: 'stopped',
@@ -284,6 +334,7 @@ describe('readAgentCallEvents — stored sentences', () => {
         calleeMemberId: null,
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: null,
@@ -306,6 +357,7 @@ describe('readAgentCallEvents — stored sentences', () => {
         calleeMemberId: null,
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: null,
@@ -328,6 +380,7 @@ describe('readAgentCallEvents — stored sentences', () => {
         calleeMemberId: null,
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: null,
@@ -360,6 +413,7 @@ describe('readAgentCallEvents — stored sentences', () => {
         calleeMemberId: null,
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: null,
@@ -391,6 +445,7 @@ describe('readAgentCallEvents — stored sentences', () => {
         calleeMemberId: null,
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: 'continues',
@@ -413,6 +468,7 @@ describe('readAgentCallEvents — stored sentences', () => {
         calleeMemberId: null,
         status: null,
         result: null,
+        error: null,
         question: null,
         options: [],
         noAnswer: 'stopped',

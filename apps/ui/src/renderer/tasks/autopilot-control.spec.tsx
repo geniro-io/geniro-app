@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubFocusVisible } from '../__tests__/stub-focus-visible';
 import {
   type BlockedTask,
   BlockedTaskKind,
@@ -608,5 +609,111 @@ describe('AutopilotControl', () => {
 
       expect(heading?.className).toContain('text-hint');
     });
+  });
+});
+
+describe('AutopilotControl — keyboard', () => {
+  let focusVisible: ReturnType<typeof stubFocusVisible>;
+
+  beforeEach(() => {
+    focusVisible = stubFocusVisible();
+  });
+
+  afterEach(() => {
+    focusVisible.restore();
+  });
+
+  const pressEscape = (): void => {
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+  };
+
+  it('moves focus onto the Autopilot switch when the chip is pressed from the keyboard, and gives it back to the chip on Escape', () => {
+    const el = control({ autopilotEnabled: true });
+    trigger(el).focus();
+    focusVisible.afterKey(true);
+
+    openPanel(el);
+
+    expect(document.activeElement).toBe(byLabel('Autopilot'));
+    expect(document.activeElement?.getAttribute('role')).toBe('switch');
+    expect(document.activeElement?.closest('[role="dialog"]')).not.toBeNull();
+
+    pressEscape();
+
+    expect(byLabel('Autopilot')).toBeNull();
+    expect(document.activeElement).toBe(trigger(el));
+  });
+
+  it('leaves focus on the chip when a press opened it', () => {
+    const el = control({ autopilotEnabled: true });
+    trigger(el).focus();
+    focusVisible.afterKey(false);
+
+    openPanel(el);
+
+    expect(byLabel('Autopilot')).not.toBeNull();
+    expect(document.activeElement).toBe(trigger(el));
+  });
+
+  it('does not press the switch a held opening key reaches', () => {
+    const onUpdate = vi.fn();
+    const el = control({ autopilotEnabled: true }, { onUpdate });
+    trigger(el).focus();
+    focusVisible.afterKey(true);
+    openPanel(el);
+
+    const held = new KeyboardEvent('keydown', {
+      key: 'Enter',
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    act(() => {
+      document.activeElement?.dispatchEvent(held);
+    });
+
+    expect(held.defaultPrevented).toBe(true);
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+
+  it('takes focus too when the board opens it from the intake column’s tag, and gives it back to the tag', () => {
+    function Board(): React.JSX.Element {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Autopilot starts here
+          </button>
+          <AutopilotControl
+            project={project({ autopilotEnabled: true })}
+            open={open}
+            onOpenChange={setOpen}
+            onUpdate={vi.fn()}
+            onRearm={vi.fn()}
+          />
+        </>
+      );
+    }
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Board />);
+    });
+    const tag = [...container.querySelectorAll('button')].find(
+      (node) => node.textContent === 'Autopilot starts here',
+    )!;
+    tag.focus();
+    focusVisible.afterKey(true);
+    act(() => {
+      tag.click();
+    });
+    expect(document.activeElement).toBe(byLabel('Autopilot'));
+
+    pressEscape();
+
+    expect(document.activeElement).toBe(tag);
   });
 });

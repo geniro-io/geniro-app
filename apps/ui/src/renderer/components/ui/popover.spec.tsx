@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubCssZoom } from '../../__tests__/stub-css-zoom';
+import { stubFocusVisible } from '../../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { Dialog } from './dialog';
 import { Menu } from './menu';
@@ -870,6 +871,247 @@ describe('Popover — giving focus back', () => {
 
     expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+});
+
+describe('Popover — focus into the panel', () => {
+  let focusVisible: ReturnType<typeof stubFocusVisible>;
+  let topLayer: ReturnType<typeof stubTopLayer>;
+
+  beforeEach(() => {
+    focusVisible = stubFocusVisible();
+    topLayer = stubTopLayer();
+  });
+
+  afterEach(() => {
+    focusVisible.restore();
+    topLayer.restore();
+  });
+
+  function Panel({
+    focusInside,
+    anchor,
+    stops = ['First', 'Second'],
+  }: {
+    focusInside?: boolean;
+    anchor?: 'ancestor' | 'viewport';
+    stops?: string[];
+  }): React.JSX.Element {
+    const [isOpen, setOpen] = React.useState(false);
+    const trigger = React.useRef<HTMLButtonElement | null>(null);
+    return (
+      <span className="relative">
+        <button
+          ref={trigger}
+          type="button"
+          onClick={() => setOpen((was) => !was)}>
+          Settings
+        </button>
+        <button type="button" onClick={() => setOpen(true)}>
+          Tag
+        </button>
+        <Popover
+          open={isOpen}
+          onClose={() => setOpen(false)}
+          triggerRef={trigger}
+          label="Settings panel"
+          {...(focusInside === undefined ? {} : { focusInside })}
+          {...(anchor === undefined ? {} : { anchor })}>
+          <p>Some words</p>
+          {stops.map((name) => (
+            <button key={name} type="button">
+              {name}
+            </button>
+          ))}
+        </Popover>
+      </span>
+    );
+  }
+
+  const button = (name: string): HTMLButtonElement =>
+    [...document.querySelectorAll('button')].find(
+      (node) => node.textContent === name,
+    )!;
+
+  const openWith = (name: string, afterKey: boolean): void => {
+    const opener = button(name);
+    opener.focus();
+    focusVisible.afterKey(afterKey);
+    act(() => {
+      opener.click();
+    });
+  };
+
+  const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => {
+      document.activeElement?.dispatchEvent(event);
+    });
+    return event;
+  };
+
+  it('moves focus onto the first control when the keyboard opened it', () => {
+    render(<Panel focusInside />);
+
+    openWith('Settings', true);
+
+    expect(document.activeElement).toBe(button('First'));
+  });
+
+  it('does the same when the panel is placed against the window and mounts a frame later', () => {
+    render(<Panel focusInside anchor="viewport" />);
+
+    openWith('Settings', true);
+
+    expect(document.activeElement).toBe(button('First'));
+  });
+
+  it('leaves focus on the opener when a press or a tap opened it', () => {
+    render(<Panel focusInside />);
+
+    openWith('Settings', false);
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
+    expect(document.activeElement).toBe(button('Settings'));
+  });
+
+  it('leaves focus on the trigger of a panel that did not ask for it, whatever opened it', () => {
+    render(<Panel />);
+
+    openWith('Settings', true);
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
+    expect(document.activeElement).toBe(button('Settings'));
+  });
+
+  it('leaves focus where the user put it when they moved it before the panel mounted', () => {
+    function Mover(): React.JSX.Element {
+      const [isOpen, setOpen] = React.useState(false);
+      const trigger = React.useRef<HTMLButtonElement | null>(null);
+      React.useEffect(() => {
+        if (isOpen) {
+          button('Elsewhere').focus();
+        }
+      }, [isOpen]);
+      return (
+        <span className="relative">
+          <button
+            ref={trigger}
+            type="button"
+            onClick={() => setOpen((was) => !was)}>
+            Settings
+          </button>
+          <button type="button">Elsewhere</button>
+          <Popover
+            open={isOpen}
+            onClose={() => setOpen(false)}
+            triggerRef={trigger}
+            anchor="viewport"
+            focusInside
+            label="Settings panel">
+            <button type="button">First</button>
+          </Popover>
+        </span>
+      );
+    }
+    render(<Mover />);
+
+    openWith('Settings', true);
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).not.toBeNull();
+    expect(document.activeElement).toBe(button('Elsewhere'));
+  });
+
+  it('leaves focus alone when the panel has no control to take it', () => {
+    render(<Panel focusInside stops={[]} />);
+
+    openWith('Settings', true);
+
+    expect(document.activeElement).toBe(button('Settings'));
+  });
+
+  it('gives focus back to the trigger when Escape closes it', () => {
+    render(<Panel focusInside />);
+    openWith('Settings', true);
+
+    press('Escape');
+
+    expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+    expect(document.activeElement).toBe(button('Settings'));
+  });
+
+  it('gives focus back to the control that opened it, when that was not the trigger', () => {
+    render(<Panel focusInside />);
+    openWith('Tag', true);
+    expect(document.activeElement).toBe(button('First'));
+
+    press('Escape');
+
+    expect(document.activeElement).toBe(button('Tag'));
+  });
+
+  it('takes focus again each time the keyboard opens it', () => {
+    render(<Panel focusInside />);
+    openWith('Settings', true);
+    press('Escape');
+
+    openWith('Settings', true);
+
+    expect(document.activeElement).toBe(button('First'));
+  });
+
+  describe('the key that opened it, still held', () => {
+    it('does not repeat onto the control that took focus', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', true);
+
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+    });
+
+    it('presses it again once the key is released', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', true);
+      act(() => {
+        document.activeElement?.dispatchEvent(
+          new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }),
+        );
+      });
+
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+    });
+
+    it('lets a new key through, and its repeats', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', true);
+
+      expect(press('Space').defaultPrevented).toBe(false);
+      expect(press('Space', { repeat: true }).defaultPrevented).toBe(false);
+    });
+
+    it('stops guarding once the panel closes', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', true);
+      act(() => {
+        button('Settings').click();
+      });
+      expect(document.querySelector(POPOVER_PANEL_SELECTOR)).toBeNull();
+      button('Settings').focus();
+
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+    });
+
+    it('guards nothing when a press opened it', () => {
+      render(<Panel focusInside />);
+      openWith('Settings', false);
+
+      expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+    });
   });
 });
 

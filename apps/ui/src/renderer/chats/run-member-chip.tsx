@@ -146,6 +146,7 @@ export function RunMemberChip({
       settings={{
         ...settings,
         nextTurnOnly: true,
+        onConfigDirChange: (next) => apply({ configDir: next }),
         approvalCapability: undefined,
         windows: [],
         parameters: [],

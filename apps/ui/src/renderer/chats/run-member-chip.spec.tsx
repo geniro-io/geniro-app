@@ -139,7 +139,7 @@ describe('RunMemberChip', () => {
     });
   });
 
-  it('applies another profile picked in the popover', async () => {
+  it('applies another profile picked in the popover, keeping the model as a chat’s own chip does', async () => {
     const offer = offerOf();
     await render(offer);
 
@@ -149,7 +149,7 @@ describe('RunMemberChip', () => {
 
     expect(offer.apply).toHaveBeenCalledWith('lead', {
       agent: 'claude',
-      model: null,
+      model: 'opus',
       effort: 'high',
       configDir: null,
     });

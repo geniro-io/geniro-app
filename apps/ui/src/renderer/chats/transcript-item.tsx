@@ -75,6 +75,7 @@ import {
 import { billsStoppedWork, StoppedBillsContext } from './stopped-bill';
 import { NestedThreadContext } from './subagent-context';
 import { subagentIdOf } from './subagent-payload';
+import { SystemLineRow } from './system-line-row';
 import { unsentMessageIds } from './system-payload';
 import { readSystemRowView } from './system-row-view';
 import { readTeamNotePayload } from './team-note-payload';
@@ -695,6 +696,15 @@ export const TranscriptItem = memo(function TranscriptItem({
       // points at, where red chrome read as "something is wrong with this card".
       if (view.kind === 'info-note') {
         return <MessageBubble variant="note">{view.message}</MessageBubble>;
+      }
+      if (view.kind === 'system-line') {
+        return (
+          <SystemLineRow
+            caption={view.caption}
+            message={view.message}
+            time={formatClockTime(item.createdAt)}
+          />
+        );
       }
       // A DEGRADE: a setting the user chose that the agent could not apply. It
       // has to be seen — the turn is not doing what they asked — and it must not

@@ -3923,6 +3923,12 @@ export interface AgentMcpGatewayServer {
   url: string;
   token: string;
   toolTimeoutMs?: number;
+  /**
+   * The CLI's own copies of this server that load beside it on this turn, by
+   * the name the CLI lists each under: the registry's confirmed link, and only
+   * for a server that works (`McpGatewayTurnServers.sameServers`).
+   */
+  copies?: readonly string[];
 }
 
 /** The fields of a turn its instruction block is composed from. */

@@ -82,6 +82,20 @@ describe('gatewayTurnServers', () => {
     ]);
   });
 
+  it('names the CLI copies the registry confirms beside the server they repeat, and none beside another', () => {
+    const servers = gatewayTurnServers({
+      ...turn,
+      names: ['linear', 'my-app'],
+      toolsHidden: false,
+      sameServers: [{ server: 'linear', copies: ['claude.ai Linear'] }],
+    });
+
+    expect(servers.map(({ copies }) => copies)).toEqual([
+      ['claude.ai Linear'],
+      undefined,
+    ]);
+  });
+
   it('adds ?tools=hidden only when the tools are reached through execute', () => {
     const [hidden] = gatewayTurnServers({
       ...turn,

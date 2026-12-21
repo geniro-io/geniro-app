@@ -46,6 +46,11 @@ export type SystemRowView =
   | { readonly kind: 'cli-note'; readonly message: string }
   | { readonly kind: 'info-note'; readonly message: string }
   | {
+      readonly kind: 'system-line';
+      readonly caption: string;
+      readonly message: string;
+    }
+  | {
       readonly kind: 'warning';
       readonly message: string;
       readonly caption: string;
@@ -61,7 +66,12 @@ export function isPlainNoteRow(item: {
     return false;
   }
   const { kind } = readSystemRowView(item.payload);
-  return kind === 'cli-note' || kind === 'info-note' || kind === 'late-result';
+  return (
+    kind === 'cli-note' ||
+    kind === 'info-note' ||
+    kind === 'system-line' ||
+    kind === 'late-result'
+  );
 }
 
 export function readSystemRowView(payload: unknown): SystemRowView {
@@ -100,7 +110,10 @@ export function readSystemRowView(payload: unknown): SystemRowView {
     return { kind: 'cli-note', message };
   }
   if (isInfoNotice(payload)) {
-    return { kind: 'info-note', message };
+    const caption = noticeCaption(payload);
+    return caption === null
+      ? { kind: 'info-note', message }
+      : { kind: 'system-line', caption, message };
   }
   if (isWarningNotice(payload)) {
     return {

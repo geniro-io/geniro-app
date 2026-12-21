@@ -53,9 +53,12 @@ export function gatewayTurnServers(options: {
   names: readonly string[];
   /** Code mode: the tools are reached through `execute`, so the CLI lists none. */
   toolsHidden: boolean;
+  sameServers?: readonly McpGatewaySameServer[];
 }): AgentMcpGatewayServer[] {
   return options.names.map((name) => {
     const serverName = gatewayServerName(name);
+    const copies =
+      options.sameServers?.find((same) => same.server === name)?.copies ?? [];
     const query = options.toolsHidden
       ? `?${MCP_GATEWAY_TOOLS_HIDDEN_QUERY}`
       : '';
@@ -63,6 +66,7 @@ export function gatewayTurnServers(options: {
       serverName,
       url: `http://127.0.0.1:${options.port}${gatewayEndpointPath(options.hostEndpoint, serverName)}${query}`,
       token: options.token,
+      ...(copies.length === 0 ? {} : { copies }),
     };
   });
 }

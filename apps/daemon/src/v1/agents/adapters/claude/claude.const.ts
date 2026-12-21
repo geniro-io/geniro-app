@@ -1157,6 +1157,9 @@ export const CLAUDE_MCP_STATUS_ROWS_KEY = 'mcpServers';
 /** The one row status that means "still dialling"; every other is settled. */
 export const CLAUDE_MCP_STATUS_PENDING = 'pending';
 
+/** The row status of a server the CLI holds a live connection to. */
+export const CLAUDE_MCP_STATUS_CONNECTED = 'connected';
+
 /**
  * Gap between readiness polls. Small enough that the gate releases within a
  * poll of the last server settling (measured: the servers went quiet at 6.0s
@@ -1263,11 +1266,15 @@ export const CLAUDE_MCP_READY_MAX_WAIT_MS = 60_000;
 
 /**
  * Said out loud when the deadline expires with servers still dialling: `%s` is
- * the comma-separated list. Without it the turn would silently be the old
- * broken one, which is the report this whole block exists for.
+ * the comma-separated list of those the turn does not already get through
+ * Geniro. Without it the turn would silently be the old broken one, which is
+ * the report this whole block exists for. It follows
+ * {@link CLAUDE_MCP_NOT_READY_CAPTION} on one quiet transcript line.
  */
 export const CLAUDE_MCP_NOT_READY_MESSAGE =
-  'these MCP servers were still starting when this turn began, so their tools are missing from it: %s. They will be available from your next message.';
+  'their tools are missing from this turn: %s. They will be available from your next message.';
+
+export const CLAUDE_MCP_NOT_READY_CAPTION = 'MCP servers still starting';
 
 /**
  * Said when the CLI never answered a single readiness poll inside the stall
@@ -1276,7 +1283,10 @@ export const CLAUDE_MCP_NOT_READY_MESSAGE =
  * turn that may be running on a partial tool surface must not do so silently.
  */
 export const CLAUDE_MCP_READINESS_UNCONFIRMED_MESSAGE =
-  'the CLI did not say whether its MCP servers had finished starting, so this turn began without waiting for them. If a tool seems to be missing, it will be available from your next message.';
+  'the CLI did not say whether they had finished starting, so this turn began without waiting for them. If a tool seems to be missing, it will be available from your next message.';
+
+export const CLAUDE_MCP_READINESS_UNCONFIRMED_CAPTION =
+  'MCP servers not confirmed';
 
 // ── MCP repair on a LIVE session (PROBE EVIDENCE) ─────────────────────────
 //

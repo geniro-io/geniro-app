@@ -8591,6 +8591,7 @@ export class ChatService implements OnModuleInit, BeforeApplicationShutdown {
               token: callToken,
               names: gateway.servers,
               toolsHidden: (this.geniroToolsMode?.mode ?? 'classic') === 'code',
+              sameServers: gateway.sameServers,
             });
       const sameServers = gatewaySameServerPrompt(
         mcpGateway.length > 0 ? (gateway?.sameServers ?? []) : [],

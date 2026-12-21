@@ -755,7 +755,6 @@ import { WaitingStatus } from './waiting-status';
 import { WherePill, type WhereProject } from './where-pill';
 import { WhoChip } from './who-chip';
 import {
-  type AgentsChipFace,
   agentWaitKeys,
   anyCallOut,
   type WorkingAgentRow,
@@ -4773,6 +4772,10 @@ export function Chats({
     }
   }, [chooseFolder]);
 
+  const projectFolder =
+    projects.find((project) => project.id === composerProject.projectId)
+      ?.folder ?? '';
+
   // Resolve the working directory for a new chat: reuse the default, else
   // prompt. Answers the strip to show when the picker is cancelled, or when
   // this device has none (a paired phone: the dialog is the Mac's).
@@ -4782,6 +4785,9 @@ export function Chats({
     ): Promise<{ cwd: string } | { missing: StripFailure }> => {
       if (folder) {
         return { cwd: folder };
+      }
+      if (projectFolder !== '') {
+        return { cwd: projectFolder };
       }
       let chosen: string | null;
       try {
@@ -4803,8 +4809,14 @@ export function Chats({
       chooseFolder(chosen);
       return { cwd: chosen };
     },
-    [folder, chooseFolder, recentFolders],
+    [folder, chooseFolder, recentFolders, projectFolder],
   );
+  const hasStartFolder = Boolean(folder) || projectFolder !== '';
+  useEffect(() => {
+    if (hasStartFolder) {
+      setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
+    }
+  }, [hasStartFolder, setError]);
 
   /**
    * Keep a profile among the recents without making it any chat's default —
@@ -13032,17 +13044,6 @@ export function Chats({
     runState,
     callClocks,
   ]);
-  const startedAgentsLead = useMemo((): AgentsChipFace | null => {
-    if (runLead === null) {
-      return null;
-    }
-    const meta = nodeMeta.get(runLead);
-    return {
-      name: meta?.name ?? runLead,
-      key: runLead,
-      avatar: meta?.avatar,
-    };
-  }, [runLead, nodeMeta]);
   /** The open popup's conversation as it stands now, its state included. */
   const callPopupRow = useMemo(
     () =>
@@ -13245,7 +13246,6 @@ export function Chats({
             <WorkingAgentsChip
               rows={startedAgents}
               leadId={runLead}
-              lead={startedAgentsLead}
               runWorking={isWorkingFilterStatus(activeRunStatus)}
               runId={activeRun.id}
               api={chatApi}

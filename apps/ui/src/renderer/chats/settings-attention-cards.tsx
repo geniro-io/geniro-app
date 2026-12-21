@@ -24,6 +24,7 @@ import {
 } from '../components/transcript-card';
 import { Button } from '../components/ui/button';
 import type { DaemonApis } from '../daemon-api';
+import { plural } from '../plural';
 import type { CliUpdatesController } from '../settings/use-cli-updates';
 import { type CliLoginController, loginUnderWay } from '../use-cli-login';
 import { NoticeCard } from './notice-card';
@@ -42,10 +43,6 @@ import {
 } from './settings-notices-context';
 
 const SLOT = 'settings-attention';
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 function Rows({ children }: { children: React.ReactNode }): React.JSX.Element {
   return (

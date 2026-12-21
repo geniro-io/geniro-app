@@ -20,6 +20,7 @@ import {
   projectPlace,
   teamPlace,
 } from '../knowledge/knowledge-text';
+import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { type GeniroKnowledgeTool, geniroKnowledgeToolOf } from './geniro-tool';
 import { formatClockTime } from './relative-time';
@@ -30,7 +31,7 @@ import {
   textArg,
   toolCallArgsOf,
 } from './tool-result-text';
-import { Dot, plural } from './tool-row-parts';
+import { Dot } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
 import { payloadString } from './transcript-payload';
 

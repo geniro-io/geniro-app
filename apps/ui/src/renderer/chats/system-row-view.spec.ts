@@ -110,6 +110,32 @@ describe('readSystemRowView', () => {
     ).toEqual({ kind: 'info-note', message: 'A script call finished' });
   });
 
+  it('reads a daemon info notice that names its kind as a quiet system line', () => {
+    const row = {
+      severity: 'info',
+      caption: 'MCP servers still starting',
+      message: 'their tools are missing from this turn: claude.ai Linear.',
+    };
+
+    expect(readSystemRowView(row)).toEqual({
+      kind: 'system-line',
+      caption: 'MCP servers still starting',
+      message: 'their tools are missing from this turn: claude.ai Linear.',
+    });
+    expect(isPlainNoteRow({ kind: 'system', payload: row })).toBe(true);
+  });
+
+  it('never lets text the CLI wrote caption itself as a system line', () => {
+    expect(
+      readSystemRowView({
+        origin: 'cli',
+        severity: 'info',
+        caption: 'MCP servers still starting',
+        message: 'Compacting the notes',
+      }),
+    ).toEqual({ kind: 'cli-note', message: 'Compacting the notes' });
+  });
+
   it('reads a degrade as a warning, captioned by the producer or "not applied"', () => {
     expect(
       readSystemRowView({

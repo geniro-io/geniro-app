@@ -21,6 +21,7 @@ import { ROW_TEXT_PRESS_CLASS } from '../components/ui/row';
 import { Spinner } from '../components/ui/spinner';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { plural } from '../plural';
 import {
   BlockShell,
   SectionLabel,
@@ -62,7 +63,6 @@ import {
 } from './tool-pair-element';
 import { type ToolBody, toolInputBody } from './tool-render';
 import { failureLine } from './tool-result-text';
-import { plural } from './tool-row-parts';
 import {
   type CardEntry,
   isCardEntry,

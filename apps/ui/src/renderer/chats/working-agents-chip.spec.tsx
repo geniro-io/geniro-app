@@ -588,7 +588,7 @@ describe('WorkingAgentsChip', () => {
   });
 });
 
-describe('the chip’s ring follows the team’s work, as the header reads it', () => {
+describe('the chip’s ring follows the called members’ work, as the header reads it', () => {
   const chipWith = (
     rows: readonly WorkingAgentRow[],
     runWorking: boolean,
@@ -602,7 +602,6 @@ describe('the chip’s ring follows the team’s work, as the header reads it', 
           api={api}
           client={client}
           leadId="manager"
-          lead={{ name: 'Nick Fury', key: 'manager' }}
           runWorking={runWorking}
           onOpenConversation={() => undefined}
         />
@@ -611,12 +610,20 @@ describe('the chip’s ring follows the team’s work, as the header reads it', 
   };
   const tileOf = (el: Element): HTMLElement => slot(el, 'working-agents-tile')!;
 
-  it('spins on the lead’s face while the lead works and every call has returned', () => {
+  it('is not drawn while only the lead works and no member was called', () => {
+    const el = chipWith([], true);
+
+    expect(slot(el, 'working-agents-tile')).toBeNull();
+    expect(el.querySelector('[data-slot="working-agents-toggle"]')).toBeNull();
+  });
+
+  it('rests on the called member’s face while the lead works and every call has returned', () => {
     const el = chipWith([named('call-11', 'Tony', 'completed')], true);
 
-    expect(tileOf(el).dataset.activity).toBe('working');
-    expect(tileOf(el).querySelector('[data-slot="spinner"]')).not.toBeNull();
-    expect(tileOf(el).textContent).toContain('NF');
+    expect(tileOf(el).dataset.activity).toBe('idle');
+    expect(tileOf(el).querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(tileOf(el).textContent).toContain('T');
+    expect(tileOf(el).textContent).not.toContain('NF');
   });
 
   it('spins while an agent waits on the command it left running', () => {
@@ -630,38 +637,28 @@ describe('the chip’s ring follows the team’s work, as the header reads it', 
     expect(slot(el, 'working-agents-count')?.textContent).toBe('1');
   });
 
-  it('shows the chip with the lead’s face before any call was made', () => {
-    const el = chipWith([], true);
+  it('spins while a called member works', () => {
+    const el = chipWith([named('call-11', 'Tony', 'running')], false);
 
     expect(tileOf(el).dataset.activity).toBe('working');
   });
 
-  it.each([
-    ['before any call', [] as WorkingAgentRow[], 'Agents · Nick Fury working'],
-    [
-      'with every call returned',
-      [named('call-11', 'Tony', 'completed')],
-      'Agents · Nick Fury working · 1 done',
-    ],
-  ])(
-    'says the lead works in its label and panel %s',
-    async (_when, rows, label) => {
-      const el = chipWith(rows, true);
-      const button = el.querySelector(
-        `[data-slot="working-agents-toggle"] button`,
-      )!;
+  it('names only the called members in its label and panel while the lead works', async () => {
+    const el = chipWith([named('call-11', 'Tony', 'completed')], true);
+    const button = el.querySelector(
+      `[data-slot="working-agents-toggle"] button`,
+    )!;
 
-      expect(button.getAttribute('aria-label')).toBe(label);
-      expect(button.getAttribute('title')).toBe(label);
+    expect(button.getAttribute('aria-label')).toBe('Agents · 1 done');
+    expect(button.getAttribute('title')).toBe('Agents · 1 done');
 
-      await press(button);
+    await press(button);
 
-      expect(
-        document.querySelector('[data-slot="working-agents-panel-summary"]')
-          ?.textContent,
-      ).toBe('Nick Fury working');
-    },
-  );
+    expect(
+      document.querySelector('[data-slot="working-agents-panel-summary"]')
+        ?.textContent,
+    ).toBe('No current runs');
+  });
 
   it('rests once the team does not work', () => {
     const el = chipWith([named('call-11', 'Tony', 'completed')], false);

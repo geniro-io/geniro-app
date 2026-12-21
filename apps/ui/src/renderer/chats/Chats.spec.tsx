@@ -10101,6 +10101,64 @@ describe('Chats team runs', () => {
     expect(at('working-agents-toggle')).toBeGreaterThan(timelineAt);
   });
 
+  it('draws no working-agents chip while only the lead works, and the called member’s once one is called', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([wfRun]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: [
+          { id: 'orch', name: 'Orch', agent: 'claude', approval: 'auto' },
+          { id: 'helper', name: 'Helper', agent: 'claude', approval: 'auto' },
+        ],
+        triggers: [{ kind: 'first-message', member: 'orch' }],
+        instructionBlocks: [],
+      },
+    });
+    api.readRunState.mockResolvedValue(emptyRunState());
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+    await act(async () => {
+      emitItem({
+        ...wfItem(54, 'status', 'orch'),
+        payload: { nodeId: 'orch', status: 'running' },
+      });
+    });
+
+    expect(
+      container.querySelector('[data-slot="working-agents-toggle"]'),
+    ).toBeNull();
+
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      calls: [heldCall('call-5', 'running', 5)],
+    });
+    await act(async () => {
+      emitItem({
+        ...wfItem(55, 'call_started', 'orch'),
+        payload: {
+          callId: 'call-5',
+          calleeNodeId: 'helper',
+          mode: 'async',
+          title: 'Capture the visuals',
+          message: 'capture the visuals',
+        },
+      });
+      emitItem({
+        ...wfItem(56, 'status', 'helper'),
+        payload: { nodeId: 'helper', status: 'running', callId: 'call-5' },
+      });
+    });
+
+    const tile = container.querySelector(
+      '[data-slot="working-agents-toggle"] [data-slot="working-agents-tile"]',
+    );
+    expect(tile).not.toBeNull();
+    expect(tile?.textContent).toContain('H');
+    expect(tile?.textContent).not.toContain('O');
+  });
+
   it('opens the call’s whole conversation in a popup from "Show the whole conversation" on its opened row', async () => {
     teamApi.listTeamRuns.mockResolvedValue([wfRun]);
     api.listRunItems.mockImplementation(async (req) =>
@@ -14292,6 +14350,100 @@ describe('Chats composer memory & suggestions', () => {
     await clickEl(browse);
 
     expect(pick).not.toHaveBeenCalled();
+  });
+
+  it('starts a chat with no folder chosen in the picked project’s folder, never asking for one', async () => {
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    const pick = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = pick;
+    const container = await mountWithProjects();
+
+    await pickProject(container, 'Other');
+    await sendTask(container);
+
+    expect(api.createChat).toHaveBeenLastCalledWith({
+      createChatDto: expect.objectContaining({
+        cwd: '/w',
+        projectId: 'p-other',
+      }),
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('Choose a folder for this');
+  });
+
+  it('still asks for a folder when no project is picked and none is chosen', async () => {
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const container = await mountWithProjects();
+
+    await sendTask(container);
+
+    expect(container.textContent).toContain('Choose a folder for this chat');
+    expect(api.createChat).not.toHaveBeenCalled();
+  });
+
+  it('takes the no-folder strip away as soon as a project with a folder is picked, before the next Send', async () => {
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const container = await mountWithProjects();
+    await sendTask(container);
+    expect(container.textContent).toContain('Choose a folder for this chat');
+
+    await pickProject(container, 'Other');
+
+    expect(container.textContent).not.toContain('Choose a folder for this');
+    expect(api.createChat).not.toHaveBeenCalled();
+
+    await sendTask(container);
+
+    expect(api.createChat).toHaveBeenLastCalledWith({
+      createChatDto: expect.objectContaining({
+        cwd: '/w',
+        projectId: 'p-other',
+      }),
+    });
   });
 
   it('tells a phone what it can do when Send finds no folder, not the name of the Mac-only channel', async () => {

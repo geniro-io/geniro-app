@@ -5,6 +5,7 @@ import {
   mcpStatusRequestLine,
   pendingMcpServers,
   readMcpStatusReply,
+  withoutServedCopies,
 } from './claude-mcp-ready.utils';
 
 /**
@@ -182,6 +183,68 @@ describe('the reading’s fingerprint', () => {
         { name: 'b', status: 'connected' },
       ]),
     );
+  });
+});
+
+describe('which pending servers the turn already has through Geniro', () => {
+  const TICKTICK = {
+    copy: 'claude.ai TickTick',
+    serverName: 'geniro_ticktick',
+  };
+  const connected = (name: string) => ({ name, status: 'connected' });
+
+  it('drops a CLI copy the registry confirms is a Geniro server whose row is connected', () => {
+    expect(
+      withoutServedCopies(
+        ['claude.ai TickTick'],
+        [TICKTICK],
+        [connected('geniro_ticktick'), connected('geniro')],
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps a server of a similar name that no confirmed link ties to a Geniro server', () => {
+    expect(
+      withoutServedCopies(
+        ['qa_echo', 'claude.ai Linear'],
+        [TICKTICK],
+        [connected('geniro_qa-echo'), connected('geniro_ticktick')],
+      ),
+    ).toEqual(['qa_echo', 'claude.ai Linear']);
+  });
+
+  it('never hides a pending geniro_<name>, whatever else the turn is given', () => {
+    expect(
+      withoutServedCopies(
+        ['geniro_ticktick'],
+        [
+          { copy: 'geniro_ticktick', serverName: 'geniro_geniro-ticktick' },
+          TICKTICK,
+        ],
+        [connected('geniro_geniro-ticktick'), connected('geniro_ticktick')],
+      ),
+    ).toEqual(['geniro_ticktick']);
+  });
+
+  it.each([
+    ['failed', [{ name: 'geniro_ticktick', status: 'failed' }]],
+    ['still pending', [{ name: 'geniro_ticktick', status: 'pending' }]],
+    ['needing sign-in', [{ name: 'geniro_ticktick', status: 'needs-auth' }]],
+    ['missing from the reading', []],
+  ])('keeps the copy while the Geniro server is %s', (_state, reading) => {
+    expect(
+      withoutServedCopies(['claude.ai TickTick'], [TICKTICK], reading),
+    ).toEqual(['claude.ai TickTick']);
+  });
+
+  it('keeps every server when the registry confirms no copy', () => {
+    expect(
+      withoutServedCopies(
+        ['claude.ai TickTick'],
+        [],
+        [connected('geniro_ticktick')],
+      ),
+    ).toEqual(['claude.ai TickTick']);
   });
 });
 

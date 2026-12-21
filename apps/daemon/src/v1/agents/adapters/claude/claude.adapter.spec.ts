@@ -48,6 +48,8 @@ import type {
   AgentMcpAllowedServer,
   AgentTurnHandle,
   AgentTurnInput,
+  TurnDriver,
+  TurnIo,
 } from '../adapter.types';
 import type { AgentModelParameter, AgentSkillsInput } from '../adapter.types';
 import { ClaudeAdapter } from './claude.adapter';
@@ -67,6 +69,8 @@ import {
   CLAUDE_EMPTY_MCP_CONFIG,
   CLAUDE_FAST_MODE_PARAMETER_ID,
   CLAUDE_MCP_CONFIG_FLAG,
+  CLAUDE_MCP_NOT_READY_CAPTION,
+  CLAUDE_MCP_READY_MAX_WAIT_MS,
   CLAUDE_MODEL_FLAG,
   CLAUDE_MODEL_RESOLUTION_REQUEST_ID,
   CLAUDE_RELOAD_COMMANDS_REQUEST_ID,
@@ -6511,5 +6515,89 @@ describe('ClaudeAdapter session context', () => {
         withHostContext('again', contextOf('aaaa1111')),
       );
     });
+  });
+});
+
+describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway servers', () => {
+  class GateAdapter extends ClaudeAdapter {
+    driverFor(input: AgentTurnInput): TurnDriver {
+      return this.createTurnDriver(input);
+    }
+  }
+
+  const turn: AgentTurnInput = {
+    prompt: 'carry on',
+    cwd: '/proj',
+    model: 'claude-opus-5-5',
+    approvalMode: 'auto',
+  };
+
+  const gatewayServer = {
+    serverName: 'geniro_ticktick',
+    url: 'http://127.0.0.1:1/x',
+    token: 't',
+  };
+
+  type NoticeEvent = Extract<AgentEvent, { type: 'notice' }>;
+
+  async function noticesFor(input: AgentTurnInput): Promise<NoticeEvent[]> {
+    vi.useFakeTimers();
+    try {
+      const driver = new GateAdapter({}).driverFor(input);
+      const events: AgentEvent[] = [];
+      const io: TurnIo = {
+        write: (payload) => {
+          const { request_id: id } = JSON.parse(payload) as {
+            request_id: string;
+          };
+          driver.onMessage({
+            type: 'control_response',
+            response: {
+              subtype: 'success',
+              request_id: id,
+              response: {
+                mcpServers: [
+                  { name: 'geniro_ticktick', status: 'connected' },
+                  { name: 'claude.ai TickTick', status: 'pending' },
+                ],
+              },
+            },
+          });
+          return true;
+        },
+        emit: (event) => events.push(event),
+      };
+      const ready = driver.awaitPromptReady!(io);
+      await vi.advanceTimersByTimeAsync(CLAUDE_MCP_READY_MAX_WAIT_MS);
+      await ready;
+      return events.filter(
+        (event): event is NoticeEvent => event.type === 'notice',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('names a claude.ai connector that is still starting when no copy is confirmed', async () => {
+    const notices = await noticesFor({
+      ...turn,
+      mcpGateway: [gatewayServer],
+    });
+
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toMatchObject({
+      severity: 'info',
+      caption: CLAUDE_MCP_NOT_READY_CAPTION,
+    });
+    expect(notices[0]?.message).toContain('claude.ai TickTick');
+  });
+
+  it('says nothing when the registry confirms the connector is a copy of one of the turn’s geniro_<name> servers', async () => {
+    expect(
+      await noticesFor({
+        ...turn,
+        mcpGateway: [{ ...gatewayServer, copies: ['claude.ai TickTick'] }],
+      }),
+    ).toEqual([]);
   });
 });

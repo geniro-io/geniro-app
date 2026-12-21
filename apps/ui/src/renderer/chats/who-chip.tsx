@@ -133,6 +133,7 @@ export function WhoChip({
   look = 'flat',
   oneLine = false,
   trigger,
+  note,
 }: {
   /** The agent or team a new run goes to; omitted in a thread. */
   target?: string;
@@ -162,6 +163,8 @@ export function WhoChip({
   oneLine?: boolean;
   /** Opens the same panel from an icon button named `label` instead of the chip. */
   trigger?: { icon: React.ReactNode; label: string; className?: string };
+  /** A line under the settings, e.g. what changes at the agent's next turn. */
+  note?: string;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
   const [open, setOpen] = React.useState(defaultOpen);
@@ -379,6 +382,7 @@ export function WhoChip({
         (value) => modelSettingsPick(settings, value),
         settingsFirst ? undefined : whoText,
       ),
+      ...(note === undefined ? [] : [{ items: [], note }]),
     );
   }
   const panes: PanelPane[] =

@@ -2,6 +2,7 @@ import { realpathSync } from 'node:fs';
 
 import type { AgentKind } from '../../runs/runs.types';
 import type { TeamMember } from '../teams.types';
+import { poolMemberNode, poolSize } from './agent-pool';
 
 /** The CLI settings of a member a run may change for itself. */
 export interface MemberCliSettings {
@@ -201,6 +202,59 @@ export function memberSettingsNotice(
     case 'fresh':
       return `${name} now runs on ${label}. A session belongs to the CLI that wrote it, so its next turn starts a new session carrying the conversation so far.`;
   }
+}
+
+/**
+ * The other pool member a pick on a pooled member's conversation, held by pool
+ * member `runningOn`, selects as it stands: one whose settings it equals, or,
+ * for a pick that changes only the profile of the member it runs on, the one on
+ * that profile. Null when it names none.
+ */
+export function poolMemberPicked(
+  node: TeamMember,
+  runningOn: number,
+  picked: MemberCliSettings,
+): number | null {
+  const running = poolMemberNode(node, runningOn);
+  if (running === null) {
+    return null;
+  }
+  const now = cliSettingsOf(running);
+  const profileOnly =
+    picked.agent === now.agent &&
+    picked.model === now.model &&
+    picked.effort === now.effort;
+  const account: MemberAccount = {
+    agent: picked.agent,
+    configDir: picked.configDir,
+  };
+  for (let member = 1; member <= poolSize(node); member++) {
+    const candidate = poolMemberNode(node, member);
+    if (
+      member === runningOn ||
+      candidate === null ||
+      !sameAccount(accountOf(candidate), account)
+    ) {
+      continue;
+    }
+    const settings = cliSettingsOf(candidate);
+    if (
+      profileOnly ||
+      (settings.model === picked.model && settings.effort === picked.effort)
+    ) {
+      return member;
+    }
+  }
+  return null;
+}
+
+/** The transcript sentence for a member whose settings this run changed while another pool member held its conversation. */
+export function poolSettingsNotice(
+  name: string,
+  label: string,
+  from: number,
+): string {
+  return `${name} now runs on ${label} as pool member 1 — its conversation leaves pool member ${from} and continues there in a new session.`;
 }
 
 /** The transcript sentence for a carry that did not take, so a new session started. */

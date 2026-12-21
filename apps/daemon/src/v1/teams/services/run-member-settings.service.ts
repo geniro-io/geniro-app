@@ -17,6 +17,7 @@ import type {
 } from '../teams.types';
 import {
   cliSettingsChanged,
+  poolMemberPicked,
   sessionMoveOf,
   withCliSettings,
 } from '../utils/run-member-settings';
@@ -30,9 +31,9 @@ import { TeamHealthService } from './team-health.service';
  * running team, for that run only (`PUT /v1/teams/runs/:runId/members/:memberId/settings`):
  * the run's team copy through `TeamExecutorService.changeRunTeam`, never the
  * library file, an overlay or the run's base copy. The lead is changed like
- * any member, so a run whose accounts are spent goes on on another one. The
- * settings are pool member 1's, so a pooled member's conversation moves back
- * to member 1 even when they already match it.
+ * any member, so a run whose accounts are spent goes on on another one. A
+ * pick that names another member of the agent pool moves the conversation to
+ * that member as it stands; any other pick rewrites pool member 1.
  */
 @Injectable()
 export class RunMemberSettingsService {
@@ -76,25 +77,28 @@ export class RunMemberSettingsService {
         `${member.name ?? member.id} has left this run's team`,
       );
     }
-    const updated = withCliSettings(member, {
+    const picked = {
       agent: request.agent,
       model: request.model,
       effort: request.effort,
       configDir: this.configDirOf(request),
-    });
+    };
+    const updated = withCliSettings(member, picked);
     const runningOn = member.pool?.length
       ? await this.executor.ownPoolMember(runId, member)
       : 1;
-    if (!cliSettingsChanged(member, updated)) {
-      if (runningOn === 1) {
-        return { changed: false, session: 'same', reaches: 'now' };
-      }
-      await this.executor.setOwnPoolMember(runId, memberId, 1);
+    const other =
+      runningOn === 1 ? null : poolMemberPicked(member, runningOn, picked);
+    if (other !== null) {
+      await this.executor.setOwnPoolMember(runId, memberId, other);
       return {
         changed: true,
         session: 'fresh',
         reaches: this.executor.hasLivePass(runId) ? 'now' : 'next-pass',
       };
+    }
+    if (!cliSettingsChanged(member, updated)) {
+      return { changed: false, session: 'same', reaches: 'now' };
     }
     const next = {
       ...team,

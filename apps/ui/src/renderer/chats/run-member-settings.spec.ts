@@ -141,7 +141,7 @@ describe('the member a run’s picker shows', () => {
   const names = { '/profiles/work': 'Work', '/profiles/personal': 'Personal' };
 
   it('shows the pool member its conversation runs on, not the member’s own settings', () => {
-    expect(runMemberTargetOf(manager, 2, names)).toEqual({
+    expect(runMemberTargetOf(manager, 2, null, names)).toEqual({
       id: 'manager',
       name: 'Manager',
       settings: {
@@ -151,8 +151,9 @@ describe('the member a run’s picker shows', () => {
         configDir: '/profiles/personal',
       },
       profileName: 'Personal',
+      next: null,
     });
-    expect(runMemberTargetOf(manager, 3, names).settings).toEqual({
+    expect(runMemberTargetOf(manager, 3, null, names).settings).toEqual({
       agent: 'codex',
       model: 'gpt-6.2-sol',
       effort: 'high',
@@ -167,11 +168,27 @@ describe('the member a run’s picker shows', () => {
       effort: 'medium',
       configDir: '/profiles/work',
     };
-    expect(runMemberTargetOf(manager, 1, names).settings).toEqual(own);
-    expect(runMemberTargetOf(manager, null, names)).toMatchObject({
+    expect(runMemberTargetOf(manager, 1, null, names).settings).toEqual(own);
+    expect(runMemberTargetOf(manager, null, null, names)).toMatchObject({
       settings: own,
       profileName: 'Work',
+      next: null,
     });
-    expect(runMemberTargetOf(manager, 9, names).settings).toEqual(own);
+    expect(runMemberTargetOf(manager, 9, null, names).settings).toEqual(own);
+  });
+
+  it('keeps the member it runs on until the switch, naming the one it moves to next', () => {
+    const target = runMemberTargetOf(manager, 2, 1, names);
+    expect(target.settings.configDir).toBe('/profiles/personal');
+    expect(target.next).toEqual({
+      settings: {
+        agent: 'claude',
+        model: 'opus',
+        effort: 'medium',
+        configDir: '/profiles/work',
+      },
+      profileName: 'Work',
+    });
+    expect(runMemberTargetOf(manager, 2, 2, names).next).toBeNull();
   });
 });

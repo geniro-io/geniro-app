@@ -4,6 +4,7 @@ import type { TeamMember } from '../teams.types';
 import {
   cliSettingsChanged,
   memberSettingsNotice,
+  poolMemberPicked,
   readMemberAccount,
   sessionMoveOf,
   withCliSettings,
@@ -114,5 +115,71 @@ describe('readMemberAccount', () => {
     expect(readMemberAccount('not json')).toBeNull();
     expect(readMemberAccount('{"agent":"claude"}')).toBeNull();
     expect(readMemberAccount(null)).toBeNull();
+  });
+});
+
+describe('poolMemberPicked', () => {
+  const pooledLead: TeamMember = {
+    ...lead,
+    model: 'sonnet',
+    effort: 'low',
+    pool: [
+      {
+        agent: 'claude',
+        model: 'opus',
+        effort: 'high',
+        configDir: '/profiles/personal',
+      },
+      { agent: 'codex', model: 'gpt-5.5' },
+    ],
+  };
+
+  it('selects member 1 as it stands when only its profile is picked from member 2', () => {
+    expect(
+      poolMemberPicked(pooledLead, 2, {
+        agent: 'claude',
+        model: 'opus',
+        effort: 'high',
+        configDir: '/profiles/work',
+      }),
+    ).toBe(1);
+  });
+
+  it('selects a member whose settings the pick equals', () => {
+    expect(
+      poolMemberPicked(pooledLead, 2, {
+        agent: 'codex',
+        model: 'gpt-5.5',
+        effort: null,
+        configDir: null,
+      }),
+    ).toBe(3);
+  });
+
+  it('selects none for a third profile, a model change, or the member it runs on', () => {
+    const onTwo = {
+      agent: 'claude' as const,
+      model: 'opus',
+      effort: 'high',
+    };
+    expect(
+      poolMemberPicked(pooledLead, 2, {
+        ...onTwo,
+        configDir: '/profiles/other',
+      }),
+    ).toBeNull();
+    expect(
+      poolMemberPicked(pooledLead, 2, {
+        ...onTwo,
+        model: 'haiku',
+        configDir: '/profiles/work',
+      }),
+    ).toBeNull();
+    expect(
+      poolMemberPicked(pooledLead, 2, {
+        ...onTwo,
+        configDir: '/profiles/personal',
+      }),
+    ).toBeNull();
   });
 });

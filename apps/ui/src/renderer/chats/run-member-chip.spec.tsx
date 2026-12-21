@@ -40,6 +40,7 @@ const LEAD: RunMemberSettingsTarget = {
     configDir: '/private/var/profiles/work',
   },
   profileName: 'Work',
+  next: null,
 };
 
 function offerOf(over: Partial<MemberSettingsOffer> = {}): MemberSettingsOffer {
@@ -104,6 +105,25 @@ describe('RunMemberChip', () => {
     expect(props().settings?.effort).toBe('high');
     expect(props().settings?.configDir).toBe('/var/profiles/work');
     expect(props().settings?.nextTurnOnly).toBe(true);
+  });
+
+  it('keeps the settings it runs on and names the pool member it moves to at its next turn', async () => {
+    const moving: RunMemberSettingsTarget = {
+      ...LEAD,
+      next: {
+        settings: {
+          agent: 'claude',
+          model: 'sonnet',
+          effort: 'low',
+          configDir: '/private/var/profiles/personal',
+        },
+        profileName: 'Personal',
+      },
+    };
+    await render(offerOf({ targetOf: () => moving }));
+
+    expect(props().settings?.model).toBe('opus');
+    expect(props().note).toBe('From its next turn: Personal · sonnet · low');
   });
 
   it('applies a model picked in the popover for this run at once, with the member’s other settings', async () => {

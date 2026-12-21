@@ -247,6 +247,40 @@ describe('RunMemberSettingsService on a pooled member', () => {
     expect(t.changeRunTeam).not.toHaveBeenCalled();
   });
 
+  it('moves back to member 1 as it stands when only its profile is picked from member 2', async () => {
+    const own: Team = {
+      ...pooled,
+      members: [
+        {
+          ...pooled.members[0]!,
+          model: 'sonnet',
+          effort: 'low',
+          pool: [
+            {
+              agent: 'claude',
+              model: 'opus',
+              effort: 'high',
+              configDir: personalProfile,
+            },
+          ],
+        },
+        pooled.members[1]!,
+      ],
+    } as unknown as Team;
+    const t = build({}, own, 2);
+
+    const result = await t.service.change('run-1', 'lead', {
+      agent: 'claude',
+      model: 'opus',
+      effort: 'high',
+      configDir: workProfile,
+    });
+
+    expect(result).toEqual({ changed: true, session: 'fresh', reaches: 'now' });
+    expect(t.setOwnPoolMember).toHaveBeenCalledWith('run-1', 'lead', 1);
+    expect(t.changeRunTeam).not.toHaveBeenCalled();
+  });
+
   it('answers unchanged when member 1 already holds the conversation', async () => {
     const t = build({}, pooled, 1);
 

@@ -8380,7 +8380,8 @@ export function Chats({
         ? null
         : runMemberTargetOf(
             member,
-            reading?.poolMemberNext ?? reading?.poolMember ?? null,
+            reading?.poolMember ?? null,
+            reading?.poolMemberNext ?? null,
             wfNodes.profileNames,
           );
     },

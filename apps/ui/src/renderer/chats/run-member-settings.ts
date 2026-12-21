@@ -37,31 +37,41 @@ export interface RunMemberSettingsTarget {
   settings: MemberCliSettings;
   /** What the daemon calls its profile folder (`profileNames` of the run's copy); null for none. */
   profileName: string | null;
+  /** The pool member its conversation moves to when its next turn starts; null when it stays. */
+  next: { settings: MemberCliSettings; profileName: string | null } | null;
 }
 
 /**
- * `member` as its own conversation runs: pool member `slot` (1 is the
- * member's own settings), the one it is on or moves to at its next turn.
+ * `member` as its own conversation runs on pool member `slot` (1, or null
+ * before any reading, is the member's own settings), with the member `next`
+ * it moves to when its next turn starts.
  */
 export function runMemberTargetOf(
   member: TeamMember,
   slot: number | null,
+  next: number | null,
   profileNames: Readonly<Record<string, string>> | undefined,
 ): RunMemberSettingsTarget {
-  const runs =
-    (slot !== null && slot > 1 ? member.pool?.[slot - 2] : undefined) ?? member;
-  const configDir = runs.configDir ?? null;
+  const slotOf = (at: number | null) => {
+    const runs =
+      (at !== null && at > 1 ? member.pool?.[at - 2] : undefined) ?? member;
+    const configDir = runs.configDir ?? null;
+    return {
+      settings: {
+        agent: runs.agent,
+        model: runs.model ?? null,
+        effort: runs.effort ?? null,
+        configDir,
+      },
+      profileName:
+        configDir === null ? null : (profileNames?.[configDir] ?? null),
+    };
+  };
   return {
     id: member.id,
     name: member.name ?? member.id,
-    settings: {
-      agent: runs.agent,
-      model: runs.model ?? null,
-      effort: runs.effort ?? null,
-      configDir,
-    },
-    profileName:
-      configDir === null ? null : (profileNames?.[configDir] ?? null),
+    ...slotOf(slot),
+    next: next === null || next === (slot ?? 1) ? null : slotOf(next),
   };
 }
 

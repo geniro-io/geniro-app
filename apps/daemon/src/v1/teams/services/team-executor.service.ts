@@ -472,6 +472,7 @@ import {
   type MemberAccount,
   memberAccountJson,
   memberSettingsNotice,
+  poolSettingsNotice,
   readMemberAccount,
   sameAccount,
   sessionCarryFailedNotice,
@@ -3497,7 +3498,30 @@ export class TeamExecutorService
         ? [{ was, now, move: sessionMoveOf(was, now) }]
         : [];
     });
+    const labelOf = (member: TeamMember): string => {
+      const settings = cliSettingsOf(member);
+      return cliSettingsLabel(
+        settings,
+        this.adapterFor(settings.agent).getConfig().identity.shortName,
+        settings.configDir === null
+          ? null
+          : (this.cliProfiles?.cardNameOf(settings.configDir) ??
+              settings.configDir),
+      );
+    };
+    const poolMoves = new Map<string, number>();
+    for (const { now } of resettled) {
+      if (now.pool?.length) {
+        const heldOn = await this.ownPoolMember(runId, now);
+        if (heldOn !== 1) {
+          poolMoves.set(now.id, heldOn);
+        }
+      }
+    }
     for (const { was, now, move } of resettled) {
+      if (poolMoves.has(now.id)) {
+        continue;
+      }
       if (move !== 'same') {
         await this.nodeStateDao.noteSessionMove(
           runId,
@@ -3506,7 +3530,6 @@ export class TeamExecutorService
           em,
         );
       }
-      const settings = cliSettingsOf(now);
       await this.persist(
         em,
         runId,
@@ -3518,23 +3541,17 @@ export class TeamExecutorService
           severity: 'info',
           memberSettingsChange: true,
           sessionMove: move,
-          message: memberSettingsNotice(
-            now.name ?? now.id,
-            cliSettingsLabel(
-              settings,
-              this.adapterFor(settings.agent).getConfig().identity.shortName,
-              settings.configDir === null
-                ? null
-                : (this.cliProfiles?.cardNameOf(settings.configDir) ??
-                    settings.configDir),
-            ),
-            move,
-          ),
+          message: memberSettingsNotice(now.name ?? now.id, labelOf(now), move),
         },
       );
     }
-    const moved = resettled.filter((entry) => entry.move !== 'same');
-    const freshSessions = moved.map((entry) => entry.now.id);
+    const moved = resettled.filter(
+      (entry) => entry.move !== 'same' && !poolMoves.has(entry.now.id),
+    );
+    const freshSessions = [
+      ...moved.map((entry) => entry.now.id),
+      ...poolMoves.keys(),
+    ];
     const reaches =
       this.liveRosters.get(runId)?.(
         resolved,
@@ -3547,7 +3564,13 @@ export class TeamExecutorService
         ),
       ) ?? 'next-pass';
     for (const { now } of resettled) {
-      if (now.pool?.length) {
+      const from = poolMoves.get(now.id);
+      if (from !== undefined) {
+        await this.setOwnPoolMember(runId, now.id, 1, {
+          message: poolSettingsNotice(now.name ?? now.id, labelOf(now), from),
+          extra: { memberSettingsChange: true, sessionMove: 'fresh' },
+        });
+      } else if (now.pool?.length) {
         await this.setOwnPoolMember(runId, now.id, 1);
       }
     }
@@ -5578,6 +5601,7 @@ export class TeamExecutorService
     runId: string,
     memberId: string,
     member: number,
+    notice?: { message: string; extra: Record<string, unknown> },
   ): Promise<SetPoolMemberResult> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
@@ -5613,18 +5637,22 @@ export class TeamExecutorService
       from: number,
       previousSessionId: string | null,
       moved: boolean,
-    ): Record<string, unknown> =>
-      nodePoolHandOffRow({
+    ): Record<string, unknown> => ({
+      ...notice?.extra,
+      ...nodePoolHandOffRow({
         member,
         fromMember: from,
         previousSessionId,
-        message: poolSwitchNotice(
-          node.name ?? node.id,
-          { member, node: target },
-          moved,
-        ),
+        message:
+          notice?.message ??
+          poolSwitchNotice(
+            node.name ?? node.id,
+            { member, node: target },
+            moved,
+          ),
         pinnedByUser: true,
-      });
+      }),
+    });
     const live = this.liveRuns.get(runId);
     if (live !== undefined) {
       const applied = await live.pinPoolMember(memberId, member, rowFor);

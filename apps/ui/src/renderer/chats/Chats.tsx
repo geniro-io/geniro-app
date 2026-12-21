@@ -28,6 +28,7 @@ import type {
   PullRequestInfo,
   PullRequestRefResult,
   RunConfig,
+  Settings,
 } from '../../shared/contracts';
 import {
   CHAT_LIST_WIDTH,
@@ -3731,6 +3732,36 @@ export function Chats({
     }
   }, [sessionPickerOpen, sessionQuery]);
 
+  const folderPicks = useRef({ started: 0, open: 0 });
+
+  // A read that began before a pick here, or lands while its write is still
+  // in flight, would put the old folder back: it is dropped, and the read
+  // after the write settles takes its place.
+  const readFolderSettings = useLatestCallback((): void => {
+    const picks = folderPicks.current;
+    const startedAt = picks.started;
+    void window.geniro.getSettings().then(
+      (s: Settings) => {
+        if (picks.started !== startedAt || picks.open > 0) {
+          return;
+        }
+        setFolder(s.projectFolder);
+        setRecentFolders(s.recentFolders ?? []);
+        if (s.projectFolder) {
+          setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
+        }
+      },
+      () => undefined,
+    );
+  }, [setError]);
+
+  // The new chat's folder and recents follow settings.json whoever writes it:
+  // the Mac's picker, another window, a paired phone.
+  useEffect(
+    () => window.geniro.onSettingsChanged(readFolderSettings),
+    [readFolderSettings],
+  );
+
   /**
    * Re-read the fast actions whenever this screen comes back into view.
    *
@@ -4701,12 +4732,20 @@ export function Chats({
       );
       setRecentFolders(next);
       setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
-      void window.geniro.updateSettings({
-        projectFolder: chosen,
-        recentFolders: next,
-      });
+      const picks = folderPicks.current;
+      picks.started += 1;
+      picks.open += 1;
+      const written = (): void => {
+        picks.open -= 1;
+        if (picks.open === 0) {
+          readFolderSettings();
+        }
+      };
+      void window.geniro
+        .updateSettings({ projectFolder: chosen, recentFolders: next })
+        .finally(written);
     },
-    [recentFolders, setError],
+    [recentFolders, setError, readFolderSettings],
   );
 
   const pickFolder = useLatestCallback(async (): Promise<void> => {

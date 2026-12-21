@@ -28,6 +28,7 @@ import {
 import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
+import { announceSettingsWritten } from './app-settings-announce';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
@@ -309,6 +310,11 @@ const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
 });
 onSettingsWritten((settings) => {
   notifySettingsChanged(BrowserWindow.getAllWindows());
+  void announceSettingsWritten(supervisor.getHandle(), (message) => {
+    void reportMainLog(supervisor.getHandle(), 'warn', message, {
+      source: 'app-settings-announce',
+    });
+  });
   void appSettingsSnapshotPush.pushIfChanged(
     supervisor.getHandle(),
     appSettingsSnapshotOf(settings),

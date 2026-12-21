@@ -14343,6 +14343,10 @@ describe('Chats composer memory & suggestions', () => {
 
   it('takes the no-folder strip away once a folder is picked from the where pill', async () => {
     stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    window.geniro.updateSettings = vi.fn(async (patch) => {
+      stubSettings({ projectFolder: null, recentFolders: ['/proj'], ...patch });
+      return {} as never;
+    });
     (
       window as unknown as {
         geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
@@ -14391,6 +14395,122 @@ describe('Chats composer memory & suggestions', () => {
     await clickEl(recent);
 
     expect(container.textContent).toContain('refused for another reason');
+  });
+
+  function holdSettingsChanged(): () => Promise<void> {
+    const listeners = new Set<() => void>();
+    window.geniro.onSettingsChanged = vi.fn((listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    });
+    return () =>
+      act(async () => {
+        for (const listener of listeners) {
+          listener();
+        }
+      });
+  }
+
+  async function pickRecent(
+    container: HTMLElement,
+    folder: string,
+  ): Promise<void> {
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    await clickEl(
+      [...container.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (row) => row.textContent?.startsWith(folder),
+      )!,
+    );
+  }
+
+  it('shows a folder another client picked: the pill, the recents, and no no-folder strip', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await sendTask(container);
+    expect(container.textContent).toContain('Choose a folder for this chat');
+    expect(wherePill(container).textContent).toContain('No folder');
+
+    stubSettings({ projectFolder: '/mac', recentFolders: ['/mac', '/beta'] });
+    await settingsChanged();
+
+    expect(wherePill(container).textContent).toContain('mac');
+    expect(container.textContent).not.toContain('Choose a folder for this');
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    expect(
+      [...container.querySelectorAll<HTMLElement>('[role="option"]')]
+        .map((row) => row.textContent)
+        .slice(0, 2),
+    ).toEqual(['/mac', '/beta']);
+  });
+
+  it('keeps a folder picked here while its write is in flight, and takes the file’s answer once it lands', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    let landed = (): void => undefined;
+    window.geniro.updateSettings = vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        landed = () => resolve({});
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await pickRecent(container, '/proj');
+    expect(wherePill(container).textContent).toContain('proj');
+
+    await settingsChanged();
+    expect(wherePill(container).textContent).toContain('proj');
+
+    stubSettings({
+      projectFolder: '/other',
+      recentFolders: ['/other', '/proj'],
+    });
+    await act(async () => {
+      landed();
+    });
+    expect(wherePill(container).textContent).toContain('other');
+  });
+
+  it('drops a read that began before a folder was picked here', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    const { client } = makeClient();
+    const container = await mount(client);
+    let answerStale = (): void => undefined;
+    window.geniro.getSettings = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerStale = () =>
+            resolve({ projectFolder: null, recentFolders: ['/proj'] });
+        }),
+      )
+      .mockReturnValue(new Promise(() => {}));
+
+    await settingsChanged();
+    await pickRecent(container, '/proj');
+    await act(async () => {
+      answerStale();
+    });
+
+    expect(wherePill(container).textContent).toContain('proj');
   });
 
   it('tells a phone the same when a team run has no folder', async () => {

@@ -190,6 +190,9 @@ const GIT_VALUE_OPTIONS = [
  * `--trailer` per line of {@link COMMIT_TRAILERS_ENV}, so the repository's
  * own hooks still run and see the final message, and no config is written.
  */
+export const COMMIT_MARKED_NOTICE =
+  'geniro: this team run marks its commits, so Geniro added these lines to the commit. They are expected; leave them in place:';
+
 function gitWrapper(dir: string): string {
   const trailers = `$${COMMIT_TRAILERS_ENV}`;
   return [
@@ -210,7 +213,7 @@ function gitWrapper(dir: string): string {
     "  printf 'git: command not found\\n' >&2",
     '  exit 127',
     'fi',
-    `if [ -z "${'{'}${COMMIT_TRAILERS_ENV}:-}" ]; then exec "$real" "$@"; fi`,
+    `if [ -z "$${'{'}${COMMIT_TRAILERS_ENV}:-}" ]; then exec "$real" "$@"; fi`,
     'count=$#',
     'state=global',
     'while [ "$count" -gt 0 ]; do',
@@ -237,7 +240,18 @@ function gitWrapper(dir: string): string {
     '  esac',
     'done',
     '[ "$state" = commit ] || exec "$real" "$@"',
-    'exec "$real" -c trailer.ifexists=addIfDifferent "$@"',
+    '"$real" -c trailer.ifexists=addIfDifferent "$@"',
+    'status=$?',
+    'if [ "$status" -eq 0 ]; then',
+    `  printf '%s\\n' ${shellWord(COMMIT_MARKED_NOTICE)} >&2`,
+    "  IFS='",
+    "'",
+    '  set -f',
+    `  for line in ${trailers}; do printf '  %s\\n' "$line" >&2; done`,
+    '  set +f',
+    '  IFS=$saved_ifs',
+    'fi',
+    'exit "$status"',
     '',
   ].join('\n');
 }

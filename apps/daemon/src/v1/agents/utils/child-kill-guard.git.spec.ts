@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
-import { writeKillGuard } from './child-kill-guard';
+import { COMMIT_MARKED_NOTICE, writeKillGuard } from './child-kill-guard';
 import {
   COMMIT_TRAILERS_ENV,
   GIT_AUTHOR_EMAIL_ENV,
@@ -134,6 +134,50 @@ describe('the git wrapper on a member PATH', () => {
     sh('git commit -q --allow-empty -m "feat: x"', marked());
     sh('git commit -q --amend --no-edit --allow-empty', marked());
     expect(trailers()).toEqual([MEMBER, AGENT]);
+  });
+
+  it('tells the agent on stderr which lines it added once a marked commit is made', () => {
+    const result = spawnSync(
+      '/bin/sh',
+      ['-c', 'git commit -q --allow-empty -m "feat: x"'],
+      {
+        cwd: repo,
+        env: shellEnv(marked()),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    expect(result.status).toBe(0);
+    expect(result.stderr).toBe(
+      `${COMMIT_MARKED_NOTICE}\n  ${MEMBER}\n  ${AGENT}\n`,
+    );
+  });
+
+  it('says nothing and keeps git exit code when the marked commit fails or commits are not marked', () => {
+    const failed = spawnSync(
+      '/bin/sh',
+      ['-c', 'git commit -q -m "feat: nothing"'],
+      {
+        cwd: repo,
+        env: shellEnv(marked()),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).not.toContain(COMMIT_MARKED_NOTICE);
+    const plain = spawnSync(
+      '/bin/sh',
+      ['-c', 'git commit -q --allow-empty -m "feat: plain"'],
+      {
+        cwd: repo,
+        env: shellEnv(),
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
+    expect(plain.status).toBe(0);
+    expect(plain.stderr).toBe('');
   });
 
   it('leaves other subcommands and a subcommand named after commit alone', () => {

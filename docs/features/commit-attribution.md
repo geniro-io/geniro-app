@@ -13,7 +13,7 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Co-authored-by: Tony Stark · Senior Engineer (Dev Team) <engineer.dev-team@agents.geniro.invalid>
 ```
 
-The first trailer is written by the agent's own CLI and Geniro leaves it alone. The second one is Geniro's.
+The first trailer is written by the agent's own CLI and Geniro leaves it alone. The second one is Geniro's; right after the commit the agent is told on its command's output that Geniro added it, so it does not take the line for a mistake.
 
 ## Modes
 

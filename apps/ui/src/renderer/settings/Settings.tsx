@@ -1577,6 +1577,7 @@ export function Settings({
                         schedulePathPersist();
                       }}
                       onBrowse={(kind) => void browse(kind)}
+                      pathLocked={remote}
                       // Withheld until the daemon answers: `AgentConfigList` renders no
                       // control for an absent handler, which is the honest state on a slow
                       // launch. Passed unconditionally, the button would resolve nothing

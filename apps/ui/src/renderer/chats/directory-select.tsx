@@ -4,7 +4,7 @@ import type { ProfileColor } from '../../shared/contracts';
 import type { MenuGroup } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
-import { isRemoteRuntime } from '../remote/remote-session';
+import { macDialogRow } from '../remote/on-your-mac';
 import type { StripFailure } from '../strip-failure';
 
 /**
@@ -110,9 +110,6 @@ export function directoryMenuGroups({
   /** How a row shows its directory — the leaf and the path, shortened by default. */
   formatPath?: (path: string) => string;
 }): MenuGroup[] {
-  // A paired phone cannot open the Mac's dialog: the row stays in the list,
-  // greyed, saying where it works.
-  const remote = isRemoteRuntime();
   // The current directory leads the list even if it is not among the persisted
   // recents yet (the very first pick), so the menu always shows the checkmark.
   // A NAMED directory is excluded: it has its own row above, and listing it
@@ -228,7 +225,7 @@ export function directoryMenuGroups({
           label: browseLabel,
           icon: <FolderOpen />,
           action: true,
-          ...(remote ? { disabled: true, hint: 'On your Mac' } : {}),
+          ...macDialogRow(),
         },
       ],
     },

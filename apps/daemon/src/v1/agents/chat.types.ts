@@ -7666,10 +7666,15 @@ interface CallEventSubject {
   callee: string;
 }
 
-/** A finished call's ending; `result` is the start of the answer, only when it completed. */
+/**
+ * A finished call's ending; `result` is the start of the answer, only when it
+ * completed, and `error` is why it did not, as its caller's envelope words it
+ * (`CALLEE_FAILED[<class>]: …`, `CALLEE_CANCELLED: …`), only when it did not.
+ */
 interface CallEventEnding {
   status?: 'completed' | 'failed' | 'cancelled';
   result?: string;
+  error?: string;
 }
 
 /** The question a parked callee asked. */

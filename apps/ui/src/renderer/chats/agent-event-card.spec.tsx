@@ -940,6 +940,161 @@ describe('MonitorEventCard inset', () => {
   });
 });
 
+describe('the card of a call that did not complete', () => {
+  const RAW =
+    "CALLEE_FAILED[crashed]: /bin/claude exited with code 1: no network — its conversation survives: thread: 'call-1' continues it instead of starting over";
+
+  const failedCard = () =>
+    render(
+      <MemberEventCard
+        kind="failed"
+        name="Builder"
+        memberId="m-builder"
+        callId="call-1"
+        tail="woke Lead"
+        outcome={{
+          text: 'CLI exited with code 1: no network',
+          tone: 'destructive',
+          detail: RAW,
+        }}
+        memoryKey="failed-card"
+      />,
+    );
+
+  it('says why on one line and keeps the whole text behind Details', () => {
+    const el = failedCard();
+
+    expect(slotText(el, 'agent-event-outcome')).toContain(
+      'CLI exited with code 1: no network',
+    );
+    expect(
+      el.querySelector('[data-slot="agent-event-outcome-detail"]'),
+    ).toBeNull();
+
+    act(() =>
+      el
+        .querySelector<HTMLButtonElement>(
+          '[data-slot="agent-event-outcome-details"]',
+        )!
+        .click(),
+    );
+
+    expect(slotText(el, 'agent-event-outcome-detail')).toBe(RAW);
+  });
+
+  it('offers no Details for a reason the line already says whole', () => {
+    const el = render(
+      <MemberEventCard
+        kind="cancelled"
+        name="Builder"
+        memberId="m-builder"
+        callId="call-1"
+        outcome={{ text: 'Stopped', tone: 'destructive', detail: null }}
+      />,
+    );
+
+    expect(slotText(el, 'agent-event-outcome')).toContain('Stopped');
+    expect(
+      el.querySelector('[data-slot="agent-event-outcome-details"]'),
+    ).toBeNull();
+  });
+
+  describe('a reason longer than the two lines it is held to', () => {
+    const LONG =
+      'CLI exited with code 1: ' +
+      'the connection to the service was reset by the peer '.repeat(6);
+    const layout = (cut: boolean) => {
+      const heights = { clientHeight: 32, scrollHeight: cut ? 96 : 32 };
+      for (const [name, value] of Object.entries(heights)) {
+        Object.defineProperty(HTMLElement.prototype, name, {
+          configurable: true,
+          get: () => value,
+        });
+      }
+    };
+    afterEach(() => {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)
+        .clientHeight;
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)
+        .scrollHeight;
+    });
+    const card = (detail: string | null) =>
+      render(
+        <MemberEventCard
+          kind="failed"
+          name="Builder"
+          memberId="m-builder"
+          callId="call-1"
+          outcome={{ text: LONG, tone: 'destructive', detail }}
+          memoryKey="long-card"
+        />,
+      );
+
+    it('holds the words to two lines and puts the whole of them behind Details when nothing else does', () => {
+      layout(true);
+      const el = card(null);
+
+      expect(
+        el
+          .querySelector('[data-slot="agent-event-outcome-words"]')
+          ?.classList.contains('line-clamp-2'),
+      ).toBe(true);
+      act(() =>
+        el
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="agent-event-outcome-details"]',
+          )!
+          .click(),
+      );
+      expect(slotText(el, 'agent-event-outcome-detail')).toBe(LONG);
+    });
+
+    it('offers no Details for words the two lines hold whole', () => {
+      layout(false);
+      const el = card(null);
+
+      expect(
+        el.querySelector('[data-slot="agent-event-outcome-details"]'),
+      ).toBeNull();
+    });
+
+    it('keeps Details a button of its own, outside the words the two lines hold', () => {
+      layout(true);
+      const el = card(null);
+      const details = el.querySelector<HTMLButtonElement>(
+        '[data-slot="agent-event-outcome-details"]',
+      )!;
+
+      expect(details.tagName).toBe('BUTTON');
+      expect(
+        details.closest('[data-slot="agent-event-outcome-words"]'),
+      ).toBeNull();
+    });
+  });
+
+  it('keeps the reason and its Details inside the card on a phone', () => {
+    stubPhoneViewport();
+    try {
+      const el = failedCard();
+      act(() =>
+        el
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="agent-event-outcome-details"]',
+          )!
+          .click(),
+      );
+
+      expect(
+        sideInsetsOf(
+          el.querySelector('[data-slot="agent-event-outcome-detail"]')!,
+        ),
+      ).toBeGreaterThanOrEqual(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('a Done card of a call whose agent works on after it returned', () => {
   const doneCard = (standing: ReturnType<typeof agentStanding> | null) =>
     render(

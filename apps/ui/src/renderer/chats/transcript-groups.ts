@@ -396,7 +396,7 @@ export interface CallBlockEntry {
   result: string | null;
   /**
    * The error the LATEST call ended with, as its caller was handed it, code and
-   * all; absent unless it failed and a loaded row says why.
+   * all; absent unless it failed or was stopped and a loaded row says why.
    */
   failure?: string;
   /**
@@ -2023,7 +2023,8 @@ export function subagentNamed(block: SubagentBlockEntry): boolean {
  * never entered: it has a card and a spinner of its own, and its words are not
  * the callee's.
  *
- * A call that FAILED says why instead: its last words do not tell that.
+ * A call that FAILED or was STOPPED says why instead: its last words do not
+ * tell that.
  *
  * Null when the callee has not spoken yet, and never the caller's own ask: that
  * is what the block was ASKED, not where it has got to, and the header already
@@ -2054,7 +2055,7 @@ function summaryOf(
     return { text: block.result, row: null };
   }
   if (
-    block.status === 'failed' &&
+    (block.status === 'failed' || block.status === 'cancelled') &&
     block.failure !== undefined &&
     !block.calleeWorking
   ) {
@@ -4858,7 +4859,10 @@ function foldCallBlock(
         payloadString(item.payload, 'status') === 'ok'
       ),
   );
-  const failure = status === 'failed' ? failureIn(inner, settle) : null;
+  const failure =
+    status === 'failed' || status === 'cancelled'
+      ? failureIn(inner, settle)
+      : null;
   const handOff = latestPoolHandOff(shell);
   const handOffMessage = payloadString(handOff?.payload, 'message');
   const member = callMemberOf(shell, settle, handOff);

@@ -494,14 +494,17 @@ function CallExchange({
   brief,
   result,
   failure,
+  stopped,
   children,
 }: {
   blockId: string;
   callee: string;
   brief: string;
   result: string;
-  /** Why the call failed, as its caller was told; undefined when it did not. */
+  /** Why the call failed or was stopped, as its caller was told; undefined when it did neither. */
   failure: string | undefined;
+  /** The call was stopped rather than failed. */
+  stopped: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
@@ -524,7 +527,9 @@ function CallExchange({
       )}
       {failure === undefined ? null : (
         <div data-slot="call-failed">
-          <SectionLabel>Why it failed</SectionLabel>
+          <SectionLabel>
+            {stopped ? 'Why it stopped' : 'Why it failed'}
+          </SectionLabel>
           <div
             className={cn(
               'flex min-w-0 flex-wrap gap-y-[4px] rounded-lg px-3 py-2.5 text-[11px] leading-relaxed whitespace-pre-wrap text-foreground',
@@ -663,7 +668,12 @@ export function CallRecentMessages({
       callee={callee}
       brief={ask}
       result={final}
-      failure={block.status === 'failed' ? block.failure : undefined}>
+      failure={
+        block.status === 'failed' || block.status === 'cancelled'
+          ? block.failure
+          : undefined
+      }
+      stopped={block.status === 'cancelled'}>
       {host === null ? (
         <CallSteps
           steps={latestSteps(ownSteps, final)}

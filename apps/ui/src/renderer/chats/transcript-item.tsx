@@ -809,7 +809,7 @@ export const TranscriptItem = memo(function TranscriptItem({
         );
       }
       if (callResultStatus(item.payload) === 'cancelled') {
-        const reason = callStopReasonOf(payloadString(item.payload, 'error'));
+        const stopError = payloadString(item.payload, 'error');
         return (
           <div data-slot="call-stopped" className="flex min-w-0 flex-col">
             <TurnEndLine tone="stopped">
@@ -819,10 +819,15 @@ export const TranscriptItem = memo(function TranscriptItem({
                 worked={undefined}
               />
             </TurnEndLine>
-            {reason === null ? null : (
-              <p className="m-0 pl-[21px] text-[12px] break-words text-hint">
-                {reason}
-              </p>
+            {stopError === null ||
+            callStopReasonOf(stopError) === null ? null : (
+              <div className="flex min-w-0 flex-wrap gap-y-[4px] pl-[21px] text-[12px] break-words text-hint">
+                <ErrorReason
+                  error={callErrorOf(stopError)}
+                  slot="call-stopped-reason"
+                  memoryKey={`call-stopped:${item.id}`}
+                />
+              </div>
             )}
           </div>
         );

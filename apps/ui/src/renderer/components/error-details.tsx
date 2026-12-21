@@ -7,7 +7,11 @@ import {
 } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
-/** "Details" beside a plain sentence: it opens the technical text behind it. */
+/**
+ * "Details" beside a plain sentence: it opens the technical text behind it. On
+ * a phone its press box is padded to a finger, so the ring is drawn round the
+ * words alone.
+ */
 export function DetailsToggle({
   open,
   className,
@@ -20,12 +24,14 @@ export function DetailsToggle({
       // The app gives every button its own 15px type; this one sits in a
       // sentence, so it takes the sentence's and keeps its line height.
       className={cn(
-        'cursor-pointer text-muted-foreground underline underline-offset-2 [font:inherit] focus-outline is-hover:text-foreground',
+        'cursor-pointer text-muted-foreground underline underline-offset-2 [font:inherit] is-hover:text-foreground sm:focus-outline max-sm:focus-outline-label',
         PHONE_TEXT_REACH_CLASS,
         className,
       )}
       {...props}>
-      {open ? 'Hide details' : 'Details'}
+      <span className="max-sm:-mx-[2px] max-sm:px-[2px]">
+        {open ? 'Hide details' : 'Details'}
+      </span>
     </button>
   );
 }

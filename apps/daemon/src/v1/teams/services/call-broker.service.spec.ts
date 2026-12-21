@@ -5666,6 +5666,123 @@ describe('CallBroker — every conversation of a member is a caller of its own',
       calleeNodeId: 'helper',
       reason: 'finished',
       status: 'failed',
+      error: expect.stringMatching(/^CALLEE_FAILED\[crashed\]: /),
+    });
+  });
+
+  describe('a finished call that did not complete, as its caller’s row tells it', () => {
+    const LIMIT = "You've hit your session limit · resets 7:30pm (Asia/Almaty)";
+
+    it('says why a failed call failed on the row that wakes an idle caller, without the thread the caller may continue', async () => {
+      let live = true;
+      const { broker, items } = harness({
+        launch: 'defer',
+        isNodeLive: () => live,
+        wakeNode: () => true,
+      });
+      await broker.callAgent('run-1', 'orch', {
+        title: 'why',
+        agent: 'helper',
+        message: 'm',
+        mode: 'async',
+      });
+      live = false;
+      broker.drainCaller('run-1', 'orch');
+
+      broker.noteCalleeSettling(
+        'run-1',
+        'call-1',
+        settledWith({
+          status: 'failed',
+          finalText: null,
+          error: LIMIT,
+          failureClass: 'rate_limited',
+          resetsAt: '7:30pm (Asia/Almaty)',
+          sessionId: 'sess-1',
+        }),
+      );
+
+      expect(
+        items.find((item) => item.kind === 'system')?.payload.wake,
+      ).toEqual([
+        {
+          callId: 'call-1',
+          callee: 'Helper',
+          reason: 'finished',
+          calleeNodeId: 'helper',
+          status: 'failed',
+          error: `CALLEE_FAILED[rate_limited]: ${LIMIT}`,
+        },
+      ]);
+    });
+
+    it('says why on the note a working caller is told, and names no reason for a call that completed', async () => {
+      const { broker, items } = harness({
+        launch: 'defer',
+        tellLiveNode: () => true,
+      });
+      await broker.callAgent('run-1', 'orch', {
+        title: 'one',
+        agent: 'helper',
+        message: 'm',
+        mode: 'async',
+      });
+      await broker.callAgent('run-1', 'orch', {
+        title: 'two',
+        agent: 'helper',
+        message: 'm',
+        mode: 'async',
+      });
+
+      broker.noteCalleeSettling(
+        'run-1',
+        'call-1',
+        settledWith({
+          status: 'failed',
+          finalText: null,
+          error: '/bin/claude exited with code 1: could not reach the API',
+          failureClass: 'crashed',
+        }),
+      );
+      broker.noteCalleeSettling('run-1', 'call-2', settledWith());
+
+      const told = items
+        .filter((item) => item.kind === 'system')
+        .map((item) => item.payload.toldWorking);
+      expect(told[0]).toMatchObject({
+        status: 'failed',
+        error:
+          'CALLEE_FAILED[crashed]: /bin/claude exited with code 1: could not reach the API',
+      });
+      expect(told[1]).not.toHaveProperty('error');
+    });
+
+    it('says a call the user stopped was stopped by the user', async () => {
+      const { broker, items } = harness({
+        launch: 'defer',
+        tellLiveNode: () => true,
+      });
+      await broker.callAgent('run-1', 'orch', {
+        title: 'why',
+        agent: 'helper',
+        message: 'm',
+        mode: 'async',
+      });
+      broker.settleStall('run-1', 'helper', 'call-1', 'stop');
+
+      broker.noteCalleeSettling(
+        'run-1',
+        'call-1',
+        settledWith({ status: 'cancelled', finalText: null }),
+      );
+
+      expect(
+        items.find((item) => item.kind === 'system')?.payload.toldWorking,
+      ).toMatchObject({
+        status: 'cancelled',
+        error:
+          'CALLEE_CANCELLED: Helper was stopped by the user while it was working',
+      });
     });
   });
 

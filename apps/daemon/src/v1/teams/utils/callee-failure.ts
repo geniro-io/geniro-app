@@ -167,6 +167,27 @@ export function calleeFailedEnvelopeError(
   outcome: CalleeTurnOutcome,
   callId: string,
 ): string {
+  const summary = calleeFailedSummary(outcome);
+  if (
+    outcome.untrustedFolder !== undefined ||
+    outcome.unansweredQuestion !== undefined
+  ) {
+    return summary;
+  }
+  const thread =
+    outcome.sessionId !== null
+      ? ` — its conversation survives: thread: '${callId}' continues it instead of starting over`
+      : '';
+  return `${summary}${thread}`;
+}
+
+/**
+ * {@link calleeFailedEnvelopeError} without what it says to the caller about
+ * the conversation: the facts of the failure alone — its class, the callee's
+ * own words and when a spent window reopens — which is also what a user's row
+ * about the call says.
+ */
+export function calleeFailedSummary(outcome: CalleeTurnOutcome): string {
   if (outcome.untrustedFolder !== undefined) {
     return trustRequiredEnvelopeError(outcome.untrustedFolder);
   }
@@ -179,9 +200,5 @@ export function calleeFailedEnvelopeError(
     outcome.resetsAt !== null && !reason.includes(outcome.resetsAt)
       ? ` — resets ${outcome.resetsAt}`
       : '';
-  const thread =
-    outcome.sessionId !== null
-      ? ` — its conversation survives: thread: '${callId}' continues it instead of starting over`
-      : '';
-  return `CALLEE_FAILED[${cls}]: ${reason}${resets}${thread}`;
+  return `CALLEE_FAILED[${cls}]: ${reason}${resets}`;
 }

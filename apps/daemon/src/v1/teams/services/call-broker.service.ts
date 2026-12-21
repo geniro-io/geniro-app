@@ -73,7 +73,10 @@ import {
   stalledCallPrompt,
 } from '../utils/call-activity';
 import { readCallFolder } from '../utils/call-folder';
-import { calleeFailedEnvelopeError } from '../utils/callee-failure';
+import {
+  calleeFailedEnvelopeError,
+  calleeFailedSummary,
+} from '../utils/callee-failure';
 import {
   PUBLISHED_ACTIONS_NOTE,
   PUBLISHED_PAGES_NOTE,
@@ -694,33 +697,62 @@ interface WakeFinished extends WakeResult {
   outcome: CallSettleOutcome | null;
 }
 
+/** What a cancelled call says when nobody gave a reason. TWIN of the renderer's `NO_STOP_REASON` (`chats/call-error.ts`). */
+const CALLEE_CANCELLED_ERROR =
+  'CALLEE_CANCELLED: the callee turn was cancelled';
+
 /** How a settled call ended, as its caller's transcript tells it. */
 interface CallSettleOutcome {
   status: CalleeTurnOutcome['status'];
   /** The start of the callee's answer, only when it completed. */
   result: string | null;
+  /** Why it did not complete, as the caller's envelope words it less what it tells the caller to do next; absent when it completed. */
+  error?: string;
 }
 
-function settleOutcomeOf(outcome: CalleeTurnOutcome): CallSettleOutcome {
+/** What a call that did not complete says about why, as a row of its caller's transcript keeps it. */
+function endingErrorOf(
+  outcome: CalleeTurnOutcome,
+  failReason: string | null,
+): string {
+  if (failReason !== null) {
+    return failReason;
+  }
+  return outcome.status === 'cancelled'
+    ? CALLEE_CANCELLED_ERROR
+    : calleeFailedSummary(outcome);
+}
+
+function settleOutcomeOf(
+  outcome: CalleeTurnOutcome,
+  failReason: string | null,
+): CallSettleOutcome {
+  if (outcome.status === 'completed') {
+    return {
+      status: outcome.status,
+      result:
+        outcome.finalText !== null ? cappedRowText(outcome.finalText) : null,
+    };
+  }
   return {
     status: outcome.status,
-    result:
-      outcome.status === 'completed' && outcome.finalText !== null
-        ? cappedRowText(outcome.finalText)
-        : null,
+    result: null,
+    error: cappedRowText(endingErrorOf(outcome, failReason)),
   };
 }
 
 /** A settled call's ending, as the keys of a row about it. */
 function endingKeys(
   outcome: CallSettleOutcome | null,
-): Pick<WakeRowEntry, 'status' | 'result'> {
+): Pick<WakeRowEntry, 'status' | 'result' | 'error'> {
   if (outcome === null) {
     return {};
   }
-  return outcome.result === null
-    ? { status: outcome.status }
-    : { status: outcome.status, result: outcome.result };
+  return {
+    status: outcome.status,
+    ...(outcome.result === null ? {} : { result: outcome.result }),
+    ...(outcome.error === undefined ? {} : { error: outcome.error }),
+  };
 }
 
 /** One caller's calls a single usage-limit reset will reopen. */
@@ -4081,7 +4113,7 @@ export class CallBroker implements OnModuleInit, BeforeApplicationShutdown {
     const state = this.runs.get(runId);
     const call = state?.activeCalls.get(callId);
     if (call) {
-      call.outcome = settleOutcomeOf(outcome);
+      call.outcome = settleOutcomeOf(outcome, call.failReason);
     }
     const entry = state?.pendingAsync.get(callId);
     if (entry && call) {
@@ -7471,7 +7503,7 @@ function toEnvelope(
   if (outcome.status === 'cancelled') {
     return {
       status: 'error',
-      error: 'CALLEE_CANCELLED: the callee turn was cancelled',
+      error: CALLEE_CANCELLED_ERROR,
     };
   }
   return {

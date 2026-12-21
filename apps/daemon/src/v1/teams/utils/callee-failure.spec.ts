@@ -5,6 +5,7 @@ import { clearSecrets, registerSecret } from '../../diagnostics/utils/redact';
 import type { CalleeTurnOutcome } from '../teams.types';
 import {
   calleeFailedEnvelopeError,
+  calleeFailedSummary,
   geniroSideFailure,
   readCalleeFailure,
 } from './callee-failure';
@@ -222,5 +223,37 @@ describe('calleeFailedEnvelopeError', () => {
       expect(said).toContain("thread: 'call-9'");
       expect(said).not.toMatch(/retry|try again/i);
     }
+  });
+});
+
+describe('calleeFailedSummary', () => {
+  it('is the envelope’s error without the thread it offers the caller', () => {
+    const failed = outcome({
+      error: 'the CLI exited with code 1: no network',
+      failureClass: 'crashed',
+      resetsAt: null,
+      sessionId: 's-1',
+    });
+
+    expect(calleeFailedSummary(failed)).toBe(
+      'CALLEE_FAILED[crashed]: the CLI exited with code 1: no network',
+    );
+    expect(calleeFailedEnvelopeError(failed, 'call-2')).toBe(
+      `${calleeFailedSummary(failed)} — its conversation survives: thread: 'call-2' continues it instead of starting over`,
+    );
+  });
+
+  it('states when a spent window reopens that the message does not', () => {
+    expect(
+      calleeFailedSummary(
+        outcome({
+          error: 'Usage limit reached',
+          failureClass: 'rate_limited',
+          resetsAt: 'Sun 16:00',
+        }),
+      ),
+    ).toBe(
+      'CALLEE_FAILED[rate_limited]: Usage limit reached — resets Sun 16:00',
+    );
   });
 });

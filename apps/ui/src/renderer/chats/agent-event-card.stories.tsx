@@ -110,6 +110,56 @@ export const Failed: Story = {
   },
 };
 
+export const FailedWithItsReason: Story = {
+  args: {
+    kind: 'failed',
+    tail: 'woke Manager',
+    outcome: {
+      text: 'CLI exited with code 1: could not reach the API',
+      tone: 'destructive',
+      detail:
+        'CALLEE_FAILED[crashed]: /Users/dev/bin/claude exited with code 1: warming up\ncould not reach the API',
+    },
+  },
+};
+
+export const StoppedByTheUser: Story = {
+  args: {
+    kind: 'cancelled',
+    tail: 'woke Manager',
+    outcome: {
+      text: 'Stopped by you — it had produced nothing for 10m',
+      tone: 'destructive',
+      detail:
+        'CALLEE_CANCELLED: Engineer was stopped by the user — it had produced nothing for 10m',
+    },
+  },
+};
+
+export const FailedWithALongReason: Story = {
+  args: {
+    kind: 'failed',
+    tail: 'woke Manager',
+    outcome: {
+      text: 'CLI exited with code 1: the connection to the service was reset by the peer while it was reading the repository, and nothing was written to disk before it did',
+      tone: 'destructive',
+      detail: null,
+    },
+  },
+};
+
+export const EndedWithNobodyTold: Story = {
+  args: {
+    kind: 'cancelled',
+    tail: null,
+    outcome: {
+      text: 'Stopped by lead: wrong branch',
+      tone: 'destructive',
+      detail: 'CALLEE_CANCELLED: Engineer was stopped by lead — wrong branch',
+    },
+  },
+};
+
 export const AskedWaitingWithOptions: Story = {
   args: {
     kind: 'asked',

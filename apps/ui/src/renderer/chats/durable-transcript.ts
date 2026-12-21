@@ -8,6 +8,7 @@ import type {
 import { commandsLeftByCall } from './agent-standing';
 import { compactionOnlyTurnEnds } from './compaction-payload';
 import { anchorOnlyIds, withAnchors } from './history-anchors';
+import { withQuietEndings } from './quiet-endings';
 import { type BackgroundOutcome, subagentIdOf } from './subagent-payload';
 import {
   buildSubagentBlocks,
@@ -62,6 +63,7 @@ export function foldDurableTranscript({
   // `compaction-payload` reaches `agent-activity`, which imports `transcript-groups`
   // back.
   const redundant = compactionOnlyTurnEnds(items);
+  const laid = withQuietEndings(foldItems);
   // A task's words are stated only in the announcement that created it, so the
   // window alone cannot title every card. The daemon's fold of the whole run
   // can. It is used only while `items` belong to that run: a switch replaces the
@@ -69,8 +71,8 @@ export function foldDurableTranscript({
   const durableTasks = items[0]?.runId === runId ? (taskList ?? []) : [];
   const folded = withDurableTaskLists(
     redundant.size === 0
-      ? groupTranscript(foldItems, { anchorIds })
-      : groupTranscript(foldItems, { anchorIds }).filter(
+      ? groupTranscript(laid, { anchorIds })
+      : groupTranscript(laid, { anchorIds }).filter(
           (entry) => entry.type !== 'item' || !redundant.has(entry.item.id),
         ),
     durableTasks,
@@ -80,7 +82,7 @@ export function foldDurableTranscript({
   // a decision taken inside the fold would miss every one of them.
   const flow = collapseToolSteps ? folded : pullFileChangesOutOfGroups(folded);
   return buildTurnBlocks(
-    buildWorkflowCards(buildSubagentBlocks(flow, foldItems), foldItems),
+    buildWorkflowCards(buildSubagentBlocks(flow, laid), laid),
   );
 }
 

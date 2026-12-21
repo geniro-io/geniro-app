@@ -431,18 +431,37 @@ describe('TranscriptItem — agent-call rows', () => {
   it.each([
     [
       'CALLEE_CANCELLED: Helper was stopped by the user — it had produced nothing for 10m',
-      'Helper was stopped by the user — it had produced nothing for 10m',
+      'Stopped by you — it had produced nothing for 10m',
+    ],
+    [
+      'CALLEE_CANCELLED: Helper was stopped by lead — wrong branch',
+      'Stopped by lead: wrong branch',
     ],
     [
       'CALLEE_FAILED: interrupted — the app was quit before the call finished',
-      'the app was quit before the call finished',
+      'Cut off — the app was quit before the call finished',
     ],
   ])(
-    'says who or what stopped a call when its ending names it: %s',
-    (error, reason) => {
+    'says who or what stopped a call in plain words, the raw error behind Details: %s',
+    (error, line) => {
       render(<TranscriptItem item={ended(error)} />);
-      expect(container.textContent).toBe(`Stopped${reason}`);
+      const reason = container.querySelector(
+        '[data-slot="call-stopped-reason"]',
+      );
+      expect(reason?.textContent).toBe(`${line} Details`);
       expect(container.querySelector('[data-role="error"]')).toBeNull();
+
+      act(() =>
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="call-stopped-reason-details"]',
+          )
+          ?.click(),
+      );
+      expect(
+        container.querySelector('[data-slot="call-stopped-reason-detail"]')
+          ?.textContent,
+      ).toBe(error);
     },
   );
 
@@ -2693,6 +2712,31 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
       />,
     );
     expect(tails()).toEqual(['· woke Orchestrator', '· woke Orchestrator']);
+  });
+
+  it('draws the ending of a call no one was told of as a card with no tail, its reason in words', () => {
+    render(
+      <TranscriptItem
+        item={item('system', {
+          message: 'call-2 was stopped',
+          quietEnding: {
+            callId: 'call-2',
+            callee: 'epilogue',
+            calleeNodeId: 'epilogue',
+            status: 'cancelled',
+            error:
+              'CALLEE_CANCELLED: Epilogue was stopped by lead — wrong branch',
+          },
+        })}
+        nodes={NODES}
+      />,
+    );
+
+    expect(tails()).toEqual([null]);
+    expect(
+      container.querySelector('[data-slot="agent-event-outcome"]')?.textContent,
+    ).toContain('Stopped by lead: wrong branch');
+    expect(container.textContent).not.toContain('woke');
   });
 
   it('draws no tail on an orphaned question, which no turn of the lead answered', () => {

@@ -1390,6 +1390,57 @@ describe('groupTranscript', () => {
       expect(callBlockSummary(block)).toBe('the folder is not trusted');
     });
 
+    it.each([
+      [
+        'the user stopped it',
+        'CALLEE_CANCELLED: Builder was stopped by the user while it was working',
+        'Stopped by you',
+      ],
+      [
+        'its caller stopped it',
+        'CALLEE_CANCELLED: Builder was stopped by lead — wrong branch',
+        'Stopped by lead: wrong branch',
+      ],
+      [
+        'the app was quit under it',
+        'CALLEE_FAILED: interrupted — the app was quit before the call finished',
+        'Cut off — the app was quit before the call finished',
+      ],
+    ])(
+      'is why the call stopped, not the callee’s last words, when %s',
+      (_who, error, text) => {
+        const block = callBlockOf([
+          item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }),
+          item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+          item(
+            'message',
+            { text: 'On it: working…', callId: 'call-1' },
+            'poet',
+          ),
+          item('status', { status: 'cancelled', callId: 'call-1' }, 'poet'),
+          item('call_result', {
+            callId: 'call-1',
+            calleeNodeId: 'poet',
+            status: 'error',
+            error,
+          }),
+        ]);
+        expect(block.status).toBe('cancelled');
+        expect(callBlockSummary(block)).toBe(text);
+      },
+    );
+
+    it('stays the callee’s last words for a stop that left no reason in a loaded row', () => {
+      const block = callBlockOf([
+        item('call_started', { callId: 'call-1', calleeNodeId: 'poet' }),
+        item('status', { status: 'running', callId: 'call-1' }, 'poet'),
+        item('message', { text: 'On it: working…', callId: 'call-1' }, 'poet'),
+        item('status', { status: 'cancelled', callId: 'call-1' }, 'poet'),
+      ]);
+      expect(block.status).toBe('cancelled');
+      expect(callBlockSummary(block)).toBe('On it: working…');
+    });
+
     it('is the callee’s own error while no result row of a failed call is loaded', () => {
       expect(callBlockSummary(failedCall())).toBe('its own error');
     });

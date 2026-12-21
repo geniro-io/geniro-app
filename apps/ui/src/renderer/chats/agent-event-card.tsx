@@ -16,10 +16,19 @@ import {
   Send,
   SquareArrowOutUpRight,
 } from 'lucide-react';
-import { createContext, memo, useContext } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { AttentionBar } from '../components/attention-bar';
+import { watchClampedBody } from '../components/clamp-overflow';
+import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import {
   bareThreadIdentity,
   ThreadActionButton,
@@ -44,6 +53,7 @@ import { ClampedMarkdown } from './clamped-markdown';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
 import { useMonitorStillRunning } from './running-monitors-context';
 import { StoppedMonitorStrip } from './stopped-monitor-strip';
+import { useThreadFlag } from './thread-ui-memory';
 import type { TranscriptNodeMeta } from './transcript-payload';
 
 /** What happened between this thread and another one. */
@@ -250,6 +260,8 @@ export function EventLine({
 export interface EventOutcome {
   text: string;
   tone?: 'muted' | 'destructive';
+  /** The whole text behind `text`, opened by a Details press; null or absent when `text` says it all. */
+  detail?: string | null;
 }
 
 export interface AgentEventCardProps {
@@ -397,20 +409,78 @@ export function AgentEventCard({
       )}
       {body}
       {outcome === null ? null : (
-        <p
-          data-slot={`${slot}-outcome`}
-          className={cn(
-            'flex min-w-0 items-center gap-1.5 text-xs',
-            outcome.tone === 'destructive'
-              ? 'text-destructive'
-              : 'text-muted-foreground',
-          )}>
-          <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0" />
-          <span className="min-w-0 break-words">{outcome.text}</span>
-        </p>
+        <EventOutcomeLine outcome={outcome} slot={slot} memoryKey={memoryKey} />
       )}
       {foot}
     </article>
+  );
+}
+
+/**
+ * What became of an event, at the card's foot: its words held to two lines, and
+ * the whole text behind Details when the words leave any of it out or the
+ * lines cut them.
+ */
+function EventOutcomeLine({
+  outcome,
+  slot,
+  memoryKey,
+}: {
+  outcome: EventOutcome;
+  slot: string;
+  memoryKey: string | undefined;
+}): React.JSX.Element {
+  const [open, setOpen] = useThreadFlag(
+    memoryKey === undefined ? undefined : `${memoryKey}:outcome`,
+    false,
+  );
+  const wordsRef = useRef<HTMLSpanElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const words = wordsRef.current;
+    return words === null ? undefined : watchClampedBody(words, setCut);
+  }, [outcome.text]);
+  const detail = outcome.detail ?? (cut ? outcome.text : null);
+  return (
+    <>
+      <p
+        data-slot={`${slot}-outcome`}
+        className={cn(
+          'flex min-w-0 items-start gap-1.5 text-xs',
+          outcome.tone === 'destructive'
+            ? 'text-destructive'
+            : 'text-muted-foreground',
+        )}>
+        <CornerDownRight
+          aria-hidden="true"
+          className="mt-px size-3.5 shrink-0"
+        />
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 max-sm:gap-y-[2px]">
+          <span
+            ref={wordsRef}
+            data-slot={`${slot}-outcome-words`}
+            className="line-clamp-2 min-w-0 break-words">
+            {outcome.text}
+          </span>
+          {detail === null ? null : (
+            <DetailsToggle
+              data-slot={`${slot}-outcome-details`}
+              open={open}
+              onClick={() => setOpen((was) => !was)}
+            />
+          )}
+        </span>
+      </p>
+      {detail !== null && open ? (
+        <div className="min-w-0 pl-5">
+          <CopyableDetails
+            text={detail}
+            slot={`${slot}-outcome-detail`}
+            textClassName="text-[12px]"
+          />
+        </div>
+      ) : null}
+    </>
   );
 }
 

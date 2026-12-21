@@ -9,6 +9,7 @@ import {
   useLiveValue,
   useLiveValueFact,
 } from '../components/live-value';
+import { TEXT_ACTION_CLASS } from '../components/read-only-text';
 import { FieldError } from '../components/ui/input';
 import { SegmentedControl } from '../components/ui/segmented-control';
 import { Select, type SelectGroup } from '../components/ui/select';
@@ -34,9 +35,59 @@ export type KnowledgeMoveCheck = (
 ) => Promise<KnowledgeMovePreviewDto>;
 
 /**
+ * Where the check of a move stands, for the fields it was asked for; null
+ * while the place and the handle are the document's own. Save moves only on
+ * a `ready` check of the fields as they are, which also carries the consent
+ * the move is sent with.
+ */
+export type KnowledgeMoveState =
+  | ({
+      to: string;
+      handle: string;
+    } & (
+      | { phase: 'checking' }
+      | { phase: 'failed'; reason: string }
+      | { phase: 'ready'; preview: KnowledgeMovePreviewDto }
+    ))
+  | null;
+
+/**
+ * Whether Save may send the move the fields ask for: the preview it was
+ * shown when it may, else why not.
+ */
+export function moveSendable(
+  state: KnowledgeMoveState,
+  to: string,
+  handle: string,
+): { preview: KnowledgeMovePreviewDto } | { held: string } {
+  if (state === null || state.to !== to || state.handle !== handle) {
+    return { held: 'Wait for the check of what this move changes.' };
+  }
+  switch (state.phase) {
+    case 'checking':
+      return { held: 'Wait for the check of what this move changes.' };
+    case 'failed':
+      return { held: 'Check what this move changes again before saving.' };
+    case 'ready':
+      return state.preview.conflict === null
+        ? { preview: state.preview }
+        : { held: 'Pick a handle the new place does not hold.' };
+  }
+}
+
+/** Whether a check stands in the way of Save: one that has not answered, failed, or found the handle taken. */
+export function moveHeld(state: KnowledgeMoveState): boolean {
+  return (
+    state !== null &&
+    (state.phase !== 'ready' || state.preview.conflict !== null)
+  );
+}
+
+/**
  * What saving would change once the place or the handle differs from the
- * document's own, read again as either changes. Drawn by itself, so typing a
- * handle redraws only this.
+ * document's own, checked again as either changes or `recheck` moves on.
+ * Drawn by itself, so typing a handle redraws only this; where the check
+ * stands is `state`, which Save reads.
  */
 function MovePreviewField({
   place,
@@ -44,39 +95,46 @@ function MovePreviewField({
   from,
   check,
   places,
+  state,
+  recheck,
 }: {
   place: LiveValue<string>;
   handle: LiveValue<string>;
   from: { place: string; handle: string };
   check: KnowledgeMoveCheck;
   places: readonly KnowledgePlace[];
+  state: LiveValue<KnowledgeMoveState>;
+  recheck: LiveValue<number>;
 }): React.JSX.Element | null {
   const to = useLiveValue(place);
   const named = useLiveValue(handle).trim();
-  const [preview, setPreview] = useState<KnowledgeMovePreviewDto | null>(null);
-  const [failed, setFailed] = useState<string | null>(null);
+  const round = useLiveValue(recheck);
+  const shown = useLiveValue(state);
   const changed =
     named.length > 0 && (to !== from.place || named !== from.handle);
 
   useEffect(() => {
     if (!changed) {
-      setPreview(null);
-      setFailed(null);
+      state.set(null);
       return;
     }
+    state.set({ to, handle: named, phase: 'checking' });
     let current = true;
     const timer = setTimeout(() => {
       check(to, named)
-        .then((answer) => {
+        .then((preview) => {
           if (current) {
-            setPreview(answer);
-            setFailed(null);
+            state.set({ to, handle: named, phase: 'ready', preview });
           }
         })
         .catch((err: unknown) => {
           if (current) {
-            setPreview(null);
-            setFailed(describeDaemonError(err));
+            state.set({
+              to,
+              handle: named,
+              phase: 'failed',
+              reason: describeDaemonError(err),
+            });
           }
         });
     }, MOVE_PREVIEW_REST_MS);
@@ -84,24 +142,39 @@ function MovePreviewField({
       current = false;
       clearTimeout(timer);
     };
-  }, [changed, check, to, named]);
+  }, [changed, check, to, named, round, state]);
 
-  if (!changed) {
+  if (shown === null) {
     return null;
   }
-  if (failed !== null) {
+  if (shown.phase === 'checking') {
+    return (
+      <p
+        data-slot="knowledge-move-checking"
+        className="mb-[12px] type-description text-muted-foreground">
+        Checking what this change does…
+      </p>
+    );
+  }
+  if (shown.phase === 'failed') {
     return (
       <p
         data-slot="knowledge-move-failed"
         className="mb-[12px] type-description text-muted-foreground">
-        Couldn’t check what this change does: {failed}
+        Couldn’t check what this change does: {shown.reason}{' '}
+        <button
+          type="button"
+          className={TEXT_ACTION_CLASS}
+          onClick={() => recheck.set(recheck.get() + 1)}>
+          Check again
+        </button>
       </p>
     );
   }
-  return preview === null || preview.unchanged ? null : (
+  return shown.preview.unchanged ? null : (
     <div className="mb-[12px]">
       <KnowledgeMovePreview
-        preview={preview}
+        preview={shown.preview}
         places={places}
         onUseHandle={(free) => handle.set(free)}
       />
@@ -257,8 +330,7 @@ export function KnowledgeForm({
   errors,
   onEdit,
   onSubmit,
-  saved,
-  checkMove,
+  move,
 }: {
   formId: string;
   /** The fields, held by the screen as a store: typing redraws the field typed in, not the form. */
@@ -270,10 +342,17 @@ export function KnowledgeForm({
   /** Every edit, so the screen drops the refusals it holds. */
   onEdit: () => void;
   onSubmit: () => void;
-  /** An existing document's place and handle as stored; null for a new one. */
-  saved?: { place: string; handle: string } | null;
-  /** Checks a new place or handle before the save; absent, nothing is checked. */
-  checkMove?: KnowledgeMoveCheck;
+  /**
+   * An existing document's move: its place and handle as stored, the check a
+   * new place or handle goes through before the save, and where that check
+   * stands. Absent for a new document.
+   */
+  move?: {
+    saved: { place: string; handle: string };
+    check: KnowledgeMoveCheck;
+    state: LiveValue<KnowledgeMoveState>;
+    recheck: LiveValue<number>;
+  };
 }): React.JSX.Element {
   const id = useId();
   const [local, setLocal] = useState<KnowledgeFieldErrors>({});
@@ -399,16 +478,15 @@ export function KnowledgeForm({
           />
         </FormField>
       </div>
-      {isNew ||
-      saved === null ||
-      saved === undefined ||
-      checkMove === undefined ? null : (
+      {isNew || move === undefined ? null : (
         <MovePreviewField
           place={fields.place}
           handle={fields.handle}
-          from={saved}
-          check={checkMove}
+          from={move.saved}
+          check={move.check}
           places={places}
+          state={move.state}
+          recheck={move.recheck}
         />
       )}
       <FormField

@@ -1002,14 +1002,15 @@ export class EmbeddingIndexService implements OnApplicationShutdown {
     if (!existsSync(this.process.dbPath)) {
       return;
     }
-    const raw = new DatabaseSync(this.process.dbPath);
+    let raw: DatabaseSync | null = null;
     try {
+      raw = new DatabaseSync(this.process.dbPath);
       raw.exec('PRAGMA busy_timeout = 5000;');
       await write(kyselyOverNodeSqlite<EmbeddingsDatabase>(raw));
     } catch (err) {
       this.logger.warn(`${failure}: ${String(err)}`);
     } finally {
-      raw.close();
+      raw?.close();
     }
   }
 

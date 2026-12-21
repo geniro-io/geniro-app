@@ -42,6 +42,7 @@ export const Searched: Story = {
       count: 2,
       documents: [COMMIT_FORMAT, RELEASE_CHECKLIST],
       failure: null,
+      archived: false,
     },
   },
 };
@@ -55,6 +56,7 @@ export const Searching: Story = {
       count: null,
       documents: [],
       failure: null,
+      archived: false,
     },
   },
 };
@@ -68,6 +70,7 @@ export const SearchRefused: Story = {
       count: null,
       documents: [],
       failure: 'the user has turned knowledge off; work without it.',
+      archived: false,
     },
   },
 };
@@ -81,6 +84,8 @@ export const Read: Story = {
       documents: [RELEASE_CHECKLIST],
       changed: false,
       failure: null,
+      history: false,
+      version: null,
     },
   },
 };
@@ -94,6 +99,8 @@ export const ReadChanged: Story = {
       documents: [],
       changed: true,
       failure: null,
+      history: false,
+      version: null,
     },
   },
 };
@@ -109,6 +116,8 @@ export const ReadNotFound: Story = {
       changed: false,
       failure:
         'this run sees no knowledge document `ghost`. Did you mean `ghost-2`?',
+      history: false,
+      version: null,
     },
   },
 };
@@ -238,6 +247,8 @@ export const WithoutAKnowledgePage: Story = {
       documents: [RELEASE_CHECKLIST],
       changed: false,
       failure: null,
+      history: false,
+      version: null,
     },
   },
   decorators: [

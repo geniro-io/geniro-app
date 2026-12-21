@@ -212,6 +212,7 @@ export type KnowledgeListQuery = z.infer<typeof KnowledgeListQuerySchema>;
  */
 export const KnowledgeRunSearchQuerySchema = z.object({
   q: z.string().trim().min(1).max(KNOWLEDGE_QUERY_MAX_CHARS).optional(),
+  status: z.enum(['active', 'archived']).default('active'),
 });
 
 export const KnowledgeRunSearchSchema = z.object({
@@ -307,6 +308,7 @@ export const KNOWLEDGE_REFUSAL_CODES = [
   'PROPOSAL_STALE',
   'TOO_MANY_PROPOSALS',
   'DUPLICATE_DOCUMENT',
+  'KNOWLEDGE_CHANGED',
 ] as const;
 export type KnowledgeRefusalCode = (typeof KNOWLEDGE_REFUSAL_CODES)[number];
 
@@ -325,14 +327,12 @@ export type KnowledgeSaveOutcome =
       kind: 'applied';
       document: KnowledgeDocumentDto;
       created: boolean;
-      sameText?: KnowledgeHeadDto[];
       sameTitle?: KnowledgeHeadDto[];
     }
   | {
       kind: 'proposed';
       document: KnowledgeHeadDto;
       created: boolean;
-      sameText?: KnowledgeHeadDto[];
       sameTitle?: KnowledgeHeadDto[];
     }
   | { kind: 'stale'; current: KnowledgeDocumentDto }
@@ -342,11 +342,14 @@ export type KnowledgeSaveOutcome =
 /**
  * A write that found its text already there, so nothing was written:
  * `existing` holds it in the place asked for, `duplicate` where that place's
- * readers already see it, `pending` the same change already waits on review.
+ * readers already see it, `moveInstead` in another place the call reads, so
+ * filing it again would be a copy where only a move was meant, `pending` the
+ * same change already waits on review.
  */
 export type KnowledgeCopyOutcome =
   | { kind: 'existing'; document: KnowledgeHeadDto }
   | { kind: 'duplicate'; document: KnowledgeHeadDto }
+  | { kind: 'moveInstead'; document: KnowledgeHeadDto; target: string }
   | { kind: 'pending'; document: KnowledgeHeadDto };
 
 /** A write that went through to a row or was refused: never a copy found first. */
@@ -461,12 +464,25 @@ export type KnowledgeExport = z.infer<typeof KnowledgeExportSchema>;
 
 export const KnowledgeRemovedSchema = z.object({ deleted: z.boolean() });
 
+/** How many documents naming a handle a move's preview reads before it says the list may be incomplete. */
+export const KNOWLEDGE_REFERENCE_SCAN = 1000;
+
 /** How many documents one lifecycle card or call acts on at most. */
 export const KNOWLEDGE_MANAGE_MAX = 20;
 
-/** How many of a source's readers reach a document. */
-export const KNOWLEDGE_REACHES = ['none', 'some', 'all'] as const;
-export type KnowledgeReach = (typeof KNOWLEDGE_REACHES)[number];
+/**
+ * What a move does to a text that names a handle: its readers stop finding
+ * the document (`loses`), find another document of that handle instead
+ * (`redirects`), or find this document instead of the one they found
+ * (`captures`).
+ */
+export const KNOWLEDGE_REFERENCE_EFFECTS = [
+  'loses',
+  'redirects',
+  'captures',
+] as const;
+export type KnowledgeReferenceEffect =
+  (typeof KNOWLEDGE_REFERENCE_EFFECTS)[number];
 
 /**
  * Readers named by a place: every run that reads `place` (Global: every run),
@@ -482,6 +498,7 @@ export const KNOWLEDGE_REFERENCE_KINDS = [
   'project',
   'team',
   'overlay',
+  'instructions',
 ] as const;
 export type KnowledgeReferenceKind = (typeof KNOWLEDGE_REFERENCE_KINDS)[number];
 
@@ -492,20 +509,32 @@ export interface KnowledgeReferenceSource {
   label: string;
   /** The document's id, the project's id or the team's slug. */
   id: string;
-  audience: RunPlace;
+  /** The runs that read it; null for the user's own instructions, which every run reads. */
+  audience: RunPlace | null;
   handle: string;
 }
 
-/** A reference a move or rename leaves reaching fewer of its readers. */
+/** The texts outside this module that may name a handle, for a move's preview. */
+export interface KnowledgeReferenceTexts {
+  sources: KnowledgeReferenceSource[];
+  /** What could not be read, in the user's words. */
+  unread: string[];
+}
+
+/**
+ * A text that names the handle and resolves it differently once the move is
+ * made, judged chat by chat with the rule search, read and the index use.
+ */
 export const KnowledgeReferenceSchema = z
   .object({
     kind: z.enum(KNOWLEDGE_REFERENCE_KINDS),
     label: z.string(),
     id: z.string(),
-    /** The readers of the referring text, as a place key. */
+    /** The readers of the referring text, as a place key; `global` for every chat. */
     readers: z.string(),
-    before: z.enum(KNOWLEDGE_REACHES),
-    after: z.enum(KNOWLEDGE_REACHES),
+    effect: z.enum(KNOWLEDGE_REFERENCE_EFFECTS),
+    /** Whether every chat that reads the text is affected, or only some. */
+    reach: z.enum(['some', 'all']),
   })
   .meta({ id: 'KnowledgeReference' });
 export type KnowledgeReference = z.infer<typeof KnowledgeReferenceSchema>;
@@ -542,15 +571,40 @@ export const KnowledgeMovePreviewSchema = z.object({
   /** Documents of the same handle the moved one will hide from its new readers. */
   hides: z.array(z.string()),
   references: z.array(KnowledgeReferenceSchema),
+  /** What the preview could not check, in the user's words; empty when it checked everything it knows of. */
+  incomplete: z.array(z.string()),
+  /**
+   * The state and consequences this preview shows, as one token: a move sent
+   * with it is refused, with nothing written, once either has changed.
+   */
+  consent: z.string(),
 });
 export type KnowledgeMovePreview = z.infer<typeof KnowledgeMovePreviewSchema>;
 
-/** The user's move or rename of a document at the `rev` it was read at. */
-export const KnowledgeMoveSchema = z.object({
-  to: KnowledgePlaceKeySchema,
-  rev: z.number().int().min(0),
-  handle: KnowledgeHandleSchema.optional(),
-});
+/**
+ * The user's move or rename of a document, bound to the preview they saw, and
+ * the text they changed in the same save: one write, all of it or none.
+ */
+export const KnowledgeMoveSchema = z
+  .object({
+    to: KnowledgePlaceKeySchema,
+    rev: z.number().int().min(0),
+    consent: z.string().min(1).max(128),
+    handle: KnowledgeHandleSchema.optional(),
+    title: z.string().optional(),
+    whenToRead: z.string().optional(),
+    body: z.string().optional(),
+  })
+  .refine(
+    (move) =>
+      [move.title, move.whenToRead, move.body].every(
+        (part) => part === undefined,
+      ) ||
+      [move.title, move.whenToRead, move.body].every(
+        (part) => part !== undefined,
+      ),
+    { message: 'title, whenToRead and body go together' },
+  );
 export type KnowledgeMoveInput = z.infer<typeof KnowledgeMoveSchema>;
 
 /** The lifecycle steps the user's card or screen takes on documents. */
@@ -571,13 +625,39 @@ export type KnowledgeManageAction = (typeof KNOWLEDGE_MANAGE_ACTIONS)[number];
  */
 export interface KnowledgeManageInput {
   action: KnowledgeManageAction;
-  documents: { id: string; rev?: number }[];
+  /** `consent`: the token of the state and consequences the user approved (`consentOf`). */
+  documents: { id: string; rev?: number; consent?: string }[];
   /** `move`: the place key. */
   to?: string;
   /** `move` or `rename` of one document: the handle it takes. */
   handle?: string;
   /** `delete` of an active document archives it in the same step. */
   archiveFirst?: true;
+  /** `move` or `rename` of one document by the user: its new text, written in the same step. */
+  text?: KnowledgeText;
+}
+
+/** What a write stores, whoever writes it. */
+export interface KnowledgeText {
+  title: string;
+  whenToRead: string;
+  body: string;
+}
+
+/** What `knowledge_manage` asks for: documents by handle in the places the call reaches. */
+export interface KnowledgeManageArgs {
+  action: KnowledgeManageAction;
+  /** `archived`: the archived document of that handle, not the active one. */
+  documents: { handle: string; rev?: number; archived?: boolean }[];
+  /** `move`: `global`, `team:<slug>` or `project:<id>`. */
+  to?: string;
+  /** `move` or `rename` of one document: the handle it takes. */
+  handle?: string;
+  /** Another project or team whose documents the call acts on, where the chat may name one. */
+  project?: string;
+  team?: string;
+  /** The places the call reads, set by the tool from the run or the place it named; never an argument. */
+  scope?: RunPlace;
 }
 
 /**
@@ -601,7 +681,12 @@ export type KnowledgeManageOutcome =
       documents: { head: KnowledgeHeadDto; from: string; fromHandle: string }[];
       deleted: boolean;
     }
-  | { kind: 'unchanged'; documents: KnowledgeHeadDto[] }
+  | {
+      kind: 'unchanged';
+      documents: KnowledgeHeadDto[];
+      /** A delete's documents already gone, by id: an earlier press deleted them. */
+      gone: string[];
+    }
   | { kind: 'stale'; document: KnowledgeHeadDto }
   | KnowledgeRefusal;
 

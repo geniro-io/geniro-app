@@ -107,6 +107,7 @@ export interface KnowledgeApiRestoreKnowledgeRevisionRequest {
 export interface KnowledgeApiSearchKnowledgeForRunRequest {
     runId: string;
     q?: string;
+    status?: SearchKnowledgeForRunStatusEnum;
 }
 
 export interface KnowledgeApiSearchOnlyKnowledgeRequest {
@@ -913,6 +914,10 @@ export class KnowledgeApi extends runtime.BaseAPI {
             queryParameters['q'] = requestParameters['q'];
         }
 
+        if (requestParameters['status'] != null) {
+            queryParameters['status'] = requestParameters['status'];
+        }
+
         const headerParameters: runtime.HTTPHeaders = {};
 
         if (this.configuration && this.configuration.accessToken) {
@@ -1103,3 +1108,11 @@ export const ListKnowledgeStatusEnum = {
     Archived: 'archived'
 } as const;
 export type ListKnowledgeStatusEnum = typeof ListKnowledgeStatusEnum[keyof typeof ListKnowledgeStatusEnum];
+/**
+ * @export
+ */
+export const SearchKnowledgeForRunStatusEnum = {
+    Active: 'active',
+    Archived: 'archived'
+} as const;
+export type SearchKnowledgeForRunStatusEnum = typeof SearchKnowledgeForRunStatusEnum[keyof typeof SearchKnowledgeForRunStatusEnum];

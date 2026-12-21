@@ -19,6 +19,7 @@ import { GLOBAL_PLACE_KEY } from '../utils/knowledge-text';
 
 export interface KnowledgeHeadFilter {
   placeKeys?: readonly string[];
+  handles?: readonly string[];
   statuses: readonly KnowledgeStatus[];
 }
 
@@ -105,6 +106,9 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
       .where('status', 'in', [...filter.statuses]);
     if (filter.placeKeys !== undefined) {
       query = query.where('place_key', 'in', [...filter.placeKeys]);
+    }
+    if (filter.handles !== undefined) {
+      query = query.where('handle', 'in', [...filter.handles]);
     }
     return (await query.execute()).map(toHead);
   }

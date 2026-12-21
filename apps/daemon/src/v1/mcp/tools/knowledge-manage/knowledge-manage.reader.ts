@@ -1,12 +1,11 @@
 import { z } from 'zod';
 
-import type { KnowledgeManageArgs } from '../../../agents/services/knowledge-manage-card';
 import {
   KNOWLEDGE_HANDLE_MAX_CHARS,
   KNOWLEDGE_MANAGE_ACTIONS,
   KNOWLEDGE_MANAGE_MAX,
   KNOWLEDGE_PLACE_NAME_MAX_CHARS,
-  KNOWLEDGE_REASON_MAX_CHARS,
+  type KnowledgeManageArgs,
 } from '../../../knowledge/knowledge.types';
 import type { ToolArgs } from '../../mcp.types';
 import { readToolArgs } from '../tool-args';
@@ -40,6 +39,12 @@ export const KnowledgeManageArgsSchema = z
               .describe(
                 'The rev you read it at; a document that moved past it is refused, so you act on what you read.',
               ),
+            archived: z
+              .boolean()
+              .optional()
+              .describe(
+                'true: the archived document of this handle, as knowledge_search with status "archived" listed it, not an active one of the same handle. restore always takes the archived one.',
+              ),
           })
           .strict(),
       )
@@ -60,12 +65,6 @@ export const KnowledgeManageArgsSchema = z
     handle: HandleSchema.optional().describe(
       'rename, or a move of one document whose handle is taken there: the new handle. References that name the old one stop working, as the card says.',
     ),
-    reason: z
-      .string()
-      .trim()
-      .min(1)
-      .max(KNOWLEDGE_REASON_MAX_CHARS)
-      .describe("One line: why, in the user's words where they gave them."),
     project: z
       .string()
       .trim()
@@ -90,5 +89,20 @@ export const KnowledgeManageArgsSchema = z
 export function readKnowledgeManageArgs(
   args: Record<string, unknown>,
 ): ToolArgs<KnowledgeManageArgs> {
-  return readToolArgs<KnowledgeManageArgs>(KnowledgeManageArgsSchema, args);
+  const read = readToolArgs<KnowledgeManageArgs>(
+    KnowledgeManageArgsSchema,
+    args,
+  );
+  if (
+    read.ok &&
+    read.query.action === 'restore' &&
+    read.query.documents.some((document) => document.archived === false)
+  ) {
+    return {
+      ok: false,
+      error:
+        'INVALID_ARGS: restore takes archived documents; leave archived out or set it true',
+    };
+  }
+  return read;
 }

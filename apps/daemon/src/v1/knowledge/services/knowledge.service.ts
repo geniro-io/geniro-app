@@ -44,12 +44,11 @@ import {
   KNOWLEDGE_HANDLE_MAX_CHARS,
   KNOWLEDGE_HANDLE_PATTERN,
   KNOWLEDGE_LIST_LIMIT_DEFAULT,
-  KNOWLEDGE_LIST_LIMIT_MAX,
   KNOWLEDGE_LIST_SEARCH_POOL,
   KNOWLEDGE_MANAGE_MAX,
   KNOWLEDGE_PENDING_MAX,
-  KNOWLEDGE_PLACE_LEVELS,
   KNOWLEDGE_REASON_MAX_CHARS,
+  KNOWLEDGE_REFERENCE_SCAN,
   KNOWLEDGE_REVISIONS_KEPT,
   KNOWLEDGE_SEARCH_DEFAULT,
   KNOWLEDGE_SEARCH_MAX,
@@ -80,6 +79,7 @@ import {
   type KnowledgeRead,
   type KnowledgeReference,
   type KnowledgeReferenceSource,
+  type KnowledgeReferenceTexts,
   type KnowledgeRefusal,
   type KnowledgeRefusalCode,
   type KnowledgeRevisionDetail,
@@ -91,12 +91,17 @@ import {
   type KnowledgeSearchResult,
   type KnowledgeStatus,
   type KnowledgeTeamTexts,
+  type KnowledgeText,
   type KnowledgeWriteOutcome,
 } from '../knowledge.types';
 import {
   audienceChange,
+  consentToken,
   mentionsHandle,
-  referenceLoss,
+  readerContexts,
+  readsText,
+  referenceEffects,
+  resolvedIn,
 } from '../utils/knowledge-audience';
 import {
   knowledgeEmbeddingChunks,
@@ -171,13 +176,6 @@ function copyReason(document: KnowledgeHeadDto): string {
 /** Similar handles a failed read names. */
 const SIMILAR_NAMED = 3;
 
-/** What a write stores, whoever writes it. */
-interface KnowledgeText {
-  title: string;
-  whenToRead: string;
-  body: string;
-}
-
 /** What one lifecycle step writes on one document. */
 interface KnowledgeStepChange {
   placeKey?: string;
@@ -220,6 +218,7 @@ export class KnowledgeService implements OnModuleInit {
   private configured = false;
   private teamExists: ((slug: string) => Promise<boolean>) | null = null;
   private teamTexts: KnowledgeTeamTexts | null = null;
+  private instructionTexts: (() => string | null) | null = null;
   private writes: Promise<unknown> = Promise.resolve();
 
   constructor(
@@ -382,12 +381,14 @@ export class KnowledgeService implements OnModuleInit {
   async runSearch(
     runId: string,
     query: string | undefined,
+    status: 'active' | 'archived' = 'active',
   ): Promise<KnowledgeRunSearch> {
     const em = this.em.fork();
     const hits = await this.visibleMatches(
       await this.memory.scopeOf(runId),
       query,
       em,
+      status,
     );
     return {
       documents: await this.toHeads(hits.slice(0, KNOWLEDGE_SEARCH_MAX), em),
@@ -834,10 +835,14 @@ export class KnowledgeService implements OnModuleInit {
 
   /**
    * One lifecycle step on documents, each pinned at the `rev` it was read at
-   * (none pinned reads it as it stands): every document takes it, or none
-   * does. The one way the user's screen and an agent's pressed card move,
-   * rename, archive, restore, delete or index a document. `archiveFirst`
-   * lets a delete take an active document, archiving it in the same step.
+   * (none pinned reads it as it stands) and, where it carries one, at the
+   * `consent` the user approved — its state and what the step does to it:
+   * every document takes it, or none does. The one way the user's screen and
+   * an agent's pressed card move, rename, archive, restore, delete or index a
+   * document. `archiveFirst` lets a delete take an active document, archiving
+   * it in the same step; `text` writes the user's own text change in the same
+   * write as their move. A delete of a document already gone answers
+   * `unchanged`, so a press repeated after a lost answer deletes nothing else.
    */
   manage(input: KnowledgeManageInput): Promise<KnowledgeManageOutcome> {
     return this.serialize(async () => {
@@ -852,9 +857,14 @@ export class KnowledgeService implements OnModuleInit {
         );
       }
       const rows: KnowledgeDocument[] = [];
+      const gone: string[] = [];
       for (const pin of input.documents) {
         const row = await this.documents.getById(pin.id, em);
         if (!row) {
+          if (input.action === 'delete') {
+            gone.push(pin.id);
+            continue;
+          }
           return refused('NOT_FOUND', `no document ${pin.id}`);
         }
         if (row.status === 'proposed') {
@@ -866,25 +876,39 @@ export class KnowledgeService implements OnModuleInit {
         if (pin.rev !== undefined && pin.rev !== row.rev) {
           return { kind: 'stale', document: await this.toHeadDto(row, em) };
         }
+        if (
+          pin.consent !== undefined &&
+          pin.consent !== (await this.consentFor(row, input, em))
+        ) {
+          return refused(
+            'KNOWLEDGE_CHANGED',
+            `${row.handle} or what this step does to it changed since it was shown; nothing was written — check it again`,
+          );
+        }
         rows.push(row);
+      }
+      const text = await this.stepText(input, rows, em);
+      if (text !== null && 'code' in text) {
+        return text;
       }
       const steps = await this.stepsOf(input, rows, em);
       if ('code' in steps) {
         return steps;
       }
       const changing = steps.filter((step) => step.change !== null);
-      if (changing.length === 0) {
+      if (changing.length === 0 && text === null) {
         return {
           kind: 'unchanged',
           documents: await Promise.all(
             rows.map((row) => this.toHeadDto(row, em)),
           ),
+          gone,
         };
       }
-      const done: { from: string; fromHandle: string }[] = [];
-      for (const { row } of changing) {
-        done.push({ from: row.placeKey, fromHandle: row.handle });
-      }
+      const done = changing.map(({ row }) => ({
+        from: row.placeKey,
+        fromHandle: row.handle,
+      }));
       if (input.action === 'delete') {
         const deletedHeads = await Promise.all(
           changing.map(({ row }) => this.toHeadDto(row, em)),
@@ -896,10 +920,10 @@ export class KnowledgeService implements OnModuleInit {
             await this.documents.hardDeleteById(id, tx);
           }
         });
-        await this.embeddings?.deleteDocuments('knowledge', ids);
         for (const { row } of changing) {
           this.publish(row, 'deleted');
         }
+        await this.forgetVectors(ids);
         return {
           kind: 'done',
           documents: done.map((entry, index) => ({
@@ -912,18 +936,34 @@ export class KnowledgeService implements OnModuleInit {
       for (const { row, change } of changing) {
         await this.applyStep(row, change as KnowledgeStepChange, em);
       }
+      const rewritten = text === null ? undefined : rows[0];
+      if (rewritten !== undefined && text !== null) {
+        this.stageText(rewritten, USER, text, null, em);
+      }
       await em.flush();
+      if (rewritten !== undefined) {
+        await this.revisionRows.trim(
+          rewritten.id,
+          KNOWLEDGE_REVISIONS_KEPT,
+          em,
+        );
+      }
       for (const { row, change } of changing) {
         this.publish(row, (change as KnowledgeStepChange).event);
+      }
+      if (rewritten !== undefined) {
+        this.publish(rewritten, 'updated');
       }
       return {
         kind: 'done',
         documents: await Promise.all(
-          changing.map(async ({ row }, index) => ({
-            from: done[index]?.from ?? row.placeKey,
-            fromHandle: done[index]?.fromHandle ?? row.handle,
-            head: await this.toHeadDto(row, em),
-          })),
+          (changing.length > 0 ? changing.map(({ row }) => row) : rows).map(
+            async (row, index) => ({
+              from: done[index]?.from ?? row.placeKey,
+              fromHandle: done[index]?.fromHandle ?? row.handle,
+              head: await this.toHeadDto(row, em),
+            }),
+          ),
         ),
         deleted: false,
       };
@@ -934,7 +974,8 @@ export class KnowledgeService implements OnModuleInit {
    * What moving (or renaming in place) a document to `to` would change:
    * who gains and loses it, a handle conflict with a free one to take
    * instead, the documents of the same handle that win or lose against it,
-   * and the references that would reach fewer of their readers.
+   * the references that resolve differently, what could not be checked, and
+   * the consent token a move must be sent with.
    */
   async movePreview(
     id: string,
@@ -942,90 +983,27 @@ export class KnowledgeService implements OnModuleInit {
   ): Promise<KnowledgeMovePreview | KnowledgeRefusal> {
     const em = this.em.fork();
     const head = await this.documents.headById(id, em);
-    if (head === null) {
-      return refused('NOT_FOUND', `no document ${id}`);
-    }
-    const target = await this.targetOf(head, query.to, query.handle, em);
-    if ('code' in target) {
-      return target;
-    }
-    const { handle, unchanged, conflict } = target;
-    const sameHandle = (
-      await this.documents.page(
-        {
-          handle,
-          statuses: ['active'],
-          limit: KNOWLEDGE_LIST_LIMIT_MAX,
-        },
-        em,
-      )
-    ).filter((other) => other.id !== head.id && other.placeKey !== query.to);
-    const rank = (key: string) =>
-      KNOWLEDGE_PLACE_LEVELS.indexOf(levelOfKey(key));
-    const overlaps = (key: string) =>
-      key === GLOBAL_PLACE_KEY ||
-      query.to === GLOBAL_PLACE_KEY ||
-      levelOfKey(key) !== levelOfKey(query.to);
-    const others = sameHandle.filter((other) => overlaps(other.placeKey));
-    return {
-      document: await this.headDtoOf(head, em),
-      from: head.placeKey,
-      to: query.to,
-      handle,
-      unchanged,
-      conflict,
-      ...audienceChange(head.placeKey, query.to),
-      shadowedBy: others
-        .filter((other) => rank(other.placeKey) < rank(query.to))
-        .map((other) => other.placeKey),
-      hides: others
-        .filter((other) => rank(other.placeKey) > rank(query.to))
-        .map((other) => other.placeKey),
-      references: unchanged
-        ? []
-        : await this.lostReferences(head, { placeKey: query.to, handle }, em),
-    };
+    return head === null
+      ? refused('NOT_FOUND', `no document ${id}`)
+      : this.previewOf(head, query, em);
   }
 
   /**
-   * The texts that name `from.handle` — other documents, projects'
-   * instructions and the teams' texts — and reach fewer of their readers
-   * once the document stands at `to`.
-   */
-  async lostReferences(
-    head: Pick<KnowledgeHead, 'id' | 'placeKey' | 'handle'>,
-    to: { placeKey: string; handle: string },
-    em: EntityManager = this.em.fork(),
-  ): Promise<KnowledgeReference[]> {
-    const sources = await this.referencesTo(head.handle, head.id, em);
-    const lost: KnowledgeReference[] = [];
-    for (const source of sources) {
-      const loss = referenceLoss(source, head, to);
-      if (loss !== null) {
-        lost.push({
-          kind: source.kind,
-          label: source.label,
-          id: source.id,
-          readers: placeKeyOf(source.audience),
-          ...loss,
-        });
-      }
-    }
-    return lost;
-  }
-
-  /**
-   * The document a run in `place` reaches by handle: the nearest active one,
-   * else the nearest archived one. Never a proposed one.
+   * The document a run in `place` reaches by handle: the nearest of
+   * `status`, or with none named the nearest active one, else the nearest
+   * archived one. Never a proposed one.
    */
   async reachable(
     place: RunPlace,
     handle: string,
+    status?: 'active' | 'archived',
   ): Promise<KnowledgeHead | null> {
     const em = this.em.fork();
     const wanted = handle.trim();
-    for (const status of ['active', 'archived'] as const) {
-      const found = (await this.nearestHeads(place, status, em)).find(
+    for (const each of status === undefined
+      ? (['active', 'archived'] as const)
+      : [status]) {
+      const found = (await this.nearestHeads(place, each, em)).find(
         (head) => head.handle === wanted,
       );
       if (found) {
@@ -1037,11 +1015,12 @@ export class KnowledgeService implements OnModuleInit {
 
   /**
    * Whether a step could be taken as it stands, without writing: a refusal,
-   * or for each document whether it would change.
+   * or for each document whether it would change and the consent token a
+   * card pins for it.
    */
   async checkManage(
     input: KnowledgeManageInput,
-  ): Promise<{ changes: boolean[] } | KnowledgeRefusal> {
+  ): Promise<{ changes: boolean[]; consents: string[] } | KnowledgeRefusal> {
     const em = this.em.fork();
     const rows: KnowledgeDocument[] = [];
     for (const pin of input.documents) {
@@ -1052,9 +1031,15 @@ export class KnowledgeService implements OnModuleInit {
       rows.push(row);
     }
     const steps = await this.stepsOf(input, rows, em);
-    return 'code' in steps
-      ? steps
-      : { changes: steps.map((step) => step.change !== null) };
+    if ('code' in steps) {
+      return steps;
+    }
+    return {
+      changes: steps.map((step) => step.change !== null),
+      consents: await Promise.all(
+        rows.map((row) => this.consentFor(row, input, em)),
+      ),
+    };
   }
 
   /** How a card names a place: Global, a team or a project by its name. */
@@ -1082,56 +1067,261 @@ export class KnowledgeService implements OnModuleInit {
     this.teamTexts = source;
   }
 
-  private async referencesTo(
-    handle: string,
-    exceptId: string,
+  /**
+   * How the app-settings module lets a move find the user's own instructions,
+   * from the copy Electron main pushed; null until it has pushed one.
+   */
+  useInstructionTexts(source: () => string | null): void {
+    this.instructionTexts = source;
+  }
+
+  private async previewOf(
+    head: KnowledgeHead,
+    query: KnowledgeMovePreviewQuery,
     em: EntityManager,
-  ): Promise<KnowledgeReferenceSource[]> {
-    const sources: KnowledgeReferenceSource[] = [];
-    const words = handle.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-    if (words.length > 0) {
-      const texts = await this.documents.matchingTexts(
-        `"${words.join(' ')}"`,
-        KNOWLEDGE_LIST_LIMIT_MAX,
+  ): Promise<KnowledgeMovePreview | KnowledgeRefusal> {
+    const target = await this.targetOf(head, query.to, query.handle, em);
+    if ('code' in target) {
+      return target;
+    }
+    const { handle, unchanged, conflict } = target;
+    const handles = [...new Set([head.handle, handle])];
+    const before: KnowledgeHead[] = [];
+    for (const each of handles) {
+      before.push(
+        ...(await this.documents.heads(
+          { handles: [each], statuses: ['active'] },
+          em,
+        )),
+      );
+    }
+    const moved = (other: KnowledgeHead): KnowledgeHead =>
+      other.id === head.id ? { ...other, placeKey: query.to, handle } : other;
+    const after = before.map(moved);
+    const { sources, unread } = unchanged
+      ? { sources: [], unread: [] }
+      : await this.referenceSourcesOf(handles, head.id, em);
+    const contexts = readerContexts([
+      head.placeKey,
+      query.to,
+      ...before.map((other) => other.placeKey),
+      ...sources.flatMap((source) =>
+        source.audience === null ? [] : placeKeysOf(source.audience),
+      ),
+    ]);
+    const references: KnowledgeReference[] = sources.flatMap((source) =>
+      referenceEffects(
+        contexts.filter((context) => readsText(context, source.audience)),
+        source.handle,
+        head.id,
+        before,
+        after,
+      ).map(({ effect, reach }) => ({
+        kind: source.kind,
+        label: source.label,
+        id: source.id,
+        readers:
+          source.audience === null
+            ? GLOBAL_PLACE_KEY
+            : placeKeyOf(source.audience),
+        effect,
+        reach,
+      })),
+    );
+    const shadowedBy = new Set<string>();
+    const hides = new Set<string>();
+    if (!unchanged) {
+      for (const context of contexts) {
+        if (!placeKeysOf(context).includes(query.to)) {
+          continue;
+        }
+        const now = resolvedIn(after, handle, context);
+        const was = resolvedIn(before, handle, context);
+        if (now !== null && now.id !== head.id) {
+          shadowedBy.add(now.placeKey);
+        } else if (now?.id === head.id && was !== null && was.id !== head.id) {
+          hides.add(was.placeKey);
+        }
+      }
+    }
+    const shown = {
+      from: head.placeKey,
+      to: query.to,
+      handle,
+      unchanged,
+      conflict,
+      ...audienceChange(head.placeKey, query.to),
+      shadowedBy: [...shadowedBy],
+      hides: [...hides],
+      references,
+      incomplete: unread,
+    };
+    return {
+      document: await this.headDtoOf(head, em),
+      ...shown,
+      consent: consentToken({
+        id: head.id,
+        rev: head.rev,
+        place: head.placeKey,
+        currentHandle: head.handle,
+        status: head.status,
+        indexed: head.approvedAt !== null,
+        ...shown,
+      }),
+    };
+  }
+
+  /** The token of a document's state and what `input` does to it, as a preview or card shows it. */
+  private async consentFor(
+    row: KnowledgeDocument,
+    input: KnowledgeManageInput,
+    em: EntityManager,
+  ): Promise<string> {
+    const head = headOf(row);
+    const to = input.action === 'move' ? input.to : row.placeKey;
+    if ((input.action === 'move' || input.action === 'rename') && to) {
+      const preview = await this.previewOf(
+        head,
+        { to, ...(input.handle === undefined ? {} : { handle: input.handle }) },
         em,
       );
-      for (const text of texts) {
-        const audience = placeOfKey(text.placeKey);
+      if (!('code' in preview)) {
+        return preview.consent;
+      }
+    }
+    return consentToken({
+      id: head.id,
+      rev: head.rev,
+      place: head.placeKey,
+      handle: head.handle,
+      status: head.status,
+      indexed: head.approvedAt !== null,
+      action: input.action,
+    });
+  }
+
+  /** The user's text a move writes with it, checked as an edit is; null with none. */
+  private async stepText(
+    input: KnowledgeManageInput,
+    rows: readonly KnowledgeDocument[],
+    em: EntityManager,
+  ): Promise<KnowledgeText | KnowledgeRefusal | null> {
+    if (input.text === undefined) {
+      return null;
+    }
+    const row = rows[0];
+    if (
+      row === undefined ||
+      rows.length !== 1 ||
+      (input.action !== 'move' && input.action !== 'rename')
+    ) {
+      return refused(
+        'INVALID_DOCUMENT',
+        'a text change goes with the move of one document',
+      );
+    }
+    if (row.status !== 'active') {
+      return refused('NOT_EDITABLE', 'restore the document before editing it');
+    }
+    const text = withoutHiddenCharacters(input.text);
+    const invalid = refuseInvalid(text);
+    if (invalid) {
+      return invalid;
+    }
+    if (
+      text.title === row.title &&
+      text.whenToRead === row.whenToRead &&
+      text.body === row.body
+    ) {
+      return null;
+    }
+    const to =
+      input.action === 'move' ? (input.to ?? row.placeKey) : row.placeKey;
+    return (await this.duplicateDocument(to, text, row.id, em)) ?? text;
+  }
+
+  /**
+   * The texts that name any of `handles` — other documents, projects'
+   * instructions, the teams' texts and the user's own instructions — and
+   * what could not be read.
+   */
+  private async referenceSourcesOf(
+    handles: readonly string[],
+    exceptId: string,
+    em: EntityManager,
+  ): Promise<KnowledgeReferenceTexts> {
+    const sources: KnowledgeReferenceSource[] = [];
+    const unread: string[] = [];
+    const projects = await this.projects.listAll(em);
+    const instructions = this.instructionTexts?.() ?? null;
+    if (instructions === null) {
+      unread.push(
+        'your custom instructions, which the app has not handed to the background service yet',
+      );
+    }
+    if (!this.teamTexts) {
+      unread.push('the teams’ texts, which could not be read');
+    }
+    for (const handle of handles) {
+      const words = handle.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+      if (words.length > 0) {
+        const texts = await this.documents.matchingTexts(
+          `"${words.join(' ')}"`,
+          KNOWLEDGE_REFERENCE_SCAN,
+          em,
+        );
+        if (texts.length >= KNOWLEDGE_REFERENCE_SCAN) {
+          unread.push(
+            `documents past the first ${KNOWLEDGE_REFERENCE_SCAN} that mention ${handle}`,
+          );
+        }
+        for (const text of texts) {
+          const audience = placeOfKey(text.placeKey);
+          if (
+            text.id !== exceptId &&
+            audience !== null &&
+            mentionsHandle(`${text.whenToRead}\n${text.body}`, handle)
+          ) {
+            sources.push({
+              kind: 'document',
+              label: text.title,
+              id: text.id,
+              audience,
+              handle,
+            });
+          }
+        }
+      }
+      for (const project of projects) {
         if (
-          text.id !== exceptId &&
-          audience !== null &&
-          mentionsHandle(`${text.whenToRead}\n${text.body}`, handle)
+          mentionsHandle(
+            `${project.description ?? ''}\n${project.instructions ?? ''}`,
+            handle,
+          )
         ) {
           sources.push({
-            kind: 'document',
-            label: text.title,
-            id: text.id,
-            audience,
+            kind: 'project',
+            label: project.name,
+            id: project.id,
+            audience: { projectId: project.id, teamSlug: null },
             handle,
           });
         }
       }
-    }
-    for (const project of await this.projects.listAll(em)) {
-      if (
-        mentionsHandle(
-          `${project.description ?? ''}\n${project.instructions ?? ''}`,
-          handle,
-        )
-      ) {
+      if (this.teamTexts) {
+        sources.push(...(await this.teamTexts.referencesTo(handle)));
+      }
+      if (instructions !== null && mentionsHandle(instructions, handle)) {
         sources.push({
-          kind: 'project',
-          label: project.name,
-          id: project.id,
-          audience: { projectId: project.id, teamSlug: null },
+          kind: 'instructions',
+          label: 'Your custom instructions',
+          id: 'custom-instructions',
+          audience: null,
           handle,
         });
       }
     }
-    if (this.teamTexts) {
-      sources.push(...(await this.teamTexts.referencesTo(handle)));
-    }
-    return sources;
+    return { sources, unread: [...new Set(unread)] };
   }
 
   /** Where a move of `head` lands, or why it cannot. */
@@ -1662,9 +1852,14 @@ export class KnowledgeService implements OnModuleInit {
       ...visible.map((head) => head.handle),
     ]);
     const sameText = await this.sameTextReadBy(place, target.key, body, em);
-    const sameTitle = (
-      await this.sameTitleAs(title, target.key, visible, em)
-    ).filter((head) => !sameText.some((copy) => copy.id === head.id));
+    if (sameText[0] !== undefined) {
+      return {
+        kind: 'moveInstead',
+        document: sameText[0],
+        target: target.key,
+      };
+    }
+    const sameTitle = await this.sameTitleAs(title, target.key, visible, em);
     const created = await this.createRow(
       actor,
       text,
@@ -1678,15 +1873,15 @@ export class KnowledgeService implements OnModuleInit {
     }
     return {
       ...created,
-      ...(sameText.length > 0 ? { sameText } : {}),
       ...(sameTitle.length > 0 ? { sameTitle } : {}),
     };
   }
 
   /**
    * Live documents holding `body` in the places this call reads other than the
-   * one it files in: a copy filed wider than its source, which the save lets
-   * through and names. Places the call does not read are never looked at.
+   * one it files in: filing it again would be a copy where a move was meant,
+   * so the save writes nothing and points at the move. Places the call does
+   * not read are never looked at.
    */
   private async sameTextReadBy(
     place: RunPlace,
@@ -1872,17 +2067,18 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   /**
-   * The versions kept of a document a run in `place` reaches, newest first,
-   * with the document as it stands; archived ones included.
+   * The versions kept of the document of `status` a run in `place` reaches
+   * by handle, newest first, with the document as it stands.
    */
   async historyOf(
     place: RunPlace,
     handle: string,
+    status: 'active' | 'archived',
   ): Promise<{
     document: KnowledgeHead;
     revisions: KnowledgeRevisionHeadDto[];
   } | null> {
-    const document = await this.reachable(place, handle);
+    const document = await this.reachable(place, handle, status);
     if (document === null) {
       return null;
     }
@@ -1895,8 +2091,9 @@ export class KnowledgeService implements OnModuleInit {
     place: RunPlace,
     handle: string,
     rev: number,
+    status: 'active' | 'archived',
   ): Promise<{ document: KnowledgeHead; version: KnowledgeText } | null> {
-    const document = await this.reachable(place, handle);
+    const document = await this.reachable(place, handle, status);
     if (document === null) {
       return null;
     }
@@ -1998,6 +2195,27 @@ export class KnowledgeService implements OnModuleInit {
         return duplicate;
       }
     }
+    this.stageText(row, actor, text, reason, em, restored, approved);
+    await em.flush();
+    await this.revisionRows.trim(row.id, KNOWLEDGE_REVISIONS_KEPT, em);
+    this.publish(row, 'updated');
+    return {
+      kind: 'applied',
+      document: await this.toDocument(row, em),
+      created: false,
+    };
+  }
+
+  /** A new applied revision with `text`, on `row`, for the caller's flush to write. */
+  private stageText(
+    row: KnowledgeDocument,
+    actor: KnowledgeActor,
+    text: KnowledgeText,
+    reason: string | null,
+    em: EntityManager,
+    restored: KnowledgeRevision | null = null,
+    approved = false,
+  ): void {
     const nextRev = row.rev + 1;
     const revision = revisionOf(
       row,
@@ -2018,14 +2236,6 @@ export class KnowledgeService implements OnModuleInit {
     row.rev = nextRev;
     row.approvedAt = revision.approvedAt;
     stampSource(row, revision);
-    await em.flush();
-    await this.revisionRows.trim(row.id, KNOWLEDGE_REVISIONS_KEPT, em);
-    this.publish(row, 'updated');
-    return {
-      kind: 'applied',
-      document: await this.toDocument(row, em),
-      created: false,
-    };
   }
 
   private async pendingRevision(
@@ -2049,7 +2259,22 @@ export class KnowledgeService implements OnModuleInit {
       await this.revisionRows.deleteForDocuments([id], tx);
       await this.documents.hardDeleteById(id, tx);
     });
-    await this.embeddings?.deleteDocuments('knowledge', [id]);
+    await this.forgetVectors([id]);
+  }
+
+  /**
+   * Drops deleted documents' vectors after the delete has committed: the
+   * index queues what it cannot drop now, and a failure there is logged,
+   * never reported as the delete failing.
+   */
+  private async forgetVectors(ids: readonly string[]): Promise<void> {
+    try {
+      await this.embeddings?.deleteDocuments('knowledge', ids);
+    } catch (error) {
+      this.logger.warn(
+        `knowledge vectors not dropped for ${ids.length} deleted documents: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   /** Word matches fused with meaning matches when search by meaning answers, else the word matches alone. */

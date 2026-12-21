@@ -76,7 +76,7 @@ export class KnowledgeController {
     @Param('runId') runId: string,
     @Query() query: KnowledgeRunSearchQueryDto,
   ): Promise<KnowledgeRunSearch> {
-    return this.knowledge.runSearch(runId, query.q);
+    return this.knowledge.runSearch(runId, query.q, query.status);
   }
 
   @Post()
@@ -253,9 +253,20 @@ export class KnowledgeController {
     return movedHeadOrThrow(
       await this.knowledge.manage({
         action: 'move',
-        documents: [{ id, rev: body.rev }],
+        documents: [{ id, rev: body.rev, consent: body.consent }],
         to: body.to,
-        handle: body.handle,
+        ...(body.handle === undefined ? {} : { handle: body.handle }),
+        ...(body.title === undefined &&
+        body.whenToRead === undefined &&
+        body.body === undefined
+          ? {}
+          : {
+              text: {
+                title: body.title ?? '',
+                whenToRead: body.whenToRead ?? '',
+                body: body.body ?? '',
+              },
+            }),
       }),
     );
   }

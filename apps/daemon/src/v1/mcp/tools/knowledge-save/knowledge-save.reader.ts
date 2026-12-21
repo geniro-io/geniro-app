@@ -145,16 +145,6 @@ export function readKnowledgeSaveArgs(
   return read;
 }
 
-/** One line per live document a call reads that already held the new one's text: a second copy, right only as a move the user asked for. */
-function sameTextLines(copies: readonly KnowledgeHeadDto[]): string {
-  return copies
-    .map(
-      ({ handle, place, rev }) =>
-        `\n\`${handle}\` (${knowledgePlaceWords(place)}, rev ${rev}) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
-    )
-    .join('');
-}
-
 /** One line per live document with the new one's title, so two alike are told apart or one is kept. */
 function sameTitleLines(alike: readonly KnowledgeHeadDto[]): string {
   return alike
@@ -192,10 +182,7 @@ export function knowledgeSaveResultText(
 ): string {
   const filed = outcome.kind === 'applied' || outcome.kind === 'proposed';
   const where = elsewhere && filed ? savedWhere(outcome) : '';
-  const alike = filed
-    ? sameTextLines(outcome.sameText ?? []) +
-      sameTitleLines(outcome.sameTitle ?? [])
-    : '';
+  const alike = filed ? sameTitleLines(outcome.sameTitle ?? []) : '';
   switch (outcome.kind) {
     case 'applied':
       return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.${where}${alike}`;
@@ -209,6 +196,8 @@ export function knowledgeSaveResultText(
       return `Already proposed: the same change to \`${outcome.document.handle}\` waits for the user's review. Nothing new was written.`;
     case 'duplicate':
       return `Not saved: \`${outcome.document.handle}\` in ${knowledgePlaceWords(outcome.document.place)} (rev ${outcome.document.rev}) already holds this text, and the readers you named see it. To add what differs for them, save only the difference and name \`${outcome.document.handle}\` in it.`;
+    case 'moveInstead':
+      return `Not saved: \`${outcome.document.handle}\` in ${knowledgePlaceWords(outcome.document.place)} (rev ${outcome.document.rev}) already holds this text. Nothing was written. A document moves with knowledge_manage, never by a copy: if the user wants it in ${knowledgePlaceWords(outcome.target)}, call knowledge_manage with action move and to "${outcome.target}" for \`${outcome.document.handle}\`; the user approves the move on its card.`;
     case 'stale':
       return `Not saved: \`${outcome.current.handle}\` is at rev ${outcome.current.rev} now. Read it again and redo your edits against that text.`;
     case 'refused':

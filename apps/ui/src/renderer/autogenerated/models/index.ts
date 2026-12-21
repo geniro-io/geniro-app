@@ -10077,6 +10077,18 @@ export interface KnowledgeMovePreviewDto {
      * @memberof KnowledgeMovePreviewDto
      */
     references: Array<KnowledgeReference>;
+    /**
+     * 
+     * @type {Array<string>}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    incomplete: Array<string>;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    consent: string;
 }
 /**
  * 
@@ -10132,13 +10144,13 @@ export interface KnowledgeReference {
      * @type {string}
      * @memberof KnowledgeReference
      */
-    before: KnowledgeReferenceBeforeEnum;
+    effect: KnowledgeReferenceEffectEnum;
     /**
      * 
      * @type {string}
      * @memberof KnowledgeReference
      */
-    after: KnowledgeReferenceAfterEnum;
+    reach: KnowledgeReferenceReachEnum;
 }
 
 
@@ -10149,29 +10161,29 @@ export const KnowledgeReferenceKindEnum = {
     Document: 'document',
     Project: 'project',
     Team: 'team',
-    Overlay: 'overlay'
+    Overlay: 'overlay',
+    Instructions: 'instructions'
 } as const;
 export type KnowledgeReferenceKindEnum = typeof KnowledgeReferenceKindEnum[keyof typeof KnowledgeReferenceKindEnum];
 
 /**
  * @export
  */
-export const KnowledgeReferenceBeforeEnum = {
-    None: 'none',
-    Some: 'some',
-    All: 'all'
+export const KnowledgeReferenceEffectEnum = {
+    Loses: 'loses',
+    Redirects: 'redirects',
+    Captures: 'captures'
 } as const;
-export type KnowledgeReferenceBeforeEnum = typeof KnowledgeReferenceBeforeEnum[keyof typeof KnowledgeReferenceBeforeEnum];
+export type KnowledgeReferenceEffectEnum = typeof KnowledgeReferenceEffectEnum[keyof typeof KnowledgeReferenceEffectEnum];
 
 /**
  * @export
  */
-export const KnowledgeReferenceAfterEnum = {
-    None: 'none',
+export const KnowledgeReferenceReachEnum = {
     Some: 'some',
     All: 'all'
 } as const;
-export type KnowledgeReferenceAfterEnum = typeof KnowledgeReferenceAfterEnum[keyof typeof KnowledgeReferenceAfterEnum];
+export type KnowledgeReferenceReachEnum = typeof KnowledgeReferenceReachEnum[keyof typeof KnowledgeReferenceReachEnum];
 
 /**
  * 
@@ -16346,7 +16358,31 @@ export interface MoveKnowledgeDto {
      * @type {string}
      * @memberof MoveKnowledgeDto
      */
+    consent: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
     handle?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    title?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    whenToRead?: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MoveKnowledgeDto
+     */
+    body?: string;
 }
 /**
  * 

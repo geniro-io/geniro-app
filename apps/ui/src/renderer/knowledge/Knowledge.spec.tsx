@@ -1470,8 +1470,32 @@ const movePreview = (over = {}) => ({
   shadowedBy: [],
   hides: [],
   references: [],
+  incomplete: [],
+  consent: 'consent-1',
   ...over,
 });
+
+const formOf = (el: HTMLElement): HTMLFormElement =>
+  pane(el).querySelector<HTMLFormElement>('[data-slot="knowledge-form"]')!;
+
+async function submitByKey(el: HTMLElement): Promise<void> {
+  await act(async () => {
+    formOf(el).requestSubmit();
+  });
+  await settle();
+}
+
+const headSave = (el: HTMLElement): HTMLButtonElement =>
+  button(pane(el), 'Save');
+
+async function restForCheck(): Promise<void> {
+  await act(async () => {
+    await new Promise((resolve) => {
+      setTimeout(resolve, 300);
+    });
+  });
+  await settle();
+}
 
 async function pickPlace(el: HTMLElement, label: string): Promise<void> {
   await act(async () => {
@@ -1521,10 +1545,151 @@ describe('Knowledge — moving a document from its form', () => {
 
     expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
       id: 'd1',
-      moveKnowledgeDto: { to: 'global', rev: 7 },
+      moveKnowledgeDto: { to: 'global', rev: 7, consent: 'consent-1' },
     });
     expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
     expect(el.textContent).toContain('Moved to Global');
+  });
+
+  it('sends a moved and rewritten document as one move carrying the text, never a second write', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', projectId: null, rev: 8 }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await type(
+      pane(el).querySelector<HTMLInputElement>('input[id$="-title"]')!,
+      'Release list',
+    );
+    await pickPlace(pane(el), 'Global');
+    await press(pane(el), 'Save');
+
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledTimes(1);
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: expect.objectContaining({
+        to: 'global',
+        rev: 7,
+        consent: 'consent-1',
+        title: 'Release list',
+        whenToRead: expect.any(String),
+        body: expect.any(String),
+      }),
+    });
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('Saved as rev 8 in Global');
+  });
+
+  it('holds Save, by button and by key, until the check of the new place has answered', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(pane(el).textContent).toContain('Checking what this change does');
+    expect(headSave(el).disabled).toBe(true);
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
+    expect(pane(el).textContent).toContain(
+      'Wait for the check of what this move changes.',
+    );
+
+    await act(async () => {
+      answer(movePreview());
+    });
+    await settle();
+    expect(headSave(el).disabled).toBe(false);
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: { to: 'global', rev: 7, consent: 'consent-1' },
+    });
+  });
+
+  it('sends the consent of the place on screen, never a late answer for the place left', async () => {
+    const answers = new Map<string, (value: unknown) => void>();
+    knowledgeApi.previewKnowledgeMove.mockImplementation(
+      ({ to }: { to: string }) =>
+        new Promise((resolve) => {
+          answers.set(to, resolve);
+        }),
+    );
+    knowledgeApi.moveKnowledge.mockResolvedValue(
+      aKnowledgeHead({ place: 'global', projectId: null }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    const toGlobal = answers.get('global')!;
+    await pickPlace(pane(el), 'Delivery');
+    const toTeam = [...answers.keys()].find((key) => key !== 'global')!;
+
+    await act(async () => {
+      toGlobal(movePreview({ consent: 'consent-global' }));
+    });
+    await settle();
+    expect(headSave(el).disabled).toBe(true);
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).not.toHaveBeenCalled();
+
+    await act(async () => {
+      answers.get(toTeam)!(
+        movePreview({ to: toTeam, consent: 'consent-team' }),
+      );
+    });
+    await settle();
+    await submitByKey(el);
+    expect(knowledgeApi.moveKnowledge).toHaveBeenCalledWith({
+      id: 'd1',
+      moveKnowledgeDto: { to: toTeam, rev: 7, consent: 'consent-team' },
+    });
+  });
+
+  it('keeps Save held after a failed check, and Check again asks once more', async () => {
+    knowledgeApi.previewKnowledgeMove
+      .mockRejectedValueOnce(new Error('daemon GET failed (500): {}'))
+      .mockResolvedValue(movePreview());
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(headSave(el).disabled).toBe(true);
+    await press(pane(el), 'Check again');
+    await restForCheck();
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+    expect(headSave(el).disabled).toBe(false);
+  });
+
+  it('checks again when the daemon says what the move changes is different now', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    knowledgeApi.moveKnowledge.mockRejectedValue(
+      new Error(
+        'daemon POST /v1/knowledge/d1/move failed (409): {"code":"KNOWLEDGE_CHANGED","message":"changed"}',
+      ),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    await press(pane(el), 'Save');
+
+    expect(pane(el).textContent).toContain(
+      'What this move changes is different now',
+    );
+    await restForCheck();
+    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+    expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
   });
 
   it('offers the free handle when the new place holds the same one, and moves under it', async () => {
@@ -1574,6 +1739,7 @@ describe('Knowledge — moving a document from its form', () => {
       moveKnowledgeDto: {
         to: 'global',
         rev: 7,
+        consent: 'consent-1',
         handle: 'release-checklist-2',
       },
     });

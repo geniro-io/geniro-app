@@ -36,12 +36,13 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
     if (!read.ok) {
       return this.invalidArgs(read.error);
     }
-    const { handle, history, version, offset } = read.query;
+    const { handle, history, version, offset, archived } = read.query;
     if (history === true || version !== undefined) {
       return this.earlier(
         place,
         handle,
         history === true ? null : (version ?? null),
+        archived === true ? 'archived' : 'active',
         offset,
         elsewhere === true,
         context,
@@ -49,8 +50,12 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
     }
     const found = await this.knowledge.read(place, handle);
     if (found.kind === 'missing') {
-      const archived = await this.knowledge.reachable(place, handle);
-      if (archived !== null && archived.status === 'archived') {
+      const archived = await this.knowledge.reachable(
+        place,
+        handle,
+        'archived',
+      );
+      if (archived !== null) {
         return this.masked(knowledgeArchivedText(archived), true);
       }
       return this.masked(
@@ -77,6 +82,7 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
     place: RunPlace,
     handle: string,
     rev: number | null,
+    status: 'active' | 'archived',
     offset: number,
     elsewhere: boolean,
     context: McpCallContext,
@@ -91,16 +97,16 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
         true,
       );
     if (rev === null) {
-      const history = await this.knowledge.historyOf(place, handle);
+      const history = await this.knowledge.historyOf(place, handle, status);
       return history === null
         ? missing()
         : this.masked(
             knowledgeHistoryText(history.document, history.revisions),
           );
     }
-    const found = await this.knowledge.versionOf(place, handle, rev);
+    const found = await this.knowledge.versionOf(place, handle, rev, status);
     if (found === null) {
-      return (await this.knowledge.reachable(place, handle)) === null
+      return (await this.knowledge.reachable(place, handle, status)) === null
         ? missing()
         : this.masked(knowledgeNoVersionText(handle, rev), true);
     }

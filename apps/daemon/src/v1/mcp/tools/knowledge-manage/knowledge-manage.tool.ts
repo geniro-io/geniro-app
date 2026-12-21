@@ -1,7 +1,7 @@
 import { HOST_KNOWLEDGE_MANAGE_TOOL } from '../../../agents/chat.types';
-import type { KnowledgeManageArgs } from '../../../agents/services/knowledge-manage-card';
 import type { ResourceCardBroker } from '../../../agents/services/resource-card.broker';
 import type { ResourceCardService } from '../../../agents/services/resource-card.service';
+import type { KnowledgeManageArgs } from '../../../knowledge/knowledge.types';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
 import type {
   McpCallContext,

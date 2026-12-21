@@ -304,7 +304,7 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
     expect(listing?.description).toContain('never copy the document');
   });
 
-  it('B8 re-files under a new handle in the team while the source stays as it was until the user archives it', async () => {
+  it('B8 files nothing when a save would copy a project document into the team, and points at the move instead', async () => {
     const { call, knowledge, places } = await open();
     const source = await knowledge.create({
       place: `project:${PROJECT_A}`,
@@ -322,23 +322,15 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       place: 'team',
     });
     expect(target).toEqual({
-      isError: false,
-      text: `Saved \`crew-stand-notes\` at rev 1. Agents read it now, marked unreviewed.\n\`stand-notes\` (project \`p-alpha\`, rev 1) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
+      isError: true,
+      text: `Not saved: \`stand-notes\` in project \`p-alpha\` (rev 1) already holds this text. Nothing was written. A document moves with knowledge_manage, never by a copy: if the user wants it in team \`crew\`, call knowledge_manage with action move and to "team:crew" for \`stand-notes\`; the user approves the move on its card.`,
     });
-    expect(
-      (
-        await call(WORLD_RUNS.teamInB, 'knowledge_read', {
-          handle: 'crew-stand-notes',
-        })
-      ).text,
-    ).toContain('boots the stand first');
     expect(await places()).toEqual([
       [`project:${PROJECT_A}`, 'stand-notes', 1, 'active'],
-      [`team:${SHARED_TEAM}`, 'crew-stand-notes', 1, 'active'],
     ]);
   });
 
-  it('B8b files a team document again in Global, and names the team copy it repeats', async () => {
+  it('B8b files nothing when a save would copy a team document into Global', async () => {
     const { call, knowledge, places } = await open();
     await knowledge.create({
       ...GUIDE,
@@ -352,17 +344,16 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
         place: 'global',
       }),
     ).toEqual({
-      isError: false,
-      text: `Saved \`release-steps\` at rev 1. Agents read it now, marked unreviewed.\n\`crew-release\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
+      isError: true,
+      text: `Not saved: \`crew-release\` in team \`crew\` (rev 1) already holds this text. Nothing was written. A document moves with knowledge_manage, never by a copy: if the user wants it in Global, call knowledge_manage with action move and to "global" for \`crew-release\`; the user approves the move on its card.`,
     });
     expect(await places()).toEqual([
-      ['global', 'release-steps', 1, 'active'],
       [`team:${SHARED_TEAM}`, 'crew-release', 1, 'active'],
     ]);
   });
 
-  it('B8c names a copy under the same title and text once, as a copy', async () => {
-    const { call, knowledge } = await open();
+  it('B8c refuses a copy under the same title and text once, as a copy, writing nothing', async () => {
+    const { call, knowledge, places } = await open();
     await knowledge.create({ ...GUIDE, place: `team:${SHARED_TEAM}` });
     expect(
       await call(WORLD_RUNS.teamInA, 'knowledge_save', {
@@ -370,12 +361,13 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
         place: 'global',
       }),
     ).toEqual({
-      isError: false,
-      text: `Saved \`release-steps-2\` at rev 1. Agents read it now, marked unreviewed.\n\`release-steps\` (team \`crew\`, rev 1) already holds this text: this is a second copy of it. A document moves with knowledge_manage, never by a copy: tell the user now, ask which of the two to keep, and archive the other with knowledge_manage once they say.`,
+      isError: true,
+      text: `Not saved: \`release-steps\` in team \`crew\` (rev 1) already holds this text. Nothing was written. A document moves with knowledge_manage, never by a copy: if the user wants it in Global, call knowledge_manage with action move and to "global" for \`release-steps\`; the user approves the move on its card.`,
     });
+    expect(await places()).toHaveLength(1);
   });
 
-  it('B9 a move repeated after it stopped half way leaves one copy and the source in place', async () => {
+  it('B9 a copy attempt repeated writes nothing either time and keeps the one document', async () => {
     const { call, knowledge, places } = await open();
     await knowledge.create({
       place: `project:${PROJECT_A}`,
@@ -391,14 +383,13 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       reason: 'The user asked to move it to the team.',
       place: 'team',
     };
-    await call(WORLD_RUNS.teamInA, 'knowledge_save', move);
-    expect(await call(WORLD_RUNS.teamInA, 'knowledge_save', move)).toEqual({
-      isError: false,
-      text: 'Already saved: `crew-stand-notes` (rev 1, team `crew`) holds this text. Nothing new was written; use that handle.',
-    });
+    const first = await call(WORLD_RUNS.teamInA, 'knowledge_save', move);
+    expect(await call(WORLD_RUNS.teamInA, 'knowledge_save', move)).toEqual(
+      first,
+    );
+    expect(first.isError).toBe(true);
     expect(await places()).toEqual([
       [`project:${PROJECT_A}`, 'stand-notes', 1, 'active'],
-      [`team:${SHARED_TEAM}`, 'crew-stand-notes', 1, 'active'],
     ]);
   });
 
@@ -414,17 +405,20 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       place: 'project:p-beta',
       handle: 'beta-steps',
     });
-    for (const [run, place] of [
-      [WORLD_RUNS.chatInA, 'project'],
-      [WORLD_RUNS.teamInA, 'team'],
-    ] as const) {
-      const saved = await call(run, 'knowledge_save', { ...GUIDE, place });
-      expect(saved.isError).toBe(false);
-      expect(saved.text).not.toMatch(
-        /hidden-steps|beta-steps|other-crew|p-beta/,
-      );
+    const saved = await call(WORLD_RUNS.chatInA, 'knowledge_save', {
+      ...GUIDE,
+      place: 'project',
+    });
+    expect(saved.isError).toBe(false);
+    const again = await call(WORLD_RUNS.teamInA, 'knowledge_save', {
+      ...GUIDE,
+      place: 'team',
+    });
+    expect(again.isError).toBe(true);
+    for (const { text } of [saved, again]) {
+      expect(text).not.toMatch(/hidden-steps|beta-steps|other-crew|p-beta/);
     }
-    expect(await places()).toHaveLength(4);
+    expect(await places()).toHaveLength(3);
   });
 });
 
@@ -683,10 +677,10 @@ describe('knowledge duplicates stopped before the write', () => {
       false,
       false,
       true,
-      false,
+      true,
     ]);
     expect(direct.answers.at(-1)?.text).toContain(
-      '`stand-boot` (project `p-alpha`, rev 1) already holds this text',
+      '`stand-boot` in project `p-alpha` (rev 1) already holds this text. Nothing was written.',
     );
     expect(await runAll('script')).toEqual(direct);
   });

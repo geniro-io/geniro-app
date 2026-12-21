@@ -5,13 +5,17 @@ import {
   type KnowledgeAudience,
   type KnowledgeHead,
   type KnowledgeManageAction,
+  type KnowledgeManageArgs,
   type KnowledgeManageInput,
   type KnowledgeManageOutcome,
+  type KnowledgeMovePreview,
   type KnowledgeReference,
 } from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
-import { GLOBAL_PLACE_KEY } from '../../knowledge/utils/knowledge-text';
-import type { RunPlace } from '../../projects/projects.types';
+import {
+  GLOBAL_PLACE_KEY,
+  placeKeysOf,
+} from '../../knowledge/utils/knowledge-text';
 import {
   HOST_KNOWLEDGE_MANAGE_TOOL,
   HOST_KNOWLEDGE_SEARCH_TOOL,
@@ -26,27 +30,6 @@ import {
   ResourceCardService,
 } from './resource-card.service';
 
-/** What `knowledge_manage` was asked for, with the places the call reaches. */
-export interface KnowledgeManageArgs {
-  action: KnowledgeManageAction;
-  documents: { handle: string; rev?: number }[];
-  /** `move`: `global`, `team:<slug>` or `project:<id>`. */
-  to?: string;
-  /** `move` or `rename` of one document: the handle it takes. */
-  handle?: string;
-  reason: string;
-  /** Another project or team whose documents the call acts on, where the chat may name one. */
-  project?: string;
-  team?: string;
-  /** The places the call reads, set by the tool from the run or the place it named; never an argument. */
-  scope?: RunPlace;
-}
-
-interface KnowledgeManagePlan extends KnowledgeManageInput {
-  [key: string]: unknown;
-  handles: string[];
-}
-
 const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
   move: 'Move',
   rename: 'Rename',
@@ -56,6 +39,8 @@ const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
   index: 'Put in every chat',
   search_only: 'Keep to search only',
 };
+
+type Label = (key: string) => Promise<string>;
 
 function plural(count: number, noun: string): string {
   return count === 1 ? `1 ${noun}` : `${count} ${noun}s`;
@@ -67,10 +52,13 @@ function notSaved(reason: string): HostResourceOutcome {
 
 /**
  * `knowledge_manage` — one lifecycle step on knowledge documents the calling
- * chat can see, behind a card that names each document, where it goes, who
- * gains or loses it and which references stop reaching it. The press writes
- * through `KnowledgeService.manage`, the operation the Knowledge page uses,
- * with every document pinned at the rev the card showed.
+ * chat can see, behind a card that names each document, where it stands and
+ * what it becomes, who gains or loses it and which texts it can see would
+ * find something else. What the card says of places the chat cannot see is
+ * left at "elsewhere"; the user's own Knowledge page shows it whole. The press
+ * writes through `KnowledgeService.manage`, the operation the Knowledge page
+ * uses, with every document pinned at the rev and the consent the card
+ * showed, and only while the user still lets agents change knowledge.
  */
 @Injectable()
 export class KnowledgeManageCard
@@ -88,7 +76,7 @@ export class KnowledgeManageCard
   }
 
   async prepare(args: KnowledgeManageArgs): Promise<ResourceCardPrepared> {
-    if (!this.knowledge.agentsMayWrite) {
+    if (!this.knowledge.enabled || !this.knowledge.agentsMayWrite) {
       return refusal(
         'KNOWLEDGE_READ_ONLY',
         'the user lets agents read knowledge, not change it — tell the user what should change',
@@ -100,11 +88,21 @@ export class KnowledgeManageCard
     }
     const heads: KnowledgeHead[] = [];
     for (const document of args.documents) {
-      const head = await this.knowledge.reachable(scope, document.handle);
+      const status =
+        args.action === 'restore' || document.archived === true
+          ? 'archived'
+          : 'active';
+      const head = await this.knowledge.reachable(
+        scope,
+        document.handle,
+        status,
+      );
       if (head === null) {
         return refusal(
           'NOT_FOUND',
-          `no document ${document.handle} this chat can see — find it with ${HOST_KNOWLEDGE_SEARCH_TOOL} (status "archived" for an archived one)`,
+          status === 'archived'
+            ? `no archived document ${document.handle} this chat can see — find it with ${HOST_KNOWLEDGE_SEARCH_TOOL} with status "archived"`
+            : `no active document ${document.handle} this chat can see — find it with ${HOST_KNOWLEDGE_SEARCH_TOOL}, or pass archived: true for an archived one`,
         );
       }
       if (document.rev !== undefined && document.rev !== head.rev) {
@@ -114,6 +112,29 @@ export class KnowledgeManageCard
         );
       }
       heads.push(head);
+    }
+    const seen = new Set(placeKeysOf(scope));
+    const previews = new Map<string, KnowledgeMovePreview>();
+    if (args.action === 'move' || args.action === 'rename') {
+      const to = args.action === 'move' ? args.to : undefined;
+      for (const head of heads) {
+        const preview = await this.knowledge.movePreview(head.id, {
+          to: to ?? head.placeKey,
+          ...(args.handle === undefined ? {} : { handle: args.handle }),
+        });
+        if ('code' in preview) {
+          return refusal(preview.code, preview.reason);
+        }
+        if (preview.conflict !== null) {
+          return refusal(
+            'HANDLE_TAKEN',
+            seen.has(preview.to)
+              ? `${preview.conflict.handle} is taken in ${await this.knowledge.placeLabel(preview.to)}; nothing was overwritten — give this document another handle there, such as ${preview.conflict.suggested}`
+              : `${preview.conflict.handle} cannot be used in ${await this.knowledge.placeLabel(preview.to)}; nothing was overwritten — ask the user which handle to give it there`,
+          );
+        }
+        previews.set(head.id, preview);
+      }
     }
     const step: KnowledgeManageInput = {
       action: args.action,
@@ -126,29 +147,46 @@ export class KnowledgeManageCard
     if ('code' in checked) {
       return refusal(checked.code, checked.reason);
     }
-    const acting = heads.filter((_, index) => checked.changes[index]);
+    const acting = heads.flatMap((head, index) =>
+      checked.changes[index]
+        ? [{ head, consent: checked.consents[index] ?? '' }]
+        : [],
+    );
     if (acting.length === 0) {
       return refusal(
         'NOTHING_TO_DO',
         `${heads.map((head) => head.handle).join(', ')} already ${heads.length === 1 ? 'stands' : 'stand'} as asked; nothing changed`,
       );
     }
-    const plan: KnowledgeManagePlan = {
-      ...step,
-      documents: acting.map((head) => ({ id: head.id, rev: head.rev })),
-      handles: acting.map((head) => head.handle),
-    };
     return {
       ok: true,
       card: {
         toolName: HOST_KNOWLEDGE_MANAGE_TOOL,
-        plan,
-        input: await this.cardOf(args, acting, heads.length - acting.length),
+        plan: {
+          ...step,
+          documents: acting.map(({ head, consent }) => ({
+            id: head.id,
+            rev: head.rev,
+            consent,
+          })),
+        },
+        input: await this.cardOf(
+          args,
+          acting.map(({ head }) => head),
+          previews,
+          seen,
+          heads.length - acting.length,
+        ),
       },
     };
   }
 
   async write(plan: Record<string, unknown>): Promise<HostResourceOutcome> {
+    if (!this.knowledge.enabled || !this.knowledge.agentsMayWrite) {
+      return notSaved(
+        'the user no longer lets agents change knowledge, so this card no longer applies; nothing was written',
+      );
+    }
     const step = readPlan(plan);
     if (step === null) {
       return notSaved('the card no longer reads as a knowledge step');
@@ -161,16 +199,34 @@ export class KnowledgeManageCard
   private async cardOf(
     args: KnowledgeManageArgs,
     heads: readonly KnowledgeHead[],
+    previews: ReadonlyMap<string, KnowledgeMovePreview>,
+    seen: ReadonlySet<string>,
     alreadyDone: number,
   ): Promise<ResourceCardInput> {
-    const label = (key: string) => this.knowledge.placeLabel(key);
+    const label: Label = (key) => this.knowledge.placeLabel(key);
     const first = heads[0] as KnowledgeHead;
-    const name =
-      heads.length === 1 ? first.handle : plural(heads.length, 'document');
+    const single = heads.length === 1;
+    const name = single ? first.handle : plural(heads.length, 'document');
     const changes: ResourceCardChange[] = [];
     const consequences: ResourceCardConsequence[] = [];
     const notices: string[] = [];
-    const where = await label(first.placeKey);
+    const add = (item: ResourceCardConsequence) => {
+      if (
+        !consequences.some(
+          (held) => held.label === item.label && held.detail === item.detail,
+        )
+      ) {
+        consequences.push(item);
+      }
+    };
+    for (const head of heads) {
+      changes.push(await changeOf(args, head, previews.get(head.id), label));
+    }
+    const places = [...new Set(heads.map((head) => head.placeKey))];
+    const where =
+      places.length === 1
+        ? await label(places[0] as string)
+        : plural(places.length, 'place');
     let summary = `${PRIMARY[args.action]} ${name}`;
     let primary = PRIMARY[args.action];
     switch (args.action) {
@@ -179,83 +235,84 @@ export class KnowledgeManageCard
         const to =
           args.action === 'move' ? (args.to as string) : first.placeKey;
         const toLabel = await label(to);
-        const references: KnowledgeReference[] = [];
-        for (const head of heads) {
-          const handle = args.handle ?? head.handle;
-          changes.push({
-            label: head.handle,
-            was: `${await label(head.placeKey)} · ${head.handle}`,
-            becomes: `${toLabel} · ${handle}`,
-            tag: 'changed',
-          });
-          references.push(
-            ...(await this.knowledge.lostReferences(head, {
-              placeKey: to,
-              handle,
-            })),
-          );
-        }
         summary =
           args.action === 'move'
             ? `Move ${name} to ${toLabel}`
             : `Rename ${first.handle} to ${args.handle ?? first.handle}`;
-        if (args.action === 'move' && heads.length > 1) {
+        if (args.action === 'move' && !single) {
           primary = `Move ${plural(heads.length, 'document')}`;
         }
-        for (const from of new Set(heads.map((head) => head.placeKey))) {
-          const preview = await this.knowledge.movePreview(
-            heads.find((head) => head.placeKey === from)?.id ?? first.id,
-            {
-              to,
-              ...(args.handle === undefined ? {} : { handle: args.handle }),
-            },
-          );
-          if ('code' in preview) {
+        let elsewhere = false;
+        for (const head of heads) {
+          const preview = previews.get(head.id);
+          if (preview === undefined) {
             continue;
           }
+          const owner = single ? '' : `${head.handle}: `;
           for (const audience of preview.gains) {
-            consequences.push({
+            const who = await audienceWords(audience, label);
+            add({
               kind: 'affected',
-              label: 'Gains access',
-              detail: await audienceWords(audience, label),
+              label: `${owner}Gains access`,
+              detail: who,
             });
             notices.push(
-              `Widens access: ${name} will be read by ${await audienceWords(audience, label)}.`,
+              `Widens access: ${head.handle} will be read by ${who}.`,
             );
           }
           for (const audience of preview.loses) {
-            consequences.push({
+            add({
               kind: 'affected',
-              label: 'Loses access',
+              label: `${owner}Loses access`,
               detail: await audienceWords(audience, label),
             });
           }
           for (const other of preview.shadowedBy) {
-            consequences.push({
+            if (!seen.has(other)) {
+              elsewhere = true;
+              continue;
+            }
+            add({
               kind: 'affected',
-              label: `Same handle in ${await label(other)}`,
+              label: `${owner}Same handle in ${await label(other)}`,
               detail: '— its own document still answers its chats',
             });
           }
           for (const other of preview.hides) {
-            consequences.push({
+            if (!seen.has(other)) {
+              elsewhere = true;
+              continue;
+            }
+            add({
               kind: 'affected',
-              label: `Same handle in ${await label(other)}`,
+              label: `${owner}Same handle in ${await label(other)}`,
               detail: `— hidden from ${toLabel}'s chats by this one`,
             });
           }
+          for (const reference of preview.references) {
+            if (!readableBy(reference, seen)) {
+              elsewhere = true;
+              continue;
+            }
+            add({
+              kind: 'affected',
+              label: `${owner}${referenceWords(reference)} names it`,
+              detail: effectWords(reference),
+            });
+          }
+          for (const gap of preview.incomplete) {
+            add({ kind: 'none', label: 'Not checked', detail: `— ${gap}` });
+          }
         }
-        for (const reference of references) {
-          consequences.push({
+        if (elsewhere) {
+          add({
             kind: 'affected',
-            label: `${referenceWords(reference)} names it`,
+            label: 'Elsewhere',
             detail:
-              reference.after === 'none'
-                ? '— that reference stops working'
-                : '— that reference keeps working only in some chats',
+              '— documents, teams or projects this chat cannot see hold or name this handle too; the Place field on the Knowledge page lists them',
           });
         }
-        consequences.push({
+        add({
           kind: 'kept',
           label: 'The same document',
           detail: '— id, text, revision and history kept; no copy is made',
@@ -264,59 +321,60 @@ export class KnowledgeManageCard
       }
       case 'archive':
         summary = `Archive ${name} in ${where}`;
-        consequences.push(
-          {
-            kind: 'affected',
-            label: 'Agents stop reading it',
-            detail: '— out of search and every new chat’s index',
-          },
-          {
-            kind: 'kept',
-            label: 'Text and history',
-            detail: '— Restore brings it back',
-          },
-        );
+        add({
+          kind: 'affected',
+          label: 'Agents stop reading it',
+          detail: '— out of search and every new chat’s index',
+        });
+        add({
+          kind: 'kept',
+          label: 'Text and history',
+          detail: '— Restore brings it back',
+        });
         break;
       case 'restore':
         summary = `Restore ${name} in ${where}`;
-        consequences.push({
-          kind: 'affected',
-          label: 'Agents read it again',
-          detail: `— in ${where}`,
-        });
-        notices.push(
-          `Widens access: ${name} will be read again by ${await audienceWords({ place: first.placeKey, except: null }, label)}.`,
-        );
+        for (const head of heads) {
+          const who = await audienceWords(
+            { place: head.placeKey, except: null },
+            label,
+          );
+          add({
+            kind: 'affected',
+            label: single
+              ? 'Agents read it again'
+              : `${head.handle}: read again`,
+            detail: `— by ${who}`,
+          });
+          notices.push(
+            `Widens access: ${head.handle} will be read again by ${who}.`,
+          );
+        }
         break;
       case 'delete': {
-        const active = heads.some((head) => head.status === 'active');
-        primary = active ? 'Archive and delete' : 'Delete for good';
+        const active = heads.filter((head) => head.status === 'active');
+        primary = active.length > 0 ? 'Archive and delete' : 'Delete for good';
         summary = `Delete ${name} in ${where} for good`;
-        consequences.push(
-          {
-            kind: 'deleted',
-            label:
-              heads.length === 1
-                ? 'The document'
-                : plural(heads.length, 'document'),
-            detail: '— its text and every version',
-          },
-          {
-            kind: 'deleted',
-            label: 'Its handle',
-            detail: '— freed for another document',
-          },
-        );
+        add({
+          kind: 'deleted',
+          label: single ? 'The document' : plural(heads.length, 'document'),
+          detail: '— its text and every version',
+        });
+        add({
+          kind: 'deleted',
+          label: single ? 'Its handle' : 'Their handles',
+          detail: '— freed for another document',
+        });
         notices.push(
-          active
-            ? 'Cannot be undone. Only an archived document is deleted, so this archives it first and then deletes it. Archive alone keeps it restorable.'
+          active.length > 0
+            ? `Cannot be undone. Only an archived document is deleted, so this archives ${active.map((head) => head.handle).join(', ')} first and then deletes ${single ? 'it' : 'every one'}. Archive alone keeps a document restorable.`
             : 'Cannot be undone. Restore would bring an archived document back; this removes it for good.',
         );
         break;
       }
       case 'index':
         summary = `Put ${name} in every new chat of ${where}`;
-        consequences.push({
+        add({
           kind: 'affected',
           label: 'Listed in every new chat’s index',
           detail: '— its text counts as your own instructions',
@@ -329,7 +387,7 @@ export class KnowledgeManageCard
         break;
       case 'search_only':
         summary = `Keep ${name} to search only`;
-        consequences.push({
+        add({
           kind: 'affected',
           label: 'Left out of new chats’ index',
           detail: '— agents still find it by search',
@@ -337,7 +395,7 @@ export class KnowledgeManageCard
         break;
     }
     if (alreadyDone > 0) {
-      consequences.push({
+      add({
         kind: 'none',
         label: `${plural(alreadyDone, 'other document')} already as asked`,
       });
@@ -348,10 +406,46 @@ export class KnowledgeManageCard
       name,
       summary,
       primary,
-      ...(changes.length === 0 ? {} : { changes }),
+      changes,
       consequences,
       ...(notices.length === 0 ? {} : { notices: [...new Set(notices)] }),
     };
+  }
+}
+
+/** One document's row: its handle and title, where it stands now and what the step makes of it. */
+async function changeOf(
+  args: KnowledgeManageArgs,
+  head: KnowledgeHead,
+  preview: KnowledgeMovePreview | undefined,
+  label: Label,
+): Promise<ResourceCardChange> {
+  const place = await label(head.placeKey);
+  const row = (was: string, becomes: string): ResourceCardChange => ({
+    label: `${head.handle} — ${head.title}`,
+    was,
+    becomes,
+    tag: args.action === 'delete' ? 'removed' : 'changed',
+  });
+  const indexState =
+    head.approvedAt === null ? 'search only' : 'in every new chat';
+  switch (args.action) {
+    case 'move':
+    case 'rename':
+      return row(
+        `${place} · ${head.handle}`,
+        `${await label(preview?.to ?? head.placeKey)} · ${preview?.handle ?? head.handle}`,
+      );
+    case 'archive':
+      return row(`active in ${place}`, `archived in ${place}`);
+    case 'restore':
+      return row(`archived in ${place}`, `active in ${place}`);
+    case 'delete':
+      return row(`${head.status} in ${place}`, 'deleted for good');
+    case 'index':
+      return row(`${indexState} · ${place}`, `in every new chat · ${place}`);
+    case 'search_only':
+      return row(`${indexState} · ${place}`, `search only · ${place}`);
   }
 }
 
@@ -359,9 +453,21 @@ function refusal(code: string, message: string): ResourceCardPrepared {
   return { ok: false, code, message };
 }
 
+/** Whether the calling chat reads the text a reference sits in. */
+function readableBy(
+  reference: KnowledgeReference,
+  seen: ReadonlySet<string>,
+): boolean {
+  return (
+    reference.kind === 'instructions' ||
+    reference.readers === GLOBAL_PLACE_KEY ||
+    seen.has(reference.readers)
+  );
+}
+
 async function audienceWords(
   audience: KnowledgeAudience,
-  label: (key: string) => Promise<string>,
+  label: Label,
 ): Promise<string> {
   const who =
     audience.place === GLOBAL_PLACE_KEY
@@ -382,6 +488,20 @@ function referenceWords(reference: KnowledgeReference): string {
       return `Team ${reference.label}’s instructions`;
     case 'overlay':
       return `Team ${reference.label}`;
+    case 'instructions':
+      return 'Your custom instructions';
+  }
+}
+
+function effectWords(reference: KnowledgeReference): string {
+  const where = reference.reach === 'all' ? '' : ' in some of its chats';
+  switch (reference.effect) {
+    case 'loses':
+      return `— stops finding it${where}`;
+    case 'redirects':
+      return `— finds another document of that handle instead${where}`;
+    case 'captures':
+      return `— finds this document instead of the one it named${where}`;
   }
 }
 
@@ -395,13 +515,17 @@ function readPlan(plan: Record<string, unknown>): KnowledgeManageInput | null {
   ) {
     return null;
   }
-  const pins: { id: string; rev: number }[] = [];
+  const pins: { id: string; rev: number; consent: string }[] = [];
   for (const entry of documents as unknown[]) {
-    const pin = entry as { id?: unknown; rev?: unknown };
-    if (typeof pin.id !== 'string' || typeof pin.rev !== 'number') {
+    const pin = entry as { id?: unknown; rev?: unknown; consent?: unknown };
+    if (
+      typeof pin.id !== 'string' ||
+      typeof pin.rev !== 'number' ||
+      typeof pin.consent !== 'string'
+    ) {
       return null;
     }
-    pins.push({ id: pin.id, rev: pin.rev });
+    pins.push({ id: pin.id, rev: pin.rev, consent: pin.consent });
   }
   return {
     action: action as KnowledgeManageAction,
@@ -415,33 +539,42 @@ function readPlan(plan: Record<string, unknown>): KnowledgeManageInput | null {
 async function outcomeOf(
   outcome: KnowledgeManageOutcome,
   step: KnowledgeManageInput,
-  label: (key: string) => Promise<string>,
+  label: Label,
 ): Promise<HostResourceOutcome> {
   switch (outcome.kind) {
     case 'refused':
       return notSaved(`${outcome.code}: ${outcome.reason}`);
     case 'stale':
       return notSaved(
-        `${outcome.document.handle} changed since the card was shown (now rev ${outcome.document.rev}) — read it again`,
+        `${outcome.document.handle} changed since the card was shown (now rev ${outcome.document.rev}); nothing was written — read it again`,
       );
-    case 'unchanged':
+    case 'unchanged': {
+      const lines = outcome.documents.map(
+        (head) => `- ${head.handle} already stood as asked (rev ${head.rev}).`,
+      );
+      if (outcome.gone.length > 0) {
+        lines.push(
+          `- ${plural(outcome.gone.length, 'document')} already deleted for good by an earlier press.`,
+        );
+      }
       return {
         status: 'saved',
-        note: `Nothing to change: ${outcome.documents.map((head) => head.handle).join(', ')} already stood as asked.`,
+        note: `Nothing to change:\n${lines.join('\n')}`,
       };
+    }
     case 'done': {
       const lines: string[] = [];
       for (const { head, from, fromHandle } of outcome.documents) {
         if (outcome.deleted) {
           lines.push(
-            `- ${fromHandle} in ${await label(from)}: deleted for good.`,
+            `- ${fromHandle} in ${await label(from)} (${from}), rev ${head.rev}: deleted for good.`,
           );
           continue;
         }
-        const now = `${head.handle} in ${await label(head.place)}, rev ${head.rev}, ${head.status}${head.approvedAt === null ? ', search only' : ''}`;
+        const now = `${head.handle} in ${await label(head.place)} (${head.place}), rev ${head.rev}, ${head.status}${head.approvedAt === null ? ', search only' : ''}`;
         lines.push(
           step.action === 'move' || step.action === 'rename'
-            ? `- ${fromHandle} in ${await label(from)} → ${now}.`
+            ? `- ${fromHandle} in ${await label(from)} (${from}) → ${now}.`
             : `- ${now}.`,
         );
       }

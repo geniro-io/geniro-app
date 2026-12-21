@@ -44,7 +44,6 @@ import {
   HOST_DETACH_TASK_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
-  HOST_KNOWLEDGE_MANAGE_TOOL,
   HOST_KNOWLEDGE_READ_TOOL,
   HOST_KNOWLEDGE_SAVE_TOOL,
   HOST_KNOWLEDGE_SEARCH_TOOL,
@@ -4425,12 +4424,7 @@ describe('McpServerService — the host preamble names every tool', () => {
 });
 
 describe('McpServerService — the resource tools', () => {
-  const RESOURCE_TOOLS = [
-    ...HOST_RESOURCE_CARD_TOOLS.filter(
-      (name) => name !== HOST_KNOWLEDGE_MANAGE_TOOL,
-    ),
-    HOST_READ_SETTINGS_TOOL,
-  ];
+  const RESOURCE_TOOLS = [...HOST_RESOURCE_CARD_TOOLS, HOST_READ_SETTINGS_TOOL];
 
   const listedFor = async (memberId: string): Promise<ToolListing[]> => {
     const resourceCards = new ResourceCardBroker();
@@ -4466,7 +4460,7 @@ describe('McpServerService — the resource tools', () => {
       undefined,
       undefined,
       undefined,
-      undefined,
+      fakeKnowledge(true).service,
       undefined,
       undefined,
       undefined,

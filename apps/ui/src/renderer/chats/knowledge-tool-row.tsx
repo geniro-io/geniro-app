@@ -61,7 +61,7 @@ export interface KnowledgeNamedPlace {
  * result as a bare success.
  */
 export type KnowledgeLookup = (
-  { handle: string } | { search: string | null }
+  { handle: string } | { search: string | null; archived?: boolean }
 ) & {
   elsewhere?: KnowledgeNamedPlace;
 };
@@ -140,6 +140,8 @@ type KnowledgeToolKind = (
       count: number | null;
       documents: KnowledgeDocLine[];
       failure: string | null;
+      /** A search of the archived documents, which no agent reads. */
+      archived: boolean;
     }
   | {
       tool: 'knowledge_read';
@@ -149,6 +151,10 @@ type KnowledgeToolKind = (
       documents: KnowledgeDocLine[];
       changed: boolean;
       failure: string | null;
+      /** A read of the document's versions rather than its text. */
+      history: boolean;
+      /** The earlier version read, never the text it has now. */
+      version: number | null;
     }
   | {
       tool: 'knowledge_save';
@@ -171,9 +177,9 @@ type SaveEntry = Extract<KnowledgeToolEntry, { tool: 'knowledge_save' }>;
 const DOCUMENT_LINE =
   /^- (?<handle>\S+) \(rev \d+, (?<level>project|team|global), [\d.]+ KB(?<unreviewed>, unreviewed)?\) — (?<title>.+?)\. When: (?<when>.*)$/;
 const SEARCH_TOTAL =
-  /^Knowledge documents this run sees — (?:Showing \d+ of (\d+)|(\d+) documents?)\./;
+  /^(?:Knowledge documents this run sees — (?:Showing \d+ of (\d+)|(\d+) documents?)\.|Archived knowledge documents this run reaches — (?:showing \d+ of (\d+)|(\d+));)/;
 const SEARCH_NONE =
-  /^(?:No knowledge document this run sees matches|This run sees no knowledge documents)/;
+  /^(?:No knowledge document this run sees matches|This run sees no knowledge documents|No archived knowledge document this run reaches matches|This run reaches no archived knowledge documents)/;
 const READ_CHANGED = /^The document `[^`]+` changed:/;
 const READ_REV = /^- \S+ \(rev (\d+),/m;
 const SAVED = /^Saved `([^`]+)` at rev \d+\./;
@@ -182,6 +188,8 @@ const SAVE_STALE = /^Not saved: `([^`]+)` is at rev \d+ now\./;
 const SAVE_EXISTING =
   /^Already (saved|proposed): (the same change to )?`([^`]+)`/;
 const SAVE_DUPLICATE = /^Not saved: `([^`]+)` in .+ already holds this text,/;
+const SAVE_MOVE_INSTEAD =
+  /^Not saved: `([^`]+)` in .+ already holds this text\. Nothing was written\. A document moves with knowledge_manage/;
 
 /** A string argument, trimmed; null when it is absent or blank. */
 /** The text before its first blank line: a read's header, never its body. */
@@ -225,7 +233,7 @@ function searchCount(text: string, shown: number): number | null {
   }
   const total = SEARCH_TOTAL.exec(text);
   if (total !== null) {
-    return Number(total[1] ?? total[2]);
+    return Number(total[1] ?? total[2] ?? total[3] ?? total[4]);
   }
   return shown > 0 ? shown : null;
 }
@@ -236,6 +244,7 @@ function searchEntry(
   failed: boolean,
 ): KnowledgeToolEntry {
   const query = textArg(args, 'query');
+  const archived = textArg(args, 'status') === 'archived';
   if (failed) {
     return {
       tool: 'knowledge_search',
@@ -243,6 +252,7 @@ function searchEntry(
       count: null,
       documents: [],
       failure: text === null ? null : refusalReason(text),
+      archived,
     };
   }
   const documents = knowledgeToolDocsOf(text);
@@ -252,6 +262,7 @@ function searchEntry(
     count: text === null ? null : searchCount(text, documents.length),
     documents,
     failure: null,
+    archived,
   };
 }
 
@@ -264,6 +275,9 @@ function readEntry(
   if (handle === null) {
     return null;
   }
+  const history = args.history === true;
+  const version =
+    typeof args.version === 'number' && !history ? args.version : null;
   if (failed) {
     return {
       tool: 'knowledge_read',
@@ -272,6 +286,22 @@ function readEntry(
       documents: [],
       changed: false,
       failure: text === null ? null : refusalReason(text),
+      history,
+      version,
+    };
+  }
+  if (history || version !== null) {
+    return {
+      tool: 'knowledge_read',
+      handle,
+      rev: version,
+      documents: [
+        { handle, title: null, whenToRead: null, level: null, reviewed: null },
+      ],
+      changed: false,
+      failure: null,
+      history,
+      version,
     };
   }
   const changed = text !== null && READ_CHANGED.test(text);
@@ -294,6 +324,8 @@ function readEntry(
     documents: changed ? [] : named,
     changed,
     failure: null,
+    history: false,
+    version: null,
   };
 }
 
@@ -341,6 +373,16 @@ function saveReadingOf(text: string | null, failed: boolean): SaveReading {
         named: existing[3] ?? null,
       };
     }
+  }
+  const moveInstead = SAVE_MOVE_INSTEAD.exec(text);
+  if (moveInstead !== null) {
+    const named = moveInstead[1] ?? null;
+    return {
+      ...none,
+      outcome: 'refused',
+      named,
+      note: named === null ? null : `already in ${named} — move it instead`,
+    };
   }
   const duplicate = SAVE_DUPLICATE.exec(text);
   if (duplicate !== null) {
@@ -509,9 +551,21 @@ function labelOf(entry: KnowledgeToolEntry, running: boolean): string {
 function actionLabel(entry: KnowledgeToolEntry, running: boolean): string {
   switch (entry.tool) {
     case 'knowledge_search':
-      return running ? 'Searching knowledge' : 'Searched knowledge';
+      return entry.archived
+        ? running
+          ? 'Searching archived knowledge'
+          : 'Searched archived knowledge'
+        : running
+          ? 'Searching knowledge'
+          : 'Searched knowledge';
     case 'knowledge_read':
-      return running ? 'Reading knowledge' : 'Read knowledge';
+      return entry.history
+        ? running
+          ? 'Reading a document’s history'
+          : 'Read a document’s history'
+        : running
+          ? 'Reading knowledge'
+          : 'Read knowledge';
     case 'knowledge_save':
       return saveLabel(entry, running);
   }
@@ -603,6 +657,14 @@ function Detail({
           <span className="min-w-0 truncate text-foreground">
             {entry.documents[0]?.title ?? entry.handle}
           </span>
+          {entry.version === null ? null : (
+            <>
+              <Dot />
+              <span data-slot="knowledge-read-version">
+                rev {entry.version}, an earlier version
+              </span>
+            </>
+          )}
           {entry.failure !== null ? (
             <>
               <Dot />
@@ -787,7 +849,11 @@ export function KnowledgeToolRow({
         }
         searching.current = true;
         setOwnSearch('loading');
-        loadKnowledge({ search: entry.query, ...elsewhere })
+        loadKnowledge({
+          search: entry.query,
+          ...(entry.archived ? { archived: true } : {}),
+          ...elsewhere,
+        })
           .then(
             (heads) => {
               setFresh(new Map(heads.map((head) => [head.handle, head])));

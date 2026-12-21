@@ -6,15 +6,15 @@ import {
   PROJECT_B,
   SHARED_TEAM,
 } from '../../knowledge/__tests__/knowledge-world';
+import type { KnowledgeManageArgs } from '../../knowledge/knowledge.types';
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import type { HostResourceCard } from '../chat.types';
-import {
-  type KnowledgeManageArgs,
-  KnowledgeManageCard,
-} from './knowledge-manage-card';
+import { KnowledgeManageCard } from './knowledge-manage-card';
 import { ResourceCardService } from './resource-card.service';
 
 const TEAM = `team:${SHARED_TEAM}`;
+const IN_A = `project:${PROJECT_A}`;
+const IN_B = `project:${PROJECT_B}`;
 const TEAM_IN_A = { projectId: PROJECT_A, teamSlug: SHARED_TEAM };
 const CHAT_IN_B = { projectId: PROJECT_B, teamSlug: null };
 
@@ -23,13 +23,17 @@ describe('KnowledgeManageCard', () => {
   let knowledge: KnowledgeService;
   let card: KnowledgeManageCard;
 
-  const create = async (handle: string, place: string) => {
+  const create = async (
+    handle: string,
+    place: string,
+    body = `Steps of ${handle}.`,
+  ) => {
     const outcome = await knowledge.create({
       place,
       handle,
       title: `Guide ${handle}`,
       whenToRead: 'Before a release.',
-      body: `Steps of ${handle}.`,
+      body,
     });
     if (outcome.kind !== 'applied') {
       throw new Error('not created');
@@ -40,7 +44,6 @@ describe('KnowledgeManageCard', () => {
     const answer = await card.prepare({
       action: 'move',
       documents: [],
-      reason: 'the user asked',
       scope: TEAM_IN_A,
       ...args,
     });
@@ -49,7 +52,8 @@ describe('KnowledgeManageCard', () => {
     }
     return answer.card;
   };
-  const write = (prepared: HostResourceCard) => card.write(prepared.plan);
+  const write = (shown: HostResourceCard) => card.write(shown.plan);
+  const shownText = (shown: HostResourceCard) => JSON.stringify(shown.input);
 
   beforeEach(async () => {
     world = await knowledgeWorld();
@@ -58,6 +62,7 @@ describe('KnowledgeManageCard', () => {
       nameOf: async (slug) => (slug === SHARED_TEAM ? 'Crew' : null),
       referencesTo: async () => [],
     });
+    knowledge.useInstructionTexts(() => '');
     card = new KnowledgeManageCard(knowledge, new ResourceCardService());
   });
 
@@ -65,7 +70,7 @@ describe('KnowledgeManageCard', () => {
     await world.close();
   });
 
-  it('shows a move with each document, its place before and after, who loses it and what stays, and moves it only on the press', async () => {
+  it('shows a move with the document, its place before and after, who loses it and what stays, and moves it only on the press', async () => {
     const made = await create('release-guide', 'global');
 
     const shown = await prepared({
@@ -81,7 +86,7 @@ describe('KnowledgeManageCard', () => {
       primary: 'Move',
       changes: [
         {
-          label: 'release-guide',
+          label: 'release-guide — Guide release-guide',
           was: 'Global · release-guide',
           becomes: 'team Crew · release-guide',
           tag: 'changed',
@@ -103,7 +108,7 @@ describe('KnowledgeManageCard', () => {
 
     expect(await write(shown)).toEqual({
       status: 'saved',
-      note: '- release-guide in Global → release-guide in team Crew, rev 1, active.',
+      note: `- release-guide in Global (global) → release-guide in team Crew (${TEAM}), rev 1, active.`,
     });
     expect(await knowledge.get(made.id)).toMatchObject({ place: TEAM, rev: 1 });
   });
@@ -122,30 +127,28 @@ describe('KnowledgeManageCard', () => {
   });
 
   it('refuses a document the call cannot see, a stale rev, and a step already taken, before any card', async () => {
-    await create('in-b', `project:${PROJECT_B}`);
-    await create('here', 'global');
+    await create('in-b', IN_B);
+    const here = await create('here', 'global');
+    await knowledge.setStatus(here.id, 'archived');
 
     expect(
       await card.prepare({
         action: 'archive',
         documents: [{ handle: 'in-b' }],
-        reason: 'r',
         scope: TEAM_IN_A,
       }),
     ).toMatchObject({ ok: false, code: 'NOT_FOUND' });
     expect(
       await card.prepare({
         action: 'archive',
-        documents: [{ handle: 'here', rev: 4 }],
-        reason: 'r',
+        documents: [{ handle: 'here', rev: 4, archived: true }],
         scope: TEAM_IN_A,
       }),
     ).toMatchObject({ ok: false, code: 'KNOWLEDGE_STALE' });
     expect(
       await card.prepare({
-        action: 'restore',
-        documents: [{ handle: 'here' }],
-        reason: 'r',
+        action: 'archive',
+        documents: [{ handle: 'here', archived: true }],
         scope: TEAM_IN_A,
       }),
     ).toMatchObject({ ok: false, code: 'NOTHING_TO_DO' });
@@ -159,13 +162,35 @@ describe('KnowledgeManageCard', () => {
       await card.prepare({
         action: 'archive',
         documents: [{ handle: 'read-only' }],
-        reason: 'r',
         scope: CHAT_IN_B,
       }),
     ).toMatchObject({ ok: false, code: 'KNOWLEDGE_READ_ONLY' });
   });
 
-  it('answers Not saved for a document that changed after the card was shown, leaving it untouched', async () => {
+  it.each([
+    ['agents may only read', { enabled: true, agentWrites: 'off' as const }],
+    ['knowledge is off', { enabled: false, agentWrites: 'direct' as const }],
+  ])(
+    'writes nothing on a card pressed after %s, though it was shown before',
+    async (_, config) => {
+      const made = await create('switched-off', 'global');
+      const shown = await prepared({
+        action: 'archive',
+        documents: [{ handle: 'switched-off' }],
+      });
+      knowledge.setConfig(config);
+
+      expect(await write(shown)).toMatchObject({
+        status: 'not-saved',
+        reason: expect.stringContaining(
+          'no longer lets agents change knowledge',
+        ),
+      });
+      expect((await knowledge.get(made.id))?.status).toBe('active');
+    },
+  );
+
+  it('answers Not saved for a document whose text changed after the card was shown, leaving it untouched', async () => {
     const made = await create('drifting', 'global');
     const shown = await prepared({
       documents: [{ handle: 'drifting' }],
@@ -181,12 +206,59 @@ describe('KnowledgeManageCard', () => {
     expect(await write(shown)).toEqual({
       status: 'not-saved',
       reason:
-        'drifting changed since the card was shown (now rev 2) — read it again',
+        'drifting changed since the card was shown (now rev 2); nothing was written — read it again',
     });
     expect((await knowledge.get(made.id))?.place).toBe('global');
   });
 
-  it('deletes an active document in one press, saying it archives it first and cannot be undone', async () => {
+  it('refuses a delete pressed after the document was restored at the same rev, and keeps it', async () => {
+    const made = await create('restored-meanwhile', 'global');
+    await knowledge.setStatus(made.id, 'archived');
+    const shown = await prepared({
+      action: 'delete',
+      documents: [{ handle: 'restored-meanwhile', archived: true }],
+    });
+    expect(shown.input.primary).toBe('Delete for good');
+    await knowledge.setStatus(made.id, 'active');
+
+    expect(await write(shown)).toMatchObject({
+      status: 'not-saved',
+      reason: expect.stringMatching(/^KNOWLEDGE_CHANGED: /),
+    });
+    expect(await knowledge.get(made.id)).toMatchObject({
+      status: 'active',
+      rev: 1,
+    });
+  });
+
+  it('refuses a move pressed after what it does changed, though the document did not: a new reference elsewhere', async () => {
+    const made = await create('guide', 'global');
+    const shown = await prepared({
+      documents: [{ handle: 'guide' }],
+      to: TEAM,
+    });
+    await create('deploy', IN_B, 'Read guide before deploying.');
+
+    expect(await write(shown)).toMatchObject({
+      status: 'not-saved',
+      reason: expect.stringMatching(/^KNOWLEDGE_CHANGED: /),
+    });
+    expect((await knowledge.get(made.id))?.place).toBe('global');
+  });
+
+  it('applies a card pressed in two windows once: the second press finds the document already moved and writes nothing', async () => {
+    const made = await create('twice', 'global');
+    const shown = await prepared({
+      documents: [{ handle: 'twice' }],
+      to: TEAM,
+    });
+
+    expect(await write(shown)).toMatchObject({ status: 'saved' });
+    expect(await write(shown)).toMatchObject({ status: 'not-saved' });
+    expect(await knowledge.get(made.id)).toMatchObject({ place: TEAM, rev: 1 });
+  });
+
+  it('deletes an active document in one press, naming it as archived first, and a repeated press says it is already gone', async () => {
     const made = await create('obsolete', 'global');
 
     const shown = await prepared({
@@ -198,30 +270,145 @@ describe('KnowledgeManageCard', () => {
       action: 'delete',
       primary: 'Archive and delete',
       summary: 'Delete obsolete in Global for good',
+      changes: [
+        {
+          label: 'obsolete — Guide obsolete',
+          was: 'active in Global',
+          becomes: 'deleted for good',
+          tag: 'removed',
+        },
+      ],
     });
     expect(shown.input.notices?.[0]).toMatch(
-      /^Cannot be undone\. Only an archived document is deleted/,
+      /^Cannot be undone\. Only an archived document is deleted, so this archives obsolete first/,
     );
     expect(await write(shown)).toEqual({
       status: 'saved',
-      note: '- obsolete in Global: deleted for good.',
+      note: '- obsolete in Global (global), rev 1: deleted for good.',
     });
     expect(await knowledge.get(made.id)).toBeNull();
+    expect(await write(shown)).toEqual({
+      status: 'saved',
+      note: 'Nothing to change:\n- 1 document already deleted for good by an earlier press.',
+    });
   });
 
-  it('restores an archived document it reaches, saying its readers get it back', async () => {
-    const made = await create('back-again', 'global');
-    await knowledge.setStatus(made.id, 'archived');
+  it('restores the archived document of a handle an active one shares, never the active one', async () => {
+    const archived = await create('shared-name', TEAM);
+    await knowledge.setStatus(archived.id, 'archived');
+    const active = await create('shared-name', 'global', 'Another text.');
 
     const shown = await prepared({
       action: 'restore',
-      documents: [{ handle: 'back-again' }],
+      documents: [{ handle: 'shared-name' }],
     });
-
+    expect(shown.input.changes).toEqual([
+      expect.objectContaining({
+        was: 'archived in team Crew',
+        becomes: 'active in team Crew',
+      }),
+    ]);
     expect(shown.input.notices).toEqual([
-      'Widens access: back-again will be read again by every chat.',
+      'Widens access: shared-name will be read again by chats of team Crew.',
     ]);
     await write(shown);
-    expect((await knowledge.get(made.id))?.status).toBe('active');
+
+    expect((await knowledge.get(archived.id))?.status).toBe('active');
+    expect((await knowledge.get(active.id))?.status).toBe('active');
+
+    await knowledge.setStatus(archived.id, 'archived');
+    const deleting = await prepared({
+      action: 'delete',
+      documents: [{ handle: 'shared-name', archived: true }],
+    });
+    await write(deleting);
+    expect(await knowledge.get(archived.id)).toBeNull();
+    expect(await knowledge.get(active.id)).not.toBeNull();
+  });
+
+  it('names every document of a batch with its own place and status, and each restored audience', async () => {
+    const global = await create('one', 'global');
+    const crew = await create('two', TEAM);
+    await knowledge.setStatus(global.id, 'archived');
+    await knowledge.setStatus(crew.id, 'archived');
+
+    const shown = await prepared({
+      action: 'restore',
+      documents: [{ handle: 'one' }, { handle: 'two' }],
+    });
+
+    expect(shown.input).toMatchObject({
+      name: '2 documents',
+      summary: 'Restore 2 documents in 2 places',
+      changes: [
+        {
+          label: 'one — Guide one',
+          was: 'archived in Global',
+          becomes: 'active in Global',
+        },
+        {
+          label: 'two — Guide two',
+          was: 'archived in team Crew',
+          becomes: 'active in team Crew',
+        },
+      ],
+    });
+    expect(shown.input.notices).toEqual([
+      'Widens access: one will be read again by every chat.',
+      'Widens access: two will be read again by chats of team Crew.',
+    ]);
+    const labels = (shown.input.consequences ?? []).map((item) => item.label);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it('names the texts this chat can see that name the document, and only says "elsewhere" for the rest', async () => {
+    await create('guide', 'global');
+    await create('crew-notes', TEAM, 'Read guide first.');
+    await create('beta-notes', IN_B, 'Beta reads guide too.');
+
+    const shown = await prepared({
+      documents: [{ handle: 'guide' }],
+      to: IN_A,
+    });
+    const text = shownText(shown);
+
+    expect(shown.input.consequences).toEqual(
+      expect.arrayContaining([
+        {
+          kind: 'affected',
+          label: 'Document “Guide crew-notes” names it',
+          detail: '— stops finding it in some of its chats',
+        },
+        expect.objectContaining({ kind: 'affected', label: 'Elsewhere' }),
+      ]),
+    );
+    expect(text).not.toContain('beta-notes');
+    expect(text).not.toContain(PROJECT_B);
+  });
+
+  it('tells the agent a handle taken in a place it cannot see only that it cannot be used there, and suggests one where it sees', async () => {
+    await create('guide', 'global');
+    await create('guide', IN_B, 'Beta guide.');
+    await create('guide', TEAM, 'Crew guide.');
+
+    const hidden = await card.prepare({
+      action: 'move',
+      documents: [{ handle: 'guide' }],
+      to: IN_B,
+      scope: { projectId: PROJECT_A, teamSlug: null },
+    });
+    expect(hidden).toMatchObject({ ok: false, code: 'HANDLE_TAKEN' });
+    expect(hidden.ok ? '' : hidden.message).not.toContain('guide-2');
+    expect(hidden.ok ? '' : hidden.message).toContain('cannot be used in');
+
+    await create('guide', IN_A, 'Alpha guide.');
+    const seen = await card.prepare({
+      action: 'move',
+      documents: [{ handle: 'guide' }],
+      to: TEAM,
+      scope: TEAM_IN_A,
+    });
+    expect(seen).toMatchObject({ ok: false, code: 'HANDLE_TAKEN' });
+    expect(seen.ok ? '' : seen.message).toContain('is taken in team Crew');
   });
 });

@@ -43,6 +43,8 @@ import {
   type KnowledgeFieldErrors,
   KnowledgeForm,
   type KnowledgeFormValue,
+  type KnowledgeMoveState,
+  moveSendable,
 } from './knowledge-form';
 import { KnowledgeList } from './knowledge-list';
 import { ReviewActions } from './knowledge-review-bar';
@@ -147,6 +149,8 @@ export function Knowledge({
   const [tab, setTab] = useState<DocumentTab>('document');
   const [mode, setMode] = useState<Mode>('read');
   const form = useOwnLiveValue<KnowledgeFormValue>(EMPTY_FORM);
+  const moveState = useOwnLiveValue<KnowledgeMoveState>(null);
+  const recheck = useOwnLiveValue(0);
   const [formErrors, setFormErrors] = useState<KnowledgeFieldErrors>({});
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -341,6 +345,7 @@ export function Knowledge({
     };
     setNotice(null);
     form.set(next);
+    moveState.set(null);
     startForm.current = next;
     setFormErrors({});
     setStale(false);
@@ -361,6 +366,12 @@ export function Knowledge({
       });
     } else if (code === 'KNOWLEDGE_STALE') {
       setStale(true);
+    } else if (code === 'KNOWLEDGE_CHANGED') {
+      setFormErrors({
+        handle:
+          'What this move changes is different now: look at the new check, then save again.',
+      });
+      recheck.set(recheck.get() + 1);
     } else {
       fail(err);
     }
@@ -409,45 +420,62 @@ export function Knowledge({
     if (apis === null || document === null) {
       return;
     }
+    const value = form.get();
+    const handle = value.handle.trim();
+    const refiled =
+      value.place !== document.place || handle !== document.handle;
+    const rewritten =
+      value.title !== document.title ||
+      value.whenToRead !== document.whenToRead ||
+      value.body !== document.body;
+    const sendable = refiled
+      ? moveSendable(moveState.get(), value.place, handle)
+      : null;
+    if (sendable !== null && 'held' in sendable) {
+      setFormErrors({ handle: sendable.held });
+      return;
+    }
     setBusy(true);
     try {
-      const value = form.get();
-      const handle = value.handle.trim();
-      const refiled =
-        value.place !== document.place || handle !== document.handle;
-      const rewritten =
-        value.title !== document.title ||
-        value.whenToRead !== document.whenToRead ||
-        value.body !== document.body;
-      if (refiled) {
-        await apis.knowledge.moveKnowledge({
-          id: document.id,
-          moveKnowledgeDto: {
-            to: value.place,
-            rev: document.rev,
-            ...(handle === document.handle ? {} : { handle }),
-          },
-        });
-      }
-      const saved = rewritten
-        ? await apis.knowledge.updateKnowledge({
-            id: document.id,
-            updateKnowledgeDto: {
-              rev: document.rev,
-              title: value.title,
-              whenToRead: value.whenToRead,
-              body: value.body,
-              handle,
-            },
-          })
-        : null;
+      const saved =
+        sendable !== null
+          ? await apis.knowledge.moveKnowledge({
+              id: document.id,
+              moveKnowledgeDto: {
+                to: value.place,
+                rev: document.rev,
+                consent: sendable.preview.consent,
+                ...(handle === document.handle ? {} : { handle }),
+                ...(rewritten
+                  ? {
+                      title: value.title,
+                      whenToRead: value.whenToRead,
+                      body: value.body,
+                    }
+                  : {}),
+              },
+            })
+          : rewritten
+            ? await apis.knowledge.updateKnowledge({
+                id: document.id,
+                updateKnowledgeDto: {
+                  rev: document.rev,
+                  title: value.title,
+                  whenToRead: value.whenToRead,
+                  body: value.body,
+                  handle,
+                },
+              })
+            : null;
       await openDocument(document.id);
       setNotice(
-        saved !== null
-          ? `Saved as rev ${saved.rev}${refiled ? ` in ${placeLabel(value.place, places)}` : ''}`
+        saved === null
+          ? 'Nothing changed'
           : refiled
-            ? `Moved to ${placeLabel(value.place, places)}`
-            : 'Nothing changed',
+            ? rewritten
+              ? `Saved as rev ${saved.rev} in ${placeLabel(value.place, places)}`
+              : `Moved to ${placeLabel(value.place, places)}`
+            : `Saved as rev ${saved.rev}`,
       );
     } catch (err: unknown) {
       refuseField(err);
@@ -629,6 +657,7 @@ export function Knowledge({
           listToggle={listToggle}
           onCancel={cancelForm}
           onReload={() => void reloadStale()}
+          moveState={isNew ? undefined : moveState}
         />
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           <div className="flex flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
@@ -641,12 +670,16 @@ export function Knowledge({
               errors={formErrors}
               onEdit={() => setFormErrors(clearErrors)}
               onSubmit={() => void (isNew ? create() : save())}
-              saved={
+              move={
                 isNew || document === null
-                  ? null
-                  : { place: document.place, handle: document.handle }
+                  ? undefined
+                  : {
+                      saved: { place: document.place, handle: document.handle },
+                      check: checkMove,
+                      state: moveState,
+                      recheck,
+                    }
               }
-              checkMove={checkMove}
             />
           </div>
         </div>

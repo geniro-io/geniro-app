@@ -1,38 +1,17 @@
+import { createHash } from 'node:crypto';
+
 import type { RunPlace } from '../../projects/projects.types';
 import type {
   KnowledgeAudience,
-  KnowledgeReach,
-  KnowledgeReferenceSource,
+  KnowledgeHead,
+  KnowledgeReferenceEffect,
 } from '../knowledge.types';
-import { GLOBAL_PLACE_KEY, placeOfKey } from './knowledge-text';
-
-const REACH_RANK: Readonly<Record<KnowledgeReach, number>> = {
-  none: 0,
-  some: 1,
-  all: 2,
-};
-
-/**
- * How many of the runs `audience` stands for read a document filed under
- * `placeKey`: all of them, some (those that also work in its team or
- * project), or none. A run reads Global, its own team and its own project.
- */
-export function reachOf(audience: RunPlace, placeKey: string): KnowledgeReach {
-  const place = placeOfKey(placeKey);
-  if (place === null) {
-    return 'none';
-  }
-  const wanted = place.projectId ?? place.teamSlug;
-  if (wanted === null) {
-    return 'all';
-  }
-  const held =
-    place.projectId !== null ? audience.projectId : audience.teamSlug;
-  if (held === null) {
-    return 'some';
-  }
-  return held === wanted ? 'all' : 'none';
-}
+import {
+  GLOBAL_PLACE_KEY,
+  nearestOf,
+  placeKeysOf,
+  placeOfKey,
+} from './knowledge-text';
 
 /**
  * Who gains and who loses a document moved from `from` to `to`, as places:
@@ -70,26 +49,97 @@ function overlapOf(place: string, other: string): string | null {
   return (a.projectId === null) !== (b.projectId === null) ? other : null;
 }
 
-/** Whether a move gives a document to readers who did not have it. */
-export function widensAccess(from: string, to: string): boolean {
-  return audienceChange(from, to).gains.length > 0;
+/**
+ * Every kind of chat the places involved can tell apart: each of their
+ * projects, with and without each of their teams, and neither. A chat in any
+ * other project or team reads these places as one of them does.
+ */
+export function readerContexts(placeKeys: Iterable<string>): RunPlace[] {
+  const projects = new Set<string | null>([null]);
+  const teams = new Set<string | null>([null]);
+  for (const key of placeKeys) {
+    const place = placeOfKey(key);
+    if (place?.projectId) {
+      projects.add(place.projectId);
+    }
+    if (place?.teamSlug) {
+      teams.add(place.teamSlug);
+    }
+  }
+  return [...projects].flatMap((projectId) =>
+    [...teams].map((teamSlug) => ({ projectId, teamSlug })),
+  );
+}
+
+/** Whether a chat reads a text its `audience` reads; null is every chat. */
+export function readsText(
+  context: RunPlace,
+  audience: RunPlace | null,
+): boolean {
+  return (
+    audience === null ||
+    ((audience.projectId === null ||
+      audience.projectId === context.projectId) &&
+      (audience.teamSlug === null || audience.teamSlug === context.teamSlug))
+  );
+}
+
+/** The document a chat finds under `handle`, by the rule search, read and the index use. */
+export function resolvedIn<T extends KnowledgeHead>(
+  heads: readonly T[],
+  handle: string,
+  context: RunPlace,
+): T | null {
+  return (
+    nearestOf(
+      heads.filter((head) => head.handle === handle),
+      placeKeysOf(context),
+    )[0] ?? null
+  );
 }
 
 /**
- * Whether a reference from readers `audience` stops reaching the document
- * (or reaches fewer of them) once it is filed under `to` with `handle`.
+ * What a move does to one text naming `handle`, chat by chat over `readers`:
+ * for each effect, whether all those chats or only some take it.
  */
-export function referenceLoss(
-  source: Pick<KnowledgeReferenceSource, 'audience' | 'handle'>,
-  from: { placeKey: string; handle: string },
-  to: { placeKey: string; handle: string },
-): { before: KnowledgeReach; after: KnowledgeReach } | null {
-  const before = reachOf(source.audience, from.placeKey);
-  const after =
-    to.handle === source.handle
-      ? reachOf(source.audience, to.placeKey)
-      : 'none';
-  return REACH_RANK[after] < REACH_RANK[before] ? { before, after } : null;
+export function referenceEffects(
+  readers: readonly RunPlace[],
+  handle: string,
+  documentId: string,
+  before: readonly KnowledgeHead[],
+  after: readonly KnowledgeHead[],
+): { effect: KnowledgeReferenceEffect; reach: 'some' | 'all' }[] {
+  const counts = new Map<KnowledgeReferenceEffect, number>();
+  for (const context of readers) {
+    const was = resolvedIn(before, handle, context)?.id ?? null;
+    const now = resolvedIn(after, handle, context)?.id ?? null;
+    const effect: KnowledgeReferenceEffect | null =
+      was === documentId && now !== documentId
+        ? now === null
+          ? 'loses'
+          : 'redirects'
+        : was !== null && was !== documentId && now === documentId
+          ? 'captures'
+          : null;
+    if (effect !== null) {
+      counts.set(effect, (counts.get(effect) ?? 0) + 1);
+    }
+  }
+  return [...counts].map(([effect, count]) => ({
+    effect,
+    reach: count === readers.length ? 'all' : 'some',
+  }));
+}
+
+/**
+ * One token for the state and the consequences the user approved: a step sent
+ * with it is taken only while the same parts still hold.
+ */
+export function consentToken(parts: unknown): string {
+  return createHash('sha256')
+    .update(JSON.stringify(parts))
+    .digest('hex')
+    .slice(0, 40);
 }
 
 /** Whether `text` names `handle` as a whole word. */

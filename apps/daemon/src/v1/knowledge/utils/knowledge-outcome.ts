@@ -21,6 +21,7 @@ export function refusalError(refusal: KnowledgeRefusal): Error {
     case 'NOT_FOUND':
       return new NotFoundException('KNOWLEDGE_NOT_FOUND', refusal.reason);
     case 'HANDLE_TAKEN':
+    case 'KNOWLEDGE_CHANGED':
     case 'PROPOSAL_STALE':
     case 'TOO_MANY_PROPOSALS':
       return new ConflictException(refusal.code, refusal.reason);

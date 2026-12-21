@@ -86,9 +86,16 @@ describe('KnowledgeController', () => {
   it('searches for a run with the query the run’s own tool accepts', () => {
     const longest = 'x'.repeat(KNOWLEDGE_QUERY_MAX_CHARS);
     const runSearch = vi.fn(async () => ({ documents: [] }));
-    void controller({ runSearch }).runSearch('run-1', { q: longest });
+    void controller({ runSearch }).runSearch('run-1', {
+      q: longest,
+      status: 'archived',
+    });
 
-    expect(runSearch).toHaveBeenCalledExactlyOnceWith('run-1', longest);
+    expect(runSearch).toHaveBeenCalledExactlyOnceWith(
+      'run-1',
+      longest,
+      'archived',
+    );
     expect(
       KnowledgeRunSearchQuerySchema.safeParse({ q: longest }).success,
     ).toBe(true);

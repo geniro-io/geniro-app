@@ -1,4 +1,10 @@
-import { Link2Off, TriangleAlert, UserMinus, UserPlus } from 'lucide-react';
+import {
+  Info,
+  Link2Off,
+  TriangleAlert,
+  UserMinus,
+  UserPlus,
+} from 'lucide-react';
 
 import type {
   KnowledgeAudience,
@@ -35,10 +41,18 @@ function referenceWords(
       ? `Document “${reference.label}” in ${placeLabel(reference.readers, places)}`
       : reference.kind === 'project'
         ? `Project ${reference.label}’s instructions`
-        : `Team ${reference.label}’s instructions`;
-  return reference.after === 'none'
-    ? `${where} stops finding it`
-    : `${where} finds it only in some chats`;
+        : reference.kind === 'instructions'
+          ? 'Your custom instructions'
+          : `Team ${reference.label}’s instructions`;
+  const some = reference.reach === 'all' ? '' : ' in some of its chats';
+  switch (reference.effect) {
+    case 'loses':
+      return `${where} stops finding it${some}`;
+    case 'redirects':
+      return `${where} finds another document of this handle instead${some}`;
+    case 'captures':
+      return `${where} finds this document instead of the one it named${some}`;
+  }
 }
 
 function Line({
@@ -148,12 +162,19 @@ export function KnowledgeMovePreview({
       ))}
       {preview.references.map((reference) => (
         <Line
-          key={`ref-${reference.kind}-${reference.id}-${reference.readers}`}
+          key={`ref-${reference.kind}-${reference.id}-${reference.effect}`}
           icon={<Link2Off className={icon} />}
           tone="attention">
           {referenceWords(reference, places)}
         </Line>
       ))}
+      {preview.incomplete.length === 0 ? null : (
+        <Line icon={<Info className={icon} />} tone="muted">
+          <span data-slot="knowledge-move-incomplete">
+            Not checked: {preview.incomplete.join('; ')}.
+          </span>
+        </Line>
+      )}
     </div>
   );
 }

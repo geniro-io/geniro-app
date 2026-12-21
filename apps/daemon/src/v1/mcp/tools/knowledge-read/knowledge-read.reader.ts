@@ -61,6 +61,12 @@ export const KnowledgeReadArgsSchema = z
       .describe(
         'Read the text of this earlier version (history lists them). knowledge_save with fromVersion brings one back.',
       ),
+    archived: z
+      .boolean()
+      .optional()
+      .describe(
+        'With history or version: the archived document of this handle, as knowledge_search with status "archived" listed it, rather than the active one.',
+      ),
   })
   .strict();
 export type KnowledgeReadArgs = z.infer<typeof KnowledgeReadArgsSchema>;
@@ -69,6 +75,20 @@ export function readKnowledgeReadArgs(
   args: Record<string, unknown>,
 ): ToolArgs<KnowledgeReadArgs> {
   const read = readToolArgs(KnowledgeReadArgsSchema, args);
+  if (
+    read.ok &&
+    read.query.archived === true &&
+    read.query.history !== true &&
+    read.query.version === undefined
+  ) {
+    return {
+      ok: false,
+      error: leadWithCall(
+        `call ${KNOWLEDGE_READ_CALL}.`,
+        'archived goes with history or version: an archived document is not read as it stands',
+      ),
+    };
+  }
   return read.ok
     ? read
     : {
@@ -193,7 +213,7 @@ function hitOf(document: KnowledgeHead): string {
 /** A document the run reaches only in the archive: named, its text not read. */
 export function knowledgeArchivedText(document: KnowledgeHead): string {
   return [
-    `ARCHIVED: \`${document.handle}\` in ${knowledgePlaceWords(document.placeKey)} is archived, so no agent reads it. knowledge_manage with action restore brings it back when the user asks; knowledge_read with history and version reads its versions.`,
+    `ARCHIVED: \`${document.handle}\` in ${knowledgePlaceWords(document.placeKey)} is archived, so no agent reads it. knowledge_manage with action restore brings it back when the user asks; knowledge_read with history (and archived: true) lists its versions.`,
     hitOf(document),
   ].join('\n');
 }

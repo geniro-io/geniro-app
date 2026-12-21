@@ -53,6 +53,38 @@ describe('MemberAvatar', () => {
     expect(avatar().textContent).toBe('AR');
   });
 
+  it('sets two initials smaller in a 20px face, so wide letters stay inside the circle', () => {
+    act(() =>
+      root.render(<MemberAvatar name="Walter White" size={20} />),
+    );
+    expect(avatar().textContent).toBe('WW');
+    expect(avatar().dataset.letters).toBe('2');
+    expect(avatar().className).toContain('text-[8px]');
+    expect(avatar().className).not.toContain('text-[10px]');
+
+    act(() => root.render(<MemberAvatar name="Walter" size={20} />));
+    expect(avatar().className).toContain('text-[10px]');
+
+    act(() =>
+      root.render(<MemberAvatar name="Walter White" size={24} />),
+    );
+    expect(avatar().className).toContain('text-[10px]');
+  });
+
+  it('sets three typed initials smaller from 28px down', () => {
+    act(() =>
+      root.render(
+        <MemberAvatar
+          name="Walter White"
+          avatar={{ kind: 'initials', value: 'WMW' }}
+          size={24}
+        />,
+      ),
+    );
+    expect(avatar().textContent).toBe('WMW');
+    expect(avatar().className).toContain('text-[8px]');
+  });
+
   it('renders emoji on the chosen tone', () => {
     act(() =>
       root.render(

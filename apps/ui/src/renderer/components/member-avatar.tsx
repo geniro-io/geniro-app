@@ -53,7 +53,14 @@ const avatarVariants = cva(
         picture: 'bg-muted',
         user: 'bg-avatar-user text-primary-foreground',
       },
+      letters: { 1: '', 2: '', 3: '' },
     },
+    compoundVariants: [
+      { size: 20, letters: 2, className: 'text-[8px]' },
+      { size: 20, letters: 3, className: 'text-[6.5px]' },
+      { size: 24, letters: 3, className: 'text-[8px]' },
+      { size: 28, letters: 3, className: 'text-[9px]' },
+    ],
   },
 );
 
@@ -167,16 +174,25 @@ export function MemberAvatar({
     look?.kind === 'initials' && look.value?.trim()
       ? look.value.trim().slice(0, 3).toUpperCase()
       : initialsOf(name);
+  const letters = Math.min(Math.max([...initials].length, 1), 3) as
+    | 1
+    | 2
+    | 3;
   return (
     <span
       data-slot="avatar"
       data-avatar-kind={kind}
+      data-letters={kind === 'initials' ? letters : undefined}
       role={labelled ? 'img' : undefined}
       aria-label={labelled ? name : undefined}
       aria-hidden={labelled ? undefined : true}
       title={title ?? name}
       className={cn(
-        avatarVariants({ size, look: kind }),
+        avatarVariants({
+          size,
+          look: kind,
+          letters: kind === 'initials' ? letters : undefined,
+        }),
         (kind === 'initials' || kind === 'emoji') && toneClass(tone),
         className,
       )}>

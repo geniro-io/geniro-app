@@ -61,6 +61,137 @@ describe('LoadFailed Retry on a phone', () => {
   );
 });
 
+describe('LoadFailed — focus after a successful Retry', () => {
+  function Pane({ loaded }: { loaded: boolean }): React.JSX.Element {
+    return (
+      <DataState<string[]>
+        data={loaded ? ['a'] : null}
+        error={loaded ? null : 'timeout'}
+        what="your tasks"
+        loading="Loading your tasks…"
+        onRetry={() => undefined}>
+        {(rows) => <p>{rows.join()}</p>}
+      </DataState>
+    );
+  }
+
+  function Shell({
+    loaded,
+    inDialog = false,
+  }: {
+    loaded: boolean;
+    inDialog?: boolean;
+  }): React.JSX.Element {
+    return (
+      <>
+        <main data-focus-home>
+          {inDialog ? null : <Pane loaded={loaded} />}
+        </main>
+        {inDialog ? (
+          <div role="dialog" aria-modal="true">
+            <div data-slot="card" tabIndex={-1}>
+              <Pane loaded={loaded} />
+            </div>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  const settle = async (): Promise<void> => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+
+  it('hands focus to the app’s content when the pressed Retry leaves with the failure', async () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Shell loaded={false} />);
+    });
+    const retry = container.querySelector('button')!;
+    retry.focus();
+    expect(document.activeElement).toBe(retry);
+
+    act(() => {
+      root!.render(<Shell loaded />);
+    });
+    await settle();
+
+    expect(container.querySelector('button')).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+
+  it('hands focus to the card of the dialog the failure stood in, never to the page behind it', async () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Shell loaded={false} inDialog />);
+    });
+    container.querySelector('button')!.focus();
+
+    act(() => {
+      root!.render(<Shell loaded inDialog />);
+    });
+    await settle();
+
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-slot="card"]'),
+    );
+  });
+
+  it('leaves focus where the user put it when it was not in the failure', async () => {
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(
+        <>
+          <input aria-label="Elsewhere" />
+          <Shell loaded={false} />
+        </>,
+      );
+    });
+    const elsewhere = container.querySelector('input')!;
+    elsewhere.focus();
+
+    act(() => {
+      root!.render(
+        <>
+          <input aria-label="Elsewhere" />
+          <Shell loaded />
+        </>,
+      );
+    });
+    await settle();
+
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('hands focus on from the inline layout too', async () => {
+    function Inline({ failed }: { failed: boolean }): React.JSX.Element {
+      return (
+        <main data-focus-home>
+          {failed ? (
+            <LoadFailed what="rows" layout="inline" onRetry={vi.fn()} />
+          ) : (
+            <p>rows</p>
+          )}
+        </main>
+      );
+    }
+    ({ root, container } = openRoot());
+    act(() => {
+      root!.render(<Inline failed />);
+    });
+    container.querySelector('button')!.focus();
+
+    act(() => {
+      root!.render(<Inline failed={false} />);
+    });
+    await settle();
+
+    expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+});
+
 describe('DataState', () => {
   it('names what loads before the first answer, never the empty state', () => {
     const view = render({});

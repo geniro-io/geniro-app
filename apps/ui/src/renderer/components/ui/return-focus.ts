@@ -45,6 +45,43 @@ export function focusHomeIfLost(): void {
   home.focus({ preventScroll: true });
 }
 
+/**
+ * Hands focus on when the element that holds it leaves the page with its
+ * owner: a Retry pressed, and its pane then drawing the data. The browser drops
+ * focus to the body, so the keyboard would restart from the top of the window.
+ * Focus goes to the card of the dialog or sheet the element stood in, else to
+ * the app's content region, and only while it is still on nothing.
+ */
+export function useFocusHandOff(
+  root: React.RefObject<HTMLElement | null>,
+): void {
+  React.useLayoutEffect(() => {
+    const node = root.current;
+    return () => {
+      if (node === null || !node.contains(document.activeElement)) {
+        return;
+      }
+      const scope = node.closest<HTMLElement>('[role="dialog"]');
+      queueMicrotask(() => {
+        if (!focusOnNothing(document.activeElement)) {
+          return;
+        }
+        const card =
+          scope?.isConnected === true
+            ? scope.matches('[tabindex]')
+              ? scope
+              : scope.querySelector<HTMLElement>('[tabindex="-1"]')
+            : null;
+        if (card === null) {
+          focusHomeIfLost();
+        } else {
+          card.focus({ preventScroll: true });
+        }
+      });
+    };
+  }, [root]);
+}
+
 /** The overlays open now that named what they hold, each with where focus goes back to. */
 const openOverlays = new Set<OpenOverlay>();
 

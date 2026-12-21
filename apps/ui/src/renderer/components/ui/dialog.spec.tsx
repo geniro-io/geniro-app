@@ -344,6 +344,71 @@ describe('Dialog focus management', () => {
  * take the New task dialog down with it — and a label field's Escape
  * ("abandon this label") would close the whole form around it, draft and all.
  */
+describe('Dialog — the key that opened it, still held', () => {
+  const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent('keydown', {
+      key,
+      bubbles: true,
+      cancelable: true,
+      ...init,
+    });
+    act(() => {
+      document.activeElement?.dispatchEvent(event);
+    });
+    return event;
+  };
+
+  it('does not repeat onto the control that took focus', () => {
+    renderDialog(true);
+
+    expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+    expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
+  });
+
+  it('keeps the repeat from reaching a key handler of the dialog’s own', () => {
+    const onKey = vi.fn();
+    act(() => {
+      root.render(
+        <Dialog open onClose={vi.fn()} title="Rename chat">
+          <input aria-label="Title" onKeyDown={onKey} />
+        </Dialog>,
+      );
+    });
+
+    press('Enter', { repeat: true });
+    expect(onKey).not.toHaveBeenCalled();
+
+    press('Enter');
+    expect(onKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('presses again once the key is released', () => {
+    renderDialog(true);
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }),
+      );
+    });
+
+    expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+  });
+
+  it('lets a new key through, and its repeats', () => {
+    renderDialog(true);
+
+    expect(press('Space').defaultPrevented).toBe(false);
+    expect(press('Space', { repeat: true }).defaultPrevented).toBe(false);
+  });
+
+  it('stops guarding once the dialog closes', () => {
+    renderDialog(true);
+    renderDialog(false);
+    document.getElementById('opener')!.focus();
+
+    expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
+  });
+});
+
 describe('Dialog — Escape', () => {
   function Stack({
     inner,

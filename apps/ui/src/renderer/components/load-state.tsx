@@ -4,6 +4,7 @@ import { readableDaemonError } from '../daemon-api';
 import { EmptyState } from './empty-state';
 import { CopyableDetails, DetailsToggle } from './error-details';
 import { Button } from './ui/button';
+import { useFocusHandOff } from './ui/return-focus';
 import { Spinner } from './ui/spinner';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
@@ -55,12 +56,15 @@ export function LoadFailed({
   layout?: 'block' | 'inline';
 }): React.JSX.Element {
   const [technicalOpen, setTechnicalOpen] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement | null>(null);
+  useFocusHandOff(rootRef);
   const detail = readableDaemonError(message).trim();
   // Wide enough that the longer "Hide details" stays on the sentence's line.
   const textWidth = technical === null ? 'max-w-[420px]' : 'max-w-[520px]';
   if (layout === 'inline') {
     return (
       <div
+        ref={rootRef}
         role="alert"
         data-slot="load-failed"
         className={cn(
@@ -94,6 +98,7 @@ export function LoadFailed({
   }
   return (
     <div
+      ref={rootRef}
       role="alert"
       data-slot="load-failed"
       className={cn(

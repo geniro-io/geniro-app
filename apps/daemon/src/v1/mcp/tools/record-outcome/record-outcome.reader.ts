@@ -162,6 +162,8 @@ export function isThreadOutcomeCall(args: Record<string, unknown>): boolean {
   return args.outcome !== undefined && args.outcome !== null;
 }
 
+const PULL_REQUEST_FIELDS_HINT = `nothing was recorded, so send the thread outcome again without the pull request fields, then record the pull request in a second call of its own with "pr_number" (integer), "pr_url", "draft" (true or false), "review_rounds" (integer) and "acceptance" (${RunOutcomeAcceptanceSchema.options.join(', ')}), and "summary" if you want one`;
+
 /** A thread outcome call's arguments, or what is wrong with them. Never throws. */
 export function readThreadOutcomeCall(
   args: Record<string, unknown>,
@@ -169,7 +171,7 @@ export function readThreadOutcomeCall(
   const read = readToolArgs(ThreadOutcomeArgsSchema, args);
   if (!read.ok) {
     return {
-      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you" and "main_page"; record a pull request in a call of its own`,
+      error: `${read.error} — a thread outcome takes only "outcome", "summary", "needs_you" and "main_page"; ${PULL_REQUEST_FIELDS_HINT}`,
     };
   }
   return {

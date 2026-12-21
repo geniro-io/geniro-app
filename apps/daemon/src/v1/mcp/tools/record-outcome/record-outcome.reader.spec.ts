@@ -255,9 +255,25 @@ describe('readThreadOutcomeCall', () => {
       summary: 'x',
       pr_number: 3,
     });
-    expect('error' in mixed && mixed.error).toContain(
-      'record a pull request in a call of its own',
-    );
+    const error = 'error' in mixed ? mixed.error : '';
+    expect(error).toContain('in a second call of its own');
+    for (const field of [
+      'pr_number',
+      'pr_url',
+      'draft',
+      'review_rounds',
+      'acceptance',
+    ]) {
+      expect(error).toContain(`"${field}"`);
+    }
+    for (const value of [
+      'accepted',
+      'changes_requested',
+      'not_yet',
+      'not_needed',
+    ]) {
+      expect(error).toContain(value);
+    }
   });
 
   it('words the receipt', () => {

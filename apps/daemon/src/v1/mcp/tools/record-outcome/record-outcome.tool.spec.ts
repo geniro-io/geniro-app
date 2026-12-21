@@ -21,6 +21,51 @@ function toolOver(recordThread: ReturnType<typeof vi.fn>): RecordOutcomeTool {
   } as unknown as RunOutcomeBroker);
 }
 
+describe('record_outcome with a pull request beside the outcome', () => {
+  it('is refused with the pull request fields, and the pull request then records in a call of its own', async () => {
+    const recordThread = vi.fn();
+    const record = vi.fn().mockResolvedValue({
+      status: 'recorded',
+      seq: 9,
+      questionsAsked: 0,
+    });
+    const tool = new RecordOutcomeTool({
+      canUse: () => true,
+      recordThread,
+      record,
+    } as unknown as RunOutcomeBroker);
+    const pr = {
+      pr_number: 12,
+      pr_url: 'https://github.com/o/r/pull/12',
+      draft: true,
+      review_rounds: 1,
+      acceptance: 'not_yet',
+    };
+
+    const refused = await tool.call(
+      'record_outcome',
+      { outcome: 'success', summary: 'Done.', ...pr },
+      CONTEXT,
+    );
+    const second = await tool.call('record_outcome', pr, CONTEXT);
+
+    expect(refused.isError).toBe(true);
+    expect(recordThread).not.toHaveBeenCalled();
+    expect(refused.content[0]?.text).toContain('in a second call of its own');
+    expect(refused.content[0]?.text).toContain(
+      '"acceptance" (accepted, changes_requested, not_yet, not_needed)',
+    );
+    expect(second.isError).toBe(false);
+    expect(record).toHaveBeenCalledWith(
+      'run-1',
+      'agent',
+      'agent',
+      expect.objectContaining({ prNumber: 12, draft: true }),
+      undefined,
+    );
+  });
+});
+
 describe('record_outcome with an empty main_page', () => {
   it('hands the broker the same thread outcome, with no main page, on the first send and on its repeat', async () => {
     const recordThread = vi

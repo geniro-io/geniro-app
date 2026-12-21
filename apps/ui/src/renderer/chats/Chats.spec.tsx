@@ -14186,8 +14186,14 @@ describe('Chats composer memory & suggestions', () => {
     // The recents used to be suggestion chips under the composer, which could
     // only ever show folders the user had already LEFT. In the menu the
     // current folder is a row like any other — and the one that is checked.
+    runtimeOverride.remote = false;
+    onTestFinished(() => {
+      runtimeOverride.remote = null;
+    });
     stubSettings({ recentFolders: ['/proj', '/alpha', '/beta'] });
+    projectsApi.listProjects.mockResolvedValue([]);
     const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
     const container = await mount(client);
 
     // The pill stays compact — the leaf, not the whole path.
@@ -14198,7 +14204,7 @@ describe('Chats composer memory & suggestions', () => {
     const rows = [
       ...container.querySelectorAll<HTMLElement>('[role="option"]'),
     ];
-    expect(rows.map((r) => r.textContent?.slice(0, 14))).toEqual([
+    expect(rows.map((r) => r.textContent)).toEqual([
       '/proj',
       '/alpha',
       '/beta',
@@ -14309,8 +14315,89 @@ describe('Chats composer memory & suggestions', () => {
     expect(api.createChat).not.toHaveBeenCalled();
   });
 
+  it('sends a phone with no recent folder to its Mac alone, since there is nothing here to pick', async () => {
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await sendTask(container);
+
+    expect(container.textContent).toContain(
+      'Choose a folder for this chat on your Mac first.',
+    );
+    expect(container.textContent).not.toContain('recent one');
+    expect(api.createChat).not.toHaveBeenCalled();
+  });
+
+  it('takes the no-folder strip away once a folder is picked from the where pill', async () => {
+    stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await sendTask(container);
+    expect(container.textContent).toContain('Choose a folder for this chat');
+
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    const recent = [
+      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((row) => row.textContent?.startsWith('/proj'))!;
+    await clickEl(recent);
+
+    expect(container.textContent).not.toContain('Choose a folder for this');
+    expect(wherePill(container).textContent).toContain('proj');
+  });
+
+  it('keeps a failure that is not the folder when a folder is picked', async () => {
+    stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockResolvedValue('/proj');
+    api.createChat.mockRejectedValue(new Error('refused for another reason'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await sendTask(container);
+    expect(container.textContent).toContain('refused for another reason');
+
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    const recent = [
+      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((row) => row.textContent?.startsWith('/proj'))!;
+    await clickEl(recent);
+
+    expect(container.textContent).toContain('refused for another reason');
+  });
+
   it('tells a phone the same when a team run has no folder', async () => {
-    stubSettings({ projectFolder: null, lastChatTarget: 'team:review-team' });
+    stubSettings({
+      projectFolder: null,
+      recentFolders: ['/proj'],
+      lastChatTarget: 'team:review-team',
+    });
     teamApi.listTeams.mockResolvedValue([reviewTeamSummary]);
     (
       window as unknown as {

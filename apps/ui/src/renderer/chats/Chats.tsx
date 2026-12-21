@@ -139,6 +139,8 @@ import { followTail } from '../scroll-to-bottom';
 import type { SettingsSection } from '../settings/Settings';
 import { useLineSnapshots } from '../stats/use-line-snapshots';
 import {
+  clearFailureFrom,
+  type StripFailure,
   stripFailureOf,
   type StripMessage,
   stripMessageOf,
@@ -287,7 +289,7 @@ import {
 } from './conversation-work';
 import type { ConversationWorkSource } from './conversation-work-chips';
 import { DecisionStrip } from './decision-strip';
-import { folderNeededSentence } from './directory-select';
+import { FOLDER_NEEDED_SOURCE, folderNeededStrip } from './directory-select';
 import { anySubagentRunning, useDurableTranscript } from './durable-transcript';
 import { ExpiryCauseContext } from './expired-note';
 import { FastActionBar } from './fast-action-bar';
@@ -4694,12 +4696,13 @@ export function Chats({
         5,
       );
       setRecentFolders(next);
+      setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
       void window.geniro.updateSettings({
         projectFolder: chosen,
         recentFolders: next,
       });
     },
-    [recentFolders],
+    [recentFolders, setError],
   );
 
   const pickFolder = useLatestCallback(async (): Promise<void> => {
@@ -4710,12 +4713,12 @@ export function Chats({
   }, [chooseFolder]);
 
   // Resolve the working directory for a new chat: reuse the default, else
-  // prompt. Answers the sentence to show when the picker is cancelled, or when
+  // prompt. Answers the strip to show when the picker is cancelled, or when
   // this device has none (a paired phone: the dialog is the Mac's).
   const ensureFolder = useLatestCallback(
     async (
       subject: 'chat' | 'run',
-    ): Promise<{ cwd: string } | { missing: string }> => {
+    ): Promise<{ cwd: string } | { missing: StripFailure }> => {
       if (folder) {
         return { cwd: folder };
       }
@@ -4724,17 +4727,22 @@ export function Chats({
         chosen = await window.geniro.pickProjectFolder();
       } catch (err) {
         if (err instanceof RemoteChannelDeniedError) {
-          return { missing: folderNeededSentence(subject, false) };
+          return {
+            missing: folderNeededStrip(
+              subject,
+              recentFolders.length > 0 ? 'recents' : 'mac',
+            ),
+          };
         }
         throw err;
       }
       if (!chosen) {
-        return { missing: folderNeededSentence(subject, true) };
+        return { missing: folderNeededStrip(subject, 'dialog') };
       }
       chooseFolder(chosen);
       return { cwd: chosen };
     },
-    [folder, chooseFolder],
+    [folder, chooseFolder, recentFolders],
   );
 
   /**

@@ -5,6 +5,7 @@ import type { MenuGroup } from '../components/ui/menu';
 import { Select } from '../components/ui/select';
 import { cn } from '../components/ui/utils';
 import { isRemoteRuntime } from '../remote/remote-session';
+import type { StripFailure } from '../strip-failure';
 
 /**
  * Sentinel values for the two ACTION rows. A path is always absolute, so no
@@ -13,14 +14,39 @@ import { isRemoteRuntime } from '../remote/remote-session';
 export const DIRECTORY_BROWSE = 'browse';
 export const DIRECTORY_CLEAR = 'clear';
 
-/** What a new chat or run says when it has no folder; a phone is told what it can pick. */
+/** What is left to a user with no folder: the Mac's dialog, a recent one, or only the Mac. */
+export type FolderNeed = 'dialog' | 'recents' | 'mac';
+
+/** The `source` of the strip a missing folder raises, so choosing a folder takes it away. */
+export const FOLDER_NEEDED_SOURCE = 'folder-needed';
+
+/** What a new chat or run says when it has no folder; a phone is told what it can still do. */
 export function folderNeededSentence(
   subject: 'chat' | 'run',
-  canBrowse: boolean,
+  need: FolderNeed,
 ): string {
-  return canBrowse
-    ? `Choose a folder for this ${subject} first.`
-    : `Choose a folder for this ${subject} first: pick a recent one under “in …”, or choose it on your Mac.`;
+  switch (need) {
+    case 'dialog':
+      return `Choose a folder for this ${subject} first.`;
+    case 'recents':
+      return `Choose a folder for this ${subject} first: pick a recent one under “in …”, or choose it on your Mac.`;
+    case 'mac':
+      return `Choose a folder for this ${subject} on your Mac first.`;
+  }
+}
+
+/** {@link folderNeededSentence} as the strip that shows it. */
+export function folderNeededStrip(
+  subject: 'chat' | 'run',
+  need: FolderNeed,
+): StripFailure {
+  const message = folderNeededSentence(subject, need);
+  return {
+    message,
+    detail: null,
+    reason: message,
+    source: FOLDER_NEEDED_SOURCE,
+  };
 }
 
 /** The trailing segment of an absolute path — the chip's compact label. */
@@ -74,7 +100,6 @@ export function directoryMenuGroups({
   browseLabel,
   icon,
   formatPath = shortenPath,
-  remote = isRemoteRuntime(),
 }: {
   value: string | null;
   recents: string[];
@@ -84,12 +109,10 @@ export function directoryMenuGroups({
   icon: React.ReactNode;
   /** How a row shows its directory — the leaf and the path, shortened by default. */
   formatPath?: (path: string) => string;
-  /**
-   * Whether the picker runs on a paired phone, where the browse row cannot
-   * open the Mac's dialog: it stays in the list, greyed, saying where it works.
-   */
-  remote?: boolean;
 }): MenuGroup[] {
+  // A paired phone cannot open the Mac's dialog: the row stays in the list,
+  // greyed, saying where it works.
+  const remote = isRemoteRuntime();
   // The current directory leads the list even if it is not among the persisted
   // recents yet (the very first pick), so the menu always shows the checkmark.
   // A NAMED directory is excluded: it has its own row above, and listing it

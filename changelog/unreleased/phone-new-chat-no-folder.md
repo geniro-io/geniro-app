@@ -1,3 +1,4 @@
 ### Fixed
 
-- A new chat started from a paired phone with no folder chosen now says how to pick one — a recent folder, or a new one on your Mac — instead of a technical error, and the Choose folder… row is greyed with "On your Mac" instead of doing nothing
+- A new chat started from a paired phone with no folder chosen now says what to do — pick a recent folder, or choose one on your Mac when there is none — instead of a technical error, and the notice goes away once a folder is picked
+- On a paired phone the Choose folder… rows (a new chat's folder menu, Settings → Plugins) are greyed with "On your Mac" instead of doing nothing

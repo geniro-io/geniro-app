@@ -586,4 +586,26 @@ describe('GroupHeader options menu — focus', () => {
 
     expect(document.activeElement).toBe(trigger);
   });
+
+  it('leaves focus on the trigger when a press opens it after a key opened and closed it', () => {
+    const trigger = open(true);
+    act(() => {
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    expect(document.activeElement).toBe(trigger);
+
+    act(() => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      trigger.click();
+    });
+
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(trigger);
+  });
 });

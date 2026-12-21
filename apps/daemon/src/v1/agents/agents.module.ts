@@ -87,6 +87,7 @@ import { BrowserBroker } from './services/browser.broker';
 import { CacheResetService } from './services/cache-reset.service';
 import { CardReportsService } from './services/card-reports.service';
 import { ChartBroker } from './services/chart.broker';
+import { CommitAttributionService } from './services/commit-attribution.service';
 import { ChatService } from './services/chat.service';
 import { ChatActionsService } from './services/chat-actions.service';
 import { ChatArtifactsService } from './services/chat-artifacts.service';
@@ -280,6 +281,7 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   providers: [
     DesktopOnlyGuard,
+    CommitAttributionService,
     AgentOptionsService,
     GeniroToolsModeService,
     ArchiveLessonsRegistry,
@@ -800,6 +802,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     },
   ],
   exports: [
+    CommitAttributionService,
     // For code mode's `fs`, which reads the worktrees a run's own calls name.
     RunNamedPathsService,
     AnalysisBroker,

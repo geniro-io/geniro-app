@@ -7,6 +7,7 @@ import {
   ChatApprovalModeSchema,
   hasControlCharacters,
 } from '../agents/chat.types';
+import { COMMIT_ATTRIBUTION_MODES } from '../agents/utils/commit-identity';
 import type { Run } from '../runs/entity/run.entity';
 import {
   type AgentKind,
@@ -182,6 +183,11 @@ export const LessonOverrideSchema = z
   .enum(LESSON_OVERRIDES)
   .meta({ id: 'LessonOverride' });
 
+/** A project's or a team's own commit marking; null or absent inherits. */
+export const CommitAttributionModeSchema = z
+  .enum(COMMIT_ATTRIBUTION_MODES)
+  .meta({ id: 'CommitAttributionMode' });
+
 /**
  * One project on the wire.
  *
@@ -276,6 +282,9 @@ export const ProjectWireSchema = z.object({
   ),
   lessons: LessonOverrideSchema.nullable().describe(
     "Whether this project's threads are offered lessons reflections; null inherits the app setting, and a team's own setting wins over it",
+  ),
+  commitAttribution: CommitAttributionModeSchema.nullable().describe(
+    "How team members mark commits in this project's runs; null inherits the team's and then the app's choice, and this wins over both",
   ),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),

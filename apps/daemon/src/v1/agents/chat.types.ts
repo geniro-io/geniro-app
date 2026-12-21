@@ -3378,7 +3378,8 @@ export type ResourceCardVocabulary =
   | 'taskStatus'
   | 'memoryWrites'
   | 'knowledgeWrites'
-  | 'lessonsMode';
+  | 'lessonsMode'
+  | 'commitAttribution';
 
 /** What every card shows for a field that holds nothing. */
 export const RESOURCE_CARD_UNSET = '—';

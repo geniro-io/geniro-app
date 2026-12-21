@@ -11,6 +11,11 @@ import {
   REPLY_LANGUAGE_MAX_LENGTH,
   ReplyLanguageSchema,
 } from '../agents/chat.types';
+import {
+  COMMIT_ADDRESS_MAX_LENGTH,
+  COMMIT_ATTRIBUTION_MODES,
+  COMMIT_TEMPLATE_MAX_LENGTH,
+} from '../agents/utils/commit-identity';
 import { AgentKind } from '../runs/runs.types';
 
 /**
@@ -37,6 +42,7 @@ export const APP_SETTINGS_FIELDS = [
   'keptSessionIdleMinutes',
   'keptSessionLimit',
   'semanticSearch',
+  'commitAttribution',
 ] as const;
 
 export type AppSettingsField = (typeof APP_SETTINGS_FIELDS)[number];
@@ -186,6 +192,24 @@ export const SemanticSearchSchema = z.strictObject({
     .nullable(),
 });
 
+const commitTemplate = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !/[\u0000-\u001f\u007f]/.test(value), {
+      message: 'must not contain control characters',
+    });
+
+/** TWIN of `Settings.commitAttribution` in apps/ui/src/shared/contracts.ts. */
+export const CommitAttributionSettingsSchema = z.strictObject({
+  mode: z.enum(COMMIT_ATTRIBUTION_MODES),
+  nameTemplate: commitTemplate(COMMIT_TEMPLATE_MAX_LENGTH),
+  addressTemplate: commitTemplate(COMMIT_ADDRESS_MAX_LENGTH),
+  agentTrailer: z.boolean(),
+});
+
 export const AppSettingsValuesSchema = z.strictObject({
   runConfigs: z.array(RunConfigSchema).max(MAX_RUN_CONFIGS),
   fastActions: z.array(FastActionSchema).max(MAX_FAST_ACTIONS),
@@ -209,6 +233,7 @@ export const AppSettingsValuesSchema = z.strictObject({
     .max(MAX_KEPT_SESSION_LIMIT)
     .nullable(),
   semanticSearch: SemanticSearchSchema,
+  commitAttribution: CommitAttributionSettingsSchema,
 });
 
 /** The body of `PUT /v1/app-settings/snapshot`, as Electron main writes it. */
@@ -337,6 +362,17 @@ export const SettingsPatchInputSchema = z
       .optional()
       .describe(
         'Search by meaning, on or off. Turning it on downloads the search model; the app applies the switch on the Mac.',
+      ),
+    commitAttribution: z
+      .strictObject({
+        mode: z.enum(COMMIT_ATTRIBUTION_MODES).optional(),
+        nameTemplate: commitTemplate(COMMIT_TEMPLATE_MAX_LENGTH).optional(),
+        addressTemplate: commitTemplate(COMMIT_ADDRESS_MAX_LENGTH).optional(),
+        agentTrailer: z.boolean().optional(),
+      })
+      .optional()
+      .describe(
+        "How team members mark the commits their agents make: off, as a co-author trailer (the user stays the author) or as the commit's author; the name and address templates ({name}, {team}, {agent}, {model}; {member}, {team}); whether a Geniro-Agent line names the CLI and model. A project's or a team's own choice wins over the mode.",
       ),
     runConfigs: listChange(
       runConfigInput,

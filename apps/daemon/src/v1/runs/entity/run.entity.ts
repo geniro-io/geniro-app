@@ -387,6 +387,16 @@ export class Run extends TimestampsEntity {
   nativeMemoryOff: boolean | null = null;
 
   /**
+   * How this team run's members mark their commits, resolved when it was
+   * created (`CommitAttributionService.snapshot`: the project's, team's and
+   * app's choice and the app's templates), JSON. A snapshot for
+   * {@link customInstructions}' reason: it is a member process's env. Null for
+   * a chat and every row predating it, read as off.
+   */
+  @Property({ type: 'text', nullable: true })
+  commitIdentity: string | null = null;
+
+  /**
    * What the board card this run works asks of its agent — the card's LABEL
    * instructions and geniro's own report ask, already composed; null for every
    * run no card started.

@@ -60,6 +60,7 @@ const LABELS: Record<AppSettingsField, string> = {
   semanticSearch: 'Search by meaning',
   keptSessionIdleMinutes: 'Kept sessions, idle minutes',
   keptSessionLimit: 'Kept sessions, limit',
+  commitAttribution: 'Commit marking',
 };
 
 /** The change `patch` would make to `current`, or the refusal that keeps the card from being raised. */
@@ -105,6 +106,12 @@ export function planSettingsChange(
   }
   if (resolved.lessons !== undefined) {
     draft.lessons = { ...current.lessons, ...resolved.lessons };
+  }
+  if (resolved.commitAttribution !== undefined) {
+    draft.commitAttribution = {
+      ...current.commitAttribution,
+      ...resolved.commitAttribution,
+    };
   }
   if (resolved.semanticSearch !== undefined) {
     draft.semanticSearch = {
@@ -285,6 +292,14 @@ function changeNotices(
       'Reflections run by themselves when a thread is archived, and each one spends agent time.',
     );
   }
+  if (
+    values.commitAttribution.mode === 'author' &&
+    current.commitAttribution.mode !== 'author'
+  ) {
+    notices.push(
+      "New team runs make the member each commit's author: repositories that check DCO sign-offs, CLAs or authors may refuse those commits.",
+    );
+  }
   if (values.semanticSearch.enabled && !current.semanticSearch.enabled) {
     notices.push(
       'Search by meaning downloads its search model on this Mac when it is switched on.',
@@ -414,6 +429,30 @@ function changeRowsOf(
           LABELS.semanticSearch,
           onOff(current.semanticSearch.enabled),
           onOff(values.semanticSearch.enabled),
+        ),
+      ];
+    case 'commitAttribution':
+      return [
+        ...flagRow(
+          'Commit marking',
+          current.commitAttribution.mode,
+          values.commitAttribution.mode,
+          'commitAttribution',
+        ),
+        ...flagRow(
+          'Commit name',
+          current.commitAttribution.nameTemplate,
+          values.commitAttribution.nameTemplate,
+        ),
+        ...flagRow(
+          'Commit address',
+          current.commitAttribution.addressTemplate,
+          values.commitAttribution.addressTemplate,
+        ),
+        ...flagRow(
+          'Commit CLI and model line',
+          current.commitAttribution.agentTrailer,
+          values.commitAttribution.agentTrailer,
         ),
       ];
     case 'keptSessionIdleMinutes':

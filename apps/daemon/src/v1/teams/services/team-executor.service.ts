@@ -103,6 +103,7 @@ import {
   AgentMcpService,
 } from '../../agents/services/agent-mcp.service';
 import { AgentOptionsService } from '../../agents/services/agent-options.service';
+import { CommitAttributionService } from '../../agents/services/commit-attribution.service';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import { ArtifactBroker } from '../../agents/services/artifact.broker';
@@ -753,6 +754,10 @@ interface RunContext {
   knowledgeIndex: string | null;
   /** Whether the run switches each CLI's own memory off (`Run.nativeMemoryOff`). */
   nativeMemoryOff: boolean;
+  /** How the run's members mark their commits (`Run.commitIdentity`). */
+  commitIdentity: string | null;
+  /** The library slug the run started from, the team part of a generated commit address. */
+  teamSlug: string;
   /** The card's instructions for a task run; every member composes them too. */
   taskInstructions: string | null;
   /** The run's snapshotted per-CLI switches; each member reads its CLI's slice. */
@@ -1246,6 +1251,8 @@ export class TeamExecutorService
     @Optional() private readonly threadAnswers?: ThreadAnswerService,
     /** Stopped monitors no agent was told about. Optional for the positional specs. */
     @Optional() private readonly monitorStops?: MonitorStopNotes,
+    /** How members mark their commits. Optional for the positional specs. */
+    @Optional() private readonly commitAttribution?: CommitAttributionService,
   ) {
     this.parallelism = parallelism ?? MAX_PARALLEL_AGENTS;
   }
@@ -2575,6 +2582,11 @@ export class TeamExecutorService
       input.prompt,
     );
     const knowledge = await this.knowledge.runSnapshot(placed);
+    const commitIdentity =
+      (await this.commitAttribution?.snapshot(
+        placement.projectId,
+        runTeam.commitAttribution,
+      )) ?? null;
     const em = this.em.fork();
     const run = await this.runDao.create(
       {
@@ -2604,6 +2616,7 @@ export class TeamExecutorService
         projectInstructions: placement.instructions,
         ...memory,
         ...knowledge,
+        commitIdentity,
         taskInstructions: input.taskInstructions?.trim() || null,
         agentOptions: writeAgentOptions(input.agentOptions),
         startSha: input.startSha ?? null,
@@ -2683,6 +2696,8 @@ export class TeamExecutorService
         memoryIndex: run.memoryIndex,
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
+        commitIdentity: run.commitIdentity,
+        teamSlug: run.teamId ?? '',
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions: new Map(),
@@ -3822,6 +3837,8 @@ export class TeamExecutorService
         memoryIndex: run.memoryIndex,
         knowledgeIndex: run.knowledgeIndex,
         nativeMemoryOff: run.nativeMemoryOff === true,
+        commitIdentity: run.commitIdentity,
+        teamSlug: run.teamId ?? '',
         taskInstructions: run.taskInstructions,
         agentOptions: readAgentOptions(run.agentOptions),
         resumeSessions,
@@ -6088,6 +6105,8 @@ export class TeamExecutorService
       memoryIndex,
       knowledgeIndex,
       nativeMemoryOff,
+      commitIdentity,
+      teamSlug,
       taskInstructions,
       agentOptions,
     } = run;
@@ -8253,6 +8272,11 @@ export class TeamExecutorService
         nativeMemoryOff,
         // A peer on the same terms; ranked right after the user's own text.
         taskInstructions,
+        env: this.commitAttribution?.envFor(
+          commitIdentity,
+          { name: team.name, slug: teamSlug },
+          node,
+        ),
         geniroTools,
         codeModeBridges: this.geniroToolsMode?.bridges,
         // This member's own CLI's slice, the user's current switches first (the

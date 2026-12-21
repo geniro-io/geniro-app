@@ -38,9 +38,11 @@ import {
 } from '../agents/dto/chat.dto';
 import { TURN_INSTRUCTION_SOURCES } from '../agents/utils/agent-instructions';
 import {
+  CommitAttributionModeSchema,
   LessonOverrideSchema,
   ProjectInstructionBlockSchema,
 } from '../projects/projects.types';
+import { COMMIT_ADDRESS_MAX_LENGTH } from '../agents/utils/commit-identity';
 import type { ProjectBlockInput } from '../projects/utils/project-instruction-blocks';
 import {
   type AgentKind,
@@ -481,6 +483,14 @@ export const TeamMemberSchema = z
       .optional()
       .describe('Manner and tone; only this member’s own prompt carries it'),
     avatar: MemberAvatarSchema.optional(),
+    commitEmail: z
+      .string()
+      .max(COMMIT_ADDRESS_MAX_LENGTH)
+      .refine(argvSafe, NO_CONTROL_CHARACTERS)
+      .optional()
+      .describe(
+        "The address this member's commits carry instead of the generated one, such as an address with a Gravatar or a GitHub App bot's noreply address; one that is no address is passed over",
+      ),
     /**
      * The member's PUBLIC role: what it does, written for the members that
      * may call it. It is the only thing another member is told about it (see
@@ -647,6 +657,9 @@ export const TeamSchema = z
       ),
     lessons: LessonOverrideSchema.optional().describe(
       "Whether this team's runs are offered lessons reflections; omitted = inherit the project's and the app's setting. The app's Off always wins",
+    ),
+    commitAttribution: CommitAttributionModeSchema.optional().describe(
+      "How this team's members mark the commits their agents make; omitted = the app's setting. A project's own choice wins over it",
     ),
   })
   .meta({ id: 'Team' });

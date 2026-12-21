@@ -240,7 +240,11 @@ import type { CallMessageChannel, StalledCallTarget } from './call-message-box';
 import { memberCallWaits } from './call-waits';
 import { cancelRun } from './cancel-run';
 import { ChangesReviewDialog } from './changes-review-dialog';
-import { DOCK_COLUMN_GUTTER, TRANSCRIPT_COLUMN_GUTTER } from './chat-column';
+import {
+  DOCK_COLUMN_GUTTER,
+  FLOAT_COLUMN_GUTTER,
+  TRANSCRIPT_COLUMN_GUTTER,
+} from './chat-column';
 import {
   chatContextFigures,
   type ContextFigures,
@@ -399,6 +403,7 @@ import {
   firstNewEntry,
   forgetReadMark,
   isNewToReader,
+  isOwnMessageRow,
   lastSeqOnScreen,
   laterReadFrom,
   newFromOf,
@@ -8989,28 +8994,30 @@ export function Chats({
       (min, item) => Math.min(min, item.seq),
       Number.POSITIVE_INFINITY,
     );
-    const entry = firstNewEntry(
+    const start = firstNewEntry(
       transcriptEntries,
       newFrom,
       hasOlder && newFrom !== null && oldest > newFrom,
     );
-    if (entry === null || newFrom === null) {
-      return { key: null, inside: false };
+    if (start === null) {
+      return { key: null, inside: false, from: null };
     }
     return {
-      key: transcriptEntryKey(entry),
+      key: transcriptEntryKey(start.entry),
       inside:
-        entry.type === 'turn-block' &&
-        (entryStartSeq(entry) ?? Number.POSITIVE_INFINITY) <= newFrom,
+        start.entry.type === 'turn-block' &&
+        (entryStartSeq(start.entry) ?? Number.POSITIVE_INFINITY) <= start.from,
+      from: start.from,
     };
   }, [transcriptEntries, newFrom, hasOlder, items]);
   const newMessagesKey = newMessages.key;
+  const newMessagesFrom = newMessages.from;
   const newMessagesInside = useMemo(
     () =>
-      newMessages.inside && newMessagesKey !== null && newFrom !== null
-        ? { blockKey: newMessagesKey, newFrom }
+      newMessages.inside && newMessagesKey !== null && newMessagesFrom !== null
+        ? { blockKey: newMessagesKey, newFrom: newMessagesFrom }
         : null,
-    [newMessages.inside, newMessagesKey, newFrom],
+    [newMessages.inside, newMessagesKey, newMessagesFrom],
   );
   const seenThroughRef = useRef<{ runId: string | null; seq: number }>({
     runId: null,
@@ -9105,6 +9112,9 @@ export function Chats({
     if (live) {
       pendingFromRef.current = null;
     }
+    if (live && isOwnMessageRow(row)) {
+      newMessagesKeyRef.current = null;
+    }
     if (newMessagesKeyRef.current !== null || (!live && inGrace)) {
       return;
     }
@@ -9198,6 +9208,25 @@ export function Chats({
       armLandOnNew();
     }
   }, [activeRunId, armLandOnNew]);
+  /** A line the reader scrolled past to the end is read: it goes, and the text under them stays put. */
+  const dropReadLine = useLatestCallback((): void => {
+    const scroller = transcriptEndRef.current?.parentElement;
+    if (
+      newMessagesKeyRef.current === null ||
+      !scroller ||
+      !shownRef.current ||
+      threadOpeningRef.current ||
+      landingHeldRef.current !== null ||
+      settlingRef.current !== null ||
+      !isScrolledToBottom(scroller)
+    ) {
+      return;
+    }
+    const offset = newMessagesLineOffset(scroller);
+    if (offset !== null && offset < 0) {
+      moveNewFrom(newestSeqRef.current);
+    }
+  }, []);
   useEffect(() => {
     if (followingRef.current) {
       noteSeen();
@@ -9210,6 +9239,7 @@ export function Chats({
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const onScroll = (): void => {
+      dropReadLine();
       if (timer !== null) {
         clearTimeout(timer);
       }
@@ -9225,7 +9255,7 @@ export function Chats({
         clearTimeout(timer);
       }
     };
-  }, [activeRunId, threadOpening, noteSeen]);
+  }, [activeRunId, threadOpening, noteSeen, dropReadLine]);
   // A layout cleanup, as the hold's: the thread left is written before the
   // next thread's landing notes what it shows.
   useLayoutEffect(() => {
@@ -14987,20 +15017,25 @@ export function Chats({
                     around a search hit, whose own bottom is somewhere in the
                     middle of the conversation — there the button is the only way
                     back, and it has to FETCH rather than scroll. */}
-                              <JumpToLatest
-                                visible={aboveTail || awayFromTail}
-                                count={arrivedBelowCount}
-                                corner={catchUpShowing && catchUpPainted}
-                                onJump={
-                                  awayFromTail ? backToTail : jumpToLatest
-                                }
-                              />
-                              <TailCatchUpStatus
-                                catchUp={shownCatchUp}
-                                aside={aboveTail}
-                                onRetry={retryCatchUp}
-                                onShown={() => setCatchUpPainted(true)}
-                              />
+                              <div
+                                data-slot="transcript-floats"
+                                style={FLOAT_COLUMN_GUTTER}
+                                className="pointer-events-none relative z-10 h-0">
+                                <JumpToLatest
+                                  visible={aboveTail || awayFromTail}
+                                  count={arrivedBelowCount}
+                                  corner={catchUpShowing && catchUpPainted}
+                                  onJump={
+                                    awayFromTail ? backToTail : jumpToLatest
+                                  }
+                                />
+                                <TailCatchUpStatus
+                                  catchUp={shownCatchUp}
+                                  aside={aboveTail}
+                                  onRetry={retryCatchUp}
+                                  onShown={() => setCatchUpPainted(true)}
+                                />
+                              </div>
 
                               {/* OUTSIDE the scroller, not `sticky` inside it: a sticky row
                   still belongs to the scrolled content, so it can be scrolled

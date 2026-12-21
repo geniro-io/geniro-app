@@ -3740,6 +3740,53 @@ describe('Chats transcript auto-scroll', () => {
     expect(newMessagesLine(container)).toBeNull();
   });
 
+  it('puts the line under the reader’s own message sent just before they switched threads, over the answer that came while away', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, status: 'completed' },
+      { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+    ]);
+    localStorage.setItem(
+      'geniro.readMark.r1',
+      JSON.stringify({ seq: 2, at: Date.now() - 5_000 }),
+    );
+    const before = [1, 2, 3, 4].map((seq) =>
+      msg(seq, 'assistant', `row ${seq}`),
+    );
+    api.listRunItems.mockResolvedValue(before);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(rowAfterLine(container)).toContain('row 3');
+
+    const box = (): HTMLTextAreaElement => container.querySelector('textarea')!;
+    api.sendChatMessage.mockResolvedValueOnce(msg(5, 'user', 'my reply'));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(box(), 'my reply');
+      box().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      composerButton(container, 'Send')!.click();
+    });
+    await clickRun(container, 'Second chat');
+
+    api.listRunItems.mockResolvedValue([
+      ...before,
+      msg(5, 'user', 'my reply'),
+      msg(6, 'assistant', 'the answer'),
+    ]);
+    await clickRun(container, 'My chat');
+
+    expect(rowAfterLine(container)).toContain('the answer');
+    expect(
+      newMessagesLine(container)!.compareDocumentPosition(
+        [...container.querySelectorAll('[data-transcript-seq="5"]')][0]!,
+      ) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy();
+  });
+
   it('lands a first opening on this device on the tail, with no line', async () => {
     api.listRunItems.mockResolvedValue([
       msg(1, 'user', 'hi'),
@@ -4135,7 +4182,7 @@ describe('Chats transcript auto-scroll', () => {
       });
     });
 
-    it('leaves a line that stood where it is when nothing came while the reader was away, and a reply while they look does not move it', async () => {
+    it('leaves a line that stood where it is while the reader reads above the end, and takes it away without moving the text once they reach the end', async () => {
       const { container, scroller, emitItem } = await openWithStoredMark(6);
       const state = { top: 0, height: 1000, view: 400 };
       wireScroller(scroller, state);
@@ -4155,7 +4202,29 @@ describe('Chats transcript auto-scroll', () => {
         expect(rowAfterLine(container)).toContain('row 3');
         expect(viewTop(5)).toBe(before);
         expect(state.top).toBe(400);
+
+        await act(async () => {
+          readerGoesTo(scroller, state, 600);
+        });
+        expect(newMessagesLine(container)).toBeNull();
+        expect(viewTop(5)).toBe(before - 200);
+        expect(state.top).toBe(600 - 44);
       });
+    });
+
+    it('takes the line away once the reader’s own message lands, and draws none for the answer that follows', async () => {
+      const { container, emitItem } = await openWithStoredMark(6);
+      expect(rowAfterLine(container)).toContain('row 3');
+
+      await act(async () => {
+        emitItem(msg(7, 'user', 'my reply'));
+      });
+      expect(newMessagesLine(container)).toBeNull();
+
+      await act(async () => {
+        emitItem(msg(8, 'assistant', 'the answer'));
+      });
+      expect(newMessagesLine(container)).toBeNull();
     });
 
     it('moves the line over the first row a reconnect reads back for the time the reader was away, in one commit with it', async () => {
@@ -4263,7 +4332,11 @@ describe('Chats transcript auto-scroll', () => {
         const state = { top: 0, height: 1000, view: 400 };
         wireScroller(scroller, state);
         await withLayoutModel(container, scroller, state, async (viewTop) => {
-          readerGoesTo(scroller, state, 600);
+          await act(async () => {
+            readerGoesTo(scroller, state, 600);
+          });
+          expect(newMessagesLine(container)).toBeNull();
+          state.height = 1000 - 44;
           const before = viewTop(9);
           scrollToCalls().mockClear();
 
@@ -4276,11 +4349,11 @@ describe('Chats transcript auto-scroll', () => {
           expect(scrollToCalls()).not.toHaveBeenCalled();
 
           state.view = 400;
-          state.height = 1000;
+          state.height = 1000 - 44;
           await resize();
 
           expect(viewTop(9)).toBe(before);
-          expect(state.top).toBe(600);
+          expect(state.top).toBe(600 - 44);
           expect(scrollToCalls()).not.toHaveBeenCalled();
 
           state.height = 1100;
@@ -4413,14 +4486,20 @@ describe('Chats transcript auto-scroll', () => {
     const transcript = container.querySelector<HTMLElement>(
       '[data-slot="transcript"]',
     )!;
+    const floats = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-floats"]',
+    )!;
     const row = container.querySelector<HTMLElement>(
       '[data-slot="jump-to-latest-row"]',
     )!;
-    expect(transcript.nextElementSibling).toBe(row);
+    expect(transcript.nextElementSibling).toBe(floats);
+    expect(floats.contains(row)).toBe(true);
     expect(row.contains(jumpControl(container))).toBe(true);
-    expect(row.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['relative', 'z-10']),
-    );
+    for (const layer of [floats, row]) {
+      expect(layer.className.split(/\s+/)).toEqual(
+        expect.arrayContaining(['relative', 'z-10']),
+      );
+    }
     expect(jumpControl(container)!.className.split(/\s+/)).toContain(
       'absolute',
     );
@@ -25316,6 +25395,26 @@ describe('Chats — the open question is pinned, not scrolled away', () => {
         .querySelector('[data-slot="transcript"]')
         ?.getAttribute('style'),
     ).toContain('max(16px, calc((100% - 960px) / 2))');
+  });
+
+  it('hangs Latest and the newest-messages status in the 960px column, not across the whole pane', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const floats = container.querySelector<HTMLElement>(
+      '[data-slot="transcript-floats"]',
+    )!;
+    expect(floats.getAttribute('style')).toContain(
+      'max(0px, calc((100% - 960px) / 2))',
+    );
+    expect(
+      floats.querySelector('[data-slot="jump-to-latest-row"]'),
+    ).not.toBeNull();
+    expect(
+      floats.querySelector('[data-slot="tail-catch-up-row"]'),
+    ).not.toBeNull();
   });
 
   it('names a pinned approval as an approval in the header and the transcript', async () => {

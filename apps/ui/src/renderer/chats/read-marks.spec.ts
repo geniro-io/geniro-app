@@ -8,6 +8,7 @@ import {
   firstNewEntry,
   forgetReadMark,
   holdsNewMessage,
+  isNewEntry,
   isNewToReader,
   lastSeqOnScreen,
   laterReadFrom,
@@ -117,7 +118,7 @@ describe('the entry the New messages line stands above', () => {
   ];
 
   it('is the first entry past the mark the reader did not write', () => {
-    expect(firstNewEntry(entries, 1, false)).toBe(entries[2]);
+    expect(firstNewEntry(entries, 1, false)?.entry).toBe(entries[2]);
   });
 
   it('is none while nothing but the reader’s own message came', () => {
@@ -146,7 +147,7 @@ describe('the entry the New messages line stands above', () => {
     ).toBeNull();
     const reply = entry(row(5, 'assistant'));
     expect(
-      firstNewEntry([entries[0]!, asked, compaction, reply], 1, false),
+      firstNewEntry([entries[0]!, asked, compaction, reply], 1, false)?.entry,
     ).toBe(reply);
   });
 
@@ -380,8 +381,8 @@ describe('the New messages line over a compaction geniro performs', () => {
       reply,
       ended(17),
     ]);
-    const line = firstNewEntry(entries, 8, false);
-    expect(line).not.toBeNull();
+    const line = firstNewEntry(entries, 8, false)?.entry;
+    expect(line).toBeDefined();
     expect(entryStartSeq(line!)).toBeLessThanOrEqual(16);
     expect(holdsNewMessage(line!, 14)).toBe(true);
     expect(holdsNewMessage(line!, 8)).toBe(true);
@@ -393,8 +394,8 @@ describe('the New messages line over a compaction geniro performs', () => {
       at(13, { payload: { text: 'Here is a thorough summary.' } }),
       ended(14),
     ]);
-    const line = firstNewEntry(entries, 8, false);
-    expect(line).not.toBeNull();
+    const line = firstNewEntry(entries, 8, false)?.entry;
+    expect(line).toBeDefined();
     expect(holdsNewMessage(line!, 12)).toBe(true);
   });
 });
@@ -490,6 +491,108 @@ describe('the New messages line over a team member’s automatic compaction', ()
 
   it('stands over a notice written without the mark', () => {
     expect(firstNewEntry(fold(rows(false)), 10, false)).not.toBeNull();
+  });
+});
+
+describe('the New messages line over updates to a block the reader saw', () => {
+  const at = (seq: number, item: Partial<ChatItem>): ChatItem => ({
+    ...row(seq, 'assistant'),
+    ...item,
+  });
+  const fold = (items: ChatItem[]): TranscriptEntry[] =>
+    foldDurableTranscript({
+      items,
+      foldItems: items,
+      anchorIds: new Set(),
+      runId: 'r1',
+      taskList: [],
+      collapseToolSteps: true,
+    });
+  const said = (seq: number, text: string): ChatItem =>
+    at(seq, { memberId: 'manager', payload: { text } });
+  const own = (seq: number): ChatItem =>
+    at(seq, { role: 'user', payload: { text: 'why?' } });
+  const memberSaid = (seq: number, text: string): ChatItem =>
+    at(seq, { memberId: 'poet', payload: { text, callId: 'call-1' } });
+  const card = [
+    at(10, { role: 'user', payload: { text: 'start' } }),
+    at(11, {
+      kind: 'call_started',
+      role: null,
+      memberId: 'manager',
+      payload: { callId: 'call-1', calleeNodeId: 'poet', message: 'go' },
+    }),
+    memberSaid(12, 'on it'),
+  ];
+  const lineAt = (items: ChatItem[], newFrom: number): number | null => {
+    const start = firstNewEntry(fold(items), newFrom, false);
+    if (start === null) {
+      return null;
+    }
+    const piece =
+      start.entry.type === 'turn-block'
+        ? start.entry.entries.find((inner) => isNewEntry(inner, start.from))
+        : start.entry;
+    return piece === undefined ? null : entryStartSeq(piece);
+  };
+
+  it('is none when a member writes into the card the reader saw, after their own message', () => {
+    const read = [...card, said(30, 'done'), own(40)];
+    expect(lineAt(read, 40)).toBeNull();
+    expect(lineAt([...read, memberSaid(41, 'more')], 40)).toBeNull();
+  });
+
+  it('is none when a member writes into a card that came after the reader’s message, once they saw it', () => {
+    const read = [own(9), ...card.slice(1), said(30, 'done')];
+    expect(lineAt([...read, memberSaid(41, 'more')], 30)).toBeNull();
+    expect(
+      lineAt([...read, memberSaid(41, 'more'), said(42, 'here is why')], 30),
+    ).toBe(42);
+  });
+
+  it('stands right before the reply that came after the member wrote into the old card', () => {
+    const rows = [
+      ...card,
+      said(30, 'done'),
+      own(40),
+      memberSaid(41, 'more'),
+      said(42, 'here is why'),
+    ];
+    expect(lineAt(rows, 40)).toBe(42);
+  });
+
+  it('never stands above the reader’s own message, whatever an older mark says', () => {
+    const rows = [...card, said(30, 'done'), own(40), memberSaid(41, 'more')];
+    expect(lineAt(rows, 20)).toBeNull();
+    const start = firstNewEntry(
+      fold([...rows, said(42, 'here is why')]),
+      20,
+      false,
+    );
+    expect(start?.from).toBe(40);
+    expect(lineAt([...rows, said(42, 'here is why')], 20)).toBe(42);
+  });
+
+  it('is none for a tool result that lands late on a step the reader saw, and stands over the reply after it', () => {
+    const rows = [
+      own(1),
+      at(2, { kind: 'tool_call', payload: { id: 't1', name: 'Bash' } }),
+      said(3, 'running it'),
+      at(4, {
+        kind: 'tool_result',
+        role: 'tool',
+        payload: { id: 't1', name: 'Bash', result: 'ok' },
+      }),
+    ];
+    expect(lineAt(rows, 3)).toBeNull();
+    const start = firstNewEntry(
+      fold([...rows, said(5, 'it passed')]),
+      3,
+      false,
+    );
+    expect(start).not.toBeNull();
+    expect(isNewEntry(start!.entry, 3)).toBe(true);
+    expect(holdsNewMessage(start!.entry, 4)).toBe(true);
   });
 });
 

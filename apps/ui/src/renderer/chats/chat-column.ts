@@ -13,3 +13,6 @@ export const TRANSCRIPT_COLUMN_GUTTER = columnGutter(16);
 
 /** The dock (pinned requests, strips, shelf, composer) lines up with the transcript above it. */
 export const DOCK_COLUMN_GUTTER = columnGutter(12);
+
+/** What floats over the transcript's bottom edge keeps to the column, and to the pane once that is narrower. */
+export const FLOAT_COLUMN_GUTTER = columnGutter(0);

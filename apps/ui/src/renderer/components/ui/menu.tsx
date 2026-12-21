@@ -14,7 +14,7 @@ import { PALETTE_BORDER_CLASS } from './palette';
 import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
 import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { useReturnFocus } from './return-focus';
-import { showInTopLayer } from './top-layer';
+import { showInTopLayer, TOP_LAYER_PANEL } from './top-layer';
 import { cn } from './utils';
 
 /** One selectable row. `value` is what `onSelect` reports back. */
@@ -989,8 +989,7 @@ export function Menu({
             ? 'bottom-full mb-[6px]'
             : 'top-full mt-[6px]'),
         box === null && (align === 'start' && !flipped ? 'left-0' : 'right-0'),
-        // The browser's own popover box: a centred, padded panel.
-        box !== null && 'inset-auto m-0 p-0 text-inherit',
+        box !== null && TOP_LAYER_PANEL,
         className,
       )}>
       {replacing && onCloseSubmenu ? (

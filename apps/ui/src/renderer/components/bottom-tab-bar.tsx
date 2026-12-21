@@ -3,7 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
-import { closeOverlays, overlaysHoldInput } from './overlay-closers';
+import {
+  closeOverlays,
+  overlaysHoldInput,
+  watchOverlays,
+} from './overlay-closers';
 import { focusOnNothing } from './ui/return-focus';
 import { cn } from './ui/utils';
 import {
@@ -91,6 +95,16 @@ export function BottomTabBar({
             '[role="dialog"] input:not([disabled]), [role="dialog"] textarea:not([disabled]), [role="dialog"] button:not([disabled])',
           );
     target?.focus({ preventScroll: true });
+  }, [leavingFor]);
+  useEffect(() => {
+    if (leavingFor === null) {
+      return;
+    }
+    return watchOverlays(() => {
+      if (!overlaysHoldInput()) {
+        setLeavingFor(null);
+      }
+    });
   }, [leavingFor]);
   const leave = (to: AppView): void => {
     closeOverlays();

@@ -15,7 +15,7 @@ import {
   focusOnNothing,
   useReturnFocus,
 } from './return-focus';
-import { showInTopLayer } from './top-layer';
+import { showInTopLayer, TOP_LAYER_PANEL } from './top-layer';
 import { cn } from './utils';
 
 /**
@@ -421,7 +421,7 @@ export function Popover({
         box === null &&
           (side === 'top' ? 'bottom-full mb-1.5' : 'top-full mt-1.5'),
         box === null && (align === 'start' ? 'left-0' : 'right-0'),
-        box !== null && 'inset-auto m-0 p-0 text-inherit',
+        box !== null && TOP_LAYER_PANEL,
         className,
       )}>
       {/* A FLOATING panel is a clipping container, so it declares itself one.

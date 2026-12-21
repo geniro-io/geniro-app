@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 
-import { ProtocolError } from '@modelcontextprotocol/client';
+import { Client, ProtocolError } from '@modelcontextprotocol/client';
 import { GetPromptResultSchema } from '@modelcontextprotocol/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -340,6 +340,105 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
   });
 });
 
+describe('McpClientPool — a fresh use over a connect under way', () => {
+  const later = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  function silentLaunch(url: string): McpServerLaunch {
+    return {
+      id: ID,
+      revision: 'rev-1',
+      definition: 'file-1',
+      key: 'silent',
+      remote: { url, transport: 'streamable-http', headers: {} },
+    };
+  }
+
+  it('connects on its own with its own deadline, instead of joining one that began earlier', async () => {
+    const silent = await startSilentServer();
+    const clients = pool();
+    clients.connectTimeoutMs = 400;
+    const place = new URL(silent.url).host;
+    const earlier = clients.use(silentLaunch(silent.url), (client) =>
+      client.listTools(),
+    );
+    const earlierFailed = expect(earlier).rejects.toThrow(
+      `No answer in 0.4 s — ${place}`,
+    );
+    await vi.waitFor(() => expect(silent.requests()).toHaveLength(1));
+    await later(250);
+
+    const pressed = Date.now();
+    const fresh = clients.use(
+      silentLaunch(silent.url),
+      (client) => client.listTools(),
+      { listOnly: true, fresh: true },
+    );
+    const freshFailed = expect(fresh).rejects.toThrow(
+      `No answer in 0.4 s — ${place}`,
+    );
+
+    await earlierFailed;
+    expect(clients.lastOutcome(ID)).toBeUndefined();
+    await freshFailed;
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(380);
+    expect(silent.requests()).toHaveLength(2);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `No answer in 0.4 s — ${place}`,
+    });
+    expect(
+      Date.parse(clients.lastOutcome(ID)?.at ?? ''),
+    ).toBeGreaterThanOrEqual(pressed + 380);
+    await silent.close();
+  });
+
+  it('closes the connect it took over once its own users are done', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 300 });
+    const clients = pool();
+    const close = vi.spyOn(Client.prototype, 'close');
+    try {
+      const earlier = clients.use(
+        launchAt(live.url),
+        async (client) => (await client.listTools()).tools.length,
+        { listOnly: true },
+      );
+      await vi.waitFor(() => expect(live.connects()).toBe(1));
+
+      const fresh = clients.use(
+        launchAt(live.url),
+        async (client) => (await client.listTools()).tools.length,
+        { listOnly: true, fresh: true },
+      );
+
+      await expect(Promise.all([earlier, fresh])).resolves.toEqual([1, 1]);
+      expect(live.connects()).toBe(2);
+      clients.listLingerMs = 0;
+      clients.onApplicationShutdown();
+      await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+    } finally {
+      close.mockRestore();
+    }
+  });
+
+  it('shares a client already connected: only a connect still under way is started over', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+    await clients.use(launchAt(live.url), (client) => client.listTools(), {
+      listOnly: true,
+    });
+
+    await clients.use(launchAt(live.url), (client) => client.listTools(), {
+      listOnly: true,
+      fresh: true,
+    });
+
+    expect(live.connects()).toBe(1);
+  });
+});
+
 describe('McpClientPool — protocol eras and McpTasks', () => {
   it('speaks 2026-07-28 to a server that does, and 2025 to one that does not', async () => {
     const modern = await serve({ tools: ['echo'] });
@@ -412,4 +511,123 @@ describe('McpClientPool — protocol eras and McpTasks', () => {
       .toContain('tasks/cancel task-1');
     await result;
   });
+});
+
+describe('McpClientPool — a connect a press took over', () => {
+  it('records nothing and keeps nothing when it answers after the press has already failed', async () => {
+    const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 400 };
+    const live = await serve(offers);
+    const clients = pool();
+    const keep = vi.fn();
+    const earlier = clients.use(launchAt(live.url), async () => 'listed', {
+      listOnly: true,
+      keep,
+    });
+    await vi.waitFor(() => expect(live.connects()).toBe(1));
+    offers.key = 'secret';
+    offers.delayMs = 0;
+
+    await expect(
+      clients.use(launchAt(live.url), async () => 'listed', {
+        listOnly: true,
+        fresh: true,
+      }),
+    ).rejects.toThrow();
+    const failed = clients.lastOutcome(ID);
+    expect(failed).toMatchObject({ ok: false, unauthorized: true });
+
+    await expect(earlier).resolves.toBe('listed');
+    expect(keep).not.toHaveBeenCalled();
+    expect(clients.lastOutcome(ID)).toEqual(failed);
+  });
+
+  it('records nothing and keeps nothing when it answers before the press does either', async () => {
+    const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 300 };
+    const live = await serve(offers);
+    const clients = pool();
+    const listener = vi.fn();
+    clients.onOutcome(listener);
+    const keep = vi.fn();
+    const earlier = clients.use(launchAt(live.url), async () => 'old', {
+      listOnly: true,
+      keep,
+    });
+    await vi.waitFor(() => expect(live.connects()).toBe(1));
+    offers.delayMs = 700;
+
+    const press = clients.use(
+      launchAt(live.url),
+      () => Promise.reject(new Error('the press failed')),
+      { listOnly: true, fresh: true },
+    );
+    const pressFailed = expect(press).rejects.toThrow('the press failed');
+    await expect(earlier).resolves.toBe('old');
+
+    expect(clients.lastOutcome(ID)).toBeUndefined();
+    expect(keep).not.toHaveBeenCalled();
+    await pressFailed;
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: 'the press failed',
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps what a use on the live connection left, just before its outcome is recorded', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+    const order: string[] = [];
+    clients.onOutcome(() => order.push('outcome'));
+    const keep = vi.fn((value: string) => order.push(`keep ${value}`));
+
+    await clients.use(launchAt(live.url), async () => 'listed', { keep });
+    await expect(
+      clients.use(
+        launchAt(live.url),
+        () => Promise.reject(new Error('listing failed')),
+        { keep },
+      ),
+    ).rejects.toThrow('listing failed');
+
+    expect(order).toEqual(['keep listed', 'outcome', 'outcome']);
+    expect(keep).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['close', (clients: McpClientPool) => clients.close(ID)],
+    ['forget', (clients: McpClientPool) => clients.forget(ID)],
+    ['shutdown', (clients: McpClientPool) => clients.onApplicationShutdown()],
+  ])(
+    'is closed with its server (%s), without waiting for the uses still waiting on it',
+    async (_how, end) => {
+      const live = await serve({ tools: ['echo'], delayMs: 200 });
+      const clients = pool();
+      const close = vi.spyOn(Client.prototype, 'close');
+      try {
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const waits = async (): Promise<void> => held;
+        const earlier = clients.use(launchAt(live.url), waits, {
+          listOnly: true,
+        });
+        await vi.waitFor(() => expect(live.connects()).toBe(1));
+        const press = clients.use(launchAt(live.url), waits, {
+          listOnly: true,
+          fresh: true,
+        });
+        await vi.waitFor(() => expect(live.connects()).toBe(2));
+
+        end(clients);
+
+        await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+        release();
+        await Promise.allSettled([earlier, press]);
+        expect(close).toHaveBeenCalledTimes(2);
+      } finally {
+        close.mockRestore();
+      }
+    },
+  );
 });

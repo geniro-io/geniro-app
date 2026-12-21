@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ChatRunTextMatch, RunPullRequestOutcomes } from '../chat.types';
+import type {
+  ChatRunTextMatch,
+  PullRequestLifecycle,
+  RunPullRequestOutcomes,
+} from '../chat.types';
 import { doneMarksOf } from './pull-request-done-marks';
+import { lifecycleSummary } from './pull-request-lifecycle';
 
 const ref = { owner: 'acme', repo: 'app', number: 8700 };
 
@@ -108,5 +113,227 @@ describe('doneMarksOf', () => {
     ]);
 
     expect(marks.map((mark) => mark.seq)).toEqual([2, 3]);
+  });
+
+  describe('a report naming several pull requests', () => {
+    const pr = (number: number) => ({
+      owner: 'geniro-io',
+      repo: 'geniro-app',
+      number,
+    });
+    const at = (seq: number, iso: string, text: string): ChatRunTextMatch => ({
+      seq,
+      member_id: 'engineer',
+      created_at: Date.parse(iso),
+      text,
+    });
+    const seqs = (number: number, rows: ChatRunTextMatch[]) =>
+      doneMarksOf(pr(number), undefined, rows).map((mark) => mark.seq);
+
+    const ownReportOf1066 = at(
+      13696,
+      '2026-12-19T06:23:24Z',
+      [
+        '**Report on B2: the draft PR is open.**',
+        '',
+        '- **Draft PR:** https://github.com/geniro-io/geniro-app/pull/1066',
+        '',
+        '## DONE CHECK',
+        '- **Checks:** pnpm full-check exit 0',
+        '',
+        '## Overlaps',
+        '- **#1065** (`fix/daemon-data-small-fixes`): shares `chat.types.ts`, different places',
+        '',
+        '## Visibility',
+        'Nothing user-visible.',
+      ].join('\n'),
+    );
+    const ownReportOf1065 = at(
+      30962,
+      '2026-12-19T07:34:50Z',
+      [
+        'Fury, all nine items of the card are done.',
+        '',
+        '- **PR:** https://github.com/geniro-io/geniro-app/pull/1065, draft.',
+        '',
+        '## DONE CHECK',
+        '- **HEAD:** cc22c05e3',
+      ].join('\n'),
+    );
+
+    it('marks only the report its own pull request, never one listed under Overlaps', () => {
+      const rows = [ownReportOf1066, ownReportOf1065];
+
+      expect(seqs(1066, rows)).toEqual([13696]);
+      expect(seqs(1065, rows)).toEqual([30962]);
+    });
+
+    it("counts after done only what came after the pull request's own report", () => {
+      const lifecycle: PullRequestLifecycle = {
+        state: 'open',
+        isDraft: true,
+        headSha: 'd645ed6',
+        headRef: 'fix/daemon-data-small-fixes',
+        createdAt: '2026-12-19T05:00:00Z',
+        readyAt: null,
+        readyEvents: [],
+        draftedAt: [],
+        mergedAt: null,
+        closedAt: null,
+        mergeable: 'MERGEABLE',
+        pushes: [
+          { sha: 'd645ed6', at: '2026-12-19T07:19:32Z', force: false },
+          { sha: 'e1', at: '2026-12-19T08:00:00Z', force: false },
+        ],
+        reviewThreads: [],
+        changesRequested: [],
+        failedChecks: [],
+        skippedWhileDraft: [],
+        truncated: [],
+        actionsRunsRead: true,
+        unread: [],
+      };
+
+      const summary = lifecycleSummary(
+        { lifecycle },
+        doneMarksOf(pr(1065), undefined, [ownReportOf1066, ownReportOf1065]),
+      );
+
+      expect(summary).toMatchObject({
+        lifecycle: {
+          afterDone: {
+            doneSeq: 30962,
+            doneAt: '2026-12-19T07:34:50.000Z',
+            pushes: 1,
+          },
+        },
+      });
+    });
+
+    it('leaves out neighbours nested under an overlaps label and a list of the other open pull requests', () => {
+      const rows = [
+        at(
+          16239,
+          '2026-12-19T06:30:58Z',
+          [
+            '## B4: draft PR [#1068](https://github.com/geniro-io/geniro-app/pull/1068) is open',
+            '',
+            '### DONE CHECK',
+            '- **Review:** Senior self-review.',
+            '- **Overlaps (Пересечения):**',
+            '  - #1067 — shares `team-executor.service.ts`, different places.',
+            '  - #1065 — shares `code-mode.service.ts`.',
+            '- **Checks:** exit 0',
+          ].join('\n'),
+        ),
+        at(
+          26493,
+          '2026-12-19T07:12:50Z',
+          [
+            'Both cards are done.',
+            '',
+            '- **Draft PR:** https://github.com/geniro-io/geniro-app/pull/1075, MERGEABLE',
+            '',
+            '## DONE CHECK',
+            '- HEAD 9a3f37a6f',
+            '',
+            '## Overlaps',
+            '',
+            '- #1073 (`fix/phone-touch-reach`) also edits `Chats.tsx`, different places.',
+            '- No shared code with the other open PRs (#1065, #1067–#1072, #1074).',
+          ].join('\n'),
+        ),
+        at(
+          16684,
+          '2026-12-19T06:32:41Z',
+          'GEN-903 is fixed.\n\n- **PR:** https://github.com/geniro-io/geniro-app/pull/1067\n\n## DONE CHECK\n- ok',
+        ),
+      ];
+
+      expect(seqs(1068, rows)).toEqual([16239]);
+      expect(seqs(1067, rows)).toEqual([16684]);
+      expect(seqs(1075, rows)).toEqual([26493]);
+      expect(seqs(1073, rows)).toEqual([]);
+      expect(seqs(1072, rows)).toEqual([]);
+      expect(seqs(1065, rows)).toEqual([]);
+    });
+
+    it('leaves out dependencies and history named by a label line', () => {
+      const rows = [
+        at(
+          5,
+          '2026-12-19T08:00:00Z',
+          [
+            'DONE CHECK',
+            'PR: #1090 https://github.com/geniro-io/geniro-app/pull/1090',
+            '**Stack parent:** #1089',
+            '**Depends on:** #1088 and #1087',
+            '**History:** #1086 was merged into develop before this.',
+          ].join('\n'),
+        ),
+      ];
+
+      expect(seqs(1090, rows)).toEqual([5]);
+      for (const other of [1089, 1088, 1087, 1086]) {
+        expect(seqs(other, rows)).toEqual([]);
+      }
+    });
+
+    it('takes the pull request the opening sentence names, whatever else the report lists', () => {
+      const rows = [
+        at(
+          7,
+          '2026-12-19T09:00:00Z',
+          [
+            'The composer no longer jumps. Draft PR: https://github.com/geniro-io/geniro-app/pull/1100. CI is green.',
+            '',
+            '## DONE CHECK',
+            '- merge-tree is clean with develop, #1087, #1089 and #1097.',
+          ].join('\n'),
+        ),
+      ];
+
+      expect(seqs(1100, rows)).toEqual([7]);
+      expect(seqs(1097, rows)).toEqual([]);
+    });
+
+    it("keeps several self-contained reports in one message, each its own pull request's", () => {
+      const rows = [
+        at(
+          9,
+          '2026-12-19T10:00:00Z',
+          [
+            'Two builds are ready.',
+            '',
+            '## B1',
+            '- **PR:** https://github.com/geniro-io/geniro-app/pull/1101',
+            '### DONE CHECK',
+            '- **Overlaps:** #1103 shares `menu.tsx`, different places.',
+            '',
+            '## B2',
+            '- **PR:** https://github.com/geniro-io/geniro-app/pull/1102',
+            '### DONE CHECK',
+            '- **Overlaps:** none',
+          ].join('\n'),
+        ),
+      ];
+
+      expect(seqs(1101, rows)).toEqual([9]);
+      expect(seqs(1102, rows)).toEqual([9]);
+      expect(seqs(1103, rows)).toEqual([]);
+    });
+
+    it('shows no mark when a report names several pull requests and none as its own', () => {
+      const rows = [
+        at(
+          11,
+          '2026-12-19T11:00:00Z',
+          'The batch is checked.\n\nDONE CHECK passed: #1104 and #1106 are both green.',
+        ),
+      ];
+
+      expect(seqs(1104, rows)).toEqual([]);
+      expect(seqs(1106, rows)).toEqual([]);
+    });
   });
 });

@@ -270,6 +270,21 @@
 }
 
 /*
+ * The ring drawn round the words of a press that a phone pads out to a finger:
+ * the words stand in its first child, so the padding, which only reaches for
+ * the finger, stays out of the ring and off the lines beside it.
+ */
+@utility focus-outline-label {
+  outline: none;
+  &:focus-visible > :first-child,
+  &[data-preview='focus'] > :first-child {
+    outline: 2px solid var(--ring);
+    outline-offset: 0;
+    border-radius: 3px;
+  }
+}
+
+/*
  * A field's focus: the inset edge thickens to 1.5px of the secondary text. An
  * inset shadow rather than a border, so the box never changes size.
  */

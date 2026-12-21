@@ -1058,7 +1058,7 @@ describe('the card of a call that did not complete', () => {
       ).toBeNull();
     });
 
-    it('keeps Details a button of its own, its focus ring drawn inside the card that clips', () => {
+    it('keeps Details a button of its own, outside the words the two lines hold', () => {
       layout(true);
       const el = card(null);
       const details = el.querySelector<HTMLButtonElement>(
@@ -1069,8 +1069,6 @@ describe('the card of a call that did not complete', () => {
       expect(
         details.closest('[data-slot="agent-event-outcome-words"]'),
       ).toBeNull();
-      expect(details.classList.contains('focus-outline-inset')).toBe(true);
-      expect(details.classList.contains('focus-outline')).toBe(false);
     });
   });
 

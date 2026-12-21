@@ -83,6 +83,26 @@ describe('the presses behind a plain sentence take a finger on a phone', () => {
     );
   });
 
+  it('draws the focus ring round the words of Details on a phone, not round the padded box, and as before from sm up', () => {
+    act(() =>
+      root.render(
+        <p>
+          It failed. <DetailsToggle open={false} />
+        </p>,
+      ),
+    );
+    const toggle = container.querySelector('button')!;
+    expect(toggle.className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'sm:focus-outline',
+        'max-sm:focus-outline-label',
+      ]),
+    );
+    expect(toggle.className.split(' ')).not.toContain('focus-outline');
+    expect(toggle.children).toHaveLength(1);
+    expect(toggle.firstElementChild?.textContent).toBe('Details');
+  });
+
   it('stretches Copy details by an invisible box and keeps its desktop size', () => {
     act(() => root.render(<CopyableDetails text="ECONNREFUSED" />));
     const copy = container.querySelector('button[aria-label="Copy details"]');

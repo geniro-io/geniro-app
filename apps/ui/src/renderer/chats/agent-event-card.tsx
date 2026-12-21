@@ -450,14 +450,12 @@ function EventOutcomeLine({
           outcome.tone === 'destructive'
             ? 'text-destructive'
             : 'text-muted-foreground',
-          // On a phone Details reaches 40px by padding that overhangs the line by 11px: this keeps its ring inside the card.
-          detail !== null && 'max-sm:pb-[3px]',
         )}>
         <CornerDownRight
           aria-hidden="true"
           className="mt-px size-3.5 shrink-0"
         />
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 max-sm:gap-y-[2px]">
           <span
             ref={wordsRef}
             data-slot={`${slot}-outcome-words`}
@@ -466,7 +464,6 @@ function EventOutcomeLine({
           </span>
           {detail === null ? null : (
             <DetailsToggle
-              inset
               data-slot={`${slot}-outcome-details`}
               open={open}
               onClick={() => setOpen((was) => !was)}

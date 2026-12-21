@@ -80,10 +80,16 @@ describe('the phone viewport', () => {
       )?.[1];
     expect(row).toMatch(/\bposition: sticky;/);
     expect(row).toMatch(/\bbottom: 0;/);
-    expect(row).toMatch(/\bbackground-color: var\(--color-background\);/);
+    expect(row).toMatch(
+      /--keyboard-actions-paint: var\(\s*--keyboard-actions-ground,\s*var\(--color-background\)\s*\);/,
+    );
+    expect(row).toMatch(/\bbackground-color: var\(--keyboard-actions-paint\);/);
+    expect(row).toMatch(
+      /0 var\(--keyboard-actions-skirt\) 0 var\(--keyboard-actions-paint\)/,
+    );
     expect(row).not.toMatch(/\bpadding/);
     expect(row).toMatch(
-      /0 calc\(-1 \* var\(--keyboard-actions-lift\)\) 0 var\(--color-background\)/,
+      /0 calc\(-1 \* var\(--keyboard-actions-lift\)\) 0 var\(--keyboard-actions-paint\)/,
     );
   });
 

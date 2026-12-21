@@ -1139,13 +1139,18 @@
 :root[data-keyboard-actions-docked]
   [data-visible-viewport]
   [data-keyboard-actions] {
+  --keyboard-actions-paint: var(
+    --keyboard-actions-ground,
+    var(--color-background)
+  );
+  --keyboard-actions-skirt: 14px;
   position: sticky;
   bottom: 0;
   z-index: 10;
-  background-color: var(--color-background);
+  background-color: var(--keyboard-actions-paint);
   box-shadow:
-    0 calc(-1 * var(--keyboard-actions-lift)) 0 var(--color-background),
-    0 14px 0 var(--color-background);
+    0 calc(-1 * var(--keyboard-actions-lift)) 0 var(--keyboard-actions-paint),
+    0 var(--keyboard-actions-skirt) 0 var(--keyboard-actions-paint);
 }
 
 :root[data-keyboard-actions-docked]

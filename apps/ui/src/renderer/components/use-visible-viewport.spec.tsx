@@ -62,6 +62,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--visible-viewport-height');
   document.documentElement.style.removeProperty('--keyboard-actions-room');
   document.documentElement.style.removeProperty('--keyboard-actions-lift');
+  document.documentElement.style.removeProperty('--keyboard-actions-ground');
   document.documentElement.removeAttribute('data-keyboard-actions-docked');
 });
 
@@ -166,10 +167,12 @@ describe('useVisibleViewport', () => {
     const viewport = new FakeViewport();
     mountWith(viewport);
     const field = formIn({ clientHeight: 300 });
+    field.parentElement!.style.backgroundColor = 'rgb(33, 33, 33)';
     act(() => {
       field.focus();
     });
     expect(marked()).toBe(true);
+    expect(rootValue('--keyboard-actions-ground')).toBe('rgb(33, 33, 33)');
 
     act(() => {
       root!.unmount();
@@ -180,6 +183,7 @@ describe('useVisibleViewport', () => {
     expect(marked()).toBe(false);
     expect(rootValue('--keyboard-actions-room')).toBe('');
     expect(rootValue('--keyboard-actions-lift')).toBe('');
+    expect(rootValue('--keyboard-actions-ground')).toBe('');
   });
 
   it.each([
@@ -283,6 +287,43 @@ describe('useVisibleViewport', () => {
       tall.focus();
     });
     expect([marked(), room()]).toEqual([true, `${40 + 8 + 14}px`]);
+  });
+
+  it.each([
+    ['the card it lies on', 'rgb(33, 33, 33)', 'rgb(33, 33, 33)'],
+    [
+      'the surface, through an unpainted card',
+      'rgba(0, 0, 0, 0)',
+      'rgb(24, 24, 24)',
+    ],
+  ])('paints the docked row in the ground of %s', (_ground, card, painted) => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
+    field.parentElement!.style.backgroundColor = card;
+    field.parentElement!.parentElement!.style.backgroundColor =
+      'rgb(24, 24, 24)';
+
+    act(() => {
+      field.focus();
+    });
+
+    expect(rootValue('--keyboard-actions-ground')).toBe(painted);
+  });
+
+  it('leaves the ground to the page when nothing under the row paints one', () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
+
+    act(() => {
+      field.focus();
+    });
+
+    expect([marked(), rootValue('--keyboard-actions-ground')]).toEqual([
+      true,
+      '',
+    ]);
   });
 
   it('measures the box the row sticks in, a clipping wrapper inside the body included', () => {

@@ -3246,6 +3246,15 @@ describe('ChangesReviewDialog — a comment’s actions above the keyboard', () 
     expect(await boxesTrappingTheRow()).toEqual([]);
   });
 
+  it('keeps a file heading moving with its card, which a sticky heading in the feed no longer would', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+
+    const heading = document.querySelector<HTMLElement>(
+      '[data-slot="review-file-heading"]',
+    )!;
+    expect(heading.className).not.toMatch(/(^|\s)sticky(\s|$)/);
+  });
+
   it('docks in the feed from inside a pull request’s frame', async () => {
     const REF: PullRequestRef = {
       owner: 'acme',

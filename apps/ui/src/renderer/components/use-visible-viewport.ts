@@ -12,6 +12,9 @@ export const KEYBOARD_ACTIONS_ROOM = '--keyboard-actions-room';
 export const KEYBOARD_ACTIONS_LIFT = '--keyboard-actions-lift';
 const KEYBOARD_ACTIONS_LIFT_PX = 8;
 
+/** The colour of the surface a docked row lies on, which it paints itself and its bands in. */
+export const KEYBOARD_ACTIONS_GROUND = '--keyboard-actions-ground';
+
 /** Marks a surface placed by {@link VISIBLE_VIEWPORT_BOX}: its body keeps the typed field in sight. */
 export const VISIBLE_VIEWPORT_SURFACE = 'data-visible-viewport';
 
@@ -83,17 +86,37 @@ function stickyBodyOf(row: Element): HTMLElement | null {
   return null;
 }
 
+const UNPAINTED = /^transparent$|,\s*0\)$|\/\s*0\)$/;
+
+/** The background of the nearest box under the row that paints one: the card or the surface it lies on. */
+function groundOf(row: Element): string | null {
+  for (let node = row.parentElement; node !== null; node = node.parentElement) {
+    const { backgroundColor } = getComputedStyle(node);
+    if (backgroundColor !== '' && !UNPAINTED.test(backgroundColor)) {
+      return backgroundColor;
+    }
+  }
+  return null;
+}
+
+interface ActionsDock {
+  room: number;
+  ground: string | null;
+}
+
+const UNDOCKED: ActionsDock = { room: 0, ground: null };
+
 /**
- * The room the actions row of the typed field's form takes at the bottom of the
- * body it docks in: the row, the band drawn above it and the body's own bottom
- * padding. 0 when no field takes typing, its form has no row or the body would
- * keep less than a line in sight beside it, where the text matters more and
- * the row stays in place.
+ * How the actions row of the typed field's form docks in the body it sticks
+ * in: the room it takes at the bottom (the row, the band drawn above it and the
+ * body's own bottom padding) and the ground it lies on. Undocked when no field
+ * takes typing, its form has no row or the body would keep less than a line in
+ * sight beside it, where the text matters more and the row stays in place.
  */
-function actionsRoom(): number {
+function actionsDock(): ActionsDock {
   const field = document.activeElement;
   if (!(field instanceof HTMLElement) || !takesTyping(field)) {
-    return 0;
+    return UNDOCKED;
   }
   const surface = field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
   let row: Element | null = null;
@@ -106,13 +129,15 @@ function actionsRoom(): number {
   }
   const body = row === null ? null : stickyBodyOf(row);
   if (row === null || body === null || surface?.contains(body) !== true) {
-    return 0;
+    return UNDOCKED;
   }
   const room =
     row.getBoundingClientRect().height +
     KEYBOARD_ACTIONS_LIFT_PX +
     (parseFloat(getComputedStyle(body).paddingBottom) || 0);
-  return body.clientHeight - room >= lineOf(getComputedStyle(field)) ? room : 0;
+  return body.clientHeight - room >= lineOf(getComputedStyle(field))
+    ? { room, ground: groundOf(row) }
+    : UNDOCKED;
 }
 
 /**
@@ -176,9 +201,14 @@ export function useVisibleViewport(): void {
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
-      const room = actionsRoom();
+      const { room, ground } = actionsDock();
       root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${room}px`);
       root.toggleAttribute(DOCKED_ACTIONS_ROOT, room > 0);
+      if (ground === null) {
+        root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
+      } else {
+        root.style.setProperty(KEYBOARD_ACTIONS_GROUND, ground);
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
@@ -195,6 +225,7 @@ export function useVisibleViewport(): void {
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
       root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);
       root.style.removeProperty(KEYBOARD_ACTIONS_LIFT);
+      root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
       root.removeAttribute(DOCKED_ACTIONS_ROOT);
     };
   }, [active]);

@@ -142,6 +142,40 @@ describe('ScriptBlock', () => {
     ]);
   });
 
+  it('leads a refused call with what the refusal says, not the bracket that opens its list, and keeps the whole text under the fold', () => {
+    const refusal =
+      'INVALID_ARGS: [\n  {\n    "code": "unrecognized_keys",\n    "keys": [\n      "title"\n    ],\n    "path": [],\n    "message": "Unrecognized key: \\"title\\""\n  }\n]';
+    const container = render(
+      <ScriptBlock
+        pair={scriptPair('{"result":null}', [
+          {
+            call: item('tool_call', {
+              id: 'x1#1',
+              name: 'mcp__geniro-abc12345__goals',
+              input: { action: 'add', title: 'Ship the migration' },
+            }),
+            result: callResult('x1#1', refusal, true),
+          },
+        ])}
+        defaultOpen
+      />,
+    );
+
+    const row = container.querySelector('[data-slot="script-call"]');
+    expect(row?.getAttribute('data-state')).toBe('failed');
+    expect(row?.textContent).toContain('Unrecognized key: "title"');
+    expect(row?.textContent).not.toContain('INVALID_ARGS: [');
+    act(() => {
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Details of goals"]',
+        )
+        ?.click();
+    });
+    const response = row?.querySelector('[data-slot="script-call-response"]');
+    expect(response?.textContent).toContain('unrecognized_keys');
+  });
+
   it('reads a call that ran with no answer as unknown, not as failed', () => {
     const silent: ToolPair = {
       call: callCall('x1#1', 'mcp__geniro_linear__create_issue'),

@@ -90,6 +90,21 @@ export function refusalReason(text: string): string {
   );
 }
 
+/**
+ * The line a failed call's row leads with: its first line, except when that
+ * line only opens a validation list (`INVALID_ARGS: [`), which reads as what
+ * the list says. The whole text stays under the row's fold.
+ */
+export function failureLine(text: string | null): string | null {
+  const line = (text ?? '').split('\n', 1)[0]?.trim() ?? '';
+  if (line === '') {
+    return null;
+  }
+  return /^(?:[A-Z][A-Z_]+: )?[[{]$/.test(line)
+    ? refusalReason(text ?? '')
+    : line;
+}
+
 /** A call's string argument, trimmed; null when absent, not a string or blank. */
 export function textArg(
   args: Record<string, unknown>,

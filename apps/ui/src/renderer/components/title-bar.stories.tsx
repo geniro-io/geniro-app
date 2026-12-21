@@ -65,6 +65,23 @@ export const ThreeNeedYou: Story = {
   },
 };
 
+/** A 700px window with 29 threads waiting: the search field gives way to the cluster instead of running under it. */
+export const NarrowWindow: Story = {
+  args: {
+    waiting: (
+      <WaitingStatus
+        readings={Array.from({ length: 29 }, (_, at) => ({
+          runId: `run-${at}`,
+          state: 'asking' as const,
+          since: '2026-11-30T08:00:00Z',
+        }))}
+        onJump={() => undefined}
+      />
+    ),
+  },
+  decorators: [(story) => <div className="w-[700px]">{story()}</div>],
+};
+
 export const NoDaemonYet: Story = {
   args: { onOpenSearch: undefined },
 };

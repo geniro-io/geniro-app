@@ -1162,7 +1162,7 @@ export const RecommendationItemSchema = z.object({
     .min(1)
     .max(300)
     .describe(
-      'A team member id, a repo file:line, the user-instructions file path, for memory the entry handle (m12) to update or forget, or new to add, for project the projectId view=project names, for knowledge the document handle, or new to add, for external the absolute root folder of that repository on this Mac, or for geniro the component it changes (daemon: read_analyzed_thread, host preamble, lessons reflection guide)',
+      'A team member id, a repo file:line, the user-instructions file path, for memory the entry handle (m12) to update or forget, or new to add, for project the projectId view=project names, for knowledge the document handle, or new to add, for external the folder of the local project that holds that repository, as list_projects names it, or for geniro the component it changes (daemon: read_analyzed_thread, host preamble, lessons reflection guide)',
     ),
   title: z.string().min(1).max(200),
   change: z

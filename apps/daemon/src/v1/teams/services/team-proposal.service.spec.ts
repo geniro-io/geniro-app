@@ -41,6 +41,7 @@ import { ApprovalRegistry } from '../../agents/services/approval-registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import type { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import type { ProjectDao } from '../../projects/dao/project.dao';
+import type { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import type { ProjectInstructionBlock } from '../../projects/projects.types';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { knownCliProfiles } from '../__tests__/known-cli-profiles';
@@ -61,6 +62,7 @@ import type { TeamEdit } from '../utils/team-edits';
 import { teamVersionOf } from '../utils/team-version';
 import { AvatarStoreService } from './avatar-store.service';
 import type { ChatTeamService } from './chat-team.service';
+import { RuleMoveCheckService } from './rule-move-check.service';
 import type { TeamCardsService } from './team-cards.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import type { TeamExecutorService } from './team-executor.service';
@@ -334,6 +336,26 @@ describe('TeamProposalService', () => {
       root: join(dir, 'avatars'),
       teamsDir: dir,
     });
+    const changeLog = new TeamChangeLogService(
+      {
+        append: (record: TeamChangeLogRecord) => {
+          logged.push(record);
+          return Promise.resolve();
+        },
+        idsWrittenBy: (chatRunId: string, cardSeq: number) =>
+          Promise.resolve(
+            logged
+              .filter(
+                (entry) =>
+                  entry.chatRunId === chatRunId && entry.cardSeq === cardSeq,
+              )
+              .flatMap((entry) => entry.recommendationIds),
+          ),
+      } as unknown as TeamChangeLogDao,
+      {
+        idsWrittenBy: () => Promise.resolve([]),
+      } as unknown as ProjectInstructionChangeDao,
+    );
     build = (teamCards, chatTeams, profiles) =>
       new TeamProposalService(
         store,
@@ -359,21 +381,7 @@ describe('TeamProposalService', () => {
             ),
         } as unknown as ItemDao,
         chats as unknown as ChatService,
-        new TeamChangeLogService({
-          append: (record: TeamChangeLogRecord) => {
-            logged.push(record);
-            return Promise.resolve();
-          },
-          idsWrittenBy: (chatRunId: string, cardSeq: number) =>
-            Promise.resolve(
-              logged
-                .filter(
-                  (entry) =>
-                    entry.chatRunId === chatRunId && entry.cardSeq === cardSeq,
-                )
-                .flatMap((entry) => entry.recommendationIds),
-            ),
-        } as unknown as TeamChangeLogDao),
+        changeLog,
         overlays,
         projectsFake,
         knownCliProfiles({
@@ -382,6 +390,12 @@ describe('TeamProposalService', () => {
             { name: 'Reviews', configDir: codexDir, agentKind: 'codex' },
           ],
         }),
+        new RuleMoveCheckService(
+          { fork: () => ({}) } as unknown as EntityManager,
+          changeLog,
+          { getById: () => Promise.resolve(null) } as unknown as ProjectDao,
+          overlayStore,
+        ),
         teamCards as unknown as TeamCardsService | undefined,
         chatTeams as unknown as ChatTeamService | undefined,
         profiles,
@@ -2036,7 +2050,10 @@ describe('TeamProposalService', () => {
     it('raises one card carrying both halves of a rule moving into a project', async () => {
       setCard([
         cardItem('W-2', 'team', 'reviewer', 'parallelize'),
-        cardItem('P-1', 'project', 'p1', 'update', { movesWith: 'W-2' }),
+        cardItem('P-1', 'project', 'p1', 'update', {
+          movesWith: 'W-2',
+          change: 'Attach  screenshots.',
+        }),
       ]);
 
       await expect(
@@ -2050,6 +2067,34 @@ describe('TeamProposalService', () => {
         }),
       ).resolves.not.toMatchObject({ status: 'refused' });
       expect(approvals.listByRun('run-1')).toHaveLength(1);
+    });
+
+    it('raises no card for both halves of a move when what it writes to the project lacks the rule', async () => {
+      setCard([
+        cardItem('W-2', 'team', 'reviewer', 'parallelize'),
+        cardItem('P-1', 'project', 'p1', 'update', {
+          movesWith: 'W-2',
+          change: 'Run the acme checks before a push.',
+        }),
+      ]);
+
+      const refused = await service.proposeChange('run-1', {
+        slug: 'team',
+        edits: MOVE,
+        project: PROJECT,
+        summary: 'The acme rule moves to its project',
+        reason: 'asked',
+        recommendationIds: ['W-2', 'P-1'],
+      });
+
+      expect(refused).toMatchObject({
+        status: 'refused',
+        code: 'MOVE_RULE_TEXT_MISSING',
+      });
+      expect(JSON.stringify(refused)).toContain(
+        "what this card writes to the project's instructions does not hold P-1's",
+      );
+      expect(approvals.listByRun('run-1')).toEqual([]);
     });
 
     it("keeps a project's origin a chat's, with no card, when the change names no recommendation", async () => {

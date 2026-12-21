@@ -268,18 +268,24 @@ export async function everySelectedMarked(
   return apply.ids.every((id) => marks.has(id));
 }
 
-/** The recommendation ids this chat's writes logged under the card at `cardSeq`. */
-export type MovedRuleWrites = (
-  chatRunId: string,
-  cardSeq: number,
-) => Promise<ReadonlySet<string>>;
+/** How a W- item's save checks that the rule it takes out of the team stands in its new place. */
+export interface MovedRuleCheck {
+  /** Whose save this is: an analysis's `save_team_change`, or a builder chat's `propose_team` card. */
+  caller: 'analysis' | 'builder';
+  /** The recommendation ids a chat's writes logged under one card. */
+  written(chatRunId: string, cardSeq: number): Promise<ReadonlySet<string>>;
+  /** Whether the item's `change` stands now in its project's instructions, or in the team's overlay there. */
+  holds(
+    item: RecommendationsPayload['items'][number],
+    teamSlug: string | null,
+  ): Promise<boolean>;
+}
 
 /**
  * Why `ids` may not be written yet: text leaves its source only once the
- * document, project or overlay it moves to is written, so it is never in
- * neither place. A retire goes the other way round (`KnowledgeItemsService`).
- * A rule's new place counts as written once its own write logged it, or when
- * `ids` write both halves at once.
+ * document it moves to is written, so it is never in neither place. A retire
+ * goes the other way round (`KnowledgeItemsService`). A rule moving out of
+ * the team into a project is `ruleMoveRefusal`'s.
  */
 export async function moveOrderRefusal(
   itemDao: ItemDao,
@@ -289,17 +295,12 @@ export async function moveOrderRefusal(
   ids: readonly string[],
   em?: EntityManager,
   knowledge?: Pick<KnowledgeService, 'destinationAvailable'>,
-  ruleWrites?: MovedRuleWrites,
 ): Promise<{ error: string; message: string } | null> {
   let card: RecommendationsPayload;
   try {
     card = await readCard(itemDao, runId, apply.cardSeq, em);
   } catch {
-    const mayMoveOut =
-      apply.ids?.some((id) => id.startsWith('K-')) === true ||
-      (ids.some((id) => id.startsWith('W-')) &&
-        apply.ids?.some((id) => /^[PO]-/.test(id)) === true);
-    if (apply.ids && !mayMoveOut) {
+    if (apply.ids && !apply.ids.some((id) => id.startsWith('K-'))) {
       return null;
     }
     return {
@@ -310,21 +311,6 @@ export async function moveOrderRefusal(
   const partners = card.items.filter(
     (item) => item.movesWith !== undefined && ids.includes(item.movesWith),
   );
-  const ruleRefusal = await movedRuleRefusal(
-    partners.filter(
-      (item) =>
-        (item.target === 'project' || item.target === 'overlay') &&
-        !ids.includes(item.id),
-    ),
-    runId,
-    apply.cardSeq,
-    ruleWrites,
-    itemDao,
-    em,
-  );
-  if (ruleRefusal !== null) {
-    return ruleRefusal;
-  }
   const documents = partners.filter(
     (item) => item.target === 'knowledge' && item.kind !== 'retire',
   );
@@ -370,32 +356,101 @@ export async function moveOrderRefusal(
   };
 }
 
-async function movedRuleRefusal(
-  destinations: readonly RecommendationsPayload['items'][number][],
-  runId: string,
-  cardSeq: number,
-  ruleWrites: MovedRuleWrites | undefined,
+/**
+ * Why a W- item in `ids` may not take its rule out of the team yet: the
+ * project or overlay item that adds it (its `movesWith` names the W- item)
+ * must hold its text there first, so the rule is never in neither place.
+ * `ids` carrying both halves write them at once and are checked where the
+ * card is raised. A mark or a log row alone proves no text; they only tell
+ * which way on the refusal names.
+ */
+export async function ruleMoveRefusal(
   itemDao: ItemDao,
+  runId: string,
+  apply: Pick<RecommendationApply, 'cardSeq'> &
+    Partial<Pick<RecommendationApply, 'ids'>>,
+  ids: readonly string[],
   em: EntityManager | undefined,
+  ruleMoves: MovedRuleCheck,
 ): Promise<{ error: string; message: string } | null> {
-  if (destinations.length === 0) {
+  if (!ids.some((id) => id.startsWith('W-'))) {
     return null;
   }
-  if (ruleWrites === undefined) {
+  let card: RecommendationsPayload;
+  try {
+    card = await readCard(itemDao, runId, apply.cardSeq, em);
+  } catch {
+    if (apply.ids && !apply.ids.some((id) => /^[PO]-/.test(id))) {
+      return null;
+    }
     return {
-      error: 'MOVE_RULE_UNVERIFIED',
-      message: `${destinations[0]!.movesWith} takes a rule out of the team that ${destinations[0]!.id} adds, and this call cannot check that ${destinations[0]!.id} was written, so nothing was saved and the rule stays in the team. Mark ${destinations[0]!.movesWith} failed with this reason and tell the user the move is unfinished.`,
+      error: 'RECOMMENDATIONS_NOT_FOUND',
+      message: 'Cannot verify the recommendation. Keep the source text.',
     };
   }
-  const written = await ruleWrites(runId, cardSeq);
-  const applied = await appliedMarksOf(itemDao, runId, cardSeq, em);
-  const waiting = destinations.find(
-    (item) => !written.has(item.id) || !applied.has(item.id),
+  const destinations = card.items.filter(
+    (item) =>
+      (item.target === 'project' || item.target === 'overlay') &&
+      item.movesWith !== undefined &&
+      ids.includes(item.movesWith) &&
+      !ids.includes(item.id),
   );
-  return waiting === undefined
-    ? null
-    : {
-        error: 'MOVE_RULE_FIRST',
-        message: `${waiting.movesWith} takes a rule out of the team that ${waiting.id} adds, and ${waiting.id} is not yet written and marked applied, so the rule stays in the team. Write ${waiting.id} and mark it applied first, or name both in recommendation_ids on one propose_team card. If ${waiting.id} failed or was declined, mark ${waiting.movesWith} skipped.`,
-      };
+  let recorded: ReadonlySet<string> | null = null;
+  for (const item of destinations) {
+    if (await ruleMoves.holds(item, card.team?.slug ?? null)) {
+      continue;
+    }
+    recorded ??= await recordedHalves(
+      itemDao,
+      runId,
+      apply.cardSeq,
+      em,
+      ruleMoves,
+    );
+    return ruleMoveWords(item, recorded.has(item.id), ruleMoves.caller);
+  }
+  return null;
+}
+
+async function recordedHalves(
+  itemDao: ItemDao,
+  runId: string,
+  cardSeq: number,
+  em: EntityManager | undefined,
+  ruleMoves: MovedRuleCheck,
+): Promise<ReadonlySet<string>> {
+  const [written, applied] = await Promise.all([
+    ruleMoves.written(runId, cardSeq),
+    appliedMarksOf(itemDao, runId, cardSeq, em),
+  ]);
+  return new Set([...written, ...applied]);
+}
+
+function ruleMoveWords(
+  item: RecommendationsPayload['items'][number],
+  recorded: boolean,
+  caller: MovedRuleCheck['caller'],
+): { error: string; message: string } {
+  const w = item.movesWith!;
+  const p = item.id;
+  const holder =
+    item.target === 'project'
+      ? "the project's instructions do not hold"
+      : "the project's overlay does not hold";
+  if (!recorded) {
+    return {
+      error: 'MOVE_RULE_FIRST',
+      message:
+        caller === 'analysis'
+          ? `${w} takes a rule out of the team that ${p} adds, and ${holder} ${p}'s text yet, so nothing was saved and the rule stays in the team. Write ${p} first and mark it applied once the user approves it, then save ${w} in a call of its own. If ${p} failed or was declined, mark ${w} skipped.`
+          : `${w} takes a rule out of the team that ${p} adds, and ${holder} ${p}'s text yet, so the rule stays in the team. Name both in recommendation_ids on one propose_team card: its approval writes ${p} first and then ${w}. If ${p} cannot be written, mark ${w} skipped.`,
+    };
+  }
+  return {
+    error: 'MOVE_RULE_TEXT_MISSING',
+    message:
+      caller === 'analysis'
+        ? `${w} takes a rule out of the team that ${p} adds, and ${p} is marked applied, but ${holder} its text, so nothing was saved and the rule stays in the team. Write ${p} again with its \`change\` in it word for word, then save ${w} once the user approves that. If they decline it, mark ${w} skipped and tell the user the team keeps the rule.`
+        : `${w} takes a rule out of the team that ${p} adds, and ${p} is marked applied, but ${holder} its text, so the rule stays in the team. Name both in recommendation_ids on one propose_team card and send ${p}'s \`change\` word for word in what the card writes there: its approval writes ${p} first and then ${w}.`,
+  };
 }

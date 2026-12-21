@@ -69,6 +69,7 @@ import { member, teamOf } from '../../teams/__tests__/team-builders';
 import type { TeamChangeLogDao } from '../../teams/dao/team-change-log.dao';
 import type { FreshSessionBaseService } from '../../teams/services/fresh-session-base.service';
 import { InstructionSizesService } from '../../teams/services/instruction-sizes.service';
+import { RuleMoveCheckService } from '../../teams/services/rule-move-check.service';
 import { TeamChangeService } from '../../teams/services/team-change.service';
 import { TeamChangeLogService } from '../../teams/services/team-change-log.service';
 import type { TeamExecutorService } from '../../teams/services/team-executor.service';
@@ -436,12 +437,15 @@ describe('team instruction review, end to end', () => {
     );
     review = new TeamInstructionReviewService(orm.em, store, itemDao, sizes);
     logged = [];
-    const changeLog = new TeamChangeLogService({
-      append: (record: TeamChangeLogRecord) => {
-        logged.push(record);
-        return Promise.resolve();
-      },
-    } as unknown as TeamChangeLogDao);
+    const changeLog = new TeamChangeLogService(
+      {
+        append: (record: TeamChangeLogRecord) => {
+          logged.push(record);
+          return Promise.resolve();
+        },
+      } as unknown as TeamChangeLogDao,
+      new ProjectInstructionChangeDao(em),
+    );
     changes = new TeamChangeService(
       orm.em,
       store,
@@ -452,6 +456,12 @@ describe('team instruction review, end to end', () => {
       new TeamOverlayService(overlayStore, store, new ProjectDao(em), em),
       {} as FreshSessionBaseService,
       knownCliProfiles(),
+      new RuleMoveCheckService(
+        orm.em,
+        changeLog,
+        new ProjectDao(em),
+        overlayStore,
+      ),
     );
     reports = new AnalysisReportsService(
       orm.em,
@@ -975,6 +985,15 @@ describe('team instruction review, end to end', () => {
     let approve: ((allow: boolean, answer?: string) => void) | null = null;
     const verdicts: unknown[][] = [];
     const em = orm.em.fork();
+    const changeLog = new TeamChangeLogService(
+      {
+        append: (record: TeamChangeLogRecord) => {
+          logged.push(record);
+          return Promise.resolve();
+        },
+      } as unknown as TeamChangeLogDao,
+      new ProjectInstructionChangeDao(em),
+    );
     const proposals = new TeamProposalService(
       store,
       {
@@ -1001,15 +1020,16 @@ describe('team instruction review, end to end', () => {
           return Promise.resolve();
         },
       } as unknown as ChatService,
-      new TeamChangeLogService({
-        append: (record: TeamChangeLogRecord) => {
-          logged.push(record);
-          return Promise.resolve();
-        },
-      } as unknown as TeamChangeLogDao),
+      changeLog,
       new TeamOverlayService(overlayStore, store, new ProjectDao(em), em),
       {} as ProjectsService,
       knownCliProfiles(),
+      new RuleMoveCheckService(
+        orm.em,
+        changeLog,
+        new ProjectDao(em),
+        overlayStore,
+      ),
     );
     const propose = new ProposeTeamTool(
       { canPropose: () => true } as never,

@@ -17,6 +17,7 @@ import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { RunDao } from '../../agents/dao/run.dao';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
 import type { ProjectDao } from '../../projects/dao/project.dao';
+import { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import type { ProjectRootsService } from '../../projects/services/project-roots.service';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { TeamChangeLogDao } from '../../teams/dao/team-change-log.dao';
@@ -109,7 +110,10 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
     usageDao = new UsageEventDao(em);
     versionDao = new TeamVersionDao(em);
     recommendations = new TeamRecommendationDao(em);
-    changeLog = new TeamChangeLogService(new TeamChangeLogDao(em));
+    changeLog = new TeamChangeLogService(
+      new TeamChangeLogDao(em),
+      new ProjectInstructionChangeDao(em),
+    );
     liveRuns = new Set(['analysis-new']);
     followedAnalyses = new Set();
     adapterKinds = new Map();

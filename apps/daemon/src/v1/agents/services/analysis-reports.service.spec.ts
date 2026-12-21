@@ -538,9 +538,9 @@ describe('checkItems — external items', () => {
     kind: 'check',
     location: '/Users/me/other-repo',
   };
-  const folderThere = () => true;
+  const projectFolder = () => true;
 
-  it('takes an X- item naming an absolute folder that is there, in a team and in a plain chat', () => {
+  it("takes an X- item naming a local project's folder, in a team and in a plain chat", () => {
     expect(
       checkItems(
         { hotspots: [], items: [EXTERNAL] },
@@ -549,7 +549,7 @@ describe('checkItems — external items', () => {
         new Set(),
         new Set(),
         false,
-        folderThere,
+        projectFolder,
       ),
     ).toEqual([]);
     expect(
@@ -560,12 +560,12 @@ describe('checkItems — external items', () => {
         new Set(),
         new Set(),
         false,
-        folderThere,
+        projectFolder,
       ),
     ).toEqual([]);
   });
 
-  it('refuses a relative location, and an absolute one the folder check denies', () => {
+  it("refuses a relative location, and an absolute one that is no local project's folder", () => {
     expect(
       checkItems(
         {
@@ -577,10 +577,10 @@ describe('checkItems — external items', () => {
         new Set(),
         new Set(),
         false,
-        folderThere,
+        projectFolder,
       ),
     ).toContainEqual(
-      expect.stringContaining('location must be the absolute root folder'),
+      expect.stringContaining('location must be the folder of a local project'),
     );
     expect(
       checkItems(
@@ -593,7 +593,7 @@ describe('checkItems — external items', () => {
         () => false,
       ),
     ).toContainEqual(
-      expect.stringContaining('location must be the absolute root folder'),
+      expect.stringContaining('location must be the folder of a local project'),
     );
   });
 
@@ -606,7 +606,7 @@ describe('checkItems — external items', () => {
         new Set(),
         new Set(),
         false,
-        folderThere,
+        projectFolder,
       ),
     ).toContainEqual(
       expect.stringContaining('X-1 is a team item — its id starts with W-'),
@@ -619,7 +619,7 @@ describe('checkItems — external items', () => {
         new Set(),
         new Set(),
         false,
-        folderThere,
+        projectFolder,
       ),
     ).toContainEqual(expect.stringContaining('its id starts with X-'));
   });
@@ -641,7 +641,7 @@ describe('checkItems — external items', () => {
         new Set(),
         new Set(),
         false,
-        folderThere,
+        projectFolder,
       ),
     ).toContainEqual(
       expect.stringContaining(

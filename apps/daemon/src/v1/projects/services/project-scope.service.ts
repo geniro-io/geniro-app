@@ -161,6 +161,12 @@ export class ProjectScopeService {
     return new Map([...refs].map(([id, ref]) => [id, ref.name]));
   }
 
+  /** The folder of every live project, as stored (canonical). */
+  async liveFolders(): Promise<ReadonlySet<string>> {
+    const live = await this.projects.listRefs(this.em.fork());
+    return new Set(live.map((project) => project.folder));
+  }
+
   /** The projects among `ids` that still exist, with their names and card keys, by id — one read per listing. */
   async liveRefsOf(
     ids: Iterable<string | null>,

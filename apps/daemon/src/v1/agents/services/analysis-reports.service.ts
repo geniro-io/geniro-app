@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
@@ -113,10 +112,14 @@ function withNotes(
     : { ...filed, reason: `${filed.reason} Note: ${notes.join('; ')}.` };
 }
 
-/** Whether a path is the root of a repository, where a board card's run could work. */
-function isRepositoryRoot(path: string): boolean {
-  const folder = existingDirectory(path);
-  return folder !== null && existsSync(join(folder, '.git'));
+/** Whether a path, canonicalized, is the folder of one of these projects. */
+function isProjectFolder(
+  folders: ReadonlySet<string>,
+): (path: string) => boolean {
+  return (path) => {
+    const folder = existingDirectory(path);
+    return folder !== null && folders.has(folder);
+  };
 }
 
 /**
@@ -344,7 +347,11 @@ export class AnalysisReportsService {
         ? await overlayProjectIdsOf(turn, projects, em)
         : new Set(),
       this.knowledge?.agentsMayWrite ?? false,
-      isRepositoryRoot,
+      isProjectFolder(
+        report.items.some((item) => item.target === 'external')
+          ? await this.projectScope.liveFolders()
+          : new Set(),
+      ),
     );
     if (whole && turn.team && report.instructionReview === undefined) {
       problems.push(
@@ -1229,8 +1236,8 @@ export function checkItems(
   /** Of those, the ones defaulting to the analysed team — an overlay item must name one. */
   overlayProjectIds: ReadonlySet<string> = projectIds,
   knowledgeWritable = false,
-  /** Whether a folder an external item names is a repository to file a card for. */
-  repositoryAt: (path: string) => boolean = () => true,
+  /** Whether a folder an external item names is a local project's, where a card can be filed. */
+  projectFolderAt: (path: string) => boolean = () => true,
 ): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
@@ -1303,10 +1310,10 @@ export function checkItems(
     }
     if (
       item.target === 'external' &&
-      (!isAbsolute(item.location) || !repositoryAt(item.location))
+      (!isAbsolute(item.location) || !projectFolderAt(item.location))
     ) {
       problems.push(
-        `${item.id}: location must be the absolute root folder of that repository on this Mac, holding its .git, and ${item.location} is not one — take the folder of the local project that holds it from list_projects; when no project does, drop the item and name the fix in your reply and in its hotspot's \`why\``,
+        `${item.id}: location must be the folder of a local project, exactly as list_projects names it, and ${item.location} is not one — find the project that holds that program or tool in list_projects and send its folder; when no project holds it, drop the item and name the fix in your reply and in its hotspot's \`why\``,
       );
     }
   }

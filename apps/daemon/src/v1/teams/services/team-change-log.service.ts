@@ -1,4 +1,4 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 
 import { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import { TeamChangeLogDao } from '../dao/team-change-log.dao';
@@ -51,7 +51,7 @@ export class TeamChangeLogService {
 
   constructor(
     private readonly dao: TeamChangeLogDao,
-    @Optional() private readonly projectChanges?: ProjectInstructionChangeDao,
+    private readonly projectChanges: ProjectInstructionChangeDao,
   ) {}
 
   /** The recommendation ids a chat's writes logged under one card: team, overlay and project writes alike. */
@@ -61,7 +61,7 @@ export class TeamChangeLogService {
   ): Promise<ReadonlySet<string>> {
     const [team, project] = await Promise.all([
       this.dao.idsWrittenBy(chatRunId, cardSeq),
-      this.projectChanges?.idsWrittenBy(chatRunId, cardSeq) ?? [],
+      this.projectChanges.idsWrittenBy(chatRunId, cardSeq),
     ]);
     return new Set([...team, ...project]);
   }

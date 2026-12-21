@@ -41,9 +41,6 @@ function toggle(): HTMLButtonElement | null {
 }
 
 describe('BlockShell column fit', () => {
-  const widthOf = (px: number) =>
-    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(px);
-
   function renderShell(fitsColumn: boolean): HTMLElement {
     act(() =>
       root.render(
@@ -59,26 +56,16 @@ describe('BlockShell column fit', () => {
     return container.querySelector('[data-role="block-shell"]')!;
   }
 
-  it('marks itself compact in a column narrower than a wide row needs, tight under a phone', () => {
-    const width = widthOf(400);
-    expect(renderShell(true).getAttribute('data-compact')).toBe('');
-    width.mockReturnValue(300);
-    act(() => root.unmount());
-    root = createRoot(container);
-    expect(renderShell(true).getAttribute('data-compact')).toBe('tight');
-    width.mockRestore();
+  it('is the block container its compact, roomy and tight classes measure', () => {
+    const shell = renderShell(true);
+    expect(shell.classList).toContain('@container/block');
+    expect(shell.getAttribute('data-fits-column')).toBe('');
   });
 
-  it('is not marked in a wide column', () => {
-    const width = widthOf(544);
-    expect(renderShell(true).hasAttribute('data-compact')).toBe(false);
-    width.mockRestore();
-  });
-
-  it('is never marked unless the block asks for its column to be judged', () => {
-    const width = widthOf(300);
-    expect(renderShell(false).hasAttribute('data-compact')).toBe(false);
-    width.mockRestore();
+  it('is no container unless the block asks for its column to be judged', () => {
+    const shell = renderShell(false);
+    expect(shell.className).not.toContain('@container');
+    expect(shell.hasAttribute('data-fits-column')).toBe(false);
   });
 });
 

@@ -4045,30 +4045,11 @@ describe('a call’s figures in the team activity header', () => {
   const textOf = (root: Element | null, slot: string): string | undefined =>
     root?.querySelector(`[data-slot="${slot}"]`)?.textContent ?? undefined;
 
-  describe('judging its own column', () => {
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    const shellFor = (clientWidth: number): Element => {
-      vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(
-        clientWidth,
-      );
-      renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {});
-      return container.querySelector('[data-role="block-shell"]')!;
-    };
-
-    it('draws the wide layout in a column the wide layout fits', () => {
-      expect(shellFor(544).hasAttribute('data-compact')).toBe(false);
-    });
-
-    it('draws the phone’s layout in a column squeezed by a side panel', () => {
-      expect(shellFor(400).getAttribute('data-compact')).toBe('');
-    });
-
-    it('draws the tight layout in a column narrower than any phone', () => {
-      expect(shellFor(244).getAttribute('data-compact')).toBe('tight');
-    });
+  it('judges its own column: the Team activity block is the container its compact and tight classes measure', () => {
+    renderCalls(callsOf([{ callId: 'call-1', status: 'completed' }]), {});
+    const shell = container.querySelector('[data-role="block-shell"]')!;
+    expect(shell.classList).toContain('@container/block');
+    expect(shell.hasAttribute('data-fits-column')).toBe(true);
   });
 
   it('lets the readings of a call row wrap inside the line, a tight column only through its classes', () => {

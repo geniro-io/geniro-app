@@ -35,25 +35,36 @@
  */
 @custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
-/* `compact:` is the phone's layout: below `sm`, or inside a `data-compact` block (a column too narrow for the wide one); `roomy:` is its wide twin. */
+/*
+ * `compact:` is the phone's layout: below `sm`, or inside a `fitsColumn` block
+ * (`@container/block`, marked `data-fits-column`) narrower than 480px; `roomy:`
+ * is its twin, and `tight:` a block narrower than 320px, under any phone.
+ */
 @custom-variant compact {
   @media (width < theme(--breakpoint-sm)) {
     @slot;
   }
-  &:where([data-compact], [data-compact] *) {
+  @container block (width < 480px) {
     @slot;
   }
 }
 
 @custom-variant roomy {
   @media (width >= theme(--breakpoint-sm)) {
-    &:where(:not([data-compact], [data-compact] *)) {
+    &:where(:not([data-fits-column] *)) {
+      @slot;
+    }
+    @container block (width >= 480px) {
       @slot;
     }
   }
 }
 
-@custom-variant tight (&:where([data-compact='tight'], [data-compact='tight'] *));
+@custom-variant tight {
+  @container block (width < 320px) {
+    @slot;
+  }
+}
 
 /*
  * Design tokens live ONE PER THEME in `./themes/`, imported above; this file

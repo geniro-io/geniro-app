@@ -15,7 +15,6 @@ import {
   type RunStatusKind,
 } from './run-status';
 import { useThreadOverride } from './thread-ui-memory';
-import { useBlockFit } from './use-block-fit';
 
 /**
  * Block LIFECYCLE — how a piece of nested work ends, in the transcript fold's
@@ -843,8 +842,8 @@ export function BlockShell({
   flushBody?: boolean;
   /**
    * Draws the phone's layout (`compact:`) while the block is narrower than
-   * `COMPACT_BLOCK_BELOW_PX`, whatever the window is: a thread column squeezed
-   * by a side panel is as narrow as a phone's.
+   * 480px, whatever the window is: a thread column squeezed by a side panel is
+   * as narrow as a phone's (`global.css`).
    */
   fitsColumn?: boolean;
   children: React.ReactNode;
@@ -860,7 +859,6 @@ export function BlockShell({
 )): React.JSX.Element {
   const fold = useWorkFold({ memoryKey, collapsible, defaultOpen });
   const { open, rootRef, jumpToEnd } = fold;
-  const fit = useBlockFit(rootRef, fitsColumn);
   const kindIcon = (
     <span
       className={cn(
@@ -942,10 +940,11 @@ export function BlockShell({
       ref={rootRef}
       data-role="block-shell"
       data-needs-you={needsYou ? '' : undefined}
-      data-compact={
-        fit === 'roomy' ? undefined : fit === 'tight' ? 'tight' : ''
-      }
-      className="group/card relative w-full min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground">
+      data-fits-column={fitsColumn ? '' : undefined}
+      className={cn(
+        'group/card relative w-full min-w-0 overflow-hidden rounded-card bg-card text-[13px] text-foreground',
+        fitsColumn && '@container/block',
+      )}>
       {needsYou ? (
         <span
           aria-hidden="true"

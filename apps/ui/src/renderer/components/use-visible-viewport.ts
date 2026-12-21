@@ -8,18 +8,20 @@ export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
 /** The bottom room a docked actions row takes in the typed field's body, its scroll padding. */
 export const KEYBOARD_ACTIONS_ROOM = '--keyboard-actions-room';
 
-/** The 8px of the surface's ground a docked row draws above itself (`styles/global.css`). */
-const DOCKED_ROW_SHADOW_PX = 8;
+/** The band of the surface's ground a docked row draws above itself (`styles/global.css`). */
+export const KEYBOARD_ACTIONS_LIFT = '--keyboard-actions-lift';
+const KEYBOARD_ACTIONS_LIFT_PX = 8;
 
 /** Marks a surface placed by {@link VISIBLE_VIEWPORT_BOX}: its body keeps the typed field in sight. */
 export const VISIBLE_VIEWPORT_SURFACE = 'data-visible-viewport';
 
 /**
- * Set on the root while the on-screen keyboard is up on a phone: a form's
- * actions row marked `data-keyboard-actions` then docks at the bottom of its
- * body's sight (`styles/global.css`).
+ * Set on the root while the on-screen keyboard is up on a phone and the typed
+ * field's body keeps a line in sight beside its actions row: the row marked
+ * `data-keyboard-actions` then docks at the bottom of that sight
+ * (`styles/global.css`).
  */
-export const SOFT_KEYBOARD_ROOT = 'data-soft-keyboard';
+export const DOCKED_ACTIONS_ROOT = 'data-keyboard-actions-docked';
 
 /**
  * A phone surface fixed to the window, placed over the part of it the
@@ -71,10 +73,22 @@ function caretAtEnd(field: HTMLElement): boolean {
   );
 }
 
+/** The body a docked row sticks in: its nearest scroll container, as `position: sticky` finds it. */
+function stickyBodyOf(row: Element): HTMLElement | null {
+  for (let node = row.parentElement; node !== null; node = node.parentElement) {
+    if (/auto|scroll|hidden/.test(getComputedStyle(node).overflowY)) {
+      return node;
+    }
+  }
+  return null;
+}
+
 /**
  * The room the actions row of the typed field's form takes at the bottom of the
- * body it scrolls in: the row, the 8px drawn above it and the body's own bottom
- * padding, never so much that less than a line of the body stays in sight.
+ * body it docks in: the row, the band drawn above it and the body's own bottom
+ * padding. 0 when no field takes typing, its form has no row or the body would
+ * keep less than a line in sight beside it, where the text matters more and
+ * the row stays in place.
  */
 function actionsRoom(): number {
   const field = document.activeElement;
@@ -85,21 +99,20 @@ function actionsRoom(): number {
   let row: Element | null = null;
   for (
     let node = field.parentElement;
-    node !== null && surface?.contains(node) === true;
+    row === null && node !== null && surface?.contains(node) === true;
     node = node.parentElement
   ) {
-    row ??= node.querySelector('[data-keyboard-actions]');
-    const body = getComputedStyle(node);
-    if (row !== null && /auto|scroll/.test(body.overflowY)) {
-      const room =
-        row.getBoundingClientRect().height +
-        DOCKED_ROW_SHADOW_PX +
-        (parseFloat(body.paddingBottom) || 0);
-      const sight = node.clientHeight - lineOf(getComputedStyle(field));
-      return Math.max(0, Math.min(room, sight));
-    }
+    row = node.querySelector('[data-keyboard-actions]');
   }
-  return 0;
+  const body = row === null ? null : stickyBodyOf(row);
+  if (row === null || body === null || surface?.contains(body) !== true) {
+    return 0;
+  }
+  const room =
+    row.getBoundingClientRect().height +
+    KEYBOARD_ACTIONS_LIFT_PX +
+    (parseFloat(getComputedStyle(body).paddingBottom) || 0);
+  return body.clientHeight - room >= lineOf(getComputedStyle(field)) ? room : 0;
 }
 
 /**
@@ -155,12 +168,14 @@ export function useVisibleViewport(): void {
       return;
     }
     const root = document.documentElement;
-    root.setAttribute(SOFT_KEYBOARD_ROOT, '');
+    root.style.setProperty(KEYBOARD_ACTIONS_LIFT, `${KEYBOARD_ACTIONS_LIFT_PX}px`);
     let frame = 0;
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
-      root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${actionsRoom()}px`);
+      const room = actionsRoom();
+      root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${room}px`);
+      root.toggleAttribute(DOCKED_ACTIONS_ROOT, room > 0);
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
@@ -176,7 +191,8 @@ export function useVisibleViewport(): void {
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
       root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);
-      root.removeAttribute(SOFT_KEYBOARD_ROOT);
+      root.style.removeProperty(KEYBOARD_ACTIONS_LIFT);
+      root.removeAttribute(DOCKED_ACTIONS_ROOT);
     };
   }, [active]);
 }

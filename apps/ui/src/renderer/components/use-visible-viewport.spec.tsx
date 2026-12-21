@@ -61,6 +61,8 @@ afterEach(() => {
   document.documentElement.style.removeProperty('--visible-viewport-top');
   document.documentElement.style.removeProperty('--visible-viewport-height');
   document.documentElement.style.removeProperty('--keyboard-actions-room');
+  document.documentElement.style.removeProperty('--keyboard-actions-lift');
+  document.documentElement.removeAttribute('data-keyboard-actions-docked');
 });
 
 function Probe(): null {
@@ -81,7 +83,10 @@ function mountWith(viewport: FakeViewport): HTMLTextAreaElement {
 }
 
 const marked = (): boolean =>
-  document.documentElement.hasAttribute('data-soft-keyboard');
+  document.documentElement.hasAttribute('data-keyboard-actions-docked');
+
+const rootValue = (name: string): string =>
+  document.documentElement.style.getPropertyValue(name);
 
 const published = (): { top: string; height: string } => ({
   top: document.documentElement.style.getPropertyValue(
@@ -109,7 +114,8 @@ describe('useVisibleViewport', () => {
 
   it('marks the root while the keyboard is up on a phone, for the actions row that docks above it', () => {
     stubDevice({ touch: true, phone: true });
-    const field = mountWith(new FakeViewport());
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
 
     act(() => {
       field.focus();
@@ -155,13 +161,15 @@ describe('useVisibleViewport', () => {
     expect(published()).toEqual({ top: '', height: '' });
   });
 
-  it('stops listening when the app unmounts with the keyboard up', () => {
+  it('stops listening and takes every value back when the app unmounts with the keyboard up', () => {
     stubDevice({ touch: true, phone: true });
     const viewport = new FakeViewport();
-    const field = mountWith(viewport);
+    mountWith(viewport);
+    const field = formIn({ clientHeight: 300 });
     act(() => {
       field.focus();
     });
+    expect(marked()).toBe(true);
 
     act(() => {
       root!.unmount();
@@ -170,6 +178,8 @@ describe('useVisibleViewport', () => {
     expect(viewport.listeners).toBe(0);
     expect(published()).toEqual({ top: '', height: '' });
     expect(marked()).toBe(false);
+    expect(rootValue('--keyboard-actions-room')).toBe('');
+    expect(rootValue('--keyboard-actions-lift')).toBe('');
   });
 
   it.each([
@@ -178,7 +188,8 @@ describe('useVisibleViewport', () => {
   ])('publishes nothing on %s', (_name, touch, phone) => {
     stubDevice({ touch, phone });
     const viewport = new FakeViewport();
-    const field = mountWith(viewport);
+    mountWith(viewport);
+    const field = formIn({ clientHeight: 300 });
 
     act(() => {
       field.focus();
@@ -231,35 +242,65 @@ describe('useVisibleViewport', () => {
     });
 
     expect(room()).toBe(`${40 + 8 + 14}px`);
+    expect(rootValue('--keyboard-actions-lift')).toBe('8px');
   });
 
-  it('leaves a line of the body in sight when the row would take nearly all of it', () => {
+  it.each([
+    ['a line', 62 + 20, true],
+    ['less than a line', 62 + 19, false],
+  ])(
+    'docks the row only while the body keeps %s in sight beside it',
+    (_sight, clientHeight, docks) => {
+      stubDevice({ touch: true, phone: true });
+      mountWith(new FakeViewport());
+      const field = formIn({ clientHeight });
+
+      act(() => {
+        field.focus();
+      });
+
+      expect(marked()).toBe(docks);
+      expect(room()).toBe(docks ? `${40 + 8 + 14}px` : '0px');
+    },
+  );
+
+  it('measures the room again when the focus moves to a field of another form with the keyboard up', () => {
     stubDevice({ touch: true, phone: true });
     mountWith(new FakeViewport());
-    const field = formIn({ clientHeight: 80 });
+    const small = formIn({ clientHeight: 80 });
+    const tall = formIn({ clientHeight: 300 });
+    act(() => {
+      tall.focus();
+    });
+    expect(marked()).toBe(true);
+
+    act(() => {
+      small.focus();
+    });
+    expect([marked(), room()]).toEqual([false, '0px']);
+
+    act(() => {
+      tall.focus();
+    });
+    expect([marked(), room()]).toEqual([true, `${40 + 8 + 14}px`]);
+  });
+
+  it('measures the box the row sticks in, a clipping wrapper inside the body included', () => {
+    stubDevice({ touch: true, phone: true });
+    mountWith(new FakeViewport());
+    const field = formIn({ clientHeight: 300 });
+    const form = field.parentElement!;
+    const wrapper = document.createElement('div');
+    wrapper.style.overflowY = 'hidden';
+    Object.defineProperty(wrapper, 'clientHeight', { value: 40 + 8 + 19 });
+    form.parentElement!.replaceChild(wrapper, form);
+    wrapper.appendChild(form);
 
     act(() => {
       field.focus();
     });
 
-    expect(room()).toBe(`${80 - 20}px`);
-  });
-
-  it('measures the room again when the focus moves to a field of another form with the keyboard up', () => {
-    stubDevice({ touch: true, phone: true });
-    mountWith(new FakeViewport());
-    const first = formIn({ clientHeight: 80 });
-    const second = formIn({ clientHeight: 300 });
-    act(() => {
-      first.focus();
-    });
-    expect(room()).toBe(`${80 - 20}px`);
-
-    act(() => {
-      second.focus();
-    });
-
-    expect(room()).toBe(`${40 + 8 + 14}px`);
+    expect([marked(), room()]).toEqual([false, '0px']);
   });
 
   it('gives the room in a body that still fits, which typing can make scroll', () => {

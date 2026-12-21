@@ -1136,17 +1136,17 @@
 }
 
 /* A form's actions row docks above the on-screen keyboard; its body keeps the caret above it (`use-visible-viewport.ts`). */
-:root[data-soft-keyboard] [data-visible-viewport] [data-keyboard-actions] {
+:root[data-keyboard-actions-docked] [data-visible-viewport] [data-keyboard-actions] {
   position: sticky;
   bottom: 0;
   z-index: 10;
   background-color: var(--color-background);
   box-shadow:
-    0 -8px 0 var(--color-background),
+    0 calc(-1 * var(--keyboard-actions-lift)) 0 var(--color-background),
     0 14px 0 var(--color-background);
 }
 
-:root[data-soft-keyboard]
+:root[data-keyboard-actions-docked]
   [data-visible-viewport]
   :has([data-keyboard-actions]) {
   scroll-padding-bottom: var(--keyboard-actions-room, 0px);

@@ -3217,3 +3217,66 @@ describe('fitName', () => {
     expect(fitName('Chats.spec.tsx', upTo(3))).toBe('….spec.tsx');
   });
 });
+
+describe('ChangesReviewDialog — a comment’s actions above the keyboard', () => {
+  const SCROLLS = /(^|\s)overflow-(?:[xy]-)?(?:auto|scroll|hidden)(\s|$)/;
+
+  /** The boxes between a comment editor's actions row and the feed that a `position: sticky` row would stick in instead. */
+  async function boxesTrappingTheRow(): Promise<string[]> {
+    await press(must('Add a comment on new line 21'));
+    const row = document.querySelector<HTMLElement>(
+      '[data-slot="review-comment-editor"] [data-keyboard-actions]',
+    )!;
+    expect(row).not.toBeNull();
+    const trapping: string[] = [];
+    let node = row.parentElement;
+    while (node !== null && node.getAttribute('data-slot') !== 'review-feed') {
+      if (SCROLLS.test(node.className)) {
+        trapping.push(node.className);
+      }
+      node = node.parentElement;
+    }
+    expect(node).not.toBeNull();
+    return trapping;
+  }
+
+  it('docks in the feed itself, no box between them scrolling or clipping as one', async () => {
+    await mount(screen({ changes: [FILE_A] }));
+
+    expect(await boxesTrappingTheRow()).toEqual([]);
+  });
+
+  it('docks in the feed from inside a pull request’s frame', async () => {
+    const REF: PullRequestRef = {
+      owner: 'acme',
+      repo: 'web',
+      number: 2,
+      url: 'https://github.com/acme/web/pull/2',
+    };
+    await mount(
+      screen({
+        plan: {
+          roots: [
+            {
+              kind: 'pull-request',
+              key: pullRequestRootKey(REF),
+              result: { ref: REF, pullRequest: infoTitled(REF, 'Framed') },
+              answered: true,
+              local: {
+                folder: FOLDER,
+                primary: true,
+                changes: [FILE_A],
+                upstreamBase: null,
+                pullRequest: { repository: 'acme/web', headRefName: 'feat/2' },
+              },
+            },
+          ],
+          omitted: 0,
+          hasPullRequests: true,
+        },
+      }),
+    );
+
+    expect(await boxesTrappingTheRow()).toEqual([]);
+  });
+});

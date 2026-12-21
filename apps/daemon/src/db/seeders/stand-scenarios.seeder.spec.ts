@@ -2316,7 +2316,7 @@ describe('StandScenariosSeeder', () => {
       expect(textOf(reply as Item)).toBe('Notes are ready for review.');
     });
 
-    it('holds four lessons waiting for review, from two threads', async () => {
+    it('holds four lessons waiting for review, from three threads', async () => {
       await seed(['command-center']);
       const lessons = await db.em
         .fork()
@@ -2327,7 +2327,7 @@ describe('StandScenariosSeeder', () => {
         'proposed',
         'proposed',
       ]);
-      expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(2);
+      expect(new Set(lessons.map((lesson) => lesson.sourceRunId)).size).toBe(3);
     });
 
     it('holds a global lesson that refines a project entry, the shape whose Update rule is refused', async () => {
@@ -2344,6 +2344,24 @@ describe('StandScenariosSeeder', () => {
         handle: 'm957',
       });
       expect(entry.projectId).toBe(lesson.projectId);
+    });
+
+    it('draws that lesson as a card in the thread it came from, under the id of its row', async () => {
+      await seed(['command-center']);
+      const lesson = await db.em.fork().findOneOrFail(LessonProposal, {
+        id: `${PREFIX}cc-lesson-bulk-removal`,
+      });
+      const card = (await itemsOf(lesson.sourceRunId)).find(
+        (row) => row.kind === 'lessons',
+      );
+
+      expect(card).toBeDefined();
+      expect(JSON.parse(card!.payload).proposals).toEqual([
+        expect.objectContaining({
+          id: lesson.id,
+          dedup: { verdict: 'refines', handle: 'm957' },
+        }),
+      ]);
     });
 
     it('opens a cursor sign-in notice on the manager chat that nothing has resolved', async () => {

@@ -849,12 +849,40 @@ describe('LessonsCard — a save refused as like other entries', () => {
 });
 
 describe('LessonsCard — a refines or broken-again lesson in memory', () => {
+  const scopeProps = {
+    look: LOOK,
+    outcomes: {},
+    reflection: REFLECTION_FOOTER,
+  };
+
+  async function rerender(
+    props: Partial<LessonsCardProps> & Pick<LessonsCardProps, 'lessons'>,
+  ): Promise<void> {
+    await act(async () => {
+      root!.render(<LessonsCard {...scopeProps} {...props} />);
+    });
+  }
+
+  async function mount(
+    props: Partial<LessonsCardProps> & Pick<LessonsCardProps, 'lessons'>,
+  ): Promise<HTMLDivElement> {
+    ({ root, container } = openRoot());
+    await rerender(props);
+    return container;
+  }
+
+  function menuLabels(): string[] {
+    return [...document.querySelectorAll('[role="option"]')].map(
+      (option) => option.textContent?.trim() ?? '',
+    );
+  }
+
   it('offers Save, never Update rule, once the daemon says the entry it refines is filed in another scope', async () => {
     const onSave = vi.fn(async () => undefined);
     const onUpdateRule = vi.fn(async () => undefined);
     const el = await render({
       lessons: [LESSON_REFINES],
-      otherScope: { [LESSON_REFINES.id]: true },
+      entryScopes: { [LESSON_REFINES.id]: 'other' },
       onSave,
       onUpdateRule,
     });
@@ -869,42 +897,167 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     expect(onUpdateRule).not.toHaveBeenCalled();
   });
 
-  it('swaps a primary Update m12 for a working Save when the daemon answers after the card was drawn', async () => {
-    const onSave = vi.fn(async () => undefined);
-    const props = {
-      look: LOOK,
-      outcomes: {},
-      reflection: REFLECTION_FOOTER,
-      lessons: [LESSON_REFINES],
-      onSave,
-      onUpdateRule: vi.fn(async () => undefined),
-    };
-    ({ root, container } = openRoot());
-    await act(async () => {
-      root!.render(<LessonsCard {...props} />);
-    });
-    expect(primaryButton(container).textContent).toBe('Update m12');
-
-    await act(async () => {
-      root!.render(
-        <LessonsCard {...props} otherScope={{ [LESSON_REFINES.id]: true }} />,
-      );
-    });
-
-    expect(primaryButton(container).textContent).toBe('Save');
-    expect(primaryButton(container).disabled).toBe(false);
-    await press(primaryButton(container));
-    expect(onSave).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps Update rule for an entry the daemon does not flag', async () => {
+  it('keeps Update rule for an entry the daemon confirms is in the lesson’s scope', async () => {
     const el = await render({
       lessons: [LESSON_REFINES],
-      otherScope: { [LESSON_REFINES.id]: false },
+      entryScopes: { [LESSON_REFINES.id]: 'same' },
       onUpdateRule: vi.fn(async () => undefined),
     });
 
     expect(primaryButton(el).textContent).toBe('Update m12');
+  });
+
+  it('offers no Update and no Move up, and takes no press, while the daemon has not said where the entry is filed', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const onUpdateRule = vi.fn(async () => undefined);
+    const onMoveUp = vi.fn(async () => undefined);
+    const el = await mount({
+      lessons: [LESSON_REFINES, LESSON_BROKEN_AGAIN],
+      moveUps: { [LESSON_BROKEN_AGAIN.id]: 'memory_index' },
+      entryScopes: {
+        [LESSON_REFINES.id]: 'checking',
+        [LESSON_BROKEN_AGAIN.id]: 'checking',
+      },
+      onSave,
+      onUpdateRule,
+      onMoveUp,
+    });
+
+    const primaries = [
+      ...el.querySelectorAll<HTMLButtonElement>(
+        '[data-slot="split-button"] > button:first-child',
+      ),
+    ];
+    expect(primaries).toHaveLength(2);
+    for (const primary of primaries) {
+      expect(isBusyButton(primary)).toBe(true);
+      expect(primary.textContent).toBe('Save');
+      await press(primary);
+    }
+    expect(shownText(el)).not.toContain('Update m12');
+    expect(shownText(el)).not.toContain('Move up');
+    for (const trigger of el.querySelectorAll<HTMLButtonElement>(
+      '[aria-label="Choose where it goes"]',
+    )) {
+      await press(trigger);
+    }
+    expect(menuLabels()).toEqual([]);
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onUpdateRule).not.toHaveBeenCalled();
+    expect(onMoveUp).not.toHaveBeenCalled();
+  });
+
+  it('turns the held Save into Update m12 when the daemon confirms the scope, and into a working Save when it does not', async () => {
+    const onUpdateRule = vi.fn(async () => undefined);
+    const onSave = vi.fn(async () => undefined);
+    const lessons = [LESSON_REFINES];
+    const checking = { [LESSON_REFINES.id]: 'checking' as const };
+
+    await mount({ lessons, entryScopes: checking, onSave, onUpdateRule });
+    expect(isBusyButton(primaryButton(container!))).toBe(true);
+    await rerender({
+      lessons,
+      entryScopes: { [LESSON_REFINES.id]: 'same' },
+      onSave,
+      onUpdateRule,
+    });
+    expect(primaryButton(container!).textContent).toBe('Update m12');
+    expect(isBusyButton(primaryButton(container!))).toBe(false);
+    await press(primaryButton(container!));
+    expect(onUpdateRule).toHaveBeenCalledTimes(1);
+
+    await rerender({ lessons, entryScopes: checking, onSave, onUpdateRule });
+    await rerender({
+      lessons,
+      entryScopes: { [LESSON_REFINES.id]: 'other' },
+      onSave,
+      onUpdateRule,
+    });
+    expect(primaryButton(container!).textContent).toBe('Save');
+    expect(isBusyButton(primaryButton(container!))).toBe(false);
+    await press(primaryButton(container!));
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Save, not Update, when the daemon could not be asked', async () => {
+    const el = await render({
+      lessons: [LESSON_REFINES],
+      entryScopes: { [LESSON_REFINES.id]: 'unknown' },
+      onSave: vi.fn(async () => undefined),
+      onUpdateRule: vi.fn(async () => undefined),
+    });
+
+    expect(primaryButton(el).textContent).toBe('Save');
+    expect(isBusyButton(primaryButton(el))).toBe(false);
+    expect(shownText(el)).not.toContain('Update m12');
+  });
+
+  it('holds the Move up of a rule broken again until the scope is confirmed, then offers it', async () => {
+    const onMoveUp = vi.fn(async () => undefined);
+    const lessons = [LESSON_BROKEN_AGAIN];
+    const moveUps = { [LESSON_BROKEN_AGAIN.id]: 'memory_index' as const };
+
+    await mount({
+      lessons,
+      moveUps,
+      entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'checking' },
+      onMoveUp,
+    });
+    expect(shownText(container!)).not.toContain('Move up');
+    await rerender({
+      lessons,
+      moveUps,
+      entryScopes: { [LESSON_BROKEN_AGAIN.id]: 'same' },
+      onMoveUp,
+    });
+
+    expect(primaryButton(container!).textContent).toBe(
+      'Move up to the memory index',
+    );
+  });
+
+  it('draws the held primary of a row layout as a busy Save, never Update', async () => {
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <LessonRow
+          layout="row"
+          lesson={LESSON_REFINES}
+          places={PROJECT_PLACES}
+          moveUp={null}
+          entryScope="checking"
+          onSave={vi.fn(async () => undefined)}
+          onUpdateRule={vi.fn(async () => undefined)}
+        />,
+      );
+    });
+
+    expect(isBusyButton(buttonNamed(container, 'Save'))).toBe(true);
+    expect(() => buttonNamed(container!, 'Update')).toThrow();
+  });
+
+  it('drops the banner of a refused Update once the daemon says the entry is in another scope', async () => {
+    const onUpdateRule = vi
+      .fn<NonNullable<LessonsCardProps['onUpdateRule']>>()
+      .mockRejectedValue(
+        new Error(
+          'The original entry belongs to another scope. Save the rule separately in the intended place.',
+        ),
+      );
+    const lessons = [LESSON_REFINES];
+    const el = await mount({ lessons, onUpdateRule });
+
+    await press(buttonNamed(el, 'Update m12'));
+    expect(shownText(el)).toContain('belongs to another scope');
+
+    await rerender({
+      lessons,
+      onUpdateRule,
+      entryScopes: { [LESSON_REFINES.id]: 'other' },
+    });
+
+    expect(shownText(container!)).not.toContain('belongs to another scope');
+    expect(primaryButton(container!).textContent).toBe('Save');
   });
 
   it('names the similar entries an Update was refused for, and updates again past exactly those', async () => {

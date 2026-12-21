@@ -40,6 +40,15 @@ export type LessonScope = LessonMemoryTarget['scope'];
 export type LessonDedupVerdict = LessonDedup['verdict'];
 export type LessonMoveUpPlace = 'memory_index';
 
+/**
+ * Where the entry a refining or broken-again lesson names is filed against the
+ * scope the lesson aims at, as the daemon says: `same` offers Update rule and
+ * Move up, `other` only Save. Until it answers a card is `checking` and offers
+ * neither, and when it cannot be asked it is `unknown`: Save is always valid,
+ * an Update that would be refused is not.
+ */
+export type LessonEntryScope = 'same' | 'other' | 'checking' | 'unknown';
+
 /** One proposed lesson as the card draws it. */
 export interface LessonView {
   id: string;
@@ -143,11 +152,10 @@ export interface LessonsCardProps {
    */
   moveUps?: Readonly<Record<string, LessonMoveUpPlace | null>> | null;
   /**
-   * The daemon's word per lesson id on whether the entry it names is filed
-   * outside the scope it aims at, which only the daemon can tell; a lesson it
-   * does not name keeps its Update rule.
+   * Whether the entry each lesson names is filed in the scope it aims at,
+   * which only the daemon can tell; a lesson this does not name reads `same`.
    */
-  otherScope?: Readonly<Record<string, boolean>> | null;
+  entryScopes?: Readonly<Record<string, LessonEntryScope>> | null;
   onSave?: (proposalId: string, request: LessonSaveRequest) => Promise<void>;
   onReject?: (proposalId: string, reason: string | null) => Promise<void>;
   onUpdateRule?: (proposalId: string, edit: LessonRuleEdit) => Promise<void>;
@@ -630,7 +638,7 @@ export function LessonsCard({
   places = EVERY_PLACE,
   readDocuments = null,
   moveUps = null,
-  otherScope = null,
+  entryScopes = null,
   onSave,
   onReject,
   onUpdateRule,
@@ -701,7 +709,7 @@ export function LessonsCard({
                 ? (moveUps[lesson.id] ?? null)
                 : moveUpOf(lesson)
             }
-            entryOtherScope={otherScope?.[lesson.id] ?? false}
+            entryScope={entryScopes?.[lesson.id] ?? 'same'}
             readDocuments={readDocuments}
             onSave={onSave}
             onReject={onReject}
@@ -1289,8 +1297,8 @@ function MetaDot(): React.JSX.Element {
 export function LessonRow({
   lesson,
   places,
-  moveUp,
-  entryOtherScope = false,
+  moveUp: offeredMoveUp,
+  entryScope = 'same',
   readDocuments = null,
   source = null,
   onSave,
@@ -1305,8 +1313,8 @@ export function LessonRow({
   lesson: LessonView;
   places: LessonPlaces;
   moveUp: LessonMoveUpPlace | null;
-  /** The entry the lesson names is filed outside the scope it aims at: Update rule would be refused, so only Save is offered. */
-  entryOtherScope?: boolean;
+  /** Where the entry the lesson names is filed; only `same` offers Update rule and Move up, and `checking` holds the primary action. */
+  entryScope?: LessonEntryScope;
   /** How the project's instructions would stand with this lesson's line, where the daemon measured it. */
   instructionsRoom?: LessonInstructionsRoom | null;
   readDocuments?: LessonDocumentsReader | null;
@@ -1322,17 +1330,23 @@ export function LessonRow({
 }): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const namesEntry = namesMemoryEntry(lesson);
+  const entryKnown = !namesEntry || entryScope === 'same';
+  const checking = namesEntry && entryScope === 'checking';
+  const moveUp = entryKnown ? offeredMoveUp : null;
   const refines =
     lesson.dedup.verdict === 'refines' &&
     lesson.target.kind === 'memory' &&
-    !entryOtherScope;
-  const [choice, setChoice] = useState(() =>
-    refines
+    entryKnown;
+  const offered = `${refines ? 'update' : ''}|${moveUp ?? ''}`;
+  const [picked, setPicked] = useState<string | null>(null);
+  const choice =
+    picked ??
+    (refines
       ? UPDATE_CHOICE
       : moveUp !== null
         ? MOVE_UP_CHOICE
-        : targetKey(lesson.target),
-  );
+        : targetKey(lesson.target));
   const [documents, setDocuments] = useState<
     readonly LessonKnowledgeDocument[] | null
   >(null);
@@ -1345,7 +1359,14 @@ export function LessonRow({
   const [request, setRequest] = useState<
     'save' | 'update' | 'moveUp' | 'reject' | null
   >(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{
+    message: string;
+    offered: string;
+  } | null>(null);
+  const error =
+    failure !== null && failure.offered === offered ? failure.message : null;
+  const setError = (message: string | null): void =>
+    setFailure(message === null ? null : { message, offered });
   const vouch = useVouch(setError);
   const titleFilled = useLiveValueFact(titleText, (text) => text.trim() !== '');
   const ruleFilled = useLiveValueFact(ruleText, (text) => text.trim() !== '');
@@ -1491,7 +1512,7 @@ export function LessonRow({
       : action === 'moveUp'
         ? onMoveUp
         : onSave;
-  const primaryBusy = request === action;
+  const primaryBusy = request === action || checking;
   const primaryDisabled =
     !primaryBusy &&
     (busy ||
@@ -1526,7 +1547,7 @@ export function LessonRow({
         onClick={runPrimary}
         onSelect={(next) => {
           vouch.drop();
-          setChoice(next);
+          setPicked(next);
         }}
         onMenuOpen={loadDocuments}>
         {compact && action === 'save' ? 'Save' : outcomeLabel}
@@ -1555,7 +1576,7 @@ export function LessonRow({
               title="The lesson stays waiting here until you save or reject it."
               onClick={() => {
                 vouch.drop();
-                setChoice(wayOut.key);
+                setPicked(wayOut.key);
                 perform('save', wayOut);
               }}>
               {`Save to ${wayOut.label} instead`}
@@ -1732,7 +1753,7 @@ export function LessonRow({
           {lesson.dedup.verdict === 'new' ? null : (
             <>
               <MetaDot />
-              <span>{dedupLabel(lesson.dedup, entryOtherScope)}</span>
+              <span>{dedupLabel(lesson.dedup, entryScope === 'other')}</span>
             </>
           )}
           <MetaDot />
@@ -1851,7 +1872,7 @@ export function LessonRow({
         {lesson.dedup.verdict === 'new' ? null : (
           <>
             <MetaDot />
-            <span>{dedupLabel(lesson.dedup, entryOtherScope)}</span>
+            <span>{dedupLabel(lesson.dedup, entryScope === 'other')}</span>
           </>
         )}
       </div>

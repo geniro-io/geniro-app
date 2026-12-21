@@ -2247,6 +2247,48 @@ function writeCommandCenter(
   patchSeededRun(em, 'stand-cc-migrate', onApp);
 
   writeChat(em, {
+    id: 'stand-cc-lessons',
+    title: 'Clean up the stale worktrees',
+    minutesAgo: 30,
+    cwd: appFolder,
+    agentKind: AgentKind.Codex,
+    items: [
+      say('Remove the stale worktrees of this project in one pass.'),
+      reply('Done: one script removed them and logged every path it removed.'),
+      {
+        kind: 'lessons',
+        payload: {
+          reflectionRunId: fixtureId('stand-cc-reflection'),
+          segmentId: fixtureId('stand-cc-segment-bulk-removal'),
+          agentKind: AgentKind.Codex,
+          model: null,
+          proposals: [
+            {
+              ...lessonProposal(
+                fixtureId('stand-cc-lesson-bulk-removal'),
+                'Run bulk worktree removal as a detached script that logs each path.',
+                'memory',
+                'global',
+                'feedback',
+              ),
+              dedup: { verdict: 'refines', handle: 'm957' },
+            },
+          ],
+          places: {
+            project: true,
+            team: false,
+            projectId: app.id,
+            members: [],
+          },
+          check: null,
+        },
+      },
+      turnComplete(),
+    ],
+  });
+  patchSeededRun(em, 'stand-cc-lessons', onApp);
+
+  writeChat(em, {
     id: 'stand-cc-seed-demo',
     title: 'Seed data for the demo stand',
     minutesAgo: 50,
@@ -2380,7 +2422,7 @@ function writeCommandCenter(
     em,
     {
       id: 'bulk-removal',
-      sourceRunId: 'stand-cc-migrate',
+      sourceRunId: 'stand-cc-lessons',
       sourceTitle: 'Migrate billing webhooks to v2',
       projectId: app.id,
       title:

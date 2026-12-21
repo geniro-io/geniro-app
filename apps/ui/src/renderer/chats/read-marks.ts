@@ -9,6 +9,7 @@ import {
   type TranscriptEntry,
 } from './transcript-groups';
 import { payloadString } from './transcript-payload';
+import { readWakeReason } from './wake-payload';
 
 const KEY_PREFIX = 'geniro.readMark.';
 const INDEX_KEY = `${KEY_PREFIX}index`;
@@ -151,15 +152,27 @@ function isOwnMessage(entry: TranscriptEntry): boolean {
 
 const STANDING_STATUSES = new Set(['running', 'completed']);
 
+/** A note that the lead was told mid-turn that a call finished: the call's own card already says so. */
+function isToldCallFinished(item: ChatItem): boolean {
+  if (item.kind !== 'system' || typeof item.payload !== 'object') {
+    return false;
+  }
+  const told = readWakeReason(
+    (item.payload as { toldWorking?: unknown } | null)?.toldWorking,
+  );
+  return told?.reason === 'finished';
+}
+
 /**
  * Housekeeping, never a message to the reader: a compaction's row or a step
- * taken on the way to its summary, and a row that only records where a turn or
- * a member stands — a completed turn's end, a member's status that is no
- * failure.
+ * taken on the way to its summary, a row that only records where a turn or a
+ * member stands — a completed turn's end, a member's status that is no
+ * failure — and the note that a call the lead started finished.
  */
 function isHousekeeping(item: ChatItem): boolean {
   return (
     (item.kind === 'system' && compactionFacts(item.payload) !== null) ||
+    isToldCallFinished(item) ||
     writtenByCompaction(item.payload) ||
     item.kind === 'turn_complete' ||
     (item.kind === 'status' &&

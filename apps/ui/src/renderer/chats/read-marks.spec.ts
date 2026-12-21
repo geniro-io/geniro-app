@@ -550,6 +550,35 @@ describe('the New messages line over updates to a block the reader saw', () => {
     ).toBe(42);
   });
 
+  it('is none for the note that an old call finished while the lead worked, and stands over the lead’s reply after it', () => {
+    const told = at(20, {
+      kind: 'system',
+      role: null,
+      memberId: 'manager',
+      payload: {
+        severity: 'info',
+        message:
+          'Told this agent that poet finished call-1 while it was working.',
+        toldWorking: {
+          callId: 'call-1',
+          callee: 'poet',
+          reason: 'finished',
+          status: 'completed',
+          result: 'done',
+        },
+      },
+    });
+    const rows = [
+      ...card,
+      said(13, 'opening'),
+      own(14),
+      memberSaid(16, 'more'),
+      told,
+    ];
+    expect(lineAt(rows, 14)).toBeNull();
+    expect(lineAt([...rows, said(29, 'the new reply')], 14)).toBe(29);
+  });
+
   it('stands right before the reply that came after the member wrote into the old card', () => {
     const rows = [
       ...card,

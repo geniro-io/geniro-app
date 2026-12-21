@@ -419,6 +419,7 @@ import {
   readReadingPlace,
   restoreReadingPlace,
 } from './reading-anchor';
+import { keepReadingPlace, keptReadingPlace } from './reading-places';
 import type {
   RecommendationsApplier,
   RecommendationsKeeper,
@@ -9042,6 +9043,10 @@ export function Chats({
       seenThroughRef.current = { runId: activeRunId, seq: 0 };
     }
     seenThroughRef.current.seq = Math.max(seenThroughRef.current.seq, seq);
+    keepReadingPlace(
+      activeRunId,
+      isScrolledToBottom(scroller) ? null : readReadingPlace(scroller),
+    );
   }, []);
   /**
    * Writes what the reader saw and when they stopped seeing it — only while
@@ -9114,6 +9119,10 @@ export function Chats({
     }
     if (live && isOwnMessageRow(row)) {
       newMessagesKeyRef.current = null;
+      if (!followingRef.current) {
+        moveNewFrom(row.seq);
+        return;
+      }
     }
     if (newMessagesKeyRef.current !== null || (!live && inGrace)) {
       return;
@@ -9528,9 +9537,17 @@ export function Chats({
       landOnNewAtRef.current = null;
       return;
     }
+    const kept =
+      activeRunId === null ? undefined : keptReadingPlace(activeRunId);
+    if (kept && restoreReadingPlace(scroller, kept)) {
+      const atTail = isScrolledToBottom(scroller);
+      followingRef.current = atTail;
+      setAboveTail(!atTail);
+      return;
+    }
     followingRef.current = true;
     followTail(scroller);
-  }, [transcriptEntries, active, landOnNewMessages]);
+  }, [transcriptEntries, active, activeRunId, landOnNewMessages]);
   useLayoutEffect(() => {
     syncShown();
   }, [active, syncShown]);

@@ -4212,6 +4212,51 @@ describe('Chats transcript auto-scroll', () => {
       });
     });
 
+    it('takes the line away without moving the text when the reader’s own message lands while they read above the end', async () => {
+      const { container, scroller, emitItem } = await openWithStoredMark(6);
+      const state = { top: 0, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async (viewTop) => {
+        readerGoesTo(scroller, state, 400);
+        const before = viewTop(5);
+
+        await act(async () => {
+          emitItem(msg(7, 'user', 'sent from the phone'));
+        });
+
+        expect(newMessagesLine(container)).toBeNull();
+        expect(viewTop(5)).toBe(before);
+        expect(state.top).toBe(400 - 44);
+      });
+    });
+
+    it('opens a thread shown before, with nothing new in it, where the reader left it rather than at its end', async () => {
+      api.listChats.mockResolvedValue([
+        run1,
+        { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
+      ]);
+      const { container, scroller } = await openWithStoredMark(6);
+      const state = { top: 0, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async (viewTop) => {
+        readerGoesTo(scroller, state, 400);
+        await act(async () => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 250);
+          });
+        });
+        const before = viewTop(5);
+
+        await clickRun(container, 'Second chat');
+        scrollToCalls().mockClear();
+        await clickRun(container, 'My chat');
+
+        expect(newMessagesLine(container)).toBeNull();
+        expect(scrollToCalls()).not.toHaveBeenCalled();
+        expect(viewTop(5)).toBe(before);
+      });
+    });
+
     it('takes the line away once the reader’s own message lands, and draws none for the answer that follows', async () => {
       const { container, emitItem } = await openWithStoredMark(6);
       expect(rowAfterLine(container)).toContain('row 3');

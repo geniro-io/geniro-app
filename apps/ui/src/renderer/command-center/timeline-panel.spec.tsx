@@ -54,7 +54,7 @@ function eventOf(
 function props(over: Partial<TimelinePanelProps> = {}): TimelinePanelProps {
   return {
     events: timelineFixtures(),
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: true,
@@ -684,7 +684,7 @@ describe('TimelinePanel — loading and errors', () => {
   });
 
   it('holds Load older while older events are on their way', () => {
-    const el = render({ loading: true });
+    const el = render({ loadingOlder: true });
 
     const button = el.querySelector<HTMLButtonElement>(
       '[data-slot="timeline-load-older"]',
@@ -696,7 +696,6 @@ describe('TimelinePanel — loading and errors', () => {
   it('says it is loading, and nothing else, before any event has arrived', () => {
     const el = render({
       events: [],
-      loading: true,
       answered: false,
       hasMore: false,
     });

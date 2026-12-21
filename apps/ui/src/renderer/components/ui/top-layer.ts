@@ -1,3 +1,6 @@
+/** `h-auto`: WebKit sizes the popover box's `fit-content` height to nothing (renderer-overlay-primitives). */
+export const TOP_LAYER_PANEL = 'inset-auto m-0 h-auto p-0 text-inherit';
+
 /**
  * Shows a `popover="manual"` element in the browser's top layer, above every
  * stacking context on the page, unless it is there already. Where the platform

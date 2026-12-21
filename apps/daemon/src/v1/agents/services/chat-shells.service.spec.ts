@@ -9,6 +9,8 @@ import type { ChatService } from './chat.service';
 import { ChatShellsService } from './chat-shells.service';
 import type { ItemSeqAllocator } from './item-seq.allocator';
 import type { RunKindRowsCache } from './run-kind-rows.cache';
+import { RunProcessAttribution } from './run-process-attribution.service';
+import { RunProcessReaper } from './run-process-reaper.service';
 
 /**
  * The machine, faked at the two module seams `kill` reads it through — the
@@ -28,9 +30,83 @@ const machine = vi.hoisted(() => ({
     args: string;
     pgid?: number;
     startedAt?: number;
+    /** The run whose tag its environment carries. */
+    run?: string;
   }[],
   signals: [] as { pid: number | undefined; signal: string }[],
+  unreadable: false,
+  /** Only the plain listing fails: the run's reading was taken first. */
+  plainUnreadable: false,
+  /** Pids whose start time reads differently by the signal: reused since the reading. */
+  reused: [] as number[],
 }));
+
+const OWNER = 'owner-test';
+const DAEMON_PID = 9999;
+
+function plainRows() {
+  return machine.processes.map((row) => ({
+    pid: row.pid,
+    ppid: row.ppid,
+    args: row.args,
+    pgid: row.pgid ?? row.pid,
+    uid: 501,
+    tty: null,
+    startedAt: row.startedAt ?? 0,
+  }));
+}
+
+function envOf(run: string | undefined): string {
+  return run === undefined
+    ? 'HOME=/Users/me'
+    : `HOME=/Users/me GENIRO_RUN_ID=${run} GENIRO_RUN_OWNER=${OWNER}`;
+}
+
+/** The real reaper over the real attribution, reading the faked machine. */
+function machineReaper(roots: readonly number[]): RunProcessReaper {
+  const attribution = new RunProcessAttribution(OWNER, {
+    scan: async () =>
+      machine.unreadable
+        ? null
+        : plainRows().map((row, i) => ({
+            ...row,
+            env: envOf(machine.processes[i]?.run),
+          })),
+    selfPid: DAEMON_PID,
+    uid: 501,
+  });
+  return new RunProcessReaper(attribution, {
+    processRoots: () => roots,
+    listUsage: async () =>
+      machine.unreadable
+        ? null
+        : plainRows().map((row) => ({
+            ...row,
+            cpuPercent: 0,
+            rssBytes: 0,
+            elapsedSeconds: null,
+            comm: null,
+          })),
+    uid: 501,
+    selfPid: DAEMON_PID,
+    signal: (pid, signal) => {
+      machine.signals.push({ pid, signal });
+    },
+    startTimes: async (pids) =>
+      new Map(
+        plainRows()
+          .filter((row) => pids.includes(row.pid))
+          .map((row) => [
+            row.pid,
+            machine.reused.includes(row.pid)
+              ? row.startedAt + 60_000
+              : row.startedAt,
+          ]),
+      ),
+    wait: async () => undefined,
+    logger: { log: () => undefined, warn: () => undefined },
+  });
+}
 
 vi.mock('../utils/process-descendants', async (importActual) => ({
   ...(await importActual<object>()),
@@ -40,13 +116,7 @@ vi.mock('../utils/process-descendants', async (importActual) => ({
 vi.mock('../utils/run-process-scan', async (importActual) => ({
   ...(await importActual<object>()),
   scanPlainTable: async () =>
-    machine.processes.map((row) => ({
-      ...row,
-      pgid: row.pgid ?? row.pid,
-      uid: 501,
-      tty: null,
-      startedAt: row.startedAt ?? 0,
-    })),
+    machine.unreadable || machine.plainUnreadable ? null : plainRows(),
 }));
 
 vi.mock('../utils/kill-tree', async (importActual) => ({
@@ -243,6 +313,7 @@ function service(
           return rows;
         },
       } as unknown as RunKindRowsCache,
+      machineReaper(live.roots ?? []),
     ),
     asked,
     written,
@@ -254,6 +325,9 @@ function service(
 beforeEach(() => {
   machine.processes = [];
   machine.signals = [];
+  machine.unreadable = false;
+  machine.plainUnreadable = false;
+  machine.reused = [];
 });
 
 afterEach(() => {
@@ -389,16 +463,14 @@ describe('ChatShellsService.kill', () => {
   /** A detached command's launch, answered at once — claude's and cursor's. */
   const LAUNCH_ANSWERED = { answered: ['call-1'] };
 
-  it('SIGTERMs every process running that command, then SIGKILLs', async () => {
-    // The GROUP and not the pid, and every match rather than the first: a CLI
-    // wraps what it runs, so one command is routinely two rows — here the zsh
-    // preamble cursor puts in front of it and the command itself. Killing the
-    // leaf alone would leave the wrapper holding the terminal.
-    vi.useFakeTimers();
+  it('SIGTERMs the run’s processes running that command and what they started, then SIGKILLs', async () => {
+    // Every pid of the wrapper and its command, each re-confirmed by its start
+    // time: a CLI wraps what it runs, so one command is routinely two rows —
+    // here the zsh preamble cursor puts in front of it and the command itself.
     machine.processes = [
-      { pid: 41, ppid: 1, args: '/bin/zsh -lc -- pnpm dev' },
+      { pid: 41, ppid: 1, args: '/bin/zsh -lc -- pnpm dev', run: 'run-1' },
       { pid: 42, ppid: 41, args: 'pnpm dev' },
-      { pid: 43, ppid: 1, args: 'pnpm build' },
+      { pid: 43, ppid: 1, args: 'pnpm build', run: 'run-1' },
     ];
     const { service: svc } = service(
       [lifecycle(1, 'shell_open', 'call-1')],
@@ -409,26 +481,122 @@ describe('ChatShellsService.kill', () => {
     const answer = await svc.kill('run-1', 'call-1');
 
     expect(answer).toEqual({ killed: true, reason: null });
+    // Asked to stop before being made to — the courtesy every other kill path
+    // here extends, since a `pnpm dev` holds children and writes files.
     expect(machine.signals).toEqual([
       { pid: 41, signal: 'SIGTERM' },
       { pid: 42, signal: 'SIGTERM' },
-    ]);
-    // Asked to stop before being made to — the courtesy every other kill path
-    // here extends, since a `pnpm dev` holds children and writes files.
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(machine.signals.slice(2)).toEqual([
       { pid: 41, signal: 'SIGKILL' },
       { pid: 42, signal: 'SIGKILL' },
     ]);
+  });
+
+  it('never signals a process written alike that is not the run’s own, and keeps the row', async () => {
+    // The twin a Stop once killed: with no recorded group it matched the
+    // command's text across the whole machine — the user's own `pnpm dev` in
+    // a terminal, another thread's.
+    machine.processes = [
+      { pid: 42, ppid: 1, args: 'pnpm dev' },
+      { pid: 52, ppid: 1, args: 'pnpm dev', run: 'run-2' },
+      { pid: 60, ppid: 1, args: 'node server.js', run: 'run-1' },
+    ];
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'call-1')],
+      [{ id: 'call-1', command: 'pnpm dev' }],
+      LAUNCH_ANSWERED,
+    );
+
+    const answer = await svc.kill('run-1', 'call-1');
+
+    expect(machine.signals).toEqual([]);
+    expect(answer).toEqual({
+      killed: false,
+      reason:
+        'geniro could not confirm that the process running this command is this thread’s own, so it stopped nothing — ask the agent to stop it',
+    });
+    expect(written).toEqual([]);
+  });
+
+  it('never signals a confirmed process whose pid names another process by the signal', async () => {
+    machine.processes = [{ pid: 42, ppid: 1, args: 'pnpm dev', run: 'run-1' }];
+    machine.reused = [42];
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'call-1')],
+      [{ id: 'call-1', command: 'pnpm dev' }],
+      LAUNCH_ANSWERED,
+    );
+
+    const answer = await svc.kill('run-1', 'call-1');
+
+    expect(machine.signals).toEqual([]);
+    expect(answer.killed).toBe(false);
+    expect(written).toEqual([]);
+  });
+
+  it('never stops a sibling background command through one line of a script', async () => {
+    machine.processes = [
+      { pid: 41, ppid: 1, args: 'pnpm dev', run: 'run-1' },
+      { pid: 51, ppid: 1, args: 'pnpm dev', run: 'run-1' },
+    ];
+    const { service: svc } = service(
+      [
+        lifecycle(1, 'shell_open', 'call-1'),
+        lifecycle(2, 'shell_open', 'call-2'),
+      ],
+      [
+        { id: 'call-1', command: 'cd web && pnpm dev' },
+        { id: 'call-2', command: 'cd api && pnpm dev' },
+      ],
+      { answered: ['call-1', 'call-2'] },
+    );
+
+    const answer = await svc.kill('run-1', 'call-1');
+
+    expect(machine.signals).toEqual([]);
+    expect(answer.reason).toContain('could not confirm');
+  });
+
+  it('stops nothing and keeps the row when the process table cannot be read', async () => {
+    machine.processes = [{ pid: 42, ppid: 1, args: 'pnpm dev', run: 'run-1' }];
+    machine.unreadable = true;
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'call-1')],
+      [{ id: 'call-1', command: 'pnpm dev' }],
+      LAUNCH_ANSWERED,
+    );
+
+    expect(await svc.kill('run-1', 'call-1')).toEqual({
+      killed: false,
+      reason: 'could not safely read the process table; try again',
+    });
+    expect(machine.signals).toEqual([]);
+    expect(written).toEqual([]);
+  });
+
+  it('keeps the row when the table cannot be read to tell a stopped command from an unconfirmed one', async () => {
+    machine.processes = [{ pid: 42, ppid: 1, args: 'pnpm dev' }];
+    machine.plainUnreadable = true;
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'call-1')],
+      [{ id: 'call-1', command: 'pnpm dev' }],
+      LAUNCH_ANSWERED,
+    );
+
+    expect(await svc.kill('run-1', 'call-1')).toEqual({
+      killed: false,
+      reason: 'could not safely read the process table; try again',
+    });
+    expect(machine.signals).toEqual([]);
+    expect(written).toEqual([]);
   });
 
   it('stops only the background command pressed, not one written alike that its session did not record', async () => {
     // Two `pnpm dev` the agent detached in different folders read the same in
     // the table; the live session recorded which processes each one runs in.
     machine.processes = [
-      { pid: 41, ppid: 1, args: '/bin/zsh -c pnpm dev' },
+      { pid: 41, ppid: 1, args: '/bin/zsh -c pnpm dev', run: 'run-1' },
       { pid: 42, ppid: 41, args: 'pnpm dev' },
-      { pid: 51, ppid: 1, args: '/bin/zsh -c pnpm dev' },
+      { pid: 51, ppid: 1, args: '/bin/zsh -c pnpm dev', run: 'run-1' },
       { pid: 52, ppid: 51, args: 'pnpm dev' },
     ];
     const { service: svc } = service(
@@ -447,7 +615,7 @@ describe('ChatShellsService.kill', () => {
       killed: true,
       reason: null,
     });
-    expect(machine.signals).toEqual([
+    expect(machine.signals.filter((s) => s.signal === 'SIGTERM')).toEqual([
       { pid: 51, signal: 'SIGTERM' },
       { pid: 52, signal: 'SIGTERM' },
     ]);
@@ -455,8 +623,8 @@ describe('ChatShellsService.kill', () => {
 
   it('stops the recorded group of a command whose text is not in the table', async () => {
     // A heredoc: the wrapper takes the line over a descriptor, so nothing in
-    // the table reads as what the agent wrote. The wrapper has gone too, so the
-    // group's id names no live process: only a signal to the group reaches it.
+    // the table reads as what the agent wrote, and `Python` shows no tag. The
+    // wrapper has gone too; the recorded member still anchors the group.
     machine.processes = [{ pid: 42, ppid: 1, pgid: 41, args: 'Python' }];
     const { service: svc } = service(
       [lifecycle(1, 'shell_open', 'call-1')],
@@ -473,7 +641,36 @@ describe('ChatShellsService.kill', () => {
       killed: true,
       reason: null,
     });
-    expect(machine.signals).toEqual([{ pid: 41, signal: 'SIGTERM' }]);
+    expect(machine.signals).toEqual([
+      { pid: 42, signal: 'SIGTERM' },
+      { pid: 42, signal: 'SIGKILL' },
+    ]);
+  });
+
+  it('stops none of a recorded group larger than a run can own', async () => {
+    machine.processes = Array.from({ length: 251 }, (_, i) => ({
+      pid: 1000 + i,
+      ppid: 1,
+      pgid: 1000,
+      args: 'Python',
+    }));
+    const { service: svc, written } = service(
+      [lifecycle(1, 'shell_open', 'call-1')],
+      [{ id: 'call-1', command: "python3 << 'PY'\nprint(1)\nPY" }],
+      {
+        answered: ['call-1'],
+        recordedGroups: {
+          'call-1': [{ pgid: 1000, members: [{ pid: 1000, startedAt: 0 }] }],
+        },
+      },
+    );
+
+    expect(await svc.kill('run-1', 'call-1')).toEqual({
+      killed: false,
+      reason: 'too many processes belong to this thread; stopped none',
+    });
+    expect(machine.signals).toEqual([]);
+    expect(written).toEqual([]);
   });
 
   it('never signals a recorded group whose member is another process by now', async () => {
@@ -503,7 +700,7 @@ describe('ChatShellsService.kill', () => {
     // The row that would have announced the ending is the CLI's own bracket,
     // and the CLI is gone. Without this the command would go on being listed
     // as running by the very fold that just killed it.
-    machine.processes = [{ pid: 42, ppid: 1, args: 'pnpm dev' }];
+    machine.processes = [{ pid: 42, ppid: 1, args: 'pnpm dev', run: 'run-1' }];
     const {
       service: svc,
       written,

@@ -91,6 +91,12 @@ const updateControl = (el: HTMLElement): HTMLButtonElement | null =>
 const searchField = (el: HTMLElement): HTMLElement | null =>
   el.querySelector<HTMLElement>('[data-slot="titlebar-search"]');
 
+const tracks = (el: HTMLElement): string[] =>
+  el
+    .querySelector<HTMLElement>('[data-slot="titlebar"]')!
+    .style.gridTemplateColumns.replace(/\s*,\s*/g, ',')
+    .split(/(?<=\))\s+(?=minmax)/);
+
 describe('TitleBar', () => {
   it('is the window’s drag handle, and still lets its own controls be pressed', () => {
     // The OS strip is hidden, so this row IS the drag handle — a window with no
@@ -123,26 +129,26 @@ describe('TitleBar', () => {
     // green button drawn over what sits beside it. Asserted against the shared
     // constant so a re-measure moves the reservation with it, rather than
     // against a literal this test would simply restate.
-    const titlebar = bar().querySelector<HTMLElement>('[data-slot="titlebar"]');
+    const [clearance] = tracks(bar());
 
     expect(
-      Number.parseFloat(titlebar!.style.paddingLeft),
+      Number.parseFloat(/^minmax\(([\d.]+)px/.exec(clearance!)![1]!),
     ).toBeGreaterThanOrEqual(TRAFFIC_LIGHT_INSET.x + TRAFFIC_LIGHT_WIDTH);
     expect(TITLEBAR_CONTENT_INSET).toBeGreaterThanOrEqual(
       TRAFFIC_LIGHT_INSET.x + TRAFFIC_LIGHT_WIDTH,
     );
   });
 
-  it('is the window’s surface at the title-bar height, with the content inset as its left padding', () => {
-    const titlebar = bar().querySelector<HTMLElement>(
-      '[data-slot="titlebar"]',
-    )!;
+  it('is the window’s surface at the title-bar height, with the content inset as its first track', () => {
+    const el = bar();
+    const titlebar = el.querySelector<HTMLElement>('[data-slot="titlebar"]')!;
     const classes = titlebar.className.split(/\s+/);
 
     expect(classes).toEqual(
-      expect.arrayContaining(['app-drag', 'h-titlebar', 'bg-window']),
+      expect.arrayContaining(['app-drag', 'h-titlebar', 'bg-window', 'grid']),
     );
-    expect(titlebar.style.paddingLeft).toBe(`${TITLEBAR_CONTENT_INSET}px`);
+    expect(tracks(el)[0]).toBe(`minmax(${TITLEBAR_CONTENT_INSET}px,1fr)`);
+    expect(titlebar.style.paddingLeft).toBe('');
   });
 
   it('carries no title text, so the bar names nothing but its controls', () => {
@@ -166,20 +172,38 @@ describe('TitleBar', () => {
     expect(opened).toEqual(['search']);
   });
 
-  it('keeps the search field out of the drag region, centred on the window rather than on the controls', () => {
+  it('keeps the search field out of the drag region, in the middle track rather than over the controls', () => {
     const el = bar({ onOpenSearch: () => undefined });
     const field = searchField(el);
     const classes = (field?.getAttribute('class') ?? '').split(/\s+/);
 
     expect(classes).toEqual(
-      expect.arrayContaining([
-        'app-no-drag',
-        'absolute',
-        'left-1/2',
-        '-translate-x-1/2',
-      ]),
+      expect.arrayContaining(['app-no-drag', 'col-start-2', 'min-w-0']),
     );
+    expect(classes).not.toContain('absolute');
     expect(field?.parentElement?.dataset.slot).toBe('titlebar');
+    expect(tracks(el)[1]).toBe('minmax(0,min(380px,40%))');
+  });
+
+  it('shares the rest of the bar equally between the clearance and the right cluster, and never gives the cluster less than it needs', () => {
+    // The field stands on the window's centre because the two tracks round it
+    // share what it leaves in equal parts; the cluster's track is never narrower
+    // than its content, so a window too narrow for both moves the field aside
+    // instead of running it under "N threads waiting" (measured 60px over it at
+    // 700px wide when the field was placed from the window's centre).
+    const el = bar({
+      onOpenSearch: () => undefined,
+      waiting: <i data-probe="waiting" />,
+    });
+    const [clearance, , cluster] = tracks(el);
+
+    expect(clearance).toMatch(/,1fr\)$/);
+    expect(cluster).toBe('minmax(max-content,1fr)');
+    const cell = el.querySelector<HTMLElement>(
+      '[data-slot="titlebar-cluster"]',
+    );
+    expect(cell?.classList.contains('col-start-3')).toBe(true);
+    expect(cell?.querySelector('[data-probe="waiting"]')).not.toBeNull();
   });
 
   it('fills the search field with the raised block tone, never the window’s own', () => {

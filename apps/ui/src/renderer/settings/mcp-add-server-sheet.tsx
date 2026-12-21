@@ -422,7 +422,9 @@ export function McpAddServerSheet({
         : `Only ${project.name}’s chats and cards get it`;
   const guardedClose = busy ? () => undefined : onClose;
   const actions = (
-    <div className="flex justify-end gap-2">
+    <div
+      data-keyboard-actions={editing === null ? '' : undefined}
+      className="flex justify-end gap-2">
       <Button type="button" variant="ghost" disabled={busy} onClick={onClose}>
         Cancel
       </Button>

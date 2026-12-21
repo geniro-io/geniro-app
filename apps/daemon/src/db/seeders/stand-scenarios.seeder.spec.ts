@@ -88,6 +88,8 @@ import {
   INBOX_ONE_PAGE_RUN_ID,
   INBOX_QUESTION_PAGES_RUN_ID,
   INBOX_TWO_PAGES_RUN_ID,
+  POOL_FIGURES_CALLS,
+  POOL_FIGURES_THREAD,
   RICH_THREAD_RUN_ID,
   STAND_STUB_PROMPTS,
   type StandScenarioName,
@@ -138,6 +140,7 @@ describe('standScenariosFrom', () => {
       'waterfall-figures',
       'large-team-transcript',
       'busy-team-thread',
+      'pool-big-figures',
       'board-states',
       'chat-cards',
       'command-center-feed',
@@ -2076,6 +2079,101 @@ describe('StandScenariosSeeder', () => {
         .fork()
         .findOneOrFail(Run, { id: `${PREFIX}busy-team-thread` });
       expect(run.teamId).toBe('stand-busy-team');
+    });
+  });
+
+  describe('pool-big-figures', () => {
+    const POOL_RUN = fixtureId(POOL_FIGURES_THREAD);
+    const bodyOf = (row: Item): Record<string, unknown> =>
+      JSON.parse(row.payload) as Record<string, unknown>;
+
+    it('writes a team whose three pool members each have three seats', async () => {
+      await seed(['pool-big-figures']);
+
+      const run = await db.em.fork().findOneOrFail(Run, { id: POOL_RUN });
+      expect(
+        readTeamSnapshot(run.teamSnapshot)?.members.map((member) => [
+          member.id,
+          1 + (member.pool?.length ?? 0),
+        ]),
+      ).toEqual([
+        ['lead', 1],
+        ['builder', 3],
+        ['reviewer', 3],
+        ['tester', 3],
+      ]);
+    });
+
+    it('writes one call per entry, each on its own seat and with the clock it names', async () => {
+      await seed(['pool-big-figures']);
+
+      const rows = await itemsOf(POOL_RUN);
+      expect(
+        rows
+          .filter((row) => row.kind === 'call_started')
+          .map((row) => [bodyOf(row).calleeNodeId, bodyOf(row).member]),
+      ).toEqual(POOL_FIGURES_CALLS.map((call) => [call.callee, call.member]));
+      POOL_FIGURES_CALLS.forEach((call, n) => {
+        const statusAt = (status: string): number | undefined =>
+          rows
+            .find(
+              (row) =>
+                row.kind === 'status' &&
+                bodyOf(row).callId === `pool-call-${n}` &&
+                bodyOf(row).status === status,
+            )
+            ?.createdAt.getTime();
+        expect((statusAt('completed') ?? 0) - (statusAt('running') ?? 0)).toBe(
+          call.seconds * 1000,
+        );
+      });
+    });
+
+    it("carries the owner's call: seat 3 of the builder at 436.1k of 1M, $41.57 and 13h 49m 13s", async () => {
+      await seed(['pool-big-figures']);
+
+      const rows = await itemsOf(POOL_RUN);
+      const turn = rows.find(
+        (row) =>
+          row.kind === 'turn_complete' && bodyOf(row).callId === 'pool-call-0',
+      );
+      expect(turn && bodyOf(turn)).toMatchObject({
+        turnModel: 'Sonnet 5.5',
+        turnPoolMember: 3,
+        usage: {
+          costUsd: 41.57,
+          contextTokens: 436_100,
+          contextWindowTokens: 1_000_000,
+        },
+      });
+      expect(POOL_FIGURES_CALLS[0]?.seconds).toBe(13 * 3600 + 49 * 60 + 13);
+    });
+  });
+
+  describe('pool-big-figures, the seat with no model', () => {
+    it('reports a turn on seat 3 of the tester that names no model, and gives the tester none either', async () => {
+      await seed(['pool-big-figures']);
+
+      const run = await db.em
+        .fork()
+        .findOneOrFail(Run, { id: fixtureId(POOL_FIGURES_THREAD) });
+      const tester = readTeamSnapshot(run.teamSnapshot)?.members.find(
+        (member) => member.id === 'tester',
+      );
+      expect([
+        tester?.model,
+        ...(tester?.pool ?? []).map((seat) => seat.model),
+      ]).toEqual([undefined, undefined, undefined]);
+      const rows = await itemsOf(fixtureId(POOL_FIGURES_THREAD));
+      const turn = rows.find(
+        (row) =>
+          row.kind === 'turn_complete' &&
+          (JSON.parse(row.payload) as { callId?: string }).callId ===
+            `pool-call-${POOL_FIGURES_CALLS.length - 1}`,
+      );
+      const body = JSON.parse(turn?.payload ?? '{}') as Record<string, unknown>;
+      expect(body.turnPoolMember).toBe(3);
+      expect(body).not.toHaveProperty('turnModel');
     });
   });
 

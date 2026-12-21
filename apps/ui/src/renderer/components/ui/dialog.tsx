@@ -7,7 +7,13 @@ import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
-import { phoneBackSettling, usePhoneBackEntry } from '../use-phone-back-entry';
+import {
+  FULL_SCREEN_BACK_OWNER,
+  phoneBackSettling,
+  usePhoneBackEntry,
+  usePhoneBackHold,
+} from '../use-phone-back-entry';
+import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { Button } from './button';
 import { pushEscapeLayer } from './escape-layers';
 import { FOCUSABLE_SELECTOR, trapTab } from './focus-trap';
@@ -25,9 +31,6 @@ import { cn } from './utils';
 export const VIEWER_HEADER_BUTTON_CLASS = 'size-[44px] [&>svg]:size-[20px]';
 /** The glyph inside it, set on the glyph itself: a classless one takes the button's own icon size. */
 export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
-
-/** The history-entry owner of a full-screen dialog (see `usePhoneBackEntry`). */
-const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 
 const KEEP_OPEN = (): void => undefined;
 
@@ -180,11 +183,10 @@ export function Dialog({
    * A request of the dialog's own is on its way, so closing it now would lose
    * the answer. The ✕ is held like a busy button (dimmed, `aria-disabled`,
    * still focusable and the same size), and Escape, a backdrop press and a
-   * press on the phone's tab bar close nothing until it is false again. It
-   * holds only what this dialog closes itself: a viewer's own history entry
-   * (or the one of a dialog inside a viewer) is not popped while held, but the
-   * platform's Back on a phone still leaves the page under an ordinary dialog
-   * and takes the dialog with it when that page unmounts.
+   * press on the phone's tab bar close nothing until it is false again. On a
+   * page with its own history entry (an open thread, a Settings section, a
+   * sheet, a viewer) the platform's Back closes nothing either, up to
+   * `HELD_BACKS` times (`usePhoneBackHold`).
    */
   closeHeld?: boolean;
 }): React.JSX.Element | null {
@@ -194,6 +196,7 @@ export function Dialog({
   const isViewer = fullScreen || viewer;
   const [leaving, setLeaving] = React.useState(false);
   const holdsEntry = open && dismissible && (isViewer || insideViewer);
+  usePhoneBackHold(open && closeHeld);
   const closeIfFree = closeHeld ? KEEP_OPEN : onClose;
   const close = usePhoneBackEntry(
     FULL_SCREEN_BACK_OWNER,
@@ -284,7 +287,7 @@ export function Dialog({
       // gives it to the app's content.
       if (opener?.isConnected) {
         opener.focus();
-      } else if (openerGone !== null) {
+      } else if (openerGone?.isConnected) {
         openerGone.focus();
       } else {
         focusHomeIfLost();
@@ -317,6 +320,7 @@ export function Dialog({
         label === undefined && title !== undefined ? titleId : undefined
       }
       data-covers-browser={coversBrowser ? '' : undefined}
+      data-visible-viewport={tabBarShown ? undefined : ''}
       data-leaving={leaving ? '' : undefined}
       className={cn(
         // Electron's title-bar drag region still intercepts native presses
@@ -330,11 +334,21 @@ export function Dialog({
         !isViewer &&
           'h-full px-[16px] py-[max(16px,var(--window-controls-top,0px))]',
         limitedByTabBar && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        !tabBarShown && VISIBLE_VIEWPORT_BOX,
         viewer &&
           !fullScreen &&
           limitedByTabBar &&
           'max-sm:pb-[max(1rem,var(--window-controls-top,0px))]',
       )}
+      onMouseDown={(event) => {
+        const target = event.target as Node;
+        if (
+          event.currentTarget.contains(target) &&
+          !cardRef.current?.contains(target)
+        ) {
+          event.preventDefault();
+        }
+      }}
       onClick={dismissible && !closeHeld ? close : undefined}>
       <div
         className={cn('absolute inset-0 bg-overlay', leaving && 'opacity-0')}

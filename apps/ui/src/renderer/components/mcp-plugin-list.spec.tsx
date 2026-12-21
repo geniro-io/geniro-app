@@ -267,3 +267,167 @@ describe('McpPluginList', () => {
     ).toBe(false);
   });
 });
+
+describe('McpPluginList — where keyboard focus goes', () => {
+  const REGION = {
+    name: 'REGION',
+    title: 'Region',
+    description: null,
+    options: null,
+    required: true,
+    defaultValue: 'eu',
+  };
+
+  function twoServers(copied: string | null): AgentMcpPlugin {
+    const [first] = plugin().servers;
+    return plugin({
+      servers: [
+        { ...first!, copiedAs: copied === 'datadog' ? 'datadog' : null },
+        { ...first!, name: 'other', copiedAs: null },
+      ],
+    });
+  }
+
+  function land(plugins: AgentMcpPlugin[], onAdd: AddPluginServer): void {
+    act(() => {
+      root?.render(<McpPluginList plugins={plugins} onAdd={onAdd} />);
+    });
+  }
+
+  function copiedPlugin(
+    overrides: Partial<AgentMcpPlugin> = {},
+  ): AgentMcpPlugin {
+    const [first] = plugin().servers;
+    return plugin({
+      servers: [{ ...first!, copiedAs: 'datadog' }],
+      ...overrides,
+    });
+  }
+
+  it('keeps focus in the row, on its status, once the copied server replaces Add', async () => {
+    const pending = unsettled<string | null>();
+    const onAdd = vi.fn<AddPluginServer>(() => pending.promise);
+    const view = render([plugin()], onAdd);
+    const add = button(view, 'Add');
+    add.focus();
+    act(() => add.click());
+
+    land([copiedPlugin()], onAdd);
+    await act(async () => pending.settle(null));
+
+    const status = view.querySelector<HTMLElement>('[role="status"]');
+    expect(status?.textContent).toContain('in config as datadog');
+    expect(document.activeElement).toBe(status);
+  });
+
+  it('leaves focus where the user moved it while the server was being copied', async () => {
+    const pending = unsettled<string | null>();
+    const onAdd = vi.fn<AddPluginServer>(() => pending.promise);
+    const view = render([twoServers(null)], onAdd);
+    const [first, second] = [...view.querySelectorAll('button')].filter(
+      (b) => b.textContent?.trim() === 'Add',
+    );
+    first!.focus();
+    act(() => first!.click());
+    second!.focus();
+
+    land([twoServers('datadog')], onAdd);
+    await act(async () => pending.settle(null));
+
+    expect(document.activeElement).toBe(second);
+  });
+
+  it('puts focus on the status after a copy made through the form', async () => {
+    const pending = unsettled<string | null>();
+    const onAdd = vi.fn<AddPluginServer>(() => pending.promise);
+    const view = render([plugin({ variables: [REGION] })], onAdd);
+    act(() => button(view, 'Add').click());
+    const submit = view.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    )!;
+    submit.focus();
+    act(() => submit.click());
+
+    land([copiedPlugin({ variables: [REGION] })], onAdd);
+    await act(async () => pending.settle(null));
+
+    const status = view.querySelector<HTMLElement>('[role="status"]');
+    expect(status?.textContent).toContain('in config as datadog');
+    expect(document.activeElement).toBe(status);
+  });
+
+  it('keeps focus on the form’s Add when the daemon refuses the copy', async () => {
+    const pending = unsettled<string | null>();
+    const onAdd = vi.fn<AddPluginServer>(() => pending.promise);
+    const view = render([plugin({ variables: [REGION] })], onAdd);
+    act(() => button(view, 'Add').click());
+    const submit = view.querySelector<HTMLButtonElement>(
+      'button[type="submit"]',
+    )!;
+    submit.focus();
+    act(() => submit.click());
+
+    await act(async () => pending.settle('mcp.json already has that server'));
+
+    expect(document.activeElement).toBe(submit);
+  });
+
+  it('does not pull focus to the status when the copy it was refused shows up later', async () => {
+    const pending = unsettled<string | null>();
+    const onAdd = vi.fn<AddPluginServer>(() => pending.promise);
+    const view = render([plugin()], onAdd);
+    button(view, 'Add').focus();
+    act(() => button(view, 'Add').click());
+    await act(async () => pending.settle('mcp.json already has that server'));
+
+    land([copiedPlugin()], onAdd);
+
+    expect(view.querySelector('[role="status"]')?.textContent).toContain(
+      'in config as datadog',
+    );
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('moves focus into the form when Add opens it, instead of dropping it to the page', () => {
+    const view = render([plugin({ variables: [REGION] })], vi.fn());
+    const add = button(view, 'Add');
+    add.focus();
+
+    act(() => add.click());
+
+    const form = view.querySelector('form')!;
+    expect(document.activeElement).not.toBe(document.body);
+    expect(form.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).not.toBe(form);
+  });
+
+  it('puts focus on the form itself where a field would raise a touch screen’s keyboard', () => {
+    const matchMedia = vi.fn(() => ({ matches: true }) as MediaQueryList);
+    vi.stubGlobal('matchMedia', matchMedia);
+    try {
+      const view = render([plugin({ variables: [REGION] })], vi.fn());
+      const add = button(view, 'Add');
+      add.focus();
+
+      act(() => add.click());
+
+      const form = view.querySelector('form')!;
+      expect(document.activeElement).toBe(form);
+      expect(form.getAttribute('aria-label')).toBe('Add datadog');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('gives focus back to Add when the form is cancelled', () => {
+    const view = render([plugin({ variables: [REGION] })], vi.fn());
+    act(() => button(view, 'Add').click());
+    const cancel = button(view, 'Cancel');
+    cancel.focus();
+
+    act(() => cancel.click());
+
+    expect(view.querySelector('form')).toBeNull();
+    expect(document.activeElement).toBe(button(view, 'Add'));
+  });
+});

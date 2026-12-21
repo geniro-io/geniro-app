@@ -208,6 +208,11 @@ describe('the times on an opened team call', () => {
 
     expect(container.querySelector('[data-slot="call-steps-list"]')).toBeNull();
     expect(lastActivity()).toBe('Last activity 1h ago');
+    expect(
+      container.querySelector('[data-slot="call-last-activity"]')?.parentElement
+        ?.className,
+      'in a column too narrow for both it goes under the label, never past the card',
+    ).toContain('flex-wrap');
   });
 
   it('leaves the work of an agent it called out of its own last activity', async () => {

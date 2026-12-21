@@ -197,7 +197,8 @@ export function ScheduleEditor({
   return (
     <Dialog
       open
-      onClose={saving ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={saving}
       fullScreen={phone}
       title={title}
       className="max-w-[540px]">
@@ -243,7 +244,9 @@ export function ScheduleEditor({
 
         {failure === null ? null : <ErrorText>{failure}</ErrorText>}
 
-        <div className="flex items-center justify-end gap-[8px] border-t border-border pt-[11px]">
+        <div
+          data-keyboard-actions=""
+          className="flex items-center justify-end gap-[8px] border-t border-border pt-[11px]">
           <Button
             type="button"
             variant="ghost"

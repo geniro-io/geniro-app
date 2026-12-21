@@ -63,7 +63,8 @@ export function ConfirmDialog({
   return (
     <Dialog
       open={open}
-      onClose={busy ? () => undefined : onCancel}
+      onClose={onCancel}
+      closeHeld={busy}
       title={title}
       className={className}>
       <div className="flex flex-col">

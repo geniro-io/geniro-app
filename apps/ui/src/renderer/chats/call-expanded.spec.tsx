@@ -231,6 +231,9 @@ describe('an opened call row', () => {
     expect(showWhole.className).toContain('bg-accent');
     expect(showWhole.className).toContain('h-control');
     expect(showWhole.querySelector('svg')).not.toBeNull();
+    expect(showWhole.className).toContain('max-w-full');
+    const label = showWhole.querySelector('span.truncate');
+    expect(label?.textContent).toBe('Show the whole conversation');
 
     act(() =>
       container

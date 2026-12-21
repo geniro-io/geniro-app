@@ -14,7 +14,7 @@ import type { WaitState } from '../chats/waiting';
 import { autopilotResumesAt } from '../components/autopilot-mark';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { DataState, LoadingState } from '../components/load-state';
+import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { focusOnNothing } from '../components/ui/return-focus';
 import {
@@ -770,7 +770,13 @@ export function Tasks({
           }>
           {() => (
             <>
-              {board.loading && board.tasks.length === 0 ? (
+              {board.tasksError !== null ? (
+                <LoadFailed
+                  what="your tasks"
+                  message={board.tasksError}
+                  onRetry={board.refreshTasks}
+                />
+              ) : board.loading && board.tasks.length === 0 ? (
                 <div className="flex min-h-0 flex-1 gap-[12px] overflow-hidden px-[16px] pt-[12px]">
                   {BOARD_COLUMNS.slice(0, 3).map((status) => (
                     <BoardColumnSkeleton

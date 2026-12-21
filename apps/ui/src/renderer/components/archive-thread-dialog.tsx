@@ -533,6 +533,8 @@ function linkedTasksKnown(
 /** What `useArchiveThread` hands its screen: the opener and the dialog to draw. */
 export interface ArchiveThreadFlow {
   ask: (target: ArchiveTarget) => void;
+  /** Takes back the question about this thread, unless its archive is already on its way: the screen it was asked from has closed. */
+  dismissFor: (threadId: string) => void;
   dialog: React.JSX.Element;
 }
 
@@ -811,6 +813,11 @@ export function useArchiveThread({
 
   return {
     ask,
+    dismissFor: (threadId) => {
+      if (!busy && targetId === threadId) {
+        setTarget(null);
+      }
+    },
     dialog: (
       <ArchiveThreadDialog
         target={target}

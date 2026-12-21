@@ -7,6 +7,7 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
 import { registerOverlayCloser } from './overlay-closers';
+import * as backEntry from './use-phone-back-entry';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -64,6 +65,37 @@ describe('BottomTabBar', () => {
 
     expect(order).toEqual(['close', 'navigate more']);
     unregister();
+  });
+
+  it('drops the Back step of every picked sheet as it switches view, whose entry becomes the next view’s', () => {
+    const forget = vi.spyOn(backEntry, 'forgetSheetSteps');
+    const el = render('chats');
+
+    act(() => {
+      tabNamed(el, 'Tasks').click();
+    });
+
+    expect(forget).toHaveBeenCalledTimes(1);
+    forget.mockRestore();
+  });
+
+  it('gives the view it switches to an entry over the open page, and none for the tab on show pressed again', () => {
+    const push = vi.spyOn(backEntry, 'pushViewOverPage');
+    const order: string[] = [];
+    push.mockImplementation(() => order.push('push'));
+    const el = render('chats', {
+      onNavigate: (next) => order.push(`navigate ${next}`),
+    });
+
+    act(() => {
+      tabNamed(el, 'Chats').click();
+    });
+    act(() => {
+      tabNamed(el, 'Tasks').click();
+    });
+
+    expect(order).toEqual(['navigate chats', 'push', 'navigate tasks']);
+    push.mockRestore();
   });
 
   it('offers exactly five tabs in order, each with its visible label', () => {
@@ -218,6 +250,50 @@ describe('BottomTabBar — typed input in an open window', () => {
       expect(document.body.textContent).toContain('Leave without saving?');
       expect(close).not.toHaveBeenCalled();
       expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      unregister();
+    }
+  });
+
+  it('takes back Leave without saving? once the window holding typed input closes, as when Back leaves its page', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    let unregistered = false;
+    try {
+      const el = render('chats', { onNavigate });
+      act(() => {
+        tabNamed(el, 'Tasks').click();
+      });
+      expect(document.body.textContent).toContain('Leave without saving?');
+
+      act(() => {
+        unregister();
+        unregistered = true;
+      });
+
+      expect(document.body.textContent).not.toContain('Leave without saving?');
+      expect(onNavigate).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      if (!unregistered) {
+        unregister();
+      }
+    }
+  });
+
+  it('keeps Leave without saving? while the window holding typed input stays open', () => {
+    const unregister = registerOverlayCloser(vi.fn(), () => true);
+    try {
+      const el = render('chats');
+      act(() => {
+        tabNamed(el, 'Tasks').click();
+      });
+      act(() => {
+        registerOverlayCloser(vi.fn())();
+      });
+
+      expect(document.body.textContent).toContain('Leave without saving?');
     } finally {
       unregister();
     }

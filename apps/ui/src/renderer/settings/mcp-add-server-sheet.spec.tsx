@@ -115,6 +115,12 @@ describe('McpAddServerSheet — its container', () => {
     expect(buttonNamed('Add server')).toBeDefined();
   });
 
+  it('docks Cancel and Add server above the on-screen keyboard in the dialog', async () => {
+    await renderSheet();
+    const row = document.querySelector('[data-keyboard-actions]');
+    expect(row?.contains(buttonNamed('Add server') ?? null)).toBe(true);
+  });
+
   it('puts focus in the Name field as it opens', async () => {
     await renderSheet();
     expect(document.activeElement).toBe(fieldOf('#mcp-server-name'));
@@ -135,6 +141,7 @@ describe('McpAddServerSheet — its container', () => {
     });
     expect(document.querySelector('[data-slot="side-sheet"]')).not.toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[data-keyboard-actions]')).toBeNull();
   });
 });
 

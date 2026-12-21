@@ -1,5 +1,5 @@
 import { TerminalIcon } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { CopyButton } from '../components/copy-button';
 import { ErrorText } from '../components/error-text';
@@ -7,6 +7,8 @@ import { stripAnsi } from '../components/ui/ansi';
 import { AnsiText } from '../components/ui/ansi-text';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { FOCUSABLE_SELECTOR } from '../components/ui/focus-trap';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Spinner } from '../components/ui/spinner';
 import { useSecondNow } from '../components/use-second-tick';
 import { formatElapsed } from './live-row';
@@ -66,18 +68,37 @@ export function ShellOutputDialog({
   const stopping = callId !== null && stoppingIds.has(callId);
   const live = shell?.status === 'running';
   const now = useSecondNow(shell !== null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const wasLive = useRef(live);
+
+  useLayoutEffect(() => {
+    const ended = wasLive.current && !live;
+    wasLive.current = live;
+    if (!ended || !focusOnNothing(document.activeElement)) {
+      return;
+    }
+    bodyRef.current
+      ?.closest('[role="dialog"]')
+      ?.querySelector('[data-slot="dialog-title"]')
+      ?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
+      ?.focus({ preventScroll: true });
+  }, [live]);
+
+  useEffect(() => {
+    // Blank between commands only: a poll, or the command settling, refreshes
+    // what is on screen.
+    setText('');
+    setTruncated(false);
+    setReason(null);
+    setError(null);
+    setPinned(true);
+  }, [callId]);
 
   useEffect(() => {
     if (callId === null) {
       return;
     }
     let cancelled = false;
-    // Blank between commands only: a poll refreshes what is on screen.
-    setText('');
-    setTruncated(false);
-    setReason(null);
-    setError(null);
-    setPinned(true);
     const read = async (): Promise<void> => {
       setLoading(true);
       try {
@@ -127,7 +148,7 @@ export function ShellOutputDialog({
     return null;
   }
 
-  const statusParts = live
+  const [state = '', ...details] = live
     ? [
         'running',
         formatElapsed(now - Date.parse(shell.startedAt)),
@@ -163,24 +184,40 @@ export function ShellOutputDialog({
       setStoppingIds((held) => withoutId(held, stopped));
     }
   };
-  const shownError = error ?? (callId === null ? null : stopErrors.get(callId));
+  const shownError =
+    error ?? (callId === null || !live ? null : stopErrors.get(callId));
 
   return (
     <Dialog
       open
       onClose={onClose}
       title={
-        <span className="flex min-w-0 flex-1 items-center gap-[8px]">
+        <span className="flex min-w-0 flex-1 items-center gap-x-[8px] max-sm:flex-wrap">
           <TerminalIcon
             aria-hidden="true"
             className="size-[14px] shrink-0 text-muted-foreground"
           />
-          <span className="min-w-0 truncate font-mono text-[13px] font-medium text-foreground">
+          <span className="min-w-0 truncate font-mono text-[13px] font-medium text-foreground max-sm:flex-1 max-sm:basis-0">
             {shell.command}
           </span>
           <CopyButton text={shell.command} label="Copy the command" />
-          <span className="min-w-0 truncate text-[12px] font-normal whitespace-nowrap text-muted-foreground">
-            {statusParts.join(' · ')}
+          <span
+            aria-hidden="true"
+            className="hidden h-0 basis-full max-sm:block"
+          />
+          <span className="flex min-w-0 text-[12px] font-normal whitespace-nowrap text-muted-foreground sm:shrink-0 max-sm:block max-sm:flex-1 max-sm:basis-0 max-sm:pl-[22px] max-sm:whitespace-normal">
+            <span className="shrink-0">{state}</span>
+            {details.length === 0 ? null : (
+              <span className="min-w-0 truncate max-sm:overflow-visible max-sm:whitespace-normal">
+                <span className="whitespace-pre"> · </span>
+                {details.map((part, at) => (
+                  <Fragment key={part}>
+                    {at === 0 ? null : ' · '}
+                    <span className="whitespace-nowrap">{part}</span>
+                  </Fragment>
+                ))}
+              </span>
+            )}
           </span>
           {live && onStop !== undefined ? (
             <Button
@@ -196,7 +233,7 @@ export function ShellOutputDialog({
         </span>
       }
       className="w-full max-w-[640px]">
-      <div className="flex min-w-0 flex-col gap-[8px]">
+      <div ref={bodyRef} className="flex min-w-0 flex-col gap-[8px]">
         {shell.description === null ? null : (
           <p className="m-0 text-[12px] text-muted-foreground">
             {shell.description}

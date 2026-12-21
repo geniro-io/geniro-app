@@ -11,6 +11,11 @@
  * instead of silently drifting from a hand-written copy.
  */
 
+import {
+  type CommitAttributionSettings,
+  DEFAULT_COMMIT_ATTRIBUTION,
+} from './commit-identity';
+import type { CommitPerson } from './commit-trailers';
 import type { RemoteAccessState } from './remote';
 import type { SearchModelFailureReason } from './search-model';
 import type { MenuCommand } from './shortcuts';
@@ -442,6 +447,9 @@ export const DEFAULT_MEMORY: MemorySettings = {
   nativeMemoryOff: false,
 };
 
+export type { CommitAttributionSettings } from './commit-identity';
+export { DEFAULT_COMMIT_ATTRIBUTION } from './commit-identity';
+
 /** The bridges a code-mode script may call beyond the Geniro tools. */
 export interface CodeModeBridgesSettings {
   /** The `fs` namespace: read, list, glob and grep over the chat's folders. */
@@ -823,6 +831,13 @@ export interface Settings {
   /** Whether search also matches by meaning. See {@link SemanticSearchSettings}. */
   semanticSearch: SemanticSearchSettings;
   /**
+   * How team members mark the commits their agents make, and the templates of
+   * the name and address. Pushed to the daemon with the app settings copy; a
+   * team run snapshots it when it is created, under a project's or a team's own
+   * mode. TWIN of the daemon's `CommitAttributionSettingsSchema`.
+   */
+  commitAttribution: CommitAttributionSettings;
+  /**
    * When the daemon warns about a thread's processes eating memory, the system
    * running short of memory, or the Data volume running short of space. Owned
    * here (settings.json) and pushed to every daemon this app starts; the
@@ -1115,6 +1130,7 @@ export function runSettingsOf(
 /** The setting objects {@link GeniroApi.patchSettings} merges one level deep. */
 export const NESTED_SETTINGS_KEYS = [
   'codeModeBridges',
+  'commitAttribution',
   'memory',
   'knowledge',
   'lessons',
@@ -1182,6 +1198,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lessons: DEFAULT_LESSONS,
   knowledge: DEFAULT_KNOWLEDGE,
   semanticSearch: DEFAULT_SEMANTIC_SEARCH,
+  commitAttribution: DEFAULT_COMMIT_ATTRIBUTION,
   resourceAlerts: DEFAULT_RESOURCE_ALERTS,
   archiveRetentionDays: null,
   toolCallLogRetentionDays: DEFAULT_TOOL_CALL_LOG_RETENTION_DAYS,
@@ -1848,6 +1865,39 @@ export interface GitChanges {
    * upstream base, the fork point or HEAD. Null when the list could not be read.
    */
   baseSha: string | null;
+}
+
+/** How a commit's signature read (`%G?`): `none` unsigned, `unknown` signed but not checked here. */
+export type CommitSignature = 'good' | 'bad' | 'unknown' | 'none';
+
+/** One commit as the commits list draws it. */
+export interface CommitEntry {
+  sha: string;
+  authorName: string;
+  authorEmail: string;
+  /** ISO time the commit was made (the committer's date). */
+  committedAt: string;
+  subject: string;
+  /** The `Co-authored-by` lines with an address, in order: a CLI's model line included. */
+  coAuthors: CommitPerson[];
+  /** The `Geniro-Agent` line's value, when the member's commits carry one. */
+  agentLine: string | null;
+  signature: CommitSignature;
+}
+
+/** The most commits one listing returns; past it {@link CommitList.truncated} is set. */
+export const COMMITS_MAX = 500;
+
+export interface CommitList {
+  commits: CommitEntry[];
+  truncated: boolean;
+  unavailableReason: string | null;
+}
+
+/** A hosted pull request's commits, read through the user's `gh` or `glab`. */
+export interface PullRequestCommits extends CommitList {
+  ref: PullRequestRef;
+  access?: PullRequestAccess;
 }
 
 /** The most lines one {@link GeniroApi.readFileLines} call returns. */
@@ -2736,6 +2786,16 @@ export interface GeniroApi {
     refs: readonly PullRequestRef[],
   ): Promise<PullRequestChanges[]>;
   /**
+   * The commits a folder holds past `baseSha` (the base its changes are
+   * measured against), newest first, at most {@link COMMITS_MAX}. Read-only;
+   * never rejects.
+   */
+  listCommits(dir: string, baseSha: string): Promise<CommitList>;
+  /** A hosted pull request's commits, one entry per ref, in order; never rejects. */
+  getPullRequestCommits(
+    refs: readonly PullRequestRef[],
+  ): Promise<PullRequestCommits[]>;
+  /**
    * Show one of the daemon's own files in Finder — the debug log.
    *
    * Deliberately narrow: it REVEALS (selects in a file manager) rather than
@@ -3070,6 +3130,8 @@ export const IPC = {
   carryChangesToBranch: 'geniro:carryChangesToBranch',
   getPullRequestsByRef: 'geniro:getPullRequestsByRef',
   getPullRequestChanges: 'geniro:getPullRequestChanges',
+  listCommits: 'geniro:listCommits',
+  getPullRequestCommits: 'geniro:getPullRequestCommits',
   revealPath: 'geniro:revealPath',
   showInFinder: 'geniro:showInFinder',
   getAppStorage: 'geniro:getAppStorage',

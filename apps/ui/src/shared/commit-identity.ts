@@ -1,0 +1,286 @@
+/**
+ * TWIN PARSER: `apps/daemon/src/v1/agents/utils/commit-identity.ts`.
+ *
+ * The lines a team member's commits carry, built as the daemon builds them for
+ * the member's process: the Settings preview shows them and the commits list
+ * maps a commit's address back to its member. Both copies run
+ * `apps/daemon/src/v1/agents/__tests__/commit-identity-cases.json`.
+ */
+
+export const COMMIT_ATTRIBUTION_MODES = ['off', 'coauthor', 'author'] as const;
+export type CommitAttributionMode = (typeof COMMIT_ATTRIBUTION_MODES)[number];
+
+export const DEFAULT_COMMIT_NAME_TEMPLATE = '{name} ({team})';
+export const DEFAULT_COMMIT_ADDRESS_TEMPLATE =
+  '{member}.{team}@agents.geniro.invalid';
+export const COMMIT_TEMPLATE_MAX_LENGTH = 200;
+export const COMMIT_ADDRESS_MAX_LENGTH = 254;
+/** commitlint's `footer-max-line-length` in config-conventional. */
+export const COMMIT_TRAILER_MAX_LENGTH = 100;
+export const COAUTHOR_TRAILER_KEY = 'Co-authored-by';
+export const AGENT_TRAILER_KEY = 'Geniro-Agent';
+
+/** Not `GENIRO_`-prefixed: `buildChildEnv` strips those, and the guard's git wrapper reads it. */
+export const COMMIT_TRAILERS_ENV = '__GENIRO_COMMIT_TRAILERS';
+export const GIT_AUTHOR_NAME_ENV = 'GIT_AUTHOR_NAME';
+export const GIT_AUTHOR_EMAIL_ENV = 'GIT_AUTHOR_EMAIL';
+
+const LOCAL_PART_MAX_LENGTH = 64;
+const ELLIPSIS = '…';
+const MIN_NAME_ROOM = 4;
+
+export interface CommitAttributionSettings {
+  mode: CommitAttributionMode;
+  nameTemplate: string;
+  addressTemplate: string;
+  agentTrailer: boolean;
+}
+
+export const DEFAULT_COMMIT_ATTRIBUTION: CommitAttributionSettings = {
+  mode: 'coauthor',
+  nameTemplate: DEFAULT_COMMIT_NAME_TEMPLATE,
+  addressTemplate: DEFAULT_COMMIT_ADDRESS_TEMPLATE,
+  agentTrailer: false,
+};
+
+export interface CommitMemberFacts {
+  memberId: string;
+  memberName: string;
+  teamName: string;
+  teamSlug: string;
+  commitEmail?: string | null;
+  agent?: string | null;
+  model?: string | null;
+}
+
+export interface CommitIdentity {
+  name: string;
+  address: string;
+  trailers: string[];
+  authorName: string | null;
+}
+
+/** The narrowest level that chose wins: the project, then the team, then the app. */
+export function resolveCommitAttributionMode(
+  app: CommitAttributionMode,
+  project: CommitAttributionMode | null,
+  team: CommitAttributionMode | null,
+): CommitAttributionMode {
+  return project ?? team ?? app;
+}
+
+export function isCommitAttributionMode(
+  value: unknown,
+): value is CommitAttributionMode {
+  return (
+    typeof value === 'string' &&
+    (COMMIT_ATTRIBUTION_MODES as readonly string[]).includes(value)
+  );
+}
+
+function cleanText(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** One address piece: lower-case ASCII letters, digits and dashes. */
+export function addressSlug(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+export function isCommitAddress(value: string): boolean {
+  return (
+    value.length <= COMMIT_ADDRESS_MAX_LENGTH &&
+    /^[^\s<>@\u0000-\u001f\u007f]+@[^\s<>@.\u0000-\u001f\u007f]+(\.[^\s<>@.\u0000-\u001f\u007f]+)+$/.test(
+      value,
+    )
+  );
+}
+
+function fill(template: string, values: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (whole, key: string) =>
+    Object.hasOwn(values, key) ? values[key]! : whole,
+  );
+}
+
+function nameValues(facts: CommitMemberFacts, team: string) {
+  return {
+    name: facts.memberName,
+    team,
+    agent: facts.agent ?? '',
+    model: facts.model ?? '',
+  };
+}
+
+function tidyName(value: string): string {
+  return cleanText(value)
+    .replace(/\(\s*\)|\[\s*\]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s·\-–—|,:]+|[\s·\-–—|,:]+$/g, '')
+    .trim();
+}
+
+/** The member's name as the user's template words it. */
+export function commitName(template: string, facts: CommitMemberFacts): string {
+  return (
+    tidyName(fill(template, nameValues(facts, facts.teamName))) ||
+    cleanText(facts.memberName) ||
+    facts.memberId
+  );
+}
+
+/** FNV-1a, so an id with no Latin letters still gets an address of its own. */
+function shortHash(value: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of value) {
+    hash ^= char.codePointAt(0)!;
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+function addressPiece(value: string, prefix: string): string {
+  return addressSlug(value) || `${prefix}${shortHash(value)}`;
+}
+
+function generatedAddress(template: string, facts: CommitMemberFacts): string {
+  const filled = fill(template, {
+    member: addressPiece(facts.memberId, 'm'),
+    team: addressPiece(facts.teamSlug, 't'),
+  });
+  const at = filled.lastIndexOf('@');
+  if (at < 0) {
+    return filled;
+  }
+  const local = filled
+    .slice(0, at)
+    .slice(0, LOCAL_PART_MAX_LENGTH)
+    .replace(/[.-]+$/, '');
+  return `${local}@${filled.slice(at + 1)}`;
+}
+
+/** The member's own address when it set a valid one, else the template's, else the default's. */
+export function commitAddress(
+  template: string,
+  facts: CommitMemberFacts,
+): string {
+  const own = facts.commitEmail?.trim() ?? '';
+  if (own !== '' && isCommitAddress(own)) {
+    return own;
+  }
+  const filled = generatedAddress(template, facts);
+  return isCommitAddress(filled)
+    ? filled
+    : generatedAddress(DEFAULT_COMMIT_ADDRESS_TEMPLATE, facts);
+}
+
+/** Cut to `length` UTF-16 units, as commitlint counts, never inside a surrogate pair. */
+function cut(value: string, length: number): string {
+  if (value.length <= length) {
+    return value;
+  }
+  let kept = '';
+  for (const char of value) {
+    if (kept.length + char.length > length - ELLIPSIS.length) {
+      break;
+    }
+    kept += char;
+  }
+  return `${kept.trimEnd()}${ELLIPSIS}`;
+}
+
+function coAuthorLine(name: string, address: string): string {
+  return `${COAUTHOR_TRAILER_KEY}: ${name} <${address}>`;
+}
+
+/**
+ * The co-author trailer within {@link COMMIT_TRAILER_MAX_LENGTH}: a long line
+ * loses the team first, then the end of the name; the address is never cut.
+ */
+export function coAuthorTrailer(
+  template: string,
+  facts: CommitMemberFacts,
+  address: string,
+): string {
+  const full = coAuthorLine(commitName(template, facts), address);
+  if (full.length <= COMMIT_TRAILER_MAX_LENGTH) {
+    return full;
+  }
+  const withoutTeam =
+    tidyName(fill(template, nameValues(facts, ''))) ||
+    cleanText(facts.memberName) ||
+    facts.memberId;
+  const shorter = coAuthorLine(withoutTeam, address);
+  if (shorter.length <= COMMIT_TRAILER_MAX_LENGTH) {
+    return shorter;
+  }
+  const room = COMMIT_TRAILER_MAX_LENGTH - coAuthorLine('', address).length;
+  return coAuthorLine(
+    room < MIN_NAME_ROOM ? withoutTeam : cut(withoutTeam, room),
+    address,
+  );
+}
+
+/** `Geniro-Agent: claude · Opus 5.5`, or null when the turn names no CLI. */
+export function agentTrailer(facts: CommitMemberFacts): string | null {
+  const agent = cleanText(facts.agent ?? '');
+  if (agent === '') {
+    return null;
+  }
+  const model = cleanText(facts.model ?? '');
+  return `${AGENT_TRAILER_KEY}: ${model === '' ? agent : `${agent} · ${model}`}`;
+}
+
+/** What a member's commits carry under these settings; null when marking is off. */
+export function commitIdentity(
+  settings: CommitAttributionSettings,
+  facts: CommitMemberFacts,
+): CommitIdentity | null {
+  if (settings.mode === 'off') {
+    return null;
+  }
+  const name = commitName(settings.nameTemplate, facts);
+  const address = commitAddress(settings.addressTemplate, facts);
+  const agent = settings.agentTrailer ? agentTrailer(facts) : null;
+  const trailers = [
+    ...(settings.mode === 'coauthor'
+      ? [coAuthorTrailer(settings.nameTemplate, facts, address)]
+      : []),
+    ...(agent === null ? [] : [agent]),
+  ];
+  return {
+    name,
+    address,
+    trailers,
+    authorName: settings.mode === 'author' ? name : null,
+  };
+}
+
+/** The env a member's CLI and its shells get; empty when marking is off. */
+export function commitIdentityEnv(
+  settings: CommitAttributionSettings,
+  facts: CommitMemberFacts,
+): Record<string, string> {
+  const identity = commitIdentity(settings, facts);
+  if (identity === null) {
+    return {};
+  }
+  return {
+    ...(identity.trailers.length === 0
+      ? {}
+      : { [COMMIT_TRAILERS_ENV]: identity.trailers.join('\n') }),
+    ...(identity.authorName === null
+      ? {}
+      : {
+          [GIT_AUTHOR_NAME_ENV]: identity.authorName,
+          [GIT_AUTHOR_EMAIL_ENV]: identity.address,
+        }),
+  };
+}

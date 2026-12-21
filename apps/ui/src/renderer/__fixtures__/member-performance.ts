@@ -133,6 +133,7 @@ export const REVIEWER: TeamStatsMember = {
   turns: 82,
   workedMs: 14_400_000,
   measuredWorkedMs: 0,
+  commits: 0,
   runs: 8,
   perRun: {
     costUsd: { min: 0.18, median: 0.3, max: 0.52 },
@@ -168,6 +169,7 @@ export const ENGINEER: TeamStatsMember = {
   turns: 190,
   workedMs: 32_400_000,
   measuredWorkedMs: 0,
+  commits: 0,
   runs: 8,
   perRun: {
     costUsd: { min: 2.1, median: 3.4, max: 6.8 },
@@ -200,6 +202,7 @@ export const PLANNER: TeamStatsMember = {
   turns: 40,
   workedMs: null,
   measuredWorkedMs: 0,
+  commits: 0,
   runs: 3,
   perRun: { costUsd: null, workedMs: null },
   work: null,

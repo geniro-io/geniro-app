@@ -42,6 +42,7 @@ import {
   readChangesTotals,
   readLinkedWorktrees,
 } from './git-changes';
+import { readCommits } from './git-commits';
 import {
   carryChangesToBranch,
   pullBranch,
@@ -127,7 +128,8 @@ import {
   practiceFolderNames,
   removePracticeFolder,
 } from './practice-folder';
-import { readPullRequestChanges, readPullRequestsByRef } from './pull-requests';
+import { readPullRequestChanges,
+  readPullRequestCommits, readPullRequestsByRef } from './pull-requests';
 import { readFileLines } from './read-file-lines';
 import type { RemoteAccess } from './remote/remote-access';
 import { revealPath } from './reveal-path';
@@ -859,6 +861,17 @@ export function registerIpc(
   );
   handle(IPC.getPullRequestChanges, ALLOW_REMOTELY, (_event, refs: unknown) =>
     readPullRequestChanges(pullRequestChangesRefsSchema.parse(refs)),
+  );
+  // Read-only and through the read-side safe config: a paired phone draws the
+  // commits list from the same answer.
+  handle(
+    IPC.listCommits,
+    ALLOW_REMOTELY,
+    (_event, dir: unknown, baseSha: unknown) =>
+      readCommits(gitDirSchema.parse(dir), commitShaSchema.parse(baseSha)),
+  );
+  handle(IPC.getPullRequestCommits, ALLOW_REMOTELY, (_event, refs: unknown) =>
+    readPullRequestCommits(pullRequestChangesRefsSchema.parse(refs)),
   );
 
   // Shape-validated here rather than trusted: this ends in an executable

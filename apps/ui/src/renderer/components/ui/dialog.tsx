@@ -8,6 +8,7 @@ import { useReportOverlayOpen } from '../browser-occlusion';
 import { focusRaisesKeyboard } from '../hardware-keyboard';
 import { registerOverlayCloser } from '../overlay-closers';
 import {
+  FULL_SCREEN_BACK_OWNER,
   phoneBackSettling,
   usePhoneBackEntry,
   usePhoneBackHold,
@@ -30,9 +31,6 @@ import { cn } from './utils';
 export const VIEWER_HEADER_BUTTON_CLASS = 'size-[44px] [&>svg]:size-[20px]';
 /** The glyph inside it, set on the glyph itself: a classless one takes the button's own icon size. */
 export const VIEWER_HEADER_GLYPH_CLASS = 'size-[20px]';
-
-/** The history-entry owner of a full-screen dialog (see `usePhoneBackEntry`). */
-const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
 
 const KEEP_OPEN = (): void => undefined;
 

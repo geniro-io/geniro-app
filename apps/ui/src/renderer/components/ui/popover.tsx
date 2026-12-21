@@ -5,6 +5,7 @@ import { mediaMatches } from '../use-media-query';
 import { narrowViewportQuery } from '../use-narrow-viewport';
 import { counterZoomStyle } from './css-zoom';
 import { pushEscapeLayer } from './escape-layers';
+import { tabStops } from './focus-trap';
 import { closeOnFrameFocus } from './frame-focus';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
@@ -119,6 +120,7 @@ export function Popover({
   label,
   className,
   panelTabIndex,
+  focusInside = false,
   children,
 }: {
   open: boolean;
@@ -156,6 +158,19 @@ export function Popover({
   anchor?: 'ancestor' | 'viewport';
   /** `-1` keeps a panel that scrolls from being a Tab stop of its own; its controls stay reachable. */
   panelTabIndex?: number;
+  /**
+   * Take focus into the panel, onto its first control, when the control that
+   * opened it was focused by the keyboard (it matches `:focus-visible`): a
+   * panel that leaves focus on its trigger makes the keyboard walk the page
+   * behind it to reach what it just opened. A press or a tap leaves focus
+   * where it was. Closing gives focus back to the opener either way. The key
+   * that opened it, still held, does not repeat onto that control — Enter held
+   * on the opener would otherwise press a switch as it arrives.
+   *
+   * Off by default: a panel opened by hover, or by a trigger's own focus
+   * (`HoverPopover`), must not pull focus off that trigger.
+   */
+  focusInside?: boolean;
   /** Accessible name for the panel. */
   label: string;
   className?: string;
@@ -283,6 +298,43 @@ export function Popover({
     () => triggerRef?.current,
     () => panelRef.current,
   );
+  const keyboardOpener = React.useRef<HTMLElement | null>(null);
+  React.useLayoutEffect(() => {
+    const opener = document.activeElement;
+    keyboardOpener.current =
+      open &&
+      focusInside &&
+      opener instanceof HTMLElement &&
+      opener.matches(':focus-visible')
+        ? opener
+        : null;
+  }, [open, focusInside]);
+  React.useEffect(() => {
+    const opener = keyboardOpener.current;
+    if (panelEl === null || opener === null) {
+      return;
+    }
+    keyboardOpener.current = null;
+    const first = tabStops(panelEl)[0];
+    if (document.activeElement !== opener || first === undefined) {
+      return;
+    }
+    first.focus({ preventScroll: true });
+    const stop = (): void => {
+      document.removeEventListener('keydown', swallowHeldKey, true);
+      document.removeEventListener('keyup', stop, true);
+    };
+    const swallowHeldKey = (event: KeyboardEvent): void => {
+      if (event.repeat) {
+        event.preventDefault();
+      } else {
+        stop();
+      }
+    };
+    document.addEventListener('keydown', swallowHeldKey, true);
+    document.addEventListener('keyup', stop, true);
+    return stop;
+  }, [panelEl]);
   const heldRef = React.useRef<Element | null>(null);
   React.useEffect(() => {
     if (!open) {

@@ -7,7 +7,8 @@ import { cn } from '../components/ui/utils';
 /**
  * The new-chat screen's layout: the heading, the where pill under it, the
  * composer box, then the fast actions and the saved configurations. On a phone
- * the heading and the rows above scroll and the composer docks at the bottom.
+ * the heading and the rows above scroll and the composer docks at the bottom,
+ * with the notice just above it.
  */
 export function NewChatSetup({
   phone = false,
@@ -30,7 +31,7 @@ export function NewChatSetup({
   fastActions: React.ReactNode;
   /** The saved configurations. */
   configurations: React.ReactNode;
-  /** A refusal or a note, under the composer. */
+  /** A refusal or a note, under the composer (above it on a phone, where the composer docks). */
   notice?: React.ReactNode;
   className?: string;
 }): React.JSX.Element {
@@ -61,9 +62,15 @@ export function NewChatSetup({
           <div className="mx-[4px] flex">{where}</div>
           <div className="mt-[16px]">{fastActions}</div>
           {configurations}
-          {notice}
         </div>
-        <div className="mx-[10px] mb-[6px] shrink-0">{composer}</div>
+        <div className="mx-[10px] mb-[6px] shrink-0">
+          {notice === undefined || notice === null ? null : (
+            <div data-slot="new-chat-notice" className="pb-[8px]">
+              {notice}
+            </div>
+          )}
+          {composer}
+        </div>
       </div>
     );
   }

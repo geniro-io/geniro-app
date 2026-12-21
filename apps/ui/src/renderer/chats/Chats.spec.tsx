@@ -12923,6 +12923,60 @@ describe('Chats composer memory & suggestions', () => {
     });
   }
 
+  it('takes the strip of a refused command off when the draft opens with another command or the agent changes', async () => {
+    const base = (await capabilitiesApi.getCapabilities()) as Record<
+      string,
+      unknown
+    >;
+    const withheld = {
+      name: 'always-approve',
+      reason:
+        'Geniro sets the approval mode. Change it with the approval chip.',
+    };
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      ...base,
+      withheldCommands: [
+        { agent: 'claude', commands: [withheld] },
+        { agent: 'cursor-agent', commands: [withheld] },
+      ],
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await vi.waitFor(() =>
+      expect(capabilitiesApi.getCapabilities).toHaveBeenCalled(),
+    );
+    const draft = async (text: string): Promise<void> => {
+      await act(async () => {
+        const textarea = container.querySelector('textarea')!;
+        Object.getOwnPropertyDescriptor(
+          HTMLTextAreaElement.prototype,
+          'value',
+        )!.set!.call(textarea, text);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    };
+    const strip = (): string =>
+      container.querySelector('[role="alert"]')?.textContent ?? '';
+
+    await typeAndSend(container, '/always-approve on');
+    expect(strip()).toContain(withheld.reason);
+    expect(api.createChat).not.toHaveBeenCalled();
+
+    await draft('/always-approve off');
+    expect(strip()).toContain(withheld.reason);
+
+    await draft('/compact');
+    expect(strip()).toBe('');
+    expect(container.querySelector('textarea')?.value).toBe('/compact');
+
+    await typeAndSend(container, '/always-approve');
+    expect(strip()).toContain(withheld.reason);
+
+    await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
+    expect(strip()).toBe('');
+    expect(container.querySelector('textarea')?.value).toBe('/always-approve');
+  });
+
   it('starts the chat on the model the composer names, and remembers it', async () => {
     api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
     api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
@@ -15842,6 +15896,91 @@ describe('Chats queued messages', () => {
     expect(
       container.querySelector('[aria-label="Queued messages"]'),
     ).toBeNull();
+  });
+
+  it('takes the reason of a refused command off when the draft opens with another command', async () => {
+    const reason =
+      'Geniro sets the approval mode. Change it with the approval chip.';
+    const base = (await capabilitiesApi.getCapabilities()) as Record<
+      string,
+      unknown
+    >;
+    capabilitiesApi.getCapabilities.mockResolvedValue({
+      ...base,
+      withheldCommands: [
+        { agent: 'claude', commands: [{ name: 'always-approve', reason }] },
+      ],
+    });
+    agentsApi.listAgentSkills.mockResolvedValue([
+      {
+        name: 'compact',
+        description: 'Compact the conversation',
+        kind: 'command' as const,
+        source: 'geniro' as const,
+      },
+    ]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await vi.waitFor(() =>
+      expect(agentsApi.listAgentSkills).toHaveBeenCalled(),
+    );
+
+    await type(container, '/always-approve on');
+    await clickButton(container, 'Queue');
+    expect(container.textContent).toContain(reason);
+
+    await type(container, '/always-approve off');
+    expect(container.textContent).toContain(reason);
+
+    await type(container, '/nope now');
+    expect(container.textContent).not.toContain(reason);
+    await clickButton(container, 'Queue');
+    expect(container.textContent).toContain(
+      'No /nope command for this agent — press / to see what it has.',
+    );
+
+    await type(container, '/compact now');
+    expect(container.textContent).not.toContain('No /nope command');
+    expect(container.querySelector('textarea')?.value).toBe('/compact now');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+  });
+
+  it('leaves a different error on the screen when the command changes after a refusal', async () => {
+    agentsApi.listAgentSkills.mockResolvedValue([
+      {
+        name: 'compact',
+        description: 'Compact the conversation',
+        kind: 'command' as const,
+        source: 'geniro' as const,
+      },
+    ]);
+    const { client, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await vi.waitFor(() =>
+      expect(agentsApi.listAgentSkills).toHaveBeenCalled(),
+    );
+
+    await type(container, '/nope now');
+    await clickButton(container, 'Queue');
+    expect(container.textContent).toContain('No /nope command');
+
+    api.listChats.mockRejectedValue(new Error('daemon down'));
+    await act(async () => {
+      fireReconnect();
+    });
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(container.textContent).not.toContain('No /nope command');
+    expect(container.textContent).toContain('load your chats');
+
+    await type(container, '/compact now');
+    expect(container.textContent).toContain('load your chats');
+    expect(container.querySelector('textarea')?.value).toBe('/compact now');
   });
 
   it('says why a command a non-lead member’s CLI withholds is refused in a team run, as the daemon refuses it', async () => {

@@ -10,6 +10,7 @@ import {
   FRAME_STEP_MS,
   HELD_BACKS,
   HISTORY_CAP,
+  pushViewOverPage,
   usePhoneBackEntry,
   usePhoneBackHold,
 } from './use-phone-back-entry';
@@ -689,6 +690,32 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     expect(onPage).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves its entry under a viewer the pick opened at once, so Back closes the viewer alone, and the next Back the page', async () => {
+    const onPage = vi.fn();
+    const onOther = vi.fn();
+    await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
+    await drawSheet({ sheet: true, onPage, onSheet: vi.fn() });
+    await drawSheet({
+      sheet: false,
+      other: true,
+      onPage,
+      onOther,
+      onSheet: vi.fn(),
+    });
+    await backAndSettle();
+    expect(onOther).toHaveBeenCalledTimes(1);
+    await drawSheet({
+      sheet: false,
+      other: false,
+      onPage,
+      onOther,
+      onSheet: vi.fn(),
+    });
+
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
   it('lets a dialog held right after the pick take its Backs, and the Back after the hold closes the page', async () => {
     const onPage = vi.fn();
     await drawSheet({ sheet: false, onPage, onSheet: vi.fn() });
@@ -795,6 +822,173 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
 
     expect(onSheet).toHaveBeenCalledTimes(1);
     expect(onPage).not.toHaveBeenCalled();
+  });
+});
+
+describe('usePhoneBackEntry — a page left and Backed into again', () => {
+  function Thread({
+    page,
+    sheet = false,
+    viewer = false,
+    hold = false,
+    onPage,
+  }: {
+    page: boolean;
+    sheet?: boolean;
+    viewer?: boolean;
+    hold?: boolean;
+    onPage: () => void;
+  }): null {
+    usePhoneBackEntry('chats', page, onPage);
+    usePhoneBackEntry('bottom-sheet', sheet, vi.fn(), {
+      passWhenClosed: true,
+    });
+    usePhoneBackEntry('full-screen-dialog', viewer, vi.fn());
+    usePhoneBackHold(hold);
+    return null;
+  }
+  const drawThread = async (
+    props: React.ComponentProps<typeof Thread>,
+  ): Promise<void> => {
+    await act(async () => {
+      root.render(<Thread {...props} />);
+    });
+  };
+  const settle = async (ms = 20): Promise<void> => {
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, ms);
+      });
+    });
+  };
+  const stateOf = (): Record<string, unknown> =>
+    (history.state as Record<string, unknown> | null) ?? {};
+  const backAndSettle = async (): Promise<void> => {
+    await systemBack();
+    await settle(50);
+  };
+  /** A tab press to another view: the shell writes that view's address once the page has closed. */
+  const pressTab = async (props: React.ComponentProps<typeof Thread>) => {
+    pushViewOverPage();
+    await act(async () => {
+      root.render(<Thread {...props} page={false} />);
+      history.replaceState(history.state, '', '#/tasks');
+    });
+    await settle();
+  };
+  /** A link followed, or an address typed: the browser adds the entry. */
+  const followLink = async (props: React.ComponentProps<typeof Thread>) => {
+    await act(async () => {
+      history.pushState(null, '', '#/tasks');
+      root.render(<Thread {...props} page={false} />);
+    });
+    await settle();
+  };
+  const returnTo = async (
+    props: React.ComponentProps<typeof Thread>,
+  ): Promise<number> => {
+    const push = vi.spyOn(history, 'pushState');
+    await systemBack();
+    history.replaceState(history.state, '', '#/chats/run-1');
+    await drawThread(props);
+    await settle();
+    const pushed = push.mock.calls.length;
+    push.mockRestore();
+    return pushed;
+  };
+  const pick = async (onPage: () => void): Promise<void> => {
+    history.replaceState({ start: true }, '');
+    await drawThread({ page: true, onPage });
+    await drawThread({ page: true, sheet: true, onPage });
+    await drawThread({ page: true, sheet: false, onPage });
+    await settle();
+  };
+
+  it('pushes nothing after a Back from a tab back into the page, and the next Back closes it', async () => {
+    const onPage = vi.fn();
+    await drawThread({ page: true, onPage });
+    await pressTab({ page: true, onPage });
+
+    expect(await returnTo({ page: true, onPage })).toBe(0);
+    expect(onPage).not.toHaveBeenCalled();
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+  });
+
+  it('adopts its own entry under the one a tab press gave the next view, when a press brings it back, so one Back closes it', async () => {
+    const onPage = vi.fn();
+    history.replaceState({ start: true }, '');
+    await drawThread({ page: true, onPage });
+    await pressTab({ page: true, onPage });
+    const push = vi.spyOn(history, 'pushState');
+
+    await drawThread({ page: true, onPage });
+    await settle();
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(stateOf().start).toBe(true);
+  });
+
+  it('pushes nothing after a Back from a link followed after a pick, and the next Back closes the page', async () => {
+    const onPage = vi.fn();
+    await pick(onPage);
+    await followLink({ page: true, onPage });
+
+    expect(await returnTo({ page: true, onPage })).toBe(0);
+    const steps = vi.spyOn(history, 'back');
+    await backAndSettle();
+    expect(steps).toHaveBeenCalledTimes(2);
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(stateOf().start).toBe(true);
+    expect(stateOf().geniroPhonePage).toBeUndefined();
+  });
+
+  it('pushes nothing after a Back from a tab pressed after a pick, and the next Back closes the page', async () => {
+    const onPage = vi.fn();
+    await pick(onPage);
+    await pressTab({ page: true, onPage });
+
+    expect(await returnTo({ page: true, onPage })).toBe(0);
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(stateOf().start).toBe(true);
+  });
+
+  it('steps down past a sheet and the viewer its pick opened, both left above, so one Back closes the page', async () => {
+    const onPage = vi.fn();
+    await pick(onPage);
+    await drawThread({ page: true, viewer: true, onPage });
+    await pressTab({ page: true, viewer: false, onPage });
+
+    expect(await returnTo({ page: true, onPage })).toBe(0);
+    await backAndSettle();
+    expect(onPage).toHaveBeenCalledTimes(1);
+    expect(stateOf().start).toBe(true);
+  });
+
+  it('gives a tab press no entry where only a sheet holds one, which the press closes', async () => {
+    await drawThread({ page: false, sheet: true, onPage: vi.fn() });
+    const push = vi.spyOn(history, 'pushState');
+
+    pushViewOverPage();
+
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('gives a tab press no entry while a hold’s spares are in the history', async () => {
+    await drawThread({ page: true, onPage: vi.fn() });
+    await drawThread({ page: true, hold: true, onPage: vi.fn() });
+    const push = vi.spyOn(history, 'pushState');
+
+    pushViewOverPage();
+
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+    await thenPopstate(() => drawThread({ page: true, onPage: vi.fn() }));
+    await settle();
   });
 });
 

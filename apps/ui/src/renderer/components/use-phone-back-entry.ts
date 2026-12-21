@@ -9,6 +9,13 @@ const UNDER = 'geniroPhoneUnder';
 /** The page tokens of the entries a stack of pages pushed, bottom first. */
 const STACK = 'geniroPhoneStack';
 
+/** The kinds a tab press closes as overlays rather than as pages. */
+export const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
+export const FULL_SCREEN_BACK_OWNER = 'full-screen-dialog';
+const OVERLAY_OWNERS = [BOTTOM_SHEET_BACK_OWNER, FULL_SCREEN_BACK_OWNER];
+/** The kind of the entry a tab press gives the next view: no page ever holds it. */
+const VIEW_OWNER = 'tab-view';
+
 function stackOf(state: EntryState): string[] {
   const stack = state?.[STACK];
   if (Array.isArray(stack)) {
@@ -314,6 +321,42 @@ export function forgetSheetSteps(): void {
   passing.clear();
 }
 
+/**
+ * A tab press that switches view over an open page gives the view an entry of
+ * its own, pushed on the press, and leaves the page's entry under it: a Back
+ * then returns to the page on that entry, and the next Back closes it.
+ * Rewritten to the view's address instead, the page's entry would send that
+ * Back to the entry under the page, where the page opening again has to push
+ * after a Back, which a browser's own Back skips. The view's entry lists the
+ * pages under it as a closed page of its own would, so a page opened again on
+ * it by a press adopts its own entry under it rather than pushing a second.
+ * Nothing is pushed while a hold's spares are in the history, or where only
+ * overlays the press closes hold the entry.
+ */
+export function pushViewOverPage(): void {
+  if (holding !== null) {
+    return;
+  }
+  const current = entryState();
+  const stack = stackOf(current);
+  const page = stack.some(
+    (token) =>
+      held.has(token) &&
+      !OVERLAY_OWNERS.some((kind) => token.startsWith(`${kind}:`)),
+  );
+  if (!page) {
+    return;
+  }
+  const view = `${VIEW_OWNER}:${randomId()}`;
+  const entry: Record<string, unknown> = {
+    ...current,
+    [PAGE]: view,
+    [STACK]: [...stack, view],
+  };
+  Reflect.deleteProperty(entry, UNDER);
+  history.pushState(entry, '');
+}
+
 function hearPassing(): void {
   if (passingHeard) {
     return;
@@ -365,10 +408,15 @@ function entryState(): EntryState {
  *
  * A page closed some OTHER way (another tab chosen, the thread deleted, the
  * phone rotated wide) does not pop its entry — popping would race the shell's
- * own hash write and navigate off the tab just chosen. When the page opens
- * again while that entry is still current (or after a reload onto it), it
- * ADOPTS the entry rather than pushing a second one, so stale entries never
- * pile up into back presses that do nothing. An entry another open page of the
+ * own hash write and navigate off the tab just chosen; a tab press gives the
+ * next view an entry of its own over it (`pushViewOverPage`). When the page
+ * opens again while that entry is still current (or after a reload onto it),
+ * it ADOPTS the entry rather than pushing a second one, so stale entries never
+ * pile up into back presses that do nothing. Opening again on an entry a
+ * closed sheet or viewer left above its own (a Back from a link followed after
+ * a pick), it adopts its own entry under them, and the Back that pops them
+ * goes on down to it and closes the page: a push there would come after a
+ * Back, which a browser's own Back skips. An entry another open page of the
  * same kind still holds is never adopted: a page opened over it (a full-screen
  * dialog over another) pushes its own, so each back closes one.
  *
@@ -543,7 +591,7 @@ export function usePhoneBackEntry(
         setTimeout(() => {
           if (
             !pushedRef.current &&
-            entryState()?.[PAGE] === token &&
+            stackOf(entryState()).includes(token) &&
             location.href === href
           ) {
             passing.set(token, href);
@@ -567,6 +615,12 @@ export function usePhoneBackEntry(
         typeof adopted === 'string' && isStacked(stacked, adopted)
           ? stack.findLast((token) => token.startsWith(`${owner}:`))
           : undefined;
+      const left =
+        typeof adopted === 'string' && !held.has(adopted)
+          ? stack.findLast(
+              (token) => token.startsWith(`${owner}:`) && !held.has(token),
+            )
+          : undefined;
       if (
         typeof adopted === 'string' &&
         adopted.startsWith(`${owner}:`) &&
@@ -576,6 +630,12 @@ export function usePhoneBackEntry(
       } else if (under !== undefined && typeof adopted === 'string') {
         aboveRef.current = adopted;
         hold(under);
+      } else if (left !== undefined && typeof adopted === 'string') {
+        for (const token of stack.slice(stack.lastIndexOf(left) + 1)) {
+          passing.delete(token);
+        }
+        aboveRef.current = adopted;
+        hold(left);
       } else {
         const token = `${owner}:${randomId()}`;
         const under = { ...current, [UNDER]: token };
@@ -642,6 +702,14 @@ export function usePhoneBackEntry(
         tokenRef.current !== null &&
         stackOf(entryState()).includes(tokenRef.current)
       ) {
+        const page = entryState()?.[PAGE];
+        if (
+          aboveRef.current !== null &&
+          typeof page === 'string' &&
+          !held.has(page)
+        ) {
+          goBack(1);
+        }
         return;
       }
       letGo();

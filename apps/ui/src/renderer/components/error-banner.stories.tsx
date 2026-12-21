@@ -67,6 +67,15 @@ export const LongMessage: Story = {
   },
 };
 
+/** A slash command moves to the next line whole instead of splitting at its hyphen. */
+export const WithCommand: Story = {
+  decorators: [(story) => <div className="w-[300px]">{story()}</div>],
+  args: {
+    message:
+      'Geniro sets Grok’s approval mode, so /always-approve is not passed to Grok. Change the mode with Geniro’s approval chip instead.',
+  },
+};
+
 export const LongWarning: Story = {
   args: {
     tone: 'warning',

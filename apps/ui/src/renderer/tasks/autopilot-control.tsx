@@ -220,6 +220,7 @@ export function AutopilotControl({
         side="bottom"
         align="start"
         anchor="viewport"
+        focusInside
         label={settingsLabel}
         className="w-80 p-3">
         <div className="flex flex-col gap-3">

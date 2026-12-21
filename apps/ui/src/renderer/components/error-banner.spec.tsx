@@ -311,4 +311,76 @@ describe('ErrorBanner detail', () => {
       container.querySelector('[data-slot="error-banner-details"]'),
     ).toBeNull();
   });
+
+  describe('a slash command in the message', () => {
+    function commands(): string[] {
+      return [
+        ...container.querySelectorAll('[data-slot="banner-command"]'),
+      ].map((el) => el.textContent ?? '');
+    }
+
+    it('is one unit that never splits at its hyphen, and the sentence reads as written', () => {
+      const text =
+        'Geniro sets Grok’s approval mode, so /always-approve is not passed to Grok.';
+      render({ message: text });
+
+      expect(commands()).toEqual(['/always-approve']);
+      expect(message().textContent).toBe(text);
+      const unit = container.querySelector<HTMLElement>(
+        '[data-slot="banner-command"]',
+      )!;
+      expect(unit.className).toContain('inline-block');
+      expect(unit.className).toContain('max-w-full');
+      expect(unit.className).toContain('[overflow-wrap:anywhere]');
+    });
+
+    it('is found at the start, before a full stop, in brackets and with a colon form', () => {
+      render({
+        message:
+          '/compact is busy, try (/geniro:review) or /clear. Then /a-b: again',
+      });
+
+      expect(commands()).toEqual([
+        '/compact',
+        '/geniro:review',
+        '/clear',
+        '/a-b',
+      ]);
+      expect(message().textContent).toBe(
+        '/compact is busy, try (/geniro:review) or /clear. Then /a-b: again',
+      );
+    });
+
+    it('leaves a path, an address, a fraction and a lone slash as ordinary text', () => {
+      const text =
+        'daemon GET /v1/chats failed at /Users/me/work-tree, see https://example.com/a-b, 3/4 and/or press / to see';
+      render({ message: text });
+
+      expect(commands()).toEqual([]);
+      expect(message().textContent).toBe(text);
+      expect(container.querySelector('[role="alert"]')?.children.length).toBe(
+        0,
+      );
+    });
+
+    it('leaves a path under the home folder as ordinary text', () => {
+      const text =
+        'Could not read ~/my-config.json, then cd ~/work-tree and open ~/Library/x-y/z';
+      render({ message: text });
+
+      expect(commands()).toEqual([]);
+      expect(message().textContent).toBe(text);
+    });
+
+    it('leaves a command too long for a phone line as ordinary text, and keeps the longest one that fits', () => {
+      const fits = '/' + 'a'.repeat(31);
+      const tooLong = '/' + 'a'.repeat(32);
+      render({ message: `No ${fits} here, nor ${tooLong} there` });
+
+      expect(commands()).toEqual([fits]);
+      expect(message().textContent).toBe(
+        `No ${fits} here, nor ${tooLong} there`,
+      );
+    });
+  });
 });

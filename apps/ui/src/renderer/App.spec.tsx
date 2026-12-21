@@ -2717,16 +2717,29 @@ describe('App — phone pages and the tab bar', () => {
     await openSettingsFromMore();
     await waitForSettings();
     await press('Fast actions');
-    // The hop rewrites the section's entry to the other tab's hash — which
-    // must keep the entry's mark, or the section cannot recognise it again.
     await pressTab('Chats');
     await openSettingsFromMore();
     await waitForSettings();
     expect(sectionOpen()).toBe(true);
 
-    expect(push).toHaveBeenCalledTimes(1);
+    expect(push).toHaveBeenCalledTimes(2);
     await afterPop(() => history.back());
-    expect(sectionOpen()).toBe(false);
+    await waitUntil(() => !sectionOpen());
+    expect(location.hash).toBe('#/settings');
+  });
+
+  it('brings a Back from another tab to the section, and the next Back to the list', async () => {
+    await openSettingsFromMore();
+    await waitForSettings();
+    await press('Fast actions');
+    await pressTab('Chats');
+    const push = vi.spyOn(history, 'pushState');
+
+    await afterPop(() => history.back());
+    await waitUntil(() => sectionOpen());
+    expect(push).not.toHaveBeenCalled();
+    await afterPop(() => history.back());
+    await waitUntil(() => !sectionOpen());
     expect(location.hash).toBe('#/settings');
   });
 

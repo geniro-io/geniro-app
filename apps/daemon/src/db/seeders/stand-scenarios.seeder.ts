@@ -6656,7 +6656,7 @@ function richRefusedScriptRows(): SeedItem[] {
     RICH_GOALS_REFUSAL_LIST,
     RICH_GOALS_REFUSAL_LINE,
   ];
-  return [
+  const rows: SeedItem[] = [
     {
       kind: 'tool_call',
       payload: {
@@ -6702,7 +6702,8 @@ function richRefusedScriptRows(): SeedItem[] {
         isError: false,
       },
     },
-  ].map(leadOf);
+  ];
+  return rows.map(leadOf);
 }
 
 const RICH_FLAG_RECEIPT =

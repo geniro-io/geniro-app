@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
@@ -35,5 +35,18 @@ describe('prepareProfile', () => {
 
   it('pins nothing with --real-agents', () => {
     assert.deepEqual(prepare({ 'real-agents': true }).cliPaths, {});
+  });
+
+  it('prepares the stand home with its denials and links no login, even with --real-agents', () => {
+    const { dir } = prepare({ 'real-agents': true });
+    const home = join(dir, 'home');
+    assert.deepEqual(
+      JSON.parse(
+        readFileSync(join(home, '.claude', 'settings.json'), 'utf8'),
+      ).deniedMcpServers.map((entry) => entry.serverName),
+      ['claude-artifacts', 'claude-in-chrome'],
+    );
+    assert.equal(existsSync(join(home, 'Library')), false);
+    assert.equal(existsSync(join(home, '.codex')), false);
   });
 });

@@ -6503,7 +6503,9 @@ describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway serv
     { serverName: 'geniro_ticktick', url: 'http://127.0.0.1:1/x', token: 't' },
   ];
 
-  async function noticesFor(input: AgentTurnInput): Promise<AgentEvent[]> {
+  type NoticeEvent = Extract<AgentEvent, { type: 'notice' }>;
+
+  async function noticesFor(input: AgentTurnInput): Promise<NoticeEvent[]> {
     vi.useFakeTimers();
     try {
       const driver = new GateAdapter({}).driverFor(input);
@@ -6530,7 +6532,9 @@ describe('ClaudeAdapter — the first-prompt gate beside Geniro’s gateway serv
       const ready = driver.awaitPromptReady!(io);
       await vi.advanceTimersByTimeAsync(CLAUDE_MCP_READY_MAX_WAIT_MS);
       await ready;
-      return events.filter((event) => event.type === 'notice');
+      return events.filter(
+        (event): event is NoticeEvent => event.type === 'notice',
+      );
     } finally {
       vi.useRealTimers();
     }

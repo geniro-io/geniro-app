@@ -15,11 +15,11 @@ import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { daemonErrorDetail } from '../daemon-api';
+import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { type GeniroMemoryTool, geniroMemoryToolOf } from './geniro-tool';
 import { formatClockTime } from './relative-time';
 import { recordOf, refusalReason, resultTextOf } from './tool-result-text';
-import { plural } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
 import { payloadString } from './transcript-payload';
 

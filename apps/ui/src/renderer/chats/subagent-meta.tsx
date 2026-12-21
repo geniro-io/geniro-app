@@ -9,6 +9,7 @@ import {
 
 import { HoverPopover } from '../components/hover-popover';
 import { cn } from '../components/ui/utils';
+import { plural } from '../plural';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import { formatElapsed } from './live-row';
 import type { SubagentFiguresView } from './subagent-figures';
@@ -60,10 +61,6 @@ function DetailRow({
       <span className="tabular-nums text-foreground">{value}</span>
     </div>
   );
-}
-
-export function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }
 
 /** Zero is no figure: a delegate that measured no messages states none. */

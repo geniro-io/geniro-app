@@ -5,6 +5,7 @@ import { LoadFailed } from '../components/load-state';
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { plural } from '../plural';
 import { formatExactUsd, formatTokens } from './agent-activity';
 import {
   BlockRequest,
@@ -25,7 +26,6 @@ import {
 } from './subagent-figures';
 import {
   phoneFigureOf,
-  plural,
   shownMessages,
   SubagentMetaChips,
 } from './subagent-meta';

@@ -7,6 +7,7 @@ import { ThreadHead, type ThreadIdentity } from '../components/thread-head';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { plural } from '../plural';
 import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
 import { scriptCallName } from './script-payload';
@@ -120,10 +121,6 @@ function scriptCallsLabel(tools: readonly string[]): string {
   return tools.length === 1
     ? scriptCallName(tools[0]!)
     : plural(tools.length, 'script call', 'script calls');
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
 }
 
 /** What the thread still has running after its turn, one glyph and count each. */

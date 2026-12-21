@@ -79,5 +79,7 @@ export function argumentRefusal(
   const problems = listProblems(
     error.issues.map((issue) => problemOf(issue, schema)),
   );
-  return example === undefined ? problems : `${problems}; for example ${example}`;
+  return example === undefined
+    ? problems
+    : `${problems}; for example ${example}`;
 }

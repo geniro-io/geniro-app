@@ -3,7 +3,9 @@ import { z } from 'zod';
 
 import { readToolArgs } from './tool-args';
 
-const ITEM = z.object({ text: z.string(), source: z.enum(['user', 'agent']) }).strict();
+const ITEM = z
+  .object({ text: z.string(), source: z.enum(['user', 'agent']) })
+  .strict();
 const SCHEMA = z
   .object({
     action: z.enum(['add', 'list']),
@@ -30,7 +32,10 @@ describe('the refusal of a tool call whose arguments do not fit', () => {
 
   it('names an unknown argument inside a list item with the names an item takes', () => {
     expect(
-      refusalOf({ action: 'add', goals: [{ text: 'x', source: 'agent', note: 1 }] }),
+      refusalOf({
+        action: 'add',
+        goals: [{ text: 'x', source: 'agent', note: 1 }],
+      }),
     ).toBe("goals.0: unknown argument 'note' — each takes 'text', 'source'");
   });
 
@@ -48,14 +53,14 @@ describe('the refusal of a tool call whose arguments do not fit', () => {
 
   it('counts several problems and numbers them', () => {
     expect(refusalOf({ action: 'drop', title: 'x' })).toBe(
-      '2 problems: (1) action: expected one of "add"|"list"; (2) unknown argument \'title\' — this tool takes \'action\', \'goals\', \'id\'',
+      "2 problems: (1) action: expected one of \"add\"|\"list\"; (2) unknown argument 'title' — this tool takes 'action', 'goals', 'id'",
     );
   });
 
   it('ends with a correct call when the reader has one', () => {
-    expect(refusalOf({ action: 'add', title: 'x' }, '{"action":"list"}')).toMatch(
-      /; for example \{"action":"list"\}$/,
-    );
+    expect(
+      refusalOf({ action: 'add', title: 'x' }, '{"action":"list"}'),
+    ).toMatch(/; for example \{"action":"list"\}$/);
   });
 
   it('is never a list of raw issues', () => {

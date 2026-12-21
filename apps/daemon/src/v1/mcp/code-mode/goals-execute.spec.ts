@@ -1,7 +1,7 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-import type { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import { GeniroToolsModeService } from '../../agents/services/geniro-tools-mode.service';
+import type { GoalWritersBroker } from '../../agents/services/goal-writers.broker';
 import type { GoalsService } from '../../agents/services/goals.service';
 import { GoalsTool } from '../tools/goals/goals.tool';
 import {

@@ -37,6 +37,7 @@ import type * as memberRowModule from '../components/member-row';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
 import type * as teamPageModule from './team-page';
 import { Teams } from './Teams';
@@ -4806,5 +4807,104 @@ describe('Teams — a member’s model from its row, and its sheet in one scroll
         '[data-section="runs-on"] [data-slot="runs-on-add-fallback"]',
       ),
     ).not.toBeNull();
+  });
+});
+
+describe('the Mac’s file dialogs on a paired phone', () => {
+  const importButton = (): HTMLButtonElement =>
+    [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent?.includes('Import'),
+    )!;
+
+  const exportRow = (): HTMLButtonElement | undefined =>
+    [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="option"]'),
+    ].find((row) => row.textContent?.startsWith('Export…'));
+
+  async function openLibrary(): Promise<void> {
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    await paint(true);
+  }
+
+  it('greys Import, says it works on the Mac, and never asks for the Mac’s dialog', async () => {
+    runtime.remote = true;
+    const pickTeamImport = vi.fn(async () => null);
+    window.geniro = createPreloadStub({ pickTeamImport });
+    await openLibrary();
+
+    const button = importButton();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toContain('On your Mac');
+    expect(button.className).not.toContain('size-touch');
+    expect(pickTeamImport).not.toHaveBeenCalled();
+  });
+
+  it('leaves Import live on the Mac, with no caption', async () => {
+    const pickTeamImport = vi.fn(async () => null);
+    window.geniro = createPreloadStub({ pickTeamImport });
+    await openLibrary();
+
+    const button = importButton();
+    await act(async () => {
+      button.click();
+    });
+
+    expect(button.disabled).toBe(false);
+    expect(button.textContent).not.toContain('On your Mac');
+    expect(pickTeamImport).toHaveBeenCalledTimes(1);
+  });
+
+  it('greys the Export row in the team’s ⋯ menu on a phone, with the same words', async () => {
+    runtime.remote = true;
+    const pickTeamExport = vi.fn(async () => null);
+    window.geniro = createPreloadStub({ pickTeamExport });
+    await openBuilder();
+    await press('Team actions');
+
+    const row = exportRow()!;
+    await act(async () => {
+      row.click();
+    });
+
+    expect(row.disabled).toBe(true);
+    expect(row.textContent).toContain('On your Mac');
+    expect(pickTeamExport).not.toHaveBeenCalled();
+  });
+
+  it('keeps the Export row live on the Mac and asks the Mac’s dialog for the team’s file name', async () => {
+    const pickTeamExport = vi.fn(async () => null);
+    window.geniro = createPreloadStub({ pickTeamExport });
+    await openBuilder();
+
+    await menuRow('Export…');
+
+    expect(pickTeamExport).toHaveBeenCalledWith('dev-team.team.yaml');
+  });
+
+  it('words a refused import as a sentence, never as the channel it was refused on', async () => {
+    window.geniro = createPreloadStub({
+      pickTeamImport: async () => {
+        throw new RemoteChannelDeniedError({
+          code: 'REMOTE_CHANNEL_DENIED',
+          channel: 'geniro:pickTeamImport',
+          reason: 'opens a native file picker on the computer running geniro',
+        });
+      },
+    });
+    await openLibrary();
+
+    await act(async () => {
+      importButton().click();
+    });
+
+    expect(container.textContent).toContain(
+      'That can only be done on your Mac.',
+    );
+    expect(container.textContent).not.toContain('pickTeamImport');
+    expect(container.textContent).not.toContain('no remote answer');
   });
 });

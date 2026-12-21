@@ -80,6 +80,7 @@ import {
 import { renamedNotice, teamPlace } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { useProjectRefs } from '../projects/use-projects';
+import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
 import { PoolToolsRows } from './agent-pool-editor';
@@ -1139,6 +1140,7 @@ export function Teams({
             label: 'Export…',
             icon: <Download />,
             action: true,
+            ...macDialogRow(),
           },
           {
             value: 'rename',

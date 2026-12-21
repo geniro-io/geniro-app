@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 
 import { useLatestCallback } from '../components/use-latest-callback';
+import { describeDaemonError } from '../daemon-api';
 
 /**
  * The shortest gap between two paths shown from one place: as long as a click
@@ -56,7 +57,7 @@ export function useShowInFinder(): ShowInFinder {
         setFailure(outcome.shown === null ? outcome.reason : null);
       })
       .catch((error: unknown) => {
-        setFailure(error instanceof Error ? error.message : String(error));
+        setFailure(describeDaemonError(error));
       });
   }, []);
 

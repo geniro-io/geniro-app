@@ -56,6 +56,36 @@ export type GroupCommand =
 const NO_TEAM = '\u0000none';
 
 /**
+ * What keeps a paired phone's tap on a greyed control inside the popover: a
+ * disabled button lets the press through to whatever lies under it, so the
+ * press is taken here and goes no further (the outside-press close and the
+ * chat rows under the panel never see it).
+ */
+function HoldTap({
+  hold,
+  className,
+  children,
+}: {
+  hold: boolean;
+  className: string;
+  children: React.ReactNode;
+}): React.JSX.Element {
+  const take = hold
+    ? (event: React.SyntheticEvent): void => event.stopPropagation()
+    : undefined;
+  return (
+    <span
+      data-slot="held-tap"
+      className={className}
+      onPointerDown={take}
+      onMouseDown={take}
+      onClick={take}>
+      {children}
+    </span>
+  );
+}
+
+/**
  * One group's header in the chat sidebar: a fold control, the group's colour, its
  * name, how many threads are in it, whether any of them is working, and an
  * overflow menu for everything else.
@@ -407,24 +437,28 @@ export const GroupHeader = memo(function GroupHeader({
                   and a folder path on its own does not say it. */}
               <p className="m-0 pt-0.5 text-xs leading-snug text-muted-foreground">
                 {group.autoCwd === null
-                  ? 'Pick a folder and every new chat you start in it lands in this group.'
+                  ? `${macOnly ? 'Choose a folder on your Mac' : 'Pick a folder'} and every new chat you start in it lands in this group.`
                   : `New chats started in this folder land here.${macOnly ? ' Change it on your Mac.' : ''}`}
               </p>
               {group.autoCwd === null ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="mt-2 w-full justify-start gap-2 px-2 text-xs max-sm:h-touch"
-                  disabled={macOnly}
-                  onClick={() => onCommand(group.id, { kind: 'auto-folder' })}>
-                  <FolderOpen className="size-3.5 shrink-0" />
-                  Choose folder…
-                  {macOnly ? (
-                    <span className="ml-auto text-muted-foreground">
-                      {ON_YOUR_MAC}
-                    </span>
-                  ) : null}
-                </Button>
+                <HoldTap hold={macOnly} className="mt-2 block">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full justify-start gap-2 px-2 text-xs max-sm:h-touch"
+                    disabled={macOnly}
+                    onClick={() =>
+                      onCommand(group.id, { kind: 'auto-folder' })
+                    }>
+                    <FolderOpen className="size-3.5 shrink-0" />
+                    Choose folder…
+                    {macOnly ? (
+                      <span className="ml-auto text-muted-foreground">
+                        {ON_YOUR_MAC}
+                      </span>
+                    ) : null}
+                  </Button>
+                </HoldTap>
               ) : (
                 <div className="mt-2 flex items-center gap-1">
                   {/* The path is a LABEL, not a control: clicking it used to
@@ -436,19 +470,21 @@ export const GroupHeader = memo(function GroupHeader({
                     title={group.autoCwd}>
                     {shortenPath(group.autoCwd)}
                   </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="shrink-0 text-muted-foreground"
-                    aria-label={`Choose another folder for ${group.name}`}
-                    title={macOnly ? undefined : 'Choose another folder'}
-                    disabled={macOnly}
-                    onClick={() =>
-                      onCommand(group.id, { kind: 'auto-folder' })
-                    }>
-                    <FolderOpen className="size-3.5 shrink-0" />
-                  </Button>
+                  <HoldTap hold={macOnly} className="flex shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="shrink-0 text-muted-foreground"
+                      aria-label={`Choose another folder for ${group.name}`}
+                      title={macOnly ? undefined : 'Choose another folder'}
+                      disabled={macOnly}
+                      onClick={() =>
+                        onCommand(group.id, { kind: 'auto-folder' })
+                      }>
+                      <FolderOpen className="size-3.5 shrink-0" />
+                    </Button>
+                  </HoldTap>
                   <Button
                     type="button"
                     variant="ghost"

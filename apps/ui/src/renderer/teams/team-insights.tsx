@@ -31,10 +31,13 @@ import { CallList, type MemberOf, StageFiguresTable } from './team-metrics';
 type StatsMember = TeamStatsDto['byMember'][number];
 type StatsOutcomes = TeamStatsDto['outcomes'];
 
-const MEMBER_TEMPLATE = 'minmax(0,1.3fr) 60px 64px 68px minmax(0,1.2fr) 80px';
+const MEMBER_TEMPLATE =
+  'minmax(0,1.3fr) 60px 64px 76px 68px minmax(0,1.2fr) 80px';
 const MEMBER_PHONE_TEMPLATE = 'minmax(0,1fr)';
+const COMMITS_TITLE =
+  'Commits it made in the team’s runs, marked with its name';
 const MEMBER_WORK_TEMPLATE =
-  'minmax(0,1fr) minmax(0,1.5fr) 92px 86px 92px 92px 92px 80px';
+  'minmax(0,1fr) minmax(0,1.5fr) 92px 86px 92px 92px 92px';
 
 /**
  * The Statistics tab. Every figure is the daemon's; one nothing measured is a
@@ -373,7 +376,7 @@ function MemberTable({
               </span>
               <ShareTrack share={shareOf(stats, row)} />
               <span className="type-meta text-right whitespace-nowrap text-hint tabular-nums">
-                {`${formatCount(row.runs)} runs · ${workedText(row)}`}
+                {`${formatCount(row.runs)} runs · ${formatCount(row.commits)} commits · ${workedText(row)}`}
               </span>
             </span>
           ),
@@ -395,6 +398,12 @@ function MemberTable({
           header: 'Turns',
           align: 'end',
           cell: (row) => formatCount(row.turns),
+        },
+        {
+          header: 'Commits',
+          align: 'end',
+          cell: (row) => formatCount(row.commits),
+          title: () => COMMITS_TITLE,
         },
         {
           header: 'Cost',
@@ -518,13 +527,6 @@ function MemberWorkTable({
         readingColumn('Tool errors', 'tools'),
         readingColumn('Own goals', 'goals'),
         readingColumn('Reopened', 'reopened'),
-        {
-          header: 'Commits',
-          align: 'end',
-          cell: (row) => formatCount(row.commits),
-          title: () =>
-            'Commits it made in the team’s runs, marked with its name',
-        },
       ]}
     />
   );

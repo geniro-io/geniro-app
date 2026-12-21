@@ -359,7 +359,6 @@ describe('TeamStatsTab', () => {
       '9 of 212',
       '75% (3 of 4)',
       '2 of 6',
-      '12',
     ]);
     expect(cells(rows[1]!).slice(1)).toEqual([
       'Not assessed',
@@ -368,7 +367,6 @@ describe('TeamStatsTab', () => {
       '—',
       '—',
       '—',
-      '0',
     ]);
   });
 
@@ -440,7 +438,53 @@ describe('TeamStatsTab', () => {
       [
         ...container.querySelectorAll('table[aria-label="By member"] thead th'),
       ].map((th) => th.textContent),
-    ).toEqual(['Member', 'Runs', 'Turns', 'Cost', 'Share of cost', 'Worked']);
+    ).toEqual([
+      'Member',
+      'Runs',
+      'Turns',
+      'Commits',
+      'Cost',
+      'Share of cost',
+      'Worked',
+    ]);
+  });
+
+  it("counts each member's commits from the daemon's figure, zero for one with none", () => {
+    render(STATS);
+
+    const cells = [
+      ...container.querySelectorAll<HTMLElement>(
+        'table[aria-label="By member"] tbody tr',
+      ),
+    ].map((row) => row.querySelectorAll<HTMLElement>('td')[3]!);
+    expect(cells.map((cell) => cell.textContent)).toEqual(['12', '0']);
+    expect(cells[0]!.title).toBe(
+      'Commits it made in the team’s runs, marked with its name',
+    );
+  });
+
+  it('says a member’s commits in its line on a phone', () => {
+    const original = window.matchMedia;
+    window.matchMedia = (query: string) => ({
+      matches: true,
+      media: query,
+      onchange: null,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      dispatchEvent: () => false,
+    });
+    try {
+      render(STATS);
+
+      expect(
+        container.querySelector('table[aria-label="By member"] tbody tr')
+          ?.textContent,
+      ).toContain('6 runs · 12 commits · 9h 0m');
+    } finally {
+      window.matchMedia = original;
+    }
   });
 
   it('says calls, tools and stages were not measured when no run was', () => {

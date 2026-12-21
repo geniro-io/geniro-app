@@ -130,7 +130,7 @@ export function McpClientIdDialog({
           />
         </div>
         <FieldError className="mt-0">{error}</FieldError>
-        <div className="flex justify-end gap-[8px]">
+        <div data-keyboard-actions="" className="flex justify-end gap-[8px]">
           <Button
             type="button"
             variant="ghost"

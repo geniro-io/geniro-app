@@ -573,7 +573,7 @@ export function AnalyzeThreadDialog({
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
         )}
 
-        <div className="flex justify-end gap-2">
+        <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button
             ref={cancelRef}
             variant="ghost"

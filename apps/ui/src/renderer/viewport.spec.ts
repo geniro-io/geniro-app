@@ -72,4 +72,35 @@ describe('the phone viewport', () => {
     const body = /\n {2}body \{([^}]*)\}/.exec(GLOBAL_CSS)?.[1];
     expect(body).toMatch(/\bposition: relative;/);
   });
+
+  it("docks a form's actions row at the bottom of its surface's body while the keyboard is up", () => {
+    const row =
+      /:root\[data-keyboard-actions-docked\]\s+\[data-visible-viewport\]\s+\[data-keyboard-actions\]\s*\{([^}]*)\}/.exec(
+        GLOBAL_CSS,
+      )?.[1];
+    expect(row).toMatch(/\bposition: sticky;/);
+    expect(row).toMatch(/\bbottom: 0;/);
+    expect(row).toMatch(
+      /--keyboard-actions-paint: var\(\s*--keyboard-actions-ground,\s*var\(--color-background\)\s*\);/,
+    );
+    expect(row).toMatch(/\bbackground-color: var\(--keyboard-actions-paint\);/);
+    expect(row).toMatch(
+      /0 var\(--keyboard-actions-skirt\) 0 var\(--keyboard-actions-paint\)/,
+    );
+    expect(row).toMatch(/--keyboard-actions-skirt: 14px;/);
+    expect(row).not.toMatch(/\bpadding/);
+    expect(row).toMatch(
+      /0 calc\(-1 \* var\(--keyboard-actions-lift\)\) 0 var\(--keyboard-actions-paint\)/,
+    );
+  });
+
+  it('keeps the caret typed in a surface above its docked actions row', () => {
+    const body =
+      /:root\[data-keyboard-actions-docked\]\s+\[data-visible-viewport\]\s+:has\(\[data-keyboard-actions\]\)\s*\{([^}]*)\}/.exec(
+        GLOBAL_CSS,
+      )?.[1];
+    expect(body).toMatch(
+      /\bscroll-padding-bottom: var\(--keyboard-actions-room, 0px\);/,
+    );
+  });
 });

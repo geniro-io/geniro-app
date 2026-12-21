@@ -287,36 +287,34 @@ export interface AgentsChipFace {
 }
 
 /**
- * What the Agents chip's face and ring say. The ring spins while anyone in the
- * team works — a call's agent, or the run itself by the status the header and
- * the chat list read (`runWorking`: the lead's turn, an agent carrying on after
- * its call returned, a command or monitor left running) — so the chip never
- * reads idle while the thread reads working. With no call agent at work, the
- * face is the lead's.
+ * What the Agents chip's face and ring say, drawn only once a member has been
+ * called: the lead's own work is the composer's to show. The ring spins while
+ * a called member works, or while one is live and the run works by the status
+ * the header and the chat list read (`runWorking`: an agent carrying on after
+ * its call returned, a command or monitor left running), and rests once every
+ * called member has settled.
  */
 export function agentsChipTile(
   rows: readonly WorkingAgentRow[],
   runWorking: boolean,
-  lead: AgentsChipFace | null,
   isUnseenFailure: (row: WorkingAgentRow) => boolean,
 ): {
   face: AgentsChipFace;
   others: number;
   activity: 'working' | 'waiting' | 'idle';
-  /** The lead works and no call's agent is out: the face is the lead's. */
-  leadWorking: boolean;
 } | null {
-  const live = rows.filter(isWorkingAgentLive);
-  const busy = rows.some(isWorkingAgentBusy);
-  const activity =
-    busy || runWorking ? 'working' : live.length > 0 ? 'waiting' : 'idle';
   const tile = leadWorkingAgent(rows, isUnseenFailure);
-  if (runWorking && live.length === 0 && lead !== null) {
-    return { face: lead, others: 0, activity, leadWorking: true };
-  }
   if (tile === null) {
     return null;
   }
+  const live = rows.filter(isWorkingAgentLive);
+  const busy = rows.some(isWorkingAgentBusy);
+  const activity =
+    busy || (runWorking && live.length > 0)
+      ? 'working'
+      : live.length > 0
+        ? 'waiting'
+        : 'idle';
   return {
     face: {
       name: tile.lead.callee,
@@ -325,7 +323,6 @@ export function agentsChipTile(
     },
     others: live.length > 0 ? 0 : tile.others,
     activity,
-    leadWorking: false,
   };
 }
 

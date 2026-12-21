@@ -24,7 +24,6 @@ import { periodLabel } from '../chats/analyze-thread-dialog';
 import { ChoiceModelSettings } from '../chats/choice-model-settings';
 import { targetAgentKind } from '../chats/composer-values';
 import { setupFieldsOf } from '../chats/improvement-chat-setup';
-import { plural } from '../chats/run-outcome';
 import { TargetSelect } from '../chats/target-select';
 import { CARD_BUTTON_CLASS } from '../components/card-hover';
 import { EmptyState } from '../components/empty-state';
@@ -52,6 +51,7 @@ import {
   describeDaemonError,
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
+import { plural } from '../plural';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { SYSTEM_ANALYSIS_SETTINGS } from './catalog/system-analysis';
 import { ScriptTurnsGroup } from './script-turns-group';

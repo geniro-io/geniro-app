@@ -35,6 +35,7 @@ import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { WarnPill } from '../components/warn-pill';
+import { plural } from '../plural';
 import { formatDuration } from '../stats/stats-format';
 import { type AgentStanding, isStandingLive } from './agent-standing';
 import { BlockShell, type BlockStatus } from './block-shell';
@@ -670,10 +671,6 @@ export function monitorStatusOf(end: MonitorEnd | null): ThreadStatusView {
     case 'stopped':
       return { attention: 'quiet', text: monitorEndText(end) };
   }
-}
-
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? '' : 's'}`;
 }
 
 /** What the folded line says after the state: how much it printed. */

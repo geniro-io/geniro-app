@@ -16,6 +16,7 @@ import { Button } from '../components/ui/button';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { plural } from '../plural';
 import { UnifiedDiff } from './diff-view';
 import { QueuedMessagesContext } from './queued-messages-context';
 import {
@@ -69,10 +70,6 @@ import { useOneShotVerdict } from './use-one-shot-verdict';
 import { useProposedPictures } from './use-proposed-pictures';
 import { CardVerdict, PHONE_BUTTON_CLASS } from './verdict-footer';
 import { useVerdictNote, VerdictNoteField } from './verdict-note';
-
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
 
 /** Why an approval wrote nothing, in the user's terms. */
 function notSavedText(

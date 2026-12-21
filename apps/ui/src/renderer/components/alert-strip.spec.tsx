@@ -511,6 +511,33 @@ describe('AlertStrip', () => {
     expect(row().className).toContain('h-alert-strip');
   });
 
+  it('keeps one strip and one line from a resource alert through a lost connection and back', () => {
+    render({ alerts: [alert('a1')] });
+    const strip = container.querySelector('[data-slot="alert-strip"]');
+    const lines = (): number =>
+      container.querySelectorAll('[data-slot="alert-strip-row"]').length;
+    const connection = {
+      reason: 'Nothing answers.',
+      retrying: false,
+      onRetry: vi.fn(),
+    };
+
+    render({ alerts: [alert('a1')], connection });
+    expect(
+      container.querySelectorAll('[data-slot="alert-strip"]'),
+    ).toHaveLength(1);
+    expect(container.querySelector('[data-slot="alert-strip"]')).toBe(strip);
+    expect(lines()).toBe(1);
+    expect(row().className).toContain('h-alert-strip');
+    expect(row().textContent).toContain('Not connected');
+
+    render({ alerts: [alert('a1')] });
+    expect(container.querySelector('[data-slot="alert-strip"]')).toBe(strip);
+    expect(lines()).toBe(1);
+    expect(row().className).toContain('h-alert-strip');
+    expect(row().textContent).not.toContain('Not connected');
+  });
+
   it('grows in once, on the frame after it mounts', async () => {
     render({ alerts: [alert('a1')] });
     const expand = container.querySelector('[data-slot="expand"]');

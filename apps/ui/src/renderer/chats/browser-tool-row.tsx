@@ -17,6 +17,7 @@ import {
 import { Button } from '../components/ui/button';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
+import { plural } from '../plural';
 import type { BlockStatus } from './block-shell';
 import { useBrowserPane } from './browser/browser-pane-context';
 import { type GeniroBrowserTool, geniroBrowserToolOf } from './geniro-tool';
@@ -26,7 +27,6 @@ import {
   resultTextOf,
   toolCallArgsOf,
 } from './tool-result-text';
-import { plural } from './tool-row-parts';
 import type { ToolPair } from './transcript-groups';
 import { payloadString } from './transcript-payload';
 

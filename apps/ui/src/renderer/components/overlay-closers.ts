@@ -14,7 +14,7 @@ function changed(): void {
   }
 }
 
-/** Calls `watcher` each time an overlay opens or closes; the result stops it. */
+/** Calls `watcher` each time an overlay closes; the result stops it. */
 export function watchOverlays(watcher: () => void): () => void {
   watchers.add(watcher);
   return () => {
@@ -33,7 +33,6 @@ export function registerOverlayCloser(
 ): () => void {
   const entry = { close, holdsInput };
   dismissible.add(entry);
-  changed();
   return () => {
     dismissible.delete(entry);
     changed();

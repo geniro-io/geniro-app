@@ -14,13 +14,44 @@ import {
 } from './compression';
 
 /**
- * How long the daemon has to answer an ordinary request before the client is
- * let go. This is a LAN gateway forwarding to a process on the same machine —
- * a daemon that has not answered in this window is hung or dead, not merely
- * slow, and a client left waiting forever on it is the actual failure mode
- * this guards against.
+ * How long the daemon has to answer a request before the client is let go.
+ * This is a LAN gateway forwarding to a process on the same machine — a daemon
+ * that has not answered in this window is hung or dead, not merely slow, and a
+ * client left waiting forever on it is the actual failure mode this guards
+ * against.
+ *
+ * `mcpCheckMs` is for one route only, the Check of an MCP server, which waits
+ * on a third party: the daemon gives the server 30 s to answer (twin:
+ * `CONNECT_TIMEOUT_MS` in `mcp-client-pool.service.ts`) and then lists what it
+ * offers, so its own answer, "No answer in 30 s", arrives after the ordinary
+ * window has closed. Cut there, a paired phone read "daemon unreachable" over
+ * a check that was about to say what went wrong. It sits between the daemon's
+ * deadline and the renderer's `MCP_ROUTE_TIMEOUT_MS`, so the daemon always
+ * speaks first and a dead one is still let go before the client gives up. No
+ * other route gets more.
  */
-const DAEMON_RESPONSE_TIMEOUT_MS = 30_000;
+export interface DaemonResponseTimeouts {
+  ordinaryMs: number;
+  mcpCheckMs: number;
+}
+
+export const DAEMON_RESPONSE_TIMEOUTS: DaemonResponseTimeouts = {
+  ordinaryMs: 30_000,
+  mcpCheckMs: 45_000,
+};
+
+const MCP_CHECK_PATH = /^\/v1\/mcp-registry\/servers\/[^/]+\/[^/]+\/check$/;
+
+/** The response window of one request: the ordinary one, or the MCP Check's. */
+export function responseTimeoutFor(
+  method: string | undefined,
+  pathname: string,
+  timeouts: DaemonResponseTimeouts = DAEMON_RESPONSE_TIMEOUTS,
+): number {
+  return method === 'POST' && MCP_CHECK_PATH.test(pathname)
+    ? timeouts.mcpCheckMs
+    : timeouts.ordinaryMs;
+}
 
 /** How long a WebSocket upgrade has to reach the daemon's loopback port. */
 const DAEMON_CONNECT_TIMEOUT_MS = 10_000;
@@ -82,7 +113,7 @@ export function proxyHttp(
   handle: DaemonHandle,
   {
     withToken = true,
-    responseTimeoutMs = DAEMON_RESPONSE_TIMEOUT_MS,
+    responseTimeoutMs = DAEMON_RESPONSE_TIMEOUTS.ordinaryMs,
   }: { withToken?: boolean; responseTimeoutMs?: number } = {},
 ): void {
   const headers = forwardableHeaders(req.headers);

@@ -590,7 +590,13 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
   /** A raw request that also carries a Cookie (and optionally an Origin) header, which `rawRequest` does not. */
   function requestWithCookie(
     port: number,
-    options: { path: string; host: string; cookie?: string; origin?: string },
+    options: {
+      path: string;
+      host: string;
+      cookie?: string;
+      origin?: string;
+      method?: string;
+    },
   ): Promise<RawResponse> {
     return new Promise((resolve, reject) => {
       const headers: Record<string, string> = { host: options.host };
@@ -601,7 +607,13 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
         headers.origin = options.origin;
       }
       const req = httpRequest(
-        { host: '127.0.0.1', port, path: options.path, headers },
+        {
+          host: '127.0.0.1',
+          port,
+          path: options.path,
+          method: options.method,
+          headers,
+        },
         (res) => {
           const chunks: Buffer[] = [];
           res.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -820,6 +832,62 @@ describe('RemoteGateway: the pairing gate on the proxied surfaces', () => {
    * the paired cookie to what it sends here. `/ws` refused such a page on its
    * Origin; `/v1` did not ask.
    */
+  it('keeps an MCP Check open past the ordinary window, and still lets go of every other route a silent daemon holds', async () => {
+    const daemon = createServer((_req, res) => {
+      setTimeout(() => res.writeHead(200).end('{"status":"failed"}'), 500);
+    });
+    plainServers.push(daemon);
+    await new Promise<void>((resolve) => {
+      daemon.listen(0, '127.0.0.1', resolve);
+    });
+    const daemonPort = (daemon.address() as { port: number }).port;
+    const dir = mkdtempSync(join(tmpdir(), 'geniro-gateway-registry-'));
+    const deviceRegistry = new DeviceRegistry({
+      filePath: join(dir, 'remote-devices.json'),
+    });
+    deviceRegistry.add({ token: 'check-session', label: 'phone' });
+    const staticRoot = mkdtempSync(join(tmpdir(), 'geniro-gateway-static-'));
+    writeFileSync(join(staticRoot, 'index.html'), '<html></html>');
+    const gateway = new RemoteGateway(
+      makeGatewayOptions(staticRoot, {
+        deviceRegistry,
+        responseTimeouts: { ordinaryMs: 150, mcpCheckMs: 3_000 },
+        daemonHandle: () => ({
+          host: '127.0.0.1',
+          port: daemonPort,
+          token: 'daemon-secret',
+          version: '1.0.0',
+          startedAt: new Date(0).toISOString(),
+        }),
+      }),
+    );
+    gateways.push(gateway);
+    await gateway.start();
+    const port = gateway.port()!;
+    const ask = (method: string, path: string) =>
+      requestWithCookie(port, {
+        method,
+        path,
+        host: `${ALLOWED_HOST_NAME}:${port}`,
+        cookie: 'geniro_remote=check-session',
+      });
+
+    const check = await ask(
+      'POST',
+      '/v1/mcp-registry/servers/global/linear/check',
+    );
+    const listing = await ask('GET', '/v1/mcp-registry/servers');
+    const move = await ask(
+      'POST',
+      '/v1/mcp-registry/servers/global/linear/move',
+    );
+
+    expect(check.status).toBe(200);
+    expect(check.body).toBe('{"status":"failed"}');
+    expect(listing.status).toBe(502);
+    expect(move.status).toBe(502);
+  });
+
   it('refuses /v1 from a foreign Origin even with a paired cookie, without reaching the daemon', async () => {
     const { port, daemonRequests } = await pairedGatewayWithDaemon();
     const host = `${ALLOWED_HOST_NAME}:${port}`;

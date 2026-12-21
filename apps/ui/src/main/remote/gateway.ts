@@ -26,7 +26,13 @@ import {
   isCompressible,
   negotiateEncoding,
 } from './compression';
-import { type ProxiedUpgrade, proxyHttp, proxyUpgrade } from './daemon-proxy';
+import {
+  type DaemonResponseTimeouts,
+  type ProxiedUpgrade,
+  proxyHttp,
+  proxyUpgrade,
+  responseTimeoutFor,
+} from './daemon-proxy';
 import type { DeviceRegistry } from './device-registry';
 import { isAllowedHost } from './host-guard';
 import { buildRemoteLinks } from './net-links';
@@ -120,6 +126,8 @@ export interface GatewayOptions {
   preferredPort?: number;
   /** Test seam; defaults to `[os.hostname()]`. */
   allowedHostNames?: readonly string[];
+  /** Test seam; defaults to the windows `daemon-proxy` sets. */
+  responseTimeouts?: DaemonResponseTimeouts;
   /**
    * Host patterns to admit ON TOP of {@link allowedHostNames}, read FRESH on
    * every request.
@@ -529,7 +537,14 @@ export class RemoteGateway {
         res.end('daemon not available');
         return;
       }
-      proxyHttp(req, res, handle, { withToken: paired });
+      proxyHttp(req, res, handle, {
+        withToken: paired,
+        responseTimeoutMs: responseTimeoutFor(
+          req.method,
+          url.pathname,
+          this.options.responseTimeouts,
+        ),
+      });
       return;
     }
     this.serveStatic(req, res, url);

@@ -33,6 +33,8 @@ import { UsageEventDao } from '../dao/usage-event.dao';
 import { MemberAssessmentRecord } from '../entity/member-assessment.entity';
 import { TeamRecommendation } from '../entity/team-recommendation.entity';
 import { TeamVersion } from '../entity/team-version.entity';
+import { MemberCommitDao } from '../dao/member-commit.dao';
+import { MemberCommit } from '../entity/member-commit.entity';
 import { ToolCallEvent } from '../entity/tool-call-event.entity';
 import { UsageActivity } from '../entity/usage-activity.entity';
 import { UsageEvent } from '../entity/usage-event.entity';
@@ -71,6 +73,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
           MemberAssessmentRecord,
           TeamRecommendation,
           TeamVersion,
+          MemberCommit,
         ],
         ignoreUndefinedInQuery: true,
         allowGlobalContext: true,
@@ -119,6 +122,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
       {
         entriesOf: () => Promise.resolve(changeLog),
       } as unknown as TeamChangeLogService,
+      new MemberCommitDao(em),
     );
     changeLog = [];
     liveChats = new Set();
@@ -308,6 +312,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: RUNS * 2,
         workedMs: RUNS * 1000,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: RUNS,
         perRun: {
           costUsd: { min: 3, median: 3, max: 3 },
@@ -318,6 +323,31 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         assessments: [],
       },
     ]);
+  });
+
+  it("counts each member's commits over every run of the team, a commit posted twice once", async () => {
+    await teamRuns(['dev-1', 'dev-2']);
+    await turn('dev-1', { durationMs: 1_000 });
+    const commits = new MemberCommitDao(orm.em.fork());
+    const row = (runId: string, memberId: string, sha: string) => ({
+      runId,
+      teamSlug: 'dev-team',
+      memberId,
+      sha: sha.repeat(40),
+      committedAt: new Date('2026-12-20T10:00:00Z'),
+    });
+    await commits.record([row('dev-1', 'lead', 'a'), row('dev-1', 'qa', 'b')]);
+    await commits.record([row('dev-1', 'lead', 'a'), row('dev-2', 'lead', 'c')]);
+    await commits.record([{ ...row('ops-1', 'lead', 'd'), teamSlug: 'ops-team' }]);
+
+    const stats = await service.read('dev-team');
+
+    expect(
+      stats.byMember.find((member) => member.memberId === 'lead')?.commits,
+    ).toBe(2);
+    expect(
+      stats.byMember.find((member) => member.memberId === 'qa'),
+    ).toMatchObject({ commits: 1, turns: 0 });
   });
 
   it('keeps unmeasured cost null', async () => {
@@ -558,6 +588,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: 2,
         workedMs: 500,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: 1,
         perRun: {
           costUsd: { min: 6, median: 6, max: 6 },
@@ -574,6 +605,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: 1,
         workedMs: 100,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: 1,
         perRun: {
           costUsd: { min: 1, median: 1, max: 1 },
@@ -660,6 +692,7 @@ describe('TeamStatsService (in-memory sqlite)', () => {
         turns: 1,
         workedMs: null,
         measuredWorkedMs: 0,
+        commits: 0,
         runs: 1,
         perRun: { costUsd: null, workedMs: null },
         work: null,

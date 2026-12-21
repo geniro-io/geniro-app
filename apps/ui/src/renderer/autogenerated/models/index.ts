@@ -2244,6 +2244,12 @@ export interface AppSettingsSnapshotDtoSettings {
      * @memberof AppSettingsSnapshotDtoSettings
      */
     semanticSearch: AppSettingsSnapshotDtoSettingsSemanticSearch;
+    /**
+     * 
+     * @type {AppSettingsSnapshotDtoSettingsCommitAttribution}
+     * @memberof AppSettingsSnapshotDtoSettings
+     */
+    commitAttribution: AppSettingsSnapshotDtoSettingsCommitAttribution;
 }
 
 
@@ -2256,6 +2262,49 @@ export const AppSettingsSnapshotDtoSettingsThemeEnum = {
     Dark: 'dark'
 } as const;
 export type AppSettingsSnapshotDtoSettingsThemeEnum = typeof AppSettingsSnapshotDtoSettingsThemeEnum[keyof typeof AppSettingsSnapshotDtoSettingsThemeEnum];
+
+/**
+ * 
+ * @export
+ * @interface AppSettingsSnapshotDtoSettingsCommitAttribution
+ */
+export interface AppSettingsSnapshotDtoSettingsCommitAttribution {
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    mode: AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    nameTemplate: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    addressTemplate: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof AppSettingsSnapshotDtoSettingsCommitAttribution
+     */
+    agentTrailer: boolean;
+}
+
+
+/**
+ * @export
+ */
+export const AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum = {
+    Off: 'off',
+    Coauthor: 'coauthor',
+    Author: 'author'
+} as const;
+export type AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum = typeof AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum[keyof typeof AppSettingsSnapshotDtoSettingsCommitAttributionModeEnum];
 
 /**
  * 
@@ -5682,6 +5731,18 @@ export const CommandCenterTimelineKind = {
     Failed: 'failed'
 } as const;
 export type CommandCenterTimelineKind = typeof CommandCenterTimelineKind[keyof typeof CommandCenterTimelineKind];
+
+
+/**
+ * 
+ * @export
+ */
+export const CommitAttributionMode = {
+    Off: 'off',
+    Coauthor: 'coauthor',
+    Author: 'author'
+} as const;
+export type CommitAttributionMode = typeof CommitAttributionMode[keyof typeof CommitAttributionMode];
 
 /**
  * 
@@ -13873,6 +13934,63 @@ export interface MemberChangeTeam {
 /**
  * 
  * @export
+ * @interface MemberCommitsAckDto
+ */
+export interface MemberCommitsAckDto {
+    /**
+     * commits named by this post, recorded now or before
+     * @type {number}
+     * @memberof MemberCommitsAckDto
+     */
+    recorded: number;
+}
+/**
+ * 
+ * @export
+ * @interface MemberCommitsDto
+ */
+export interface MemberCommitsDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {Array<MemberCommitsDtoCommitsInner>}
+     * @memberof MemberCommitsDto
+     */
+    commits: Array<MemberCommitsDtoCommitsInner>;
+}
+/**
+ * 
+ * @export
+ * @interface MemberCommitsDtoCommitsInner
+ */
+export interface MemberCommitsDtoCommitsInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDtoCommitsInner
+     */
+    sha: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDtoCommitsInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof MemberCommitsDtoCommitsInner
+     */
+    committedAt: string;
+}
+/**
+ * 
+ * @export
  * @interface MemberHealth
  */
 export interface MemberHealth {
@@ -17200,6 +17318,12 @@ export interface ProjectDto {
     lessons: LessonOverride | null;
     /**
      * 
+     * @type {CommitAttributionMode}
+     * @memberof ProjectDto
+     */
+    commitAttribution: CommitAttributionMode | null;
+    /**
+     * 
      * @type {string}
      * @memberof ProjectDto
      */
@@ -17376,6 +17500,12 @@ export interface ProjectForFolderDtoProject {
      * @memberof ProjectForFolderDtoProject
      */
     lessons: LessonOverride | null;
+    /**
+     * 
+     * @type {CommitAttributionMode}
+     * @memberof ProjectForFolderDtoProject
+     */
+    commitAttribution: CommitAttributionMode | null;
     /**
      * 
      * @type {string}
@@ -25076,6 +25206,12 @@ export interface Team {
      * @memberof Team
      */
     lessons?: LessonOverride;
+    /**
+     * How this team's members mark the commits their agents make; omitted = the app's setting. A project's own choice wins over it
+     * @type {CommitAttributionMode}
+     * @memberof Team
+     */
+    commitAttribution?: CommitAttributionMode;
 }
 
 
@@ -25393,6 +25529,12 @@ export interface TeamMember {
      * @memberof TeamMember
      */
     avatar?: MemberAvatar;
+    /**
+     * The address this member's commits carry instead of the generated one, such as an address with a Gravatar or a GitHub App bot's noreply address; one that is no address is passed over
+     * @type {string}
+     * @memberof TeamMember
+     */
+    commitEmail?: string;
     /**
      * What this member does — shown to every other member
      * @type {string}
@@ -26253,6 +26395,12 @@ export interface TeamStatsMember {
      * @memberof TeamStatsMember
      */
     measuredWorkedMs: number;
+    /**
+     * commits marked as this member’s that the desktop app read in its runs’ folders, a deleted run’s included
+     * @type {number}
+     * @memberof TeamStatsMember
+     */
+    commits: number;
     /**
      * runs it took part in
      * @type {number}
@@ -28528,6 +28676,12 @@ export interface UpdateProjectDto {
      * @memberof UpdateProjectDto
      */
     lessons?: LessonOverride | null;
+    /**
+     * 
+     * @type {CommitAttributionMode}
+     * @memberof UpdateProjectDto
+     */
+    commitAttribution?: CommitAttributionMode | null;
     /**
      * 
      * @type {boolean}

@@ -12,6 +12,8 @@ import { TeamVersionDao } from './dao/team-version.dao';
 import { UsageActivityDao } from './dao/usage-activity.dao';
 import { UsageCounterDao } from './dao/usage-counter.dao';
 import { UsageEventDao } from './dao/usage-event.dao';
+import { MemberCommitDao } from './dao/member-commit.dao';
+import { MemberCommitsService } from './services/member-commits.service';
 import { HeldWorkSweepService } from './services/held-work-sweep.service';
 import { RecommendationLedgerService } from './services/recommendation-ledger.service';
 import { RunOutcomeLedgerService } from './services/run-outcome-ledger.service';
@@ -55,6 +57,8 @@ import { UsageRunFactsService } from './services/usage-run-facts.service';
   imports: [AgentsModule, TeamsModule, ProjectsModule],
   controllers: [StatsController],
   providers: [
+    MemberCommitDao,
+    MemberCommitsService,
     UsageEventDao,
     UsageActivityDao,
     LineBaselineDao,

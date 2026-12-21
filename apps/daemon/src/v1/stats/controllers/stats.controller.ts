@@ -19,6 +19,7 @@ import {
   LineSnapshotAckDto,
   LineSnapshotDto,
 } from '../dto/line-snapshot.dto';
+import { MemberCommitsAckDto, MemberCommitsDto } from '../dto/member-commits.dto';
 import {
   RestoreTeamVersionDto,
   ScriptTurnsDto,
@@ -38,6 +39,7 @@ import {
   UsageStatsQueryDto,
 } from '../dto/stats.dto';
 import { ScriptTurnsService } from '../services/script-turns.service';
+import { MemberCommitsService } from '../services/member-commits.service';
 import { StatsService } from '../services/stats.service';
 import { TeamStatsService } from '../services/team-stats.service';
 import { TeamVersionsService } from '../services/team-versions.service';
@@ -71,6 +73,7 @@ export class StatsController {
     private readonly toolUsage: ToolUsageService,
     private readonly toolLog: ToolCallLogRetentionService,
     private readonly scriptTurns: ScriptTurnsService,
+    private readonly memberCommits: MemberCommitsService,
   ) {}
 
   @Get('tool-usage')
@@ -158,6 +161,17 @@ export class StatsController {
     @Body() body: LineBaselineRequestDto,
   ): Promise<LineBaselineWire> {
     return this.stats.lineBaseline(body);
+  }
+
+  /** Desktop only: a paired device reads commits but never posts them. */
+  @Post('member-commits')
+  @UseGuards(DesktopOnlyGuard)
+  @ApiOperation({ operationId: 'recordMemberCommits' })
+  @ZodResponse({ status: 201, type: MemberCommitsAckDto })
+  async recordMemberCommits(
+    @Body() body: MemberCommitsDto,
+  ): Promise<MemberCommitsAckDto> {
+    return { recorded: await this.memberCommits.record(body) };
   }
 
   @Post('line-snapshots')

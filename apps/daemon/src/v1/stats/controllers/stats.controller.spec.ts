@@ -8,6 +8,7 @@ import {
   teamVersionsQuerySchema,
 } from '../dto/stats.dto';
 import { ScriptTurnsService } from '../services/script-turns.service';
+import type { MemberCommitsService } from '../services/member-commits.service';
 import type { StatsService } from '../services/stats.service';
 import type { TeamStatsService } from '../services/team-stats.service';
 import type { TeamVersionsService } from '../services/team-versions.service';
@@ -42,6 +43,7 @@ describe('StatsController', () => {
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
         {} as ScriptTurnsService,
+        {} as MemberCommitsService,
       ),
       usage,
     };
@@ -81,6 +83,7 @@ describe('StatsController', () => {
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
         {} as ScriptTurnsService,
+        {} as MemberCommitsService,
       );
 
       await expect(route.readTeamVersions({ slug: 'dev-team' })).resolves.toBe(
@@ -118,6 +121,7 @@ describe('StatsController', () => {
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
         {} as ScriptTurnsService,
+        {} as MemberCommitsService,
       );
 
       await expect(route.readTeamStats({ slug: 'dev-team' })).resolves.toBe(
@@ -145,6 +149,7 @@ describe('StatsController', () => {
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
         {} as ScriptTurnsService,
+        {} as MemberCommitsService,
       );
 
       await expect(route.readTeamFigures({ slug: 'dev-team' })).resolves.toBe(
@@ -165,6 +170,7 @@ describe('StatsController', () => {
         {} as ToolUsageService,
         {} as ToolCallLogRetentionService,
         {} as ScriptTurnsService,
+        {} as MemberCommitsService,
       );
 
       await expect(
@@ -205,6 +211,7 @@ describe('StatsController — tool usage', () => {
       db.toolUsage,
       db.retention,
       new ScriptTurnsService(db.em, db.ledger),
+      {} as MemberCommitsService,
     );
   });
 

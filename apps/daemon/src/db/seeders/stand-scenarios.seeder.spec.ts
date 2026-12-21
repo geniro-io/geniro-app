@@ -52,6 +52,7 @@ import { MemberAssessmentDao } from '../../v1/stats/dao/member-assessment.dao';
 import { MetricLedgerDao } from '../../v1/stats/dao/metric-ledger.dao';
 import { TeamRecommendationDao } from '../../v1/stats/dao/team-recommendation.dao';
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
+import { MemberCommitDao } from '../../v1/stats/dao/member-commit.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
@@ -538,6 +539,7 @@ describe('StandScenariosSeeder', () => {
       ),
       versionDao,
       changeLog,
+      new MemberCommitDao(em),
     );
   }
 

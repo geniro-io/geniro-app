@@ -722,6 +722,7 @@ describe('TeamHistoryService (in-memory sqlite)', () => {
         agentKind: 'claude',
         costUsd: 3,
         turns: 4,
+        commits: 0,
         workedMs: 1_000,
         measuredWorkedMs: 0,
         runs: 2,

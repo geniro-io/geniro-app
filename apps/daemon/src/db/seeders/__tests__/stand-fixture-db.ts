@@ -25,6 +25,7 @@ import { LineBaseline } from '../../../v1/stats/entity/line-baseline.entity';
 import { MemberAssessmentRecord } from '../../../v1/stats/entity/member-assessment.entity';
 import { TeamRecommendation } from '../../../v1/stats/entity/team-recommendation.entity';
 import { TeamVersion } from '../../../v1/stats/entity/team-version.entity';
+import { MemberCommit } from '../../../v1/stats/entity/member-commit.entity';
 import { ToolCallEvent } from '../../../v1/stats/entity/tool-call-event.entity';
 import { UsageActivity } from '../../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../../v1/stats/entity/usage-event.entity';
@@ -66,6 +67,7 @@ export async function standFixtureDb() {
         MemberAssessmentRecord,
         TeamRecommendation,
         TeamVersion,
+        MemberCommit,
         UiSurface,
         LessonProposal,
         Schedule,

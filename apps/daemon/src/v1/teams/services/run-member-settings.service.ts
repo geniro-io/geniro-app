@@ -30,7 +30,9 @@ import { TeamHealthService } from './team-health.service';
  * running team, for that run only (`PUT /v1/teams/runs/:runId/members/:memberId/settings`):
  * the run's team copy through `TeamExecutorService.changeRunTeam`, never the
  * library file, an overlay or the run's base copy. The lead is changed like
- * any member, so a run whose accounts are spent goes on on another one.
+ * any member, so a run whose accounts are spent goes on on another one. The
+ * settings are pool member 1's, so a pooled member's conversation moves back
+ * to member 1 even when they already match it.
  */
 @Injectable()
 export class RunMemberSettingsService {
@@ -80,8 +82,19 @@ export class RunMemberSettingsService {
       effort: request.effort,
       configDir: this.configDirOf(request),
     });
+    const runningOn = member.pool?.length
+      ? await this.executor.ownPoolMember(runId, member)
+      : 1;
     if (!cliSettingsChanged(member, updated)) {
-      return { changed: false, session: 'same', reaches: 'now' };
+      if (runningOn === 1) {
+        return { changed: false, session: 'same', reaches: 'now' };
+      }
+      await this.executor.setOwnPoolMember(runId, memberId, 1);
+      return {
+        changed: true,
+        session: 'fresh',
+        reaches: this.executor.hasLivePass(runId) ? 'now' : 'next-pass',
+      };
     }
     const next = {
       ...team,
@@ -109,7 +122,7 @@ export class RunMemberSettingsService {
     }
     return {
       changed: true,
-      session: sessionMoveOf(member, updated),
+      session: runningOn === 1 ? sessionMoveOf(member, updated) : 'fresh',
       reaches: outcome.reaches,
     };
   }

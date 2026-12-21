@@ -5670,6 +5670,22 @@ export class TeamExecutorService
     return { member, applied: 'now' };
   }
 
+  /** The pool member a member's own conversation runs on, or moves to when its next turn starts. */
+  async ownPoolMember(runId: string, node: TeamMember): Promise<number> {
+    const chosen = this.poolChoices.get(runId)?.get(node.id);
+    if (chosen !== undefined && poolMemberNode(node, chosen) !== null) {
+      return chosen;
+    }
+    const handOffs = await this.itemDao.poolHandOffRows(runId, this.em.fork());
+    const recorded = readNodePoolMembers(handOffs).get(node.id) ?? 1;
+    return poolMemberNode(node, recorded) === null ? 1 : recorded;
+  }
+
+  /** Whether a pass of the run is live in this daemon, so a change reaches it now. */
+  hasLivePass(runId: string): boolean {
+    return this.liveRosters.has(runId);
+  }
+
   /** The pool member the user picked while a turn ran, taken by its next turn. */
   private takePoolChoice(runId: string, node: TeamMember): number | null {
     const member = this.poolChoices.get(runId)?.get(node.id);

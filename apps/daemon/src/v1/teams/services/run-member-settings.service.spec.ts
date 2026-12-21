@@ -37,30 +37,42 @@ const team: Team = {
   trigger: { memberId: 'lead' },
 } as unknown as Team;
 
-function build(run: Partial<Run> = {}) {
+function build(run: Partial<Run> = {}, ofTeam: Team = team, onMember = 1) {
   const stored = {
     id: 'run-1',
     teamId: 'builders',
     archivedAt: null,
     teamDeparted: null,
-    teamSnapshot: JSON.stringify(team),
+    teamSnapshot: JSON.stringify(ofTeam),
     ...run,
   } as unknown as Run;
   const em = { fork: () => em } as unknown as EntityManager;
   const changeRunTeam = vi.fn(async () => ({
     status: 'changed' as const,
     reaches: 'now' as const,
-    team,
+    team: ofTeam,
     departed: [],
     freshSessions: ['lead'],
   }));
+  const setOwnPoolMember = vi.fn(
+    async (_run: string, _id: string, member: number) => ({
+      member,
+      applied: 'now' as const,
+    }),
+  );
+  const ownPoolMember = vi.fn(async () => onMember);
   let missing: string[] = [];
   let profileReason: string | null = null;
   const service = new RunMemberSettingsService(
     em,
     { getById: vi.fn(async () => stored) } as unknown as RunDao,
-    { teamOf: vi.fn(async () => team) } as unknown as RunTeamService,
-    { changeRunTeam } as unknown as TeamExecutorService,
+    { teamOf: vi.fn(async () => ofTeam) } as unknown as RunTeamService,
+    {
+      changeRunTeam,
+      setOwnPoolMember,
+      ownPoolMember,
+      hasLivePass: () => true,
+    } as unknown as TeamExecutorService,
     { missingClis: vi.fn(async () => missing) } as unknown as TeamHealthService,
     {
       for: () => ({
@@ -71,6 +83,7 @@ function build(run: Partial<Run> = {}) {
   return {
     service,
     changeRunTeam,
+    setOwnPoolMember,
     stored,
     setMissing: (next: string[]) => {
       missing = next;
@@ -196,5 +209,60 @@ describe('RunMemberSettingsService', () => {
         configDir: null,
       }),
     ).rejects.toMatchObject({ code: 'RUN_TEAM_NOT_CHANGED' });
+  });
+});
+
+const workProfile = realpathSync(mkdtempSync(join(tmpdir(), 'geniro-work-')));
+const personalProfile = realpathSync(
+  mkdtempSync(join(tmpdir(), 'geniro-personal-')),
+);
+
+const pooled: Team = {
+  ...team,
+  members: [
+    {
+      ...team.members[0]!,
+      configDir: workProfile,
+      pool: [{ agent: 'claude', model: 'opus', configDir: personalProfile }],
+    },
+    team.members[1]!,
+  ],
+} as unknown as Team;
+
+const pick = (configDir: string | null) => ({
+  agent: 'claude' as const,
+  model: 'opus',
+  effort: null,
+  configDir,
+});
+
+describe('RunMemberSettingsService on a pooled member', () => {
+  it('moves a conversation held by pool member 2 back to member 1 when the pick matches member 1', async () => {
+    const t = build({}, pooled, 2);
+
+    const result = await t.service.change('run-1', 'lead', pick(workProfile));
+
+    expect(result).toEqual({ changed: true, session: 'fresh', reaches: 'now' });
+    expect(t.setOwnPoolMember).toHaveBeenCalledWith('run-1', 'lead', 1);
+    expect(t.changeRunTeam).not.toHaveBeenCalled();
+  });
+
+  it('answers unchanged when member 1 already holds the conversation', async () => {
+    const t = build({}, pooled, 1);
+
+    const result = await t.service.change('run-1', 'lead', pick(workProfile));
+
+    expect(result).toEqual({ changed: false, session: 'same', reaches: 'now' });
+    expect(t.setOwnPoolMember).not.toHaveBeenCalled();
+  });
+
+  it('reports a new session for a change made while pool member 2 holds the conversation', async () => {
+    const t = build({}, pooled, 2);
+    const other = mkdtempSync(join(tmpdir(), 'geniro-profile-'));
+
+    const result = await t.service.change('run-1', 'lead', pick(other));
+
+    expect(result).toEqual({ changed: true, session: 'fresh', reaches: 'now' });
+    expect(t.changeRunTeam).toHaveBeenCalledOnce();
   });
 });

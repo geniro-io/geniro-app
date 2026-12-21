@@ -157,8 +157,12 @@ function MemberInputField({
         text={text}
         onChange={typed}
       />
-      {message === null ? null : (
-        <ErrorText className="text-xs break-words">{message}</ErrorText>
+      {problem === undefined ? null : (
+        <div data-slot="field-error-line" className="min-h-[1lh] text-xs">
+          {message === null ? null : (
+            <ErrorText className="text-xs break-words">{message}</ErrorText>
+          )}
+        </div>
       )}
     </>
   );

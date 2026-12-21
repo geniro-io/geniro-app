@@ -236,12 +236,12 @@ export function CommitsFoldView({
     <section
       data-slot="commits-fold"
       data-state={open ? 'open' : 'closed'}
-      className="rounded-lg border border-border bg-card">
+      className="rounded-card border border-border bg-card">
       <button
         type="button"
         aria-expanded={open}
         aria-controls={bodyId}
-        className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-left focus-outline"
+        className="flex min-h-[36px] w-full cursor-pointer items-center gap-2 rounded-card px-3 py-2 text-left focus-outline"
         onClick={() => {
           onOpen?.();
           setOpen((was) => !was);

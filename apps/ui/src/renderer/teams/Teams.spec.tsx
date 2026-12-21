@@ -2986,6 +2986,26 @@ describe('Teams — commit marking and a member’s commit address', () => {
     ).not.toContain('not an email address');
   });
 
+  it('keeps the line under the commit address in place while its message comes and goes, so the fields below never move', async () => {
+    opens(undefined);
+    await openBuilder();
+    await selectMember('QA');
+    const line = (): Element | null =>
+      addressField()?.parentElement?.querySelector(
+        '[data-slot="field-error-line"]',
+      ) ?? null;
+
+    expect(line()).not.toBeNull();
+    expect(line()?.textContent).toBe('');
+
+    await type(addressField(), 'not an address');
+    expect(line()?.textContent).toContain('not an email address');
+
+    await type(addressField(), 'ada@example.com');
+    expect(line()).not.toBeNull();
+    expect(line()?.textContent).toBe('');
+  });
+
   it('holds the save and says why for an address past the daemon’s limit', async () => {
     opens(undefined);
     await openBuilder();

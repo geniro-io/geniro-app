@@ -49,6 +49,7 @@ paths:
 - An action is a name and a description, nothing else. A press appends the description to the message box. It sends nothing and touches no chip. Never add run setup to an action.
 - `persistFastActions` calls `window.geniro.updateSettings` directly, not the screen's `persist`, which swallows the rejection the rollback needs.
 - The editor refuses locally whatever `settingsPatchSchema` would refuse. That boundary throws on the whole patch.
+- The new-chat screen at desktop width is not laid out until `Chats`' first `getSettings` read settles (`settingsRead`; a rejected read lifts the hold too). Its column is centred with the fast actions and saved configurations inside it, so drawn earlier it puts the composer 50–90 px low and then moves it. The phone layout is never held: its composer is docked.
 
 **Run configurations** (`chats/run-config.ts`, `new-chat-button.tsx`, `run-config-picker.tsx`, `projects/project-run-configs.tsx`, `Settings.runConfigs`):
 

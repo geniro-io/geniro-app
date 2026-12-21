@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -363,18 +364,34 @@ export function prepareStandHome(profile) {
  * the Keychain folder and codex's auth file. A login the stand already holds
  * itself is left as it is. A write a CLI makes through a link reaches the real
  * store, as it does under the real home: a refreshed token has to land there or
- * the Mac's own login would go stale. Returns the links made.
+ * the Mac's own login would go stale. All or nothing: when one link fails the
+ * ones made before it are taken out again. Returns the links made.
  */
 export function linkStandLogins(profile, { realHome = homedir() } = {}) {
   const linked = [];
-  for (const parts of STAND_LOGIN_PATHS) {
-    const target = join(realHome, ...parts);
-    const link = join(standHomeDir(profile), ...parts);
-    if (existsSync(target) && lstatOrNull(link) === null) {
-      mkdirSync(dirname(link), { recursive: true });
-      symlinkSync(target, link);
-      linked.push(link);
+  try {
+    for (const parts of STAND_LOGIN_PATHS) {
+      const target = join(realHome, ...parts);
+      const link = join(standHomeDir(profile), ...parts);
+      if (existsSync(target) && lstatOrNull(link) === null) {
+        mkdirSync(dirname(link), { recursive: true });
+        symlinkSync(target, link);
+        linked.push(link);
+      }
     }
+  } catch (error) {
+    const stuck = [];
+    for (const link of linked) {
+      try {
+        rmSync(link, { force: true });
+      } catch {
+        stuck.push(link);
+      }
+    }
+    if (stuck.length > 0 && error instanceof Error) {
+      error.message += ` (and ${stuck.join(', ')} could not be taken out again: stop.mjs removes them)`;
+    }
+    throw error;
   }
   return linked;
 }
@@ -389,7 +406,46 @@ export function removeStandLogins(profile) {
   }
 }
 
-/** Every profile of a worktree that may hold login links: the one a record names and the default one of each slot. */
+const loginProfilesPath = (worktree) =>
+  join(STANDS_ROOT, `${worktreeKey(worktree)}.logins`);
+
+function readLoginProfiles(worktree) {
+  try {
+    const parsed = JSON.parse(readFileSync(loginProfilesPath(worktree), 'utf8'));
+    return Array.isArray(parsed)
+      ? parsed.filter((entry) => typeof entry === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Written before a boot links any login, so `stop.mjs` finds a `--profile` that never got a start record. */
+export function rememberLoginProfile(worktree, profile) {
+  const known = readLoginProfiles(worktree);
+  const path = resolve(profile);
+  if (!known.includes(path)) {
+    mkdirSync(STANDS_ROOT, { recursive: true });
+    writeFileSync(
+      loginProfilesPath(worktree),
+      `${JSON.stringify([...known, path])}\n`,
+    );
+  }
+}
+
+/** Drops profiles whose links are gone from what `rememberLoginProfile` wrote. */
+export function forgetLoginProfiles(worktree, profiles) {
+  const left = readLoginProfiles(worktree).filter(
+    (path) => !profiles.includes(path),
+  );
+  if (left.length === 0) {
+    rmSync(loginProfilesPath(worktree), { force: true });
+  } else {
+    writeFileSync(loginProfilesPath(worktree), `${JSON.stringify(left)}\n`);
+  }
+}
+
+/** Every profile of a worktree that may hold login links: the one a record names, the default one of each slot and every one a boot remembered. */
 export function standProfilesOf(worktree, state) {
   const prefix = `${worktreeKey(worktree)}-slot`;
   let named = [];
@@ -400,7 +456,13 @@ export function standProfilesOf(worktree, state) {
   } catch {
     // no stands folder yet
   }
-  return [...new Set([...(state?.profile ? [state.profile] : []), ...named])];
+  return [
+    ...new Set([
+      ...(state?.profile ? [state.profile] : []),
+      ...named,
+      ...readLoginProfiles(worktree),
+    ]),
+  ].filter((profile) => !isRealProfile(profile));
 }
 
 /**

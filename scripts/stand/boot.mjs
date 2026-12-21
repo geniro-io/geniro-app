@@ -51,6 +51,7 @@ import {
   readProfileSettings,
   readProcessTable,
   readStandState,
+  rememberLoginProfile,
   removeStandLogins,
   resolveWorktree,
   scrubbedEnv,
@@ -659,6 +660,7 @@ async function main() {
   }
 
   if (values['real-agents']) {
+    rememberLoginProfile(worktree, profile);
     linkStandLogins(profile);
   }
   let child;

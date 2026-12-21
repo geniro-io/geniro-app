@@ -13,7 +13,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { after, describe, it } from 'node:test';
 
 import { standHomeDir, worktreeKey } from '../lib.mjs';
@@ -95,5 +95,41 @@ describe('stop.mjs and the login links of a stand that never recorded a start', 
       chmodSync(dirname(keychains), 0o700);
       rmSync(keychains, { force: true });
     }
+  });
+
+  it('finds and cleans a custom profile a boot remembered before it linked anything', () => {
+    const custom = join(sandboxTmp, 'geniro-stands', 'custom profile');
+    const link = join(standHomeDir(custom), 'Library', 'Keychains');
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(join(fakeMac, 'Library', 'Keychains'), link);
+    const lib = pathToFileURL(join(dirname(STOP), 'lib.mjs')).href;
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `import { rememberLoginProfile } from ${JSON.stringify(lib)}; rememberLoginProfile(process.argv[1], process.argv[2]);`,
+        linked,
+        custom,
+      ],
+      { env: { ...process.env, TMPDIR: sandboxTmp } },
+    );
+
+    const result = stop();
+
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(existsSync(link), false);
+    assert.equal(
+      existsSync(
+        join(sandboxTmp, 'geniro-stands', `${worktreeKey(linked)}.logins`),
+      ),
+      false,
+    );
+    assert.equal(
+      lstatSync(
+        join(fakeMac, 'Library', 'Keychains', 'login.keychain-db'),
+      ).isFile(),
+      true,
+    );
   });
 });

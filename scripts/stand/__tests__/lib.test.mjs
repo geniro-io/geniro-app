@@ -12,7 +12,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, it } from 'node:test';
 
@@ -31,8 +31,10 @@ import {
   parseSlot,
   parseViteUrl,
   pickSlot,
+  forgetLoginProfiles,
   linkStandLogins,
   prepareStandHome,
+  rememberLoginProfile,
   removeStandLogins,
   isStandAlive,
   protectedReason,
@@ -1033,6 +1035,25 @@ describe('the stand home', () => {
       );
     });
 
+    it('takes the links it made back out when a later link cannot be made', () => {
+      const profile = scratch();
+      const home = standHomeDir(profile);
+      mkdirSync(join(home, '.codex'), { recursive: true });
+      chmodSync(join(home, '.codex'), 0o500);
+      try {
+        assert.throws(
+          () => linkStandLogins(profile, { realHome: macHome() }),
+          /EACCES|EPERM/,
+        );
+      } finally {
+        chmodSync(join(home, '.codex'), 0o700);
+      }
+      assert.throws(
+        () => lstatSync(join(home, 'Library', 'Keychains')),
+        /ENOENT/,
+      );
+    });
+
     it('skips a login the Mac does not have', () => {
       const profile = scratch();
       assert.deepEqual(linkStandLogins(profile, { realHome: scratch() }), []);
@@ -1048,6 +1069,37 @@ describe('the stand home', () => {
         assert.throws(() => removeStandLogins(profile), /EACCES|EPERM/);
       } finally {
         chmodSync(folder, 0o700);
+      }
+    });
+  });
+
+  describe('the profiles a boot remembered', () => {
+    it('are found by standProfilesOf until they are forgotten, wherever the profile lives', () => {
+      const worktree = join(scratch(), 'wt');
+      const custom = join(scratch(), 'custom profile');
+      const other = join(scratch(), 'other profile');
+      try {
+        rememberLoginProfile(worktree, custom);
+        rememberLoginProfile(worktree, custom);
+        rememberLoginProfile(worktree, other);
+        assert.deepEqual(standProfilesOf(worktree, null).sort(), [custom, other].sort());
+        forgetLoginProfiles(worktree, [custom]);
+        assert.deepEqual(standProfilesOf(worktree, null), [other]);
+        forgetLoginProfiles(worktree, [other]);
+        assert.deepEqual(standProfilesOf(worktree, null), []);
+      } finally {
+        forgetLoginProfiles(worktree, [custom, other]);
+      }
+    });
+
+    it('never name a real Geniro profile', () => {
+      const worktree = join(scratch(), 'wt');
+      const real = join(homedir(), 'Library', 'Application Support', 'Geniro');
+      try {
+        rememberLoginProfile(worktree, real);
+        assert.deepEqual(standProfilesOf(worktree, null), []);
+      } finally {
+        forgetLoginProfiles(worktree, [real]);
       }
     });
   });

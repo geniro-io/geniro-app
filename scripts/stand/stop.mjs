@@ -13,6 +13,7 @@ import {
   closeBrowser,
   cwdPids,
   descendantsOf,
+  forgetLoginProfiles,
   formatProc,
   listenerPids,
   parseSlot,
@@ -144,9 +145,11 @@ async function main() {
     : [];
   const loginsLeft = [];
   if (survivors.length === 0) {
+    const cleaned = [];
     for (const profile of standProfilesOf(worktree, state)) {
       try {
         removeStandLogins(profile);
+        cleaned.push(profile);
       } catch (error) {
         loginsLeft.push(profile);
         console.error(
@@ -154,6 +157,7 @@ async function main() {
         );
       }
     }
+    forgetLoginProfiles(worktree, cleaned);
   }
   if (
     survivors.length === 0 &&

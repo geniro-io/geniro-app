@@ -40,7 +40,13 @@ vi.mock('../debug/report-ui-errors', () => ({
 
 type Thread = Pick<
   RunDto,
-  'id' | 'cwd' | 'startSha' | 'teamId' | 'teamOrigin' | 'commitAddressTemplate'
+  | 'id'
+  | 'cwd'
+  | 'startSha'
+  | 'teamId'
+  | 'teamOrigin'
+  | 'commitAddressTemplate'
+  | 'createdAt'
 >;
 
 const START = 'a'.repeat(40);
@@ -71,7 +77,10 @@ const THREAD: Thread = {
   teamId: 'dev-team',
   teamOrigin: null,
   commitAddressTemplate: null,
+  createdAt: '2026-12-21T09:00:00.000Z',
 };
+const WORKTREE = '/work/shop-feature';
+const WORKTREE_BASE = 'c'.repeat(40);
 
 function addressOf(member: RunCommitMember, template = TEMPLATE): string {
   return commitAddress(template, member);
@@ -118,6 +127,11 @@ const listCommits =
 const recordMemberCommits = vi.fn(
   async (_request: { memberCommitsDto: unknown }) => ({ recorded: 0 }),
 );
+const readRunNamedPaths = vi.fn(
+  async (_request: { runId: string; namedPathsDto: { paths: string[] } }) => ({
+    named: [] as string[],
+  }),
+);
 const getTeamRunSnapshot = vi.fn(async (_request: { runId: string }) => ({
   team: { ...TEAM, triggers: [], instructionBlocks: [] },
 }));
@@ -138,6 +152,7 @@ const onRunStatus = vi.fn((next: (event: RunStatusEvent) => void) => {
 });
 const client = { onUsageRecorded, onRunStatus } as unknown as DaemonClient;
 const apis = {
+  chats: { readRunNamedPaths },
   stats: { recordMemberCommits },
   teams: { getTeamRunSnapshot },
 } as unknown as DaemonApis;
@@ -187,6 +202,8 @@ beforeEach(() => {
   listCommits.mockReset();
   listCommits.mockResolvedValue(list([COAUTHORED, AUTHORED, THE_USERS]));
   recordMemberCommits.mockClear();
+  readRunNamedPaths.mockReset();
+  readRunNamedPaths.mockResolvedValue({ named: [] });
   getTeamRunSnapshot.mockClear();
   onUsageRecorded.mockClear();
   onRunStatus.mockClear();
@@ -224,6 +241,87 @@ describe('useMemberCommits', () => {
         ],
       },
     ]);
+  });
+
+  it('posts a member’s commit made in a worktree the run worked in, read from that worktree’s own base', async () => {
+    const inWorktree = commit({
+      sha: '7'.repeat(40),
+      coAuthors: [
+        { name: 'Peter Parker (Dev Team)', address: addressOf(MEMBERS[1]!) },
+      ],
+    });
+    const listWorktrees = vi.fn(async () => [WORKTREE, '/work/someone-else']);
+    const getChangesSince = vi.fn(async (dir: string) => ({
+      ...(await createPreloadStub().getChangesSince(dir, START)),
+      baseSha: WORKTREE_BASE,
+    }));
+    readRunNamedPaths.mockResolvedValue({ named: [WORKTREE] });
+    listCommits.mockImplementation(async (dir) =>
+      dir === WORKTREE
+        ? list([inWorktree, COAUTHORED])
+        : list([COAUTHORED, THE_USERS]),
+    );
+    window.geniro = createPreloadStub({
+      listCommits,
+      listWorktrees,
+      getChangesSince,
+    });
+    await mount();
+    await turnEnds();
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(listWorktrees).toHaveBeenCalledWith(
+      '/work/shop',
+      Date.parse(THREAD.createdAt),
+    );
+    expect(readRunNamedPaths).toHaveBeenCalledWith({
+      runId: 'run-a',
+      namedPathsDto: { paths: [WORKTREE, '/work/someone-else'] },
+    });
+    expect(getChangesSince).toHaveBeenCalledExactlyOnceWith(
+      WORKTREE,
+      START,
+      true,
+    );
+    expect(listCommits.mock.calls).toEqual([
+      ['/work/shop', START],
+      [WORKTREE, WORKTREE_BASE],
+    ]);
+    expect(posted()).toEqual([
+      {
+        runId: 'run-a',
+        commits: [
+          {
+            sha: COAUTHORED.sha,
+            memberId: 'engineer',
+            committedAt: COAUTHORED.committedAt,
+          },
+          {
+            sha: inWorktree.sha,
+            memberId: 'middle',
+            committedAt: inWorktree.committedAt,
+          },
+        ],
+      },
+    ]);
+  });
+
+  it('still posts the run folder’s commits when its work folders cannot be read, and says why', async () => {
+    readRunNamedPaths.mockRejectedValue(new Error('the daemon is gone'));
+    window.geniro = createPreloadStub({
+      listCommits,
+      listWorktrees: async () => [WORKTREE],
+    });
+    await mount();
+    await turnEnds();
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(listCommits).toHaveBeenCalledExactlyOnceWith('/work/shop', START);
+    expect(recordMemberCommits).toHaveBeenCalledTimes(1);
+    expect(mocks.report).toHaveBeenCalledWith(
+      'could not read the work folders of a thread',
+      { runId: 'run-a', error: 'the daemon is gone' },
+    );
   });
 
   it('makes no call at all on a paired device', async () => {

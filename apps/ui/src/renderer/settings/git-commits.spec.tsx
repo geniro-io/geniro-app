@@ -457,7 +457,7 @@ describe('Git & commits settings', () => {
     await render();
     vi.useFakeTimers();
 
-    await typeInto('settings-commit-address', 'nobody');
+    await typeInto('settings-commit-address', '{member}.nobody');
     await wait(2000);
     expect(rowOf('settings-commit-address').textContent).toContain(
       'does not make',
@@ -472,6 +472,19 @@ describe('Git & commits settings', () => {
     expect(writes).toEqual([
       { commitAttribution: { addressTemplate: '{member}@example.org' } },
     ]);
+  });
+
+  it('refuses an address template without {member} and writes nothing', async () => {
+    await render();
+    vi.useFakeTimers();
+
+    await typeInto('settings-commit-address', '{team}@bots.example.com');
+    await wait(2000);
+
+    expect(rowOf('settings-commit-address').textContent).toContain(
+      'every member signs with one address',
+    );
+    expect(writes).toEqual([]);
   });
 
   it('reserves the error line, so an error moves nothing below it', async () => {
@@ -490,7 +503,7 @@ describe('Git & commits settings', () => {
       '{name}, {team}, {agent}, {model}',
     );
     expect(rowOf('settings-commit-address').textContent).toContain(
-      '{member}, {team}',
+      '{member} (required), {team}',
     );
     expect(
       container.querySelector<HTMLInputElement>('#settings-commit-name')

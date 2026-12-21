@@ -37,8 +37,11 @@ describe('addressTemplateProblem', () => {
     expect(addressTemplateProblem('agents+{member}@example.com')).toBeNull();
   });
 
-  it('accepts a template with no placeholder, one address for every member', () => {
-    expect(addressTemplateProblem('agents@example.com')).toBeNull();
+  it('refuses a template without {member}, which would give every member one address', () => {
+    expect(addressTemplateProblem('agents@example.com')).toContain('{member}');
+    expect(addressTemplateProblem('{team}@bots.example.com')).toContain(
+      '{member}',
+    );
   });
 
   it('refuses a template that builds no address', () => {

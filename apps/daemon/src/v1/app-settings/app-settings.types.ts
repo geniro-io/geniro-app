@@ -14,6 +14,7 @@ import {
 import {
   COMMIT_ADDRESS_MAX_LENGTH,
   COMMIT_ATTRIBUTION_MODES,
+  COMMIT_MEMBER_PLACEHOLDER,
   COMMIT_TEMPLATE_MAX_LENGTH,
 } from '../agents/utils/commit-identity';
 import { AgentKind } from '../runs/runs.types';
@@ -203,11 +204,17 @@ const commitTemplate = (max: number) =>
       message: 'must not contain control characters',
     });
 
+const commitAddressTemplate = () =>
+  commitTemplate(COMMIT_ADDRESS_MAX_LENGTH).refine(
+    (value) => value.includes(COMMIT_MEMBER_PLACEHOLDER),
+    { message: `must contain ${COMMIT_MEMBER_PLACEHOLDER}` },
+  );
+
 /** TWIN of `Settings.commitAttribution` in apps/ui/src/shared/contracts.ts. */
 export const CommitAttributionSettingsSchema = z.strictObject({
   mode: z.enum(COMMIT_ATTRIBUTION_MODES),
   nameTemplate: commitTemplate(COMMIT_TEMPLATE_MAX_LENGTH),
-  addressTemplate: commitTemplate(COMMIT_ADDRESS_MAX_LENGTH),
+  addressTemplate: commitAddressTemplate(),
   agentTrailer: z.boolean(),
 });
 
@@ -368,7 +375,7 @@ export const SettingsPatchInputSchema = z
       .strictObject({
         mode: z.enum(COMMIT_ATTRIBUTION_MODES).optional(),
         nameTemplate: commitTemplate(COMMIT_TEMPLATE_MAX_LENGTH).optional(),
-        addressTemplate: commitTemplate(COMMIT_ADDRESS_MAX_LENGTH).optional(),
+        addressTemplate: commitAddressTemplate().optional(),
         agentTrailer: z.boolean().optional(),
       })
       .optional()

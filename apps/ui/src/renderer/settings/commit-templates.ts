@@ -1,5 +1,6 @@
 import {
   COMMIT_ADDRESS_MAX_LENGTH,
+  COMMIT_MEMBER_PLACEHOLDER,
   COMMIT_TEMPLATE_MAX_LENGTH,
   commitAddress,
   type CommitMemberFacts,
@@ -53,6 +54,9 @@ export function addressTemplateProblem(value: string): string | null {
     return problem;
   }
   const text = value.trim();
+  if (!text.includes(COMMIT_MEMBER_PLACEHOLDER)) {
+    return `Put ${COMMIT_MEMBER_PLACEHOLDER} in it, or every member signs with one address.`;
+  }
   if (
     text !== DEFAULT_COMMIT_ADDRESS_TEMPLATE &&
     commitAddress(text, PROBE) ===

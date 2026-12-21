@@ -13,6 +13,8 @@ export type CommitAttributionMode = (typeof COMMIT_ATTRIBUTION_MODES)[number];
 export const DEFAULT_COMMIT_NAME_TEMPLATE = '{name} ({team})';
 export const DEFAULT_COMMIT_ADDRESS_TEMPLATE =
   '{member}.{team}@agents.geniro.invalid';
+/** An address template names each member, or every member would sign with one address. */
+export const COMMIT_MEMBER_PLACEHOLDER = '{member}';
 export const COMMIT_TEMPLATE_MAX_LENGTH = 200;
 export const COMMIT_ADDRESS_MAX_LENGTH = 254;
 /** commitlint's `footer-max-line-length` in config-conventional. */

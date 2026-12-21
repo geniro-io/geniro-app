@@ -3,7 +3,7 @@ import { defineSettings } from '../settings-catalog';
 export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
   mode: {
     label: 'Commit marking',
-    hint: 'What the commits made by the members of your teams say about who made them. Off leaves them as each agent’s CLI writes them. Co-author keeps you as the author and adds a Co-authored-by line naming the member. Author makes the member the author and keeps you as the committer.\n\nIt applies to commits made while an agent works as a team member; a chat without a team and the command center are never marked. A project or a team can choose differently on its own page, and commits already made are never rewritten.',
+    hint: 'What the commits made by the members of your teams say about who made them. Off leaves them as each agent’s CLI writes them. Co-author keeps you as the author and adds a Co-authored-by line naming the member. Author makes the member the author and keeps you as the committer.\n\nIt applies to commits made by the members of a team from your Teams library; a team put together in a chat, a chat without a team and the command center are never marked. A project or a team can choose differently on its own page, and commits already made are never rewritten.',
   },
   nameTemplate: {
     label: 'Name',
@@ -13,8 +13,8 @@ export const GIT_COMMITS_SETTINGS = defineSettings('git-commits', {
   addressTemplate: {
     label: 'Address',
     description:
-      'Placeholders: {member}, {team}. A member can have its own on its team page.',
-    hint: '{member} is the member’s id and {team} the team’s short name, both as lower-case letters, digits and dashes. The default ends in .invalid, so it belongs to nobody: GitHub and other tools show no avatar for it.\n\nA member can have its own address on its team page — one on your domain that has a Gravatar, or a GitHub App’s noreply address — and that one wins.',
+      'Placeholders: {member} (required), {team}. A member can have its own on its team page.',
+    hint: '{member} is the member’s id and {team} the team’s short name, both as lower-case letters, digits and dashes. {member} is required, so each member signs with its own address. The default ends in .invalid, so it belongs to nobody: GitHub and other tools show no avatar for it.\n\nA member can have its own address on its team page — one on your domain that has a Gravatar, or a GitHub App’s noreply address — and that one wins.',
   },
   agentTrailer: {
     label: 'Add CLI and model line',

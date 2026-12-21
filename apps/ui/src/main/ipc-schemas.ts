@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   COMMIT_ADDRESS_MAX_LENGTH,
   COMMIT_ATTRIBUTION_MODES,
+  COMMIT_MEMBER_PLACEHOLDER,
   COMMIT_TEMPLATE_MAX_LENGTH,
 } from '../shared/commit-identity';
 import {
@@ -347,11 +348,17 @@ const commitTemplate = (max: number) =>
       message: 'must not contain control characters',
     });
 
+const commitAddressTemplate = () =>
+  commitTemplate(COMMIT_ADDRESS_MAX_LENGTH).refine(
+    (value) => value.includes(COMMIT_MEMBER_PLACEHOLDER),
+    { message: `must contain ${COMMIT_MEMBER_PLACEHOLDER}` },
+  );
+
 /** TWIN PARSER: `CommitAttributionSettingsSchema` in apps/daemon/src/v1/app-settings/app-settings.types.ts. */
 export const commitAttributionSchema = z.strictObject({
   mode: z.enum(COMMIT_ATTRIBUTION_MODES),
   nameTemplate: commitTemplate(COMMIT_TEMPLATE_MAX_LENGTH),
-  addressTemplate: commitTemplate(COMMIT_ADDRESS_MAX_LENGTH),
+  addressTemplate: commitAddressTemplate(),
   agentTrailer: z.boolean(),
 });
 

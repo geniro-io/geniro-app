@@ -13,7 +13,7 @@ const meta = {
   component: TimelinePanel,
   args: {
     events: timelineFixtures(),
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: true,
@@ -72,11 +72,11 @@ export const ReplyAndArchive: Story = {
 };
 
 export const LoadingOlder: Story = {
-  args: { loading: true },
+  args: { loadingOlder: true },
 };
 
 export const Loading: Story = {
-  args: { events: [], loading: true, answered: false, hasMore: false },
+  args: { events: [], answered: false, hasMore: false },
 };
 
 export const Empty: Story = {

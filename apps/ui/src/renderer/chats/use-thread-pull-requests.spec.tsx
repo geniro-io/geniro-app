@@ -237,6 +237,254 @@ describe('GitLab merge requests', () => {
     let container: HTMLElement;
     let root: Root;
 
+    const readOf = async (
+      runs: readonly { pullRequests?: RunPullRequest[] }[],
+    ): Promise<{ current: ReadonlyMap<string, PullRequestRefResult> }> => {
+      const seen = {
+        current: new Map() as ReadonlyMap<string, PullRequestRefResult>,
+      };
+      const Probe = (): null => {
+        seen.current = useThreadPullRequests(runs).byKey;
+        return null;
+      };
+      ({ root, container } = openRoot());
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+      return seen;
+    };
+
+    it('asks about a list longer than one call takes in parts, and keeps every answer', async () => {
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(
+          refs.map((ref) => ({
+            ref,
+            pullRequest: null,
+          })),
+        ),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const rows = Array.from({ length: 501 }, (_, index) =>
+        row('platform', index + 1, index + 1),
+      );
+
+      const seen = await readOf([{ pullRequests: rows }]);
+
+      expect(asked.mock.calls.map(([refs]) => refs.length)).toEqual([500, 1]);
+      expect(seen.current.size).toBe(501);
+    });
+
+    it('keeps an earlier answer when a later resolve fails', async () => {
+      const answered = {
+        number: 5,
+        title: 'Kept',
+        state: 'merged' as const,
+        isDraft: false,
+        headRefName: 'feat/5',
+        isCrossRepository: false,
+        headRepositoryOwner: 'acme',
+        author: 'someone',
+        url: 'https://github.com/acme/platform/pull/5',
+        updatedAt: '2026-11-06T00:00:00Z',
+        added: null,
+        removed: null,
+        changedFiles: null,
+      };
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(refs.map((ref) => ({ ref, pullRequest: answered }))),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+        store: null,
+      };
+      const runs = [{ pullRequests: [row('platform', 5, 1)] }];
+      const Probe = (): null => {
+        seen.store = useThreadPullRequests(runs);
+        return null;
+      };
+      ({ root, container } = openRoot());
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      asked.mockImplementation(() => Promise.reject(new Error('gh crashed')));
+      await act(async () => {
+        seen.store!.refresh();
+        await Promise.resolve();
+      });
+
+      expect(asked).toHaveBeenCalledTimes(2);
+      expect([...seen.store!.byKey.values()]).toEqual([
+        expect.objectContaining({ pullRequest: answered }),
+      ]);
+    });
+
+    it('keeps the state an earlier read found when the host stops answering, marked as not refreshed', async () => {
+      const answered = {
+        number: 5,
+        title: 'Kept',
+        state: 'merged' as const,
+        isDraft: false,
+        headRefName: 'feat/5',
+        isCrossRepository: false,
+        headRepositoryOwner: 'acme',
+        author: 'someone',
+        url: 'https://github.com/acme/platform/pull/5',
+        updatedAt: '2026-11-06T00:00:00Z',
+        added: null,
+        removed: null,
+        changedFiles: null,
+      };
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: answered,
+          })),
+        ),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+        store: null,
+      };
+      const runs = [{ pullRequests: [row('platform', 5, 1)] }];
+      const Probe = (): null => {
+        seen.store = useThreadPullRequests(runs);
+        return null;
+      };
+      ({ root, container } = openRoot());
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      asked.mockImplementation((refs) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: null,
+            unread: 'rate-limit',
+          })),
+        ),
+      );
+      await act(async () => {
+        seen.store!.refresh();
+        await Promise.resolve();
+      });
+
+      expect([...seen.store!.byKey.values()]).toEqual([
+        expect.objectContaining({
+          pullRequest: answered,
+          unread: 'rate-limit',
+        }),
+      ]);
+    });
+
+    it('keeps no state for a pull request the host says does not exist', async () => {
+      const answered = {
+        number: 5,
+        title: 'Gone',
+        state: 'open' as const,
+        isDraft: false,
+        headRefName: 'feat/5',
+        isCrossRepository: false,
+        headRepositoryOwner: 'acme',
+        author: 'someone',
+        url: 'https://github.com/acme/platform/pull/5',
+        updatedAt: '2026-11-06T00:00:00Z',
+        added: null,
+        removed: null,
+        changedFiles: null,
+      };
+      const asked = vi.fn((refs: { url: string }[]) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: answered,
+          })),
+        ),
+      );
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+      const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+        store: null,
+      };
+      const runs = [{ pullRequests: [row('platform', 5, 1)] }];
+      const Probe = (): null => {
+        seen.store = useThreadPullRequests(runs);
+        return null;
+      };
+      ({ root, container } = openRoot());
+      await act(async () => {
+        root.render(<Probe />);
+      });
+      await act(async () => {
+        await Promise.resolve();
+      });
+
+      asked.mockImplementation((refs) =>
+        Promise.resolve(
+          refs.map((ref): PullRequestRefResult => ({
+            ref: ref as PullRequestRefResult['ref'],
+            pullRequest: null,
+            unread: 'not-found',
+          })),
+        ),
+      );
+      await act(async () => {
+        seen.store!.refresh();
+        await Promise.resolve();
+      });
+
+      expect([...seen.store!.byKey.values()]).toEqual([
+        {
+          ref: expect.objectContaining({ number: 5 }),
+          pullRequest: null,
+          unread: 'not-found',
+        },
+      ]);
+    });
+
+    it('marks a pull request not answered yet as being read', () => {
+      expect(
+        threadPullRequestsOf(
+          { pullRequests: [row('platform', 5, 1)] },
+          new Map(),
+        ),
+      ).toEqual([
+        expect.objectContaining({ pullRequest: null, unread: 'pending' }),
+      ]);
+    });
+
+    it('answers a resolve that failed as read with nothing, rather than as not asked yet', async () => {
+      const asked = vi.fn(() => Promise.reject(new Error('gh crashed')));
+      (window as unknown as { geniro: unknown }).geniro = {
+        getPullRequestsByRef: asked,
+      };
+
+      const seen = await readOf([{ pullRequests: [row('platform', 5, 1)] }]);
+
+      expect(asked).toHaveBeenCalled();
+      expect([...seen.current.values()]).toEqual([
+        expect.objectContaining({ pullRequest: null, unread: 'failed' }),
+      ]);
+    });
+
     it('asks the Electron channel for a run’s merge request with its kind, host and path', async () => {
       const asked = vi.fn(() => Promise.resolve([]));
       (window as unknown as { geniro: unknown }).geniro = {
@@ -280,12 +528,15 @@ describe('ThreadPullRequestChips', () => {
   let container: HTMLElement;
   let root: Root;
 
-  const render = (results: PullRequestRefResult[]): void => {
+  const render = (
+    results: PullRequestRefResult[],
+    onOpen?: () => void,
+  ): void => {
     ({ root, container } = openRoot());
     act(() => {
       root.render(
         <ThreadUiMemoryContext.Provider value="run-1">
-          <ThreadPullRequestChips results={results} />
+          <ThreadPullRequestChips results={results} onOpen={onOpen} />
         </ThreadUiMemoryContext.Provider>,
       );
     });
@@ -375,6 +626,17 @@ describe('ThreadPullRequestChips', () => {
       expect.stringContaining('#80'),
       expect.stringContaining('#87'),
     ]);
+  });
+
+  it('asks for the states again each time the list opens', () => {
+    const onOpen = vi.fn();
+    render([result('platform', 90, 'open'), result('platform', 87)], onOpen);
+
+    act(() => trigger()?.click());
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    act(() => trigger()?.click());
+    act(() => trigger()?.click());
+    expect(onOpen).toHaveBeenCalledTimes(2);
   });
 
   it('hands the list to the PANEL from inside it', () => {
@@ -642,6 +904,118 @@ describe('useThreadPullRequests refresh triggers', () => {
     await advance(OPEN_REFRESH_MS * 3);
 
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('does not poll a ref the host says does not exist', async () => {
+    asked.mockImplementation((refs) =>
+      Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          pullRequest: null,
+          unread: 'not-found' as const,
+        })),
+      ),
+    );
+    await remount();
+    await advance(1);
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS * 3);
+
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('leaves a ref the host says does not exist out of the timer’s reads while an open one and a failed one keep the timer on, and a pressed refresh still reads all three', async () => {
+    const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+      store: null,
+    };
+    const Mixed = (): null => {
+      seen.store = useThreadPullRequests([
+        {
+          pullRequests: [
+            row('platform', 5, 1),
+            row('platform', 6, 2),
+            row('private-repo', 7, 3),
+          ],
+        },
+      ]);
+      return null;
+    };
+    asked.mockImplementation(async (refs) =>
+      (await answer(refs)).map((result) =>
+        result.ref.number === 6
+          ? { ref: result.ref, pullRequest: null, unread: 'not-found' as const }
+          : result.ref.number === 7
+            ? { ref: result.ref, pullRequest: null, unread: 'failed' as const }
+            : result,
+      ),
+    );
+    act(() => root?.unmount());
+    root = openRoot(container).root;
+    await act(async () => {
+      root?.render(<Mixed />);
+    });
+    await advance(1);
+    asked.mockClear();
+
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([5, 7]);
+
+    asked.mockClear();
+    await act(async () => {
+      seen.store!.refresh();
+    });
+
+    expect(asked.mock.calls[0]![0].map((ref) => ref.number)).toEqual([5, 6, 7]);
+  });
+
+  it('keeps polling a ref the host could not answer this time', async () => {
+    asked.mockImplementation((refs) =>
+      Promise.resolve(
+        refs.map((ref) => ({
+          ref,
+          pullRequest: null,
+          unread: 'rate-limit' as const,
+        })),
+      ),
+    );
+    await remount();
+
+    await advance(OPEN_REFRESH_MS);
+
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads again on a list opening only once the last answer is past the TTL', async () => {
+    const seen: { store: ReturnType<typeof useThreadPullRequests> | null } = {
+      store: null,
+    };
+    const Store = (): null => {
+      seen.store = useThreadPullRequests([
+        { pullRequests: [row('platform', 5, 1)] },
+      ]);
+      return null;
+    };
+    act(() => root?.unmount());
+    root = openRoot(container).root;
+    await act(async () => {
+      root?.render(<Store />);
+    });
+    asked.mockClear();
+
+    await act(async () => {
+      seen.store!.refreshIfStale();
+    });
+    expect(asked).not.toHaveBeenCalled();
+
+    await advance(VISIBLE_REFRESH_TTL_MS);
+    asked.mockClear();
+    await act(async () => {
+      seen.store!.refreshIfStale();
+    });
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it('reads nothing on a timer while the document is hidden', async () => {

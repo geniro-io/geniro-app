@@ -2,20 +2,22 @@ import { Check } from 'lucide-react';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 
-import { useBottomTabBarShown } from '../bottom-tab-bar';
+import { TabBarScrim, useBottomTabBarShown } from '../bottom-tab-bar';
 import { useReportOverlayOpen } from '../browser-occlusion';
 import { registerOverlayCloser } from '../overlay-closers';
-import { usePhoneBackEntry } from '../use-phone-back-entry';
+import {
+  BOTTOM_SHEET_BACK_OWNER,
+  usePhoneBackEntry,
+} from '../use-phone-back-entry';
+import { VISIBLE_VIEWPORT_BOX } from '../use-visible-viewport';
 import { pushEscapeLayer } from './escape-layers';
+import { trapTab } from './focus-trap';
 import { useReturnFocus } from './return-focus';
 import { Row, RowText } from './row';
 import { showInTopLayer } from './top-layer';
 import { PANEL_EXIT_MS, usePresence } from './use-presence';
 import { useSheetDrag } from './use-sheet-drag';
 import { cn } from './utils';
-
-/** The history-entry owner of an open bottom sheet (see `usePhoneBackEntry`). */
-const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
 
 /**
  * The phone's sheet from the bottom edge: the block tone with its top corners
@@ -25,12 +27,18 @@ const BOTTOM_SHEET_BACK_OWNER = 'bottom-sheet';
  *
  * Back, Escape, a press on the scrim, a swipe down and its Done (`done`) close
  * it, each once: it holds a browser history entry while open and every way out
- * pops that entry.
+ * pops that entry; a pick that closes it from its caller leaves the entry,
+ * and the Back that later pops it goes on to the page under it.
+ *
+ * Modal for the keyboard too: it takes focus as it opens (unless a control
+ * inside already took it), keeps Tab inside, and gives focus back once it has
+ * gone. It is named by its title, else by `label`.
  */
 export function BottomSheet({
   open,
   onClose,
   title,
+  label,
   done = false,
   children,
   className,
@@ -38,6 +46,8 @@ export function BottomSheet({
   open: boolean;
   onClose: () => void;
   title?: React.ReactNode;
+  /** The sheet's name for assistive tech while it shows no title. */
+  label?: string;
   /** A Done press in the title row, for a sheet whose picks leave it open. */
   done?: boolean;
   children: React.ReactNode;
@@ -45,7 +55,9 @@ export function BottomSheet({
 }): React.JSX.Element | null {
   const { mounted, leaving } = usePresence(open, PANEL_EXIT_MS);
   const tabBarShown = useBottomTabBarShown();
-  const close = usePhoneBackEntry(BOTTOM_SHEET_BACK_OWNER, open, onClose);
+  const close = usePhoneBackEntry(BOTTOM_SHEET_BACK_OWNER, open, onClose, {
+    passWhenClosed: true,
+  });
   const onCloseRef = React.useRef(onClose);
   onCloseRef.current = onClose;
   useReportOverlayOpen(open);
@@ -55,6 +67,7 @@ export function BottomSheet({
   useReturnFocus(mounted, undefined, () => rootRef.current);
   const panelRef = React.useRef<HTMLDivElement | null>(null);
   const scrimRef = React.useRef<HTMLDivElement | null>(null);
+  const titleId = React.useId();
   useSheetDrag({
     panel: panelRef,
     scrim: scrimRef,
@@ -76,6 +89,13 @@ export function BottomSheet({
     return registerOverlayCloser(() => onCloseRef.current());
   }, [open]);
 
+  React.useEffect(() => {
+    const panel = panelRef.current;
+    if (open && panel !== null && !panel.contains(document.activeElement)) {
+      panel.focus({ preventScroll: true });
+    }
+  }, [open]);
+
   if (!mounted) {
     return null;
   }
@@ -91,14 +111,23 @@ export function BottomSheet({
       popover="manual"
       role="dialog"
       aria-modal="true"
+      aria-labelledby={title === undefined ? undefined : titleId}
+      aria-label={title === undefined ? label : undefined}
       data-slot="bottom-sheet"
       data-covers-browser=""
+      data-visible-viewport={tabBarShown ? undefined : ''}
       data-state={leaving ? 'closed' : 'open'}
       className={cn(
         'app-no-drag fixed inset-0 z-50 m-0 flex h-dvh w-full items-end overflow-visible border-0 bg-transparent p-0 text-foreground',
         tabBarShown && 'max-sm:h-auto max-sm:bottom-tab-bar',
+        !tabBarShown && VISIBLE_VIEWPORT_BOX,
       )}
-      onClick={close}>
+      onClick={close}
+      onKeyDown={(event) => {
+        if (panelRef.current !== null) {
+          trapTab(panelRef.current, event);
+        }
+      }}>
       <div
         ref={scrimRef}
         aria-hidden="true"
@@ -107,12 +136,19 @@ export function BottomSheet({
           leaving ? 'animate-fade-out' : 'animate-fade-in',
         )}
       />
+      {tabBarShown ? (
+        <TabBarScrim
+          className={leaving ? 'animate-fade-out' : 'animate-fade-in'}
+        />
+      ) : null}
       <div
         ref={panelRef}
+        tabIndex={-1}
         className={cn(
-          'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
+          'relative z-10 flex max-h-[85dvh] w-full flex-col rounded-t-sheet bg-card outline-none px-[8px] pt-[8px] pb-[max(22px,env(safe-area-inset-bottom))]',
           leaving ? 'animate-sheet-out-down' : 'animate-sheet-in-up',
           tabBarShown && 'max-sm:pb-[22px]',
+          !tabBarShown && 'max-sm:max-h-full',
           className,
         )}
         onClick={(event) => event.stopPropagation()}>
@@ -129,6 +165,7 @@ export function BottomSheet({
               done && 'pt-0 pr-[2px] pb-[2px]',
             )}>
             <RowText
+              id={titleId}
               data-slot="bottom-sheet-title"
               className="flex-1 text-[13px] text-muted-foreground">
               {title}

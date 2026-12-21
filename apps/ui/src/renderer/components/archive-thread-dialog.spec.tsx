@@ -586,6 +586,12 @@ function Harness({
       <button type="button" onClick={() => flow.ask(target)}>
         Open
       </button>
+      <button type="button" onClick={() => flow.dismissFor('run-1')}>
+        Leave run-1
+      </button>
+      <button type="button" onClick={() => flow.dismissFor('run-2')}>
+        Leave run-2
+      </button>
       {flow.dialog}
     </>
   );
@@ -715,6 +721,30 @@ describe('useArchiveThread', () => {
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(document.body.textContent).toContain('the daemon is not reachable');
     expect(button('Archive')).toBeTruthy();
+  });
+
+  it('takes the question back when the thread it asks about is left, and keeps it for any other thread', async () => {
+    const { archive } = renderFlow();
+    await openDialog();
+
+    await press('Leave run-2');
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+
+    await press('Leave run-1');
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+    expect(archive).not.toHaveBeenCalled();
+  });
+
+  it('keeps the question while its archive is on the way, even when the thread is left', async () => {
+    renderFlow({
+      archive: vi.fn<Archive>(() => new Promise<void>(vi.fn())),
+    });
+    await openDialog();
+    await press('Archive');
+
+    await press('Leave run-1');
+
+    expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
   });
 
   it('closes on Cancel without archiving', async () => {
@@ -1202,6 +1232,16 @@ describe('useArchiveThread — linked board cards', () => {
     expect(rows()[0]?.textContent).toContain('Fix the login link');
     expect(rows()[0]?.textContent).toContain('In progress');
     expect(rowBox().getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('draws the master tick and the card tick as 40px rows on a phone', async () => {
+    renderTaskFlow();
+    await openDialog();
+    await settle();
+
+    for (const tick of [master(), rowBox()]) {
+      expect(tick?.className.split(/\s+/)).toContain('max-sm:min-h-touch');
+    }
   });
 
   it('offers no box for a thread with no card, a card another thread works, one already Done or one that cannot be read', async () => {

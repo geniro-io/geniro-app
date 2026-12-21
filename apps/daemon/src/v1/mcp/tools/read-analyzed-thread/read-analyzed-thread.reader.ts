@@ -8,6 +8,7 @@ import {
   ReadAnalyzedThreadArgsSchema,
 } from '../../../agents/chat.types';
 import {
+  type AnalysisPageKind,
   bytes,
   chunkOf,
   PAGE_BYTES,
@@ -34,7 +35,15 @@ export function readAnalyzedThreadArgs(
  * was read — and every registered secret masked over the whole text.
  */
 export function analyzedThreadResultText(answer: unknown): string {
-  return redactSecrets(historyResultText(answer));
+  return redactSecrets(historyResultText(withPageKind(answer)));
+}
+
+/** An answer every other producer left unmarked is a whole value; a refusal is none. */
+function withPageKind(answer: unknown): unknown {
+  const record = asRecord(answer);
+  return record === null || 'pageKind' in record || 'error' in record
+    ? answer
+    : { pageKind: 'value' satisfies AnalysisPageKind, ...record };
 }
 
 type Answer = Record<string, unknown>;
@@ -135,6 +144,7 @@ function sectionPage(
       },
       JSON.stringify(records[offset]),
       part,
+      'jsonChunk',
     );
     const nextPart = asRecord(chunk.next)?.offset;
     return {
@@ -157,6 +167,7 @@ function sectionPage(
     used += size;
   }
   return {
+    pageKind: 'records',
     ...head,
     total: records.length,
     from: offset,
@@ -207,6 +218,7 @@ function diffPage(
     { ...head, added: changes.added, removed: changes.removed },
     typeof changes.diff === 'string' ? changes.diff : '',
     offset,
+    'textChunk',
   );
   if (chunk.next === null) {
     return chunk;

@@ -269,16 +269,25 @@ export function CardAge({
 /**
  * An event in the transcript — a milestone, a memory write, a team note, a
  * goal: one quiet line, icon, what happened, the time. Never a card.
+ * `wrapOnPhone` lets the line wrap below `sm` instead of being cut, for an
+ * event whose words a phone must be able to read (a refusal's reason).
+ * `peek` is for a row whose words are one `EVENT_ROW_PEEK_TRIGGER_CLASS`
+ * press: its backdrop reaches 4px past the words, so the row's clip is drawn
+ * 4px wider on each side, by padding the negative margin takes back.
  */
 export function EventRow({
   icon,
   children,
   time,
+  wrapOnPhone = false,
+  peek = false,
   className,
   ...props
 }: {
   icon: React.ReactNode;
   time?: React.ReactNode;
+  wrapOnPhone?: boolean;
+  peek?: boolean;
 } & Omit<React.ComponentProps<'div'>, 'children'> & {
     children: React.ReactNode;
   }): React.JSX.Element {
@@ -294,13 +303,39 @@ export function EventRow({
       <span className="flex shrink-0 items-center text-hint [&_svg]:size-[14px]">
         {icon}
       </span>
-      <RowText>{children}</RowText>
+      <RowText
+        wrapOnPhone={wrapOnPhone}
+        className={peek ? '-mx-1 px-1' : undefined}>
+        {children}
+      </RowText>
       {time === undefined || time === null ? null : (
         <span className="ml-auto shrink-0 pl-[8px] text-[12px] text-hint tabular-nums">
           {time}
         </span>
       )}
     </Row>
+  );
+}
+
+/**
+ * The press inside an {@link EventRow}'s words that opens a panel of entries
+ * (memory, knowledge). Its box reaches 4px past the text on each side and is
+ * capped 8px over the text's own width, so the words fit; the row takes
+ * `peek` to hold that 4px inside its own clip, and `RowText` stops clipping
+ * while it holds the keyboard's focus, so its ring is drawn whole.
+ */
+export const EVENT_ROW_PEEK_TRIGGER_CLASS =
+  '-mx-1 w-max max-w-[calc(100%+8px)] min-w-0 rounded-md px-1 text-left text-[12.5px] hover:bg-accent/50 hover:text-foreground';
+
+/** The panel such a press opens: 28rem, capped at the width the popover leaves it (on a phone, the window between its margins less its own border and padding). */
+export const EVENT_ROW_PEEK_PANEL_CLASS =
+  'flex max-h-[min(24rem,60vh)] w-[28rem] max-w-full flex-col divide-y divide-border/60 overflow-y-auto';
+
+/** The words inside that press: cut to the row with an ellipsis, wrapping on a phone when `wraps`. */
+export function eventRowPeekWordsClass(wraps: boolean): string {
+  return cn(
+    'min-w-0 truncate',
+    wraps && 'max-sm:break-words max-sm:whitespace-normal',
   );
 }
 

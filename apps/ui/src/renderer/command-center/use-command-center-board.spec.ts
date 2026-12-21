@@ -166,6 +166,17 @@ describe('useCommandCenterBoard', () => {
     expect(readCommandCenterBoard.mock.calls).toEqual([[{}], [{}]]);
   });
 
+  it('reads the whole board from a daemon that came back, whose socket announces no reconnect', async () => {
+    const before = fakes();
+    const after = fakes();
+
+    await render({ apis: before.apis, client: before.client, active: true });
+    await render({ apis: after.apis, client: after.client, active: true });
+
+    expect(before.readCommandCenterBoard.mock.calls).toEqual([[{}]]);
+    expect(after.readCommandCenterBoard.mock.calls).toEqual([[{}]]);
+  });
+
   it('re-reads only the named cards while shown', async () => {
     const { apis, client, readCommandCenterBoard, announce } = fakes();
 

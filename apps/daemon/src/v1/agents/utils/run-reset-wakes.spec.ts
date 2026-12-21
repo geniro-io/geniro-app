@@ -52,8 +52,29 @@ describe('the run row’s promised continues', () => {
         continuesAt: 61_000,
         resetsAt: '6:10pm (UTC)',
         callIds: ['call-1', 'call-2'],
+        members: [],
       },
     ]);
     expect(readRunResetWakes(null)).toEqual([]);
+  });
+
+  it('keeps a promise to start an agent’s own turn again, with no calls, and names that agent to the renderer', () => {
+    const ownTurn: PersistedResetWake = {
+      ...WAKE,
+      owners: [{ owner: 'manager', calls: [], ownTurn: 'Manager' }],
+    };
+
+    expect(readPersistedResetWakes(JSON.stringify([ownTurn]))).toEqual([
+      ownTurn,
+    ]);
+    expect(resetWakesWire([ownTurn])).toEqual([
+      {
+        instant: 1_000,
+        continuesAt: 61_000,
+        resetsAt: '6:10pm (UTC)',
+        callIds: [],
+        members: [{ memberId: 'manager', name: 'Manager' }],
+      },
+    ]);
   });
 });

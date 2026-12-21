@@ -20,7 +20,7 @@ import type {
   CliKind,
   DaemonHandle,
 } from '../../shared/contracts';
-import { agentDisplayName } from '../agent-identity';
+import { agentShortName } from '../agent-identity';
 import type {
   AgentKind,
   InstructionBlock,
@@ -35,7 +35,7 @@ import { AnalyzeThreadDialog } from '../chats/analyze-thread-dialog';
 import { useBeforeSendGuard } from '../chats/before-send-guards';
 import { startChangeChat } from '../chats/improvement-chat-setup';
 import { mcpConfigActions } from '../chats/mcp-config-actions';
-import { modelDisplayName } from '../chats/model-options';
+import { modelNameWhileListing } from '../chats/model-options';
 import { openSystemChat, teamChatSubject } from '../chats/system-chat';
 import { useAgentModels } from '../chats/use-agent-models';
 import { useChangeChat } from '../chats/use-change-chat';
@@ -89,6 +89,7 @@ import {
 import { renamedNotice, teamPlace } from '../knowledge/knowledge-text';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
 import { useProjectRefs } from '../projects/use-projects';
+import { macDialogRow } from '../remote/on-your-mac';
 import { currentRunSettings } from '../run-settings';
 import { useSharedCapabilities } from '../use-capabilities';
 import { PoolToolsRows } from './agent-pool-editor';
@@ -693,8 +694,7 @@ export function Teams({
   );
   const [signInRefresh, setSignInRefresh] = useState(0);
   const signIn = useSignInHealth(members, {
-    agentLabelOf: (agent) =>
-      agentDisplayName(capabilities?.agents ?? [], agent),
+    agentLabelOf: (agent) => agentShortName(capabilities?.agents ?? [], agent),
     refreshKey: signInRefresh,
     signInEvents: client,
   });
@@ -1150,6 +1150,7 @@ export function Teams({
             label: 'Export…',
             icon: <Download />,
             action: true,
+            ...macDialogRow(),
           },
           {
             value: 'rename',
@@ -1425,7 +1426,7 @@ export function Teams({
     selected === null ? null : (apis?.agents ?? null),
     selected?.agent ?? null,
     selectedConfigDir,
-  ).models;
+  );
   // What this member loads wherever the run lands: the user's global servers
   // plus whatever its own config directory brings.
   const memberMcp = useNodeMcp(
@@ -1658,7 +1659,6 @@ export function Teams({
           error={createOpen ? error : null}
           title="New team"
           submitLabel="Create"
-          busyLabel="Creating…"
           maxActiveTurnsCeiling={capabilities?.maxActiveTurnsCeiling ?? null}
           onClose={() => setCreateOpen(false)}
           onSubmit={(meta) => void createTeam(meta)}
@@ -1700,7 +1700,7 @@ export function Teams({
   }
 
   const agentLabelOf = (agent: AgentKind): string =>
-    agentDisplayName(capabilities?.agents ?? [], agent);
+    agentShortName(capabilities?.agents ?? [], agent);
   const selectedIssues = (field: MemberField): string[] =>
     selected === null
       ? []
@@ -2306,7 +2306,7 @@ export function Teams({
                   agentLabelOf(selected.agent),
                   selected.model === undefined
                     ? undefined
-                    : modelDisplayName(selectedModels, selected.model),
+                    : modelNameWhileListing(selectedModels, selected.model),
                   committed.role,
                 ]
                   .filter(
@@ -2511,7 +2511,6 @@ export function Teams({
         error={renameOpen ? error : null}
         title="Edit team"
         submitLabel="Save"
-        busyLabel="Saving…"
         initial={{
           name: team.name,
           ...(team.description?.trim()
@@ -2584,7 +2583,7 @@ export function Teams({
             }
             replaces={hasAnalysis}
             agentLabelOf={(kind) =>
-              agentDisplayName(capabilities?.agents ?? [], kind)
+              agentShortName(capabilities?.agents ?? [], kind)
             }
             sourceLabel={team.name}
             chatApi={apis.chats}

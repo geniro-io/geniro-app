@@ -51,7 +51,6 @@ export function GitNoticeOffers({
   if (carryTo === null && !offerPull) {
     return null;
   }
-  const busy = pulling || carrying;
   const tone: BannerTone = notice.tone;
   return (
     <span className="flex shrink-0 items-center gap-3">
@@ -61,10 +60,11 @@ export function GitNoticeOffers({
           variant="link"
           size="sm"
           className={offerLink({ tone })}
-          disabled={busy}
+          busy={carrying}
+          disabled={pulling}
           title={`Stash your changes, switch to ${carryTo}, then put the changes back there`}
           onClick={onCarry}>
-          {carrying ? 'Switching…' : 'Bring changes along'}
+          Bring changes along
         </Button>
       ) : null}
       {offerPull ? (
@@ -73,10 +73,11 @@ export function GitNoticeOffers({
           variant="link"
           size="sm"
           className={offerLink({ tone })}
-          disabled={busy}
+          busy={pulling}
+          disabled={carrying}
           title="Stash your changes, fast-forward this branch, then put the changes back"
           onClick={onPull}>
-          {pulling ? 'Pulling…' : 'Pull latest'}
+          Pull latest
         </Button>
       ) : null}
     </span>

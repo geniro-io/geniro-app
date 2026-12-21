@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { agentDisplayName } from '../agent-identity';
+import { agentShortName } from '../agent-identity';
 import type {
   ChangeChatSummary,
   RunDto,
@@ -15,6 +15,7 @@ import {
 } from '../components/history-chooser';
 import { Button } from '../components/ui/button';
 import { Dialog } from '../components/ui/dialog';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
 import { useSharedCapabilities } from '../use-capabilities';
@@ -112,7 +113,7 @@ export function useChangeChat({
   useLayoutEffect(() => {
     const settled = wasOpeningRef.current && !opening;
     wasOpeningRef.current = opening;
-    if (settled && active && document.activeElement === document.body) {
+    if (settled && active && focusOnNothing(document.activeElement)) {
       pressedRef.current?.focus();
     }
   }, [opening, active]);
@@ -128,7 +129,7 @@ export function useChangeChat({
       const pressed = document.activeElement;
       if (
         pressed instanceof HTMLElement &&
-        pressed !== document.body &&
+        !focusOnNothing(pressed) &&
         pressed.closest('[role="dialog"]') === null
       ) {
         pressedRef.current = pressed;
@@ -214,7 +215,7 @@ export function useChangeChat({
           createdAt: chat.createdAt,
           archived: chat.archivedAt !== null,
           working: chat.status === 'running',
-          detail: `${chat.agentKind === null ? 'Agent' : agentDisplayName(agents, chat.agentKind)} · ${chat.model ?? 'default model'}`,
+          detail: `${chat.agentKind === null ? 'Agent' : agentShortName(agents, chat.agentKind)} · ${chat.model ?? 'default model'}`,
         }));
   return {
     open,

@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   ThreadArchiveContext,
@@ -53,7 +54,7 @@ function eventOf(
 function props(over: Partial<TimelinePanelProps> = {}): TimelinePanelProps {
   return {
     events: timelineFixtures(),
-    loading: false,
+    loadingOlder: false,
     answered: true,
     error: null,
     hasMore: true,
@@ -683,19 +684,18 @@ describe('TimelinePanel — loading and errors', () => {
   });
 
   it('holds Load older while older events are on their way', () => {
-    const el = render({ loading: true });
+    const el = render({ loadingOlder: true });
 
     const button = el.querySelector<HTMLButtonElement>(
       '[data-slot="timeline-load-older"]',
     )!;
-    expect(button.disabled).toBe(true);
+    expect(isBusyButton(button)).toBe(true);
     expect(button.querySelector('svg')).not.toBeNull();
   });
 
   it('says it is loading, and nothing else, before any event has arrived', () => {
     const el = render({
       events: [],
-      loading: true,
       answered: false,
       hasMore: false,
     });

@@ -23,6 +23,7 @@ import {
   errorReportText,
 } from './error-payload';
 import { ErrorReason } from './error-reason';
+import type { ExpiryCause } from './expired-note';
 import { FolderTrustContext, readUntrustedFolder } from './folder-trust';
 import {
   CallFolderTrustAction,
@@ -30,6 +31,7 @@ import {
 } from './folder-trust-action';
 import { isGeniroCardKind } from './geniro-tool';
 import { KeychainErrorRow } from './keychain-error-row';
+import { LateResultDivider } from './late-result-divider';
 import {
   ComposingRow,
   liveRowKind,
@@ -51,6 +53,8 @@ import { RetryContext } from './retry-context';
 import { ReviewMessageCard } from './review-message-card';
 import { readReviewPayload } from './review-payload';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
+import { MemberSettingsContext, memberWayOn } from './run-member-settings';
+import { ChangeMemberSettingsAction } from './run-member-settings-action';
 import { pullRequestOutcomeKey, RunOutcomesContext } from './run-outcome';
 import { readRunOutcomePayload } from './run-outcome-payload';
 import { RunOutcomeRow } from './run-outcome-row';
@@ -215,6 +219,7 @@ export const TranscriptItem = memo(function TranscriptItem({
   const resolveSignIn = useContext(CliLoginContext);
   const retry = useContext(RetryContext);
   const openRefusedTurn = useContext(FolderTrustContext)?.turnSeq ?? null;
+  const changeMemberSettings = useContext(MemberSettingsContext);
   const nested = useContext(NestedThreadContext);
   const memberTurnEnds = useContext(MemberTurnEndsContext);
   const durations = useContext(TurnDurationContext);
@@ -423,6 +428,11 @@ export const TranscriptItem = memo(function TranscriptItem({
       // account to sign in.
       const account = resolveSignIn?.(item) ?? null;
       const untrusted = readUntrustedFolder(item);
+      const failedMember = item.memberId;
+      const wayOn =
+        failedMember === null || changeMemberSettings === null
+          ? null
+          : memberWayOn(changeMemberSettings, failedMember, item.seq);
       if (verdict === 'cli-login' && account?.login === 'unreadable') {
         return <KeychainErrorRow account={account} message={message} />;
       }
@@ -443,12 +453,20 @@ export const TranscriptItem = memo(function TranscriptItem({
               : undefined
           }
           action={
-            untrusted === null || openRefusedTurn !== item.seq ? undefined : (
+            untrusted !== null && openRefusedTurn === item.seq ? (
               <FolderTrustAction
                 target={{ kind: 'turn', seq: item.seq }}
                 folder={untrusted}
               />
-            )
+            ) : untrusted === null &&
+              changeMemberSettings !== null &&
+              failedMember !== null &&
+              wayOn !== null ? (
+              <ChangeMemberSettingsAction
+                memberId={failedMember}
+                resetsAt={wayOn.resetsAt}
+              />
+            ) : undefined
           }
         />
       );
@@ -588,6 +606,9 @@ export const TranscriptItem = memo(function TranscriptItem({
       const view = readSystemRowView(item.payload);
       if (view.kind === 'empty') {
         return null;
+      }
+      if (view.kind === 'late-result') {
+        return <LateResultDivider tools={view.tools} />;
       }
       if (view.kind === 'settings-notice') {
         return <SettingsNoticeCard row={view.row} />;
@@ -743,7 +764,11 @@ export const TranscriptItem = memo(function TranscriptItem({
       const toolName = payloadString(item.payload, 'toolName') ?? 'tool';
       return (
         <MessageBubble variant="note">
-          {tag(`⊘ ${toolName} — the turn ended before this was answered`)}
+          {tag(
+            expiryCauseOf(item.payload) === 'withdrawn'
+              ? `⊘ ${toolName} — the agent stopped waiting before this was answered`
+              : `⊘ ${toolName} — the turn ended before this was answered`,
+          )}
         </MessageBubble>
       );
     }
@@ -1038,18 +1063,24 @@ function StageChangeItem({
  */
 export function unanswerableRequestIds(
   items: readonly ChatItem[],
-): Set<string> {
-  const dead = new Set<string>();
+): ReadonlyMap<string, ExpiryCause> {
+  const dead = new Map<string, ExpiryCause>();
   for (const item of items) {
     if (item.kind !== 'unanswerable') {
       continue;
     }
     const requestId = payloadString(item.payload, 'id');
     if (requestId) {
-      dead.add(requestId);
+      dead.set(requestId, expiryCauseOf(item.payload));
     }
   }
   return dead;
+}
+
+function expiryCauseOf(payload: unknown): ExpiryCause {
+  return payloadString(payload, 'cause') === 'withdrawn'
+    ? 'withdrawn'
+    : 'turn-ended';
 }
 
 /**

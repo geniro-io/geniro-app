@@ -70,7 +70,8 @@ export function McpClientIdDialog({
   return (
     <Dialog
       open
-      onClose={busy ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={busy}
       title={`Sign in to ${name}`}
       className="max-w-[520px]">
       <form
@@ -129,7 +130,7 @@ export function McpClientIdDialog({
           />
         </div>
         <FieldError className="mt-0">{error}</FieldError>
-        <div className="flex justify-end gap-[8px]">
+        <div data-keyboard-actions="" className="flex justify-end gap-[8px]">
           <Button
             type="button"
             variant="ghost"

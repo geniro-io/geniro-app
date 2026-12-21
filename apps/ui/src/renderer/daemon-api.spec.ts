@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
+import { requestAgentVocabulary } from './chats/agent-vocabulary-request';
 import {
   createDaemonApis,
   daemonErrorCode,
@@ -15,6 +16,7 @@ import {
   SYSTEM_ANALYSIS_TIMEOUT_MS,
 } from './daemon-api';
 import { daemonRequests } from './debug/ui-freeze-recorder';
+import { RemoteChannelDeniedError } from './remote/install-remote-bridge';
 
 const handle: DaemonHandle = {
   host: '127.0.0.1',
@@ -46,6 +48,46 @@ afterEach(() => {
 });
 
 describe('createDaemonApis', () => {
+  it('asks the daemon once when two screens ask the same vocabulary question at the same moment', async () => {
+    const fetchMock = stubFetch({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          models: [],
+          efforts: [],
+          contextWindows: [],
+          modelParameters: [],
+        }),
+    });
+
+    await Promise.all([
+      requestAgentVocabulary(
+        createDaemonApis(handle).agents,
+        'claude',
+        null,
+        null,
+      ),
+      requestAgentVocabulary(
+        createDaemonApis({ ...handle }).agents,
+        'claude',
+        null,
+        null,
+      ),
+    ]);
+
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).includes('/v1/agents/vocabulary'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('builds a new client for a new launch token', () => {
+    expect(createDaemonApis({ ...handle, token: 'next' })).not.toBe(
+      createDaemonApis(handle),
+    );
+  });
+
   it('lists each request in the freeze recorder by path, without its query', async () => {
     stubFetch({
       ok: true,
@@ -344,6 +386,18 @@ describe('the MCP route budget', () => {
 describe('the system-analysis budget', () => {
   it('is an override above the shared ceiling, not the ceiling under a new name', () => {
     expect(SYSTEM_ANALYSIS_TIMEOUT_MS).toBeGreaterThan(REQUEST_TIMEOUT_MS);
+  });
+});
+
+describe('describeDaemonError on a Mac-only action a paired phone pressed', () => {
+  it('says it can only be done on the Mac, never the channel it was refused on', () => {
+    const err = new RemoteChannelDeniedError({
+      code: 'REMOTE_CHANNEL_DENIED',
+      channel: 'geniro:pickTeamImport',
+      reason: 'opens a native file picker on the computer running geniro',
+    });
+
+    expect(describeDaemonError(err)).toBe('That can only be done on your Mac.');
   });
 });
 

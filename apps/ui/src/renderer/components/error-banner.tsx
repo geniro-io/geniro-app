@@ -5,6 +5,7 @@ import { readableDaemonError } from '../daemon-api';
 import { CopyableDetails, DetailsToggle } from './error-details';
 import { ErrorText } from './error-text';
 import { Button } from './ui/button';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 
 /**
@@ -16,6 +17,39 @@ import { cn } from './ui/utils';
  * dismiss, same place; only the tone, the glyph and the close word differ.
  */
 export type BannerTone = 'error' | 'warning';
+
+const SLASH_COMMAND =
+  /(^|[^\w/:.~-])(\/[A-Za-z0-9](?:[\w:.-]*[A-Za-z0-9_])?)(?![\w/-]|[:.]\w)/g;
+
+const WHOLE_COMMAND_MAX = 32;
+
+/** A slash command that fits a phone line moves to the next line whole instead of splitting at its hyphen; a longer one wraps as plain text. */
+function withCommandsWhole(message: string): React.ReactNode {
+  const parts: React.ReactNode[] = [];
+  let from = 0;
+  for (const match of message.matchAll(SLASH_COMMAND)) {
+    const command = match[2]!;
+    if (command.length > WHOLE_COMMAND_MAX) {
+      continue;
+    }
+    const at = match.index + match[1]!.length;
+    parts.push(message.slice(from, at));
+    parts.push(
+      <span
+        key={at}
+        data-slot="banner-command"
+        className="inline-block max-w-full [overflow-wrap:anywhere]">
+        {command}
+      </span>,
+    );
+    from = at + command.length;
+  }
+  if (from === 0) {
+    return message;
+  }
+  parts.push(message.slice(from));
+  return parts;
+}
 
 /**
  * A dismissible error strip: the message, an optional recovery action, and a
@@ -104,7 +138,7 @@ export function ErrorBanner({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <ErrorText role={announce} className={text}>
-          {readableDaemonError(message)}
+          {withCommandsWhole(readableDaemonError(message))}
           {detail === null ? null : (
             <>
               {' '}
@@ -131,7 +165,7 @@ export function ErrorBanner({
           type="button"
           variant="ghost"
           size="icon"
-          className={sm ? 'size-5' : 'size-6'}
+          className={cn(sm ? 'size-5' : 'size-6', PHONE_TOUCH_REACH_TALL_CLASS)}
           // The accessible name follows the tone: "Dismiss error" on a strip that
           // reports no error is the kind of small lie a screen-reader user has no
           // way to check.

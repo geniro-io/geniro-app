@@ -20,7 +20,7 @@ import {
 } from '../shared/contracts';
 import { EXTERNAL_LINK_SCHEMES } from '../shared/link-schemes';
 import { SEARCH_MODEL_DIR_NAME } from '../shared/search-model';
-import { themeWindowBackground } from '../shared/themes';
+import { type ThemeId, themeWindowBackground } from '../shared/themes';
 import {
   FIRST_READING_MAX_AGE_MS,
   shareAccountReadings,
@@ -30,6 +30,10 @@ import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
+import {
+  ARTIFACT_PREVIEW_WIDTH,
+  renderArtifactPreview,
+} from './artifact-preview';
 import { AutopilotConductor } from './autopilot-conductor';
 import { BrowserService } from './browser/browser-service';
 import {
@@ -69,7 +73,7 @@ import {
   resolvedTheme,
   watchSystemAppearance,
 } from './native-appearance';
-import { isAllowedTopFrameNavigation } from './navigation-policy';
+import { pinTopFrame } from './navigation-policy';
 import {
   applyNetworkLockdownSwitches,
   blackHoleProxy,
@@ -94,8 +98,11 @@ import {
   SearchModelDownloader,
 } from './search-model/search-model-downloader';
 import { onSettingsWritten, readSettings, updateSettings } from './settings';
-import { notifySettingsChanged } from './settings-changed-notify';
 import { migrateSettingsFile } from './settings-migrations';
+import {
+  settingsWritten,
+  type SettingsWrittenEffect,
+} from './settings-written';
 import { ShareConfigPush } from './share-config-push';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
@@ -303,48 +310,52 @@ const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
     source: 'app-settings-snapshot',
   });
 });
+const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
+  (settings, handle) =>
+    appSettingsSnapshotPush.pushIfChanged(
+      handle,
+      appSettingsSnapshotOf(settings),
+    ),
+  (settings, handle) => shareConfigPush.pushIfChanged(handle, settings.sharing),
+  (settings, handle) =>
+    keptSessionConfigPush.pushIfChanged(handle, {
+      idleMinutes: settings.keptSessionIdleMinutes,
+      limit: settings.keptSessionLimit,
+    }),
+  (settings, handle) =>
+    toolUsageConfigPush.pushIfChanged(handle, {
+      toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
+    }),
+  (settings, handle) =>
+    agentOptionsPush.pushIfChanged(handle, { options: settings.agentOptions }),
+  (settings, handle) =>
+    geniroToolsPush.pushIfChanged(handle, geniroToolsConfigOf(settings)),
+  (settings, handle) =>
+    commandCenterInstructionsPush.pushIfChanged(handle, {
+      instructions: settings.commandCenterInstructions,
+    }),
+  (settings, handle) =>
+    memoryConfigPush.pushIfChanged(handle, memoryConfigOf(settings)),
+  (settings, handle) =>
+    lessonsConfigPush.pushIfChanged(handle, settings.lessons),
+  (settings, handle) =>
+    knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
+  (settings, handle) =>
+    resourceAlertsConfigPush.pushIfChanged(handle, settings.resourceAlerts),
+  () => pushSearchConfig(),
+  (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
+];
 onSettingsWritten((settings) => {
-  notifySettingsChanged(BrowserWindow.getAllWindows());
-  void appSettingsSnapshotPush.pushIfChanged(
-    supervisor.getHandle(),
-    appSettingsSnapshotOf(settings),
-  );
-  void shareConfigPush.pushIfChanged(supervisor.getHandle(), settings.sharing);
-  void keptSessionConfigPush.pushIfChanged(supervisor.getHandle(), {
-    idleMinutes: settings.keptSessionIdleMinutes,
-    limit: settings.keptSessionLimit,
+  settingsWritten(settings, {
+    windows: () => BrowserWindow.getAllWindows(),
+    handle: () => supervisor.getHandle(),
+    reportAnnounce: (message) => {
+      void reportMainLog(supervisor.getHandle(), 'warn', message, {
+        source: 'app-settings-announce',
+      });
+    },
+    effects: settingsWrittenEffects,
   });
-  void toolUsageConfigPush.pushIfChanged(supervisor.getHandle(), {
-    toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
-  });
-  void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
-    options: settings.agentOptions,
-  });
-  void geniroToolsPush.pushIfChanged(
-    supervisor.getHandle(),
-    geniroToolsConfigOf(settings),
-  );
-  void commandCenterInstructionsPush.pushIfChanged(supervisor.getHandle(), {
-    instructions: settings.commandCenterInstructions,
-  });
-  void memoryConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    memoryConfigOf(settings),
-  );
-  void lessonsConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.lessons,
-  );
-  void knowledgeConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.knowledge,
-  );
-  void resourceAlertsConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.resourceAlerts,
-  );
-  void pushSearchConfig();
-  keepAwake.setEnabled(settings.preventSleepWhileWorking);
 });
 
 /**
@@ -456,6 +467,7 @@ const autopilot = new AutopilotConductor({
     });
   },
 });
+keepAlive.onTaskChanged(() => autopilot.nudge());
 
 /**
  * The drain that starts the threads the command center's manager filed and the
@@ -701,16 +713,7 @@ function guardRendererWindow(win: BrowserWindow): void {
   // Pin the top frame to its own origin. The renderer is a local SPA (its
   // client-side routing uses history/hash, which doesn't fire these events), so
   // any full navigation to another origin is unexpected and refused.
-  win.webContents.on('will-navigate', (event, url) => {
-    if (!isAllowedTopFrameNavigation(url, win.webContents.getURL())) {
-      event.preventDefault();
-    }
-  });
-  win.webContents.on('will-redirect', (event, url) => {
-    if (!isAllowedTopFrameNavigation(url, win.webContents.getURL())) {
-      event.preventDefault();
-    }
-  });
+  pinTopFrame(win.webContents);
 }
 
 function recoverRendererLoads(
@@ -805,6 +808,23 @@ function createBrowserPopout(runId: string, title: string): BrowserWindow {
   recoverRendererLoads(win, load);
   load();
   return win;
+}
+
+function createArtifactPreviewWindow(theme: ThemeId): BrowserWindow {
+  return new BrowserWindow({
+    width: ARTIFACT_PREVIEW_WIDTH,
+    height: 900,
+    useContentSize: true,
+    show: false,
+    paintWhenInitiallyHidden: true,
+    focusable: false,
+    skipTaskbar: true,
+    backgroundColor: themeWindowBackground(theme),
+    webPreferences: {
+      ...RENDERER_WEB_PREFERENCES,
+      backgroundThrottling: false,
+    },
+  });
 }
 
 function createWindow(): void {
@@ -1202,6 +1222,7 @@ function main(): void {
       },
       runStartDeps,
       () => void schedules.tick(),
+      () => autopilot.nudge(),
     );
     const access = new RemoteAccess({
       ipcRegistry,
@@ -1262,6 +1283,15 @@ function main(): void {
         ready: browserReady,
         mainWindow: () => mainWindow,
         createPopout: createBrowserPopout,
+        previewArtifact: (pages) =>
+          renderArtifactPreview(
+            {
+              daemonOrigin: daemonOriginNow,
+              openWindow: createArtifactPreviewWindow,
+              load: loadRenderer,
+            },
+            pages,
+          ),
         hasJarOnDisk: (runId) =>
           existsSync(chatPartitionDir(app.getPath('userData'), runId)),
         log: (message) => {

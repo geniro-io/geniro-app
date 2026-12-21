@@ -2,6 +2,7 @@ import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable } from '@nestjs/common';
 
 import { RunDao } from '../../agents/dao/run.dao';
+import { budgetedReads } from '../../agents/utils/before-deadline';
 import { TeamRecommendationDao } from '../../stats/dao/team-recommendation.dao';
 import { SYSTEM_LEDGER_SLUG } from '../../stats/stats.types';
 import { recommendationStatusOf } from '../../stats/utils/team-history-fold';
@@ -18,10 +19,14 @@ import type { SystemHistory } from '../system-analysis.types';
 export class SystemAnalysisHistoryService {
   constructor(
     private readonly em: EntityManager,
-    private readonly ledger: TeamRecommendationDao,
-    private readonly runDao: RunDao,
-    private readonly taskDao: TaskDao,
-  ) {}
+    private ledger: TeamRecommendationDao,
+    private runDao: RunDao,
+    private taskDao: TaskDao,
+  ) {
+    this.ledger = budgetedReads(ledger);
+    this.runDao = budgetedReads(runDao);
+    this.taskDao = budgetedReads(taskDao);
+  }
 
   async read(readerRunId: string): Promise<SystemHistory> {
     const em = this.em.fork();

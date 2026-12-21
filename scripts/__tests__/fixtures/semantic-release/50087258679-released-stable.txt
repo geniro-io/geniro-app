@@ -1,0 +1,62 @@
+$ ./scripts/up-versions.sh
+[3:22:23 PM] [semantic-release] › ℹ  Running semantic-release version 25.0.9
+[3:22:23 PM] [semantic-release] › ✔  Loaded plugin "analyzeCommits" from "@semantic-release/commit-analyzer"
+[3:22:26 PM] [semantic-release] › ✔  Run automated release from branch main on repository https://github.com/geniro-io/geniro-app
+[3:22:27 PM] [semantic-release] › ✔  Allowed to push to the Git repository
+[3:22:27 PM] [semantic-release] › ℹ  Found git tag v1.448.6 associated with version 1.448.6 on branch main
+[3:22:27 PM] [semantic-release] › ℹ  Found 1 commits since last release
+[3:22:27 PM] [semantic-release] › ℹ  Start step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[3:22:27 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analyzing commit: feat(ui): beta and stable update channels with release notes (#1037)
+
+* feat(ui): beta and stable update channels with release notes
+
+Betas are published from every merge into develop; a stable release is cut
+only when develop is merged into main with a merge commit and a new release
+note. Settings gains an Update channel (Stable by default), the updater reads
+100 releases in semver order and keeps a beta install off any stable that
+does not contain its beta (release.json). What's new opens on a stable with
+the release note and the changes folded by kind; Settings shows a Beta block
+on a beta and folds the older history under Earlier releases.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* style(ui): apply lint fixes
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): read the What's new parts before the app version is known
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ci): set up Node without pnpm's cache in the jobs that install no pnpm
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): show bundled note pictures in a packaged build and keep the beta held offline
+
+- Release note pictures a packaged build serves as file: pass the markdown
+  sanitizer as the exact addresses the bundle gave them, wrapped so a path
+  with spaces or brackets still parses.
+- The checksum-file fallback keeps a beta on Stable held.
+- changelog:check refuses a picture written as a reference.
+- guard-stable names where a hotfix note goes and says what a passing run
+  checked.
+- The Update channel line names the build and the channel picked; the
+  channel is the Mac's own setting, refused from a paired device.
+- The Beta block is a plain section; the bridge note's picture is reshot.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+* fix(ui): name the older releases Earlier releases in What's new too
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+---------
+
+Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+[3:22:27 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  The release type for the commit is minor
+[3:22:27 PM] [semantic-release] [@semantic-release/commit-analyzer] › ℹ  Analysis of 1 commits complete: minor release
+[3:22:27 PM] [semantic-release] › ✔  Completed step "analyzeCommits" of plugin "@semantic-release/commit-analyzer"
+[3:22:27 PM] [semantic-release] › ℹ  The next release version is 1.449.0
+[3:22:30 PM] [semantic-release] › ✔  Created tag v1.449.0
+[3:22:30 PM] [semantic-release] › ✔  Published release 1.449.0 on default channel

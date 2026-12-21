@@ -6,8 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
+import { shareCoveredConnection } from '../alert-strip';
+import { watchHardwareKeyboard } from '../hardware-keyboard';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
-import { Dialog } from './dialog';
+import { usePhoneBackEntry } from '../use-phone-back-entry';
+import { Dialog, DOUBLE_TAP_MS } from './dialog';
 import { Popover } from './popover';
 import { Select } from './select';
 
@@ -110,6 +113,110 @@ describe('Dialog — portal', () => {
   });
 });
 
+describe('Dialog — the corner ✕ on a phone', () => {
+  const closeOf = (): string[] =>
+    document.body
+      .querySelector<HTMLButtonElement>('button[aria-label="Close"]')!
+      .className.split(/\s+/);
+
+  it('stands 40px tall and wide below sm and 28px from sm up', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={vi.fn()} title="Rename chat">
+          <p>Body</p>
+        </Dialog>,
+      );
+    });
+
+    expect(closeOf()).toContain('size-[28px]');
+    expect(closeOf()).toContain('max-sm:size-touch');
+  });
+
+  it('leaves a viewer’s ✕ at its own 44px', () => {
+    act(() => {
+      root.render(
+        <Dialog open viewer onClose={vi.fn()} title="Picture">
+          <p>Body</p>
+        </Dialog>,
+      );
+    });
+
+    expect(closeOf()).toContain('size-[44px]');
+    expect(closeOf()).not.toContain('max-sm:size-touch');
+  });
+});
+
+describe('Dialog — a double tap on a full-screen view’s ✕', () => {
+  it('swallows a second tap on the ×’s spot, which would land on what the view covered, and lets a tap elsewhere and the next press through', async () => {
+    const topLayer = stubTopLayer();
+    const under = vi.fn();
+    function Covered(): React.JSX.Element {
+      const [open, setOpen] = React.useState(true);
+      return (
+        <>
+          <button type="button" id="under" onClick={under}>
+            Thread actions
+          </button>
+          <Dialog
+            open={open}
+            fullScreen
+            onClose={() => setOpen(false)}
+            title="Page">
+            <p>Agent page</p>
+          </Dialog>
+        </>
+      );
+    }
+    act(() => {
+      root.render(<Covered />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await afterPopstate(() => {
+      const tap = new MouseEvent('click', { bubbles: true, cancelable: true });
+      Object.defineProperty(tap, 'pointerType', { value: 'touch' });
+      document
+        .querySelector<HTMLButtonElement>(
+          '[role="dialog"] button[aria-label="Close"]',
+        )!
+        .dispatchEvent(tap);
+    });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    act(() => {
+      document.querySelector<HTMLButtonElement>('#under')!.click();
+    });
+    expect(under).not.toHaveBeenCalled();
+    const tab = vi.fn();
+    const tabButton = document.createElement('button');
+    tabButton.addEventListener('click', tab);
+    document.body.append(tabButton);
+    act(() => {
+      tabButton.dispatchEvent(
+        new MouseEvent('click', {
+          bubbles: true,
+          clientX: 300,
+          clientY: 800,
+        }),
+      );
+    });
+    expect(tab).toHaveBeenCalledTimes(1);
+    tabButton.remove();
+
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, DOUBLE_TAP_MS + 20);
+      });
+    });
+    act(() => {
+      document.querySelector<HTMLButtonElement>('#under')!.click();
+    });
+    expect(under).toHaveBeenCalledTimes(1);
+    topLayer.restore();
+  });
+});
+
 describe('Dialog focus management', () => {
   it('moves initial focus to the first focusable child after the corner ✕', () => {
     renderDialog(true);
@@ -164,6 +271,67 @@ describe('Dialog focus management', () => {
     expect(document.activeElement).not.toBe(opener);
 
     renderDialog(false);
+    expect(document.activeElement).toBe(opener);
+  });
+
+  function renderInApp(open: boolean): void {
+    act(() => {
+      root.render(
+        <main data-focus-home="">
+          <button type="button">In the page</button>
+          <Dialog open={open} onClose={vi.fn()} title="Interrupted runs">
+            <button type="button">Continue</button>
+          </Dialog>
+        </main>,
+      );
+    });
+  }
+
+  it('gives focus to the app’s content when it opened by itself, with focus on nothing', () => {
+    renderInApp(false);
+    expect(document.activeElement).toBe(document.body);
+
+    renderInApp(true);
+    renderInApp(false);
+    expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+
+  it('lets the app’s content take focus only until a pointer is pressed, so a press on an empty part leaves focus on nothing', () => {
+    renderInApp(false);
+    const main = container.querySelector('main')!;
+    expect(main.hasAttribute('tabindex')).toBe(false);
+
+    renderInApp(true);
+    renderInApp(false);
+    expect(main.getAttribute('tabindex')).toBe('-1');
+
+    act(() => {
+      main.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(main.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('lets the app’s content stop taking focus once focus leaves it', () => {
+    renderInApp(false);
+    const main = container.querySelector('main')!;
+    renderInApp(true);
+    renderInApp(false);
+    const control = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'In the page',
+    )!;
+    act(() => control.focus());
+    expect(main.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('still gives focus back to an opener in the app’s content', () => {
+    renderInApp(false);
+    const opener = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'In the page',
+    )!;
+    act(() => opener.focus());
+
+    renderInApp(true);
+    renderInApp(false);
     expect(document.activeElement).toBe(opener);
   });
 });
@@ -423,6 +591,199 @@ describe('Dialog — dismissible={false}', () => {
     act(() => overlay().click());
 
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+});
+
+describe('Dialog — closeHeld', () => {
+  function renderHeld(held: boolean, onClose = vi.fn(), viewer = false): void {
+    act(() => {
+      root.render(
+        <Dialog
+          open
+          viewer={viewer}
+          closeHeld={held}
+          onClose={onClose}
+          title="Move stage">
+          <button type="button">Cancel</button>
+        </Dialog>,
+      );
+    });
+  }
+
+  const closeButton = (): HTMLButtonElement =>
+    document.querySelector<HTMLButtonElement>('[aria-label="Close"]')!;
+  const overlay = (): HTMLElement =>
+    document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const pressEscape = (): void =>
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }),
+      );
+    });
+
+  it('holds the ✕ the way a busy button is held: dimmed by aria-disabled, still focusable, with no spinner and no new size', () => {
+    renderHeld(false);
+    const resting = closeButton().className;
+
+    renderHeld(true);
+
+    expect(closeButton().getAttribute('aria-disabled')).toBe('true');
+    expect(closeButton().disabled).toBe(false);
+    expect(closeButton().hasAttribute('aria-busy')).toBe(false);
+    expect(closeButton().querySelector('[data-slot="spinner"]')).toBeNull();
+    expect(closeButton().className).toBe(resting);
+    expect(closeButton().className).toContain('aria-disabled:opacity-45');
+    expect(closeButton().className).toContain(
+      'aria-disabled:cursor-not-allowed',
+    );
+  });
+
+  it('keeps keyboard focus on the ✕ when it becomes held, and lets it go again afterwards', () => {
+    renderHeld(false);
+    closeButton().focus();
+
+    renderHeld(true);
+    expect(closeButton().getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(closeButton());
+
+    renderHeld(false);
+    expect(document.activeElement).toBe(closeButton());
+    expect(closeButton().hasAttribute('aria-disabled')).toBe(false);
+  });
+
+  it('closes on nothing while held — the ✕, Escape, the backdrop or a tab press — and again once released', () => {
+    const onClose = vi.fn();
+    renderHeld(true, onClose);
+
+    act(() => closeButton().click());
+    pressEscape();
+    act(() => overlay().click());
+    act(() => {
+      closeOverlays();
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+    expect(overlay()).not.toBeNull();
+
+    renderHeld(false, onClose);
+    act(() => closeButton().click());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the Escape for itself while held, so the dialog under it does not close either', () => {
+    const outer = vi.fn();
+    function Stack({ inner }: { inner: boolean }): React.JSX.Element {
+      return (
+        <Dialog open onClose={outer} title="Outer">
+          <Dialog open={inner} closeHeld onClose={vi.fn()} title="Inner">
+            <p>Saving</p>
+          </Dialog>
+        </Dialog>
+      );
+    }
+    act(() => {
+      root.render(<Stack inner={false} />);
+    });
+    act(() => {
+      root.render(<Stack inner />);
+    });
+
+    pressEscape();
+
+    expect(outer).not.toHaveBeenCalled();
+  });
+
+  it('keeps keyboard focus inside while held when the backdrop is pressed, so Tab still walks the dialog and not the page under it', () => {
+    renderHeld(true);
+    const press = (target: Element): boolean =>
+      target.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      );
+
+    expect(press(overlay().firstElementChild!)).toBe(false);
+    expect(press(closeButton())).toBe(true);
+  });
+
+  it('lets a press reach a field of a dialog opened from inside another one, whose events bubble through the outer one', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={vi.fn()} title="MCP servers">
+          <Dialog open onClose={vi.fn()} title="Sign in">
+            <input aria-label="Client ID" />
+          </Dialog>
+        </Dialog>,
+      );
+    });
+    const field = document.querySelector<HTMLInputElement>(
+      'input[aria-label="Client ID"]',
+    )!;
+
+    expect(
+      field.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true, cancelable: true }),
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps an open thread, and the held dialog on it, through the platform’s Back, and lets Back close the thread once released', async () => {
+    const leaveThread = vi.fn();
+    function Thread({ held }: { held: boolean }): React.JSX.Element {
+      const [open, setOpen] = React.useState(true);
+      usePhoneBackEntry('chats', open, () => {
+        leaveThread();
+        setOpen(false);
+      });
+      return open ? (
+        <Dialog open closeHeld={held} onClose={vi.fn()} title="Move stage">
+          <p>Moving</p>
+        </Dialog>
+      ) : (
+        <p>Chats</p>
+      );
+    }
+    const draw = async (held: boolean): Promise<void> => {
+      await act(async () => {
+        root.render(<Thread held={held} />);
+      });
+    };
+    await draw(false);
+    await draw(true);
+
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(leaveThread).not.toHaveBeenCalled();
+    expect(overlay()).not.toBeNull();
+
+    const landed = new Promise<void>((resolve) => {
+      window.addEventListener('popstate', () => resolve(), { once: true });
+    });
+    await draw(false);
+    await act(async () => {
+      await landed;
+    });
+    await afterPopstate(() => history.back(), 'the platform back');
+
+    expect(leaveThread).toHaveBeenCalledTimes(1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('pops no history entry of a held viewer, so a Back later still has its entry to close it', async () => {
+    const onClose = vi.fn();
+    await act(async () => {
+      root.render(
+        <Dialog open viewer closeHeld onClose={onClose} title="Move stage">
+          <p>Saving</p>
+        </Dialog>,
+      );
+    });
+    const back = vi.spyOn(history, 'back');
+
+    act(() => closeButton().click());
+    pressEscape();
+    act(() => overlay().click());
+
+    expect(back).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
@@ -825,6 +1186,13 @@ describe('Dialog — the phone tab bar', () => {
 
     expect(overlayOf().classList).toContain('max-sm:bottom-tab-bar');
     expect(overlayOf().classList).toContain('max-sm:h-auto');
+    expect(overlayOf().classList).not.toContain(
+      'max-sm:top-[var(--visible-viewport-top,0px)]',
+    );
+    expect(overlayOf().classList).not.toContain(
+      'max-sm:h-[var(--visible-viewport-height,100%)]',
+    );
+    expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(false);
   });
 
   it('reaches the bottom edge while the keyboard is up', () => {
@@ -849,6 +1217,66 @@ describe('Dialog — the phone tab bar', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it.each([
+    ['a full-screen dialog', true],
+    ['a card', false],
+  ])(
+    'stands over the part of the window the keyboard leaves visible while it is up: %s',
+    (_name, fullScreen) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: query === '(pointer: coarse)',
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+      try {
+        renderPhoneDialog({ fullScreen });
+        act(() => {
+          container
+            .querySelector<HTMLTextAreaElement>('[data-slot="composer"]')!
+            .focus();
+        });
+
+        expect(overlayOf().classList).toContain(
+          'max-sm:top-[var(--visible-viewport-top,0px)]',
+        );
+        expect(overlayOf().classList).toContain(
+          'max-sm:h-[var(--visible-viewport-height,100%)]',
+        );
+        expect(overlayOf().classList).toContain('inset-0');
+        expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it('dims the tab bar under it with its scrim, which a press goes through', () => {
+    renderPhoneDialog({ fullScreen: true });
+    const scrim = overlayOf().querySelector<HTMLElement>(
+      '[data-slot="tab-bar-scrim"]',
+    )!;
+
+    expect(scrim.getAttribute('aria-hidden')).toBe('true');
+    expect(scrim.className.split(' ')).toEqual(
+      expect.arrayContaining([
+        'top-full',
+        'h-tab-bar',
+        'bg-overlay',
+        'pointer-events-none',
+        'sm:hidden',
+      ]),
+    );
+  });
+
+  it('draws no tab bar scrim over a screen it already covers whole', () => {
+    renderPhoneDialog({ fullScreen: true, dismissible: false });
+
+    expect(overlayOf().querySelector('[data-slot="tab-bar-scrim"]')).toBeNull();
   });
 
   it('keeps a non-dismissible dialog covering the whole screen', () => {
@@ -885,6 +1313,70 @@ describe('Dialog — the phone tab bar', () => {
     });
 
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('Dialog — first focus on a touch screen', () => {
+  function renderForm(): void {
+    act(() => {
+      root.render(
+        <Dialog open fullScreen title="New schedule" onClose={vi.fn()}>
+          <input aria-label="Name" />
+          <button type="button">Time</button>
+        </Dialog>,
+      );
+    });
+  }
+  const focusedLabel = (): string | null =>
+    document.activeElement?.getAttribute('aria-label') ??
+    document.activeElement?.textContent ??
+    null;
+
+  it('takes focus on the card rather than raising the keyboard for its first field', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    try {
+      renderForm();
+      const card = document.body.querySelector(
+        '[role="dialog"] [tabindex="-1"]',
+      );
+      expect(document.activeElement).toBe(card);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('focuses the first field on a touch screen whose hardware keyboard was used', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({
+        matches: query === '(pointer: coarse)',
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })),
+    );
+    const stop = watchHardwareKeyboard();
+    try {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'n', bubbles: true }),
+      );
+      renderForm();
+      expect(focusedLabel()).toBe('Name');
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('still focuses the first field under a mouse and keyboard', () => {
+    renderForm();
+    expect(focusedLabel()).toBe('Name');
   });
 });
 
@@ -949,5 +1441,182 @@ describe('Dialog — what a tab press would lose', () => {
     });
 
     expect(overlaysHoldInput()).toBe(false);
+  });
+});
+
+describe('Dialog — a lost daemon', () => {
+  it("shows the connection line under a full-screen dialog's header, with its Retry, and none in a card", () => {
+    const onRetry = vi.fn();
+    const covered = {
+      connection: {
+        reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+        retrying: false,
+        onRetry,
+      },
+      wrap: false,
+    };
+    const dialog = (fullScreen: boolean): React.ReactElement => (
+      <>
+        <Dialog
+          open
+          onClose={() => {}}
+          fullScreen={fullScreen}
+          title="Review changes">
+          <p>Files</p>
+        </Dialog>
+      </>
+    );
+    shareCoveredConnection(covered);
+    try {
+      act(() => {
+        root.render(dialog(true));
+      });
+      const strip = document.querySelector<HTMLElement>(
+        '[role="dialog"] [data-slot="alert-strip"]',
+      );
+      expect(strip?.textContent).toContain(
+        'Not connected to the local engine.',
+      );
+      const retry = [...strip!.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Retry',
+      );
+      act(() => {
+        retry!.click();
+      });
+      expect(onRetry).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        shareCoveredConnection(null);
+      });
+      expect(
+        document.querySelector('[role="dialog"] [data-slot="alert-strip"]'),
+      ).toBeNull();
+
+      act(() => {
+        shareCoveredConnection(covered);
+      });
+      act(() => {
+        root.render(dialog(false));
+      });
+      expect(
+        document.querySelector('[role="dialog"] [data-slot="alert-strip"]'),
+      ).toBeNull();
+    } finally {
+      shareCoveredConnection(null);
+    }
+  });
+});
+
+describe('Dialog — focus once the lost daemon is back', () => {
+  const lost = {
+    connection: {
+      reason: 'connect ECONNREFUSED 127.0.0.1:47625',
+      retrying: false,
+      onRetry: () => undefined,
+    },
+    wrap: false,
+  };
+  const review = (
+    <Dialog open onClose={() => {}} fullScreen title="Review changes">
+      <button type="button">README.md</button>
+    </Dialog>
+  );
+  const retryButton = (): HTMLButtonElement =>
+    [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[role="dialog"] [data-slot="alert-strip"] button',
+      ),
+    ].find((button) => button.textContent === 'Retry')!;
+
+  it('gives focus back to what held it when the line came, once Retry has brought the daemon back', () => {
+    try {
+      act(() => {
+        root.render(review);
+      });
+      const file = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent === 'README.md',
+      )!;
+      act(() => {
+        file.focus();
+      });
+      act(() => {
+        shareCoveredConnection(lost);
+      });
+      act(() => {
+        retryButton().focus();
+      });
+
+      act(() => {
+        shareCoveredConnection(null);
+      });
+
+      expect(document.activeElement).toBe(file);
+    } finally {
+      shareCoveredConnection(null);
+    }
+  });
+
+  it('keeps focus inside the dialog when nothing held it as the line came', () => {
+    try {
+      act(() => {
+        root.render(review);
+      });
+      act(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+      });
+      act(() => {
+        shareCoveredConnection(lost);
+      });
+      act(() => {
+        retryButton().focus();
+      });
+
+      act(() => {
+        shareCoveredConnection(null);
+      });
+
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(document.activeElement).not.toBe(document.body);
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    } finally {
+      shareCoveredConnection(null);
+    }
+  });
+});
+
+describe('Dialog — its name', () => {
+  it('is named by its title, or by its label when the title holds controls', () => {
+    act(() => {
+      root.render(
+        <Dialog open onClose={() => {}} fullScreen title="New schedule">
+          <p>Form</p>
+        </Dialog>,
+      );
+    });
+    const named = document.querySelector('[role="dialog"]')!;
+    expect(
+      document.getElementById(named.getAttribute('aria-labelledby')!)
+        ?.textContent,
+    ).toBe('New schedule');
+
+    act(() => {
+      root.render(
+        <Dialog
+          open
+          onClose={() => {}}
+          fullScreen
+          label="Review changes"
+          title={
+            <span>
+              Review changes <button type="button">Refresh</button>
+            </span>
+          }>
+          <p>Files</p>
+        </Dialog>,
+      );
+    });
+    const labelled = document.querySelector('[role="dialog"]')!;
+    expect(labelled.getAttribute('aria-label')).toBe('Review changes');
+    expect(labelled.hasAttribute('aria-labelledby')).toBe(false);
   });
 });

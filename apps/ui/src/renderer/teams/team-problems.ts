@@ -30,7 +30,7 @@ function groupKeyOf(problem: MemberProblem): string {
     : `${problem.kind}:${problem.level}:${account}:${problem.message}`;
 }
 
-/** "Claude Code · default profile", or the profile folder it uses. */
+/** "Claude · default profile", or the profile folder it uses. */
 function accountOf(
   problem: MemberProblem,
   agentLabel: (agent: AgentKind) => string,

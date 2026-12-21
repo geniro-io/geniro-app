@@ -8,11 +8,15 @@ import type {
 /**
  * The copy of the app's settings the daemon holds in memory, pushed by Electron
  * main (`PUT /v1/app-settings/snapshot`). A saved settings card moves it on to
- * the revision its window reported, with the values the card wrote.
+ * the revision its window reported, with the values the card wrote. Electron
+ * main tells `announce` after every write to settings.json, whichever key it
+ * changed, and that is told to the listeners, which is how a paired device
+ * learns the Mac's settings changed.
  */
 @Injectable()
 export class AppSettingsSnapshotService {
   private snapshot: AppSettingsSnapshot | null = null;
+  private readonly listeners = new Set<() => void>();
 
   replace(snapshot: AppSettingsSnapshot): void {
     this.snapshot = snapshot;
@@ -30,5 +34,18 @@ export class AppSettingsSnapshotService {
       revision,
       settings: { ...this.snapshot.settings, ...values },
     };
+  }
+
+  onChanged(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  announce(): void {
+    for (const listener of this.listeners) {
+      listener();
+    }
   }
 }

@@ -2,6 +2,7 @@ import {
   ArtifactKindSchema,
   MAX_ARTIFACT_HTML_BYTES,
 } from '../../../agents/chat.types';
+import { UNREADABLE_CONTRAST } from '../../../browser/browser.types';
 
 /**
  * `show_artifact`'s arguments. `share` is listed only while the user lets
@@ -23,9 +24,9 @@ export function showArtifactSchema(
         type: 'string',
         description:
           'The whole document — or leave it out and pass edits to change a page you already published. ' +
-          'Inline <style>/<script>, libraries only from the CDN URLs above, and no ' +
-          'fetch of any kind. A picture on this machine goes in as its absolute path in <img src>, not as a ' +
-          'data: URI. ' +
+          'Built from the <g-*> components above; your own <style>, <script> and markup only inside <g-custom>, ' +
+          'libraries only from the CDN URLs above, and no fetch of any kind. A picture on this machine goes in ' +
+          'as its absolute path in <img src> inside <g-figure>, not as a data: URI. ' +
           `At most ${Math.floor(MAX_ARTIFACT_HTML_BYTES / 1024)}KB of HTML: a picture named by its path adds only ` +
           'the path, and an oversize page is REFUSED rather than cut short, so write a smaller one.',
       },
@@ -73,6 +74,17 @@ export function showArtifactSchema(
         enum: [...ArtifactKindSchema.options],
         description:
           'What kind of page this is, which a card names it by: plan, report, acceptance (an acceptance report), review, comparison, prototype (a mockup of another product, the one kind drawn in its own look instead of the app’s house style) or other. Send it on the first publish; a revision that leaves it out keeps it.',
+      },
+      preview: {
+        type: 'boolean',
+        description:
+          'true to SEE the page before publishing it: nothing is published, shown to the user or written as a version. ' +
+          "The page (html, or edits to the latest version) is drawn in the frame the user's chat shows pages in, " +
+          'with the house style, once in the light and once in the dark theme; the result carries both pictures ' +
+          `and the texts it measures below ${UNREADABLE_CONTRAST}:1 against the ground behind them ` +
+          '(text over a background image, a gradient, a picture, an overlay or a ::before/::after layer, and text a ' +
+          'colour-changing filter, blend mode or backdrop filter recolours, is not scored: the result counts those texts, ' +
+          'with examples — check them on the pictures). Then call again without preview to publish.',
       },
       summary: {
         type: 'string',

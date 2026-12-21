@@ -82,8 +82,8 @@ module.exports = (CUR) => {
     disk: {icon: 'hard-drive', head: 'Only 6.1 GB free on the disk (warning below 10 GB).', rest: '', act: btn('Open Storage', 's')},
     stopping: {icon: 'memory-stick', head: '“Fix checkout totals” is using 9.2 GB.', rest: 'claude · builder runs node (7.8 GB): pnpm test --watch', act: btn('Open processes', 's', 'cpu') + btn('Stopping…', 'd', 'square', 'off')},
   };
-  const down = {down: true, icon: 'plug-zap', head: 'Not connected to the local engine.', rest: 'websocket error (127.0.0.1:47625)', act: btn('Retry', 's', 'refresh-cw'), noX: true};
-  const downBusy = {down: true, icon: 'plug-zap', head: 'Not connected to the local engine.', rest: 'Nothing on this machine is answering yet.', act: btn('Retry', 's', 'loader-circle', 'off'), noX: true};
+  const down = {down: true, icon: 'plug-zap', head: 'Not connected to the local engine.', rest: "Geniro's background service isn't answering. Retry starts it again.", act: btn('Retry', 's', 'refresh-cw'), noX: true};
+  const downBusy = {down: true, icon: 'plug-zap', head: 'Not connected to the local engine.', rest: 'Starting the background service on your Mac… this can take about 15 seconds.', act: btn('Retry', 's', 'loader-circle', 'off'), noX: true};
   const alist = '<div class="mn" style="width:460px;padding:4px">' + [AL.mem, AL.press, AL.disk].map((a) => '<div class="s12-al">' + ic(a.icon, 's') + '<div class="b"><div class="t">' + a.head + '</div>' + (a.rest ? '<div class="s12-ad">' + a.rest + '</div>' : '') + (a.act ? '<div class="a">' + a.act + '</div>' : '') + '</div>' + ib('x') + '</div>').join('') + '</div>';
   const ban = (o) => '<div class="s12-ban ' + (o.warn ? 'wn' : '') + '">' + ic(o.icon || (o.warn ? 'triangle-alert' : 'circle-alert'), 's') + '<span class="m">' + o.m + '</span>' + (o.act || '') + ib('x') + '</div>';
   const mac = (title, body, when) => '<div class="s12-mac"><span class="ai" style="font:700 16px/1 var(--sans);color:var(--tx)">G</span><div class="b"><div class="tt"><b>' + title + '</b><span>' + (when || 'now') + '</span></div><div class="bd">' + body + '</div></div></div>';

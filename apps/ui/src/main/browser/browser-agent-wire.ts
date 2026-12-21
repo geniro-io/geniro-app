@@ -41,6 +41,19 @@ const tabName = z
 const tabColor = z.enum(PROFILE_COLORS);
 const ref = z.string().min(1).max(32);
 
+/**
+ * The page `show_artifact` previews, as the daemon serves it under a one-time key.
+ * TWIN: `artifactPreviewPath` in `apps/daemon/src/v1/agents/services/artifact-preview.service.ts`.
+ */
+export const ARTIFACT_PREVIEW_PATH =
+  /^\/v1\/artifacts\/preview\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\?key=[0-9a-f]{64}$/;
+
+/** The themes a preview is drawn in. TWIN: `ARTIFACT_PREVIEW_THEMES` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export const ARTIFACT_PREVIEW_THEMES = ['light', 'dark'] as const;
+
+/** The contrast under which a preview reports a text as unreadable. TWIN: `UNREADABLE_CONTRAST` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export const UNREADABLE_CONTRAST = 3;
+
 export const browserOpSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('open'),
@@ -138,6 +151,13 @@ export const browserOpSchema = z.discriminatedUnion('kind', [
     tab: tab.optional(),
     domain: z.string().max(1024).optional(),
   }),
+  z.strictObject({
+    kind: z.literal('artifactPreview'),
+    pages: z.strictObject({
+      light: z.string().regex(ARTIFACT_PREVIEW_PATH),
+      dark: z.string().regex(ARTIFACT_PREVIEW_PATH),
+    }),
+  }),
 ]);
 
 export type BrowserOp = z.infer<typeof browserOpSchema>;
@@ -153,6 +173,38 @@ export const browserRequestSchema = z.strictObject({
 
 export type BrowserRequest = z.infer<typeof browserRequestSchema>;
 
+/** One text a preview found hard to read on the ground behind it. TWIN PARSER: `ContrastFindingSchema` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export interface ContrastFinding {
+  text: string;
+  color: string;
+  ground: string;
+  ratio: number;
+  where: string | null;
+}
+
+/** The texts a preview could not score: how many, and one example per reason. TWIN PARSER: `UnscoredTextsSchema` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export interface UnscoredTexts {
+  count: number;
+  examples: { text: string; why: string }[];
+}
+
+/** Each theme's one-time address of a previewed page. */
+export type ArtifactPreviewPages = Record<
+  (typeof ARTIFACT_PREVIEW_THEMES)[number],
+  string
+>;
+
+/** A page drawn in one theme. TWIN PARSER: `PreviewShotSchema` in `apps/daemon/src/v1/browser/browser.types.ts`. */
+export interface PreviewShot {
+  theme: (typeof ARTIFACT_PREVIEW_THEMES)[number];
+  png: string;
+  height: number;
+  clipped: boolean;
+  findings: ContrastFinding[];
+  more: number;
+  unscored: UnscoredTexts;
+}
+
 export type BrowserReply =
   | {
       id: string;
@@ -161,6 +213,7 @@ export type BrowserReply =
       png?: string;
       viewPng?: string;
       tab?: string;
+      shots?: PreviewShot[];
     }
   | {
       id: string;

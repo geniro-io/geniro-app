@@ -25,6 +25,7 @@ import {
   MAX_KEPT_SESSION_IDLE_MINUTES,
   MAX_KEPT_SESSION_LIMIT,
   MAX_PULL_REQUEST_CHANGES,
+  MAX_PULL_REQUEST_REFS,
   MAX_RUN_CONFIG_NAME,
   MAX_RUN_CONFIGS,
   MIN_AUTO_COMPACT_PERCENT,
@@ -843,15 +844,6 @@ export const fileLinesRequestSchema = z.object({
 
 /** An instant as epoch milliseconds — `listWorktrees`' thread start. */
 export const epochMsSchema = z.number().int().nonnegative();
-
-/**
- * How many pull requests one resolve may be asked about.
- *
- * The renderer batches every thread on screen into one call, so this bounds
- * the whole sidebar rather than one conversation; the resolve itself is bounded
- * again, and more tightly, by repository count (`pull-requests.ts`).
- */
-const MAX_PULL_REQUEST_REFS = 500;
 
 /**
  * The pull requests and merge requests a thread opened, as the renderer asks

@@ -13,12 +13,13 @@ import { ConfirmDialog } from '../components/confirm-dialog';
 import { Button } from '../components/ui/button';
 import { Menu } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { describeDaemonError } from '../daemon-api';
 import { KnowledgePlaceMark } from './knowledge-place-mark';
 import { indexStateOf, type KnowledgePlace } from './knowledge-text';
 
-const PHONE_ICON = 'size-[36px] rounded-full text-foreground';
+const PHONE_ICON = cn('rounded-full text-foreground', PHONE_TOUCH_TILE_CLASS);
 
 /** A narrow window's way to bring the list back beside the open document. */
 export interface ListToggle {

@@ -269,15 +269,26 @@ function chipOf(state: CheckState | undefined): Chip {
   return CHECK_CHIP[state.result.state] ?? CHECK_CHIP['check-failed'];
 }
 
+/** Every word a place's state can read, so its column keeps the widest one's width as a check runs. */
+const CHIP_WORDS: readonly string[] = [
+  ...new Set(
+    [NOT_CHECKED, CHECKING, ...Object.values(CHECK_CHIP)].map(
+      (chip) => chip.text,
+    ),
+  ),
+];
+
 function ChipGlyph({ icon }: { icon: Chip['icon'] }): React.JSX.Element {
-  if (icon === 'spin') {
-    return <Spinner className="size-3.5 text-current" />;
-  }
   return (
     <span
       aria-hidden="true"
-      className="size-[6px] shrink-0 rounded-full bg-current"
-    />
+      className="inline-flex size-[14px] shrink-0 items-center justify-center">
+      {icon === 'spin' ? (
+        <Spinner className="size-3.5 text-current" />
+      ) : (
+        <span className="size-[6px] rounded-full bg-current" />
+      )}
+    </span>
   );
 }
 
@@ -354,7 +365,17 @@ function PlaceRow({
             CHIP_TEXT[chip.tone],
           )}>
           <ChipGlyph icon={chip.icon} />
-          {chip.text}
+          <span data-slot="sharing-place-status-word" className="grid">
+            {CHIP_WORDS.map((word) => (
+              <span
+                key={word}
+                aria-hidden="true"
+                data-word={word}
+                className="invisible col-start-1 row-start-1 before:content-[attr(data-word)]"
+              />
+            ))}
+            <span className="col-start-1 row-start-1">{chip.text}</span>
+          </span>
         </span>
         {signInRequired ? (
           <SignInAction
@@ -369,7 +390,7 @@ function PlaceRow({
             variant="ghost"
             size="sm"
             title="Ask this place whether you are signed in. Nothing is uploaded."
-            disabled={state?.kind === 'checking'}
+            busy={state?.kind === 'checking'}
             onClick={onCheck}>
             Check
           </Button>
@@ -697,7 +718,7 @@ export function Sharing({
 
       <SettingsGroup
         title="Places to share to"
-        hint={`${PLACES_HINT} ${
+        help={`${PLACES_HINT} ${
           received === null
             ? "Geniro's background service has not received these settings yet — sharing is off until it does."
             : "Geniro's background service is using these settings."
@@ -812,7 +833,7 @@ export function Sharing({
       <SettingsGroup
         title="Shared pages"
         count={shares.length === 0 ? null : shares.length}
-        hint={SHARED_HINT}
+        help={SHARED_HINT}
         actions={
           shares.length === 0 ? null : (
             <ConfirmActionButton
@@ -1076,7 +1097,9 @@ function DestinationForm({
           </>
         )}
       </div>
-      <div className="flex items-center justify-end gap-[8px] border-t border-border px-[16px] py-[12px]">
+      <div
+        data-keyboard-actions=""
+        className="flex items-center justify-end gap-[8px] border-t border-border px-[16px] py-[12px]">
         <Button
           type="button"
           variant="ghost"
@@ -1089,7 +1112,7 @@ function DestinationForm({
         <Button
           type="button"
           size="sm"
-          disabled={saving}
+          busy={saving}
           title="Save this place. Nothing is uploaded until a page is shared."
           onClick={onSave}>
           Add place

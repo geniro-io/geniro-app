@@ -230,7 +230,14 @@ function mergeRequestsQuery(count: number, withOptional: boolean): string {
   return `query(${declared}) { ${aliases} }`;
 }
 
-type Answer = { data: Record<string, unknown> } | 'failed' | 'no-data';
+type Answer =
+  | {
+      data: Record<string, unknown>;
+      /** The aliases an error names, or every alias for an error that names none. */
+      errored: ReadonlySet<string> | 'all';
+    }
+  | 'failed'
+  | 'no-data';
 
 function readAnswer(stdout: string): Answer {
   let parsed: unknown;
@@ -241,12 +248,22 @@ function readAnswer(stdout: string): Answer {
   }
   const body = objectOf(parsed);
   const data = objectOf(body?.data);
-  if (data !== null) {
-    return { data };
+  const errors: unknown[] = Array.isArray(body?.errors) ? body.errors : [];
+  if (data === null) {
+    return errors.length > 0 ? 'no-data' : 'failed';
   }
-  return Array.isArray(body?.errors) && body.errors.length > 0
-    ? 'no-data'
-    : 'failed';
+  const errored = new Set<string>();
+  for (const error of errors) {
+    const path: unknown = objectOf(error)?.path;
+    const alias: unknown = Array.isArray(path)
+      ? (path as unknown[])[0]
+      : undefined;
+    if (typeof alias !== 'string') {
+      return { data, errored: 'all' };
+    }
+    errored.add(alias);
+  }
+  return { data, errored };
 }
 
 /** A host's merge requests, one per target in order: the row, or null with the reason it is not there. */
@@ -282,13 +299,26 @@ async function readHost(
         answers.push({ pullRequest: null });
         return;
       }
-      const project = objectOf(answer.data[`m${index}`]);
+      const alias = `m${index}`;
+      const project = objectOf(answer.data[alias]);
       const entry = project?.mergeRequest;
-      if (project === null || entry === null || entry === undefined) {
+      if (objectOf(entry) !== null) {
+        answers.push({ pullRequest: readMergeRequestRow(entry, target.path) });
+        return;
+      }
+      if (answer.errored === 'all' || answer.errored.has(alias)) {
+        answers.push({ pullRequest: null, unread: 'failed' });
+        return;
+      }
+      if (project === null) {
         answers.push({ pullRequest: null, access: noAccess(host, target) });
         return;
       }
-      answers.push({ pullRequest: readMergeRequestRow(entry, target.path) });
+      answers.push(
+        entry === null
+          ? { pullRequest: null, unread: 'not-found' }
+          : { pullRequest: null, unread: 'failed' },
+      );
     });
   }
   return answers;

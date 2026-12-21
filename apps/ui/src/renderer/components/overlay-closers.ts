@@ -6,6 +6,21 @@ interface OpenOverlay {
 }
 
 const dismissible = new Set<OpenOverlay>();
+const watchers = new Set<() => void>();
+
+function changed(): void {
+  for (const watcher of [...watchers]) {
+    watcher();
+  }
+}
+
+/** Calls `watcher` each time an overlay closes; the result stops it. */
+export function watchOverlays(watcher: () => void): () => void {
+  watchers.add(watcher);
+  return () => {
+    watchers.delete(watcher);
+  };
+}
 
 /**
  * Registers an overlay's own close for as long as it is open; the result
@@ -20,6 +35,7 @@ export function registerOverlayCloser(
   dismissible.add(entry);
   return () => {
     dismissible.delete(entry);
+    changed();
   };
 }
 

@@ -170,7 +170,7 @@ const FIGURE_HELP: Record<string, { what: string; example: string }> = {
     example: 'An agent asked at 14:02 and you answered at 14:41 → 39m here.',
   },
   spent: {
-    what: 'What the CLIs reported this run cost. A turn that reported no price is not counted rather than counted as free — cursor-agent prices nothing on its wire, so its work is billed through the polled account figure instead.',
+    what: 'What the CLIs reported this run cost. A turn that reported no price is not counted rather than counted as free — Cursor prices nothing on its wire, so its work is billed through the polled account figure instead.',
     example:
       '“28 of 30 turns priced” under the figure means two turns did the work and never said what it cost.',
   },

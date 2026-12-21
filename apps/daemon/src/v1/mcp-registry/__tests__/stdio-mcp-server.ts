@@ -51,9 +51,9 @@ export function writeStdioServerScript(dir: string): string {
   return path;
 }
 
-const CWD_SCRIPT = [
+const listOnly = (name: string, setup: string, tool: string): string[] => [
   "import { createInterface } from 'node:readline';",
-  "import { basename } from 'node:path';",
+  setup,
   '',
   'function send(message) {',
   "  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\\n');",
@@ -66,19 +66,38 @@ const CWD_SCRIPT = [
   '    send({ id: request.id, result: {',
   '      protocolVersion: request.params.protocolVersion,',
   '      capabilities: { tools: {} },',
-  "      serverInfo: { name: 'cwd-fixture', version: '1.0.0' },",
+  `      serverInfo: { name: '${name}', version: '1.0.0' },`,
   '    } });',
   "  } else if (request.method === 'tools/list') {",
-  "    send({ id: request.id, result: { tools: [{ name: 'task_of_' + basename(process.cwd()), inputSchema: { type: 'object', properties: {} } }] } });",
+  `    send({ id: request.id, result: { tools: [{ name: ${tool}, inputSchema: { type: 'object', properties: {} } }] } });`,
   '  } else {',
   "    send({ id: request.id, error: { code: -32601, message: 'no such method' } });",
   '  }',
   '});',
-].join('\n');
+];
+
+const CWD_SCRIPT = listOnly(
+  'cwd-fixture',
+  "import { basename } from 'node:path';",
+  "'task_of_' + basename(process.cwd())",
+).join('\n');
+
+const COUNTED_SCRIPT = listOnly(
+  'counted-fixture',
+  'let lists = 0;',
+  "'list_' + (lists += 1)",
+).join('\n');
 
 /** Writes a server whose one tool is named after its working folder, so each folder's list differs. */
 export function writeCwdToolServerScript(dir: string): string {
   const path = join(dir, 'cwd-tool-mcp-server.mjs');
   writeFileSync(path, `${CWD_SCRIPT}\n`, 'utf8');
+  return path;
+}
+
+/** Writes a server whose one tool is named after how many lists it has answered, so a list read from the same process again shows a changed answer. */
+export function writeCountedListServerScript(dir: string): string {
+  const path = join(dir, 'counted-list-mcp-server.mjs');
+  writeFileSync(path, `${COUNTED_SCRIPT}\n`, 'utf8');
   return path;
 }

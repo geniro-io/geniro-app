@@ -9,10 +9,15 @@ import { createLiveValue } from '../components/live-value';
 import { ApprovalRequestBodyContext } from './approval-request-body';
 import { CHAT_LIVE_KEY, type LiveState } from './live-text';
 import { LiveTextStoreContext } from './live-text-store';
+import { NewMessagesContext } from './new-messages-divider';
 import { RetryContext } from './retry-context';
 import { NestedThreadContext } from './subagent-context';
 import { TranscriptEntryView } from './transcript-entry';
-import { buildTurnBlocks, groupTranscript } from './transcript-groups';
+import {
+  buildTurnBlocks,
+  groupTranscript,
+  transcriptEntryKey,
+} from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
 import { REASONING_TEXT_CLASS } from './turn-block';
 
@@ -1238,5 +1243,54 @@ describe('TurnBlock — a live message', () => {
     });
 
     expect(preview()).toContain('Reading the draft against the plan.');
+  });
+});
+
+describe('TurnBlock — the New messages line inside a half-read turn', () => {
+  const renderWithLine = (rows: ChatItem[], newFrom: number): void => {
+    const entries = buildTurnBlocks(groupTranscript(rows));
+    const block = entries.find((entry) => entry.type === 'turn-block')!;
+    act(() => {
+      root.render(
+        <NewMessagesContext.Provider
+          value={{ blockKey: transcriptEntryKey(block), newFrom }}>
+          {entries.map((entry, index) => (
+            <TranscriptEntryView
+              key={index}
+              entry={entry}
+              nodes={NODES}
+              chatAgentName="claude"
+              soloAgent={false}
+            />
+          ))}
+        </NewMessagesContext.Provider>,
+      );
+    });
+  };
+
+  const line = (): HTMLElement | null =>
+    container.querySelector<HTMLElement>('[data-slot="new-messages-divider"]');
+
+  it('draws the line between the block’s own rows, over the first new one', () => {
+    const read = item(
+      'message',
+      { text: 'Read already.' },
+      'writer',
+      'assistant',
+    );
+    const fresh = item(
+      'message',
+      { text: 'New since.' },
+      'writer',
+      'assistant',
+    );
+    renderWithLine([read, fresh], read.seq);
+
+    const block = container.querySelector('[data-role="turn-block"]')!;
+    expect(block.contains(line())).toBe(true);
+    expect(line()!.nextElementSibling?.textContent).toContain('New since.');
+    expect(line()!.previousElementSibling?.textContent).toContain(
+      'Read already.',
+    );
   });
 });

@@ -1,12 +1,17 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind, PracticeStepId } from '../shared/contracts';
-import type { DaemonHandle, DaemonMigration } from '../shared/contracts';
+import type {
+  DaemonHandle,
+  DaemonMigration,
+  DaemonStartPhase,
+} from '../shared/contracts';
 import { matchesShortcut, type MenuCommand } from '../shared/shortcuts';
 import { AgentIdentityContext, agentShortName } from './agent-identity';
 import { CHANGELOG } from './changelog/changelog-data';
 import { useWhatsNew } from './changelog/use-whats-new';
 import { WhatsNewDialog } from './changelog/whats-new-dialog';
+import { AgentsApiContext } from './chats/agents-api-context';
 import {
   BeforeSendGuardsContext,
   createBeforeSendGuards,
@@ -24,7 +29,13 @@ import {
 } from './chats/waiting';
 import { WaitingStatus } from './chats/waiting-status';
 import { NoticeHost, NoticeHostProvider } from './components/action-notice';
-import { AlertStrip } from './components/alert-strip';
+import {
+  AlertStrip,
+  type AlertStripConnection,
+  connectFailureReason,
+  shareCoveredConnection,
+  socketFailureReason,
+} from './components/alert-strip';
 import { AppUsageButton } from './components/app-usage-button';
 import { AvatarPicturesProvider } from './components/avatar-images';
 import { BackgroundJobsButton } from './components/background-jobs-button';
@@ -33,6 +44,7 @@ import {
   BottomTabBar,
   useBottomTabBarShown,
 } from './components/bottom-tab-bar';
+import { watchHardwareKeyboard } from './components/hardware-keyboard';
 import { LoadingState } from './components/load-state';
 import {
   countServersToMove,
@@ -48,9 +60,10 @@ import { chordBlockedAt, useGlobalChord } from './components/use-global-chord';
 import { useLatestCallback } from './components/use-latest-callback';
 import { useNarrowViewport } from './components/use-narrow-viewport';
 import { usePhoneBackEntry } from './components/use-phone-back-entry';
+import { useVisibleViewport } from './components/use-visible-viewport';
 import { WindowDragStrip } from './components/window-drag-strip';
 import { createDaemonApis } from './daemon-api';
-import { DaemonClient } from './daemon-client';
+import { DaemonClient, type ProjectsChangedEvent } from './daemon-client';
 import { DebugPanel } from './debug/debug-panel';
 import { reportUiErrors } from './debug/report-ui-errors';
 import { recordUiFreezes } from './debug/ui-freeze-recorder';
@@ -64,7 +77,8 @@ import type { FirstLaunch, TeamLaunch } from './onboarding/first-launch';
 import { GuideDialog } from './onboarding/guide-dialog';
 import { Onboarding } from './onboarding/Onboarding';
 import type { ProjectsRequest } from './projects/Projects';
-import { isRemoteRuntime } from './remote/remote-session';
+import { announceRemoteSettingsChanged } from './remote/install-remote-bridge';
+import { isRemoteRuntime, macAnswers } from './remote/remote-session';
 import { useResourceAlerts } from './resource-alerts/use-resource-alerts';
 import { formatRoute, parseRoute, type Route } from './routing';
 import { attentionCount } from './scheduled/schedule-model';
@@ -204,6 +218,16 @@ function currentRoute(
       return { view: 'stats' };
     case 'more':
       return { view: 'more' };
+  }
+}
+
+// A socket failure this soon after a Retry brought the daemon back is the socket catching up.
+const RETRY_SETTLE_MS = 6_000;
+
+// Main's autopilot holds no socket until it finds a project armed, so a switch just turned on is told to it here.
+function nudgeAutopilotOn(event: ProjectsChangedEvent): void {
+  if (!event.textsOnly) {
+    void window.geniro.nudgeAutopilot().catch(() => undefined);
   }
 }
 
@@ -361,6 +385,7 @@ export function App(): React.JSX.Element {
   const [updateEngaged, setUpdateEngaged] = useState(false);
   const narrowViewport = useNarrowViewport();
   const tabBarShown = useBottomTabBarShown();
+  useVisibleViewport();
   /** Bumped to open the chat search: the title bar's field and ⌘K. */
   const [chatSearchSignal, setChatSearchSignal] = useState(0);
   const [chatCommand, setChatCommand] = useState<ChatCommand | null>(null);
@@ -409,7 +434,11 @@ export function App(): React.JSX.Element {
     () => (handle ? createDaemonApis(handle) : null),
     [handle],
   );
-  const heldRuns = useHeldRuns(apis, clientRef.current);
+  const heldRuns = useHeldRuns(
+    apis,
+    clientRef.current,
+    handle?.startedAt ?? null,
+  );
   // The board and the manager's notices are read once, for every screen, by
   // CommandCenterReader into this store: the command center draws them from
   // it, and Chats counts what its Inbox waits on (`boardWaits`), which alone
@@ -419,6 +448,9 @@ export function App(): React.JSX.Element {
     string,
     BoardWait
   > | null>(null);
+  const [awaitingReply, setAwaitingReply] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   // The app's ONE capabilities read, provided around every view — the whole
   // answer, and the agent identities out of it — so no screen reads it again.
   const capabilities = useCapabilities(apis?.capabilities ?? null);
@@ -730,90 +762,193 @@ export function App(): React.JSX.Element {
   // nothing to post answers at once rather than waiting out main's bound.
   useEffect(() => window.geniro.onFlushLineMeasurements(answerLineFlush), []);
 
-  const attachDaemon = useLatestCallback((daemonHandle: DaemonHandle): void => {
-    // The launch's start answers twice — the `onDaemonRestarted` push and the
-    // mount's own `ensureDaemon`, which joins that same start — and a second
-    // attach of one handle would only drop a socket that is already opening.
-    // A closed or daemon-ended client is replaced even for the same handle.
-    const held = handleRef.current;
-    if (
-      held !== null &&
-      clientRef.current?.isActive() === true &&
-      held.host === daemonHandle.host &&
-      held.port === daemonHandle.port &&
-      held.token === daemonHandle.token
-    ) {
+  const [startingAfterRetry, setStartingAfterRetry] = useState(false);
+  const [startingElsewhere, setStartingElsewhere] = useState(false);
+  const startingSinceRef = useRef<number | null>(null);
+  const lossProbeRef = useRef(0);
+  const holdStarting = useLatestCallback((since: number | null): void => {
+    startingSinceRef.current = since;
+    setStartingAfterRetry(since !== null);
+  }, []);
+  const followStart = useLatestCallback(
+    (phase: DaemonStartPhase): void => {
+      if (connected) {
+        setStartingElsewhere(false);
+        return;
+      }
+      setStartingElsewhere(phase === 'starting');
+      if (phase !== 'starting') {
+        holdStarting(phase === 'started' ? Date.now() : null);
+      }
+      if (phase === 'started' && isRemoteRuntime()) {
+        clientRef.current?.reconnectNow();
+      }
+    },
+    [holdStarting],
+  );
+  const reportSocketLoss = useLatestCallback((): void => {
+    const since = startingSinceRef.current;
+    if (since !== null && Date.now() - since < RETRY_SETTLE_MS) {
       return;
     }
-    handleRef.current = daemonHandle;
-    setStartError(null);
-    setMigrating(null);
-    // Published for the DevTools extension's Geniro panel, which runs in an
-    // extension origin with no preload and no module graph of ours — its only
-    // channel to this page is `inspectedWindow.eval`, so the host, port and
-    // per-launch token have to be reachable from a plain global. Re-published
-    // on every attach because a daemon restart rotates the token, and a panel
-    // holding the old one would be silently unauthorised.
-    //
-    // Not a leak: this is a loopback session token the renderer already holds
-    // and sends on every request, in a window only this app loads.
-    (window as unknown as { __geniroDaemon: DaemonHandle }).__geniroDaemon =
-      daemonHandle;
-    clientRef.current?.close();
-    setConnected(false);
-    const client = new DaemonClient(daemonHandle, {
-      onOpen: () => {
-        setConnected(true);
-        // Cleared only on a connection that actually OPENED — the one event
-        // that proves the previous reason no longer holds.
-        setConnectionError(null);
-      },
-      onClose: (reason) => {
-        setConnected(false);
-        setConnectionError(`The connection dropped (${reason}).`);
-      },
-      onError: (message) => {
-        setConnected(false);
-        setConnectionError(message);
-      },
-    });
-    client.onTeamsChanged(announceTeamsChanged);
-    client.onReconnect(announceTeamsChanged);
-    clientRef.current = client;
-    client.connect();
-    setHandle(daemonHandle);
-  }, []);
-
-  const connectDaemon = useLatestCallback(async (): Promise<void> => {
-    setReconnecting(true);
-    try {
-      // Always ENSURES, on mount as on a Retry. On mount the launch's own start
-      // is usually still in flight, and `ensureDaemon` joins it rather than
-      // starting a second — so its answer is the one signal for both endings:
-      // the handle once the daemon listens, or the supervisor's reason when it
-      // gave up. Reading the handle instead answered "none" mid-boot, which
-      // the window used to show as a red "not connected" on every launch.
-      attachDaemon(await window.geniro.ensureDaemon());
-    } catch (err) {
-      setConnected(false);
-      const reason =
-        err instanceof Error
-          ? err.message
-          : 'Could not reach the local engine.';
-      if (handleRef.current === null) {
-        setStartError(reason);
-      } else {
-        setConnectionError(reason);
-      }
-    } finally {
-      setReconnecting(false);
+    holdStarting(null);
+    if (!isRemoteRuntime()) {
+      setConnectionError(socketFailureReason(null));
+      return;
     }
-  }, [attachDaemon]);
+    setConnectionError((held) => held ?? socketFailureReason(true));
+    lossProbeRef.current += 1;
+    const asked = lossProbeRef.current;
+    void macAnswers().then((answers) => {
+      if (asked === lossProbeRef.current) {
+        setConnectionError(socketFailureReason(answers));
+      }
+    });
+  }, [holdStarting]);
+
+  const attachDaemon = useLatestCallback(
+    (daemonHandle: DaemonHandle): boolean => {
+      // The launch's start answers twice — the `onDaemonRestarted` push and the
+      // mount's own `ensureDaemon`, which joins that same start — and a second
+      // attach of one handle would only drop a socket that is already opening.
+      // A closed or daemon-ended client is replaced even for the same handle.
+      const held = handleRef.current;
+      if (
+        held !== null &&
+        clientRef.current?.isActive() === true &&
+        held.host === daemonHandle.host &&
+        held.port === daemonHandle.port &&
+        held.token === daemonHandle.token
+      ) {
+        return true;
+      }
+      handleRef.current = daemonHandle;
+      setStartError(null);
+      setMigrating(null);
+      // Published for the DevTools extension's Geniro panel, which runs in an
+      // extension origin with no preload and no module graph of ours — its only
+      // channel to this page is `inspectedWindow.eval`, so the host, port and
+      // per-launch token have to be reachable from a plain global. Re-published
+      // on every attach because a daemon restart rotates the token, and a panel
+      // holding the old one would be silently unauthorised.
+      //
+      // Not a leak: this is a loopback session token the renderer already holds
+      // and sends on every request, in a window only this app loads.
+      (window as unknown as { __geniroDaemon: DaemonHandle }).__geniroDaemon =
+        daemonHandle;
+      clientRef.current?.close();
+      setConnected(false);
+      const client = new DaemonClient(daemonHandle, {
+        onOpen: () => {
+          setConnected(true);
+          // Cleared only on a connection that actually OPENED — the one event
+          // that proves the previous reason no longer holds.
+          setConnectionError(null);
+          holdStarting(null);
+          lossProbeRef.current += 1;
+        },
+        onClose: () => {
+          setConnected(false);
+          reportSocketLoss();
+        },
+        onError: () => {
+          setConnected(false);
+          reportSocketLoss();
+        },
+      });
+      client.onTeamsChanged(announceTeamsChanged);
+      client.onReconnect(announceTeamsChanged);
+      if (!isRemoteRuntime()) {
+        client.onProjectsChanged(nudgeAutopilotOn);
+      }
+      if (isRemoteRuntime()) {
+        client.onAppSettingsChanged(announceRemoteSettingsChanged);
+        client.onReconnect(announceRemoteSettingsChanged);
+      }
+      clientRef.current = client;
+      client.connect();
+      setHandle(daemonHandle);
+      return false;
+    },
+    [],
+  );
+
+  const connectDaemon = useLatestCallback(
+    async ({ retry }: { retry: boolean } = { retry: false }): Promise<void> => {
+      setReconnecting(true);
+      try {
+        // Always ENSURES, on mount as on a Retry. On mount the launch's own start
+        // is usually still in flight, and `ensureDaemon` joins it rather than
+        // starting a second — so its answer is the one signal for both endings:
+        // the handle once the daemon listens, or the supervisor's reason when it
+        // gave up. Reading the handle instead answered "none" mid-boot, which
+        // the window used to show as a red "not connected" on every launch.
+        const kept = attachDaemon(await window.geniro.ensureDaemon());
+        if (retry) {
+          holdStarting(Date.now());
+          if (kept) {
+            clientRef.current?.reconnectNow();
+          }
+        }
+      } catch (err) {
+        setConnected(false);
+        holdStarting(null);
+        if (handleRef.current === null) {
+          setStartError(
+            err instanceof Error
+              ? err.message
+              : 'Could not reach the local engine.',
+          );
+        } else {
+          setConnectionError(connectFailureReason(err, isRemoteRuntime()));
+        }
+      } finally {
+        setReconnecting(false);
+      }
+    },
+    [attachDaemon],
+  );
+
+  const daemonConnection = useMemo((): AlertStripConnection | null => {
+    const reason = connectionError ?? startError;
+    if (
+      (handle === null && view !== 'settings') ||
+      connected ||
+      reason === null
+    ) {
+      return null;
+    }
+    return {
+      reason,
+      retrying: reconnecting || startingElsewhere || startingAfterRetry,
+      onRetry: () => void connectDaemon({ retry: true }),
+    };
+  }, [
+    handle,
+    view,
+    connected,
+    startError,
+    connectionError,
+    reconnecting,
+    startingElsewhere,
+    startingAfterRetry,
+    connectDaemon,
+  ]);
+
+  useEffect(() => {
+    shareCoveredConnection(
+      daemonConnection === null
+        ? null
+        : { connection: daemonConnection, wrap: remote },
+    );
+    return () => shareCoveredConnection(null);
+  }, [daemonConnection, remote]);
 
   useEffect(() => {
     let cancelled = false;
     const unsubscribeRestart = window.geniro.onDaemonRestarted(attachDaemon);
     const unsubscribeMigrating = window.geniro.onDaemonMigrating(setMigrating);
+    const unsubscribeStarting = window.geniro.onDaemonStarting(followStart);
     void window.geniro.getStatus().then((status) => {
       if (cancelled) {
         return;
@@ -831,9 +966,10 @@ export function App(): React.JSX.Element {
       cancelled = true;
       unsubscribeRestart();
       unsubscribeMigrating();
+      unsubscribeStarting();
       clientRef.current?.close();
     };
-  }, [attachDaemon, connectDaemon]);
+  }, [attachDaemon, connectDaemon, followStart]);
 
   const handleOnboardingDone = useLatestCallback(
     (destination?: FirstLaunch): void => {
@@ -880,6 +1016,8 @@ export function App(): React.JSX.Element {
   // The times this window stopped answering go to the Mac's own freeze log,
   // the phone's included, with no switch to turn on.
   useEffect(() => (apis ? recordUiFreezes(apis) : undefined), [apis]);
+
+  useEffect(() => watchHardwareKeyboard(), []);
 
   // A run's banner brings the chat view with it — main has already raised the
   // window. Which thread it opens is `Chats`' own listener on the same channel;
@@ -1254,7 +1392,7 @@ export function App(): React.JSX.Element {
     );
   }
 
-  return (
+  const shell = (
     <CapabilitiesContext.Provider value={capabilities}>
       <PracticeSampleContext.Provider value={practice.sampleItems}>
         <PracticeProjectPresetContext.Provider value={practice.projectPreset}>
@@ -1347,15 +1485,7 @@ export function App(): React.JSX.Element {
                     )}
                     {showStartup ? null : (
                       <AlertStrip
-                        connection={
-                          connected || (handle === null && startError === null)
-                            ? null
-                            : {
-                                reason: connectionError ?? startError,
-                                retrying: reconnecting,
-                                onRetry: () => void connectDaemon(),
-                              }
-                        }
+                        connection={daemonConnection}
                         alerts={resourceAlerts.alerts}
                         agentName={agentName}
                         stoppingId={resourceAlerts.stoppingId}
@@ -1406,7 +1536,9 @@ export function App(): React.JSX.Element {
           content, so one long unbreakable string (a cwd path) would otherwise
           push the whole layout wider than the window and the transcript
           auto-scroll would then drag the document sideways, clipping the rail. */}
-                      <main className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background sm:rounded-tl-card">
+                      <main
+                        data-focus-home=""
+                        className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background outline-none sm:rounded-tl-card">
                         <TaskOpenContext.Provider value={openTaskFromTitleBar}>
                           {/* Above every view, because every view is made of daemon calls: a
             failure here explains an empty chat list, a Send that does nothing
@@ -1481,6 +1613,7 @@ export function App(): React.JSX.Element {
                                 onActiveRunChange={setOpenRunId}
                                 heldRunIds={heldRuns.runIds}
                                 boardWaits={boardWaits}
+                                awaitingReplyRunIds={awaitingReply}
                                 onDismissDecision={(runId) =>
                                   dismissBoardFinish(commandCenterStore, runId)
                                 }
@@ -1661,6 +1794,7 @@ export function App(): React.JSX.Element {
                                 client={clientRef.current}
                                 store={commandCenterStore}
                                 onBoardWaits={setBoardWaits}
+                                onAwaitingReply={setAwaitingReply}
                               />
                             )}
                             {commandCenterMounted && handle !== null ? (
@@ -1876,6 +2010,7 @@ export function App(): React.JSX.Element {
                     answering={heldRuns.answering}
                     error={heldRuns.error}
                     onAnswer={heldRuns.answer}
+                    onDismiss={heldRuns.dismiss}
                   />
                 </NoticeHostProvider>
               </BeforeSendGuardsContext.Provider>
@@ -1884,5 +2019,10 @@ export function App(): React.JSX.Element {
         </PracticeProjectPresetContext.Provider>
       </PracticeSampleContext.Provider>
     </CapabilitiesContext.Provider>
+  );
+  return (
+    <AgentsApiContext.Provider value={apis?.agents ?? null}>
+      {shell}
+    </AgentsApiContext.Provider>
   );
 }

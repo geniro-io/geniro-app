@@ -10,6 +10,7 @@ import {
 } from 'react';
 
 import { Button } from './ui/button';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
 import { useLatestCallback } from './use-latest-callback';
 
@@ -113,7 +114,7 @@ export function ActionNotice({
         type="button"
         variant="ghost"
         size="icon"
-        className="shrink-0"
+        className={cn('shrink-0', PHONE_TOUCH_REACH_TALL_CLASS)}
         aria-label="Dismiss"
         title="Dismiss"
         onClick={onDismiss}>

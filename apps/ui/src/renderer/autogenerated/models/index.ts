@@ -1766,6 +1766,46 @@ export interface AgentVocabularyDto {
 /**
  * 
  * @export
+ * @interface AgentWithheldCommand
+ */
+export interface AgentWithheldCommand {
+    /**
+     * The name after /, as the CLI reports it
+     * @type {string}
+     * @memberof AgentWithheldCommand
+     */
+    name: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof AgentWithheldCommand
+     */
+    reason: string;
+}
+/**
+ * 
+ * @export
+ * @interface AgentWithheldCommandsCapability
+ */
+export interface AgentWithheldCommandsCapability {
+    /**
+     * 
+     * @type {AgentKind}
+     * @memberof AgentWithheldCommandsCapability
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {Array<AgentWithheldCommand>}
+     * @memberof AgentWithheldCommandsCapability
+     */
+    commands: Array<AgentWithheldCommand>;
+}
+
+
+/**
+ * 
+ * @export
  * @interface AnalysisJudgeCheckDto
  */
 export interface AnalysisJudgeCheckDto {
@@ -3557,6 +3597,12 @@ export interface CapabilitiesDto {
      * @memberof CapabilitiesDto
      */
     maxActiveTurnsCeiling: number;
+    /**
+     * Per-CLI commands of its own that Geniro never offers or passes on, each with the sentence the user is told, one entry per known agent
+     * @type {Array<AgentWithheldCommandsCapability>}
+     * @memberof CapabilitiesDto
+     */
+    withheldCommands: Array<AgentWithheldCommandsCapability>;
 }
 /**
  * 
@@ -4959,6 +5005,12 @@ export interface CommandCenterCardRun {
      * @memberof CommandCenterCardRun
      */
     monitorsStopped: number;
+    /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof CommandCenterCardRun
+     */
+    scriptWaits: Array<string>;
     /**
      * 
      * @type {RunCallsWait}
@@ -11718,6 +11770,85 @@ export interface LiveAction {
      */
     lastOutcome?: ActionOutcomePayload;
 }
+/**
+ * 
+ * @export
+ * @interface LocalFileDto
+ */
+export interface LocalFileDto {
+    /**
+     * the path as it was asked for
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    path: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    state: LocalFileDtoStateEnum;
+    /**
+     * 
+     * @type {number}
+     * @memberof LocalFileDto
+     */
+    size: number | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    text: string | null;
+    /**
+     * whether the text is only the head of a larger file
+     * @type {boolean}
+     * @memberof LocalFileDto
+     */
+    truncated: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    confirmReason: LocalFileDtoConfirmReasonEnum | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof LocalFileDto
+     */
+    confirmToken: string | null;
+    /**
+     * the largest file shown whole, in bytes
+     * @type {number}
+     * @memberof LocalFileDto
+     */
+    limitBytes: number;
+}
+
+
+/**
+ * @export
+ */
+export const LocalFileDtoStateEnum = {
+    Text: 'text',
+    Confirm: 'confirm',
+    TooLarge: 'too-large',
+    Binary: 'binary',
+    Folder: 'folder'
+} as const;
+export type LocalFileDtoStateEnum = typeof LocalFileDtoStateEnum[keyof typeof LocalFileDtoStateEnum];
+
+/**
+ * @export
+ */
+export const LocalFileDtoConfirmReasonEnum = {
+    Outside: 'outside',
+    Sensitive: 'sensitive',
+    Linked: 'linked'
+} as const;
+export type LocalFileDtoConfirmReasonEnum = typeof LocalFileDtoConfirmReasonEnum[keyof typeof LocalFileDtoConfirmReasonEnum];
+
 /**
  * 
  * @export
@@ -19246,6 +19377,12 @@ export interface RunDto {
      */
     monitorsStopped: number;
     /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof RunDto
+     */
+    scriptWaits: Array<string>;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof RunDto
@@ -20292,6 +20429,31 @@ export interface RunResetWake {
      * @memberof RunResetWake
      */
     callIds: Array<string>;
+    /**
+     * 
+     * @type {Array<RunResetWakeMembersInner>}
+     * @memberof RunResetWake
+     */
+    members: Array<RunResetWakeMembersInner>;
+}
+/**
+ * 
+ * @export
+ * @interface RunResetWakeMembersInner
+ */
+export interface RunResetWakeMembersInner {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    memberId: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof RunResetWakeMembersInner
+     */
+    name: string;
 }
 /**
  * 
@@ -20420,6 +20582,12 @@ export interface RunStateDto {
      * @memberof RunStateDto
      */
     turnHeldSince: string | null;
+    /**
+     * a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered
+     * @type {number}
+     * @memberof RunStateDto
+     */
+    turnCardHeldMs: number;
 }
 
 /**
@@ -20607,6 +20775,12 @@ export interface RunTeamSnapshotDto {
      * @memberof RunTeamSnapshotDto
      */
     team: Team;
+    /**
+     * 
+     * @type {{ [key: string]: string; }}
+     * @memberof RunTeamSnapshotDto
+     */
+    profileNames: { [key: string]: string; };
 }
 /**
  * 
@@ -22103,6 +22277,12 @@ export interface SendReviewDto {
      * @memberof SendReviewDto
      */
     note?: string | null;
+    /**
+     * The drafts the review screen reads as outdated: their lines are no longer in the diff
+     * @type {Array<string>}
+     * @memberof SendReviewDto
+     */
+    outdated?: Array<string>;
 }
 /**
  * 
@@ -22202,6 +22382,85 @@ export interface SetRunGroupDto {
      */
     groupId: string | null;
 }
+/**
+ * 
+ * @export
+ * @interface SetRunMemberSettingsDto
+ */
+export interface SetRunMemberSettingsDto {
+    /**
+     * The CLI the member runs on from now on
+     * @type {AgentKind}
+     * @memberof SetRunMemberSettingsDto
+     */
+    agent: AgentKind;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    model: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    effort: string | null;
+    /**
+     * 
+     * @type {string}
+     * @memberof SetRunMemberSettingsDto
+     */
+    configDir: string | null;
+}
+
+
+/**
+ * 
+ * @export
+ * @interface SetRunMemberSettingsResultDto
+ */
+export interface SetRunMemberSettingsResultDto {
+    /**
+     * False when the settings were already the member’s own
+     * @type {boolean}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    changed: boolean;
+    /**
+     * `same`: the next turn resumes the same session; `carry`: it moves the session to the new profile of the same CLI, or starts a new one from the transcript where the CLI cannot; `fresh`: another CLI, so it starts a new session from the transcript
+     * @type {string}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    session: SetRunMemberSettingsResultDtoSessionEnum;
+    /**
+     * `now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it
+     * @type {string}
+     * @memberof SetRunMemberSettingsResultDto
+     */
+    reaches: SetRunMemberSettingsResultDtoReachesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetRunMemberSettingsResultDtoSessionEnum = {
+    Same: 'same',
+    Carry: 'carry',
+    Fresh: 'fresh'
+} as const;
+export type SetRunMemberSettingsResultDtoSessionEnum = typeof SetRunMemberSettingsResultDtoSessionEnum[keyof typeof SetRunMemberSettingsResultDtoSessionEnum];
+
+/**
+ * @export
+ */
+export const SetRunMemberSettingsResultDtoReachesEnum = {
+    Now: 'now',
+    NextPass: 'next-pass'
+} as const;
+export type SetRunMemberSettingsResultDtoReachesEnum = typeof SetRunMemberSettingsResultDtoReachesEnum[keyof typeof SetRunMemberSettingsResultDtoReachesEnum];
+
 /**
  * 
  * @export
@@ -27150,6 +27409,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      */
     monitorsStopped: number;
     /**
+     * The geniro tools of the calls an execute script stopped waiting on that still run, oldest first; their results reach the agent later, so the thread waits on them. Empty when none run
+     * @type {Array<string>}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    scriptWaits: Array<string>;
+    /**
      * 
      * @type {RunCallsWait}
      * @memberof ThreadOverviewDtoAnalysisAnalysis
@@ -27655,6 +27920,12 @@ export interface ThreadOverviewDtoState {
      * @memberof ThreadOverviewDtoState
      */
     turnHeldSince: string | null;
+    /**
+     * a 1:1 chat's open turn: how long the approval and question cards it raised kept it waiting on the user until they were answered
+     * @type {number}
+     * @memberof ThreadOverviewDtoState
+     */
+    turnCardHeldMs: number;
 }
 /**
  * 

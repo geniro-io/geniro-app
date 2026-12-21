@@ -1165,10 +1165,19 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
     op: z.literal('update'),
     memberId: z.string(),
     name: z.string(),
+    /** The profile it runs on once the change applies (null: the CLI's default one); absent on a card raised before the field. */
+    profile: z.string().nullable().optional(),
     /** Each changed field as it reads now and as the change writes it. */
     fields: z.array(
       z.object({
-        field: z.enum(['role', 'instructions', 'model', 'effort', 'profile']),
+        field: z.enum([
+          'role',
+          'instructions',
+          'agent',
+          'model',
+          'effort',
+          'profile',
+        ]),
         before: z.string().nullable(),
         after: z.string().nullable(),
       }),
@@ -1265,6 +1274,7 @@ export type RunTeamEdit =
       role?: string;
       task?: string;
       instructions?: string;
+      agent?: AgentKind;
       model?: string;
       effort?: string;
       configDir?: string;
@@ -1472,6 +1482,8 @@ export type HeldRunsAnswered = z.infer<typeof HeldRunsAnsweredSchema>;
  */
 export const RunTeamSnapshotWireSchema = z.object({
   team: TeamSchema,
+  /** What a card calls each profile folder the copy names, by the folder as the copy holds it. */
+  profileNames: z.record(z.string(), z.string()),
 });
 export type RunTeamSnapshotWire = z.infer<typeof RunTeamSnapshotWireSchema>;
 
@@ -1691,6 +1703,53 @@ export const SetPoolMemberResultSchema = z.object({
 });
 export type SetPoolMemberResult = z.infer<typeof SetPoolMemberResultSchema>;
 
+const RunMemberSettingText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !value.includes('\u0000'), 'must not contain NUL');
+
+export const SetRunMemberSettingsRequestSchema = z.object({
+  agent: AgentKindSchema.describe('The CLI the member runs on from now on'),
+  model: RunMemberSettingText(200)
+    .nullable()
+    .describe("The model, or null for the CLI's default"),
+  effort: RunMemberSettingText(40)
+    .nullable()
+    .describe("The reasoning effort, or null for the CLI's default"),
+  configDir: RunMemberSettingText(4096)
+    .nullable()
+    .describe(
+      "The CLI profile folder (the account), or null for the CLI's default profile",
+    ),
+});
+export type SetRunMemberSettingsRequest = z.infer<
+  typeof SetRunMemberSettingsRequestSchema
+>;
+
+export const RUN_MEMBER_SESSION_MOVES = ['same', 'carry', 'fresh'] as const;
+
+export const SetRunMemberSettingsResultSchema = z.object({
+  changed: z
+    .boolean()
+    .describe('False when the settings were already the member’s own'),
+  session: z
+    .enum(RUN_MEMBER_SESSION_MOVES)
+    .describe(
+      '`same`: the next turn resumes the same session; `carry`: it moves the session to the new profile of the same CLI, or starts a new one from the transcript where the CLI cannot; `fresh`: another CLI, so it starts a new session from the transcript',
+    ),
+  reaches: z
+    .enum(['now', 'next-pass'])
+    .describe(
+      "`now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it",
+    ),
+});
+export type SetRunMemberSettingsResult = z.infer<
+  typeof SetRunMemberSettingsResultSchema
+>;
+
 // ── Agent-to-agent call runtime ─────────────────────────────────────────────
 // The shared contract between the CallBroker (call semantics), the team
 // executor (callee-turn mechanics), and the MCP server (the wire surface).
@@ -1817,6 +1876,8 @@ export interface CalleeTurnOutcome {
   resetsAt: string | null;
   /** The folder the callee's CLI refused until the user trusts it. */
   untrustedFolder?: UntrustedFolder;
+  /** The question to its caller the callee ended its turn with, unanswered, in a call that cannot be continued. */
+  unansweredQuestion?: string;
   /**
    * The callee's CLI session id captured during this turn — the resume handle
    * a follow-up call passes as `thread` to CONTINUE the conversation. Null
@@ -2116,6 +2177,17 @@ export type CallEnvelope =
       interrupted?: 'user_message';
       /** What the callee is doing, or what to do about `interrupted`. */
       note?: string;
+    }
+  | {
+      /**
+       * `await_agent` named a call this caller already collected, with no
+       * report newer than the one it took. Not a failure and never the old
+       * report again: the callee may still go back to work by itself, and its
+       * report then comes back as a new result of the same call.
+       */
+      status: 'already_collected';
+      call_id: string;
+      can_receive_new: true;
     }
   | {
       /** The callee's turn is open and has produced nothing for too long. */
@@ -2452,6 +2524,25 @@ export type AgentMcpAllowListCapability = z.infer<
   typeof AgentMcpAllowListCapabilitySchema
 >;
 
+/** One of a CLI's own commands Geniro never passes on, and the sentence the user is told instead. */
+export const AgentWithheldCommandSchema = z
+  .object({
+    name: z.string().describe('The name after /, as the CLI reports it'),
+    reason: z.string(),
+  })
+  .meta({ id: 'AgentWithheldCommand' });
+
+/** The commands of ONE CLI that Geniro never offers or passes on. */
+export const AgentWithheldCommandsCapabilitySchema = z
+  .object({
+    agent: AgentKindSchema,
+    commands: z.array(AgentWithheldCommandSchema),
+  })
+  .meta({ id: 'AgentWithheldCommandsCapability' });
+export type AgentWithheldCommandsCapability = z.infer<
+  typeof AgentWithheldCommandsCapabilitySchema
+>;
+
 /** GET /v1/capabilities — machine-level feature availability the builder reads. */
 export const CapabilitiesWireSchema = z.object({
   agents: z
@@ -2536,6 +2627,11 @@ export const CapabilitiesWireSchema = z.object({
     .min(1)
     .describe(
       'The machine ceiling on callee turns working at once in one run (sized from total memory)',
+    ),
+  withheldCommands: z
+    .array(AgentWithheldCommandsCapabilitySchema)
+    .describe(
+      'Per-CLI commands of its own that Geniro never offers or passes on, each with the sentence the user is told, one entry per known agent',
     ),
 });
 export type CapabilitiesWire = z.infer<typeof CapabilitiesWireSchema>;
@@ -3190,6 +3286,13 @@ export interface RunCallCapability {
    * capability with no team-note tools.
    */
   unreadTeamNotes?(caller: string): number;
+  /**
+   * Whether a wake should ask a conversation to put the calls it still has out
+   * on its task list, and the words naming its CLI's list tools (null where
+   * they are not named). Null once the conversation's own list holds open
+   * tasks; absent for a capability that knows no CLI.
+   */
+  taskListReminder?(caller: string): { tools: string | null } | null;
   currentStage?(): string | null;
   /**
    * Start another turn of a member's OWN conversation whose turns have all

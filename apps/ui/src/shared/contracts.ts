@@ -59,6 +59,9 @@ export interface DaemonHandle {
 }
 
 /** One step of the data migration a starting daemon runs before it serves. */
+/** Where one `ensureDaemon` call stands, pushed to every window (`onDaemonStarting`). */
+export type DaemonStartPhase = 'starting' | 'started' | 'failed';
+
 export interface DaemonMigration {
   id: string;
   /** 1-based, among this start's pending migrations. */
@@ -1865,6 +1868,17 @@ export interface GitChanges {
    * upstream base, the fork point or HEAD. Null when the list could not be read.
    */
   baseSha: string | null;
+  /**
+   * The thread's open pull request this folder is checked out on, when the
+   * list is measured from where that pull request starts — so the list is that
+   * pull request's changes as this Mac holds them. Null otherwise.
+   */
+  pullRequest: GitChangesPullRequest | null;
+}
+
+export interface GitChangesPullRequest {
+  repository: string;
+  headRefName: string;
 }
 
 /** How a commit's signature read (`%G?`): `none` unsigned, `unknown` signed but not checked here. */
@@ -2194,9 +2208,26 @@ export interface PullRequestRefResult {
   pullRequest: PullRequestInfo | null;
   /** Set when `pullRequest` is null because a CLI, a login or access was missing. */
   access?: PullRequestAccess;
+  /**
+   * Set when the host was asked and gave no answer: its request limit was spent
+   * (`rate-limit`), the query failed (`failed`) or the host answered that no such
+   * pull request exists (`not-found`, never beside a `pullRequest`); `pending` is
+   * the renderer's own mark for one not asked about yet. Beside a `pullRequest`
+   * it is the last state read, which the latest read could not refresh.
+   */
+  unread?: PullRequestUnread;
 }
 
+export type PullRequestUnread =
+  'pending' | 'rate-limit' | 'failed' | 'not-found';
+
 export const MAX_PULL_REQUEST_CHANGES = 20;
+
+/**
+ * How many pull requests one resolve may be asked about. The renderer asks
+ * about a longer list in parts of this size.
+ */
+export const MAX_PULL_REQUEST_REFS = 500;
 
 export interface PullRequestChanges {
   ref: PullRequestRef;
@@ -2329,6 +2360,10 @@ export interface OnboardingInput {
 export type FinderOutcome =
   { shown: 'opened' | 'revealed' } | { shown: null; reason: string };
 
+/** What opening a text file in the user's text editor did, or why it opened nothing. */
+export type TextEditorOutcome =
+  { opened: true } | { opened: false; reason: string };
+
 /**
  * The typed API surface the preload exposes on `window.geniro`. The renderer
  * never touches Node or Electron directly — every privileged action is one of
@@ -2383,6 +2418,11 @@ export interface GeniroApi {
   ensureDaemon(): Promise<DaemonHandle>;
   /** Subscribe to daemon restarts that rotate the loopback handle/token. */
   onDaemonRestarted(listener: (handle: DaemonHandle) => void): () => void;
+  /**
+   * Subscribe to every `ensureDaemon` call, whichever window or paired device
+   * asked: `starting` when it begins, then `started` or `failed`.
+   */
+  onDaemonStarting(listener: (phase: DaemonStartPhase) => void): () => void;
   /**
    * Subscribe to the data migration a starting daemon reports, step by step,
    * and null once that start has settled.
@@ -2742,6 +2782,8 @@ export interface GeniroApi {
    * for a schedule just saved or run by hand.
    */
   nudgeSchedules(): Promise<void>;
+  /** Sweeps the autopilot's armed projects now rather than at its next tick. */
+  nudgeAutopilot(): Promise<void>;
   /**
    * Settings → Storage: size the data folder's entries the daemon did not
    * claim (its `unclaimed` answer) — the task worktrees one by one, the
@@ -2813,6 +2855,11 @@ export interface GeniroApi {
    * revealed, so nothing is ever launched. Desktop only.
    */
   showInFinder(path: string): Promise<FinderOutcome>;
+  /**
+   * Open a text file an agent named in the user's default text editor
+   * (`open -t`), so nothing it holds is run. Desktop only.
+   */
+  openInTextEditor(path: string): Promise<TextEditorOutcome>;
   /**
    * Toggle Chrome DevTools on this window — the same Elements / Console /
    * Network panels a browser gives you, because the renderer IS a browser.
@@ -3061,6 +3108,7 @@ export const IPC = {
   ensureDaemon: 'geniro:ensureDaemon',
   onDaemonRestarted: 'geniro:onDaemonRestarted',
   onDaemonMigrating: 'geniro:onDaemonMigrating',
+  onDaemonStarting: 'geniro:onDaemonStarting',
   onClearAgentCaches: 'geniro:onClearAgentCaches',
   onOpenGuide: 'geniro:onOpenGuide',
   onOpenPractice: 'geniro:onOpenPractice',
@@ -3113,6 +3161,7 @@ export const IPC = {
   pruneTaskWorktree: 'geniro:pruneTaskWorktree',
   settleTaskWorktree: 'geniro:settleTaskWorktree',
   nudgeSchedules: 'geniro:nudgeSchedules',
+  nudgeAutopilot: 'geniro:nudgeAutopilot',
   openInTerminal: 'geniro:openInTerminal',
   terminalCreate: 'geniro:terminalCreate',
   terminalWrite: 'geniro:terminalWrite',
@@ -3134,6 +3183,7 @@ export const IPC = {
   getPullRequestCommits: 'geniro:getPullRequestCommits',
   revealPath: 'geniro:revealPath',
   showInFinder: 'geniro:showInFinder',
+  openInTextEditor: 'geniro:openInTextEditor',
   getAppStorage: 'geniro:getAppStorage',
   removeStorageWorktree: 'geniro:removeStorageWorktree',
   clearBrowserCache: 'geniro:clearBrowserCache',

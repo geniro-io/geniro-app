@@ -26,7 +26,9 @@ export function monitorInstructions(): string {
     'when it next writes, so the pipeline never ends once the file stops growing. Do not use it for ' +
     'a command that finishes in seconds (run that with your shell tool) or to keep a server running ' +
     '(start that detached). ' +
+    'It also waits for a command you already started in the background: watch its process (`while kill -0 <pid> 2>/dev/null; do sleep 10; done; tail -5 <its log>`) rather than re-checking it yourself. ' +
     "It returns at once with the monitor's id (`m1`, `m2`, …); end your turn rather than wait. " +
+    "When you are answering another agent's call, end your turn the same way: the call stays open while your monitors run, and you are continued inside it with their output. " +
     'What the command prints arrives as your next turn, after the current one, in a ' +
     '`<message from="<description> · monitor" monitor="m1">` block — the command\'s output, not ' +
     "the user's words. The last one says how it ended (`· exit code 0`, `· timed out`, `· stopped`); " +

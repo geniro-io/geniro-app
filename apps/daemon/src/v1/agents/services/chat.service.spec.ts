@@ -86,9 +86,11 @@ import {
   HOST_BROWSER_TOOLS,
   HOST_COMPARISON_TOOL,
   HOST_GALLERY_TOOL,
+  HOST_GOALS_TOOL,
   HOST_MEMORY_TOOLS,
   HOST_METRICS_TOOL,
   HOST_MILESTONE_TOOL,
+  HOST_MONITOR_TOOL,
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
@@ -97,6 +99,7 @@ import {
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_TEAMS_TOOL,
+  HOST_RECORD_OUTCOME_TOOL,
   HOST_REMOVE_ACTION_TOOL,
   HOST_SAVE_PROJECT_TOOL,
   HOST_SEARCH_CHATS_TOOL,
@@ -118,6 +121,7 @@ import {
   hostCardQuestions,
 } from '../utils/host-question';
 import { hostResourceResultText } from '../utils/host-resource-card';
+import { lateResultNotice } from '../utils/late-script-result';
 import { MCP_GRANT_TOOL_OPTION } from '../utils/mcp-gateway';
 import {
   readPendingQuestion,
@@ -3297,6 +3301,31 @@ describe('ChatService', () => {
       parked.abort();
     });
 
+    it('closes a card whose call the agent gave up mid-turn as withdrawn, not as ended with the turn', async () => {
+      const { service, plans, itemDao } = setup();
+      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+      await service.sendMessage(run.id, 'hello');
+      const parked = new AbortController();
+      void plans.propose(
+        run.id,
+        SINGLE_AGENT_NODE,
+        { title: 'Ship it', steps: [{ title: 'Build' }] },
+        parked.signal,
+      );
+      await drain();
+
+      parked.abort();
+      await drain();
+
+      const closed = itemDao.items.find(
+        (item) => item.runId === run.id && item.kind === 'unanswerable',
+      );
+      expect(JSON.parse(closed!.payload)).toMatchObject({
+        toolName: HOST_PLAN_TOOL,
+        cause: 'withdrawn',
+      });
+    });
+
     it('publishes a page after its turn ended, for what the CLI does by itself', async () => {
       const { service, claude, artifacts, itemDao } = setup();
       const run = await service.createChat({ agentKind: 'claude', cwd: dir });
@@ -3686,6 +3715,13 @@ describe('ChatService', () => {
         artifactId: 'plan',
         version: 1,
         title: 'Migration plan',
+        markup: {
+          warnings: [],
+          customBlocks: 0,
+          customShare: 0,
+          previousVersion: null,
+          carried: [],
+        },
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',
@@ -3744,6 +3780,13 @@ describe('ChatService', () => {
         artifactId: 'plan',
         version: 2,
         title: 'Migration plan (revised)',
+        markup: {
+          warnings: [],
+          customBlocks: 0,
+          customShare: 0,
+          previousVersion: 1,
+          carried: [],
+        },
       });
       const rows = itemDao.items.filter(
         (item) => item.kind === 'show_artifact',
@@ -6346,7 +6389,8 @@ describe('ChatService', () => {
           (item) =>
             item.kind === 'system' &&
             item.payload.includes('80% auto-compact threshold') &&
-            item.payload.includes('"severity":"info"'),
+            item.payload.includes('"severity":"info"') &&
+            item.payload.includes('"compactionTurn":true'),
         ),
       ).toBe(true);
 
@@ -6937,18 +6981,24 @@ describe('ChatService', () => {
       // runs, so a figure left standing here is the ring's newest source and
       // it describes a conversation that has been discarded.
       expect((await runDao.getById(run.id))?.contextTokens).toBeNull();
-      // `severity: 'info'` with it: this row reports the thing the user ASKED
-      // for having worked, and the renderer reads an absent severity as the
-      // loud failure chrome every other daemon notice wears — which drew a
-      // successful compaction as a red warning.
+      const compactionRows = itemDao.items.filter(
+        (item) => item.kind === 'system' && item.payload.includes('compaction'),
+      );
       expect(
-        itemDao.items.some(
-          (item) =>
-            item.kind === 'system' &&
-            item.payload.includes('Conversation compacted') &&
-            item.payload.includes('"severity":"info"'),
-        ),
-      ).toBe(true);
+        compactionRows.map((item) => JSON.parse(item.payload) as unknown),
+      ).toEqual([
+        {
+          message: 'we agreed on plan B',
+          severity: 'info',
+          compaction: {
+            preTokens: 101_500,
+            postTokens: null,
+            trigger: 'manual',
+          },
+          compactionTurn: true,
+          conversationReplaced: true,
+        },
+      ]);
 
       // The NEXT turn opens on a fresh session carrying the summary — once —
       // and on a NEW process: the kept one still holds the replaced session,
@@ -7091,6 +7141,20 @@ describe('ChatService', () => {
       await turn(cursor, 'half a par', { type: 'turn_cancelled' });
 
       expect(nodeDao.cleared).toEqual([]);
+      expect(
+        itemDao.items.filter(
+          (item) =>
+            item.kind === 'message' &&
+            item.role === 'assistant' &&
+            item.payload.includes('half a par'),
+        ),
+      ).toHaveLength(1);
+      expect(
+        itemDao.items.some(
+          (item) =>
+            item.kind === 'system' && item.payload.includes('"compaction"'),
+        ),
+      ).toBe(false);
       expect((await runDao.getById(run.id))?.pendingContext).toBeFalsy();
       // The conversation is intact, so its reading is too — the clear belongs
       // to the COMMIT, not to the word `/compact`.
@@ -7120,6 +7184,241 @@ describe('ChatService', () => {
             item.payload.includes('produced no summary'),
         ),
       ).toBe(true);
+    });
+
+    describe('the summary of a compaction geniro performs', () => {
+      const assistantMessages = (
+        items: { kind: string; role: string | null }[],
+      ) =>
+        items.filter(
+          (item) => item.kind === 'message' && item.role === 'assistant',
+        );
+      const settledEvent = (statuses: RunStatusEvent[], runId: string) =>
+        statuses
+          .filter((s) => s.runId === runId && s.status === 'completed')
+          .at(-1);
+
+      it('lands as one compaction row in a quiet turn, never as an answer the agent marked', async () => {
+        const { service, cursor, itemDao, runOutcomes, statuses } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact');
+        cursor.emit({ type: 'session', sessionId: 'sess-1' });
+        cursor.emit({
+          type: 'context_progress',
+          contextTokens: 422_000,
+          contextWindowTokens: 1_000_000,
+        });
+        await drain();
+        cursor.emit({ type: 'text', text: 'Let me write the handover.' });
+        await drain();
+        expect(
+          await runOutcomes.markAnswer(
+            run.id,
+            SINGLE_AGENT_NODE,
+            'agent',
+            'final',
+          ),
+        ).toEqual({ status: 'compacting' });
+        expect(
+          await runOutcomes.recordThread(run.id, SINGLE_AGENT_NODE, 'agent', {
+            kind: 'success',
+            summary: 'handed over',
+            needsYou: null,
+            mainPage: null,
+          }),
+        ).toMatchObject({ status: 'refused' });
+        await turn(cursor, 'Передача работы: plan B');
+
+        expect(assistantMessages(itemDao.items)).toEqual([]);
+        expect(itemDao.items.some((item) => item.kind === 'answer_mark')).toBe(
+          false,
+        );
+        expect(
+          itemDao.items.some((item) => item.kind === 'thread_outcome'),
+        ).toBe(false);
+        const compactions = itemDao.items
+          .filter((item) => item.kind === 'system')
+          .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
+          .filter((payload) => payload.compaction !== undefined);
+        expect(compactions).toEqual([
+          {
+            message: 'Передача работы: plan B',
+            severity: 'info',
+            compaction: {
+              preTokens: 422_000,
+              postTokens: null,
+              trigger: 'manual',
+            },
+            compactionTurn: true,
+            conversationReplaced: true,
+          },
+        ]);
+        const end = itemDao.items.findIndex(
+          (item) => item.kind === 'turn_complete',
+        );
+        const row = itemDao.items.findIndex(
+          (item) =>
+            item.kind === 'system' && item.payload.includes('"compaction"'),
+        );
+        expect(row).toBeLessThan(end);
+        expect(settledEvent(statuses, run.id)).toMatchObject({
+          housekeeping: true,
+          summary: null,
+        });
+      });
+
+      it('marks the steps taken on the way to the summary as the compaction’s own, and nothing else', async () => {
+        const codeModeSinks = new CodeModeBroker();
+        const { service, cursor, itemDao } = setup({ codeModeSinks });
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact');
+        await drain();
+        await codeModeSinks
+          .sinkFor(run.id, SINGLE_AGENT_NODE)!
+          .persist('agent', 'tool_call', null, {
+            id: 'exec#1',
+            name: 'mcp__geniro__record_outcome',
+            input: { answer: 'final' },
+            parentCallId: 'exec',
+          });
+        cursor.emit({
+          type: 'tool_call',
+          id: 'mark',
+          name: 'mcp__geniro__record_outcome',
+          input: { answer: 'final' },
+        });
+        cursor.emit({
+          type: 'tool_result',
+          id: 'mark',
+          name: 'mcp__geniro__record_outcome',
+          result: 'INVALID_ARGS: this turn compacts the conversation',
+          isError: true,
+        });
+        await turn(cursor, 'plan B');
+
+        const marked = (kind: string) =>
+          itemDao.items
+            .filter((item) => item.kind === kind)
+            .map(
+              (item) =>
+                (JSON.parse(item.payload) as Record<string, unknown>)
+                  .compactionTurn,
+            );
+        expect(marked('tool_call')).toEqual([true, true]);
+        expect(marked('tool_result')).toEqual([true]);
+        expect(marked('turn_complete')).toEqual([undefined]);
+        expect(marked('message')).toEqual([undefined]);
+      });
+
+      it('leaves the steps of an ordinary turn of the same CLI unmarked', async () => {
+        const codeModeSinks = new CodeModeBroker();
+        const { service, cursor, itemDao } = setup({ codeModeSinks });
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact do it thoroughly');
+        await drain();
+        await codeModeSinks
+          .sinkFor(run.id, SINGLE_AGENT_NODE)!
+          .persist('agent', 'tool_call', null, {
+            id: 'exec#1',
+            name: 'mcp__geniro__memory_search',
+            input: {},
+            parentCallId: 'exec',
+          });
+        cursor.emit({ type: 'tool_call', id: 't1', name: 'Read', input: {} });
+        await turn(cursor, 'Here is a thorough summary.');
+
+        expect(
+          itemDao.items.some((item) => item.payload.includes('compactionTurn')),
+        ).toBe(false);
+      });
+
+      it('streams none of the summary as live reply text while it is written', async () => {
+        const { service, cursor, partials } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact');
+        cursor.emit({ type: 'text_delta', text: 'Передача работы' });
+        await drain();
+        expect(
+          partials.snapshot(run.id).some((part) => (part.text ?? '') !== ''),
+        ).toBe(false);
+        await turn(cursor, 'Передача работы: plan B');
+      });
+
+      it('streams an ordinary turn of the same CLI as it is written', async () => {
+        const { service, cursor, partials } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact do it thoroughly');
+        cursor.emit({ type: 'text_delta', text: 'Here is' });
+        await drain();
+        expect(partials.snapshot(run.id)[0]?.text).toBe('Here is');
+        await turn(cursor, 'Here is a summary.');
+      });
+
+      it("marks the automatic rule's compaction as automatic", async () => {
+        const { service, cursor, itemDao } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact', [], {
+          autoCompaction: true,
+        });
+        await turn(cursor, 'the summary');
+
+        expect(
+          itemDao.items.some(
+            (item) =>
+              item.kind === 'system' &&
+              item.payload.includes('"trigger":"auto"'),
+          ),
+        ).toBe(true);
+      });
+
+      it('leaves "/compact" with words after it an ordinary answered turn', async () => {
+        const { service, cursor, itemDao, runOutcomes, statuses } = setup();
+        const run = await service.createChat({
+          agentKind: 'cursor-agent',
+          cwd: dir,
+        });
+        await service.sendMessage(run.id, '/compact do it thoroughly');
+        await drain();
+        expect(
+          await runOutcomes.markAnswer(
+            run.id,
+            SINGLE_AGENT_NODE,
+            'agent',
+            'final',
+          ),
+        ).toMatchObject({ status: 'recorded' });
+        await turn(cursor, 'Here is a thorough summary.');
+
+        expect(assistantMessages(itemDao.items)).toHaveLength(1);
+        expect(itemDao.items.some((item) => item.kind === 'answer_mark')).toBe(
+          true,
+        );
+        expect(
+          itemDao.items.some(
+            (item) =>
+              item.kind === 'system' && item.payload.includes('"compaction"'),
+          ),
+        ).toBe(false);
+        expect(settledEvent(statuses, run.id)?.housekeeping).not.toBe(true);
+      });
     });
 
     it('refuses a geniro command while a turn is running, rather than queueing it', async () => {
@@ -15134,6 +15433,36 @@ describe('ChatService — approval modes (parity M1)', () => {
     );
   });
 
+  it.each([
+    ['lessons', 'lessons'],
+    ['lessons_check', 'lessons_check'],
+    [undefined, undefined],
+  ] as const)(
+    'tells a turn of a %s analysis chat which lane its reply takes',
+    async (purpose, lane) => {
+      const { service, claude } = setup();
+      const run = await service.createChat({
+        agentKind: 'claude',
+        cwd: dir,
+        approval: 'ask',
+        ...(purpose === undefined
+          ? {}
+          : {
+              analysisSource: {
+                runId: 'source',
+                seq: 5,
+                working: false,
+                purpose,
+              },
+            }),
+      });
+      await service.sendMessage(run.id, 'hi');
+
+      const turn = claude.start.mock.calls[0]?.[0] as AgentTurnInput;
+      expect(turn.lessonsLane).toBe(lane);
+    },
+  );
+
   it('starts a turn with the registry servers it is offered and the CLI copies it switches off', async () => {
     const gateway = new McpGatewayDirectory();
     gateway.use({
@@ -15646,6 +15975,100 @@ describe('ChatService — approval modes (parity M1)', () => {
     ).toBe(true);
   });
 
+  it("runs a cursor chat's record calls from a script in 'ask' without a card, and still asks for delete_task", async () => {
+    const codeModeSinks = new CodeModeBroker();
+    const { service, cursor, itemDao } = setup({ codeModeSinks });
+    const asked = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(asked.id, 'hi');
+    await drain();
+    const named = (tool: string): string =>
+      `mcp__${HOST_MCP_SERVER_NAME}__${tool}`;
+    const sink = codeModeSinks.sinkFor(asked.id, SINGLE_AGENT_NODE)!;
+    expect(
+      sink.decide('agent', named(HOST_RECORD_OUTCOME_TOOL), {
+        answer: 'final',
+      }),
+    ).toBe(true);
+    expect(sink.decide('agent', named(HOST_GOALS_TOOL), {})).toBe(true);
+    expect(sink.decide('agent', named('delete_task'), {})).toBeNull();
+    expect(sink.decide('agent', named(HOST_MONITOR_TOOL), {})).toBeNull();
+
+    const title = `${HOST_MCP_SERVER_NAME}-${HOST_RECORD_OUTCOME_TOOL}: ${HOST_RECORD_OUTCOME_TOOL}`;
+    cursor.emit({
+      type: 'approval_request',
+      id: 'p-outcome',
+      toolName: title,
+      input: { answer: 'final' },
+    });
+    await drain();
+    expect(cursor.handles[0]!.respondApproval).toHaveBeenCalledWith(
+      'p-outcome',
+      true,
+      { answer: 'final' },
+    );
+    expect(
+      itemDao.items.some(
+        (i) => i.runId === asked.id && i.kind === 'approval_request',
+      ),
+    ).toBe(false);
+  });
+
+  it("refuses a message invoking a command the chat's CLI withholds, writing nothing and starting no turn", async () => {
+    const { service, cursor, itemDao } = setup();
+    const config = cursor.adapter.getConfig();
+    vi.spyOn(cursor.adapter, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    const chat = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await expect(
+      service.sendMessage(chat.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(cursor.start).not.toHaveBeenCalled();
+    expect(itemDao.items.filter((i) => i.runId === chat.id)).toEqual([]);
+    await service.sendMessage(chat.id, 'please explain /always-approve');
+    await drain();
+    expect(cursor.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses the withheld command written into a running turn too, delivering nothing to the CLI', async () => {
+    const { service, cursor, itemDao } = setup();
+    const config = cursor.adapter.getConfig();
+    vi.spyOn(cursor.adapter, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    const chat = await service.createChat({
+      agentKind: 'cursor-agent',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(chat.id, 'start');
+    await drain();
+    expect(cursor.start).toHaveBeenCalledTimes(1);
+
+    await expect(
+      service.sendMessage(chat.id, '/always-approve on'),
+    ).rejects.toMatchObject({ errorCode: 'COMMAND_WITHHELD' });
+    expect(cursor.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
+    expect(
+      itemDao.items.filter(
+        (i) => i.runId === chat.id && i.kind === 'message' && i.role === 'user',
+      ),
+    ).toHaveLength(1);
+  });
+
   describe('a script result that arrives after execute stopped waiting', () => {
     async function lateResultHarness() {
       const codeModeSinks = new CodeModeBroker();
@@ -15671,11 +16094,7 @@ describe('ChatService — approval modes (parity M1)', () => {
 
       await codeModeSinks
         .sinkFor(run.id, SINGLE_AGENT_NODE)!
-        .deliverLater(
-          'agent',
-          'build finished: 0 errors',
-          'A script call finished',
-        );
+        .deliverLater('agent', 'build finished: 0 errors', 'show_chart');
 
       expect(
         vi.mocked(claude.handles[0]!.sendUserMessage).mock.calls[0]![0],
@@ -15684,8 +16103,10 @@ describe('ChatService — approval modes (parity M1)', () => {
       expect(userRows(rows)).toHaveLength(1);
       const row = rows.find((candidate) => candidate.kind === 'system');
       expect(JSON.parse(row!.payload)).toMatchObject({
-        message: 'A script call finished',
+        message: lateResultNotice('show_chart', 'build finished: 0 errors'),
         woke: false,
+        lateResult: true,
+        lateResultTools: ['show_chart'],
       });
       expect(published).toEqual([]);
       claude.finish();
@@ -15704,14 +16125,19 @@ describe('ChatService — approval modes (parity M1)', () => {
       await sink.deliverLater(
         'agent',
         'build finished: 0 errors',
-        'A script call finished',
+        'show_chart',
       );
 
       expect(published).toHaveLength(1);
       expect(published[0]).toMatchObject({
         owner: { runId: run.id, memberId: SINGLE_AGENT_NODE, target: 'chat' },
         prompt: 'build finished: 0 errors',
-        row: { message: 'A script call finished', woke: true },
+        row: {
+          message: lateResultNotice('show_chart', 'build finished: 0 errors'),
+          woke: true,
+          lateResult: true,
+          lateResultTools: ['show_chart'],
+        },
       });
       expect(userRows(await itemDao.getByRun(run.id))).toHaveLength(1);
     });
@@ -15723,11 +16149,7 @@ describe('ChatService — approval modes (parity M1)', () => {
       await drain();
       await codeModeSinks
         .sinkFor(run.id, SINGLE_AGENT_NODE)!
-        .deliverLater(
-          'agent',
-          'build finished: 0 errors',
-          'A script call finished',
-        );
+        .deliverLater('agent', 'build finished: 0 errors', 'show_chart');
       const { deliveryId } = vi.mocked(claude.handles[0]!.sendUserMessage).mock
         .calls[0]![0];
 
@@ -15736,6 +16158,10 @@ describe('ChatService — approval modes (parity M1)', () => {
 
       expect(published).toHaveLength(1);
       expect(published[0]!.prompt).toBe('build finished: 0 errors');
+      expect(published[0]!.row).toMatchObject({
+        woke: true,
+        lateResultTools: ['show_chart'],
+      });
       claude.finish();
       await drain();
     });

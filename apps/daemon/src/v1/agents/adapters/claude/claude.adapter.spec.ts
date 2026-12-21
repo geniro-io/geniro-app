@@ -32,7 +32,10 @@ import { tempDir } from '../../__tests__/temp-dir';
 import { AgentAdapterRegistry } from '../../services/agent-adapter.registry';
 import type { AgentVersionService } from '../../services/agent-version.service';
 import { ModelVocabularyStore } from '../../services/model-vocabulary.store';
-import { GENIRO_UI_PREAMBLE } from '../../utils/agent-instructions';
+import {
+  GENIRO_UI_PREAMBLE,
+  geniroUiPreamble,
+} from '../../utils/agent-instructions';
 import { mapEventToItem } from '../../utils/event-to-item';
 import { wrapHostContext } from '../../utils/host-context';
 import type { ModelPrice } from '../../utils/model-prices';
@@ -105,7 +108,11 @@ class KillableChild extends FakeChild {
 }
 
 /** What every user-facing claude turn leads with: the preamble, then its note. */
-const HOST_BLOCK = `${GENIRO_UI_PREAMBLE}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
+/** What a turn handed no MCP endpoint reads: the preamble without the recipe for marking an answer through a tool it was not given. */
+const HOST_BLOCK = `${geniroUiPreamble('classic', undefined, 'none')}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
+
+/** What a turn handed the MCP endpoint reads: the preamble with the recipe for marking an answer. */
+const HOST_BLOCK_WITH_TOOLS = `${GENIRO_UI_PREAMBLE}\n\n${new ClaudeAdapter().getConfig().backgroundWork.agentNote}`;
 
 /** The text of every user message written to the child's stdin, in order. */
 type SentMessage = string | { text: string; document: string };
@@ -1231,6 +1238,10 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     expect(user.child.stdin.written).not.toContain('"type":"user"');
   });
 
+  it('is called Claude, one capitalised word, in a row of chrome', () => {
+    expect(new ClaudeAdapter().getConfig().identity.shortName).toBe('Claude');
+  });
+
   it('reports the tool it asks the user with, so no service spells the name', () => {
     expect(new ClaudeAdapter().getConfig().questionToolName).toBe(
       'AskUserQuestion',
@@ -2043,7 +2054,7 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
     );
     const idx = captured.args!.indexOf('--append-system-prompt');
     expect(captured.args![idx + 1]).toBe(
-      `${HOST_BLOCK}\n\nYou are the router.\n\nMay call (via the call_agent tool):\n- worker`,
+      `${HOST_BLOCK_WITH_TOOLS}\n\nYou are the router.\n\nMay call (via the call_agent tool):\n- worker`,
     );
   });
 
@@ -2065,7 +2076,7 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
       return captured.args![idx + 1]!;
     };
     expect(turn(ENDPOINT)).toBe(
-      `${HOST_BLOCK}\n\nTEAM SETTINGS\n\nThis team has stages every run walks\n\nYou are the router.`,
+      `${HOST_BLOCK_WITH_TOOLS}\n\nTEAM SETTINGS\n\nThis team has stages every run walks\n\nYou are the router.`,
     );
     expect(turn(null)).toBe(
       `${HOST_BLOCK}\n\nTEAM SETTINGS\n\nYou are the router.`,
@@ -2086,7 +2097,7 @@ describe('ClaudeAdapter MCP config delivery (caller turns)', () => {
     );
     const idx = captured.args!.indexOf('--append-system-prompt');
     expect(captured.args![idx + 1]).toBe(
-      `${HOST_BLOCK}\n\nMay call (via the call_agent tool):\n- worker`,
+      `${HOST_BLOCK_WITH_TOOLS}\n\nMay call (via the call_agent tool):\n- worker`,
     );
   });
 
@@ -5422,7 +5433,7 @@ describe('ClaudeAdapter — editing the profile’s MCP servers', () => {
       }),
     ).resolves.toEqual({
       ok: false,
-      reason: 'claude did not add the server: Invalid transport type: weird',
+      reason: 'Claude did not add the server: Invalid transport type: weird',
     });
   });
 
@@ -6179,7 +6190,12 @@ describe('ClaudeAdapter — a prompt-cache warm-up turn', () => {
 });
 
 describe('ClaudeAdapter.savedLoginItem', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('names the Keychain item claude keeps each profile’s login in', () => {
+    vi.stubEnv(CLAUDE_CONFIG_DIR_ENV, undefined);
     const adapter = new ClaudeAdapter();
     const account = userInfo().username;
 
@@ -6191,6 +6207,14 @@ describe('ClaudeAdapter.savedLoginItem', () => {
       service: 'Claude Code-credentials-7e4f61cd',
       account,
     });
+  });
+
+  it('falls back to the profile the daemon itself runs under when no folder is named', () => {
+    vi.stubEnv(CLAUDE_CONFIG_DIR_ENV, '/cfg/work');
+
+    expect(new ClaudeAdapter().savedLoginItem(null).service).toBe(
+      'Claude Code-credentials-7e4f61cd',
+    );
   });
 });
 

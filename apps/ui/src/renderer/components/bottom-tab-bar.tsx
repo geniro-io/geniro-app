@@ -3,8 +3,18 @@ import { useEffect, useRef, useState } from 'react';
 import { ConfirmDialog } from './confirm-dialog';
 import { navAnnouncement, NavCount } from './nav-count';
 import { type AppView, MORE_ITEMS, PHONE_TABS } from './nav-rail';
-import { closeOverlays, overlaysHoldInput } from './overlay-closers';
+import {
+  closeOverlays,
+  overlaysHoldInput,
+  watchOverlays,
+} from './overlay-closers';
+import { focusOnNothing } from './ui/return-focus';
 import { cn } from './ui/utils';
+import {
+  afterPhoneBackSettles,
+  forgetSheetSteps,
+  pushViewOverPage,
+} from './use-phone-back-entry';
 import { useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 const MORE_VIEWS: ReadonlySet<AppView> = new Set([
@@ -15,6 +25,28 @@ const MORE_VIEWS: ReadonlySet<AppView> = new Set([
 /** Whether the phone's tab bar is drawn: it steps aside while the on-screen keyboard is up. */
 export function useBottomTabBarShown(): boolean {
   return !useSoftKeyboardOpen();
+}
+
+/**
+ * A modal layer's scrim over the tab bar under it, drawn inside the layer's
+ * own box, which ends at the bar: the bar reads as under the layer yet stays
+ * pressable, since a tab press closes the layers above it.
+ */
+export function TabBarScrim({
+  className,
+}: {
+  className?: string;
+}): React.JSX.Element {
+  return (
+    <div
+      aria-hidden="true"
+      data-slot="tab-bar-scrim"
+      className={cn(
+        'pointer-events-none absolute inset-x-0 top-full h-tab-bar bg-overlay sm:hidden',
+        className,
+      )}
+    />
+  );
 }
 
 /** The tab a view belongs to: the views More lists are under More. */
@@ -55,7 +87,7 @@ export function BottomTabBar({
     const before = focusBeforeTab.current;
     const target =
       before instanceof HTMLElement &&
-      before !== document.body &&
+      !focusOnNothing(before) &&
       before.isConnected &&
       before.closest('[data-slot="bottom-tab-bar"]') === null
         ? before
@@ -64,9 +96,25 @@ export function BottomTabBar({
           );
     target?.focus({ preventScroll: true });
   }, [leavingFor]);
+  useEffect(() => {
+    if (leavingFor === null) {
+      return;
+    }
+    return watchOverlays(() => {
+      if (!overlaysHoldInput()) {
+        setLeavingFor(null);
+      }
+    });
+  }, [leavingFor]);
   const leave = (to: AppView): void => {
     closeOverlays();
-    onNavigate(to);
+    forgetSheetSteps();
+    afterPhoneBackSettles(() => {
+      if (to !== view) {
+        pushViewOverPage();
+      }
+      onNavigate(to);
+    });
   };
   const moreCount = MORE_ITEMS.reduce(
     (sum, item) => sum + (counts[item.view] ?? 0),

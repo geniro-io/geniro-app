@@ -4,6 +4,7 @@ process.env.TZ = 'UTC';
 
 import { describe, expect, it } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aKnowledgeRevision } from '../__fixtures__/knowledge';
 import {
   byLine,
@@ -20,30 +21,50 @@ const agent = { actor: 'agent', runId: 'run-1' } as const;
 describe('byLine', () => {
   it('names the user', () => {
     expect(
-      byLine({ actor: 'user', runId: null, agentKind: null, model: null }),
+      byLine(
+        { actor: 'user', runId: null, agentKind: null, model: null },
+        PUBLISHED_IDENTITIES,
+      ),
     ).toBe('You');
   });
 
-  it('names an agent by its CLI and model', () => {
-    expect(byLine({ ...agent, agentKind: 'claude', model: 'opus' })).toBe(
-      'claude · opus',
-    );
+  it('names an agent by its published short name and model', () => {
+    expect(
+      byLine(
+        { ...agent, agentKind: 'claude', model: 'opus' },
+        PUBLISHED_IDENTITIES,
+      ),
+    ).toBe('Claude · opus');
+    expect(
+      byLine(
+        { ...agent, agentKind: 'cursor-agent', model: 'gpt-5' },
+        PUBLISHED_IDENTITIES,
+      ),
+    ).toBe('Cursor · gpt-5');
   });
 
   it('says agent once when neither the CLI nor the model is known', () => {
-    expect(byLine({ ...agent, agentKind: null, model: null })).toBe('an agent');
+    expect(
+      byLine({ ...agent, agentKind: null, model: null }, PUBLISHED_IDENTITIES),
+    ).toBe('an agent');
   });
 
   it('keeps the model of an agent whose CLI is not known', () => {
-    expect(byLine({ ...agent, agentKind: null, model: 'opus' })).toBe(
-      'an agent · opus',
-    );
+    expect(
+      byLine(
+        { ...agent, agentKind: null, model: 'opus' },
+        PUBLISHED_IDENTITIES,
+      ),
+    ).toBe('an agent · opus');
   });
 
   it('marks a known CLI with no model as an agent', () => {
-    expect(byLine({ ...agent, agentKind: 'codex', model: null })).toBe(
-      'codex · agent',
-    );
+    expect(
+      byLine(
+        { ...agent, agentKind: 'codex', model: null },
+        PUBLISHED_IDENTITIES,
+      ),
+    ).toBe('Codex · agent');
   });
 });
 
@@ -112,13 +133,19 @@ describe('highlightRuns', () => {
 });
 
 describe('whoOf and revisionLabel', () => {
-  it('names the user "you" and an agent by its CLI', () => {
+  it('names the user "you" and an agent by its published short name', () => {
     expect(
-      whoOf({ actor: 'user', runId: null, agentKind: null, model: null }),
+      whoOf(
+        { actor: 'user', runId: null, agentKind: null, model: null },
+        PUBLISHED_IDENTITIES,
+      ),
     ).toBe('you');
-    expect(whoOf({ ...agent, agentKind: 'claude', model: null })).toBe(
-      'claude',
-    );
+    expect(
+      whoOf(
+        { ...agent, agentKind: 'claude', model: null },
+        PUBLISHED_IDENTITIES,
+      ),
+    ).toBe('Claude');
   });
 
   it('says Approved by you for an agent write that was decided', () => {
@@ -131,10 +158,14 @@ describe('whoOf and revisionLabel', () => {
     expect(
       revisionLabel(
         aKnowledgeRevision({ source, decidedAt: '2026-11-01T00:00:00.000Z' }),
+        PUBLISHED_IDENTITIES,
       ),
-    ).toBe('Approved by you · from claude');
-    expect(revisionLabel(aKnowledgeRevision({ source, decidedAt: null }))).toBe(
-      'Saved by claude',
-    );
+    ).toBe('Approved by you · from Claude');
+    expect(
+      revisionLabel(
+        aKnowledgeRevision({ source, decidedAt: null }),
+        PUBLISHED_IDENTITIES,
+      ),
+    ).toBe('Saved by Claude');
   });
 });

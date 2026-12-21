@@ -16,7 +16,7 @@ import {
   Send,
   SquareArrowOutUpRight,
 } from 'lucide-react';
-import { memo, useContext } from 'react';
+import { createContext, memo, useContext } from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { AttentionBar } from '../components/attention-bar';
@@ -26,13 +26,17 @@ import {
   ThreadHead,
   type ThreadIdentity,
 } from '../components/thread-head';
-import type { ThreadLabelsView } from '../components/thread-labels';
+import type {
+  ThreadAttention,
+  ThreadLabelsView,
+} from '../components/thread-labels';
 import { AnsiText } from '../components/ui/ansi-text';
 import { OptionList } from '../components/ui/option-list';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { WarnPill } from '../components/warn-pill';
 import { formatDuration } from '../stats/stats-format';
+import { type AgentStanding, isStandingLive } from './agent-standing';
 import { BlockShell, type BlockStatus } from './block-shell';
 import { RevealCallContext } from './call-block';
 import { ClampedMarkdown } from './clamped-markdown';
@@ -464,6 +468,26 @@ function OpenCallButton({
   );
 }
 
+/**
+ * Each call's standing now, by the call it was last continued in: a Done card
+ * of that call reads it while its agent works on after the call returned.
+ */
+export const CallStandingsContext = createContext<ReadonlyMap<
+  string,
+  AgentStanding
+> | null>(null);
+
+function standingAttention(standing: AgentStanding): ThreadAttention {
+  switch (standing.status) {
+    case 'needs-input':
+      return 'question';
+    case 'stalled':
+      return 'blocked';
+    default:
+      return 'working';
+  }
+}
+
 export interface MemberEventCardProps {
   kind: MemberEventKind;
   /** The member's name as the row recorded it. */
@@ -500,21 +524,33 @@ export const MemberEventCard = memo(function MemberEventCard({
 }: MemberEventCardProps): React.JSX.Element {
   const identities = useContext(AgentIdentityContext);
   const reveal = useContext(RevealCallContext);
+  const standings = useContext(CallStandingsContext);
   const open = callId === null ? null : (reveal?.(callId) ?? null);
   const agentLabel =
     meta?.agent === null || meta?.agent === undefined
       ? null
       : agentShortName(identities, meta.agent);
+  const now =
+    kind === 'finished' && callId !== null
+      ? (standings?.get(callId) ?? null)
+      : null;
+  const workingOn = now !== null && isStandingLive(now) ? now : null;
   return (
     <AgentEventCard
-      kind={kind}
+      kind={workingOn === null ? kind : 'resumed'}
       slot="agent-event"
       identity={memberIdentity(
         name,
         memberId,
         meta,
         agentLabel,
-        CALL_STATUS[kind] ?? null,
+        workingOn === null
+          ? (CALL_STATUS[kind] ?? null)
+          : {
+              attention: standingAttention(workingOn),
+              text: workingOn.words,
+              glyph: workingOn.status,
+            },
       )}
       handle={callId}
       member={tail}
@@ -652,7 +688,6 @@ const MONITOR_BLOCK_STATUS: Record<ThreadStatusView['attention'], BlockStatus> =
     done: 'done',
     blocked: 'error',
     question: 'waiting',
-    monitoring: 'waiting',
     inactive: 'stopped',
     quiet: 'stopped',
   };

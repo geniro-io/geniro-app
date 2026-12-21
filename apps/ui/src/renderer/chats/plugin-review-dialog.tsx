@@ -77,7 +77,8 @@ export function PluginReviewDialog({
   return (
     <Dialog
       open={open}
-      onClose={busy ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={busy}
       title={`Review plugin ${name}`}>
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
@@ -106,9 +107,10 @@ export function PluginReviewDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy || detail === null || detail.state === 'invalid'}
+            busy={busy}
+            disabled={detail === null || detail.state === 'invalid'}
             onClick={() => void approve()}>
-            {busy ? 'Approving…' : 'Approve'}
+            Approve
           </Button>
         </div>
       </div>

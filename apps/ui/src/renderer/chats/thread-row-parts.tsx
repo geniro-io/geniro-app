@@ -15,6 +15,7 @@ import {
 export function runLabel(
   run: Pick<RunDto, 'title' | 'teamId' | 'teamOrigin' | 'agentKind'>,
   teamNames: ReadonlyMap<string, string>,
+  identities: readonly AgentIdentityCapability[],
 ): string {
   if (run.title) {
     return run.title;
@@ -22,7 +23,9 @@ export function runLabel(
   if (run.teamId && run.teamOrigin !== 'chat') {
     return teamNames.get(run.teamId) ?? run.teamId;
   }
-  return run.agentKind ?? 'chat';
+  return run.agentKind === null || run.agentKind === undefined
+    ? 'chat'
+    : agentShortName(identities, run.agentKind);
 }
 
 /**

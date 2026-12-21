@@ -79,6 +79,7 @@ const run1: ChatRun = {
   shellsOpen: 0,
   subagentsOut: 0,
   monitorsOpen: 0,
+  scriptWaits: [],
   monitorsStopped: 0,
   callsWaiting: null,
   newestShellOpenedAt: null,
@@ -3051,6 +3052,7 @@ describe('useChatRun', () => {
         continuesAt: 61_000,
         resetsAt: '6:10pm (UTC)',
         callIds: ['call-11'],
+        members: [],
       },
     ];
 

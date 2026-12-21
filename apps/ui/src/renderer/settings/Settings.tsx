@@ -31,10 +31,7 @@ import {
   type UpdateChannel,
 } from '../../shared/contracts';
 import { primaryKeys } from '../../shared/shortcuts';
-import {
-  DEFAULT_THEME_PREFERENCE,
-  type ThemePreference,
-} from '../../shared/themes';
+import type { ThemePreference } from '../../shared/themes';
 import { agentDisplayName } from '../agent-identity';
 import type {
   KeptSessionConfigStateDto,
@@ -88,6 +85,7 @@ import { useProjects } from '../projects/use-projects';
 import { randomId } from '../random-id';
 import { isRemoteRuntime } from '../remote/remote-session';
 import { configDirCapabilityFrom } from '../teams/use-config-dir-capability';
+import { useThemePreference } from '../theme/apply-theme';
 import { saveThemePreference, THEME_OPTIONS } from '../theme/theme-choice';
 import {
   UPDATE_CHANNEL_OPTIONS,
@@ -521,7 +519,7 @@ export function Settings({
   const [preventSleepWhileWorking, setPreventSleepWhileWorking] = useState(
     DEFAULT_SETTINGS.preventSleepWhileWorking,
   );
-  const [theme, setTheme] = useState<ThemePreference>(DEFAULT_THEME_PREFERENCE);
+  const theme = useThemePreference();
   const [forgetting, setForgetting] = useState(false);
   /** What the last purge reached, in words — `null` until one has run. */
   const [forgetResult, setForgetResult] = useState<string | null>(null);
@@ -549,7 +547,6 @@ export function Settings({
   const [error, setError] = useState<string | null>(null);
   const checkForUpdatesDirtyRef = useRef(false);
   const updateChannelDirtyRef = useRef(false);
-  const themeDirtyRef = useRef(false);
   const notificationsDirtyRef = useRef(false);
   const resourceAlertsDirtyRef = useRef(false);
   const archiveRetentionDirtyRef = useRef(false);
@@ -694,9 +691,6 @@ export function Settings({
       }
       if (!commandCenter.dirtyRef.current) {
         commandCenterInstructions.set(s.commandCenterInstructions ?? '');
-      }
-      if (!themeDirtyRef.current) {
-        setTheme(s.theme);
       }
       setFastActions(s.fastActions ?? []);
       setConfigProfiles(s.configProfiles ?? []);
@@ -1362,8 +1356,6 @@ export function Settings({
   const onThemeChange = useLatestCallback(
     (next: ThemePreference): void => {
       const previous = theme;
-      themeDirtyRef.current = true;
-      setTheme(next);
       setError(null);
       void saveState.save
         .track(
@@ -1371,7 +1363,6 @@ export function Settings({
           () => onThemeChange(next),
         )
         .catch((err: unknown) => {
-          setTheme(previous);
           setError(describeDaemonError(err));
         });
     },
@@ -1531,7 +1522,7 @@ export function Settings({
                 title="Back to Settings"
                 aria-label="Back to Settings"
                 onClick={() => onSectionOpenChange?.(false)}
-                className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline">
+                className="flex size-[32px] items-center justify-center rounded-control text-foreground transition-colors duration-fast ease-standard hover:bg-accent focus-outline max-sm:size-touch">
                 <ChevronLeft aria-hidden="true" className="size-[20px]" />
               </button>
             </TitleLine>
@@ -1587,6 +1578,7 @@ export function Settings({
                         schedulePathPersist();
                       }}
                       onBrowse={(kind) => void browse(kind)}
+                      pathLocked={remote}
                       // Withheld until the daemon answers: `AgentConfigList` renders no
                       // control for an absent handler, which is the honest state on a slow
                       // launch. Passed unconditionally, the button would resolve nothing
@@ -1951,12 +1943,11 @@ export function Settings({
                             variant="ghost"
                             size="sm"
                             className="shrink-0"
-                            disabled={forgetting || apis === null}
+                            busy={forgetting}
+                            disabled={apis === null}
                             title="Take these instructions out of chats and team runs that already started with them. New chats always get the current text."
                             onClick={() => void forgetExistingInstructions()}>
-                            {forgetting
-                              ? 'Removing…'
-                              : 'Remove from existing chats'}
+                            Remove from existing chats
                           </Button>
                         </div>
                         {forgetResult ? (
@@ -2147,12 +2138,10 @@ export function Settings({
                           type="button"
                           variant="secondary"
                           size="sm"
-                          disabled={notificationTest === 'testing'}
+                          busy={notificationTest === 'testing'}
                           title="Post one notification now to check that macOS shows Geniro's banners."
                           onClick={onTestNotification}>
-                          {notificationTest === 'testing'
-                            ? 'Sending…'
-                            : 'Send a test'}
+                          Send a test
                         </Button>
                       </SettingsPanelRow>
                     </SettingsPanel>
@@ -2280,7 +2269,7 @@ export function Settings({
                             type="button"
                             variant="secondary"
                             size="sm"
-                            disabled={updatePhase === 'checking'}
+                            busy={updatePhase === 'checking'}
                             title="Ask right now whether a newer version of Geniro exists. Nothing is installed."
                             onClick={() => void update.check()}>
                             Check now

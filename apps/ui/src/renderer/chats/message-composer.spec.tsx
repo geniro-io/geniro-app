@@ -137,6 +137,14 @@ describe('MessageComposer one-line look', () => {
     expect(field.className).toContain('max-sm:order-first');
   });
 
+  it('stands the wrapped controls row 5px under the field on a phone, as the thread look does, so no 40px press box of a 28px control starts inside the field', () => {
+    const line = render('line');
+    const thread = render('thread');
+
+    expect(line.className).toContain('max-sm:gap-y-[5px]');
+    expect(thread.querySelector('.max-sm\\:mt-\\[5px\\]')).not.toBeNull();
+  });
+
   it('keeps the thread look’s field off the phone’s first-row rule', () => {
     const field = render('thread').querySelector('textarea')!;
 

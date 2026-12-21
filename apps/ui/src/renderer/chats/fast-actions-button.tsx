@@ -4,6 +4,8 @@ import { useRef, useState } from 'react';
 import type { FastAction } from '../../shared/contracts';
 import { Button } from '../components/ui/button';
 import { Menu, type MenuGroup } from '../components/ui/menu';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
+import { cn } from '../components/ui/utils';
 
 const MANAGE = 'manage';
 
@@ -56,7 +58,10 @@ export function FastActionsButton({
         aria-haspopup="menu"
         aria-expanded={open}
         data-slot="fast-actions-button"
-        className="rounded-full text-muted-foreground"
+        className={cn(
+          'rounded-full text-muted-foreground',
+          PHONE_TOUCH_REACH_TALL_CLASS,
+        )}
         onClick={() => setOpen((was) => !was)}>
         <Zap aria-hidden="true" className="size-4" />
       </Button>

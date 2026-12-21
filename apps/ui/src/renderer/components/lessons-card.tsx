@@ -866,7 +866,7 @@ export function DecidedRow({
     outcome.status !== 'pending' &&
     outcome.status !== 'checking';
   const statusText = decidedStatusText(outcome, edited, places, lesson);
-  const undoDisabled = busy || onUndo === undefined;
+  const undoHeld = request !== 'undo' && (busy || onUndo === undefined);
 
   const decisionButtons =
     outcome.status === 'saved' && canUndo ? (
@@ -881,9 +881,10 @@ export function DecidedRow({
                 ? 'Take the note back out of the memory index.'
                 : 'Put back the note’s text from before this lesson.'
           }
-          disabled={undoDisabled}
+          busy={request === 'undo'}
+          disabled={undoHeld}
           onClick={undo}>
-          {request === 'undo' ? 'Undoing…' : 'Undo'}
+          Undo
         </Button>
         {ownEntry ? (
           <Button
@@ -902,16 +903,18 @@ export function DecidedRow({
           size="sm"
           variant="ghost"
           title="Forget the memory entry this lesson made."
-          disabled={undoDisabled}
+          busy={request === 'undo'}
+          disabled={undoHeld}
           onClick={undo}>
-          {request === 'undo' ? 'Undoing…' : 'Undo'}
+          Undo
         </Button>
         <Button
           size="sm"
           title="Approve it, so agents can find this entry."
-          disabled={busy || onApprove === undefined}
+          busy={request === 'approve'}
+          disabled={(busy && request !== 'approve') || onApprove === undefined}
           onClick={approve}>
-          {request === 'approve' ? 'Approving…' : 'Approve'}
+          Approve
         </Button>
       </div>
     ) : null;
@@ -1032,9 +1035,14 @@ export function DecidedRow({
             <Button
               size="sm"
               title="Save the edited title and rule."
-              disabled={busy || !draftValid || onEdit === undefined}
+              busy={request === 'edit'}
+              disabled={
+                (busy && request !== 'edit') ||
+                !draftValid ||
+                onEdit === undefined
+              }
               onClick={save}>
-              {request === 'edit' ? 'Saving…' : 'Save'}
+              Save
             </Button>
             <Button
               size="sm"
@@ -1346,6 +1354,7 @@ export function LessonRow({
       : null);
   const busy = request !== null;
   const rejectDisabled = onReject === undefined || busy;
+  const rejectHeld = request !== 'reject' && (onReject === undefined || busy);
   const draftValid = titleFilled && ruleFilled;
   const draftEdits = (): { title?: string; rule?: string } =>
     editing
@@ -1448,21 +1457,19 @@ export function LessonRow({
       : action === 'moveUp'
         ? MOVE_UP_LABEL
         : `Save to ${selected?.label ?? targetWords(lesson.target, places)}`;
-  const primaryLabel =
-    request === action
-      ? { update: 'Updating…', moveUp: 'Moving…', save: 'Saving…' }[action]
-      : outcomeLabel;
   const primaryHandler =
     action === 'update'
       ? onUpdateRule
       : action === 'moveUp'
         ? onMoveUp
         : onSave;
+  const primaryBusy = request === action;
   const primaryDisabled =
-    busy ||
-    primaryHandler === undefined ||
-    (action === 'save' && selected === undefined) ||
-    (editing && !draftValid);
+    !primaryBusy &&
+    (busy ||
+      primaryHandler === undefined ||
+      (action === 'save' && selected === undefined) ||
+      (editing && !draftValid));
   const menuDisabled =
     busy || (onSave === undefined && !refines && moveUp === null);
 
@@ -1485,6 +1492,7 @@ export function LessonRow({
         groups={actionGroups(choices, updateLabel, moveUp)}
         value={menuValue}
         menuLabel="Choose where it goes"
+        busy={primaryBusy}
         disabled={primaryDisabled}
         menuDisabled={menuDisabled}
         onClick={runPrimary}
@@ -1493,9 +1501,7 @@ export function LessonRow({
           setChoice(next);
         }}
         onMenuOpen={loadDocuments}>
-        {compact && action === 'save' && request === null
-          ? 'Save'
-          : primaryLabel}
+        {compact && action === 'save' ? 'Save' : outcomeLabel}
       </SplitButton>
     </MenuAnchorContext.Provider>
   );
@@ -1619,16 +1625,13 @@ export function LessonRow({
                 type="button"
                 size="sm"
                 variant="outline"
+                busy={primaryBusy}
                 disabled={primaryDisabled}
                 title={outcomeLabel}
                 aria-label={outcomeLabel}
                 className="-my-1 shrink-0 rounded-control px-2.5 text-xs"
                 onClick={runPrimary}>
-                {request === action
-                  ? primaryLabel
-                  : { save: 'Save', update: 'Update', moveUp: 'Move up' }[
-                      action
-                    ]}
+                {{ save: 'Save', update: 'Update', moveUp: 'Move up' }[action]}
               </Button>
               <Button
                 type="button"
@@ -1723,9 +1726,10 @@ export function LessonRow({
                 size="sm"
                 variant="outline"
                 title="Throw this lesson away; nothing is saved."
-                disabled={rejectDisabled}
+                busy={request === 'reject'}
+                disabled={rejectHeld}
                 onClick={reject}>
-                {request === 'reject' ? 'Rejecting…' : 'Reject'}
+                Reject
               </Button>
               <Button
                 size="sm"
@@ -1738,8 +1742,12 @@ export function LessonRow({
           </div>
         ) : editing ? (
           <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" disabled={primaryDisabled} onClick={runPrimary}>
-              {primaryLabel}
+            <Button
+              size="sm"
+              busy={primaryBusy}
+              disabled={primaryDisabled}
+              onClick={runPrimary}>
+              {outcomeLabel}
             </Button>
             <Button
               size="sm"
@@ -1861,9 +1869,10 @@ export function LessonRow({
               size="sm"
               variant="outline"
               title="Throw this lesson away; nothing is saved."
-              disabled={rejectDisabled}
+              busy={request === 'reject'}
+              disabled={rejectHeld}
               onClick={reject}>
-              {request === 'reject' ? 'Rejecting…' : 'Reject'}
+              Reject
             </Button>
             <Button
               size="sm"

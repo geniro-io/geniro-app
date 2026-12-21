@@ -21,7 +21,7 @@ import type { ItemCallIndexService } from '../services/item-call-index.service';
 import type { ItemSeqAllocator } from '../services/item-seq.allocator';
 import { chatTeamSizeOf, readTeamDepartures } from './chat-team';
 import { readCommitAttributionSnapshot } from './commit-identity';
-import { inCallWire } from './item-wire';
+import { inCallWire, withReadableCallTitle } from './item-wire';
 import { threadPreviewOf } from './message-preview';
 import { readModelParameters } from './model-parameters';
 import { readDisplayedPullRequests } from './pull-request-capture';
@@ -101,7 +101,7 @@ export async function persistItemAndEmit(
     seq: row.seq,
     kind: row.kind,
     role: row.role,
-    payload: row.payload,
+    payload: withReadableCallTitle(row.kind, row.payload),
     createdAt: item.createdAt.toISOString(),
     inCall: inCallWire(inCall),
   };
@@ -239,6 +239,8 @@ export function runToWire(
   callsWaiting: RunCallsWait | null = null,
   /** Monitors the user stopped that their agents were not told about (`MonitorStopNotes.count`). */
   monitorsStopped = 0,
+  /** The tools of the run's handed-back script calls still running (`ScriptWaits.toolsOf`). */
+  scriptWaits: readonly string[] = [],
 ): RunWire {
   return {
     id: run.id,
@@ -253,6 +255,7 @@ export function runToWire(
     subagentsOut,
     monitorsOpen,
     monitorsStopped,
+    scriptWaits: [...scriptWaits],
     callsWaiting,
     newestShellOpenedAt:
       newestShellOpenedAt === null

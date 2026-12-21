@@ -1,7 +1,7 @@
 import { useContext, useState } from 'react';
 
 import { TOOL_CALL_LOG_RETENTION_CHOICES } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentIdentityCapability,
   ToolUsageListDto,
@@ -168,7 +168,7 @@ function agentNames(
   identities: readonly AgentIdentityCapability[],
 ): string {
   return row.agents
-    .map((agent) => agentDisplayName(identities, agent))
+    .map((agent) => agentShortName(identities, agent))
     .join(' · ');
 }
 
@@ -296,7 +296,7 @@ export function ToolUsageGroup({
     <SettingsGroup
       title="Tools and capabilities"
       description="How often agents use each tool and Geniro feature, counted by Geniro itself."
-      hint="Geniro counts every tool call, and the capabilities, skills and slash commands agents used. Use it to see what is worth keeping and what nobody calls.">
+      help="Geniro counts every tool call, and the capabilities, skills and slash commands agents used. Use it to see what is worth keeping and what nobody calls.">
       {error !== null && data !== null ? <ErrorText>{error}</ErrorText> : null}
       {error !== null && data === null ? (
         <div data-slot="tool-usage-error">
@@ -763,7 +763,7 @@ function ToolCardDialog({
                 label:
                   item.agentKind === null
                     ? 'Unknown'
-                    : agentDisplayName(identities, item.agentKind),
+                    : agentShortName(identities, item.agentKind),
                 calls: item.calls,
                 errors: item.errors,
               }))}

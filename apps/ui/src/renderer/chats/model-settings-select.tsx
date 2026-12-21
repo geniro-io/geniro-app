@@ -9,9 +9,10 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { CliKind, ConfigProfile } from '../../shared/contracts';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type {
   AgentApprovalCapability,
   AgentContextWindow,
@@ -29,6 +30,7 @@ import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { macDialogRow } from '../remote/on-your-mac';
 import { formatTokens } from './agent-activity';
 import { approvalOptions } from './approval-mode-select';
 import {
@@ -43,6 +45,7 @@ import {
 } from './composer-panel';
 import { folderName, shortenPath } from './directory-select';
 import {
+  LOADING_MODELS_TEXT,
   modelDescription,
   modelHint,
   modelLabel,
@@ -497,6 +500,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
               label: 'Choose config directory…',
               icon: <FolderOpen />,
               action: true,
+              ...macDialogRow(),
             },
           ],
         },
@@ -940,6 +944,7 @@ export function ModelSettingsSelect(
   // Every row here opens a second level, and a phone's select sheet lists only
   // rows that commit a value, so a phone drills through the composer's panel.
   const phone = useNarrowViewport();
+  const identities = useContext(AgentIdentityContext);
   const [sheetOpen, setSheetOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const [listed, setListed] = useState(models.length > 0);
@@ -958,8 +963,8 @@ export function ModelSettingsSelect(
     return (
       <LoadingChip
         noun="models"
-        title={`Loading models for ${agentKind}…`}
-        visibleText="Loading models…"
+        title={`Loading models for ${agentShortName(identities, agentKind)}…`}
+        visibleText={LOADING_MODELS_TEXT}
         className={className}
       />
     );
@@ -972,7 +977,7 @@ export function ModelSettingsSelect(
       : inherited?.model
         ? optionLabel(models, inherited.model)
         : 'default model';
-  const chipProfile =
+  const namedProfile =
     showProfile && offersProfile(props)
       ? {
           name:
@@ -982,6 +987,9 @@ export function ModelSettingsSelect(
           color: configProfiles.find((entry) => entry.dir === configDir)?.color,
         }
       : null;
+  const everythingDefault =
+    model === null && !inherited?.model && configDir === null;
+  const chipProfile = everythingDefault ? null : namedProfile;
   // A phone's chip has no room for both on one line: the profile takes a second.
   const stacked = phone || showProfile === 'stacked';
   const triggerLabel =
@@ -1020,7 +1028,7 @@ export function ModelSettingsSelect(
     nextTurnOnly
       ? 'Model and its settings — apply to your next message'
       : 'Model and its settings'
-  }${chipProfile === null ? '' : ` · Profile: ${chipProfile.name}`}`;
+  }${namedProfile === null ? '' : ` · Profile: ${namedProfile.name}`}`;
 
   if (phone) {
     return (

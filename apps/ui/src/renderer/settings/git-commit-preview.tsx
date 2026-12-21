@@ -64,7 +64,7 @@ export function GitCommitPreview({
     <SettingsGroup
       title="Preview"
       note={example ? `${who} · example` : who}
-      hint="The lines a member of one of your teams would write into a commit under the settings above.">
+      help="The lines a member of one of your teams would write into a commit under the settings above.">
       <SettingsPanel>
         <div
           data-slot="commit-preview"

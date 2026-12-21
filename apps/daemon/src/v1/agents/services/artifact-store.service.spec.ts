@@ -366,6 +366,100 @@ describe('ArtifactStoreService', () => {
       expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
     });
 
+    it('refuses a real picture that text around it makes look like markup, as a browser draws it', async () => {
+      for (const html of [
+        '<p title="<script>"></p><img src="/etc/hosts"><p>x</p>',
+        '<!--><img src="/etc/hosts"><!-- -->',
+        '<svg><style><img src="/etc/hosts"></style></svg>',
+        '<textarea><script></textarea><img src="/etc/hosts">',
+        '<image src="/etc/hosts">',
+      ]) {
+        const result = await publish({ id: 'plan', html });
+
+        expect(result.ok).toBe(false);
+        if (result.ok) {
+          return;
+        }
+        expect(result.reason).toContain('outside the folders');
+      }
+      expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
+    });
+
+    it('refuses a page nested far deeper than a browser nests it, at once', async () => {
+      const started = performance.now();
+
+      const result = await publish({
+        id: 'plan',
+        html: '<div>'.repeat(100_000),
+      });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+      expect(result.reason).toContain('nests tags more than 512 levels deep');
+      expect(performance.now() - started).toBeLessThan(2000);
+      expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
+    });
+
+    it('copies a picture written as <image> and keeps the tag the agent wrote', async () => {
+      const bytes = pngNamed('image-tag');
+      const shot = imageFile('image-tag.png', bytes);
+
+      const result = await publish({
+        id: 'plan',
+        html: `<image src="${shot}">`,
+      });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) {
+        return;
+      }
+      expect(store.read(RUN, 'plan', 1, result.stored.key)).toBe(
+        `<image src="images/${sha256(bytes)}.png">`,
+      );
+      expect(readdirSync(join(root, RUN, 'plan', 'images'))).toEqual([
+        `${sha256(bytes)}.png`,
+      ]);
+    });
+
+    it('publishes a page whose script writes an <img tag as text, and still copies the pictures beside it', async () => {
+      const bytes = pngNamed('beside');
+      const shot = imageFile('beside.png', bytes);
+      const script =
+        '<script>box.innerHTML = \'<img src="\' + url + \'">\'; const half = \'<img alt="\' + label; const tpl = `<img src="${url}">`;</script><!-- <img src="/etc/hosts"> -->';
+
+      const result = await publish({
+        id: 'plan',
+        html: `<img src="${shot}">${script}`,
+      });
+
+      expect(result.ok).toBe(true);
+      if (!result.ok) {
+        return;
+      }
+      expect(store.read(RUN, 'plan', 1, result.stored.key)).toBe(
+        `<img src="images/${sha256(bytes)}.png">${script}`,
+      );
+      expect(readdirSync(join(root, RUN, 'plan', 'images'))).toEqual([
+        `${sha256(bytes)}.png`,
+      ]);
+    });
+
+    it('still refuses a real picture outside the allowed folders on a page that has such a script', async () => {
+      const result = await publish({
+        id: 'plan',
+        html: '<script>box.innerHTML = \'<img src="\' + url + \'">\';</script><img src="/etc/hosts">',
+      });
+
+      expect(result.ok).toBe(false);
+      if (result.ok) {
+        return;
+      }
+      expect(result.reason).toContain('outside the folders');
+      expect(existsSync(join(root, RUN, 'plan'))).toBe(false);
+    });
+
     it('refuses a page whose image tag never closes, and writes nothing', async () => {
       // The picture sits in a tag that has no `>`, so a browser would not show it.
       // The page is refused rather than stored without the picture and no word of why.
@@ -721,6 +815,106 @@ describe('ArtifactStoreService', () => {
       );
     });
 
+    describe('named by a script string in a page stored before only markup counted', () => {
+      const script = (tag: 'audio' | 'video', path: string): string =>
+        `<script>box.innerHTML = '<${tag} src="${path}"></${tag}>';</script>`;
+      const patched = (baseVersion: number, oldString: string, to: string) =>
+        store.publish(RUN, {
+          id: 'tour',
+          title: 'Plan',
+          patch: {
+            baseVersion,
+            edits: [{ oldString, newString: to, replaceAll: false }],
+          },
+        });
+
+      it('carries over an edit the copies its version stored, for audio and video, and reads no file for them', async () => {
+        const song = imageFile('song.mp3', MP3);
+        const clip = imageFile('clip.mp4', MP4);
+        const key = keyOf(
+          await publish({
+            id: 'tour',
+            html: `<p>see</p><audio src="${song}"></audio><video src="${clip}"></video>`,
+          }),
+        );
+        const songName = `${sha256(MP3)}.mp3`;
+        const clipName = `${sha256(MP4)}.mp4`;
+        const written = `<p>see</p>${script('audio', song)}${script('video', clip)}`;
+        const served = `<p>see</p>${script('audio', `media/${songName}`)}${script('video', `media/${clipName}`)}`;
+        writeFileSync(join(root, RUN, 'tour', 'v1.source.html'), written);
+        writeFileSync(join(root, RUN, 'tour', 'v1.html'), served);
+        rmSync(song);
+        rmSync(clip);
+
+        const first = await patched(1, 'see', 'look');
+        const second = await patched(2, 'look', 'watch');
+
+        expect(first.ok && second.ok).toBe(true);
+        expect(store.read(RUN, 'tour', 2, key)).toBe(
+          served.replace('see', 'look'),
+        );
+        expect(store.read(RUN, 'tour', 3, key)).toBe(
+          served.replace('see', 'watch'),
+        );
+        expect(
+          JSON.parse(
+            readFileSync(join(root, RUN, 'tour', 'v3.media.json'), 'utf8'),
+          ),
+        ).toEqual({ [song]: songName, [clip]: clipName });
+        expect(readdirSync(join(root, RUN, 'tour', 'media')).sort()).toEqual(
+          [clipName, songName].sort(),
+        );
+      });
+
+      it('counts a carried copy against the limit on files a page plays', async () => {
+        const song = imageFile('song.mp3', MP3);
+        keyOf(
+          await publish({
+            id: 'tour',
+            html: `<p>see</p><audio src="${song}">`,
+          }),
+        );
+        const name = `${sha256(MP3)}.mp3`;
+        writeFileSync(
+          join(root, RUN, 'tour', 'v1.source.html'),
+          `<p>see</p>${script('audio', song)}`,
+        );
+        writeFileSync(
+          join(root, RUN, 'tour', 'v1.html'),
+          `<p>see</p>${script('audio', `media/${name}`)}`,
+        );
+        const extra = Array.from({ length: MAX_ARTIFACT_PAGE_MEDIA }, (_, i) =>
+          imageFile(
+            `extra-${i}.mp3`,
+            Buffer.concat([MP3, Buffer.from(`${i}`)]),
+          ),
+        );
+
+        const result = await patched(
+          1,
+          'see',
+          extra.map((path) => `<audio src="${path}"></audio>`).join(''),
+        );
+
+        expect(result.ok).toBe(false);
+        expect(!result.ok && result.reason).toContain(
+          `more than ${MAX_ARTIFACT_PAGE_MEDIA} audio or video files`,
+        );
+      });
+
+      it('does not read a file a script string names that its page never stored', async () => {
+        const key = keyOf(await publish({ id: 'tour', html: '<p>see</p>' }));
+        const other = imageFile('other.mp3', MP3);
+        const text = script('audio', other);
+
+        const result = await patched(1, 'see', `see${text}`);
+
+        expect(result.ok).toBe(true);
+        expect(store.read(RUN, 'tour', 2, key)).toBe(`<p>see${text}</p>`);
+        expect(existsSync(join(root, RUN, 'tour', 'media'))).toBe(false);
+      });
+    });
+
     type Copying = {
       copyMedia: (...args: unknown[]) => Promise<unknown>;
     };
@@ -837,7 +1031,7 @@ describe('ArtifactStoreService', () => {
       const song = imageFile('song.mp3', MP3);
       await publish({
         id: 'tour',
-        html: `<audio src="${song}"></audio><p>one</p>`,
+        html: `<audio src="${song}"></audio><p>Opening line</p>`,
       });
       rmSync(song);
       rmSync(join(root, RUN, 'tour', 'media', `${sha256(MP3)}.mp3`));
@@ -847,7 +1041,13 @@ describe('ArtifactStoreService', () => {
         title: 'Plan',
         patch: {
           baseVersion: 1,
-          edits: [{ oldString: 'one', newString: 'two', replaceAll: false }],
+          edits: [
+            {
+              oldString: 'Opening line',
+              newString: 'Closing line',
+              replaceAll: false,
+            },
+          ],
         },
       });
 
@@ -1107,6 +1307,161 @@ describe('ArtifactStoreService', () => {
     });
   });
 
+  describe('component format', () => {
+    const metaOf = (id = 'plan') =>
+      JSON.parse(readFileSync(join(root, RUN, id, 'meta.json'), 'utf8')) as {
+        formatFrom?: number;
+      };
+    const edits = (baseVersion: number, oldString: string, newString: string) =>
+      store.publish(RUN, {
+        id: 'plan',
+        title: 'Plan',
+        patch: {
+          baseVersion,
+          edits: [{ oldString, newString, replaceAll: false }],
+        },
+      });
+    /** A page as an older build left it: every version legacy. */
+    const legacyPage = async (html: string): Promise<string> => {
+      const first = await publish({ id: 'plan', html });
+      if (!first.ok) {
+        throw new Error(first.reason);
+      }
+      const path = join(root, RUN, 'plan', 'meta.json');
+      const { formatFrom: _dropped, ...meta } = metaOf();
+      writeFileSync(path, JSON.stringify(meta));
+      return first.stored.key;
+    };
+
+    it('starts the component format at the first whole publish and keeps it on later versions and edits', async () => {
+      const first = await publish({ id: 'plan', html: '<p>one</p>' });
+      await publish({ id: 'plan', html: '<p>two</p>' });
+      const edited = await edits(2, 'two', 'three');
+
+      expect(edited.ok).toBe(true);
+      expect(metaOf().formatFrom).toBe(1);
+      const key = first.ok ? first.stored.key : '';
+      for (const version of [1, 2, 3]) {
+        expect(store.format(RUN, 'plan', key, version)).toBe('components');
+      }
+    });
+
+    it('checks no edit of a page published before the set, and starts the format at its next whole publish', async () => {
+      const key = await legacyPage('<p>one</p>');
+
+      const edited = await edits(
+        1,
+        '<p>one</p>',
+        '<div style="color:red">one</div>',
+      );
+      expect(edited.ok && edited.stored.markup).toBeNull();
+      expect(metaOf().formatFrom).toBeUndefined();
+      expect(store.format(RUN, 'plan', key, 2)).toBe('legacy');
+
+      const whole = await publish({ id: 'plan', html: '<div>two</div>' });
+      expect(whole.ok && whole.stored.markup?.warnings).toHaveLength(1);
+      expect(metaOf().formatFrom).toBe(3);
+      expect(store.format(RUN, 'plan', key, 2)).toBe('legacy');
+      expect(store.format(RUN, 'plan', key, 3)).toBe('components');
+    });
+
+    it('publishes markup outside the set as written, warns on it, and names what the version before had too', async () => {
+      const html =
+        '<div style="display:grid;grid-template-columns:1fr 1fr 1fr"><p>a</p></div>\n<table><tr><td>1</td></tr></table>';
+      const first = await publish({ id: 'plan', html });
+      expect(first.ok).toBe(true);
+      if (!first.ok) {
+        return;
+      }
+      expect(store.read(RUN, 'plan', 1, first.stored.key)).toBe(html);
+      expect(first.stored.markup).toMatchObject({
+        previousVersion: null,
+        carried: [],
+        warnings: [
+          {
+            line: 1,
+            rule: 'layout-container',
+            replacement: '<g-grid cols="3">…</g-grid>',
+          },
+          { line: 2, rule: 'bare-table' },
+        ],
+      });
+
+      const fixed = await edits(
+        1,
+        '<table><tr><td>1</td></tr></table>',
+        '<g-table><table><tr><td>1</td></tr></table></g-table>',
+      );
+
+      expect(fixed.ok && fixed.stored.markup).toMatchObject({
+        previousVersion: 1,
+        carried: [1],
+        warnings: [{ rule: 'layout-container' }],
+      });
+    });
+
+    describe('a previous version nested past where a browser stops nesting', () => {
+      const DEEP = '<div>'.repeat(40_000);
+      const deepFirstVersion = async (): Promise<void> => {
+        const first = await publish({ id: 'plan', html: '<p>one</p>' });
+        expect(first.ok).toBe(true);
+        writeFileSync(join(root, RUN, 'plan', 'v1.html'), `${DEEP}one`);
+      };
+
+      it('is not parsed again by an edit that flattens it, which compares nothing with it', async () => {
+        await deepFirstVersion();
+        const started = performance.now();
+
+        const flattened = await edits(1, DEEP, '<p>');
+
+        expect(performance.now() - started).toBeLessThan(2000);
+        expect(flattened.ok).toBe(true);
+        expect(flattened.ok && flattened.stored.markup).toMatchObject({
+          previousVersion: null,
+          carried: [],
+          warnings: [],
+        });
+      });
+
+      it('is not parsed again by a whole page published over it', async () => {
+        await deepFirstVersion();
+        const started = performance.now();
+
+        const whole = await publish({ id: 'plan', html: '<p>two</p>' });
+
+        expect(performance.now() - started).toBeLessThan(2000);
+        expect(whole.ok).toBe(true);
+        expect(whole.ok && whole.stored.markup).toMatchObject({
+          previousVersion: null,
+          carried: [],
+        });
+      });
+
+      it('still refuses an edit that leaves the page that deep, as a published page is', async () => {
+        await deepFirstVersion();
+
+        const result = await edits(1, 'one', 'two');
+
+        expect(result.ok).toBe(false);
+        expect(!result.ok && result.reason).toContain(
+          'nests tags more than 512 levels deep',
+        );
+      });
+    });
+
+    it('counts a g-custom block and leaves what is inside it unchecked', async () => {
+      const result = await publish({
+        id: 'plan',
+        html: '<g-section><p>a</p></g-section><g-custom><div style="display:flex"><svg></svg></div></g-custom>',
+      });
+
+      expect(result.ok && result.stored.markup).toMatchObject({
+        warnings: [],
+        customBlocks: 1,
+      });
+    });
+  });
+
   describe('patch', () => {
     const edit = (
       oldString: string,
@@ -1149,6 +1504,13 @@ describe('ArtifactStoreService', () => {
           title: 'Plan',
           key,
           kind: null,
+          markup: {
+            warnings: [],
+            customBlocks: 0,
+            customShare: 0,
+            previousVersion: 1,
+            carried: [],
+          },
         },
       });
       expect(store.read(RUN, 'plan', 2, key)).toBe(
@@ -1515,6 +1877,48 @@ describe('ArtifactStoreService', () => {
           `images/${name} is no longer stored with this page`,
         ),
       });
+    });
+
+    it('carries over an edit a picture its version stored for a path in a script string, and reads nothing for it', async () => {
+      const bytes = pngNamed('gallery');
+      const shot = imageFile('gallery.png', bytes);
+      const name = `${sha256(bytes)}.png`;
+      const key = await keyOf(`<p>see</p><img src="${shot}">`);
+      const script = (path: string) =>
+        `<script>box.innerHTML = '<img src="${path}">';</script>`;
+      writeFileSync(
+        join(root, RUN, 'plan', 'v1.source.html'),
+        `<p>see</p>${script(shot)}`,
+      );
+      writeFileSync(
+        join(root, RUN, 'plan', 'v1.html'),
+        `<p>see</p>${script(`images/${name}`)}`,
+      );
+      rmSync(shot);
+
+      const first = await patch(1, [edit('see', 'look')]);
+      const second = await patch(2, [edit('look', 'watch')]);
+
+      expect(first.ok && second.ok).toBe(true);
+      expect(store.read(RUN, 'plan', 2, key)).toBe(
+        `<p>look</p>${script(`images/${name}`)}`,
+      );
+      expect(store.read(RUN, 'plan', 3, key)).toBe(
+        `<p>watch</p>${script(`images/${name}`)}`,
+      );
+      expect(readdirSync(join(root, RUN, 'plan', 'images'))).toEqual([name]);
+    });
+
+    it('does not read a file a script string names that its page never stored', async () => {
+      const key = await keyOf('<p>see</p>');
+      const other = imageFile('other.png', pngNamed('other'));
+      const script = `<script>box.innerHTML = '<img src="${other}">';</script>`;
+
+      const result = await patch(1, [edit('see', `see${script}`)]);
+
+      expect(result.ok).toBe(true);
+      expect(store.read(RUN, 'plan', 2, key)).toBe(`<p>see${script}</p>`);
+      expect(existsSync(join(root, RUN, 'plan', 'images'))).toBe(false);
     });
 
     it('ignores a picture map entry that is not a stored picture name', async () => {

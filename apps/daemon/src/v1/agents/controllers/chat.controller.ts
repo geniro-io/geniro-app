@@ -35,6 +35,7 @@ import type {
   ChatTotalsResponse,
   ChatUploadWire,
   ItemWire,
+  LocalFileWire,
   LocalImageWire,
   RunArtifactsWire,
   RunOutcomesWire,
@@ -79,6 +80,8 @@ import {
   ItemDto,
   KeepRecommendationsDto,
   ListChatsQueryDto,
+  LocalFileDto,
+  LocalFileQueryDto,
   LocalImageDto,
   LocalImageQueryDto,
   NamedPathsDto,
@@ -135,6 +138,7 @@ import { ChatTeamNotesService } from '../services/chat-team-notes.service';
 import { ChatTimelineService } from '../services/chat-timeline.service';
 import { ChatUploadStoreService } from '../services/chat-upload-store.service';
 import { ChatWaterfallService } from '../services/chat-waterfall.service';
+import { LocalFileService } from '../services/local-file.service';
 import { LocalImageService } from '../services/local-image.service';
 import { MonitorStopNotes } from '../services/monitor-stop-notes.service';
 import { RecommendationsApplyService } from '../services/recommendations-apply.service';
@@ -168,6 +172,7 @@ export class ChatController {
     private readonly chatExport: ChatExportService,
     private readonly history: ChatHistoryService,
     private readonly localImages: LocalImageService,
+    private readonly localFiles: LocalFileService,
     private readonly metrics: ChatMetricsService,
     private readonly search: ChatSearchService,
     private readonly namedPaths: RunNamedPathsService,
@@ -810,6 +815,24 @@ export class ChatController {
     @Query() query: LocalImageQueryDto,
   ): Promise<LocalImageWire> {
     return this.localImages.read(runId, query.path);
+  }
+
+  /**
+   * A local file a link in the transcript names, for the file viewer: its text
+   * at once inside the run's folders, else only after the user confirms (the
+   * `confirm` token an earlier answer gave). `LocalFileService` holds the rules.
+   */
+  @Get(':runId/file')
+  @ApiOperation({ operationId: 'readLocalFile' })
+  @ZodResponse({ status: 200, type: LocalFileDto })
+  readLocalFile(
+    @Param('runId') runId: string,
+    @Query() query: LocalFileQueryDto,
+  ): Promise<LocalFileWire> {
+    return this.localFiles.readForRun(runId, query.path, {
+      confirm: query.confirm,
+      head: query.head,
+    });
   }
 
   /**

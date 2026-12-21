@@ -1390,6 +1390,40 @@ describe('DaemonSupervisor — start() is safe to call on a daemon it already ho
     expect(h.child.signals[0]).toBe('SIGTERM');
   });
 
+  it('waits for its OWN daemon that is shutting down, then starts a new one', async () => {
+    // A Retry pressed while the daemon is still draining its stop: it would
+    // fail with "not answering" and need a second press.
+    let answering = true;
+    let exited = false;
+    const h = harness({
+      pidfile: null,
+      healthy: () => answering,
+      alive: () => !exited,
+      graceMs: 1_000,
+    });
+    await h.supervisor.start();
+    answering = false;
+
+    const retry = h.supervisor.start();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    exited = true;
+    h.child.exitCode = 0;
+    h.child.emit('exit', 0, null);
+    h.child.exitCode = null;
+    answering = true;
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    exited = false;
+
+    const handle = await retry;
+    expect(handle).toBe(h.supervisor.getHandle());
+    expect(h.spawned).toHaveLength(2);
+    expect(h.child.signals).toEqual([]);
+  });
+
   it('stops calling an adopted daemon that no longer answers CONNECTED, even when nothing can replace it', async () => {
     // Alive, silent, and not provably someone else — the start fails closed,
     // and the handle it held must not go on being reported as a connection.

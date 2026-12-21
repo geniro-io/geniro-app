@@ -206,12 +206,16 @@ export class FlagBroker extends HostSinkBroker<FlagSink> {
       minutesLost: input.minutesLost,
       summary: redactSecrets(input.summary),
       detail: input.detail === null ? null : redactSecrets(input.detail),
+      instructionSource: input.instructionSource,
+      sourceRef:
+        input.sourceRef === null ? null : redactSecrets(input.sourceRef),
     });
     const handle = await this.insertWithFreshHandle(flag, em);
     return {
       status: 'recorded',
       handle,
       flagsLeft: AGENT_FLAGS_PER_CONVERSATION - raised.conversation.length - 1,
+      instructionSource: input.instructionSource,
     };
   }
 

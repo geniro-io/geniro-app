@@ -4,14 +4,16 @@ import {
   GitCompare,
   GitPullRequest,
   Mail,
-  MessageSquare,
   NotebookPen,
   Workflow as WorkflowIcon,
 } from 'lucide-react';
 import { useContext, useRef, useState } from 'react';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
-import { pullRequestRepositoryKey } from '../../shared/pull-request-ref';
+import {
+  pullRequestLabel,
+  pullRequestRepositoryKey,
+} from '../../shared/pull-request-ref';
 import type {
   OpenMonitor,
   PullRequestOutcome,
@@ -44,6 +46,11 @@ import {
   ThreadPullRequestChip,
 } from './pull-request-row';
 import { formatClockTime, formatRelativeTime } from './relative-time';
+import {
+  type CommentCounts,
+  commentsPhrase,
+  ReviewCommentsMark,
+} from './review-comments-mark';
 import { pullRequestOutcomeKey } from './run-outcome';
 import {
   RunStatusIcon,
@@ -87,8 +94,7 @@ import { teamNoteSubjectLabels } from './team-note-subject';
 import { waitingMessageReasonWords } from './thread-message-payload';
 import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
-import type { HostReading } from './use-changes-source';
-import { unsentCommentsPhrase } from './use-review-comments';
+import type { ChangesReading } from './use-changes-source';
 import { useSteadyShells } from './use-steady-shells';
 import { shelfThreadPullRequests } from './use-thread-pull-requests';
 import { WorkflowChip, workflowShellStatus } from './workflow-block';
@@ -305,6 +311,14 @@ export function formatContinueTime(at: number, now: number): string {
  * whenever a promise is made, kept or called off — so the chip goes away the
  * moment the continue happens, and survives a reload and a daemon restart.
  */
+/** What one promised continue picks up: each agent's own turn, then each call. */
+export function resetWakeSubjects(wake: RunResetWake): string[] {
+  return [
+    ...wake.members.map((member) => `${member.name}'s turn`),
+    ...wake.callIds,
+  ];
+}
+
 export function ResetWakeChip({
   wakes,
   onCancel,
@@ -321,13 +335,13 @@ export function ResetWakeChip({
   }
   const next = Math.min(...wakes.map((wake) => wake.continuesAt));
   const at = formatContinueTime(next, now);
-  const callIds = wakes.flatMap((wake) => wake.callIds);
+  const subjects = wakes.flatMap(resetWakeSubjects);
   return (
     <HoverPopover
       slot="reset-wake"
       openOn="click"
-      label={`geniro continues ${callIds.join(', ')} at ${at}, when the usage limit resets`}
-      title={`Continues at ${at}, when the usage limit resets`}
+      label={`Geniro continues ${subjects.join(', ')} at ${at}, right after the usage limit resets`}
+      title={`Continues at ${at}, right after the usage limit resets`}
       panelLabel="Continue after the usage limit"
       side="top"
       align="start"
@@ -342,14 +356,17 @@ export function ResetWakeChip({
       }>
       {(close) => (
         <div className="flex flex-col gap-2 p-3 text-xs">
-          {wakes.map((wake) => (
-            <p key={wake.instant} className="text-foreground">
-              {wake.callIds.join(', ')} stopped at the usage limit (resets{' '}
-              {wake.resetsAt}). geniro continues{' '}
-              {wake.callIds.length === 1 ? 'it' : 'them'} at{' '}
-              {formatContinueTime(wake.continuesAt, now)}.
-            </p>
-          ))}
+          {wakes.map((wake) => {
+            const stopped = resetWakeSubjects(wake);
+            return (
+              <p key={wake.instant} className="text-foreground">
+                {stopped.join(', ')} stopped at the usage limit, which resets at{' '}
+                {formatContinueTime(wake.instant, now)}. Geniro continues{' '}
+                {stopped.length === 1 ? 'it' : 'them'} right after, at{' '}
+                {formatContinueTime(wake.continuesAt, now)}.
+              </p>
+            );
+          })}
           <Button
             type="button"
             size="sm"
@@ -389,31 +406,33 @@ export function ResetWakeChip({
  * to stay reachable: this row is a row of what EXISTS, so an empty folder is
  * said by the chip's absence, exactly as a thread with no pull requests is.
  */
+const NO_COMMENTS: CommentCounts = { drafts: 0, sent: 0 };
+
 export function FolderChangesChip({
-  summary,
-  truncated = false,
-  unsentComments = 0,
-  host = null,
+  reading,
+  comments = NO_COMMENTS,
   onOpen,
 }: {
-  summary: ChangesSummary | null;
-  /** More files changed than were read, so every figure here is a floor. */
-  truncated?: boolean;
-  /** Review comments written on these changes and not sent to the agent yet. */
-  unsentComments?: number;
-  host?: HostReading | null;
+  reading: ChangesReading | null;
+  /** The open review comments on these changes: drafts not sent to the agent yet, and those sent. */
+  comments?: CommentCounts;
   onOpen: () => void;
 }): React.JSX.Element | null {
-  const figures = host === null ? summary : host.summary;
-  const note = host?.note ?? null;
-  const floor = host === null ? truncated : host.partial;
-  if (note === null && (figures === null || figures.files === 0)) {
+  const figures = reading?.summary ?? null;
+  const note = reading?.note ?? null;
+  if (
+    reading === null ||
+    (note === null && (figures === null || figures.files === 0))
+  ) {
     return null;
   }
+  const floor = reading.partial;
   const noun = figures?.files === 1 ? 'file' : 'files';
   const lines =
     figures === null ? null : linesPhrase(figures.added, figures.removed);
-  const label = `${changesSentence(figures, floor, host !== null)}${lines === null ? '' : `, ${lines}`}${unsentComments > 0 ? `, ${unsentCommentsPhrase(unsentComments)}` : ''} — open the list${note === null ? '' : `. ${note}`}`;
+  const parts =
+    reading.parts.length === 0 ? '' : `\n${reading.parts.join('\n')}`;
+  const label = `${changesSentence(figures, floor, reading)}${lines === null ? '' : `, ${lines}`}${comments.drafts + comments.sent > 0 ? `, ${commentsPhrase(comments)}` : ''} — open the list${note === null ? '' : `. ${note}`}${parts}`;
   return (
     <button
       type="button"
@@ -423,7 +442,7 @@ export function FolderChangesChip({
       onClick={onOpen}
       className={shelfChip({
         role: 'counter',
-        tone: unsentComments > 0 ? 'attention' : 'neutral',
+        tone: comments.drafts > 0 ? 'attention' : 'neutral',
         className: 'shrink-0',
       })}>
       <GitCompare aria-hidden="true" className="size-3.5 shrink-0" />
@@ -442,17 +461,11 @@ export function FolderChangesChip({
           />
         </>
       )}
-      {unsentComments > 0 ? (
-        <span
-          data-slot="folder-changes-unsent"
-          className="flex shrink-0 items-center gap-[3px] whitespace-nowrap tabular-nums">
-          <MessageSquare
-            aria-hidden="true"
-            className="size-3.5 shrink-0 text-attention"
-          />
-          {unsentComments} not sent
-        </span>
-      ) : null}
+      <ReviewCommentsMark
+        counts={comments}
+        slot="folder-changes-comments"
+        size="header"
+      />
     </button>
   );
 }
@@ -460,14 +473,21 @@ export function FolderChangesChip({
 function changesSentence(
   figures: ChangesSummary | null,
   floor: boolean,
-  fromPullRequests: boolean,
+  reading: ChangesReading,
 ): string {
+  const requests = `${reading.noun}${reading.pullRequests === 1 ? '' : 's'}`;
   if (figures === null) {
-    return 'The changes of this thread’s pull requests are not counted';
+    return `The changes of this thread’s ${requests} are not counted`;
   }
   const count = `${figures.files} ${figures.files === 1 ? 'file' : 'files'}`;
-  if (fromPullRequests) {
-    return `${floor ? 'At least ' : ''}${count} changed in this thread’s pull requests`;
+  if (reading.pullRequests > 0) {
+    const where =
+      reading.folders > 0
+        ? 'in this thread’s work'
+        : reading.pullRequests === 1
+          ? `in this thread’s ${requests}`
+          : `in this thread’s ${reading.pullRequests} ${requests}`;
+    return `${floor ? 'At least ' : ''}${count} changed ${where}`;
   }
   return floor
     ? `More than ${figures.files} files changed since this chat started, and the line counts cover only those`
@@ -493,6 +513,8 @@ export interface PullRequestGroup {
   /** The thread's own status beside its name, in the words its chat header and command center card use — so its pull requests' CI is not read as the thread's state. */
   status?: ThreadStatusReading | null;
   results: readonly PullRequestRefResult[];
+  /** A team run's group, whose review goes through the team's route. */
+  teamRun?: boolean;
 }
 
 const isOpenPullRequest = (row: PullRequestRefResult): boolean =>
@@ -509,11 +531,19 @@ function openFirst(
 
 function PullRequestListChip({
   results,
+  onOpen,
   children,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens. */
+  onOpen?: () => void;
   children: (close: () => void, showRepo: boolean) => React.ReactNode;
 }): React.JSX.Element {
+  const reportOpen = useLatestCallback((opened: boolean): void => {
+    if (opened) {
+      onOpen?.();
+    }
+  }, []);
   const open = results.filter(isOpenPullRequest).length;
   const count = `${results.length} ${results.length === 1 ? 'pull request' : 'pull requests'}`;
   const summary = open === 0 ? count : `${count} · ${open} open`;
@@ -523,6 +553,7 @@ function PullRequestListChip({
     <HoverPopover
       slot="thread-pull-requests"
       openOn="click"
+      onOpenChange={reportOpen}
       label={`${summary} — show the list`}
       title={`Pull requests · ${open} open of ${results.length}`}
       panelLabel="Pull requests"
@@ -572,8 +603,12 @@ export function ThreadPullRequestChips({
   results,
   outcomes = new Map(),
   groups,
+  onReview,
+  onOpen,
 }: {
   results: readonly PullRequestRefResult[];
+  /** Told each time the list opens, to read the states again. */
+  onOpen?: () => void;
   /** The thread's newest recorded outcome per pull request, as the daemon states it. */
   outcomes?: ReadonlyMap<string, PullRequestOutcome>;
   /**
@@ -582,13 +617,17 @@ export function ThreadPullRequestChips({
    * its threads opened. Empty groups are left out.
    */
   groups?: readonly PullRequestGroup[];
+  /** Opens the review screen on one pull request of a group. */
+  onReview?: (group: PullRequestGroup, result: PullRequestRefResult) => void;
 }): React.JSX.Element | null {
   const runId = useContext(ThreadUiMemoryContext);
   if (groups !== undefined) {
     const shown = groups.filter((group) => group.results.length > 0);
     return shown.length === 0 ? null : (
-      <PullRequestListChip results={shown.flatMap((group) => group.results)}>
-        {(_close, showRepo) => (
+      <PullRequestListChip
+        results={shown.flatMap((group) => group.results)}
+        onOpen={onOpen}>
+        {(close, showRepo) => (
           <div className="flex max-h-[26rem] flex-col gap-3 overflow-y-auto overscroll-contain px-0.5">
             {shown.map((group) => {
               const open = group.results.filter(isOpenPullRequest).length;
@@ -621,13 +660,43 @@ export function ThreadPullRequestChips({
                     </span>
                   </SectionLabel>
                   <div className="flex flex-col gap-0.5">
-                    {openFirst(group.results).map((result) => (
-                      <PullRequestListRow
-                        key={result.ref.url}
-                        result={result}
-                        showRepo={showRepo}
-                      />
-                    ))}
+                    {openFirst(group.results).map((result) =>
+                      onReview === undefined ? (
+                        <PullRequestListRow
+                          key={result.ref.url}
+                          result={result}
+                          showRepo={showRepo}
+                        />
+                      ) : (
+                        <div
+                          key={result.ref.url}
+                          className="flex min-w-0 items-center gap-0.5">
+                          <div className="min-w-0 flex-1">
+                            <PullRequestListRow
+                              result={result}
+                              showRepo={showRepo}
+                            />
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            data-slot="pull-request-review"
+                            aria-label={`Review the changes of ${pullRequestLabel(result.ref, true)}`}
+                            title="Review changes"
+                            className="max-sm:size-[40px]"
+                            onClick={() => {
+                              close();
+                              onReview(group, result);
+                            }}>
+                            <GitCompare
+                              aria-hidden="true"
+                              className="size-3.5"
+                            />
+                          </Button>
+                        </div>
+                      ),
+                    )}
                   </div>
                 </section>
               );
@@ -653,7 +722,7 @@ export function ThreadPullRequestChips({
     );
   }
   return (
-    <PullRequestListChip results={results}>
+    <PullRequestListChip results={results} onOpen={onOpen}>
       {(close, showRepo) => (
         <>
           <div className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain">
@@ -982,12 +1051,18 @@ export function TaskListChip({
   if (total === 0) {
     return null;
   }
+  const lists = groups === undefined || groups.length < 2 ? 0 : groups.length;
+  const across = lists === 0 ? '' : ` across ${lists} task lists`;
   return (
     <HoverPopover
       slot="open-tasks"
       openOn="click"
-      label={`${done} of ${total} ${total === 1 ? 'task' : 'tasks'} done`}
-      title={`Tasks · ${done} of ${total} done`}
+      label={`${done} of ${total} ${total === 1 ? 'task' : 'tasks'} done${across}`}
+      title={
+        lists === 0
+          ? `Tasks · ${done} of ${total} done`
+          : `Tasks of every agent · ${done} of ${total} done${across}`
+      }
       panelLabel="Task list"
       side="top"
       align="end"
@@ -1006,7 +1081,10 @@ export function TaskListChip({
           <TaskCount done={done} total={total} />
         </StatusFigure>
       }>
-      <ShelfPanelHeader title="Tasks" summary={`${done} of ${total} done`} />
+      <ShelfPanelHeader
+        title={lists === 0 ? 'Tasks' : 'Tasks of every agent'}
+        summary={`${done} of ${total} done${lists === 0 ? '' : ` · ${lists} lists`}`}
+      />
       {groups === undefined ? (
         <TaskScrollRows tasks={tasks} live={live} />
       ) : (
@@ -1223,7 +1301,7 @@ function WaitingMessageRow({
           variant="ghost"
           size="sm"
           className="shrink-0"
-          disabled={removing}
+          busy={removing}
           onClick={() => void remove()}>
           Remove
         </Button>

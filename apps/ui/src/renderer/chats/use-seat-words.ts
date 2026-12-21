@@ -1,12 +1,11 @@
 import { useContext } from 'react';
 
 import { CLI_KINDS } from '../../shared/contracts';
-import { agentDisplayName, AgentIdentityContext } from '../agent-identity';
+import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import type { DaemonApis } from '../daemon-api';
-import { modelDisplayName } from './model-options';
-import { useAgentModels } from './use-agent-models';
+import { useModelDisplayName } from './use-model-display-name';
 
-/** "CLI · model" as the team page names them: the CLI's display name, then the model's label from that CLI's own listing. */
+/** "CLI · model" in a line of words: the CLI's short name, then the model as the composer's model menu names it. */
 export function useSeatWords(
   agentsApi: DaemonApis['agents'] | null,
   agent: string | null,
@@ -14,11 +13,8 @@ export function useSeatWords(
 ): string {
   const identities = useContext(AgentIdentityContext);
   const kind = CLI_KINDS.find((one) => one === agent) ?? null;
-  const { models } = useAgentModels(agentsApi, kind);
-  return [
-    agent === null ? null : agentDisplayName(identities, agent),
-    model === null ? null : modelDisplayName(models, model),
-  ]
+  const modelName = useModelDisplayName(agentsApi, kind, model);
+  return [agent === null ? null : agentShortName(identities, agent), modelName]
     .filter((part): part is string => part !== null && part !== '')
     .join(' · ');
 }

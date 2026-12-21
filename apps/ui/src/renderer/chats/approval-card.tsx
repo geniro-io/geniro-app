@@ -31,6 +31,7 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { type OptionArity, OptionList } from '../components/ui/option-list';
 import { Row, RowText } from '../components/ui/row';
 import { Tag } from '../components/ui/tag';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { AttachmentStrip } from './attachment-strip';
 import { plainMarkdownText } from './brief-text';
@@ -44,6 +45,7 @@ import {
   projectInstructionsCardOf,
   UnifiedDiff,
 } from './diff-view';
+import { ExpiredNote } from './expired-note';
 import {
   BROWSER_HOST_CARD,
   isProposedChange,
@@ -1078,7 +1080,7 @@ function QuestionCard({
                 <div
                   role="tablist"
                   aria-label="Questions"
-                  className="flex flex-wrap gap-[4px] pb-[6px]">
+                  className="flex flex-wrap gap-[4px] pb-[6px] max-sm:gap-y-[16px] max-sm:pt-[8px]">
                   {questions.map((q, qi) => {
                     const selected = qi === activeIndex;
                     const answered = answerAt(qi).length > 0;
@@ -1115,6 +1117,7 @@ function QuestionCard({
                         onClick={() => setActiveTab(qi)}
                         className={cn(
                           'inline-flex h-[24px] cursor-pointer items-center gap-[5px] rounded-full px-[9px] text-[12px] font-medium whitespace-nowrap focus-outline',
+                          PHONE_TOUCH_REACH_TALL_CLASS,
                           selected
                             ? 'bg-accent text-foreground'
                             : 'text-muted-foreground is-hover:text-foreground',
@@ -1135,7 +1138,7 @@ function QuestionCard({
                   data-slot="question-card-panel"
                   className="flex flex-col gap-1.5">
                   <div data-slot="question-card-question">
-                    <MarkdownContent content={active.question} />
+                    <MarkdownContent content={active.question} barePictures />
                   </div>
                   {/* Under the question and ABOVE the options, where a settled card
               already draws them: a preview is the explanation the choice rests
@@ -1255,7 +1258,7 @@ function QuestionCard({
                   <div
                     key={`${qi}-${q.question}`}
                     className="flex flex-col gap-1.5">
-                    <MarkdownContent content={q.question} />
+                    <MarkdownContent content={q.question} barePictures />
                     <OptionPreviews previews={q.previews} />
                     {settled && q.options.length > 0 ? (
                       <OptionList
@@ -1276,9 +1279,7 @@ function QuestionCard({
                 ))
               )}
               {expired && verdict === null ? (
-                <p className="text-xs text-muted-foreground">
-                  ⏱ expired — the turn ended before an answer
-                </p>
+                <ExpiredNote className="text-xs text-muted-foreground" />
               ) : sending ? (
                 <p className="text-xs text-muted-foreground">Sending…</p>
               ) : verdict === null ? (

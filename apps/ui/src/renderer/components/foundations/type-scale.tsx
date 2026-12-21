@@ -57,7 +57,7 @@ const TYPE_ROLES: readonly TypeRole[] = [
     label: 'Meta',
     spec: '12 / 400',
     className: 'type-meta',
-    sample: 'claude · completed · 1h',
+    sample: 'Claude · completed · 1h',
   },
   {
     label: 'Code, paths',

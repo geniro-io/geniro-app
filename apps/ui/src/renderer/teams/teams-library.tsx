@@ -10,8 +10,11 @@ import { LIBRARY_GRID_CLASS } from '../components/library-card';
 import { DataState } from '../components/load-state';
 import { PAGE_BODY_SCROLL, PageHeader } from '../components/page-header';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { ProjectTargetRef } from '../projects/use-projects';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { targetOf } from '../tasks/task-target';
 import { TeamCard, type TeamDefault } from './team-card';
 
@@ -51,6 +54,7 @@ export function TeamsLibrary({
 }): React.JSX.Element {
   const defaultsOf = useMemo(() => defaultsByTeam(projects ?? []), [projects]);
   const hasTeams = summaries === null || summaries.length > 0;
+  const macOnly = isRemoteRuntime();
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader
@@ -61,10 +65,20 @@ export function TeamsLibrary({
             <Button
               type="button"
               variant="ghost"
-              className="gap-[6px] max-sm:size-[34px] max-sm:px-0"
+              className={
+                macOnly
+                  ? 'gap-[6px] max-sm:h-touch max-sm:px-[10px]'
+                  : cn('gap-[6px] max-sm:px-0', PHONE_TOUCH_TILE_CLASS)
+              }
+              disabled={macOnly}
               onClick={onImport}>
               <Upload aria-hidden="true" className="size-[14px] shrink-0" />
-              <span className="max-sm:sr-only">Import</span>
+              <span className={macOnly ? undefined : 'max-sm:sr-only'}>
+                Import
+              </span>
+              {macOnly ? (
+                <span className="text-muted-foreground">{ON_YOUR_MAC}</span>
+              ) : null}
             </Button>
             {hasTeams ? <NewTeamButton onNew={onNew} iconOnPhone /> : null}
           </>
@@ -126,7 +140,8 @@ function NewTeamButton({
       type="button"
       className={cn(
         'gap-[6px] rounded-control',
-        iconOnPhone && 'max-sm:size-[34px] max-sm:rounded-full max-sm:px-0',
+        iconOnPhone && 'max-sm:rounded-full max-sm:px-0',
+        iconOnPhone && PHONE_TOUCH_TILE_CLASS,
       )}
       onClick={onNew}>
       <Plus aria-hidden="true" className="size-[14px] shrink-0" />

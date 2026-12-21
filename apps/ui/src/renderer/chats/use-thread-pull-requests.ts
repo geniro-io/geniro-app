@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type {
-  ChangesPullRequest,
-  PullRequestInfo,
-  PullRequestRef,
-  PullRequestRefResult,
+import {
+  type ChangesPullRequest,
+  MAX_PULL_REQUEST_REFS,
+  type PullRequestInfo,
+  type PullRequestRef,
+  type PullRequestRefResult,
 } from '../../shared/contracts';
 import type { PullRequestRef as ParsedPullRequestRef } from '../../shared/pull-request-ref';
 import {
@@ -83,6 +84,8 @@ export interface ThreadPullRequestStore {
   byKey: ReadonlyMap<string, PullRequestRefResult>;
   /** Re-ask now: a thread has just opened one, or the user pressed refresh. */
   refresh: () => void;
+  /** Re-ask unless the last read is younger than {@link VISIBLE_REFRESH_TTL_MS}: a list of them was just opened. */
+  refreshIfStale: () => void;
 }
 
 export function useThreadPullRequests(
@@ -138,25 +141,43 @@ export function useThreadPullRequests(
       }
       const generation = issued.current + 1;
       issued.current = generation;
-      try {
-        const results = await window.geniro.getPullRequestsByRef(wanted);
-        // Last to RESOLVE is not last to be asked for: a refresh fired while a
-        // slower read is in flight must not have the older answer land second.
-        if (issued.current !== generation) {
-          return;
-        }
-        readAt.current = Date.now();
-        setByKey((previous) => {
-          const next = new Map(previous);
-          for (const result of results) {
-            next.set(keyOf(result.ref), result);
-          }
-          return next;
-        });
-      } catch {
-        // One failed resolve costs this pass and nothing else — the next focus,
-        // or the next thread to open a pull request, asks again.
+      const parts: PullRequestRef[][] = [];
+      for (let at = 0; at < wanted.length; at += MAX_PULL_REQUEST_REFS) {
+        parts.push(wanted.slice(at, at + MAX_PULL_REQUEST_REFS));
       }
+      const answers = await Promise.all(
+        parts.map((part) =>
+          Promise.resolve()
+            .then(() => window.geniro.getPullRequestsByRef(part))
+            .then(
+              (results) => ({ results, failed: false }),
+              () => ({
+                results: part.map((ref): PullRequestRefResult => ({
+                  ref,
+                  pullRequest: null,
+                  unread: 'failed',
+                })),
+                failed: true,
+              }),
+            ),
+        ),
+      );
+      if (issued.current !== generation) {
+        return;
+      }
+      readAt.current = Date.now();
+      setByKey((previous) => {
+        const next = new Map(previous);
+        for (const { results, failed } of answers) {
+          for (const result of results) {
+            const key = keyOf(result.ref);
+            if (!failed || !next.has(key)) {
+              next.set(key, keptOver(next.get(key), result));
+            }
+          }
+        }
+        return next;
+      });
     },
     [],
   );
@@ -164,6 +185,15 @@ export function useThreadPullRequests(
   useEffect(() => {
     void read(refs);
   }, [refs, read]);
+
+  const notFound = refs
+    .filter((ref) => byKey.get(keyOf(ref))?.unread === 'not-found')
+    .map(keyOf)
+    .join('\n');
+  const polled = useMemo(() => {
+    const skipped = new Set(notFound.split('\n'));
+    return refs.filter((ref) => !skipped.has(keyOf(ref)));
+  }, [refs, notFound]);
 
   useEffect(() => {
     // Returning to the window is when the answer may have changed: a pull
@@ -176,7 +206,7 @@ export function useThreadPullRequests(
       ) {
         return;
       }
-      void read(refs);
+      void read(polled);
     };
     window.addEventListener('focus', onReturn);
     document.addEventListener('visibilitychange', onReturn);
@@ -184,11 +214,15 @@ export function useThreadPullRequests(
       window.removeEventListener('focus', onReturn);
       document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [refs, read]);
+  }, [polled, read]);
 
-  const polling = refs.some((ref) => {
+  const polling = polled.some((ref) => {
     const answered = byKey.get(keyOf(ref));
-    return answered === undefined || answered.pullRequest?.state === 'open';
+    return (
+      answered === undefined ||
+      answered.unread !== undefined ||
+      answered.pullRequest?.state === 'open'
+    );
   });
 
   useEffect(() => {
@@ -200,7 +234,7 @@ export function useThreadPullRequests(
       clearInterval(timer);
       timer = undefined;
       if (document.visibilityState === 'visible') {
-        timer = setInterval(() => void read(refs), OPEN_REFRESH_MS);
+        timer = setInterval(() => void read(polled), OPEN_REFRESH_MS);
       }
     };
     sync();
@@ -209,14 +243,42 @@ export function useThreadPullRequests(
       document.removeEventListener('visibilitychange', sync);
       clearInterval(timer);
     };
-  }, [polling, refs, read]);
+  }, [polling, polled, read]);
 
   const refresh = useLatestCallback(() => {
     readAt.current = 0;
     void read(refs);
   }, [refs, read]);
 
-  return { byKey, refresh };
+  const refreshIfStale = useLatestCallback(() => {
+    if (Date.now() - readAt.current >= VISIBLE_REFRESH_TTL_MS) {
+      void read(refs);
+    }
+  }, [refs, read]);
+
+  return { byKey, refresh, refreshIfStale };
+}
+
+/**
+ * A read the host could not answer keeps the state an earlier read found,
+ * marked as not refreshed, so a spent request limit never turns a merged pull
+ * request back into a bare number. A host that answers there is no such pull
+ * request keeps nothing: what it showed before is gone.
+ */
+function keptOver(
+  held: PullRequestRefResult | undefined,
+  incoming: PullRequestRefResult,
+): PullRequestRefResult {
+  if (
+    incoming.pullRequest !== null ||
+    incoming.unread === undefined ||
+    incoming.unread === 'not-found' ||
+    held?.pullRequest === null ||
+    held === undefined
+  ) {
+    return incoming;
+  }
+  return { ...held, unread: incoming.unread };
 }
 
 /**
@@ -233,11 +295,14 @@ export function threadPullRequestsOf(
   if (run?.pullRequests === null || run?.pullRequests === undefined) {
     return [];
   }
-  return [...run.pullRequests]
-    .reverse()
-    .map(
-      (row) => store.get(keyOf(row)) ?? { ref: refOf(row), pullRequest: null },
-    );
+  return [...run.pullRequests].reverse().map(
+    (row) =>
+      store.get(keyOf(row)) ?? {
+        ref: refOf(row),
+        pullRequest: null,
+        unread: 'pending',
+      },
+  );
 }
 
 /**

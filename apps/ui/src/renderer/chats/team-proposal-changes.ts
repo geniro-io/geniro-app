@@ -549,6 +549,7 @@ export function phraseLibraryChanges(
 const RUN_FIELD_LABEL: Record<RunChangeField, string> = {
   role: 'Role',
   instructions: 'Instructions',
+  agent: 'CLI',
   model: 'Model',
   effort: 'Effort',
   profile: 'Profile',

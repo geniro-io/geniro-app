@@ -39,22 +39,27 @@ function applyToDocument(theme: ThemeId): void {
   document.documentElement.dataset.theme = theme;
 }
 
-function recompute(): void {
-  const next = resolveThemePreference(preference, prefersDark());
-  if (next === current) {
-    return;
-  }
-  current = next;
-  applyToDocument(current);
+function announce(): void {
   for (const listener of listeners) {
     listener();
   }
 }
 
+function recompute(): boolean {
+  const next = resolveThemePreference(preference, prefersDark());
+  if (next === current) {
+    return false;
+  }
+  current = next;
+  applyToDocument(current);
+  announce();
+  return true;
+}
+
 /**
  * Seed the document before React renders.
  *
- * Called from `main.tsx` ahead of `createRoot`: the attribute has to be on
+ * Called from `start-renderer.tsx` ahead of `createRoot`: the attribute has to be on
  * `<html>` for the very first paint, or a dark-theme window shows one frame of
  * cream. The window's own `backgroundColor` covers the moment before this runs
  * (main paints it from the same preference), so the two together leave no gap.
@@ -79,8 +84,20 @@ export function initTheme(): void {
  * costs one assignment.
  */
 export function setThemePreference(next: ThemePreference): void {
+  const moved = next !== preference;
   preference = next;
-  recompute();
+  if (!recompute() && moved) {
+    announce();
+  }
+}
+
+/** The stored preference as this window last read it, for the theme picker. */
+export function useThemePreference(): ThemePreference {
+  return useSyncExternalStore(
+    subscribe,
+    () => preference,
+    () => preference,
+  );
 }
 
 function subscribe(listener: () => void): () => void {

@@ -10,6 +10,7 @@ import type {
   PullRequestInfo,
   PullRequestRef,
   PullRequestRefResult,
+  PullRequestUnread,
 } from '../shared/contracts';
 import {
   type PullRequestHostKind,
@@ -58,6 +59,7 @@ export interface ProviderContext {
 export interface ProviderAnswer {
   pullRequest: PullRequestInfo | null;
   access?: PullRequestAccess;
+  unread?: Exclude<PullRequestUnread, 'pending'>;
 }
 
 export interface ProviderChanges {
@@ -226,12 +228,13 @@ export async function readPullRequestsByRef(
     if ('missing' in outcome) {
       return { ref, pullRequest: null, access: outcome.missing };
     }
-    const { pullRequest, access } = outcome.answer;
-    return {
-      ref,
-      pullRequest,
-      ...(access === undefined ? {} : { access }),
-    };
+    const { pullRequest, access, unread } = outcome.answer;
+    if (pullRequest !== null) {
+      return { ref, pullRequest };
+    }
+    return access === undefined
+      ? { ref, pullRequest, unread: unread ?? 'failed' }
+      : { ref, pullRequest, access };
   });
 }
 

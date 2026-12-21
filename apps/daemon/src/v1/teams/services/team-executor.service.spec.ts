@@ -47,6 +47,8 @@ import type {
   AgentTurnInput,
   AgentUsage,
   ApprovalResolution,
+  CarrySessionInput,
+  CarrySessionResult,
   DelegateFigures,
   InstalledApprovalSupport,
   LiveStreamSupport,
@@ -173,6 +175,7 @@ import {
   DEFAULT_COMMIT_ATTRIBUTION,
 } from '../../agents/utils/commit-identity';
 import { HOST_MCP_SERVER_NAME } from '../../agents/utils/host-question';
+import { lateResultNotice } from '../../agents/utils/late-script-result';
 import type { ModelPriceLookup } from '../../agents/utils/model-prices';
 import {
   type AttentionMemory,
@@ -226,6 +229,8 @@ import { teamInstructionsHashOf } from '../utils/conversation-instructions';
 import { foldFreshStarts } from '../utils/fresh-session-base';
 import { unreachableConnectorsNotice } from '../utils/mcp-allow-list-notice';
 import { turnsLeftForContinuation } from '../utils/open-call-work';
+import { resetClock } from '../utils/reset-instant';
+import { SETTINGS_MOVE_TRANSCRIPT_LEAD } from '../utils/run-member-settings';
 import { runTeamHashOf } from '../utils/team-snapshot';
 import { membersThatAsk } from '../utils/unattended';
 import { CallBroker } from './call-broker.service';
@@ -761,6 +766,7 @@ interface FakeNodeRow {
   error: string | null;
   /** The CLI a turn start stamped, as the real column holds it. */
   agentKind?: string | null;
+  sessionMovedFrom?: string | null;
 }
 
 class FakeNodeStateDao {
@@ -796,6 +802,31 @@ class FakeNodeStateDao {
       row.agentSessionId = null;
       row.contextTokens = null;
       row.contextWindowTokens = null;
+    }
+  }
+  async noteSessionMove(
+    runId: string,
+    memberId: string,
+    from: string,
+  ): Promise<void> {
+    const row = this.row(runId, memberId);
+    if (row && (row.sessionMovedFrom ?? null) === null) {
+      row.sessionMovedFrom = from;
+    }
+  }
+  async takeSessionMove(
+    runId: string,
+    memberId: string,
+    fresh: boolean,
+  ): Promise<void> {
+    const row = this.row(runId, memberId);
+    if (row) {
+      row.sessionMovedFrom = null;
+      if (fresh) {
+        row.agentSessionId = null;
+        row.contextTokens = null;
+        row.contextWindowTokens = null;
+      }
     }
   }
   /**
@@ -1021,6 +1052,18 @@ class FakeAdapter {
   readonly briefLessSessions = new Set<string>();
   /** Every `sessionResumable` the executor asked, in order. */
   readonly resumableAsked: SessionResumableInput[] = [];
+  /** Every session the executor asked this CLI to move to another profile. */
+  readonly carried: CarrySessionInput[] = [];
+  /** When set, a move to another profile is refused with this reason. */
+  carryRefusal: string | null = null;
+  async carrySessionToConfigDir(
+    input: CarrySessionInput,
+  ): Promise<CarrySessionResult> {
+    this.carried.push(input);
+    return this.carryRefusal === null
+      ? { carried: true }
+      : { carried: false, reason: this.carryRefusal };
+  }
   /** When set, `sessionResumable` rejects with it. */
   resumableFailure: Error | null = null;
   async sessionResumable(
@@ -2092,6 +2135,9 @@ function setup(
     opts.signIns,
     opts.threadAnswers as ThreadAnswerService | undefined,
     undefined,
+    undefined,
+    undefined,
+    undefined,
     opts.commitAttribution,
   );
   // What Nest does at boot, done by hand: the executor's session-close hook.
@@ -2195,6 +2241,99 @@ describe('TeamExecutorService', () => {
     ).rejects.toMatchObject({ errorCode: 'CLIENT_MESSAGE_ID_CONFLICT' });
     completeTurn(claude.starts[1]!, 'done');
     await drain();
+  });
+
+  it("refuses a message invoking a command a member's CLI withholds, before it reaches the lead", async () => {
+    const { service, claude, itemDao } = setup();
+    const config = claude.getConfig();
+    vi.spyOn(claude, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    const run = await service.startRun({
+      slug: 'withheld',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    await expect(
+      service.sendMessage(run.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(claude.starts[0]!.sendUserMessage).not.toHaveBeenCalled();
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
+  it("refuses a message into a run kept with no team copy when its library team's member CLI withholds the command", async () => {
+    const { service, claude, cursor, itemDao, runDao, storeGet } = setup();
+    const run = await service.startRun({
+      slug: 'old-run',
+      team: teamOf([member('a')], { name: 'one' }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+    const row = runDao.runs.get(run.id)!;
+    row.teamSnapshot = null;
+    row.teamBaseSnapshot = null;
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    storeGet.mockResolvedValue({
+      slug: 'old-run',
+      team: teamOf(
+        [member('a'), member('b', { agent: 'cursor-agent' as const })],
+        { name: 'one' },
+      ),
+    });
+
+    await expect(
+      service.sendMessage(run.id, '/always-approve on'),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect(claude.starts).toHaveLength(1);
+    expect(userTexts(itemDao, run.id)).toEqual(['go']);
+  });
+
+  it("refuses a new run whose first message invokes a command a member's pool CLI withholds, creating nothing", async () => {
+    const { service, claude, cursor, itemDao, runDao } = setup();
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    await expect(
+      service.startRun({
+        slug: 'withheld-start',
+        team: teamOf(
+          [
+            member('a', {
+              pool: [{ agent: 'cursor-agent' as const }],
+            }),
+          ],
+          { name: 'one' },
+        ),
+        cwd: dir,
+        prompt: '/always-approve on',
+      }),
+    ).rejects.toMatchObject({
+      errorCode: 'COMMAND_WITHHELD',
+      message: 'Geniro decides.',
+    });
+    expect([...runDao.runs.values()]).toEqual([]);
+    expect(itemDao.items).toEqual([]);
+    expect(claude.starts).toEqual([]);
   });
 
   it('stores the press trace on the user row through live delivery and a new pass', async () => {
@@ -6458,6 +6597,53 @@ describe('TeamExecutorService — a folder the user trusts from a failed row', (
     });
   });
 
+  it('tells the caller a folder refusal as blocked, and starts no second process for the same agent and folder until the user trusts it', async () => {
+    const ctx = await started();
+    const { service, run, claude, refuse, trusted } = ctx;
+    const first = ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form',
+    });
+    await drain();
+    await refuse(claude.starts[1]!);
+    const refused = await first;
+    expect(refused).toMatchObject({ status: 'error', call_id: 'call-1' });
+    expect((refused as { error: string }).error).toMatch(
+      /^CALLEE_BLOCKED\[workspace_trust_required\]: .*do not call again/,
+    );
+
+    const again = await ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Fix',
+      agent: 'b',
+      message: 'fix the form, please',
+    });
+    await drain();
+
+    expect(again).toMatchObject({ status: 'error' });
+    expect((again as { error: string }).error).toMatch(
+      /^WORKSPACE_TRUST_REQUIRED: .*'call-1'/,
+    );
+    expect(claude.starts).toHaveLength(2);
+
+    await service.trustCallFolder(run.id, 'b', 'call-1');
+    await drain();
+    expect(trusted()).toEqual([undefined, undefined, dir]);
+    completeTurn(claude.starts[2]!, 'fixed');
+    await drain();
+
+    void ctx.callBroker.callAgent(run.id, 'a', {
+      title: 'Check',
+      agent: 'b',
+      message: 'check the form',
+    });
+    await drain();
+    expect(claude.starts).toHaveLength(4);
+    completeTurn(claude.starts[3]!, 'checked');
+    completeTurn(claude.starts[0]!, 'done');
+    await drain();
+  });
+
   it('makes a refused call again once its run has ended, and hands its result to the lead', async () => {
     const ctx = await started();
     const { service, run, claude, refuse } = ctx;
@@ -6584,6 +6770,29 @@ describe('TeamExecutorService — a usage-limit continue a restart carried over'
     expect(said?.message).toContain('continuing call-3');
     // The promise is kept, so it is off the row.
     expect(runDao.runs.get(run.id)?.resetWakes).toBeNull();
+  });
+
+  it('starts the root’s own turn again at the reset when its own turn was what the limit stopped', async () => {
+    const { callBroker, claude, itemDao, run, walked } = await settledRun();
+    const ownTurn = {
+      ...promised('a'),
+      owners: [{ owner: 'a', calls: [], ownTurn: 'A' }],
+    };
+
+    callBroker.restoreResetWakes(run.id, [ownTurn]);
+    await elapse();
+    await drain();
+
+    expect(claude.starts[walked]!.input.prompt).toContain(
+      'Carry on with the request that turn was answering',
+    );
+    const said = itemDao.items.find(
+      (item) =>
+        item.runId === run.id &&
+        item.kind === 'system' &&
+        item.payload.includes('"fired"'),
+    );
+    expect(said?.payload).toContain('continuing its turn');
   });
 
   it('SAYS, rather than keeps, a promise to an agent no walk can reach', async () => {
@@ -17904,6 +18113,9 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(sink!.decide('a', `mcp__${server}__delete_task`, {})).toBeNull();
     expect(sink!.decide('a', `mcp__${server}__memory_search`, {})).toBe(true);
     expect(sink!.decide('a', `mcp__${server}__execute`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__record_outcome`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__team_note`, {})).toBe(true);
+    expect(sink!.decide('a', `mcp__${server}__monitor`, {})).toBeNull();
     completeTurn(ctx.claude.starts[0]!, 'done');
     await drain();
   });
@@ -18025,6 +18237,29 @@ describe('TeamExecutorService — code-mode sinks', () => {
     expect(ctx.codeModeSinks.sinkFor(run.id, 'a')).toBeUndefined();
   });
 
+  it.each([
+    ['claude', true],
+    ['cursor-agent', false],
+  ] as const)(
+    "tells a %s member's script whether its late result reaches the running turn, as tellConversation delivers it",
+    async (agent, joins) => {
+      const ctx = setup();
+      const run = await ctx.service.startRun({
+        slug: 'late',
+        team: teamOf([member('a', { approval: 'auto', agent })], {
+          name: 'late',
+        }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      expect(
+        ctx.codeModeSinks.sinkFor(run.id, 'a')!.lateResultJoinsTurn('a'),
+      ).toBe(joins);
+    },
+  );
+
   describe('a script result that arrives after execute stopped waiting', () => {
     async function lateResultRun() {
       const hostWakes = new HostWakeBus();
@@ -18040,11 +18275,7 @@ describe('TeamExecutorService — code-mode sinks', () => {
       await drain();
       const sink = ctx.codeModeSinks.sinkFor(run.id, 'a')!;
       const deliver = (): Promise<void> =>
-        sink.deliverLater(
-          'a',
-          'build finished: 0 errors',
-          'A script call finished',
-        );
+        sink.deliverLater('a', 'build finished: 0 errors', 'show_chart');
       return { ...ctx, run, published, deliver };
     }
 
@@ -18062,11 +18293,16 @@ describe('TeamExecutorService — code-mode sinks', () => {
         (item) =>
           item.runId === run.id &&
           item.kind === 'system' &&
-          item.payload.includes('A script call finished'),
+          item.payload.includes('finished after the script stopped waiting'),
       );
       expect(rows).toHaveLength(1);
       expect(rows[0]!.memberId).toBe('a');
-      expect(JSON.parse(rows[0]!.payload)).toMatchObject({ woke: false });
+      expect(JSON.parse(rows[0]!.payload)).toMatchObject({
+        message: lateResultNotice('show_chart', 'build finished: 0 errors'),
+        woke: false,
+        lateResult: true,
+        lateResultTools: ['show_chart'],
+      });
       expect(userTexts(itemDao, run.id)).toEqual(['go']);
       expect(published).toEqual([]);
       completeTurn(claude.starts[0]!, 'done');
@@ -18090,7 +18326,12 @@ describe('TeamExecutorService — code-mode sinks', () => {
           target: 'team',
         },
         prompt: 'build finished: 0 errors',
-        row: { message: 'A script call finished', woke: true },
+        row: {
+          message: lateResultNotice('show_chart', 'build finished: 0 errors'),
+          woke: true,
+          lateResult: true,
+          lateResultTools: ['show_chart'],
+        },
       });
       expect(userTexts(itemDao, run.id)).toEqual(['go']);
     });
@@ -18112,6 +18353,10 @@ describe('TeamExecutorService — code-mode sinks', () => {
 
       expect(published).toHaveLength(1);
       expect(published[0]!.prompt).toBe('build finished: 0 errors');
+      expect(published[0]!.row).toMatchObject({
+        woke: true,
+        lateResultTools: ['show_chart'],
+      });
     });
   });
 });
@@ -25546,6 +25791,11 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     );
     // …and the transcript says what did, so the user is not left guessing.
     expect(rows.some((row) => row.includes('did not take'))).toBe(true);
+    expect(
+      systemRows(itemDao, run.id).find((row) =>
+        String(row.message).includes('did not take'),
+      )?.compactionTurn,
+    ).toBeUndefined();
 
     // STILL ARMED: the failure costs one turn, not the rest of the run.
     await service.sendMessage(run.id, 'next');
@@ -25813,6 +26063,143 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(runDao.runs.get(run.id)?.status).toBe('completed');
   });
 
+  it('records a cursor member’s summary as its compaction row, and refuses an answer mark while it compacts', async () => {
+    const { service, cursor, itemDao, runOutcomes, partials, codeModeSinks } =
+      setup();
+    const run = await service.startRun({
+      slug: 'cursor',
+      team: CURSOR_LEAD,
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    fillAndComplete(turnsOf(cursor, 'role-a')[0]!, 170_000, 'A1');
+    await drain();
+    const compaction = turnsOf(cursor, 'role-a')[1]!;
+    expect(
+      await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
+    ).toEqual({ status: 'compacting' });
+    compaction.emit({ type: 'text_delta', text: 'we agreed' });
+    compaction.emit({ type: 'tool_call', id: 'c1', name: 'Read', input: {} });
+    await codeModeSinks
+      .sinkFor(run.id, 'a')!
+      .persist(callerKey('a', null), 'tool_call', null, {
+        id: 'exec#1',
+        name: 'mcp__geniro__record_outcome',
+        input: { answer: 'final' },
+        parentCallId: 'exec',
+      });
+    await drain();
+    expect(
+      partials.snapshot(run.id).some((part) => (part.text ?? '') !== ''),
+    ).toBe(false);
+    compaction.emit({
+      type: 'context_progress',
+      contextTokens: 180_000,
+      contextWindowTokens: 200_000,
+    });
+    completeTurn(compaction, 'we agreed on plan B');
+    await drain();
+
+    expect(
+      itemDao.items.filter(
+        (item) =>
+          item.runId === run.id &&
+          item.kind === 'message' &&
+          item.payload.includes('we agreed on plan B'),
+      ),
+    ).toEqual([]);
+    expect(
+      systemRows(itemDao, run.id).filter((row) => row.compaction !== undefined),
+    ).toEqual([
+      {
+        message: 'we agreed on plan B',
+        severity: 'info',
+        compaction: { preTokens: 180_000, postTokens: null, trigger: 'auto' },
+        compactionTurn: true,
+        conversationReplaced: true,
+        nodeId: 'a',
+      },
+    ]);
+    const rows = systemRows(itemDao, run.id);
+    expect(
+      rows.find(
+        (row) =>
+          typeof row.message === 'string' &&
+          row.message.includes('auto-compact'),
+      )?.compactionTurn,
+    ).toBe(true);
+    const order = itemDao.items
+      .filter((item) => item.runId === run.id)
+      .map((item) => ({
+        kind: item.kind,
+        payload: JSON.parse(item.payload) as Record<string, unknown>,
+      }));
+    const replyAt = order.findIndex(
+      (row) => row.kind === 'message' && row.payload.text === 'A1',
+    );
+    const noticeAt = order.findIndex(
+      (row) =>
+        typeof row.payload.message === 'string' &&
+        row.payload.message.includes('auto-compact'),
+    );
+    const summaryAt = order.findIndex(
+      (row) => row.payload.compaction !== undefined,
+    );
+    expect(replyAt).toBeGreaterThanOrEqual(0);
+    expect(order[replyAt]!.payload.compactionTurn).toBeUndefined();
+    expect([replyAt < noticeAt, noticeAt < summaryAt]).toEqual([true, true]);
+    expect(
+      order
+        .slice(replyAt + 1, summaryAt + 1)
+        .filter(
+          (row) =>
+            row.kind !== 'turn_complete' && row.payload.compactionTurn !== true,
+        )
+        .map((row) => row.kind),
+    ).toEqual([]);
+    const notice = rows.findIndex(
+      (row) =>
+        typeof row.message === 'string' && row.message.includes('auto-compact'),
+    );
+    expect(notice).toBeGreaterThanOrEqual(0);
+    expect(notice).toBeLessThan(
+      rows.findIndex((row) => row.compaction !== undefined),
+    );
+    expect(
+      rows.filter(
+        (row) =>
+          typeof row.message === 'string' &&
+          row.message.includes('auto-compact'),
+      ),
+    ).toHaveLength(1);
+    const turnRows = itemDao.items.filter(
+      (item) =>
+        item.runId === run.id &&
+        (item.kind === 'tool_call' || item.kind === 'turn_complete'),
+    );
+    expect(
+      turnRows.map((item) => [
+        item.kind,
+        (JSON.parse(item.payload) as Record<string, unknown>).compactionTurn,
+      ]),
+    ).toContainEqual(['tool_call', true]);
+    expect(
+      turnRows.filter(
+        (item) =>
+          item.kind === 'tool_call' && item.payload.includes('compactionTurn'),
+      ),
+    ).toHaveLength(2);
+    expect(
+      turnRows
+        .filter((item) => item.kind === 'turn_complete')
+        .some((item) => item.payload.includes('compactionTurn')),
+    ).toBe(false);
+    expect(
+      await runOutcomes.markAnswer(run.id, 'a', callerKey('a', null), 'final'),
+    ).toMatchObject({ status: 'recorded' });
+  });
+
   it('carries a cursor member’s summary into its next turn — once, on a new process, resuming nothing', async () => {
     const { service, cursor, itemDao, nodeDao } = setup();
     const run = await service.startRun({
@@ -25879,7 +26266,8 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
       systemRows(itemDao, run.id).some(
         (row) =>
           String(row.message).includes('produced no summary') &&
-          row.severity === 'warning',
+          row.severity === 'warning' &&
+          row.compactionTurn === undefined,
       ),
     ).toBe(true);
     await service.sendMessage(run.id, 'now do it');
@@ -28727,8 +29115,75 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     },
   );
 
-  it('on a CLI that holds the call open, never hands a callee’s parked question to the member’s own cards', async () => {
-    const { service, cursor, userQuestions, callBroker, deferred } =
+  it('on a CLI that holds the call open, keeps a callee’s question waiting through its turn’s end and continues the same call once with the answer', async () => {
+    const { service, cursor, userQuestions, callBroker, deferred, itemDao } =
+      questionSetup();
+    cursor.holdsQuestionCallsOpen = true;
+    const run = await service.startRun({
+      slug: 'q',
+      team: teamOf([member('a'), member('callee', { agent: 'cursor-agent' })], {
+        name: 'q',
+      }),
+      cwd: dir,
+      prompt: 'go',
+    });
+    await drain();
+    void callBroker.callAgent(run.id, 'a', {
+      title: 'why',
+      agent: 'callee',
+      message: 'work',
+      mode: 'async',
+    });
+    await drain();
+    const answer = userQuestions.ask(
+      run.id,
+      callerKey('callee', 'call-1'),
+      QUESTIONS,
+      null,
+    );
+    await drain();
+    const kinds = (kind: string) =>
+      itemDao.items.filter((i) => i.runId === run.id && i.kind === kind);
+
+    cursor.starts[0]!.emit({ type: 'session', sessionId: 'callee-session' });
+    completeTurn(cursor.starts[0]!, 'Asked my question and waiting.');
+    await drain();
+
+    expect(await answer).toEqual({ status: 'posted' });
+    expect(deferred).toEqual([]);
+    expect(kinds('call_result')).toEqual([]);
+    expect(kinds('call_question')).toHaveLength(1);
+    expect(cursor.starts).toHaveLength(1);
+
+    expect(
+      callBroker.answerAgent(run.id, 'a', {
+        call_id: 'call-1',
+        answer: 'Postgres',
+      }),
+    ).toMatchObject({ status: 'ok' });
+    await drain();
+
+    expect(cursor.starts).toHaveLength(2);
+    expect(cursor.starts[1]!.input.prompt).toContain('Postgres');
+    expect(cursor.starts[1]!.input.prompt).not.toMatch(/in your reply/);
+    completeTurn(cursor.starts[1]!, 'Done with Postgres.');
+    await drain();
+
+    expect(cursor.starts).toHaveLength(2);
+    expect(kinds('call_question')).toHaveLength(1);
+    const results = kinds('call_result').map(
+      (i) => JSON.parse(i.payload) as Record<string, unknown>,
+    );
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({
+      callId: 'call-1',
+      status: 'ok',
+      result: { text: 'Done with Postgres.' },
+    });
+  });
+
+  it('on a callee turn with no session to continue, ends the call as an error naming the unanswered question, never ok, and promises the callee no answer', async () => {
+    const { service, cursor, userQuestions, callBroker, itemDao } =
       questionSetup();
     cursor.holdsQuestionCallsOpen = true;
     const run = await service.startRun({
@@ -28755,11 +29210,25 @@ describe("TeamExecutorService — geniro's own question tool", () => {
     );
     await drain();
 
-    completeTurn(cursor.starts[0]!, 'Waiting on my question.');
+    completeTurn(cursor.starts[0]!, 'Asked my question and waiting.');
     await drain();
 
-    expect(await answer).toMatchObject({ status: 'unavailable' });
-    expect(deferred).toEqual([]);
+    expect(await answer).toMatchObject({
+      status: 'unavailable',
+      reason: expect.stringMatching(/cannot be continued/),
+    });
+    const results = itemDao.items
+      .filter((i) => i.runId === run.id && i.kind === 'call_result')
+      .map((i) => JSON.parse(i.payload) as Record<string, unknown>);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({ callId: 'call-1', status: 'error' });
+    expect(results[0]!.error).toMatch(
+      /^CALLEE_ENDED_ASKING: the callee ended its turn with its question to you unanswered: ".+"/,
+    );
+    expect(
+      callBroker.answerAgent(run.id, 'a', { call_id: 'call-1', answer: 'CSV' }),
+    ).toMatchObject({ status: 'error' });
+    expect(cursor.starts).toHaveLength(1);
   });
 
   it('keeps the card standing when the call is abandoned, and hands its answer to an identical re-ask instead of raising a second card', async () => {
@@ -29171,6 +29640,192 @@ describe('TeamExecutorService — chat teams', () => {
       expect.objectContaining({ memberId: 'b' }),
     ]);
     expect(after.teamBaseSnapshot).toBe(baseBefore);
+  });
+
+  describe('moving a member to another CLI or profile for the run', () => {
+    async function settledLead() {
+      const t = setup();
+      const run = await t.service.startRun({
+        slug: 'one',
+        team: teamOf([member('lead'), member('b')], { name: 'one' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      t.claude.starts[0]!.emit({ type: 'session', sessionId: 'sess-1' });
+      completeTurn(t.claude.starts[0]!, 'hit the usage limit');
+      await drain();
+      const moveLead = async (patch: Partial<TeamMember>) => {
+        const before = t.runDao.runs.get(run.id)!;
+        const team = JSON.parse(before.teamSnapshot!) as Team;
+        return t.service.changeRunTeam(
+          run.id,
+          {
+            ...team,
+            members: team.members.map((entry) =>
+              entry.id === 'lead' ? { ...entry, ...patch } : entry,
+            ),
+          },
+          runTeamHashOf(before.teamSnapshot),
+          [],
+        );
+      };
+      return { ...t, run, moveLead };
+    }
+
+    it('carries the lead’s session to the new profile, so its next turn resumes the whole conversation there', async () => {
+      const { service, claude, itemDao, nodeDao, run, moveLead } =
+        await settledLead();
+      const work = mkdtempSync(join(tmpdir(), 'geniro-profile-'));
+
+      const applied = await moveLead({ configDir: work });
+
+      expect(applied).toMatchObject({
+        status: 'changed',
+        freshSessions: ['lead'],
+      });
+      expect(
+        [...nodeDao.rows.values()].find((row) => row.memberId === 'lead')
+          ?.sessionMovedFrom,
+      ).toBe(JSON.stringify({ agent: 'claude', configDir: null }));
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('moves its conversation to that profile'),
+        ),
+      ).toBe(true);
+
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const resumed = claude.starts.at(-1)!;
+      expect(claude.carried).toEqual([
+        { sessionId: 'sess-1', from: null, to: realpathSync(work) },
+      ]);
+      expect(resumed.input.resumeSessionId).toBe('sess-1');
+      expect(resumed.input.configDir).toBe(realpathSync(work));
+      expect(resumed.input.prompt).not.toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+    });
+
+    it('starts a new session from the transcript when the CLI cannot move the conversation', async () => {
+      const { service, claude, itemDao, run, moveLead } = await settledLead();
+      claude.carryRefusal = 'the session file is gone';
+
+      await moveLead({
+        configDir: mkdtempSync(join(tmpdir(), 'geniro-profile-')),
+      });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const fresh = claude.starts.at(-1)!;
+      expect(fresh.input.resumeSessionId ?? null).toBeNull();
+      expect(fresh.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      expect(fresh.input.prompt).toContain('hit the usage limit');
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('the session file is gone'),
+        ),
+      ).toBe(true);
+    });
+
+    it('opens the lead on another CLI in a new session carrying its transcript', async () => {
+      const { service, claude, cursor, itemDao, run, moveLead } =
+        await settledLead();
+
+      await moveLead({ agent: 'cursor-agent' });
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('lead now runs on Cursor · default model'),
+        ),
+      ).toBe(true);
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      const fresh = cursor.starts.at(-1)!;
+      expect(claude.carried).toEqual([]);
+      expect(fresh.input.resumeSessionId ?? null).toBeNull();
+      expect(fresh.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      expect(fresh.input.prompt).toContain('hit the usage limit');
+    });
+
+    it('still hands the transcript over when the CLI it leaves never opened a session', async () => {
+      const { service, claude, cursor, run, moveLead } = await settledLead();
+
+      await moveLead({ agent: 'cursor-agent' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+      completeTurn(cursor.starts.at(-1)!, 'signed out, nothing done');
+      await drain();
+      await moveLead({ agent: 'claude' });
+      await service.sendMessage(run.id, 'back to claude');
+      await drain();
+
+      const back = claude.starts.at(-1)!;
+      expect(back.input.resumeSessionId ?? null).toBeNull();
+      expect(back.input.prompt).toContain(SETTINGS_MOVE_TRANSCRIPT_LEAD);
+      expect(back.input.prompt).toContain('hit the usage limit');
+    });
+
+    it('promises to start a lead whose own turn hit its usage limit again at the reset, until it goes on first', async () => {
+      const { service, claude, runDao, itemDao, run } = await settledLead();
+      const at = new Date(Date.now() + 30 * 60_000);
+      const hours = at.getUTCHours();
+      const resetsAt = `${((hours + 11) % 12) + 1}:${String(at.getUTCMinutes()).padStart(2, '0')}${hours < 12 ? 'am' : 'pm'} (UTC)`;
+
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+      const limited = claude.starts.at(-1)!;
+      limited.emit({
+        type: 'error',
+        message: `You've hit your session limit · resets ${resetsAt}`,
+      });
+      limited.finish();
+      await drain();
+
+      expect(
+        JSON.parse(runDao.runs.get(run.id)!.resetWakes ?? '[]'),
+      ).toMatchObject([
+        { resetsAt, owners: [{ owner: 'lead', calls: [], ownTurn: 'lead' }] },
+      ]);
+      const [promised] = JSON.parse(
+        runDao.runs.get(run.id)!.resetWakes ?? '[]',
+      ) as { instant: number }[];
+      const scheduled = itemDao.items.find((item) =>
+        item.payload.includes("lead's turn stopped at the usage limit"),
+      );
+      expect(JSON.parse(scheduled!.payload).message).toBe(
+        `lead's turn stopped at the usage limit. Geniro starts it again right after the limit resets at ${resetClock(promised!.instant)}, on another profile or model if you change it before then; a message to it starts it sooner.`,
+      );
+      expect(resetClock(promised!.instant)).toMatch(
+        /^\d{2}:\d{2}$|^\w{3} \d{2}:\d{2}$/,
+      );
+
+      await service.sendMessage(run.id, 'carry on on another profile');
+      await drain();
+
+      expect(JSON.parse(runDao.runs.get(run.id)!.resetWakes ?? '[]')).toEqual(
+        [],
+      );
+      const calledOff = itemDao.items.find((item) =>
+        item.payload.includes('it went on before then'),
+      );
+      expect(JSON.parse(calledOff!.payload).message).toBe(
+        'Geniro will no longer pick up its turn when the usage limit resets: it went on before then.',
+      );
+    });
+
+    it('keeps the same session for a new model on the same profile', async () => {
+      const { service, claude, run, moveLead } = await settledLead();
+
+      const applied = await moveLead({ model: 'sonnet' });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      expect(applied).toMatchObject({ status: 'changed', freshSessions: [] });
+      const resumed = claude.starts.at(-1)!;
+      expect(resumed.input.resumeSessionId).toBe('sess-1');
+      expect(resumed.input.model).toBe('sonnet');
+      expect(claude.carried).toEqual([]);
+    });
   });
 
   it('puts the members of a settled run in auto for its next turn, in the same session, and leaves its base copy alone', async () => {

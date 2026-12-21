@@ -115,15 +115,18 @@ const EFFORTS = [
   { id: 'low', label: 'low' },
   { id: 'high', label: 'high' },
 ];
-const agents = withVocabulary({
-  listAgentModels: vi.fn(async (question: { agent: string }) =>
-    question.agent === 'claude' ? MODELS : [],
-  ),
-  listAgentEfforts: vi.fn(async () => ({
-    efforts: EFFORTS,
-    unavailableReason: null,
-  })),
-});
+/** A client of its own per test: an answer the vocabulary request holds belongs to the client that asked. */
+const freshAgents = () =>
+  withVocabulary({
+    listAgentModels: vi.fn(async (question: { agent: string }) =>
+      question.agent === 'claude' ? MODELS : [],
+    ),
+    listAgentEfforts: vi.fn(async () => ({
+      efforts: EFFORTS,
+      unavailableReason: null,
+    })),
+  });
+let agents = freshAgents();
 
 const CAPABILITIES = {
   configDirs: [],
@@ -160,13 +163,7 @@ const DETECTIONS: CliDetection[] = CLI_KINDS.map((kind) => ({
   },
 }));
 
-const apis = {
-  schedules: api,
-  projects: projectsApi,
-  teams: teamsApi,
-  agents,
-  capabilities: capabilitiesApi,
-} as unknown as DaemonApis;
+let apis: DaemonApis;
 
 const client = {
   onSchedulesChanged: () => () => undefined,
@@ -215,6 +212,14 @@ async function mount(): Promise<HTMLDivElement> {
 }
 
 beforeEach(() => {
+  agents = freshAgents();
+  apis = {
+    schedules: api,
+    projects: projectsApi,
+    teams: teamsApi,
+    agents,
+    capabilities: capabilitiesApi,
+  } as unknown as DaemonApis;
   window.geniro = createPreloadStub({
     detectClis: () => Promise.resolve(DETECTIONS),
   });
@@ -613,6 +618,20 @@ describe('the schedule dialog: the agent that runs it', () => {
     await settle();
 
     expect(modelChip().textContent).toContain('Opus 5.5');
+  });
+});
+
+describe('the schedule dialog: its actions over the keyboard', () => {
+  it('keeps Cancel and Save in the row that docks above the on-screen keyboard', async () => {
+    await openNewSchedule();
+
+    const row = saveButton().closest('[data-keyboard-actions]');
+
+    expect(
+      [...(row?.querySelectorAll('button') ?? [])].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Cancel', 'Save']);
   });
 });
 

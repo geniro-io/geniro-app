@@ -70,6 +70,102 @@ const LAUNCHERS = new Set([
 /** Long enough to recognise a command, short enough for one row. */
 const MAX_COMMAND_CHARS = 80;
 
+/** A value past this is text the agent was given, not a setting worth reading. */
+const MAX_VALUE_CHARS = 60;
+/** A single word past this is a path or a blob; its end is what tells it apart. */
+const MAX_WORD_CHARS = 40;
+/** The most a shortened command line holds. */
+const MAX_SHORT_COMMAND_CHARS = 240;
+
+const FLAG = /^--?[A-Za-z][\w.-]*(=.*)?$/;
+
+/**
+ * Flags whose value is text the agent was given: it may hold words that read
+ * as flags, so the rest of the line after one is never shown.
+ */
+const PROMPT_FLAGS = new Set([
+  '--append-system-prompt',
+  '--system-prompt',
+  '--prompt',
+  '--instructions',
+]);
+
+function shortWord(word: string): string {
+  if (word.length <= MAX_WORD_CHARS) {
+    return word;
+  }
+  const slash = word.lastIndexOf('/');
+  return slash >= 0 && slash < word.length - 1
+    ? `…${word.slice(slash)}`
+    : `${word.slice(0, MAX_WORD_CHARS / 2)}…`;
+}
+
+/**
+ * A process's command line as a reader needs it: the binary by its name, each
+ * flag with a short value, and every long value — a system prompt, a blob of
+ * JSON, a folder deep in a temp directory — cut down to what tells it apart.
+ */
+export function shortCommand(args: string): string {
+  const words = args
+    .trim()
+    .split(/\s+/)
+    .filter((word) => word.length > 0);
+  const [binary, ...rest] = words;
+  if (binary === undefined) {
+    return '';
+  }
+  const out = [
+    binary.includes('/') ? (binary.split('/').at(-1) ?? binary) : binary,
+  ];
+  let value: string[] = [];
+  let ofFlag = false;
+  const flush = (): void => {
+    if (ofFlag && value.join(' ').length > MAX_VALUE_CHARS) {
+      out.push('…');
+    } else {
+      out.push(...value.map(shortWord));
+    }
+    value = [];
+  };
+  for (const word of rest) {
+    if (!FLAG.test(word)) {
+      value.push(word);
+      continue;
+    }
+    flush();
+    ofFlag = true;
+    const equals = word.indexOf('=');
+    const name = equals > 0 ? word.slice(0, equals) : word;
+    if (PROMPT_FLAGS.has(name)) {
+      out.push(equals > 0 ? `${name}=…` : `${name} …`);
+      break;
+    }
+    out.push(
+      equals > 0 && word.length - equals - 1 > MAX_WORD_CHARS
+        ? `${word.slice(0, equals + 1)}…`
+        : word,
+    );
+  }
+  flush();
+  const line = out.join(' ');
+  return line.length > MAX_SHORT_COMMAND_CHARS
+    ? `${line.slice(0, MAX_SHORT_COMMAND_CHARS - 1)}…`
+    : line;
+}
+
+/**
+ * `line` with every flag and id kept whole when it wraps: a word joiner after
+ * each hyphen of a flag or a UUID, so a tooltip never breaks `--input-format`
+ * after its dashes or a session id in its middle.
+ */
+export function unbrokenFlags(line: string): string {
+  return line.replace(
+    /(^|\s)(--?[A-Za-z][\w.-]*|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?=\s|$))/gi,
+    (_, space: string, word: string) =>
+      `${space}${word.replaceAll('-', '-\u2060')}`,
+  );
+}
+
 function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > MAX_COMMAND_CHARS
@@ -86,7 +182,7 @@ function oneLine(text: string): string {
 function commandLabel(subtree: readonly RunProcess[]): string {
   const real = subtree.find((process) => !SHELLS.has(process.name));
   if (real !== undefined) {
-    return oneLine(real.args);
+    return oneLine(shortCommand(real.args));
   }
   const top = subtree[0];
   if (top === undefined) {

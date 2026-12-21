@@ -31,7 +31,8 @@ export class TaskImageService {
     return this.localImages.readWithin(path, await this.rootsOf(taskId));
   }
 
-  private async rootsOf(taskId: string): Promise<string[]> {
+  /** The folders a card's files are read from without a question, the card's own first. */
+  async rootsOf(taskId: string): Promise<string[]> {
     const em = this.em.fork();
     const task = await this.taskDao.getById(taskId, em);
     if (task === null) {

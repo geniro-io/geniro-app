@@ -15,7 +15,10 @@ import { type EntityManager } from '@mikro-orm/sqlite';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { ClaudeAdapter } from '../../v1/agents/adapters/claude/claude.adapter';
-import { ACTION_LABEL_MAX } from '../../v1/agents/chat.types';
+import {
+  ACTION_LABEL_MAX,
+  MAX_FILE_VIEW_BYTES,
+} from '../../v1/agents/chat.types';
 import { CallContextDao } from '../../v1/agents/dao/call-context.dao';
 import { GoalDao } from '../../v1/agents/dao/goal.dao';
 import { ItemDao } from '../../v1/agents/dao/item.dao';
@@ -32,11 +35,14 @@ import type { PolledSpendService } from '../../v1/agents/services/polled-spend.s
 import type { RunKindRowsCache } from '../../v1/agents/services/run-kind-rows.cache';
 import { ThreadAnswerService } from '../../v1/agents/services/thread-answer.service';
 import { foldActions } from '../../v1/agents/utils/action-fold';
+import { checkArtifactMarkup } from '../../v1/agents/utils/artifact-markup-check';
 import { readPendingQuestion } from '../../v1/agents/utils/pending-question';
 import { parseRecommendationsPayload } from '../../v1/agents/utils/recommendations-card';
 import { readRunOutcomes } from '../../v1/agents/utils/run-outcomes';
 import { CommandCenterNotice } from '../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
+import { KnowledgeDocument } from '../../v1/knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
 import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
@@ -55,6 +61,7 @@ import { TeamRecommendationDao } from '../../v1/stats/dao/team-recommendation.da
 import { TeamVersionDao } from '../../v1/stats/dao/team-version.dao';
 import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageEventDao } from '../../v1/stats/dao/usage-event.dao';
+import { MemberAssessmentRecord } from '../../v1/stats/entity/member-assessment.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { HeldWorkSweepService } from '../../v1/stats/services/held-work-sweep.service';
 import { StatsService } from '../../v1/stats/services/stats.service';
@@ -82,12 +89,15 @@ import {
   INBOX_ONE_PAGE_RUN_ID,
   INBOX_QUESTION_PAGES_RUN_ID,
   INBOX_TWO_PAGES_RUN_ID,
+  POOL_FIGURES_CALLS,
+  POOL_FIGURES_THREAD,
   RICH_THREAD_RUN_ID,
   STAND_STUB_PROMPTS,
   type StandScenarioName,
   standScenariosFrom,
   StandScenariosSeeder,
 } from './stand-scenarios.seeder';
+import { fixtureId } from './ui-fixtures.seeder';
 
 type Db = Awaited<ReturnType<typeof standFixtureDb>>;
 
@@ -131,6 +141,7 @@ describe('standScenariosFrom', () => {
       'waterfall-figures',
       'large-team-transcript',
       'busy-team-thread',
+      'pool-big-figures',
       'board-states',
       'chat-cards',
       'command-center-feed',
@@ -140,8 +151,12 @@ describe('standScenariosFrom', () => {
       'relay-thread',
       'crowded-threads',
       'pinned-cards',
+      'question-above-page',
       'artifact-looks',
+      'file-links',
       'long-lists',
+      'agent-authored',
+      'changes-by-pr',
     ]);
   });
 
@@ -645,6 +660,27 @@ describe('StandScenariosSeeder', () => {
         id: `${PREFIX}pinned-cards`,
       });
       expect(run?.analysisSourceRunId).toBe(`${PREFIX}pinned-cards-source`);
+    });
+  });
+
+  describe('question-above-page', () => {
+    it('writes a two-question card a boot can take back, above a tail longer than a phone page', async () => {
+      await seed(['question-above-page']);
+      const runId = `${PREFIX}question-above-page`;
+      const rows = await itemsOf(runId);
+      const at = rows.findIndex((row) => row.kind === 'approval_request');
+      const payload = JSON.parse(rows[at]?.payload ?? 'null') as {
+        id: string;
+        questions: unknown[];
+      };
+
+      expect(payload.questions).toHaveLength(2);
+      expect(rows.length - at - 1).toBeGreaterThan(250);
+      const run = await db.em.fork().findOneOrFail(Run, { id: runId });
+      expect(readPendingQuestion(run.pendingQuestion)).toMatchObject({
+        kind: 'question',
+        requestId: payload.id,
+      });
     });
   });
 
@@ -1497,7 +1533,12 @@ describe('StandScenariosSeeder', () => {
       expect(payloads[7]).toMatchObject({
         wake: [{ callId: 'call-1', reason: 'finished' }],
       });
-      expect(payloads[8]).toEqual({ ...late, woke: true, lateResult: true });
+      expect(payloads[8]).toEqual({
+        ...late,
+        woke: true,
+        lateResult: true,
+        lateResultTools: ['call_agent'],
+      });
       const times = rows.map((row) => new Date(row.createdAt).getTime());
       const lastBefore = times[at - 1] ?? 0;
       expect(times.slice(at).every((time) => time > lastBefore)).toBe(true);
@@ -1554,8 +1595,34 @@ describe('StandScenariosSeeder', () => {
     });
   });
 
+  describe('changes-by-pr', () => {
+    it('writes a thread on a git folder with pull requests and a merge request, and an archived one whose folder is gone', async () => {
+      await seed(['changes-by-pr']);
+      const runs = await db.em.fork().find(Run, {
+        id: { $in: [`${PREFIX}changes-by-pr`, `${PREFIX}changes-gone-folder`] },
+      });
+      const live = runs.find((run) => run.id.endsWith('changes-by-pr'))!;
+      const gone = runs.find((run) => run.id.endsWith('changes-gone-folder'))!;
+
+      expect(existsSync(join(live.cwd!, '.git'))).toBe(true);
+      expect(live.startSha).toMatch(/^[0-9a-f]{40}$/);
+      expect(
+        (JSON.parse(live.pullRequests!) as { url: string }[]).map(
+          (row) => row.url,
+        ),
+      ).toEqual([
+        'https://github.com/geniro-io/geniro-app/pull/1014',
+        'https://github.com/geniro-io/geniro-app/pull/1015',
+        'https://git.acme.dev/acme/platform/web/-/merge_requests/42',
+      ]);
+      expect(live.archivedAt).toBeNull();
+      expect(gone.archivedAt).not.toBeNull();
+      expect(existsSync(gone.cwd!)).toBe(false);
+    });
+  });
+
   describe('artifact-looks', () => {
-    it('publishes one content in three looks and the journal again as a prototype, each page on disk with its kind', async () => {
+    it('publishes one content in three looks, the journal again as a prototype and three component pages, each on disk with its kind and format', async () => {
       await seed(['artifact-looks']);
       const rows = (await itemsOf(ARTIFACT_LOOKS_RUN_ID))
         .filter((row) => row.kind === 'show_artifact')
@@ -1568,6 +1635,9 @@ describe('StandScenariosSeeder', () => {
         ['looks-neon', 'report'],
         ['looks-tailwind', 'report'],
         ['looks-prototype', 'prototype'],
+        ['components-catalog', 'report'],
+        ['components-empty', 'report'],
+        ['components-release', 'acceptance'],
       ]);
       for (const row of rows) {
         const page = join(
@@ -1576,11 +1646,74 @@ describe('StandScenariosSeeder', () => {
           ARTIFACT_LOOKS_RUN_ID,
           row.artifactId,
         );
-        expect(readFileSync(join(page, 'v1.html'), 'utf8')).toContain('<body');
-        expect(
-          JSON.parse(readFileSync(join(page, 'meta.json'), 'utf8')),
-        ).toMatchObject({ version: 1, kind: row.kind });
+        const html = readFileSync(join(page, 'v1.html'), 'utf8');
+        expect(html).toContain('<body');
+        const meta = JSON.parse(
+          readFileSync(join(page, 'meta.json'), 'utf8'),
+        ) as { formatFrom?: number };
+        expect(meta).toMatchObject({ version: 1, kind: row.kind });
+        const components = row.artifactId.startsWith('components-');
+        expect(meta.formatFrom).toBe(components ? 1 : undefined);
+        if (components) {
+          expect(checkArtifactMarkup(html).warnings, row.artifactId).toEqual(
+            [],
+          );
+        }
       }
+    });
+  });
+
+  describe('file-links', () => {
+    it('links a file of every kind from its own folder, a missing one and one outside it', async () => {
+      await seed(['file-links']);
+      const folder = join(userDataRoot, 'stand-folders', 'file-links');
+      const reply = (await itemsOf(fixtureId('stand-board-files')))
+        .filter((row) => row.kind === 'message')
+        .map((row) => (JSON.parse(row.payload) as { text: string }).text)
+        .at(-1);
+
+      for (const name of [
+        'src/gateway-client.ts',
+        'config/retry.json',
+        'logs/test-run.log',
+        'assets/sign-in.png',
+        'assets/demo.mp4',
+        '.env',
+      ]) {
+        expect(existsSync(join(folder, name))).toBe(true);
+        expect(reply).toContain(join(folder, name));
+      }
+      expect(reply).toContain(`](<${join(folder, 'release report.md')}>)`);
+      expect(reply).toContain(`](open:${join(folder, 'logs/trace.log')})`);
+      expect(reply).toContain(`](reveal:${join(folder, 'release report.md')})`);
+      expect(statSync(join(folder, 'logs/trace.log')).size).toBeGreaterThan(
+        MAX_FILE_VIEW_BYTES,
+      );
+      expect(existsSync(join(folder, 'notes/removed.md'))).toBe(false);
+      expect(reply).toContain('](open:/etc/shells)');
+    });
+
+    it('adds a chat of long labels, files with no extension and blanked addresses, and one whose preview holds links', async () => {
+      await seed(['file-links']);
+      const folder = join(userDataRoot, 'stand-folders', 'file-links');
+      const lastReply = async (id: string): Promise<string | undefined> =>
+        (await itemsOf(fixtureId(id)))
+          .filter((row) => row.kind === 'message')
+          .map((row) => (JSON.parse(row.payload) as { text: string }).text)
+          .at(-1);
+
+      const labels = await lastReply('stand-board-link-text');
+      expect(existsSync(join(folder, 'bin/deploy'))).toBe(true);
+      expect(statSync(join(folder, 'build')).isDirectory()).toBe(true);
+      expect(labels).toContain(`](${join(folder, 'bin/deploy')})`);
+      expect(labels).toContain(`](${join(folder, 'build')})`);
+      expect(labels).toContain('](/etc/shells)');
+      expect(labels).toContain('](javascript:alert(1))');
+      expect(labels).toContain('](open://example.host/x)');
+
+      const preview = await lastReply('stand-board-link-preview');
+      expect(preview).toContain('[Release report](');
+      expect(preview).toContain('```bash');
     });
   });
 
@@ -1948,6 +2081,101 @@ describe('StandScenariosSeeder', () => {
         .fork()
         .findOneOrFail(Run, { id: `${PREFIX}busy-team-thread` });
       expect(run.teamId).toBe('stand-busy-team');
+    });
+  });
+
+  describe('pool-big-figures', () => {
+    const POOL_RUN = fixtureId(POOL_FIGURES_THREAD);
+    const bodyOf = (row: Item): Record<string, unknown> =>
+      JSON.parse(row.payload) as Record<string, unknown>;
+
+    it('writes a team whose three pool members each have three seats', async () => {
+      await seed(['pool-big-figures']);
+
+      const run = await db.em.fork().findOneOrFail(Run, { id: POOL_RUN });
+      expect(
+        readTeamSnapshot(run.teamSnapshot)?.members.map((member) => [
+          member.id,
+          1 + (member.pool?.length ?? 0),
+        ]),
+      ).toEqual([
+        ['lead', 1],
+        ['builder', 3],
+        ['reviewer', 3],
+        ['tester', 3],
+      ]);
+    });
+
+    it('writes one call per entry, each on its own seat and with the clock it names', async () => {
+      await seed(['pool-big-figures']);
+
+      const rows = await itemsOf(POOL_RUN);
+      expect(
+        rows
+          .filter((row) => row.kind === 'call_started')
+          .map((row) => [bodyOf(row).calleeNodeId, bodyOf(row).member]),
+      ).toEqual(POOL_FIGURES_CALLS.map((call) => [call.callee, call.member]));
+      POOL_FIGURES_CALLS.forEach((call, n) => {
+        const statusAt = (status: string): number | undefined =>
+          rows
+            .find(
+              (row) =>
+                row.kind === 'status' &&
+                bodyOf(row).callId === `pool-call-${n}` &&
+                bodyOf(row).status === status,
+            )
+            ?.createdAt.getTime();
+        expect((statusAt('completed') ?? 0) - (statusAt('running') ?? 0)).toBe(
+          call.seconds * 1000,
+        );
+      });
+    });
+
+    it("carries the owner's call: seat 3 of the builder at 436.1k of 1M, $41.57 and 13h 49m 13s", async () => {
+      await seed(['pool-big-figures']);
+
+      const rows = await itemsOf(POOL_RUN);
+      const turn = rows.find(
+        (row) =>
+          row.kind === 'turn_complete' && bodyOf(row).callId === 'pool-call-0',
+      );
+      expect(turn && bodyOf(turn)).toMatchObject({
+        turnModel: 'Sonnet 5.5',
+        turnPoolMember: 3,
+        usage: {
+          costUsd: 41.57,
+          contextTokens: 436_100,
+          contextWindowTokens: 1_000_000,
+        },
+      });
+      expect(POOL_FIGURES_CALLS[0]?.seconds).toBe(13 * 3600 + 49 * 60 + 13);
+    });
+  });
+
+  describe('pool-big-figures, the seat with no model', () => {
+    it('reports a turn on seat 3 of the tester that names no model, and gives the tester none either', async () => {
+      await seed(['pool-big-figures']);
+
+      const run = await db.em
+        .fork()
+        .findOneOrFail(Run, { id: fixtureId(POOL_FIGURES_THREAD) });
+      const tester = readTeamSnapshot(run.teamSnapshot)?.members.find(
+        (member) => member.id === 'tester',
+      );
+      expect([
+        tester?.model,
+        ...(tester?.pool ?? []).map((seat) => seat.model),
+      ]).toEqual([undefined, undefined, undefined]);
+      const rows = await itemsOf(fixtureId(POOL_FIGURES_THREAD));
+      const turn = rows.find(
+        (row) =>
+          row.kind === 'turn_complete' &&
+          (JSON.parse(row.payload) as { callId?: string }).callId ===
+            `pool-call-${POOL_FIGURES_CALLS.length - 1}`,
+      );
+      const body = JSON.parse(turn?.payload ?? '{}') as Record<string, unknown>;
+      expect(body.turnPoolMember).toBe(3);
+      expect(body).not.toHaveProperty('turnModel');
     });
   });
 
@@ -3703,6 +3931,88 @@ describe('StandScenariosSeeder', () => {
       expect(
         await new TeamStoreService({ teamsDir: libraryDir }).list(),
       ).toHaveLength(1);
+    });
+  });
+
+  describe('agent-authored', () => {
+    it('files a document, a proposed one and a pending change under the agents that wrote them', async () => {
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      const documents = await em.find(
+        KnowledgeDocument,
+        { id: { $like: `${PREFIX}%` } },
+        { orderBy: { handle: 'asc' } },
+      );
+      expect(
+        documents.map((row) => [row.handle, row.status, row.sourceAgentKind]),
+      ).toEqual([
+        ['commit-style', 'active', 'cursor-agent'],
+        ['release-checklist', 'active', 'claude'],
+        ['review-etiquette', 'proposed', 'claude'],
+      ]);
+      const pending = await em.find(
+        KnowledgeRevision,
+        { id: { $like: `${PREFIX}%` }, status: 'pending' },
+        { orderBy: { handle: 'asc' } },
+      );
+      expect(
+        pending.map((row) => [row.handle, row.baseRev, row.sourceAgentKind]),
+      ).toEqual([
+        ['release-checklist', 1, 'cursor-agent'],
+        ['review-etiquette', 0, 'claude'],
+      ]);
+    });
+
+    it('lists two past system analyses, each on the CLI that ran it', async () => {
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      const analyses = await new RunDao(em).listSystemAnalyses(
+        { limit: 5 },
+        em,
+      );
+      expect(analyses.map((run) => [run.status, run.agentKind])).toEqual([
+        ['completed', 'claude'],
+        ['completed', 'cursor-agent'],
+      ]);
+    });
+
+    it('marks a member of the library team under a judge on another CLI', async () => {
+      await seed(['agent-authored']);
+
+      const marks = await db.em
+        .fork()
+        .find(MemberAssessmentRecord, { id: { $like: `${PREFIX}%` } });
+      expect(
+        marks.map((row) => [
+          row.slug,
+          row.memberId,
+          row.judgeAgent,
+          row.judgeModel,
+        ]),
+      ).toEqual([['stand-analysis-team', 'lead', 'cursor-agent', 'gpt-5']]);
+      expect(
+        (await new TeamStoreService({ teamsDir: libraryDir }).list()).map(
+          (summary) => summary.slug,
+        ),
+      ).toEqual(['stand-analysis-team']);
+    });
+
+    it('is replaced by a second seed rather than doubled', async () => {
+      await seed(['agent-authored']);
+      await seed(['agent-authored']);
+
+      const em = db.em.fork();
+      expect(
+        await em.count(KnowledgeDocument, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(3);
+      expect(
+        await em.count(KnowledgeRevision, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(3);
+      expect(
+        await em.count(MemberAssessmentRecord, { id: { $like: `${PREFIX}%` } }),
+      ).toBe(1);
     });
   });
 

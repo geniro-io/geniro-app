@@ -11,10 +11,10 @@ import { Kbd } from './kbd';
 import { MenuAnchorContext } from './menu-anchor';
 import { isInModalAbove } from './modal-above';
 import { PALETTE_BORDER_CLASS } from './palette';
-import { followTrigger, uncappedRect } from './panel-placement';
+import { followTrigger, panelFloor, uncappedRect } from './panel-placement';
 import { POPOVER_PANEL_SELECTOR, popoverSurface } from './popover';
 import { useReturnFocus } from './return-focus';
-import { showInTopLayer } from './top-layer';
+import { showInTopLayer, TOP_LAYER_PANEL } from './top-layer';
 import { cn } from './utils';
 
 /** One selectable row. `value` is what `onSelect` reports back. */
@@ -631,7 +631,7 @@ export function Menu({
         // before it shrinks: a shifted panel still sits beside its row, a
         // shortened one drops choices. Its side is settled on the same pass,
         // so it never lands over a panel it came from.
-        const overhang = rect.bottom - (window.innerHeight - VIEWPORT_MARGIN);
+        const overhang = rect.bottom - (panelFloor() - VIEWPORT_MARGIN);
         const currentTop =
           typeof box.top === 'number' ? box.top : VIEWPORT_MARGIN;
         const top =
@@ -646,7 +646,7 @@ export function Menu({
               VIEWPORT_MARGIN,
               Math.min(
                 rects.holder.top,
-                window.innerHeight - VIEWPORT_MARGIN - rect.height,
+                panelFloor() - VIEWPORT_MARGIN - rect.height,
               ),
             )
           : top;
@@ -662,7 +662,7 @@ export function Menu({
           return;
         }
       }
-      const room = window.innerHeight - VIEWPORT_MARGIN - rect.top;
+      const room = panelFloor() - VIEWPORT_MARGIN - rect.top;
       setMaxHeight(rect.height > room ? Math.max(0, room) : null);
       return;
     }
@@ -677,7 +677,7 @@ export function Menu({
     }
     const roomAbove = anchorRect.top - TRIGGER_GAP - VIEWPORT_MARGIN;
     const roomBelow =
-      window.innerHeight - anchorRect.bottom - TRIGGER_GAP - VIEWPORT_MARGIN;
+      panelFloor() - anchorRect.bottom - TRIGGER_GAP - VIEWPORT_MARGIN;
     const requestedRoom = side === 'top' ? roomAbove : roomBelow;
     const otherRoom = side === 'top' ? roomBelow : roomAbove;
     const flip = rect.height > requestedRoom && otherRoom > requestedRoom;
@@ -989,8 +989,7 @@ export function Menu({
             ? 'bottom-full mb-[6px]'
             : 'top-full mt-[6px]'),
         box === null && (align === 'start' && !flipped ? 'left-0' : 'right-0'),
-        // The browser's own popover box: a centred, padded panel.
-        box !== null && 'inset-auto m-0 p-0 text-inherit',
+        box !== null && TOP_LAYER_PANEL,
         className,
       )}>
       {replacing && onCloseSubmenu ? (
@@ -998,7 +997,7 @@ export function Menu({
           <button
             type="button"
             data-slot="menu-back"
-            className="flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-accent-foreground"
+            className="flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-muted-foreground transition-colors duration-fast ease-standard hover:bg-accent hover:text-accent-foreground max-sm:min-h-touch"
             onClick={onCloseSubmenu}>
             <ChevronLeft
               aria-hidden="true"
@@ -1033,11 +1032,12 @@ export function Menu({
           `min-h-0` is what lets a flex CHILD shrink below its content height —
           without it the list keeps its full size and the capped panel clips
           instead of scrolling. `max-h-[320px]` stays as the cap for a panel that
-          fits: a menu is a picker, not a page. */}
+          fits: a menu is a picker, not a page. A phone's 40px rows keep the
+          room the desktop's ten 30px rows have: eleven of them. */}
       <div
         role="listbox"
         aria-labelledby={labelledBy}
-        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px]">
+        className="max-h-[320px] min-h-0 flex-1 overflow-y-auto p-[4px] max-sm:max-h-[calc(var(--touch-height)*11)]">
         {selectable.length === 0 ? (
           <p className="px-[9px] py-[8px] text-[13px] text-muted-foreground">
             {emptyLabel}
@@ -1112,7 +1112,7 @@ export function Menu({
                         : { 'aria-selected': selected })}
                       disabled={item.disabled}
                       className={cn(
-                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard',
+                        'flex min-h-menu-item w-full cursor-pointer items-center gap-[9px] rounded-lg px-[9px] py-[4px] text-left text-[13px] font-normal text-foreground transition-colors duration-fast ease-standard max-sm:min-h-touch',
                         // The colour rides a border on the row's own box, so
                         // it needs no element and no layout of its own. The
                         // left padding is reduced by exactly the border's width

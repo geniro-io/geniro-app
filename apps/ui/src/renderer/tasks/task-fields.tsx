@@ -22,8 +22,10 @@ import { Chip } from '../components/ui/chip';
 import { DateField } from '../components/ui/date-field';
 import { LoadingChip } from '../components/ui/loading-chip';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import type { DaemonApis } from '../daemon-api';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { useSharedCapabilities } from '../use-capabilities';
 import { dueDateView } from './due-date';
 import { LabelEditor } from './label-editor';
@@ -492,6 +494,7 @@ export function TaskRunConfigRows({
     recentConfigDirs = {},
     configProfiles = [],
   } = context;
+  const remote = isRemoteRuntime();
   // What this card runs as: its own answer, else the project's. Null from both
   // is the state that makes every start fail, and the row says so.
   const ownTarget = targetOf(value);
@@ -712,23 +715,34 @@ export function TaskRunConfigRows({
             // for task card". The text truncates in a span of its own because
             // `text-overflow` does not apply to text directly inside a flex box.
             className="min-w-0 shrink"
-            triggerClassName="h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground"
+            triggerClassName={cn(
+              'h-8 min-w-0 shrink justify-start rounded-md px-2 font-mono text-xs text-muted-foreground transition-colors is-hover:bg-accent is-hover:text-accent-foreground',
+              PHONE_TOUCH_REACH_TALL_CLASS,
+            )}
             panelClassName="w-max max-w-[28rem]"
             trigger={<span className="truncate">{shortenPath(folder)}</span>}
-            onPress={() => {
-              void window.geniro.pickProjectFolder(folder).then((chosen) => {
-                if (chosen) {
-                  onChange({ folder: chosen });
-                }
-              });
-            }}>
+            {...(remote
+              ? {}
+              : {
+                  onPress: () => {
+                    void window.geniro
+                      .pickProjectFolder(folder)
+                      .then((chosen) => {
+                        if (chosen) {
+                          onChange({ folder: chosen });
+                        }
+                      });
+                  },
+                })}>
             <p className="break-all font-mono text-xs text-foreground">
               {folder}
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
               {value.folder === null
-                ? 'The project’s folder — this task names none of its own. Click to choose one.'
-                : 'Click to choose another folder.'}
+                ? `The project’s folder — this task names none of its own. ${remote ? 'Choose one on your Mac.' : 'Click to choose one.'}`
+                : remote
+                  ? 'Choose another folder on your Mac.'
+                  : 'Click to choose another folder.'}
             </p>
           </HoverPopover>
           {value.folder === null ? (

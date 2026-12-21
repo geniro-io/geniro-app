@@ -9,7 +9,7 @@ import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
 import { plainPreview } from './brief-text';
 import { formatDateTime, formatRelativeTime } from './relative-time';
-import { threadStatusPhrase } from './run-status';
+import { scriptCallName } from './script-payload';
 import {
   CallGlyph,
   MonitorGlyph,
@@ -28,13 +28,15 @@ export interface WorkingThreadBackground {
   subagents: number;
   commands: number;
   monitors: number;
+  /** The geniro tools whose results a handed-back script still waits for. */
+  scripts?: readonly string[];
 }
 
 export interface WorkingThread {
   runId: string;
   /** The thread as its node on the graph shows it. */
   identity: ThreadIdentity;
-  status: 'working' | 'monitoring' | 'waiting';
+  status: 'working' | 'waiting';
   lastMessage: string | null;
   /** When the thread last moved. */
   lastAt: string;
@@ -47,11 +49,6 @@ const GROUPS: readonly { status: ThreadStatus; title: string; rail: string }[] =
   [
     { status: 'waiting', title: 'Waiting on you', rail: 'border-warning/50' },
     { status: 'working', title: 'Working', rail: 'border-success/50' },
-    {
-      status: 'monitoring',
-      title: threadStatusPhrase({ status: 'monitoring' }),
-      rail: 'border-info/50',
-    },
   ];
 
 /**
@@ -108,19 +105,21 @@ function summaryParts(threads: readonly WorkingThread[]): string[] {
   const count = (status: ThreadStatus): number =>
     threads.filter((thread) => thread.status === status).length;
   const working = count('working');
-  const monitoring = count('monitoring');
   const waiting = count('waiting');
   const words: string[] = [];
   if (working > 0) {
     words.push(`${working} working`);
   }
-  if (monitoring > 0) {
-    words.push(`${monitoring} on a monitor`);
-  }
   if (waiting > 0) {
     words.push(`${waiting} waiting on you`);
   }
   return words;
+}
+
+function scriptCallsLabel(tools: readonly string[]): string {
+  return tools.length === 1
+    ? scriptCallName(tools[0]!)
+    : plural(tools.length, 'script call', 'script calls');
 }
 
 function plural(count: number, one: string, many: string): string {
@@ -137,7 +136,8 @@ function ThreadBackground({
     !background.held &&
     background.subagents === 0 &&
     background.commands === 0 &&
-    background.monitors === 0
+    background.monitors === 0 &&
+    (background.scripts ?? []).length === 0
   ) {
     return null;
   }
@@ -150,6 +150,12 @@ function ThreadBackground({
           Turn held for background work
         </span>
       ) : null}
+      {(background.scripts ?? []).length === 0 ? null : (
+        <span data-slot="working-thread-scripts" className={item}>
+          <CallGlyph live className="size-3.5 text-info" />
+          {scriptCallsLabel(background.scripts ?? [])}
+        </span>
+      )}
       {background.subagents === 0 ? null : (
         <span data-slot="working-thread-subagents" className={item}>
           <SubagentGlyph live className="size-3.5" />

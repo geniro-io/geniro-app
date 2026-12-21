@@ -1,6 +1,36 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { folderName, shortenPath } from './directory-select';
+import { runtime } from '../__tests__/remote-runtime';
+import {
+  DIRECTORY_BROWSE,
+  directoryMenuGroups,
+  FOLDER_NEEDED_SOURCE,
+  folderName,
+  folderNeededSentence,
+  folderNeededStrip,
+  shortenPath,
+} from './directory-select';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
+
+const menuGroups = (remote: boolean) => {
+  runtime.remote = remote;
+  return directoryMenuGroups({
+    value: null,
+    recents: ['/Users/me/proj'],
+    browseLabel: 'Choose folder…',
+    icon: null,
+  });
+};
+
+const browseRow = (remote: boolean) =>
+  menuGroups(remote)
+    .flatMap((group) => group.items)
+    .find((item) => item.value === DIRECTORY_BROWSE)!;
 
 describe('folderName', () => {
   it('takes the trailing segment', () => {
@@ -50,5 +80,65 @@ describe('shortenPath', () => {
     expect(shortenPath('/proj/CLAUDE.md', 2)).toBe('/proj/CLAUDE.md');
     expect(shortenPath('/a/proj/CLAUDE.md', 2)).toBe('…/proj/CLAUDE.md');
     expect(shortenPath('/a/proj/CLAUDE.md')).toBe('/a/proj/CLAUDE.md');
+  });
+});
+
+describe('directoryMenuGroups on a phone', () => {
+  it('keeps the browse row but greys it, saying where the dialog is', () => {
+    expect(browseRow(true)).toMatchObject({
+      disabled: true,
+      hint: 'On your Mac',
+      action: true,
+    });
+  });
+
+  it('leaves the browse row live on the Mac', () => {
+    const row = browseRow(false);
+    expect(row.disabled).toBeUndefined();
+    expect(row.hint).toBeUndefined();
+  });
+
+  it('still lists the recents on a phone, since they are what it can pick', () => {
+    const groups = menuGroups(true);
+
+    expect(groups[0]!.items.map((item) => item.value)).toEqual([
+      '/Users/me/proj',
+    ]);
+  });
+});
+
+describe('folderNeededSentence', () => {
+  it('asks for a folder, naming the chat or the run', () => {
+    expect(folderNeededSentence('chat', 'dialog')).toBe(
+      'Choose a folder for this chat first.',
+    );
+    expect(folderNeededSentence('run', 'dialog')).toBe(
+      'Choose a folder for this run first.',
+    );
+  });
+
+  it('names the recents and the Mac where the dialog cannot open', () => {
+    expect(folderNeededSentence('chat', 'recents')).toBe(
+      'Choose a folder for this chat first: pick a recent one under “in …”, or choose it on your Mac.',
+    );
+    expect(folderNeededSentence('run', 'recents')).toContain('this run first');
+  });
+
+  it('names only the Mac when a phone has no recent folder to pick', () => {
+    expect(folderNeededSentence('chat', 'mac')).toBe(
+      'Choose a folder for this chat on your Mac first.',
+    );
+    expect(folderNeededSentence('run', 'mac')).not.toContain('recent');
+  });
+});
+
+describe('folderNeededStrip', () => {
+  it('carries the sentence and the source that choosing a folder clears', () => {
+    expect(folderNeededStrip('chat', 'mac')).toEqual({
+      message: 'Choose a folder for this chat on your Mac first.',
+      detail: null,
+      reason: 'Choose a folder for this chat on your Mac first.',
+      source: FOLDER_NEEDED_SOURCE,
+    });
   });
 });

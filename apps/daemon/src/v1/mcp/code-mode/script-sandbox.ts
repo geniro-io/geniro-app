@@ -34,18 +34,24 @@ export type ScriptErrorKind =
   | 'memory'
   | 'calls'
   | 'cancelled'
-  | 'waiting';
+  | 'waiting'
+  | 'unsettled';
 
 export interface ScriptError {
   kind: ScriptErrorKind;
   message: string;
   line?: number;
+  /** The row id of the call whose error answer the script handed on (kind `tool` or `denied`). */
+  callId?: string;
 }
 
 /** How a call the script made ended, as the script sees it. */
 export type ScriptCallAnswer =
   | { ok: true; value: unknown }
-  | { ok: false; error: { kind: 'tool' | 'denied'; message: string } };
+  | {
+      ok: false;
+      error: { kind: 'tool' | 'denied'; message: string; callId?: string };
+    };
 
 export type ScriptOutcome =
   { ok: true; value: unknown } | { ok: false; error: ScriptError };
@@ -89,6 +95,68 @@ type WorkerMessage =
   | { t: 'describe'; ns: string; name: string }
   | { t: 'done'; value: unknown }
   | { t: 'fail'; error: ScriptError };
+
+const STUCK_AT = '{at}';
+
+/**
+ * Why a script ended `unsettled`, with the line it waits at when known. The
+ * realm has no timers or events, so with no call out an unsettled promise
+ * never settles.
+ */
+export function stuckScriptMessage(at = ''): string {
+  return `SCRIPT_UNSETTLED: the script waits on a promise nothing can settle${at}: none of its calls is still running and the sandbox has no timers or events, so an await such as await new Promise((resolve) => resolve), whose resolve is never called, never ends. Call its resolve, or leave that await out`;
+}
+
+/**
+ * Wraps the realm's `Promise` so the worker can name the line of the newest
+ * promise whose executor has not yet called resolve or reject: the await a
+ * stuck script sits on. A Proxy, not a subclass, so `instanceof`, the
+ * constructor's statics and the promises host calls return stay as they were.
+ */
+const PROMISE_WATCH_SOURCE = `(() => {
+  const Base = Promise;
+  const open = new Map();
+  let next = 0;
+  const lineHere = () => {
+    const match = /script\\.js:(\\d+)/.exec(String(new Error().stack || ''));
+    return match ? Number(match[1]) : undefined;
+  };
+  globalThis.Promise = new Proxy(Base, {
+    construct(target, args, newTarget) {
+      const executor = args[0];
+      if (typeof executor !== 'function') {
+        return Reflect.construct(target, args, newTarget);
+      }
+      const id = ++next;
+      let called = false;
+      const line = lineHere();
+      const settleOnce = (settle) => (value) => {
+        called = true;
+        open.delete(id);
+        settle(value);
+      };
+      const promise = Reflect.construct(target, [(resolve, reject) => {
+        try {
+          executor(settleOnce(resolve), settleOnce(reject));
+        } catch (error) {
+          called = true;
+          throw error;
+        }
+      }], newTarget);
+      if (!called && line !== undefined) {
+        open.set(id, line);
+      }
+      return promise;
+    },
+  });
+  return () => {
+    let newest;
+    for (const line of open.values()) {
+      newest = line;
+    }
+    return newest;
+  };
+})()`;
 
 /**
  * The worker's own source, run with `eval` like `vacuum-database.ts`'s: it
@@ -183,14 +251,25 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     } else if (error.name === 'SyntaxError') {
       kind = compiling ? 'syntax' : 'runtime';
       if (!compiling && /at parse \\(native\\)/.test(stack)) {
-        text = 'JSON.parse: ' + message + ' — JSON.parse was given something that is not JSON text; geniro.<tool>() already resolves with parsed data, so its result needs no JSON.parse';
+        text = 'JSON.parse: ' + message + ' — JSON.parse was given something that is not whole JSON text. geniro.<tool>() already resolves with parsed data; only the joined text of every part of one document (pageKind "jsonChunk", read by its next until lastPart) is JSON, and a "textChunk" is plain text; in an analysis, geniro.readAnalyzedValue(input) joins and parses them';
       }
     } else if (['tool', 'denied', 'calls'].includes(error.kind)) {
       kind = error.kind;
     }
     const quoted = (kind === 'runtime' || kind === 'syntax') && line !== undefined;
     const full = quoted ? text + lineNote(line) : text;
-    finish({ t: 'fail', error: line === undefined ? { kind, message: full } : { kind, message: full, line } });
+    const handedOn = (kind === 'tool' || kind === 'denied') && typeof error.callId === 'string' ? { callId: error.callId } : {};
+    finish({ t: 'fail', error: line === undefined ? { kind, message: full, ...handedOn } : { kind, message: full, line, ...handedOn } });
+  };
+  let waitingLine = () => undefined;
+  const failIfStuck = () => {
+    if (finished || pending.size > 0) {
+      return;
+    }
+    const line = waitingLine();
+    const at = line === undefined ? '' : lineNote(line);
+    const message = ${JSON.stringify(stuckScriptMessage(STUCK_AT))}.replace(${JSON.stringify(STUCK_AT)}, () => at);
+    finish({ t: 'fail', error: line === undefined ? { kind: 'unsettled', message } : { kind: 'unsettled', message, line } });
   };
   const pump = () => {
     if (finished) {
@@ -201,7 +280,9 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
       const error = dump(outcome.error);
       outcome.error.dispose();
       failWith(error, false);
+      return;
     }
+    setImmediate(failIfStuck);
   };
   const json = vm.getProp(vm.global, 'JSON');
   const parse = vm.getProp(json, 'parse');
@@ -301,6 +382,23 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
     }
   }
 
+  const watch = vm.evalCode(${JSON.stringify(PROMISE_WATCH_SOURCE)}, 'promise-watch.js');
+  if (watch.error) {
+    watch.error.dispose();
+  } else {
+    const newestOpen = watch.value;
+    waitingLine = () => {
+      const read = vm.callFunction(newestOpen, vm.undefined);
+      if (read.error) {
+        read.error.dispose();
+        return undefined;
+      }
+      const line = dump(read.value);
+      read.value.dispose();
+      return typeof line === 'number' ? line : undefined;
+    };
+  }
+
   settle = ({ id, ok, value, error }) => {
     const deferred = pending.get(id);
     if (deferred === undefined || finished) {
@@ -314,7 +412,11 @@ function start(QuickJS, { code, source, open, namespaces, limits }) {
         handle.dispose();
       }
     } else {
-      const handle = errorHandle(error.message, { name: 'GeniroToolError', kind: error.kind });
+      const fields = { name: 'GeniroToolError', kind: error.kind };
+      const handle = errorHandle(
+        error.message,
+        typeof error.callId === 'string' ? { ...fields, callId: error.callId } : fields,
+      );
       deferred.reject(handle);
       handle.dispose();
     }

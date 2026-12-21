@@ -116,12 +116,12 @@ export function hostQuestionResultText(
     return `The user responded: ${outcome.answer.slice(0, MAX_ANSWER_LENGTH)}`;
   }
   if (outcome.status === 'declined') {
-    return 'The user dismissed the question without answering. Continue without their answer, or ask again in your reply.';
+    return 'The user dismissed the question without answering. Continue without their answer; if you still need it, ask again with this tool, never as text in your reply.';
   }
   if (outcome.status === 'posted') {
     return POSTED_QUESTION_RESULT;
   }
-  return `The question could not be put to the user (${outcome.reason}). Ask in your reply instead.`;
+  return `The question could not be put to the user (${outcome.reason}). Go on without the answer, or ask again with this tool once it can be put to them — never as text in your reply, where it waits on nobody.`;
 }
 
 /**

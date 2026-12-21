@@ -20,6 +20,7 @@ import { Popover } from '../components/ui/popover';
 import { Row } from '../components/ui/row';
 import { Select } from '../components/ui/select';
 import { Switch } from '../components/ui/switch';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { RunsAs } from '../projects/project-card';
 import { TASK_STATUS_META, taskStatusMeta } from './task-status';
@@ -175,8 +176,8 @@ export function AutopilotControl({
         tone={armed ? 'active' : 'muted'}
         className={cn(
           'max-w-full',
-          !named &&
-            'max-sm:size-[36px] max-sm:justify-center max-sm:rounded-full max-sm:px-0',
+          !named && 'max-sm:justify-center max-sm:rounded-full max-sm:px-0',
+          !named && PHONE_TOUCH_TILE_CLASS,
           stopped && 'text-attention',
         )}
         data-menu-trigger>
@@ -219,6 +220,7 @@ export function AutopilotControl({
         side="bottom"
         align="start"
         anchor="viewport"
+        focusInside
         label={settingsLabel}
         className="w-80 p-3">
         <div className="flex flex-col gap-3">

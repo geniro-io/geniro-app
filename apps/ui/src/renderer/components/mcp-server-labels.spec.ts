@@ -112,24 +112,28 @@ describe('registryCheckLabel', () => {
 });
 
 describe('copyLabelOf', () => {
-  it('names a copy by its CLI, its profile folder’s own name and its server name', () => {
+  it('names a copy by the CLI’s name it is handed, its profile folder’s own name and its server name', () => {
     expect(
-      copyLabelOf({
-        cli: 'claude',
-        profile:
-          '/Users/me/Library/Application Support/Geniro/agent-configs/claude/work/',
-        scope: 'user',
-        name: 'linear',
-      }),
-    ).toBe('claude · work · linear');
+      copyLabelOf(
+        {
+          profile:
+            '/Users/me/Library/Application Support/Geniro/agent-configs/claude/work/',
+          scope: 'user',
+          name: 'linear',
+        },
+        'Claude',
+      ),
+    ).toBe('Claude · work · linear');
     expect(
-      copyLabelOf({
-        cli: 'claude',
-        profile: null,
-        scope: 'connector',
-        name: 'claude.ai Linear',
-      }),
-    ).toBe('claude · Default profile · claude.ai Linear · connector');
+      copyLabelOf(
+        {
+          profile: null,
+          scope: 'connector',
+          name: 'claude.ai Linear',
+        },
+        'Claude',
+      ),
+    ).toBe('Claude · Default profile · claude.ai Linear · connector');
   });
 });
 

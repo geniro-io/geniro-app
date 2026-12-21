@@ -16,6 +16,7 @@ import type {
   AgentReportedCommand,
 } from '../adapters/adapter.types';
 import { ClaudeAdapter } from '../adapters/claude/claude.adapter';
+import { CodexAdapter } from '../adapters/codex/codex.adapter';
 import { CursorAcpAdapter } from '../adapters/cursor-acp/cursor-acp.adapter';
 import type { AgentSkillWire } from '../chat.types';
 import { AgentAdapterRegistry } from './agent-adapter.registry';
@@ -271,6 +272,23 @@ describe('SkillsService', () => {
     ]);
   });
 
+  it("leaves out a command the CLI's adapter withholds, whatever its letter case", async () => {
+    const { service, cwd, harvest, cursor } = build();
+    const config = cursor.getConfig();
+    vi.spyOn(cursor, 'getConfig').mockReturnValue({
+      ...config,
+      withheldCommands: [{ name: 'always-approve', reason: 'Geniro decides.' }],
+    });
+    harvest.record('cursor-agent', realpathSync(cwd), null, [
+      { name: 'always-approve', description: 'Skip all permission prompts' },
+      { name: 'Always-Approve', description: null },
+      { name: 'memory', description: 'Browse your memories' },
+    ]);
+
+    const skills = await service.list('cursor-agent', cwd);
+    expect(discovered(skills).map((skill) => skill.name)).toEqual(['memory']);
+  });
+
   it('fills a SCANNED entry’s missing description from the CLI’s report', async () => {
     // First occurrence still wins the entry — the row keeps `command`/`project`
     // — but a file with no frontmatter description scans to a bare name, and
@@ -424,6 +442,56 @@ describe('SkillsService', () => {
     await expect(
       service.list('claude', '/definitely/not/a/real/dir'),
     ).rejects.toThrow(/INVALID_CWD|does not exist/);
+  });
+});
+
+class ScriptedCodex extends CodexAdapter {
+  constructor(private readonly reported: AgentReportedCommand[]) {
+    super({ clientVersion: 'test' });
+  }
+
+  override listReportedCommands(): Promise<AgentReportedCommand[]> {
+    return Promise.resolve(this.reported);
+  }
+}
+
+describe('SkillsService — the codex list offers only what a turn can load', () => {
+  function codexList(reported: AgentReportedCommand[]) {
+    const cwd = tempDir('skills-codex-cwd-');
+    for (const name of ['Compact', 'COMPACT', 'deploy']) {
+      const dir = join(cwd, '.codex', 'skills', name);
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(
+        join(dir, 'SKILL.md'),
+        `---\nname: ${name}\ndescription: ${name} skill\n---\nBody.\n`,
+      );
+    }
+    const service = new SkillsService(
+      new SkillHarvestStore({
+        file: join(tempDir('skills-harvest-'), 'skill-harvest.json'),
+      }),
+      new AgentAdapterRegistry([new ScriptedCodex(reported)]),
+      new ProcessRegistry(),
+      new AgentVersionService(),
+      {
+        homeDir: tempDir('skills-home-'),
+        resolveVersionFn: () => Promise.resolve('pinned'),
+      },
+    );
+    return service.list('codex', cwd);
+  }
+
+  it('drops every skill whose name folds to a reserved command, and keeps the rest', async () => {
+    const names = (
+      await codexList([named('compact:'), named('Compact'), named('review')])
+    ).map((skill) => `${skill.source}:${skill.name}`);
+
+    expect(names.filter((name) => /compact/i.test(name))).toEqual([
+      'geniro:compact',
+      'cli:compact:',
+    ]);
+    expect(names).toContain('project:deploy');
+    expect(names).toContain('cli:review');
   });
 });
 

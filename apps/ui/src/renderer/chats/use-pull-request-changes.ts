@@ -10,10 +10,12 @@ import { VISIBLE_REFRESH_TTL_MS } from './use-thread-pull-requests';
 
 export interface PullRequestChangesReading {
   byKey: ReadonlyMap<string, PullRequestChanges>;
-  loading: boolean;
-  error: string | null;
+  reading: ReadonlySet<string>;
+  failed: ReadonlyMap<string, string>;
   refresh: () => void;
 }
+
+const READS_AT_ONCE = 4;
 
 export function usePullRequestChanges(
   refs: readonly PullRequestRef[],
@@ -21,42 +23,63 @@ export function usePullRequestChanges(
   const [byKey, setByKey] = useState<ReadonlyMap<string, PullRequestChanges>>(
     new Map(),
   );
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [reading, setReading] = useState<ReadonlySet<string>>(new Set());
+  const [failed, setFailed] = useState<ReadonlyMap<string, string>>(new Map());
   const issued = useRef(0);
   const readAt = useRef(0);
   const key = refs.map((ref) => ref.url).join('\n');
 
   const read = useLatestCallback((): void => {
+    const mine = (issued.current += 1);
+    const keys = new Set(refs.map(pullRequestKey));
+    setByKey((was) => new Map([...was].filter(([at]) => keys.has(at))));
+    setFailed(new Map());
+    setReading(keys);
     if (refs.length === 0) {
       return;
     }
-    const mine = (issued.current += 1);
-    setLoading(true);
-    setError(null);
-    void window.geniro
-      .getPullRequestChanges(refs)
-      .then((results) => {
+    const settle = (ref: PullRequestRef): void => {
+      setReading((was) => {
+        const next = new Set(was);
+        next.delete(pullRequestKey(ref));
+        return next;
+      });
+    };
+    const readOne = async (ref: PullRequestRef): Promise<void> => {
+      try {
+        const [result] = await window.geniro.getPullRequestChanges([ref]);
         if (issued.current !== mine) {
           return;
         }
+        if (result !== undefined) {
+          setByKey((was) =>
+            new Map(was).set(pullRequestKey(result.ref), result),
+          );
+        }
+      } catch (err) {
+        if (issued.current === mine) {
+          setFailed((was) =>
+            new Map(was).set(pullRequestKey(ref), String(err)),
+          );
+        }
+      } finally {
+        if (issued.current === mine) {
+          settle(ref);
+        }
+      }
+    };
+    const queue = [...refs];
+    const worker = async (): Promise<void> => {
+      for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+        await readOne(next);
+      }
+      if (issued.current === mine && queue.length === 0) {
         readAt.current = Date.now();
-        setByKey(
-          new Map(
-            results.map((result) => [pullRequestKey(result.ref), result]),
-          ),
-        );
-      })
-      .catch((err: unknown) => {
-        if (issued.current === mine) {
-          setError(String(err));
-        }
-      })
-      .finally(() => {
-        if (issued.current === mine) {
-          setLoading(false);
-        }
-      });
+      }
+    };
+    for (let at = 0; at < Math.min(READS_AT_ONCE, refs.length); at += 1) {
+      void worker();
+    }
   }, [key]);
 
   useEffect(() => {
@@ -80,5 +103,5 @@ export function usePullRequestChanges(
     };
   }, [read]);
 
-  return { byKey, loading, error, refresh: read };
+  return { byKey, reading, failed, refresh: read };
 }

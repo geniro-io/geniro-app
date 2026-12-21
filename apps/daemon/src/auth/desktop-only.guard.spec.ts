@@ -3,7 +3,6 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it } from 'vitest';
 
 import { KeptSessionsController } from '../v1/agents/controllers/kept-sessions.controller';
-import { SharesController } from '../v1/shares/controllers/shares.controller';
 import { SystemAnalysesController } from '../v1/system-analysis/controllers/system-analyses.controller';
 import { DesktopOnlyGuard } from './desktop-only.guard';
 
@@ -32,12 +31,6 @@ describe('DesktopOnlyGuard', () => {
     expect(() =>
       guard.canActivate(contextWith({ 'x-geniro-via': ['desktop', 'remote'] })),
     ).toThrow(/only available on the Mac/);
-  });
-
-  it('guards every shares route', () => {
-    const guards: unknown[] =
-      Reflect.getMetadata(GUARDS_METADATA, SharesController) ?? [];
-    expect(guards).toContain(DesktopOnlyGuard);
   });
 
   it('lets a paired device start, list, read and apply system analyses', () => {

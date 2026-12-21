@@ -16,6 +16,25 @@ import { BOARD_TOOLS, boardToolArgs } from './board-tools';
 const tool = (name: string) => BOARD_TOOLS.find((t) => t.name === name)!;
 
 describe('BOARD_TOOLS — the listing is the whole manual', () => {
+  it('tells an agent writing a card how a file link chooses the viewer or Finder', () => {
+    const update = tool('update_task').inputSchema.properties as Record<
+      string,
+      { description: string }
+    >;
+    const create = tool('create_task').inputSchema.properties as Record<
+      string,
+      { description: string }
+    >;
+    for (const text of [
+      update.report?.description,
+      update.description?.description,
+      create.description?.description,
+    ]) {
+      expect(text).toContain('[name](/full/path)');
+      expect(text).toContain('`open:` or `reveal:` before the path');
+    }
+  });
+
   it('defines exactly the board tools the MCP host dispatches', () => {
     expect(BOARD_TOOLS.map((t) => t.name)).toEqual([...HOST_BOARD_TOOLS]);
   });

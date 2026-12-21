@@ -8,3 +8,4 @@
 
 - Two-letter initials stay inside a member's smallest face
 - The review changes window closes when you switch to another screen
+- A long member name in the commits list no longer hides the agent and model beside it

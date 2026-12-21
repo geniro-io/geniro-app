@@ -32,6 +32,7 @@ import { isAllowedHost } from './host-guard';
 import { buildRemoteLinks } from './net-links';
 import type { Pairing } from './pairing';
 import { REMOTE_PREFERRED_PORT } from './remote.types';
+import { RemoteEvents } from './remote-events';
 import {
   createRemoteRoutes,
   parseCookies,
@@ -130,6 +131,8 @@ export interface GatewayOptions {
    * is exactly as narrow as it was before this existed.
    */
   extraAllowedHosts?: () => readonly string[];
+  /** What the event streams of paired devices are told; defaults to a fresh one. */
+  events?: RemoteEvents;
 }
 
 /**
@@ -160,12 +163,15 @@ export class RemoteGateway {
     { deviceId: string; upgrade: ProxiedUpgrade }
   >();
   private readonly routes: ReturnType<typeof createRemoteRoutes>;
+  private readonly events: RemoteEvents;
 
   constructor(private readonly options: GatewayOptions) {
+    this.events = options.events ?? new RemoteEvents();
     this.routes = createRemoteRoutes({
       pairing: options.pairing,
       deviceRegistry: options.deviceRegistry,
       ipcRegistry: options.ipcRegistry,
+      events: this.events,
     });
   }
 
@@ -224,10 +230,10 @@ export class RemoteGateway {
   }
 
   /**
-   * Ends every proxied `/ws` a device holds open. Revoking a device removes
-   * its registry row, which refuses its NEXT request — but a socket is
-   * authorized once, at the handshake, so one already open would otherwise
-   * outlive the revoke with the daemon's own credential behind it.
+   * Ends every proxied `/ws` and event stream a device holds open. Revoking a
+   * device removes its registry row, which refuses its NEXT request — but a
+   * socket is authorized once, at the handshake, so one already open would
+   * otherwise outlive the revoke with the daemon's own credential behind it.
    */
   disconnectDevice(deviceId: string): void {
     for (const entry of this.upgrades.values()) {
@@ -235,6 +241,7 @@ export class RemoteGateway {
         entry.upgrade.close();
       }
     }
+    this.events.closeDevice(deviceId);
   }
 
   /** The bound port, or `null` when the server is not listening. */
@@ -417,12 +424,15 @@ export class RemoteGateway {
   }
 
   /**
-   * Whether an `Origin` names this gateway itself.
+   * Whether an `Origin` names this gateway itself, as this request reached it.
    *
    * Absent is allowed: a non-browser client (curl, a native app) sends none,
    * and it has already had to present a paired cookie to get this far. What
    * is refused is a PRESENT origin that is not ours, which is the only shape
-   * a hostile page can produce.
+   * a hostile page can produce. The page is served from the address the
+   * request came to, so its origin names the same host as the `Host` header:
+   * another LAN machine's page on the gateway's port passes the host guard
+   * and is refused here.
    */
   private originAllowed(req: IncomingMessage): boolean {
     const origin = req.headers.origin;
@@ -442,6 +452,13 @@ export class RemoteGateway {
       // on this Mac is a different server. A tunnel's `https://…` origin
       // still passes, because its wildcard is matched before any port.
       const port = url.port || (url.protocol === 'https:' ? '443' : '80');
+      const host = req.headers.host;
+      if (
+        host === undefined ||
+        new URL(`http://${host}`).hostname !== url.hostname
+      ) {
+        return false;
+      }
       return isAllowedHost(
         `${url.hostname}:${port}`,
         this.guardOptions(
@@ -463,7 +480,26 @@ export class RemoteGateway {
     // this same origin, so nothing here is ever answering a legitimate
     // cross-origin request, and a CORS header would only ever help an
     // illegitimate one.
-    if (url.pathname.startsWith(REMOTE_ROUTE_PREFIX)) {
+    const own = url.pathname.startsWith(REMOTE_ROUTE_PREFIX);
+    const proxied =
+      url.pathname === '/health' ||
+      url.pathname.startsWith('/v1/') ||
+      url.pathname === '/ws' ||
+      url.pathname.startsWith('/ws/');
+    // The same Origin check the `/ws` upgrade makes, for the same reason, on
+    // every arm that acts: the gateway's own routes (the bridge starts the
+    // daemon) and the proxied ones. The cookie's `SameSite` ignores PORTS, so
+    // a page served from any other port on this Mac's LAN address is
+    // same-site and the browser attaches the cookie to its requests here. A
+    // request with no Origin is the page's own same-origin GET and passes as
+    // it always has; a same-origin POST names this gateway (or the tunnel's
+    // public origin), which the check admits exactly as it does for `/ws`.
+    if ((own || proxied) && !this.originAllowed(req)) {
+      res.writeHead(403, { 'content-type': 'text/plain' });
+      res.end('forbidden origin');
+      return;
+    }
+    if (own) {
       await this.routeOwn(req, res, url);
       return;
     }
@@ -474,24 +510,7 @@ export class RemoteGateway {
     // that looks like a success. This app's own client asks for websocket
     // only, so nothing today depends on it; answering it correctly is what
     // stops the fallback being a trap for the next client that does.
-    if (
-      url.pathname === '/health' ||
-      url.pathname.startsWith('/v1/') ||
-      url.pathname === '/ws' ||
-      url.pathname.startsWith('/ws/')
-    ) {
-      // The same Origin check the `/ws` upgrade makes, for the same reason.
-      // The cookie's `SameSite` ignores PORTS, so a page served from any
-      // other port on this Mac's LAN address is same-site and the browser
-      // attaches the cookie to its requests here. A request with no Origin
-      // is the page's own same-origin GET and passes as it always has; a
-      // same-origin POST names this gateway (or the tunnel's public origin),
-      // which the check admits exactly as it does for `/ws`.
-      if (!this.originAllowed(req)) {
-        res.writeHead(403, { 'content-type': 'text/plain' });
-        res.end('forbidden origin');
-        return;
-      }
+    if (proxied) {
       // The pairing gate, on the surface that most needs it: `proxyHttp`
       // injects the daemon's bearer token, so an ungated arm here hands an
       // unpaired stranger the credential the daemon's own guard exists to

@@ -3,6 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { WHOLE_SECOND } from '../__tests__/whole-second';
 import type { ShellRun } from './shell-activity';
@@ -99,6 +100,243 @@ describe('ShellOutputDialog', () => {
     ).not.toBeNull();
   });
 
+  it('spins on Stop, keeping its label and its focus, while the command is being stopped', async () => {
+    const pending = unsettled<string | null>();
+    const onStop = vi.fn(() => pending.promise);
+    const el = await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(output('Ready\n'))}
+        onStop={onStop}
+      />,
+    );
+    const stop = [...el.ownerDocument.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stop',
+    )!;
+    stop.focus();
+
+    await act(async () => stop.click());
+
+    expect(isBusyButton(stop)).toBe(true);
+    expect(stop.textContent).toBe('Stop');
+    expect(document.activeElement).toBe(stop);
+    await act(async () => stop.click());
+    expect(onStop).toHaveBeenCalledTimes(1);
+    await act(async () => pending.settle(null));
+  });
+
+  it('keeps a Stop in flight with its own command: the next command opened has an idle Stop that works', async () => {
+    const stopA = unsettled<string | null>();
+    const stopB = unsettled<string | null>();
+    const onStop = vi.fn((callId: string) =>
+      callId === 'cA' ? stopA.promise : stopB.promise,
+    );
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const commandA = shell({ id: 'cA', command: 'pnpm dev' });
+    const commandB = shell({ id: 'cB', command: 'pnpm test --watch' });
+    const draw = (open: ShellRun | null) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    const stopButton = (): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      )!;
+    await render(
+      <ShellOutputDialog
+        shell={commandA}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+
+    await act(async () => stopButton().click());
+    expect(isBusyButton(stopButton())).toBe(true);
+
+    await draw(null);
+    await draw(commandB);
+    expect(stopButton().getAttribute('aria-busy')).toBeNull();
+    expect(stopButton().hasAttribute('aria-disabled')).toBe(false);
+    await act(async () => stopButton().click());
+    expect(onStop).toHaveBeenLastCalledWith('cB');
+    expect(isBusyButton(stopButton())).toBe(true);
+
+    await draw(commandA);
+    expect(isBusyButton(stopButton())).toBe(true);
+
+    await act(async () => stopA.settle(null));
+    expect(isBusyButton(stopButton())).toBe(false);
+    await draw(commandB);
+    expect(isBusyButton(stopButton())).toBe(true);
+    await act(async () => stopB.settle(null));
+    expect(isBusyButton(stopButton())).toBe(false);
+    expect(onStop).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the failure a Stop answers on the command it was for only, and again when that command is reopened', async () => {
+    const stopA = unsettled<string | null>();
+    const onStop = vi.fn(() => stopA.promise);
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const commandA = shell({ id: 'cA', command: 'pnpm dev' });
+    const commandB = shell({ id: 'cB', command: 'pnpm test --watch' });
+    const draw = (open: ShellRun | null) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={commandA}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    const stopButton = (): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      )!;
+    await act(async () => stopButton().click());
+    await draw(null);
+    await draw(commandB);
+
+    await act(async () =>
+      stopA.settle('pnpm dev: the process refused to stop'),
+    );
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('refused to stop');
+
+    await draw(commandA);
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('pnpm dev: the process refused to stop');
+  });
+
+  it('drops a failed Stop’s message once the command has ended on its own', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const onStop = vi.fn().mockResolvedValue('pnpm dev: the process refused');
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    await act(async () =>
+      [...document.body.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Stop')!
+        .click(),
+    );
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('the process refused');
+
+    await draw(shell({ status: 'completed' }));
+
+    expect(document.body.textContent).toContain('completed');
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('clears a shown failure when a repeated Stop answers none', async () => {
+    const answers = [
+      Promise.resolve<string | null>('pnpm dev: not yet'),
+      Promise.resolve<string | null>(null),
+    ];
+    const onStop = vi.fn(() => answers.shift()!);
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={vi.fn().mockResolvedValue(output('Ready\n'))}
+        onStop={onStop}
+      />,
+    );
+    const stopButton = (): HTMLButtonElement =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      )!;
+
+    await act(async () => stopButton().click());
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('pnpm dev: not yet');
+
+    await act(async () => stopButton().click());
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('reports a failed Stop on the command it was for, not on the one opened since', async () => {
+    let failA!: (reason: Error) => void;
+    const onStop = vi.fn(
+      () =>
+        new Promise<string | null>((_, reject) => {
+          failA = reject;
+        }),
+    );
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const commandA = shell({ id: 'cA', command: 'pnpm dev' });
+    const commandB = shell({ id: 'cB', command: 'pnpm test --watch' });
+    const draw = (open: ShellRun | null) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={commandA}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    const stopA = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stop',
+    )!;
+    await act(async () => stopA.click());
+    await draw(commandB);
+
+    await act(async () => failA(new Error('daemon POST failed (503)')));
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+
+    await draw(commandA);
+    expect(
+      document.body.querySelector('[role="alert"]')?.textContent,
+    ).toContain('daemon POST failed (503)');
+  });
+
   it('POLLS while the command is running', async () => {
     // A detached command is still writing, so the view has to follow it — this
     // is the difference from the context panel next door, which is one
@@ -178,6 +416,107 @@ describe('ShellOutputDialog', () => {
 
     expect(el.textContent).toContain('cancelled');
     expect(el.textContent).not.toContain('killed');
+  });
+
+  it('says how the open command ended, keeps its output on screen and stops polling once it settles', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready in 812ms\n'));
+    const onStop = vi.fn();
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={onStop}
+          />,
+        );
+      });
+    const stopButton = (): HTMLButtonElement | undefined =>
+      [...document.body.querySelectorAll('button')].find(
+        (button) => button.textContent === 'Stop',
+      );
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={load}
+        onStop={onStop}
+      />,
+    );
+    expect(stopButton()).toBeDefined();
+    expect(document.body.textContent).toContain('running');
+
+    const finalRead = unsettled<ReturnType<typeof output>>();
+    load.mockReturnValue(finalRead.promise);
+    await draw(shell({ status: 'killed' }));
+
+    expect(stopButton()).toBeUndefined();
+    expect(document.body.textContent).toContain('cancelled');
+    expect(document.body.textContent).not.toContain('running');
+    expect(
+      document.body.querySelector('[data-slot="shell-output"]')?.textContent,
+    ).toContain('Ready in 812ms');
+    await act(async () =>
+      finalRead.settle(output('Ready in 812ms\nstopped\n')),
+    );
+    const reads = load.mock.calls.length;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(load).toHaveBeenCalledTimes(reads);
+  });
+
+  it('keeps the state word apart from the detached mark, exit code and start time that follow it', async () => {
+    const load = vi.fn().mockResolvedValue(output(''));
+    await render(
+      <ShellOutputDialog
+        shell={shell({ status: 'failed', exitCode: 2 })}
+        onClose={vi.fn()}
+        load={load}
+      />,
+    );
+
+    const title = document.body.querySelector('[data-slot="dialog-title"]')!;
+    const spans = [...title.querySelectorAll('span')].map(
+      (span) => span.textContent,
+    );
+    expect(spans).toContain('failed');
+    expect(title.textContent).toContain('failed · detached · exit 2 · started');
+  });
+
+  it('moves focus to the dialog’s own controls when the Stop button it was on goes', async () => {
+    const load = vi.fn().mockResolvedValue(output('Ready\n'));
+    const draw = (open: ShellRun) =>
+      act(async () => {
+        root!.render(
+          <ShellOutputDialog
+            shell={open}
+            onClose={vi.fn()}
+            load={load}
+            onStop={vi.fn()}
+          />,
+        );
+      });
+    await render(
+      <ShellOutputDialog
+        shell={shell()}
+        onClose={vi.fn()}
+        load={load}
+        onStop={vi.fn()}
+      />,
+    );
+    const stop = [...document.body.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Stop',
+    )!;
+    act(() => stop.focus());
+    expect(document.activeElement).toBe(stop);
+
+    await draw(shell({ status: 'killed' }));
+
+    expect(document.activeElement?.getAttribute('aria-label')).toBe(
+      'Copy the command',
+    );
   });
 
   it('states the daemon’s reason instead of an empty terminal', async () => {

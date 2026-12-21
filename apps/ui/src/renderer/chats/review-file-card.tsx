@@ -1,5 +1,11 @@
-import { MessageSquarePlus } from 'lucide-react';
 import {
+  ChevronsDown,
+  ChevronsUp,
+  MessageSquarePlus,
+  Plus,
+} from 'lucide-react';
+import {
+  type CSSProperties,
   Fragment,
   type ReactNode,
   useEffect,
@@ -24,12 +30,14 @@ import { FoldChevron } from '../components/ui/fold-chevron';
 import { highlightLines } from '../components/ui/highlight-lines';
 import { cn } from '../components/ui/utils';
 import { DIFF_ROW_LIMIT } from './diff-view';
+import { foldOnPress } from './fold-press';
 import { markHiddenChars } from './hidden-char-marks';
 import {
   ReviewCommentEditor,
   ReviewCommentThread,
   reviewLineLabel,
 } from './review-comment-thread';
+import { countComments, ReviewCommentsMark } from './review-comments-mark';
 import {
   anchorComment,
   type DiffHunk,
@@ -60,7 +68,61 @@ export const STATUS_META: Record<
 const EXPAND_STEP = 20;
 
 const ROW_GRID =
-  'grid grid-cols-[3.25rem_3.25rem_1.25rem_minmax(0,1fr)] items-start font-mono text-xs leading-5';
+  'grid grid-cols-(--review-gutter) items-stretch font-mono text-xs leading-5';
+
+const NUMBER_CELL =
+  'px-[8px] text-right whitespace-nowrap text-muted-foreground tabular-nums select-none';
+
+const GUTTER_TINT: Record<DiffRow['kind'], string> = {
+  context: 'bg-muted/40',
+  added: 'bg-success/20',
+  removed: 'bg-destructive/20',
+  note: 'bg-muted/40',
+};
+
+const BAND_ROW =
+  'grid grid-cols-(--review-gutter) items-stretch bg-info/10 font-mono text-xs leading-5 text-muted-foreground';
+
+const BAND_GUTTER =
+  'col-span-(--review-numbers) flex items-center justify-center bg-info/20';
+
+const BAND_BUTTON =
+  'flex size-[20px] cursor-pointer items-center justify-center rounded-md text-[12px] text-info focus-outline is-hover:bg-info/20';
+
+/** The number columns a file's rows need, each as wide as its longest number, and where the code starts: an added file has no old side, a deleted one no new side. */
+export function gutterOf(
+  hunks: readonly DiffHunk[],
+  rows: readonly { oldLine: number | null; newLine: number | null }[],
+): { old: boolean; new: boolean; style: CSSProperties } {
+  const hasOld =
+    hunks.some((hunk) => hunk.oldLines > 0) ||
+    rows.some((row) => row.oldLine !== null);
+  const hasNew =
+    hunks.some((hunk) => hunk.newLines > 0) ||
+    rows.some((row) => row.newLine !== null);
+  const highest = Math.max(
+    0,
+    ...hunks.map((hunk) =>
+      Math.max(hunk.oldStart + hunk.oldLines, hunk.newStart + hunk.newLines),
+    ),
+    ...rows.map((row) => Math.max(row.oldLine ?? 0, row.newLine ?? 0)),
+  );
+  const number = `calc(${Math.max(2, String(highest).length)}ch + 16px)`;
+  const numbers = [hasOld, hasNew].filter(Boolean).length;
+  return {
+    old: hasOld,
+    new: hasNew,
+    style: {
+      '--review-gutter': [
+        ...Array.from({ length: numbers }, () => number),
+        '1.25rem',
+        'minmax(0,1fr)',
+      ].join(' '),
+      '--review-code-column': numbers + 2,
+      '--review-numbers': Math.max(1, numbers),
+    } as CSSProperties,
+  };
+}
 
 const ROW_TINT: Record<DiffRow['kind'], string> = {
   context: '',
@@ -168,6 +230,7 @@ export function ReviewFileCard({
   review,
   readFileLines,
   host = null,
+  commentable = true,
   open,
   onToggleOpen,
   viewed,
@@ -182,6 +245,8 @@ export function ReviewFileCard({
   review: ReviewController;
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   host?: 'GitHub' | 'GitLab' | null;
+  /** False where comments cannot be written, as in an archived thread. */
+  commentable?: boolean;
   open: boolean;
   onToggleOpen: (open: boolean) => void;
   viewed: boolean;
@@ -193,9 +258,6 @@ export function ReviewFileCard({
   const [anchor, setAnchor] = useState<{ side: Side; line: number } | null>(
     null,
   );
-  const openCount = comments.filter(
-    (comment) => comment.status !== 'resolved',
-  ).length;
   const add = async (input: Omit<ReviewCommentInput, 'folder' | 'path'>) => {
     await review.add({ folder, path: change.path, ...input });
   };
@@ -205,7 +267,13 @@ export function ReviewFileCard({
       data-slot="review-file-card"
       data-path={change.path}
       className="rounded-lg border border-border bg-card">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-t-lg border-b border-border bg-card px-3 py-2">
+      <header
+        data-slot="review-file-heading"
+        onClick={foldOnPress(() => onToggleOpen(!open))}
+        className={cn(
+          'relative z-10 flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
+          open && 'rounded-b-none border-b border-border',
+        )}>
         <button
           type="button"
           aria-expanded={open}
@@ -228,18 +296,14 @@ export function ReviewFileCard({
         <CopyButton text={change.path} label="Copy path" />
         <span className={cn('text-xs', meta.className)}>{meta.label}</span>
         <DiffFigures added={change.added} removed={change.removed} />
-        {openCount > 0 ? (
-          <span className="text-xs text-muted-foreground tabular-nums">
-            {openCount} {openCount === 1 ? 'comment' : 'comments'}
-          </span>
-        ) : null}
+        <ReviewCommentsMark counts={countComments(comments)} size="header" />
         {changedSinceViewed ? (
           <span className="text-xs text-warning">
             Changed since you viewed it
           </span>
         ) : null}
         <span className="ml-auto flex items-center gap-2">
-          {host !== null ? null : (
+          {commentable ? (
             <Button
               type="button"
               variant="ghost"
@@ -253,12 +317,13 @@ export function ReviewFileCard({
               }}>
               <MessageSquarePlus className="size-4" aria-hidden />
             </Button>
-          )}
+          ) : null}
           <Checkbox
             checked={viewed}
             onCheckedChange={onViewedChange}
             label="Viewed"
             aria-label={`Viewed ${change.path}`}
+            compact
           />
         </span>
       </header>
@@ -270,6 +335,7 @@ export function ReviewFileCard({
           review={review}
           readFileLines={readFileLines}
           host={host}
+          commentable={commentable}
           target={target}
           setTarget={setTarget}
           anchor={anchor}
@@ -288,6 +354,7 @@ function FileBody({
   review,
   readFileLines,
   host,
+  commentable,
   target,
   setTarget,
   anchor,
@@ -300,6 +367,7 @@ function FileBody({
   review: ReviewController;
   readFileLines?: (request: ReadFileLinesRequest) => Promise<FileLines>;
   host: 'GitHub' | 'GitLab' | null;
+  commentable: boolean;
   target: Target | null;
   setTarget: (target: Target | null) => void;
   anchor: { side: Side; line: number } | null;
@@ -654,20 +722,47 @@ function FileBody({
     );
   };
 
+  const [touched, setTouched] = useState<string | null>(null);
+
+  const addButton = (row: PlacedRow, shown: boolean): ReactNode => {
+    const side: Side | null =
+      row.kind === 'removed'
+        ? 'old'
+        : row.kind !== 'note' && row.newLine !== null
+          ? 'new'
+          : null;
+    const line = side === 'old' ? row.oldLine : row.newLine;
+    if (!commentable || side === null || line === null) {
+      return null;
+    }
+    return (
+      <button
+        type="button"
+        tabIndex={-1}
+        data-slot="review-line-add"
+        aria-label={`Add a comment on ${side} line ${line}`}
+        title="Add a comment — Shift-click another line to cover a range"
+        className={cn(
+          'absolute top-[0.625rem] -left-[6px] z-[1] flex size-[20px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-md bg-info text-info-foreground opacity-0 transition-opacity duration-fast focus-outline group-focus-within/line:opacity-100 group-hover/line:opacity-100',
+          shown && 'opacity-100',
+        )}
+        onClick={(event) => pick(side, line, event.shiftKey)}>
+        <Plus className="size-[14px]" aria-hidden />
+      </button>
+    );
+  };
+
   const numberCell = (
     side: Side,
     line: number | null,
-    commentable: boolean,
+    allowed: boolean,
+    kind: DiffRow['kind'],
   ): ReactNode => {
     if (line === null) {
-      return <span />;
+      return <span className={GUTTER_TINT[kind]} />;
     }
-    if (!commentable || host !== null) {
-      return (
-        <span className="pr-2 text-right text-muted-foreground select-none">
-          {line}
-        </span>
-      );
+    if (!allowed || !commentable) {
+      return <span className={cn(NUMBER_CELL, GUTTER_TINT[kind])}>{line}</span>;
     }
     const picked =
       target?.kind === 'lines' &&
@@ -680,7 +775,9 @@ function FileBody({
         aria-label={`Comment on ${side} line ${line}`}
         title="Comment on this line — Shift-click another to cover a range"
         className={cn(
-          'cursor-pointer pr-2 text-right text-muted-foreground select-none hover:text-primary focus-visible:text-primary focus-visible:outline-none',
+          NUMBER_CELL,
+          GUTTER_TINT[kind],
+          'flex cursor-pointer items-start justify-end text-[length:inherit] leading-[inherit] font-normal focus-outline-inset hover:text-primary focus-visible:text-primary',
           picked && 'bg-primary/15 text-primary',
         )}
         onClick={(event) => pick(side, line, event.shiftKey)}>
@@ -706,7 +803,9 @@ function FileBody({
     return (
       <button
         type="button"
-        className="cursor-pointer rounded px-1.5 font-mono text-xs text-primary hover:bg-primary/10"
+        aria-label={`Show ${count} more lines above`}
+        title={`Show ${count} more lines above`}
+        className={BAND_BUTTON}
         onClick={() =>
           void reveal(to - count + 1, to, (got) =>
             setRevealedAbove((current) =>
@@ -714,7 +813,7 @@ function FileBody({
             ),
           )
         }>
-        {`Show ${count} more lines above`}
+        <ChevronsUp className="size-[14px]" aria-hidden />
       </button>
     );
   };
@@ -729,24 +828,33 @@ function FileBody({
     }
     const count = Math.min(EXPAND_STEP, total - from + 1);
     return (
-      <div className="border-t border-border px-3 py-1">
-        <button
-          type="button"
-          className="cursor-pointer rounded px-1.5 font-mono text-xs text-primary hover:bg-primary/10"
-          onClick={() =>
-            void reveal(from, from + count - 1, (got) => {
-              setRevealedBelow((current) => current + got);
-              if (got < count) {
-                setTotal(from + got - 1);
-              }
-            })
-          }>
-          {`Show ${count} more lines below`}
-        </button>
+      <div data-slot="review-diff-band" className={BAND_ROW}>
+        <span className={cn(BAND_GUTTER, 'py-[2px]')}>
+          <button
+            type="button"
+            aria-label={`Show ${count} more lines below`}
+            title={`Show ${count} more lines below`}
+            className={BAND_BUTTON}
+            onClick={() =>
+              void reveal(from, from + count - 1, (got) => {
+                setRevealedBelow((current) => current + got);
+                if (got < count) {
+                  setTotal(from + got - 1);
+                }
+              })
+            }>
+            <ChevronsDown className="size-[14px]" aria-hidden />
+          </button>
+        </span>
+        <span className="col-span-2 border-l border-border" />
       </div>
     );
   };
 
+  const gutter = gutterOf(
+    parsed.hunks,
+    rows.filter((entry) => !entry.band).map((entry) => entry.row),
+  );
   const fileComments = loose.filter((entry) => entry.comment.side === 'file');
   const otherLoose = loose.filter((entry) => entry.comment.side !== 'file');
   const message = bodyMessage(change, parsed, host);
@@ -786,19 +894,25 @@ function FileBody({
         <p className="px-3 py-3 text-sm text-muted-foreground">{message}</p>
       )}
       {parsed.hunks.length > 0 ? (
-        <div data-slot="review-diff-rows" className="min-w-0">
+        <div
+          data-slot="review-diff-rows"
+          className="min-w-0"
+          style={gutter.style}>
           {rows.map(({ hunkIndex, band, row }) => {
             if (band) {
               const hunk = parsed.hunks[hunkIndex]!;
               return (
                 <div
                   key={row.key}
-                  className="flex flex-wrap items-center gap-x-3 border-y border-border/60 bg-muted/50 px-3 py-0.5 font-mono text-xs text-muted-foreground">
-                  <span className="min-w-0 break-words">
+                  data-slot="review-diff-band"
+                  className={BAND_ROW}>
+                  <span className={cn(BAND_GUTTER, 'py-[2px]')}>
+                    {bandButton(hunkIndex)}
+                  </span>
+                  <span className="col-span-2 min-w-0 border-l border-border px-[8px] py-[2px] break-words">
                     {`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`}{' '}
                     {hunk.context.trim()}
                   </span>
-                  {bandButton(hunkIndex)}
                 </div>
               );
             }
@@ -819,29 +933,55 @@ function FileBody({
             const extras = after.filter((node) => node !== null);
             return (
               <Fragment key={row.key}>
-                <div className={cn(ROW_GRID, ROW_TINT[row.kind])}>
-                  {numberCell('old', row.oldLine, row.kind === 'removed')}
-                  {numberCell('new', row.newLine, newSide)}
+                <div
+                  className={cn(
+                    ROW_GRID,
+                    ROW_TINT[row.kind],
+                    'group/line relative',
+                  )}
+                  onPointerDown={(event) => {
+                    if (event.pointerType === 'touch') {
+                      setTouched(row.key);
+                    }
+                  }}>
+                  {gutter.old
+                    ? numberCell(
+                        'old',
+                        row.oldLine,
+                        row.kind === 'removed',
+                        row.kind,
+                      )
+                    : null}
+                  {gutter.new
+                    ? numberCell('new', row.newLine, newSide, row.kind)
+                    : null}
                   <span
+                    data-slot="review-line-sign"
                     className={cn(
-                      'select-none',
+                      'relative border-l border-border text-center select-none',
                       row.kind === 'added' && 'text-success',
                       row.kind === 'removed' && 'text-destructive',
                     )}>
                     {SIGN[row.kind]}
+                    {addButton(row, touched === row.key)}
                   </span>
                   <span className="min-w-0 pr-4 break-words whitespace-pre-wrap">
                     {row.code}
                   </span>
                 </div>
                 {extras.length > 0 ? (
-                  <div className="flex min-w-0 flex-col gap-2 border-y border-border/60 bg-background px-3 py-2 sm:pl-[7.75rem]">
-                    {extras}
+                  <div
+                    data-slot="review-line-extras"
+                    className="grid grid-cols-(--review-gutter) border-y border-border/60 bg-background font-mono text-xs">
+                    <div className="col-span-full flex min-w-0 flex-col gap-2 px-3 py-2 font-sans text-base sm:col-start-(--review-code-column) sm:pl-0">
+                      {extras}
+                    </div>
                   </div>
                 ) : null}
               </Fragment>
             );
           })}
+          {belowButton()}
         </div>
       ) : null}
       {hidden > 0 ? (
@@ -855,7 +995,6 @@ function FileBody({
           </Button>
         </div>
       ) : null}
-      {belowButton()}
       {readError === null ? null : (
         <p className="px-3 py-2 text-xs text-destructive">{readError}</p>
       )}

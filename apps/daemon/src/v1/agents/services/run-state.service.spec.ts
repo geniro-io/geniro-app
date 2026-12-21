@@ -886,6 +886,31 @@ describe('RunStateService (in-memory sqlite)', () => {
     expect(state.turnStartedAt).toBe(new Date(1000).toISOString());
   });
 
+  it("serves how long the chat's answered cards held its open turn, only since it began", async () => {
+    await createRun('running');
+    await insert(1, 'approval_request', { id: 'old' }, { at: 500 });
+    await insert(2, 'approval_verdict', { id: 'old' }, { at: 900 });
+    await insert(3, 'turn_complete', {}, { at: 950 });
+    await insert(4, 'message', { text: 'go' }, { role: 'user', at: 1000 });
+    await insert(5, 'approval_request', { id: 'q' }, { at: 2_000 });
+    await insert(6, 'approval_verdict', { id: 'q' }, { at: 290_000 });
+    await insert(7, 'approval_request', { id: 'open' }, { at: 295_000 });
+
+    const state = await service().read('run-a');
+
+    expect(state.turnStartedAt).toBe(new Date(1000).toISOString());
+    expect(state.turnCardHeldMs).toBe(288_000);
+  });
+
+  it('serves no card wait for a settled chat', async () => {
+    await createRun('completed');
+    await insert(1, 'message', { text: 'go' }, { role: 'user', at: 1000 });
+    await insert(2, 'approval_request', { id: 'q' }, { at: 2_000 });
+    await insert(3, 'approval_verdict', { id: 'q' }, { at: 9_000 });
+
+    expect((await service().read('run-a')).turnCardHeldMs).toBe(0);
+  });
+
   it("serves the holds of a running chat's open turn", async () => {
     await createRun('running');
     holds.hold('run-a', 2, 1_000);

@@ -385,7 +385,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
 
   use<T>(
     launch: McpServerLaunch,
-    work: (client: Client) => Promise<T>,
+    work: (client: Client, generation: number) => Promise<T>,
     options?: { listOnly?: boolean },
   ): Promise<T> {
     return this.pool.use(launch, work, options);

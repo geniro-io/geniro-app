@@ -14,8 +14,14 @@ import type { WaitState } from '../chats/waiting';
 import { autopilotResumesAt } from '../components/autopilot-mark';
 import { EmptyState } from '../components/empty-state';
 import { ErrorBanner } from '../components/error-banner';
-import { DataState, LoadingState } from '../components/load-state';
+import { DataState, LoadFailed, LoadingState } from '../components/load-state';
 import { Button } from '../components/ui/button';
+import { focusOnNothing } from '../components/ui/return-focus';
+import {
+  PHONE_TOUCH_REACH_ROW_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+  PHONE_TOUCH_TILE_CLASS,
+} from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
@@ -307,7 +313,7 @@ export function Tasks({
         const focused = document.activeElement;
         if (
           moveId !== keyboardMoveId.current ||
-          (focused !== document.body &&
+          (!focusOnNothing(focused) &&
             focused?.getAttribute('data-task-id') !== taskId)
         ) {
           return;
@@ -697,7 +703,10 @@ export function Tasks({
               <Button
                 variant="ghost"
                 size="sm"
-                className="text-foreground max-sm:size-[36px] max-sm:rounded-full max-sm:px-0"
+                className={cn(
+                  'text-foreground max-sm:rounded-full max-sm:px-0',
+                  PHONE_TOUCH_TILE_CLASS,
+                )}
                 onClick={() => {
                   setLabelsOpen(true);
                 }}>
@@ -706,7 +715,10 @@ export function Tasks({
               </Button>
               <Button
                 size="sm"
-                className="max-sm:size-[36px] max-sm:rounded-full max-sm:px-0"
+                className={cn(
+                  'max-sm:rounded-full max-sm:px-0',
+                  PHONE_TOUCH_TILE_CLASS,
+                )}
                 onClick={() => {
                   openNewTask(null);
                 }}>
@@ -758,7 +770,13 @@ export function Tasks({
           }>
           {() => (
             <>
-              {board.loading && board.tasks.length === 0 ? (
+              {board.tasksError !== null ? (
+                <LoadFailed
+                  what="your tasks"
+                  message={board.tasksError}
+                  onRetry={board.refreshTasks}
+                />
+              ) : board.loading && board.tasks.length === 0 ? (
                 <div className="flex min-h-0 flex-1 gap-[12px] overflow-hidden px-[16px] pt-[12px]">
                   {BOARD_COLUMNS.slice(0, 3).map((status) => (
                     <BoardColumnSkeleton
@@ -770,7 +788,7 @@ export function Tasks({
                 </div>
               ) : (
                 <>
-                  <div className="flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[10px] sm:hidden">
+                  <div className="-mb-[5px] flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[10px] pb-[5px] [scrollbar-width:none] sm:hidden">
                     {columns.map((status) => {
                       const count = board.tasks.filter(
                         (row) => row.status === status,
@@ -786,6 +804,7 @@ export function Tasks({
                           }}
                           className={cn(
                             'flex h-[30px] shrink-0 items-center gap-[6px] rounded-full px-[12px] text-[13px] font-medium focus-outline',
+                            PHONE_TOUCH_REACH_TALL_CLASS,
                             selected
                               ? 'bg-accent text-foreground'
                               : 'text-muted-foreground is-hover:bg-accent/60',
@@ -801,7 +820,11 @@ export function Tasks({
                   {phone && pausedChips !== null && pausedChips.length > 0 ? (
                     <div
                       data-slot="phone-paused-autopilots"
-                      className="flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[8px]">
+                      className={cn(
+                        'flex shrink-0 gap-[6px] overflow-x-auto px-[16px] pt-[8px]',
+                        PHONE_TOUCH_REACH_ROW_CLASS,
+                        'max-sm:relative max-sm:z-[1] max-sm:mt-[5px]',
+                      )}>
                       {pausedChips}
                     </div>
                   ) : (
@@ -987,9 +1010,7 @@ export function Tasks({
             setRunTaskId(openTask.id);
           }}
           {...(onOpenThread === undefined ? {} : { onOpenThread })}
-          onAttachFiles={(paths) => {
-            void board.attachFiles(openTask.id, paths);
-          }}
+          onAttachFiles={(paths) => board.attachFiles(openTask.id, paths)}
           // Returned, so the Files row can list what is still going up.
           onUploadFiles={(files) => board.uploadFiles(openTask.id, files)}
           onDetachFile={(attachmentId) => {

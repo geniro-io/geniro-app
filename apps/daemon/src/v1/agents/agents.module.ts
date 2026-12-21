@@ -81,8 +81,10 @@ import { ApprovalRegistry } from './services/approval-registry';
 import { ArchiveLessonsRegistry } from './services/archive-lessons.registry';
 import { ArtifactBroker } from './services/artifact.broker';
 import { ArtifactPageService } from './services/artifact-page.service';
+import { ArtifactPreviewService } from './services/artifact-preview.service';
 import { ArtifactStoreService } from './services/artifact-store.service';
 import { AttachmentStoreService } from './services/attachment-store.service';
+import { AutopilotSlotHolds } from './services/autopilot-slot-holds.service';
 import { BrowserBroker } from './services/browser.broker';
 import { CacheResetService } from './services/cache-reset.service';
 import { CardReportsService } from './services/card-reports.service';
@@ -132,6 +134,7 @@ import { InterruptedSpendService } from './services/interrupted-spend.service';
 import { ItemCallIndexService } from './services/item-call-index.service';
 import { ItemSeqAllocator } from './services/item-seq.allocator';
 import { KnowledgeItemsService } from './services/knowledge-items.service';
+import { LocalFileService } from './services/local-file.service';
 import { LocalImageService } from './services/local-image.service';
 import { McpGatewayDirectory } from './services/mcp-gateway-directory';
 import { McpHarvestStore } from './services/mcp-harvest.store';
@@ -200,6 +203,7 @@ import {
 } from './services/run-process-reaper.service';
 import { RunProcessSweep } from './services/run-process-sweep.service';
 import { RunProcessesService } from './services/run-processes.service';
+import { RunScripts } from './services/run-scripts.registry';
 import { RunStateService } from './services/run-state.service';
 import { RunTeardownService } from './services/run-teardown.service';
 import { RunWriteQueue } from './services/run-write.queue';
@@ -208,6 +212,7 @@ import {
   type SavedLoginRunner,
   SavedLoginService,
 } from './services/saved-login.service';
+import { ScriptWaits } from './services/script-waits.registry';
 import { SessionTranscriptsService } from './services/session-transcripts.service';
 import { ShellOutputService } from './services/shell-output.service';
 import { SkillHarvestStore } from './services/skill-harvest.store';
@@ -381,6 +386,8 @@ import { defaultSpawn } from './utils/spawn-cli';
     MonitorStopNoteDao,
     MonitorStopNotes,
     MonitorAnnouncer,
+    ScriptWaits,
+    RunScripts,
     MonitorChatDelivery,
     MonitorOutcomeSweep,
     StrandedWorkReconcileService,
@@ -423,7 +430,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     RunNoticeWriter,
     WriteFailureNotices,
     RunLiveWork,
+    AutopilotSlotHolds,
     ArtifactPageService,
+    ArtifactPreviewService,
     PlanBroker,
     NotifyBroker,
     CacheResetService,
@@ -448,6 +457,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     ChatExportService,
     ChatMetricsService,
     ChatTitleService,
+    LocalFileService,
     LocalImageService,
     // Factories because the trailing options bags are test seams, not DI tokens.
     { provide: SkillHarvestStore, useFactory: () => new SkillHarvestStore() },
@@ -803,6 +813,8 @@ import { defaultSpawn } from './utils/spawn-cli';
   ],
   exports: [
     CommitAttributionService,
+    ScriptWaits,
+    RunScripts,
     // For code mode's `fs`, which reads the worktrees a run's own calls name.
     RunNamedPathsService,
     AnalysisBroker,
@@ -884,6 +896,9 @@ import { defaultSpawn } from './utils/spawn-cli';
     HostWakeBus,
     // For the team executor, which wakes a member whose command ended after its turn.
     CommandEndWakeService,
+    // For the team executor, whose lead's wake leaves out the task-list line
+    // once that lead's list holds open tasks.
+    TaskListCaptureService,
     WriteFailureNotices,
     // For the team module, which reports its runs' blocked conversations.
     AgentActivityService,
@@ -910,6 +925,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     QuestionAttachmentsService,
     // For v1/shares, which encrypts the same document a saved file carries.
     ArtifactPageService,
+    ArtifactPreviewService,
     PlanBroker,
     NotifyBroker,
     PartialStreamService,
@@ -974,6 +990,7 @@ import { defaultSpawn } from './utils/spawn-cli';
     // Exported for the tasks module: a card's description holds pictures too —
     // a pasted screenshot, a diagram dropped in — and how a local picture
     // reaches the screen has ONE reader in this app.
+    LocalFileService,
     LocalImageService,
     ItemDao,
     NodeStateDao,

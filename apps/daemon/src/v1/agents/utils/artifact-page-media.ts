@@ -19,6 +19,7 @@ import {
   type ArtifactMediaExtension,
   isLocalSource,
   mapMediaSources,
+  mapStoredMediaSources,
   mediaTagsAreWhole,
 } from './artifact-html-images';
 import { localPathOf, megabytes } from './artifact-image-policy';
@@ -49,6 +50,8 @@ type PageMediaSource =
  */
 export interface PageMedia {
   readonly sources: ReadonlyMap<string, PageMediaSource>;
+  /** The paths named outside the page's markup (a script string) that its version's stored copies answer. */
+  readonly carried: ReadonlySet<string>;
   close(): void;
 }
 
@@ -57,7 +60,9 @@ export interface PageMedia {
  *
  * A revision keeps a source that names one of its version's stored copies
  * (`media/<name>`), and falls back to the copy stored for a path whose file is
- * gone, as pictures do. The caps refuse rather than truncate.
+ * gone, as pictures do. A path the markup does not name, a script string for one,
+ * is carried over only when that version stored a copy for it, and no file is read
+ * for it. The caps refuse rather than truncate.
  */
 export function openPageMedia(
   html: string,
@@ -67,7 +72,7 @@ export function openPageMedia(
   if (!mediaTagsAreWhole(html)) {
     throw new BadRequestException(
       'ARTIFACT_MEDIA_TAG_UNCLOSED',
-      'an <audio>, <video> or <source> tag in this page does not close — close every tag, and write a > inside an attribute value as &gt;',
+      'an <audio>, <video> or <source> tag in this page does not close, so the file in it cannot be read — close every tag',
     );
   }
   const sources = new Map<string, PageMediaSource>();
@@ -83,44 +88,59 @@ export function openPageMedia(
       }
     }
   };
+  const carried = new Set<string>();
   let bytes = 0;
-  try {
-    mapMediaSources(html, (src) => {
-      if (!isLocalSource(src)) {
-        return src;
-      }
-      const stored = base === null ? null : storedMediaName(src);
-      const path = localPathOf(src);
-      if (sources.has(path)) {
-        return src;
-      }
-      if (sources.size >= MAX_ARTIFACT_PAGE_MEDIA) {
+  const admit = (path: string, take: () => PageMediaSource): void => {
+    if (sources.has(path)) {
+      return;
+    }
+    if (sources.size >= MAX_ARTIFACT_PAGE_MEDIA) {
+      throw new BadRequestException(
+        'ARTIFACT_TOO_MANY_MEDIA',
+        `this page plays more than ${MAX_ARTIFACT_PAGE_MEDIA} audio or video files — publish fewer, or split the page`,
+      );
+    }
+    const source = take();
+    sources.set(path, source);
+    if (source.kind === 'open') {
+      bytes += source.media.size;
+      if (bytes > MAX_ARTIFACT_PAGE_MEDIA_BYTES) {
         throw new BadRequestException(
-          'ARTIFACT_TOO_MANY_MEDIA',
-          `this page plays more than ${MAX_ARTIFACT_PAGE_MEDIA} audio or video files — publish fewer, or split the page`,
+          'ARTIFACT_MEDIA_TOO_LARGE',
+          `this page plays more than ${megabytes(MAX_ARTIFACT_PAGE_MEDIA_BYTES)} MB of audio and video — make the files smaller or play fewer`,
         );
       }
-      const source =
-        stored !== null && base !== null
-          ? keptSource(base, stored)
-          : openSource(path, roots, base);
-      sources.set(path, source);
-      if (source.kind === 'open') {
-        bytes += source.media.size;
-        if (bytes > MAX_ARTIFACT_PAGE_MEDIA_BYTES) {
-          throw new BadRequestException(
-            'ARTIFACT_MEDIA_TOO_LARGE',
-            `this page plays more than ${megabytes(MAX_ARTIFACT_PAGE_MEDIA_BYTES)} MB of audio and video — make the files smaller or play fewer`,
-          );
-        }
+    }
+  };
+  try {
+    mapMediaSources(html, (src) => {
+      if (isLocalSource(src)) {
+        const stored = base === null ? null : storedMediaName(src);
+        const path = localPathOf(src);
+        admit(path, () =>
+          stored !== null && base !== null
+            ? keptSource(base, stored)
+            : openSource(path, roots, base),
+        );
       }
       return src;
     });
+    if (base !== null && base.media.size > 0) {
+      mapStoredMediaSources(html, (src) => {
+        const path = isLocalSource(src) ? localPathOf(src) : null;
+        const name = path === null ? undefined : base.media.get(path);
+        if (path !== null && name !== undefined) {
+          carried.add(path);
+          admit(path, () => keptSource(base, name));
+        }
+        return src;
+      });
+    }
   } catch (error) {
     close();
     throw error;
   }
-  return { sources, close };
+  return { sources, carried, close };
 }
 
 function openSource(
@@ -179,7 +199,7 @@ export function withStoredMedia(
   media: PageMedia,
   names?: ReadonlyMap<string, string>,
 ): string {
-  return mapMediaSources(html, (src) => {
+  const stored = (src: string): string => {
     if (!isLocalSource(src)) {
       return src;
     }
@@ -193,7 +213,15 @@ export function withStoredMedia(
     }
     const name = names?.get(path) ?? placeholderName(source.media.extension);
     return `${ARTIFACT_MEDIA_DIR}/${name}`;
-  });
+  };
+  const markup = mapMediaSources(html, stored);
+  return media.carried.size === 0
+    ? markup
+    : mapStoredMediaSources(markup, (src) =>
+        isLocalSource(src) && media.carried.has(localPathOf(src))
+          ? stored(src)
+          : src,
+      );
 }
 
 /**

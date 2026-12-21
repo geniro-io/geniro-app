@@ -14,6 +14,7 @@ import { z } from 'zod';
 
 import {
   type DaemonHandle,
+  type DaemonStartPhase,
   IPC,
   type Settings,
   type SettingsChangeResult,
@@ -27,6 +28,7 @@ import {
   REMOTE_REFUSED_SETTINGS_KEYS,
 } from './app-settings';
 import { clearBrowserCache, readAppStorage } from './app-storage';
+import { refusingPreviewSenders } from './artifact-preview';
 import { runBrowserAgentRequest } from './browser/browser-agent';
 import { type BrowserService, resolveAddress } from './browser/browser-service';
 import { lastDetection, readClis } from './cli-detect';
@@ -34,6 +36,7 @@ import { runCliInstall } from './cli-install';
 import { detectionExpectsNewer, runCliUpdate } from './cli-update';
 import { createCliUpdateService } from './cli-update-service';
 import { createConfigProfileDir } from './config-profile-dir';
+import { notifyDaemonStarting } from './daemon-ready-notify';
 import type { DaemonSupervisor } from './daemon-supervisor';
 import { readFinishedScheduleFires } from './finished-schedule-fires';
 import { readFinishedTasks } from './finished-tasks';
@@ -122,6 +125,7 @@ import {
   NotificationService,
   type NotificationTarget,
 } from './notifications/notifications.service';
+import { openInTextEditor } from './open-in-text-editor';
 import { openInTerminal } from './open-terminal';
 import {
   createPracticeFolder,
@@ -285,6 +289,8 @@ export function registerIpc(
   cardRuns?: RunStartDeps,
   /** Looks for due scheduled fires now; the schedules page asks after a save or a run-now. */
   nudgeSchedules?: () => void,
+  /** Sweeps the armed projects now; the window asks on every project change it hears. */
+  nudgeAutopilot?: () => void,
 ): IpcRegistry {
   // One instance for the app's lifetime, reading settings through the same
   // function every other handler here does — so the toggle it consults is
@@ -316,7 +322,7 @@ export function registerIpc(
     policy: RemotePolicy,
     fn: IpcChannelHandler,
   ): void => {
-    ipcMain.handle(channel, fn);
+    ipcMain.handle(channel, refusingPreviewSenders(fn));
     registry.register(channel, policy, fn);
   };
 
@@ -413,8 +419,26 @@ export function registerIpc(
   // changing a setting that needs one (`updateSettings`). This is strictly
   // less — it starts a daemon only where none answers, and never replaces or
   // reconfigures one that does.
-  handle(IPC.ensureDaemon, allowRemotelyRedacted(redactHandleCredential), () =>
-    supervisor.start(),
+  // Every window and every paired device hears how the start stands, so one
+  // asked for anywhere reads as starting everywhere.
+  const announceStart = (phase: DaemonStartPhase): void => {
+    notifyDaemonStarting(BrowserWindow.getAllWindows(), phase);
+    remoteAccess?.().daemonStarting(phase);
+  };
+  handle(
+    IPC.ensureDaemon,
+    allowRemotelyRedacted(redactHandleCredential),
+    async () => {
+      announceStart('starting');
+      try {
+        const started = await supervisor.start();
+        announceStart('started');
+        return started;
+      } catch (err) {
+        announceStart('failed');
+        throw err;
+      }
+    },
   );
 
   handle(
@@ -1010,6 +1034,13 @@ export function registerIpc(
   handle(IPC.nudgeSchedules, ALLOW_REMOTELY, () => {
     nudgeSchedules?.();
   });
+  handle(
+    IPC.nudgeAutopilot,
+    denyRemotely('the Mac window hears every project change and asks itself'),
+    () => {
+      nudgeAutopilot?.();
+    },
+  );
   handle(IPC.pruneTaskWorktree, ALLOW_REMOTELY, (_event, taskId: unknown) =>
     pruneWorktreeForTask(taskIdSchema.parse(taskId)),
   );
@@ -1064,6 +1095,14 @@ export function registerIpc(
     IPC.showInFinder,
     denyRemotely('opens a Finder window on the computer running geniro'),
     (_event, path: unknown) => showInFinder(finderPathSchema.parse(path)),
+  );
+
+  // A text file an agent named, in the user's text editor (`open -t`), which
+  // shows a script as text rather than running it.
+  handle(
+    IPC.openInTextEditor,
+    denyRemotely('opens an editor on the computer running geniro'),
+    (_event, path: unknown) => openInTextEditor(finderPathSchema.parse(path)),
   );
 
   // Settings → Storage. Every name is one segment the schema bounds, joined

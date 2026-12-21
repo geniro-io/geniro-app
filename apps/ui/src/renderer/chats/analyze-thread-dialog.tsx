@@ -28,6 +28,8 @@ import {
   daemonErrorCode,
   describeDaemonError,
 } from '../daemon-api';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 import { analysisRunLimitGroups } from './analysis-run-limit';
 import { PLAN_WITHHELD } from './approval-mode-select';
 import { AttachFilesButton } from './attach-files-button';
@@ -161,6 +163,7 @@ export function AnalyzeThreadDialog({
   } | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   const [folderGone, setFolderGone] = useState(false);
+  const macOnly = isRemoteRuntime();
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [judge, setJudge] = useState<AnalysisJudgeCheckDto | null>(null);
@@ -502,12 +505,12 @@ export function AnalyzeThreadDialog({
         </div>
 
         {folderGone ? (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Button
               type="button"
               variant="outline"
               size="sm"
-              disabled={starting}
+              disabled={starting || macOnly}
               onClick={() =>
                 browse((chosen) => {
                   setFolder(chosen);
@@ -516,6 +519,11 @@ export function AnalyzeThreadDialog({
               }>
               <FolderOpen className="size-3.5" aria-hidden />
               Choose a folder…
+              {macOnly ? (
+                <span className="ml-[2px] text-muted-foreground">
+                  {ON_YOUR_MAC}
+                </span>
+              ) : null}
             </Button>
             <span className="text-[12px] text-muted-foreground">
               {team === null
@@ -573,24 +581,26 @@ export function AnalyzeThreadDialog({
           <ErrorBanner message={error} onDismiss={() => setError(null)} />
         )}
 
-        <div className="flex justify-end gap-2">
+        <div data-keyboard-actions="" className="flex justify-end gap-2">
           <Button
             ref={cancelRef}
             variant="ghost"
+            className="max-sm:h-touch"
             disabled={starting}
             onClick={onClose}>
             Cancel
           </Button>
           <Button
+            className="max-sm:h-touch"
+            busy={starting}
             disabled={
               !open ||
-              starting ||
               attachments.reading ||
               (folderGone && folder === null) ||
               noRunsInPeriod
             }
             onClick={() => void start()}>
-            {starting ? 'Starting…' : 'Start analysis'}
+            Start analysis
           </Button>
         </div>
       </div>

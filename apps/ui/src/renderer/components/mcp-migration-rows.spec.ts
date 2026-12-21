@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   aDiscoveredSource as aSource,
   aRegistryServer,
@@ -10,6 +11,7 @@ import {
   EMPTY_STEP,
   movedStateOf,
   sourceLabels,
+  sourcesLine,
 } from './mcp-migration-rows';
 
 function aDone(
@@ -125,12 +127,36 @@ describe('movedStateOf', () => {
 
 describe('sourceLabels', () => {
   it('reads two default-profile copies of one CLI by their scope alone', () => {
-    const labels = sourceLabels([
-      aSource({ id: 'src-user', scope: 'user' }),
-      aSource({ id: 'src-project', scope: 'project' }),
-    ]);
+    const labels = sourceLabels(
+      [
+        aSource({ id: 'src-user', scope: 'user' }),
+        aSource({ id: 'src-project', scope: 'project' }),
+      ],
+      PUBLISHED_IDENTITIES,
+    );
 
-    expect(labels.get('src-user')).toBe('claude · user');
-    expect(labels.get('src-project')).toBe('claude · project');
+    expect(labels.get('src-user')).toBe('Claude · user');
+    expect(labels.get('src-project')).toBe('Claude · project');
+  });
+
+  it('names a CLI by its published short name, never its wire id', () => {
+    const labels = sourceLabels(
+      [aSource({ id: 'src-cursor', cli: 'cursor-agent' })],
+      PUBLISHED_IDENTITIES,
+    );
+
+    expect(labels.get('src-cursor')).toBe('Cursor');
+  });
+});
+
+describe('sourcesLine', () => {
+  it('opens each CLI copy with the published short name', () => {
+    const { server } = aDone({
+      sources: [aSource({ id: 'src-user', scope: 'user', file: null })],
+    });
+
+    expect(sourcesLine(server, PUBLISHED_IDENTITIES)).toMatch(
+      /^From Claude — user settings/,
+    );
   });
 });

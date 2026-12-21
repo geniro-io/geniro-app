@@ -44,7 +44,8 @@ export function McpServerReviewDialog({
   return (
     <Dialog
       open
-      onClose={busy ? () => undefined : onClose}
+      onClose={onClose}
+      closeHeld={busy}
       title={`Review ${server.name}`}>
       <div className="flex flex-col gap-3">
         <p className="text-sm text-muted-foreground">
@@ -66,9 +67,10 @@ export function McpServerReviewDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy || server.approval === 'invalid'}
+            busy={busy}
+            disabled={server.approval === 'invalid'}
             onClick={approve}>
-            {busy ? 'Approving…' : 'Approve'}
+            Approve
           </Button>
         </div>
       </div>

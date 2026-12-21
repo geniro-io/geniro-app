@@ -28,12 +28,14 @@ import {
   type ArtifactPatch,
   type HostArtifact,
   type HostArtifactFields,
+  type HostArtifactOutcome,
   type HostArtifactRow,
   type HostToolFailure,
   type KeptArtifactAnswers,
   MAX_ARTIFACT_ANSWERS_BYTES,
   MAX_ARTIFACT_HTML_BYTES,
   MAX_ARTIFACT_ID_LENGTH,
+  type PublishedArtifactMarkup,
 } from '../chat.types';
 import type { ItemDao } from '../dao/item.dao';
 import type { RunDao } from '../dao/run.dao';
@@ -45,12 +47,14 @@ import {
   ARTIFACT_MEDIA_DIR,
   ARTIFACT_MEDIA_FILE,
   ARTIFACT_MEDIA_TYPE,
+  ARTIFACT_NESTING_TOO_DEEP,
   type ArtifactImageMediaType,
   imageTagsAreWhole,
   isArtifactImageExtension,
   isArtifactMediaExtension,
   isLocalSource,
   mapImageSources,
+  mapStoredImageSources,
 } from '../utils/artifact-html-images';
 import {
   localPathOf,
@@ -59,6 +63,8 @@ import {
   megabytes,
   readArtifactImage,
 } from '../utils/artifact-image-policy';
+import { checkArtifactMarkup } from '../utils/artifact-markup-check';
+import { renderArtifactPage, withInlineImages } from '../utils/artifact-page';
 import {
   copyPageMedia,
   type MediaBase,
@@ -68,6 +74,7 @@ import {
   withStoredMedia,
 } from '../utils/artifact-page-media';
 import { readArtifactRow } from '../utils/artifact-row';
+import type { ArtifactFormat } from '../utils/artifact-runtime';
 import { fsErrorCode } from '../utils/fs-error-code';
 import { localMediaRoots, systemMediaRoots } from '../utils/local-media-roots';
 
@@ -97,6 +104,21 @@ export interface StoredArtifact {
   key: string;
   /** The page's kind: the one this publish named, else the one its previous version kept. */
   kind: ArtifactKind | null;
+  /** What the markup check found, for a version of the component format; null for a legacy one. */
+  markup: PublishedArtifactMarkup | null;
+}
+
+/** What a stored page tells the agent that published it. */
+export function publishedOutcomeOf(
+  stored: StoredArtifact,
+): HostArtifactOutcome {
+  return {
+    status: 'published',
+    artifactId: stored.artifactId,
+    version: stored.version,
+    title: stored.title,
+    ...(stored.markup === null ? {} : { markup: stored.markup }),
+  };
 }
 
 /** The transcript row that announces a stored page. */
@@ -125,6 +147,29 @@ type ArtifactStoreRefusal = {
 export type ArtifactPublishResult =
   { ok: true; stored: StoredArtifact } | ArtifactStoreRefusal;
 
+/** A page as a publish would serve it, never stored. */
+export interface ArtifactPreviewPage {
+  /** The page's id when the call named one or edits a published page. */
+  artifactId: string | null;
+  title: string;
+  kind: ArtifactKind | null;
+  markup: PublishedArtifactMarkup | null;
+  /** The framed document, house style and page runtime included. */
+  html: string;
+}
+
+export type ArtifactPreviewResult =
+  { ok: true; preview: ArtifactPreviewPage } | ArtifactStoreRefusal;
+
+interface PreparedPublish {
+  ok: true;
+  base: PatchBase | null;
+  source: string;
+  title: string;
+  page: PreparedPage;
+  media: PageMedia;
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** What `meta.json` holds beside an artifact's versions. */
@@ -132,6 +177,12 @@ interface ArtifactMeta {
   key: string;
   version: number;
   kind?: ArtifactKind;
+  /**
+   * The first version published as a whole page once the component set existed:
+   * it and every later version are of the component format. Absent, every
+   * version is legacy, and so is every edit of the page.
+   */
+  formatFrom?: number;
 }
 
 /** One distinct image a page references, read and named by the hash of its bytes. */
@@ -196,26 +247,14 @@ export class ArtifactStoreService {
   }
 
   /**
-   * Write one page and return what the transcript row should carry.
-   *
-   * The size is measured on the ENCODED bytes, which is the only honest limit:
-   * a page of mostly non-ASCII text is up to three times its character count,
-   * and the ceiling exists to bound what reaches the disk and the frame.
-   *
-   * An `<img>` source naming a file on this machine is copied into the artifact
-   * and the page refers to the copy, so the page keeps working after the file
-   * it was read from is gone. Every such image is checked BEFORE anything is
-   * written: a refused image refuses the whole page, and nothing of a refused
-   * page is left behind to be mistaken for a published one.
-   *
-   * Republishing under an existing id BUMPS the version and KEEPS the key, so
-   * every row ever written for this artifact goes on resolving — a rotated key
-   * would silently break the open cards above it in the same transcript.
+   * Everything a publish checks before it writes: the page or the edits resolved
+   * against the latest version, the size, the pictures read and the audio and
+   * video opened. Reads only, so a preview runs it too.
    */
-  async publish(
+  private async prepare(
     runId: string,
     artifact: HostArtifact,
-  ): Promise<ArtifactPublishResult> {
+  ): Promise<PreparedPublish | ArtifactStoreRefusal> {
     if (!UUID.test(runId)) {
       return {
         ok: false,
@@ -281,6 +320,35 @@ export class ArtifactStoreService {
         reason: `the page is ${Math.floor(storedBytes / 1024)}KB once its pictures and media are referenced, over the ${limit}KB limit — publish fewer pictures, or a smaller page`,
       };
     }
+    return { ok: true, base, source, title, page, media };
+  }
+
+  /**
+   * Write one page and return what the transcript row should carry.
+   *
+   * The size is measured on the ENCODED bytes, which is the only honest limit:
+   * a page of mostly non-ASCII text is up to three times its character count,
+   * and the ceiling exists to bound what reaches the disk and the frame.
+   *
+   * An `<img>` source naming a file on this machine is copied into the artifact
+   * and the page refers to the copy, so the page keeps working after the file
+   * it was read from is gone. Every such image is checked BEFORE anything is
+   * written: a refused image refuses the whole page, and nothing of a refused
+   * page is left behind to be mistaken for a published one.
+   *
+   * Republishing under an existing id BUMPS the version and KEEPS the key, so
+   * every row ever written for this artifact goes on resolving — a rotated key
+   * would silently break the open cards above it in the same transcript.
+   */
+  async publish(
+    runId: string,
+    artifact: HostArtifact,
+  ): Promise<ArtifactPublishResult> {
+    const prepared = await this.prepare(runId, artifact);
+    if (!prepared.ok) {
+      return prepared;
+    }
+    const { base, source, title, page, media } = prepared;
     if (this.removedRuns.has(runId)) {
       media.close();
       return { ok: false, reason: RUN_REMOVED_REASON };
@@ -297,6 +365,10 @@ export class ArtifactStoreService {
         ),
       };
     }
+    // Before the one await: a version's check reads the version before it, which
+    // a publish landing in between would replace.
+    const earlier = this.readMeta(dir);
+    const markup = this.markupOf(dir, source, earlier, base !== null);
     const copied = await this.copyMedia(runId, dir, media);
     if (!copied.ok) {
       return copied;
@@ -327,10 +399,14 @@ export class ArtifactStoreService {
       }
     }
     const kind = artifact.kind ?? previous?.kind;
+    const version = (previous?.version ?? 0) + 1;
+    const formatFrom =
+      previous?.formatFrom ?? (base === null ? version : undefined);
     const meta: ArtifactMeta = {
       key: previous?.key ?? mintToken(),
-      version: (previous?.version ?? 0) + 1,
+      version,
       ...(kind === undefined ? {} : { kind }),
+      ...(formatFrom === undefined ? {} : { formatFrom }),
     };
     // Registered at the one place this credential comes into existence, which
     // is the rule `CallTokenRegistry.issue` follows for the same reason: the
@@ -360,6 +436,11 @@ export class ArtifactStoreService {
     // would mint a fresh key and restart at v1 — orphaning every transcript
     // row of that artifact, since each carries the old key.
     atomicWriteSync(join(dir, 'meta.json'), JSON.stringify(meta));
+    if (markup !== null) {
+      this.logger.log(
+        `artifact markup check: version ${meta.version}, ${markup.warnings.length} warnings, ${markup.carried.length} carried, ${markup.customBlocks} custom blocks`,
+      );
+    }
     return {
       ok: true,
       stored: {
@@ -368,8 +449,111 @@ export class ArtifactStoreService {
         title,
         key: meta.key,
         kind: meta.kind ?? null,
+        markup,
       },
     };
+  }
+
+  /**
+   * The page a publish would store, as the frame would be served it, without
+   * writing anything: no version, no meta, no picture or media copy. Its pictures
+   * travel inline; its audio and video are checked but not copied, so they do
+   * not play.
+   */
+  async preview(
+    runId: string,
+    artifact: HostArtifact,
+  ): Promise<ArtifactPreviewResult> {
+    const prepared = await this.prepare(runId, artifact);
+    if (!prepared.ok) {
+      return prepared;
+    }
+    const { base, source, title, page, media } = prepared;
+    media.close();
+    const artifactId = base?.artifactId ?? artifact.id ?? null;
+    const dir = join(this.root, runId, artifactId ?? '');
+    const earlier = artifactId === null ? null : this.readMeta(dir);
+    const markup = this.markupOf(dir, source, earlier, base !== null);
+    const kind = artifact.kind ?? earlier?.kind ?? null;
+    const images = new Map(page.images.map((image) => [image.name, image]));
+    const html = renderArtifactPage(
+      withInlineImages(page.html, (file) => {
+        const image = images.get(file);
+        const extension = file.slice(file.lastIndexOf('.') + 1);
+        return image === undefined || !isArtifactImageExtension(extension)
+          ? null
+          : {
+              mediaType: ARTIFACT_IMAGE_MEDIA_TYPE[extension],
+              bytes: image.bytes,
+            };
+      }),
+      kind,
+      markup === null ? 'legacy' : 'components',
+    );
+    return { ok: true, preview: { artifactId, title, kind, markup, html } };
+  }
+
+  /**
+   * The markup check of a version about to be published, or null for one of the
+   * legacy format: an edit of a page whose versions all predate the component
+   * set (user decision: partial edits follow the old rules). A whole page is
+   * always of the component format. The previous version's warnings are read
+   * again from its source, so the ones still open are named as carried.
+   */
+  private markupOf(
+    dir: string,
+    source: string,
+    earlier: ArtifactMeta | null,
+    edit: boolean,
+  ): PublishedArtifactMarkup | null {
+    if (edit && earlier?.formatFrom === undefined) {
+      return null;
+    }
+    const report = checkArtifactMarkup(source);
+    const open = this.openWarningsOf(dir, earlier);
+    if (earlier === null || open === null) {
+      return { ...report, previousVersion: null, carried: [] };
+    }
+    return {
+      ...report,
+      previousVersion: earlier.version,
+      carried: report.warnings.flatMap((warning, index) =>
+        open.has(warningKey(warning)) ? [index + 1] : [],
+      ),
+    };
+  }
+
+  /**
+   * The warnings the previous version of a component-format page left open, or
+   * null when there is nothing to compare with: no such version, one that cannot
+   * be read, or one nested past where a browser stops nesting, which an earlier
+   * build stored and which is not parsed again.
+   */
+  private openWarningsOf(
+    dir: string,
+    earlier: ArtifactMeta | null,
+  ): Set<string> | null {
+    if (
+      earlier === null ||
+      formatOfVersion(earlier, earlier.version) !== 'components'
+    ) {
+      return null;
+    }
+    const previous = this.readVersionSource(dir, earlier.version);
+    if (previous === null) {
+      return null;
+    }
+    try {
+      return new Set(checkArtifactMarkup(previous).warnings.map(warningKey));
+    } catch (error) {
+      if (
+        error instanceof BadRequestException &&
+        error.errorCode === ARTIFACT_NESTING_TOO_DEEP
+      ) {
+        return null;
+      }
+      throw error;
+    }
   }
 
   /** The title the page's newest row carries, or undefined when the run has none. */
@@ -435,10 +619,11 @@ export class ArtifactStoreService {
       return null;
     }
     const meta = this.readMeta(dir);
-    if (meta !== null) {
-      registerSecret(meta.key, 'artifact key');
+    if (meta === null) {
+      return null;
     }
-    return meta;
+    registerSecret(meta.key, 'artifact key');
+    return { version: meta.version, key: meta.key };
   }
 
   /**
@@ -448,6 +633,22 @@ export class ArtifactStoreService {
   kind(runId: string, artifactId: string, key: string): ArtifactKind | null {
     const dir = this.locate(runId, artifactId, key);
     return dir === null ? null : (this.readMeta(dir)?.kind ?? null);
+  }
+
+  /**
+   * The format one version of a page is read in: `components` from the
+   * artifact's `formatFrom` on, `legacy` before it, for an artifact without one
+   * and when the request names nothing this store holds under that key.
+   */
+  format(
+    runId: string,
+    artifactId: string,
+    key: string,
+    version: number,
+  ): ArtifactFormat {
+    const dir = this.locate(runId, artifactId, key);
+    const meta = dir === null ? null : this.readMeta(dir);
+    return meta === null ? 'legacy' : formatOfVersion(meta, version);
   }
 
   /**
@@ -696,6 +897,10 @@ export class ArtifactStoreService {
    * byte cap counts every reference, because the served page carries each one in
    * full. A spelling repeated on the page is read once; two spellings of one file
    * store one copy, since a copy is named by its bytes.
+   *
+   * Only markup names a file to read. A revision still carries over, from the
+   * copies its version stored, a path an `<img>` in a script string names, and
+   * reads nothing for it.
    */
   private preparePage(
     html: string,
@@ -705,25 +910,21 @@ export class ArtifactStoreService {
     if (!imageTagsAreWhole(html)) {
       throw new BadRequestException(
         'ARTIFACT_IMAGE_TAG_UNCLOSED',
-        'an <img> tag in this page does not close, so a picture in it cannot be read — close every tag, and write a > inside an attribute value as &gt;',
+        'an <img> tag in this page does not close, so a picture in it cannot be read — close every tag',
       );
     }
     const byPath = new Map<string, PageImage>();
     const images = new Map<string, PageImage>();
     const pictures = new Map<string, string>();
     let shown = 0;
-    const rewritten = mapImageSources(html, (src) => {
-      if (!isLocalSource(src)) {
-        return src;
-      }
-      const stored = base === null ? null : storedImageName(src);
-      const path = stored === null ? localPathOf(src) : src;
+    const place = (
+      path: string,
+      read: () => PageImage,
+      remember: boolean,
+    ): string => {
       let picture = byPath.get(path);
       if (picture === undefined) {
-        const image =
-          stored === null || base === null
-            ? this.readPageImage(path, roots, base)
-            : this.readKeptImage(base, stored);
+        const image = read();
         const { name } = image;
         picture = images.get(name);
         if (picture === undefined) {
@@ -737,7 +938,7 @@ export class ArtifactStoreService {
           images.set(name, picture);
         }
         byPath.set(path, picture);
-        if (stored === null) {
+        if (remember) {
           pictures.set(path, picture.name);
         }
       }
@@ -749,8 +950,36 @@ export class ArtifactStoreService {
         );
       }
       return `${ARTIFACT_IMAGES_DIR}/${picture.name}`;
+    };
+    const rewritten = mapImageSources(html, (src) => {
+      if (!isLocalSource(src)) {
+        return src;
+      }
+      const stored = base === null ? null : storedImageName(src);
+      const path = stored === null ? localPathOf(src) : src;
+      return place(
+        path,
+        () =>
+          stored === null || base === null
+            ? this.readPageImage(path, roots, base)
+            : this.readKeptImage(base, stored),
+        stored === null,
+      );
     });
-    return { html: rewritten, images: [...images.values()], pictures };
+    const carried =
+      base === null || base.pictures.size === 0
+        ? rewritten
+        : mapStoredImageSources(rewritten, (src) => {
+            if (!isLocalSource(src)) {
+              return src;
+            }
+            const path = localPathOf(src);
+            const name = base.pictures.get(path);
+            return name === undefined
+              ? src
+              : place(path, () => this.readKeptImage(base, name), true);
+          });
+    return { html: carried, images: [...images.values()], pictures };
   }
 
   /**
@@ -957,7 +1186,10 @@ export class ArtifactStoreService {
       if (typeof parsed !== 'object' || parsed === null) {
         return null;
       }
-      const { key, version, kind } = parsed as Record<string, unknown>;
+      const { key, version, kind, formatFrom } = parsed as Record<
+        string,
+        unknown
+      >;
       if (typeof key !== 'string' || key.length === 0) {
         return null;
       }
@@ -969,11 +1201,25 @@ export class ArtifactStoreService {
         key,
         version: version as number,
         ...(known.success ? { kind: known.data } : {}),
+        ...(Number.isInteger(formatFrom) && (formatFrom as number) >= 1
+          ? { formatFrom: formatFrom as number }
+          : {}),
       };
     } catch {
       return null;
     }
   }
+}
+
+function formatOfVersion(meta: ArtifactMeta, version: number): ArtifactFormat {
+  return meta.formatFrom !== undefined && version >= meta.formatFrom
+    ? 'components'
+    : 'legacy';
+}
+
+/** What makes two warnings the same one across versions: its rule and the tag it quotes, not its line. */
+function warningKey(warning: { rule: string; snippet: string }): string {
+  return `${warning.rule}\u0000${warning.snippet}`;
 }
 
 function sourceFile(version: number): string {

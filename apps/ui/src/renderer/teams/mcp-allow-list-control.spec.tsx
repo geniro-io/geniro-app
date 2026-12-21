@@ -112,6 +112,15 @@ describe('McpAllowListControl', () => {
     expect(onChange).toHaveBeenLastCalledWith([]);
   });
 
+  it('draws every server of the list as a 40px row on a phone', () => {
+    render({ allowed: ['codegraph'] });
+    for (const name of ['codegraph', 'linear', 'claude.ai Gmail']) {
+      expect(box(name)?.className.split(/\s+/), name).toContain(
+        'max-sm:min-h-touch',
+      );
+    }
+  });
+
   it('marks account connectors and leaves them all out with one press', () => {
     const onChange = render({
       allowed: ['codegraph', 'claude.ai Gmail', 'claude.ai Slack'],

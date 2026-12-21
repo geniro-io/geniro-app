@@ -8,6 +8,8 @@ import { CommandCenterDoneDismissal } from '../../../v1/command-center/entity/co
 import { CommandCenterNotice } from '../../../v1/command-center/entity/command-center-notice.entity';
 import { CommandCenterRosterEntry } from '../../../v1/command-center/entity/command-center-roster.entity';
 import { CommandCenterThreadStart } from '../../../v1/command-center/entity/command-center-thread-start.entity';
+import { KnowledgeDocument } from '../../../v1/knowledge/entity/knowledge-document.entity';
+import { KnowledgeRevision } from '../../../v1/knowledge/entity/knowledge-revision.entity';
 import { LessonProposal } from '../../../v1/lessons/entity/lesson-proposal.entity';
 import { Project } from '../../../v1/projects/entity/project.entity';
 import { CallContext } from '../../../v1/runs/entity/call-context.entity';
@@ -65,6 +67,8 @@ export async function standFixtureDb() {
         CommandCenterNotice,
         CommandCenterDoneDismissal,
         MemberAssessmentRecord,
+        KnowledgeDocument,
+        KnowledgeRevision,
         TeamRecommendation,
         TeamVersion,
         MemberCommit,

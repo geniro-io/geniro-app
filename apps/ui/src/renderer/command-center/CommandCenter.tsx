@@ -91,7 +91,9 @@ import { bareThreadIdentity } from '../components/thread-head';
 import { Button } from '../components/ui/button';
 import { hasEscapeLayer } from '../components/ui/escape-layers';
 import { PaletteDot } from '../components/ui/palette-dot';
+import { focusOnNothing } from '../components/ui/return-focus';
 import { Select } from '../components/ui/select';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import {
   useKeptEachWhileSame,
@@ -122,6 +124,7 @@ import {
   threadCardViewOf,
   threadIdentitiesOf,
   threadReportsOf,
+  workingPanelStatusOf,
 } from './card-view';
 import {
   type CommandCenterSharedStore,
@@ -655,7 +658,7 @@ export function CommandCenter({
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         event.key === 'Escape' &&
-        event.target === document.body &&
+        focusOnNothing(event.target) &&
         !event.defaultPrevented &&
         !hasEscapeLayer()
       ) {
@@ -925,25 +928,14 @@ export function CommandCenter({
       subagents: card.run.subagentsOut ?? 0,
       commands: card.run.shellsOpen ?? 0,
       monitors: card.run.monitorsOpen ?? 0,
+      scripts: card.run.scriptWaits ?? [],
     },
   });
 
   const workingThreads = (board.cards ?? []).flatMap((card) => {
-    if (card.column !== 'working' && card.column !== 'waiting') {
-      return [];
-    }
     const view = viewOf(card);
-    return [
-      workingThreadOf(
-        card,
-        view,
-        card.column === 'waiting'
-          ? 'waiting'
-          : view.status === 'monitoring'
-            ? 'monitoring'
-            : 'working',
-      ),
-    ];
+    const status = workingPanelStatusOf(card, view);
+    return status === null ? [] : [workingThreadOf(card, view, status)];
   });
 
   const builtGraphThreads = useMemo(
@@ -1025,8 +1017,14 @@ export function CommandCenter({
         monitors: rosterMonitors,
         refreshMonitors: refreshRosterMonitors,
         pullRequests: rosterPullRequests,
+        refreshPullRequests: pullRequests.refreshIfStale,
       }),
-      [rosterMonitors, refreshRosterMonitors, rosterPullRequests],
+      [
+        rosterMonitors,
+        refreshRosterMonitors,
+        rosterPullRequests,
+        pullRequests.refreshIfStale,
+      ],
     ),
     sameJson,
   );
@@ -1040,13 +1038,7 @@ export function CommandCenter({
     const card = cardOfRun.get(thread.id);
     return card === undefined
       ? []
-      : [
-          workingThreadOf(
-            card,
-            thread.view,
-            thread.view.status === 'monitoring' ? 'monitoring' : 'working',
-          ),
-        ];
+      : [workingThreadOf(card, thread.view, 'working')];
   });
   const contacts = Object.fromEntries(
     shown.map((card) => [
@@ -1338,7 +1330,7 @@ export function CommandCenter({
       size={narrow ? 'icon' : 'sm'}
       className={cn(
         sidebar === 'timeline' && 'bg-accent text-foreground',
-        narrow && 'size-[34px]',
+        narrow && PHONE_TOUCH_TILE_CLASS,
       )}
       data-slot="command-center-timeline-toggle"
       aria-pressed={sidebar === 'timeline'}
@@ -1604,7 +1596,7 @@ export function CommandCenter({
                       </div>
                       <TimelinePanel
                         events={timeline.events}
-                        loading={timeline.loading}
+                        loadingOlder={timeline.loadingOlder}
                         answered={timeline.answered}
                         error={timeline.error}
                         hasMore={timeline.hasMore}

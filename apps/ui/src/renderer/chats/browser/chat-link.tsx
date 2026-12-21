@@ -1,4 +1,14 @@
-import { useEffect, useState } from 'react';
+import {
+  File,
+  FileArchive,
+  FileAudio,
+  FileCode,
+  FileImage,
+  FileText,
+  FileVideo,
+  Folder,
+} from 'lucide-react';
+import { useContext, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { writeClipboard } from '../../clipboard';
@@ -7,9 +17,19 @@ import { ContextMenu, useContextMenu } from '../../components/ui/context-menu';
 import type { MenuGroup } from '../../components/ui/menu';
 import { POPOVER_PANEL_SELECTOR } from '../../components/ui/popover';
 import { useLatestCallback } from '../../components/use-latest-callback';
+import { isRemoteRuntime } from '../../remote/remote-session';
 import { parseRoute } from '../../routing';
-import { localPathOf } from '../markdown-paths';
-import { pathToOpen, useShowInFinder } from '../use-show-in-finder';
+import {
+  type FileKind,
+  fileKindOf,
+  type FileLink,
+  fileLinkOf,
+  needsContentProbe,
+  opensInApp,
+} from '../file-link';
+import { FileViewerDialog } from '../file-viewer';
+import { LocalFileReaderContext } from '../local-file-reader';
+import { useShowInFinder } from '../use-show-in-finder';
 import {
   type BrowserPaneControls,
   useBrowserPane,
@@ -25,13 +45,24 @@ function appAddressOf(href: string | undefined): string | null {
   return href !== undefined && href.startsWith('#/') ? href : null;
 }
 
-/** The local file or folder a link's address names, or null when it names none. */
-export function localPathOfHref(href: string | undefined): string | null {
-  if (href === undefined || !href.startsWith('/') || href.startsWith('//')) {
-    return null;
-  }
-  return pathToOpen(localPathOf(href));
-}
+const FILE_MENU: MenuGroup[] = [
+  {
+    items: [
+      { value: 'open', label: 'Open in Geniro' },
+      { value: 'finder', label: 'Show in Finder' },
+    ],
+  },
+  { items: [{ value: 'copy', label: 'Copy path' }] },
+];
+
+const FILE_MENU_REMOTE: MenuGroup[] = [
+  {
+    items: [
+      { value: 'open', label: 'Open in Geniro' },
+      { value: 'copy', label: 'Copy path' },
+    ],
+  },
+];
 
 const LINK_MENU: MenuGroup[] = [
   {
@@ -74,6 +105,8 @@ export interface ChatLinkHandlers {
   onAuxClick?: (event: React.MouseEvent<HTMLAnchorElement>) => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   title?: string;
+  /** Drawn inside the link before its text: a file link's kind. */
+  leading?: React.ReactNode;
   /** Render beside the link: its right-click menu, why its path was not shown, or nothing. */
   beside: React.ReactNode;
 }
@@ -90,18 +123,29 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   const pane = useBrowserPane();
   const contextMenu = useContextMenu();
   const finder = useShowInFinder();
+  const readFile = useContext(LocalFileReaderContext);
   const [menuHost, setMenuHost] = useState<Element | null>(null);
+  const [viewerOpen, setViewerOpen] = useState(false);
+  const [pathCopied, setPathCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
   const app = appAddressOf(href);
   const web = href !== undefined && WEB_ADDRESS.test(href) ? href : null;
-  const localPath = web === null ? localPathOfHref(href) : null;
+  const fileLink = web === null && app === null ? fileLinkOf(href) : null;
+  const file =
+    readFile === null || fileLink === null ? null : fileActionOf(fileLink);
+  const localPath = file === null ? (fileLink?.path ?? null) : null;
 
   useEffect(() => {
-    if (finder.failure === null) {
+    if (finder.failure === null && !pathCopied && !copyFailed) {
       return;
     }
-    const timer = setTimeout(finder.clearFailure, PATH_LINK_NOTICE_MS);
+    const timer = setTimeout(() => {
+      finder.clearFailure();
+      setPathCopied(false);
+      setCopyFailed(false);
+    }, PATH_LINK_NOTICE_MS);
     return () => clearTimeout(timer);
-  }, [finder.failure, finder.clearFailure]);
+  }, [finder.failure, finder.clearFailure, pathCopied, copyFailed]);
 
   // Inside a popover the menu must stay in its panel: the popover closes on a
   // press outside it, which would unmount the link before the item's click.
@@ -117,6 +161,28 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
     [contextMenu.onContextMenu],
   );
 
+  const actOnFile = useLatestCallback(
+    (target: { path: string; action: FileAction }): void => {
+      if (target.action === 'open') {
+        setViewerOpen(true);
+      } else if (target.action === 'copy') {
+        void writeClipboard(target.path).then(
+          () => {
+            setCopyFailed(false);
+            setPathCopied(true);
+          },
+          () => {
+            setPathCopied(false);
+            setCopyFailed(true);
+          },
+        );
+      } else {
+        finder.show(target.path);
+      }
+    },
+    [finder.show],
+  );
+
   const onClick = useLatestCallback(
     (event: React.MouseEvent<HTMLAnchorElement>): void => {
       if (app !== null) {
@@ -124,6 +190,29 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         if (!isModifiedClick(event) && parseRoute(app) !== null) {
           moveToAddress(app);
         }
+        return;
+      }
+      if (file !== null) {
+        event.preventDefault();
+        if (isModifiedClick(event)) {
+          return;
+        }
+        if (file.probe && readFile !== null) {
+          void readFile(file.path, {}).then(
+            (answer) => {
+              if (answer.state === 'folder' || answer.state === 'binary') {
+                actOnFile(file);
+              } else {
+                setViewerOpen(true);
+              }
+            },
+            () => {
+              actOnFile(file);
+            },
+          );
+          return;
+        }
+        actOnFile(file);
         return;
       }
       if (localPath !== null) {
@@ -140,11 +229,21 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         event.preventDefault();
       }
     },
-    [pane, web, localPath, app, finder.show],
+    [pane, web, file, localPath, app, finder.show, readFile, actOnFile],
   );
 
   const choose = useLatestCallback(
     (value: string): void => {
+      if (file !== null) {
+        if (value === 'open') {
+          setViewerOpen(true);
+        } else if (value === 'finder') {
+          finder.show(file.path);
+        } else if (value === 'copy') {
+          actOnFile({ path: file.path, action: 'copy' });
+        }
+        return;
+      }
       if (web === null) {
         return;
       }
@@ -156,11 +255,72 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
         void writeClipboard(web);
       }
     },
-    [pane, web],
+    [pane, web, file, finder.show, actOnFile],
   );
+
+  // Portalled: a paragraph cannot hold the menu's `div`, and a transform or
+  // containment on a transcript ancestor would capture the fixed panel.
+  const menu =
+    contextMenu.point === null
+      ? null
+      : createPortal(
+          <div
+            className="contents"
+            onClick={stopEvent}
+            onContextMenu={stopEvent}>
+            <ContextMenu
+              point={contextMenu.point}
+              groups={
+                file === null
+                  ? LINK_MENU
+                  : isRemoteRuntime()
+                    ? FILE_MENU_REMOTE
+                    : FILE_MENU
+              }
+              onSelect={choose}
+              onClose={contextMenu.close}
+            />
+          </div>,
+          menuHost ?? document.body,
+        );
 
   if (app !== null) {
     return { onClick, onAuxClick: cancelDefault, beside: null };
+  }
+  if (file !== null) {
+    return {
+      onClick,
+      onContextMenu,
+      title: file.probe ? 'Open' : FILE_ACTION_TITLES[file.action],
+      leading: <FileKindIcon kind={file.kind} />,
+      beside: (
+        <>
+          {menu}
+          {viewerOpen ? (
+            <FileViewerDialog
+              path={file.path}
+              open
+              onClose={() => {
+                setViewerOpen(false);
+              }}
+            />
+          ) : null}
+          {pathCopied ? (
+            <span role="status" className="ml-1 text-xs text-muted-foreground">
+              Path copied
+            </span>
+          ) : copyFailed ? (
+            <span role="status" className="ml-1 text-xs text-destructive">
+              Couldn’t copy the path
+            </span>
+          ) : finder.failure === null ? null : (
+            <span role="status" className="ml-1 text-xs text-destructive">
+              Not shown in Finder: {finder.failure}
+            </span>
+          )}
+        </>
+      ),
+    };
   }
   if (localPath !== null) {
     return {
@@ -177,29 +337,62 @@ export function useChatLink(href: string | undefined): ChatLinkHandlers {
   if (pane === null || web === null) {
     return { beside: null };
   }
+  return { onClick, onContextMenu, beside: menu };
+}
+
+/** What a click on a file link does: open the viewer, show it in Finder, or copy its path (a phone). */
+type FileAction = 'open' | 'reveal' | 'copy';
+
+const FILE_ACTION_TITLES: Record<FileAction, string> = {
+  open: 'Open in Geniro',
+  reveal: 'Show in Finder',
+  copy: 'Copy path',
+};
+
+function fileActionOf(link: FileLink): {
+  path: string;
+  kind: FileKind;
+  action: FileAction;
+  probe: boolean;
+} {
+  const remote = isRemoteRuntime();
+  const bare = needsContentProbe(link);
+  const action: FileAction =
+    opensInApp(link) || (bare && remote) ? 'open' : remote ? 'copy' : 'reveal';
+  const kind = fileKindOf(link.path);
+  const probe = bare && !remote;
   return {
-    onClick,
-    onContextMenu,
-    // Portalled: a paragraph cannot hold the menu's `div`, and a transform or
-    // containment on a transcript ancestor would capture the fixed panel.
-    beside:
-      contextMenu.point === null
-        ? null
-        : createPortal(
-            <div
-              className="contents"
-              onClick={stopEvent}
-              onContextMenu={stopEvent}>
-              <ContextMenu
-                point={contextMenu.point}
-                groups={LINK_MENU}
-                onSelect={choose}
-                onClose={contextMenu.close}
-              />
-            </div>,
-            menuHost ?? document.body,
-          ),
+    path: link.path,
+    kind: kind === 'folder' && (action === 'open' || probe) ? 'unknown' : kind,
+    action,
+    probe,
   };
+}
+
+const KIND_ICONS: Record<FileKind, typeof File> = {
+  markdown: FileText,
+  text: FileText,
+  code: FileCode,
+  image: FileImage,
+  video: FileVideo,
+  audio: FileAudio,
+  archive: FileArchive,
+  binary: File,
+  folder: Folder,
+  unknown: File,
+};
+
+/** A file link's kind, as a small glyph before its text. */
+function FileKindIcon({ kind }: { kind: FileKind }): React.JSX.Element {
+  const Icon = KIND_ICONS[kind];
+  return (
+    <Icon
+      aria-hidden="true"
+      data-slot="file-link-icon"
+      data-kind={kind}
+      className="mr-[3px] inline-block size-[13px] shrink-0 align-[-2px]"
+    />
+  );
 }
 
 function stopEvent(event: React.SyntheticEvent): void {
@@ -223,25 +416,29 @@ function moveToAddress(address: string): void {
 export function ChatLink({
   href,
   title,
+  children,
   ...anchor
 }: Omit<
   React.AnchorHTMLAttributes<HTMLAnchorElement>,
   'onClick' | 'onContextMenu'
 >): React.JSX.Element {
   const link = useChatLink(href);
-  const opensWindow = appAddressOf(href) === null;
+  const inert = href === undefined || href === '';
+  const opensWindow = !inert && appAddressOf(href) === null;
   return (
     <>
       <a
         {...anchor}
-        href={href}
+        href={inert ? undefined : href}
         title={title ?? link.title}
         target={opensWindow ? '_blank' : undefined}
         rel={opensWindow ? 'noreferrer' : undefined}
         onClick={link.onClick}
         onAuxClick={link.onAuxClick}
-        onContextMenu={link.onContextMenu}
-      />
+        onContextMenu={link.onContextMenu}>
+        {link.leading}
+        {children}
+      </a>
       {link.beside}
     </>
   );

@@ -112,6 +112,9 @@ export interface AgentMcpState {
    * and land the listing that results. Answers the daemon's refusal as a
    * sentence, or null once the server is in the config — the form that asked
    * shows the refusal beside itself rather than in the toggle's strip.
+   *
+   * Raises no `loading`: the progress is the pressed row's own, and the list
+   * stays where it is.
    */
   addPluginServer: (
     scope: AgentMcpScope,
@@ -515,7 +518,6 @@ export function useAgentMcp(
         return NO_FOLDER_TO_ADD;
       }
       const addressedTo = readScope;
-      setWriting((count) => count + 1);
       try {
         const listing = await agentsApi.copyAgentMcpPluginServer(
           {
@@ -540,7 +542,6 @@ export function useAgentMcp(
           ? err.message
           : ADD_PLUGIN_SERVER_FAILURE;
       } finally {
-        setWriting((count) => count - 1);
         // A read this write overtook is dropped by `writeSeq` before it can
         // clear the flag itself, so the writer clears it, as the toggle does.
         setPending(false);

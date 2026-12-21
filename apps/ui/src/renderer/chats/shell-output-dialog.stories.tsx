@@ -46,7 +46,7 @@ const meta = {
     shell: DEV_SERVER,
     onClose: () => undefined,
     load: () => read(OUTPUT),
-    onStop: () => Promise.resolve(),
+    onStop: () => Promise.resolve(null),
   },
 } satisfies Meta<typeof ShellOutputDialog>;
 

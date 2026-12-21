@@ -1,27 +1,16 @@
 import { useMemo } from 'react';
 
-import { textWidth } from '../components/text-width';
+import { fitsWithin } from '../components/fits-within';
 import { useElementSize } from '../components/use-element-size';
 import { fitPath } from './fit-path';
-
-/** The canvas and the layout round a width differently. */
-const ROUNDING_PX = 1;
 
 function fitted(
   element: HTMLElement | null,
   width: number,
   text: string,
 ): string {
-  if (element === null || width === 0) {
-    return text;
-  }
-  const style = getComputedStyle(element);
-  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  return fitPath(text, (candidate) => {
-    const wide = textWidth(candidate, font);
-    const room = candidate === text ? ROUNDING_PX : -ROUNDING_PX;
-    return wide === null || wide <= width + room;
-  });
+  const fits = fitsWithin(element, width, text);
+  return fits === null ? text : fitPath(text, fits);
 }
 
 /** A path on one line, cut from its start to the width it has. */

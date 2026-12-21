@@ -12,6 +12,7 @@ import { type ComponentProps, useState } from 'react';
 import { StateGlyph } from '../components/state-mark';
 import { TabStrip, type TabStripTab } from '../components/tab-strip';
 import { Button } from '../components/ui/button';
+import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { AgentsTab, ThreadPullRequestsSection } from './agents-panel';
@@ -258,6 +259,7 @@ export function ThreadInspector({
             type="button"
             variant="ghost"
             size="icon"
+            className={PHONE_TOUCH_TILE_CLASS}
             aria-label="Back to the thread"
             onClick={onClose}>
             <ChevronLeft className="size-4" />

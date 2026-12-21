@@ -52,3 +52,17 @@ describe('RunTaskDialog names what the card runs as', () => {
     expect(document.body.textContent).toContain('No agent');
   });
 });
+
+describe('RunTaskDialog over the on-screen keyboard', () => {
+  it('keeps Cancel and Run task in the row that docks above the keyboard', () => {
+    renderDialog(aTask({ agentKind: null, teamSlug: null }), 'claude');
+
+    const row = document.body.querySelector('[data-keyboard-actions]');
+
+    expect(
+      [...(row?.querySelectorAll('button') ?? [])].map((button) =>
+        button.textContent?.trim(),
+      ),
+    ).toEqual(['Cancel', 'Run task']);
+  });
+});

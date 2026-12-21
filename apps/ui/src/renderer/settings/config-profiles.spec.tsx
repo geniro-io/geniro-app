@@ -8,16 +8,26 @@ import type {
   CliKind,
   ConfigProfile,
 } from '../../shared/contracts';
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { isBusyButton } from '../__tests__/busy-button';
 import {
   memoryRowActions,
   pressMemoryRowAction,
 } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { runtime } from '../__tests__/remote-runtime';
+import { AgentIdentityContext } from '../agent-identity';
 import {
   addConfigProfile,
   ConfigProfileList,
   defaultName,
 } from './config-profiles';
+
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -59,6 +69,7 @@ function render(
 
 afterEach(() => {
   vi.restoreAllMocks();
+  runtime.remote = false;
 });
 
 const openRoot = mountRoots();
@@ -69,13 +80,15 @@ describe('ConfigProfileList — a new configuration', () => {
     ({ root, container } = openRoot());
     act(() => {
       root.render(
-        <ConfigProfileList
-          agent="codex"
-          profiles={[]}
-          onChange={() => undefined}
-          onPickDirectory={async () => null}
-          onCreateNew={onCreateNew}
-        />,
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <ConfigProfileList
+            agent="codex"
+            profiles={[]}
+            onChange={() => undefined}
+            onPickDirectory={async () => null}
+            onCreateNew={onCreateNew}
+          />
+        </AgentIdentityContext.Provider>,
       );
     });
     const labels = [...container.querySelectorAll('button')]
@@ -86,10 +99,21 @@ describe('ConfigProfileList — a new configuration', () => {
       'Add existing folder',
     ]);
 
-    act(() => {
+    const create = container.querySelector<HTMLElement>(
+      'button[title^="Makes a new folder"]',
+    )!;
+    expect(create.getAttribute('title')).toBe(
+      "Makes a new folder for Codex in Geniro's data folder and opens the Codex sign-in there, in your browser.",
+    );
+    expect(
       container
-        .querySelector('button[title^="Makes a new folder"]')!
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        .querySelector('button[title^="Choose a folder"]')
+        ?.getAttribute('title'),
+    ).toBe(
+      'Choose a folder Codex already uses as a configuration and add it to this list.',
+    );
+    act(() => {
+      create.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     });
     expect(onCreateNew).toHaveBeenCalledTimes(1);
   });
@@ -182,6 +206,46 @@ describe('ConfigProfileList', () => {
       b.textContent?.includes('Add configuration'),
     );
     expect(add?.title).toContain('already uses');
+  });
+
+  it('greys Add configuration on a paired phone, saying where it works, and never asks for the Mac’s dialog', () => {
+    runtime.remote = true;
+    const pick = vi.fn(async () => '/Users/x/.claude-new');
+    const { el, changes } = render([profile()], pick);
+    const add = [...el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Add configuration'),
+    )!;
+    expect(add.disabled).toBe(true);
+    expect(add.textContent).toContain('On your Mac');
+    act(() => {
+      add.click();
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(changes).toEqual([]);
+  });
+
+  it('shows a row’s directory as text, not a button, on a paired phone, and keeps it a button on the Mac', () => {
+    runtime.remote = true;
+    const { el } = render([profile()]);
+    expect(
+      el.querySelector('button[aria-label^="Change the directory"]'),
+    ).toBeNull();
+    const dir = el.querySelector<HTMLElement>(
+      '[data-slot="config-profile-row"] span[title="/Users/x/.claude-work"]',
+    );
+    expect(dir?.textContent).toContain('.claude-work');
+    act(() => root.unmount());
+
+    runtime.remote = false;
+    const mac = render([profile()]);
+    expect(
+      mac.el.querySelector('button[aria-label^="Change the directory"]'),
+    ).not.toBeNull();
+    const addOnMac = [...mac.el.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Add configuration'),
+    )!;
+    expect(addOnMac.disabled).toBe(false);
+    expect(addOnMac.textContent).not.toContain('On your Mac');
   });
 
   it('draws no explanatory line when there is nothing in it', () => {
@@ -666,6 +730,10 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
       byLabel(el, label).querySelector('[data-slot="spinner"]') !== null;
     expect(spins('Sign in to Personal')).toBe(true);
     expect(spins('Sign in to Work')).toBe(false);
+    expect(isBusyButton(byLabel(el, 'Sign in to Personal'))).toBe(true);
+    expect((byLabel(el, 'Sign in to Work') as HTMLButtonElement).disabled).toBe(
+      true,
+    );
   });
 });
 

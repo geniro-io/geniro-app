@@ -1,14 +1,18 @@
 import type { ArtifactKind } from '../chat.types';
+import { ARTIFACT_COMPONENT_STYLE } from './artifact-components';
 import {
   ARTIFACT_IMAGE_FILE,
   ARTIFACT_IMAGES_DIR,
   ARTIFACT_MEDIA_DIR,
   ARTIFACT_MEDIA_FILE,
   type ArtifactImageMediaType,
-  mapImageSources,
-  mapMediaSources,
+  mapStoredImageSources,
+  mapStoredMediaSources,
 } from './artifact-html-images';
-import { ARTIFACT_PALETTE_SCRIPT } from './artifact-palette';
+import {
+  ARTIFACT_COMPONENTS_PALETTE_SCRIPT,
+  ARTIFACT_PALETTE_SCRIPT,
+} from './artifact-palette';
 import {
   ARTIFACT_ANSWER_EVENT,
   ARTIFACT_ANSWERS_EVENT,
@@ -16,6 +20,7 @@ import {
   ARTIFACT_CODE_STYLE,
   ARTIFACT_TABLE_STYLE,
   ARTIFACT_THEME_EVENT,
+  type ArtifactFormat,
   takesHouseStyle,
   themeVar,
   withArtifactRuntime,
@@ -150,7 +155,7 @@ export function withInlineImages(
   // Each file is asked for once per page, however many references name it. Every
   // reference still carries its own copy of the data URI in the served page.
   const inlined = new Map<string, string | null>();
-  return mapImageSources(html, (src) => {
+  return mapStoredImageSources(html, (src) => {
     if (!src.startsWith(STORED_IMAGE_PREFIX)) {
       return src;
     }
@@ -189,7 +194,7 @@ export function withMediaRoute(
   artifactId: string,
   key: string,
 ): string {
-  return mapMediaSources(html, (src) => {
+  return mapStoredMediaSources(html, (src) => {
     if (!src.startsWith(STORED_MEDIA_PREFIX)) {
       return src;
     }
@@ -206,8 +211,8 @@ export function withMediaRoute(
  *
  * TWIN PARSER: apps/ui/src/renderer/chats/artifact-frame.tsx — the host half of
  * the same channel. The frame sends `ready`, `height`, `link`, `picture`,
- * `escape`, `open-path`, `answer` and `gesture` (`touch-start`, `touch-end`,
- * `wheel-up`); the host sends `theme` and `answers`.
+ * `escape`, `open-path`, `answer`, `gesture` (`touch-start`, `touch-end`,
+ * `wheel-up`) and `traversed`; the host sends `theme` and `answers`.
  * There is no generated type for a
  * `postMessage` payload, so these two files are the whole contract; a message or
  * field added to one must be added to the other.
@@ -226,14 +231,31 @@ export const ARTIFACT_PICTURE_SOURCE =
   '^data:image/(?:png|jpeg|webp|gif|avif);base64,[A-Za-z0-9+/=]+$';
 
 /**
- * How long after an Escape the wrapper watches the page for a reaction before
- * it hands the key to the host. Long enough for a page's own handler, run in
- * the same task, to close what it opened.
+ * How long after an Escape's own task the wrapper watches the page for a
+ * reaction before it hands the key to the host: none. The page's own handler
+ * runs in that task, and what a framework redraws for it in a microtask after,
+ * so either is seen; a change a timer or a transition makes later (a slide
+ * still settling after the arrow pressed before) is no answer to the key.
  */
-export const ARTIFACT_ESCAPE_SETTLE_MS = 50;
+export const ARTIFACT_ESCAPE_SETTLE_MS = 0;
 
 /** The shortest gap between two `wheel-up` gestures the frame relays. */
 export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
+
+/**
+ * How long a step the page takes through its own history (`history.back`,
+ * `forward`, `go`) is waited for: a step that lands within it is the page's,
+ * and is not relayed as `traversed`.
+ */
+export const ARTIFACT_OWN_TRAVERSAL_MS = 1000;
+
+/**
+ * The `history.state` field holding the mark the wrapper gives each entry the
+ * page stands on: `key`, unique to one load of the page. A step onto an entry
+ * with another key is a step back or forward; a hash step makes an entry with
+ * no state, and one to the hash already shown keeps the entry and its mark.
+ */
+export const ARTIFACT_HISTORY_MARK = 'geniroArtifactStep';
 
 /**
  * geniro's own script inside the page — the only code here the agent did not
@@ -296,8 +318,8 @@ export const ARTIFACT_WHEEL_UP_GAP_MS = 100;
  * focus is inside the frame never reaches the host's document, so without this
  * Escape could not close the full-screen view once the page was clicked. A page
  * that acts on Escape itself (closing its own lightbox) either cancels the event
- * or changes its DOM within {@link ARTIFACT_ESCAPE_SETTLE_MS}; either keeps the
- * key in the page.
+ * or changes its DOM in the key's own task ({@link ARTIFACT_ESCAPE_SETTLE_MS});
+ * either keeps the key in the page.
  *
  * It accepts a message only from its own parent (`event.source === parent`).
  * Nothing secret travels either way — colours and the page's own answers out, a
@@ -506,6 +528,102 @@ export const ARTIFACT_WRAPPER_SCRIPT = `
   function gesture(name) {
     post({ type: 'gesture', gesture: name });
   }
+  // A hash or pushState step of the page joins the app's own history, so the
+  // platform's Back steps the page before it reaches the app. Every entry the
+  // page stands on gets a mark in its state, a key unique to this load. A
+  // popstate onto another key is a step back or forward the page did not
+  // take, which the host is told of. A page's own state keeps its fields beside
+  // the mark (a state that is no plain object keeps no mark). A hash step lands
+  // on an entry with no state, and one to the hash already shown keeps the
+  // entry and its mark.
+  var markName = ${JSON.stringify(ARTIFACT_HISTORY_MARK)};
+  var historyKeys = 0;
+  var loadKey = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  var ownTraversals = 0;
+  var ownTraversalTimer = 0;
+  var markEntry = history.replaceState.bind(history);
+  function markOf(state) {
+    var mark = state !== null && typeof state === 'object' ? state[markName] : null;
+    return mark && typeof mark === 'object' && typeof mark.key === 'string' ? mark : null;
+  }
+  function keyOf(state) {
+    if (state === null || state === undefined) return null;
+    var mark = markOf(state);
+    if (mark) return mark.key;
+    try {
+      return 'page:' + JSON.stringify(state);
+    } catch (err) {
+      return 'page:' + String(state);
+    }
+  }
+  function withMark(state, mark) {
+    var marked = {};
+    if (state !== null && state !== undefined) {
+      if (typeof state !== 'object' || Object.getPrototypeOf(state) !== Object.prototype) return state;
+      for (var name in state) {
+        if (Object.prototype.hasOwnProperty.call(state, name)) marked[name] = state[name];
+      }
+    }
+    marked[markName] = mark;
+    return marked;
+  }
+  function newKey() {
+    return loadKey + ':' + ++historyKeys;
+  }
+  // The entry the page stands on now: its key, marking it when it has none.
+  function keyThisEntry() {
+    var state = history.state;
+    if (state !== null && state !== undefined) return keyOf(state);
+    var key = newKey();
+    try {
+      markEntry(withMark(null, { key: key }), '');
+    } catch (err) {
+      /* an entry that cannot be marked is told apart by this key alone */
+    }
+    return key;
+  }
+  var entryKey = keyThisEntry();
+  ['back', 'forward', 'go'].forEach(function (name) {
+    var step = history[name];
+    if (typeof step !== 'function') return;
+    history[name] = function () {
+      ownTraversals += 1;
+      clearTimeout(ownTraversalTimer);
+      ownTraversalTimer = setTimeout(function () {
+        ownTraversals = 0;
+      }, ${ARTIFACT_OWN_TRAVERSAL_MS});
+      return step.apply(history, arguments);
+    };
+  });
+  ['pushState', 'replaceState'].forEach(function (name) {
+    var write = history[name];
+    if (typeof write !== 'function') return;
+    history[name] = function (state) {
+      var args = Array.prototype.slice.call(arguments);
+      args[0] = withMark(state, { key: name === 'pushState' ? newKey() : entryKey });
+      var result = write.apply(history, args);
+      entryKey = keyOf(history.state) || newKey();
+      return result;
+    };
+  });
+  window.addEventListener('load', function () {
+    entryKey = keyThisEntry();
+  });
+  window.addEventListener('hashchange', function () {
+    entryKey = keyThisEntry();
+  });
+  window.addEventListener('popstate', function () {
+    var landed = keyOf(history.state);
+    var before = entryKey;
+    entryKey = keyThisEntry();
+    if (landed === null) return;
+    if (ownTraversals > 0) {
+      ownTraversals -= 1;
+      return;
+    }
+    if (landed === before || document.readyState !== 'complete') return;
+    post({ type: 'traversed' });
+  });
   var gestureOptions = { passive: true, capture: true };
   window.addEventListener('touchstart', function () { gesture('touch-start'); }, gestureOptions);
   window.addEventListener('touchend', function () { gesture('touch-end'); }, gestureOptions);
@@ -736,13 +854,20 @@ const MONO_ELEMENTS = 'code, kbd, samp, pre:not(.mermaid), .g-mono';
  * element has no text of its own, only the glyph its `::before` draws, and the
  * ligature and class-named fonts are listed. Layout, spacing and sizes stay the
  * page's: forcing them would flatten every component.
+ *
+ * A version of the component format sets `g-code` in the monospace too, and
+ * leaves everything inside a `g-custom` block to that block's own styles: the
+ * house rules skip its contents, and its palette skips the block's own
+ * `<style>` and `style` attributes.
  */
-function houseStyleBlock(ground: string): string {
-  const css = `
+function houseStyleBlock(ground: string, format: ArtifactFormat): string {
+  const components = format === 'components';
+  const mono = components ? `${MONO_ELEMENTS}, g-code` : MONO_ELEMENTS;
+  const rules = `
 html, body { background: ${ground} !important; color: ${themeVar('fg')} !important; }
 body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT} !important; }
 :where(html, body, body *:not(${ICON_ELEMENTS})) { font-family: ${themeVar('font')} !important; }
-:where(${MONO_ELEMENTS}, :is(${MONO_ELEMENTS}) *) { font-family: ${themeVar('font-mono')} !important; }
+:where(${mono}, :is(${mono}) *) { font-family: ${themeVar('font-mono')} !important; }
 :where(h1, h2, h3, h4) { font-weight: ${HEADING_WEIGHT} !important; line-height: ${HEADING_LINE_HEIGHT} !important; letter-spacing: normal !important; text-transform: none !important; font-style: normal !important; }
 :where(h1) { font-size: ${HEADING_SIZE.h1} !important; }
 :where(h2) { font-size: ${HEADING_SIZE.h2} !important; }
@@ -750,7 +875,16 @@ body { font-size: ${BODY_FONT_SIZE} !important; line-height: ${BODY_LINE_HEIGHT}
 :where(h4) { font-size: ${HEADING_SIZE.h4} !important; }
 ${important(ARTIFACT_CODE_STYLE)}
 `.trim();
-  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style><style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n${ARTIFACT_BREAK_STYLE}\n}</style><script data-geniro="palette">${ARTIFACT_PALETTE_SCRIPT}</script>`;
+  const css = components ? outsideCustom(rules) : rules;
+  const palette = components
+    ? ARTIFACT_COMPONENTS_PALETTE_SCRIPT
+    : ARTIFACT_PALETTE_SCRIPT;
+  return `<style data-geniro="house">@layer geniro-house {\n${css}\n}</style><style data-geniro="tables">@layer geniro-elements {\n${ARTIFACT_TABLE_STYLE}\n${ARTIFACT_BREAK_STYLE}\n}</style><script data-geniro="palette">${palette}</script>`;
+}
+
+/** Each `:where(…)` rule of `css` narrowed to elements outside a `g-custom` block. */
+function outsideCustom(css: string): string {
+  return css.replace(/^(:where\(.*?\)) \{/gm, '$1:where(:not(g-custom *)) {');
 }
 
 /** `css` with every declaration made `!important`. */
@@ -772,11 +906,17 @@ function geniroStyle(
   kind: ArtifactKind | null,
   ground: string | null,
   houseGround: string,
+  format: ArtifactFormat,
 ): string {
   const base = baseStyleBlock(ground);
   return takesHouseStyle(kind)
-    ? `${base}${houseStyleBlock(houseGround)}`
+    ? `${base}${houseStyleBlock(houseGround, format)}`
     : base;
+}
+
+/** The components sheet a version of this format carries in its kit, or none. */
+function componentsOf(format: ArtifactFormat): string | null {
+  return format === 'components' ? ARTIFACT_COMPONENT_STYLE : null;
 }
 
 /** `block` spliced in just before the document's last `</body>`, or appended. */
@@ -791,8 +931,10 @@ function appendBlock(html: string, block: string): string {
 /**
  * One agent-authored document, wrapped for serving.
  *
- * The agent's markup is never parsed, sanitized or rewritten — geniro only
- * splices its own blocks in beside it. That is deliberate and it is what the
+ * The agent's markup is never sanitized or rewritten here — geniro only
+ * splices its own blocks in beside it. (The store parses a page of the component
+ * format once, at publish, only to warn the agent about markup outside the set,
+ * `artifact-markup-check.ts`; what is served is still the text it wrote.) That is deliberate and it is what the
  * sandbox is for: trying to clean HTML is a losing game played for decades,
  * while an opaque origin under `ARTIFACT_PAGE_CSP` makes the question moot —
  * the page can load libraries from the fixed CDNs and open no channel of its
@@ -811,15 +953,17 @@ function appendBlock(html: string, block: string): string {
  *
  * `kind` is the one the page was published under: a `prototype` (a mockup of
  * another product) keeps its own type and ground; every other page gets the
- * house style.
+ * house style. `format` is the version's: a `legacy` one gets exactly the
+ * blocks it always had, a `components` one the component sheet and runtime too.
  */
 export function renderArtifactPage(
   html: string,
   kind: ArtifactKind | null = null,
+  format: ArtifactFormat = 'legacy',
 ): string {
   return appendBlock(
-    withArtifactRuntime(html, kind),
-    `${geniroStyle(kind, FRAME_GROUND, 'transparent')}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
+    withArtifactRuntime(html, kind, componentsOf(format)),
+    `${geniroStyle(kind, FRAME_GROUND, 'transparent', format)}<script>${ARTIFACT_WRAPPER_SCRIPT}</script>`,
   );
 }
 
@@ -834,9 +978,10 @@ export function renderArtifactPage(
 export function renderArtifactDocument(
   html: string,
   kind: ArtifactKind | null = null,
+  format: ArtifactFormat = 'legacy',
 ): string {
   return appendBlock(
-    withArtifactRuntime(html, kind),
-    geniroStyle(kind, null, themeVar('bg')),
+    withArtifactRuntime(html, kind, componentsOf(format)),
+    geniroStyle(kind, null, themeVar('bg'), format),
   );
 }

@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, it } from 'vitest';
 
+import { readAnalyzedValueSetup } from './analyzed-value';
 import {
   SCRIPT_LIMITS,
   type ScriptCallAnswer,
@@ -7,6 +8,7 @@ import {
   type ScriptNamespace,
   type ScriptRun,
   ScriptSandbox,
+  stuckScriptMessage,
 } from './script-sandbox';
 
 const sandbox = new ScriptSandbox();
@@ -254,9 +256,217 @@ describe('ScriptSandbox', () => {
     const error = outcome.ok ? null : outcome.error;
     expect(error).toMatchObject({ kind: 'runtime', line: 1 });
     expect(error?.message).toContain(
-      'JSON.parse was given something that is not JSON text',
+      'JSON.parse was given something that is not whole JSON text',
     );
     expect(error?.message).toContain('already resolves with parsed data');
+    expect(error?.message).toContain('pageKind "jsonChunk"');
+    expect(error?.message).not.toContain('needs no JSON.parse');
+  });
+
+  describe('geniro.readAnalyzedValue', () => {
+    const ANALYSIS: ScriptNamespace = {
+      name: 'geniro',
+      functions: ['read_analyzed_thread'],
+      describes: {},
+      setup: readAnalyzedValueSetup(['read_analyzed_thread']),
+    };
+    const pages = (
+      answers: Record<string, unknown>[],
+      asked: unknown[],
+    ): ((name: string, input: unknown) => Promise<ScriptCallAnswer>) => {
+      let index = 0;
+      return (_name, input) => {
+        asked.push(input);
+        const value = answers[index] ?? { error: 'NO_MORE' };
+        index += 1;
+        return Promise.resolve({ ok: true, value });
+      };
+    };
+    const part = (
+      pageKind: string,
+      text: string,
+      next: Record<string, unknown> | null,
+    ) => ({ pageKind, text, lastPart: next === null, next });
+
+    it('joins the parts of one JSON document by their next and parses them once the last part came', async () => {
+      const asked: unknown[] = [];
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'digest' });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: pages(
+            [
+              part('jsonChunk', '{"totals":{"fl', { offset: 14 }),
+              part('jsonChunk', 'ags":3},"th', { offset: 25 }),
+              part('jsonChunk', 'reads":[]}', null),
+            ],
+            asked,
+          ),
+        },
+      );
+      expect(await outcome).toEqual({
+        ok: true,
+        value: { totals: { flags: 3 }, threads: [] },
+      });
+      expect(asked).toEqual([
+        { view: 'digest' },
+        { view: 'digest', offset: 14 },
+        { view: 'digest', offset: 25 },
+      ]);
+    });
+
+    it('answers the joined plain text of a textChunk without parsing it', async () => {
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'item', seq: 4 });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: pages(
+            [
+              part('textChunk', 'no, that is ', { offset: 12 }),
+              part('textChunk', 'wrong', null),
+            ],
+            [],
+          ),
+        },
+      );
+      expect(await outcome).toEqual({ ok: true, value: 'no, that is wrong' });
+    });
+
+    it('answers a records page as it came, never joining it with the next records', async () => {
+      const asked: unknown[] = [];
+      const records = {
+        pageKind: 'records',
+        total: 9,
+        from: 0,
+        records: [{ a: 1 }],
+        next: { section: 'versions', offset: 1 },
+      };
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'history', section: 'versions' });",
+        { namespaces: [ANALYSIS], onCall: pages([records], asked) },
+      );
+      expect(await outcome).toEqual({ ok: true, value: records });
+      expect(asked).toHaveLength(1);
+    });
+
+    it('answers the section and the cursor of the document when its joined parts are not JSON', async () => {
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 1, part: 0 });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: pages(
+            [
+              part('jsonChunk', '{"a":', {
+                section: 'versions',
+                offset: 1,
+                part: 5,
+              }),
+              part('jsonChunk', 'oops', null),
+            ],
+            [],
+          ),
+        },
+      );
+      expect(await outcome).toMatchObject({
+        ok: true,
+        value: {
+          error: 'NOT_JSON',
+          section: 'versions',
+          cursor: { view: 'history', section: 'versions', offset: 1, part: 0 },
+        },
+      });
+    });
+
+    it('stops at a refusal between parts and names it with the section and the cursor', async () => {
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'runs' });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: pages(
+            [
+              part('jsonChunk', '{"runs":[', { offset: 9 }),
+              { error: 'RUNS_CHANGED', message: 'read view=runs again' },
+            ],
+            [],
+          ),
+        },
+      );
+      expect(await outcome).toMatchObject({
+        ok: true,
+        value: {
+          error: 'RUNS_CHANGED',
+          message: 'read view=runs again',
+          section: null,
+          cursor: { view: 'runs' },
+        },
+      });
+    });
+
+    it('answers a refusal on the first page with the section and the cursor too', async () => {
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 0 });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: pages(
+            [{ error: 'NOT_A_TEAM', message: 'it has no team' }],
+            [],
+          ),
+        },
+      );
+      expect(await outcome).toEqual({
+        ok: true,
+        value: {
+          error: 'NOT_A_TEAM',
+          message: 'it has no team',
+          section: 'versions',
+          cursor: { view: 'history', section: 'versions', offset: 0 },
+        },
+      });
+    });
+
+    it('answers a read that failed between parts with the section and the cursor, rather than throwing', async () => {
+      let index = 0;
+      const { outcome } = run(
+        "return geniro.readAnalyzedValue({ view: 'history', section: 'versions', offset: 3, part: 0 });",
+        {
+          namespaces: [ANALYSIS],
+          onCall: () => {
+            index += 1;
+            return Promise.resolve(
+              index === 1
+                ? {
+                    ok: true,
+                    value: part('jsonChunk', '{"a":', {
+                      section: 'versions',
+                      offset: 3,
+                      part: 5,
+                    }),
+                  }
+                : {
+                    ok: false,
+                    error: {
+                      kind: 'tool',
+                      message: 'the daemon is restarting',
+                    },
+                  },
+            );
+          },
+        },
+      );
+      expect(await outcome).toEqual({
+        ok: true,
+        value: {
+          error: 'READ_FAILED',
+          message: 'the daemon is restarting',
+          section: 'versions',
+          cursor: { view: 'history', section: 'versions', offset: 3, part: 0 },
+        },
+      });
+    });
+
+    it('is not defined where read_analyzed_thread is not offered', () => {
+      expect(readAnalyzedValueSetup(['echo'])).toBeUndefined();
+    });
   });
 
   it('keeps a runtime SyntaxError that is not from JSON.parse as runtime, without the hint', async () => {
@@ -390,6 +600,65 @@ describe('ScriptSandbox', () => {
       ok: false,
       error: { kind: 'calls', message: 'the script made more than 2 calls' },
     });
+  });
+
+  it('ends a script that waits on a promise nothing can settle as unsettled, naming the line it waits at', async () => {
+    const { outcome } = run(
+      "await geniro.echo({});\nawait new Promise((resolve) => resolve);\nreturn 'never';",
+    );
+    expect(await outcome).toEqual({
+      ok: false,
+      error: {
+        kind: 'unsettled',
+        message: stuckScriptMessage(
+          ' — line 2: await new Promise((resolve) => resolve);',
+        ),
+        line: 2,
+      },
+    });
+  });
+
+  it('names the line of the newest promise left open, not one whose resolve already ran or whose executor threw', async () => {
+    const { outcome } = run(
+      [
+        'const never = new Promise(() => {});',
+        'await new Promise((resolve) => resolve(1));',
+        'await new Promise(() => { throw new Error("x"); }).catch(() => 0);',
+        'await geniro.echo({});',
+        'await never;',
+      ].join('\n'),
+    );
+    expect(await outcome).toMatchObject({
+      ok: false,
+      error: { kind: 'unsettled', line: 1 },
+    });
+  });
+
+  it('keeps instanceof, statics and subclasses of Promise working under the line watch', async () => {
+    const { outcome } = run(
+      [
+        'class Later extends Promise {}',
+        'const call = geniro.echo({ n: 1 });',
+        'const all = await Promise.all([call, Promise.resolve(2), new Later((r) => r(3))]);',
+        'return [call instanceof Promise, new Later((r) => r(0)) instanceof Later, all[1], all[2]];',
+      ].join('\n'),
+    );
+    expect(await outcome).toEqual({ ok: true, value: [true, true, 2, 3] });
+  });
+
+  it('keeps waiting on a promise a call that is still out settles', async () => {
+    const { outcome } = run(
+      'const p = new Promise((resolve) => { geniro.echo({ n: 1 }).then(resolve); }); return (await p).echoed.n;',
+      {
+        onCall: async (_name, input) => {
+          await new Promise((resolve) => {
+            setTimeout(resolve, 100);
+          });
+          return { ok: true, value: { echoed: input } };
+        },
+      },
+    );
+    expect(await outcome).toEqual({ ok: true, value: 1 });
   });
 
   it('ends cancelled when its signal trips', async () => {

@@ -205,6 +205,22 @@ const panelHeadings = (): string[] =>
     .map((node) => node.textContent ?? '');
 
 describe('WhoChip', () => {
+  it('names the CLI by its published name while its models load, never by its wire id', () => {
+    const el = render({
+      defaultOpen: false,
+      target: 'cursor-agent',
+      settings: {
+        ...settings(),
+        agentKind: 'cursor-agent',
+        models: [],
+        loading: true,
+      },
+    });
+    expect(
+      el.querySelector('[data-slot="select-chip"]')?.getAttribute('title'),
+    ).toBe('Loading models for Cursor…');
+  });
+
   it('in a one-line composer drops the model, and below sm the name too, keeping the glyph', () => {
     const full = render({ defaultOpen: false });
     expect(hiddenBy(full, 'hidden')).toBe('');
@@ -721,6 +737,70 @@ describe('WhoChip', () => {
     render({ teams: [] });
     expect(panelHeadings()).toContain('Agents');
     expect(panelHeadings()).not.toContain('Teams');
+  });
+
+  it('opens the same panel from an icon button where a caller asks for one', () => {
+    const el = render({
+      teams: [],
+      defaultOpen: false,
+      trigger: { icon: <span data-icon="sliders" />, label: 'Change Lead' },
+    });
+    const button = chip(el);
+    expect(button.getAttribute('aria-label')).toBe('Change Lead');
+    expect(button.querySelector('[data-icon="sliders"]')).not.toBeNull();
+    expect(button.textContent).toBe('');
+
+    act(() => {
+      button.click();
+    });
+
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    expect(row(el, 'cursor-agent')).not.toBeNull();
+  });
+
+  it('searches agents only where no team can be picked', () => {
+    const el = render({ teams: [] });
+    expect(
+      el.querySelector('input[placeholder="Search agents…"]'),
+    ).not.toBeNull();
+  });
+
+  it('gives focus back to the chip after a pick whose models load in its place', () => {
+    const props = (
+      target: 'claude' | 'cursor-agent',
+      loading: boolean,
+    ): React.ComponentProps<typeof WhoChip> => ({
+      target,
+      teams: [],
+      cliDetections: DETECTIONS,
+      onTargetChange: () => {},
+      settings: {
+        ...settings(),
+        agentKind: target,
+        models: loading ? [] : MODELS,
+        loading,
+      },
+    });
+    const el = render({ ...props('claude', false), defaultOpen: true });
+    const picked = row(el, 'cursor-agent');
+    act(() => {
+      picked.focus();
+      picked.click();
+      root!.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <WhoChip {...props('cursor-agent', true)} />
+        </AgentIdentityContext.Provider>,
+      );
+    });
+    act(() => {
+      root!.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <WhoChip {...props('cursor-agent', false)} />
+        </AgentIdentityContext.Provider>,
+      );
+    });
+
+    expect(document.activeElement).toBe(chip(el));
   });
 
   it('draws the Teams heading over the teams it lists', () => {

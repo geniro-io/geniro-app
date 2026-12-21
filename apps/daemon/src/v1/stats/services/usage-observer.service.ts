@@ -21,12 +21,20 @@ import { toolMetricOf } from '../../agents/utils/tool-metric';
 import type { AgentKind } from '../../runs/runs.types';
 import type { UsageCounterKey } from '../stats.types';
 import type { CapabilityId } from '../utils/capability-catalog';
-import { usageKey, useDelta } from '../utils/usage-counter-delta';
+import {
+  capabilityKey,
+  usageKey,
+  useDelta,
+} from '../utils/usage-counter-delta';
 import {
   commandOf,
   isCompactionRow,
   skillOf,
 } from '../utils/usage-observation';
+import {
+  isReconciledCapability,
+  UsageAnalysisReconcileService,
+} from './usage-analysis-reconcile.service';
 import { UsageCounterService } from './usage-counter.service';
 import { UsageRegistryService } from './usage-registry.service';
 import {
@@ -110,6 +118,7 @@ export class UsageObserverService implements OnModuleInit {
     private readonly facts: UsageRunFactsService,
     private readonly counters: UsageCounterService,
     private readonly registry: UsageRegistryService,
+    private readonly analyses: UsageAnalysisReconcileService,
   ) {}
 
   onModuleInit(): void {
@@ -146,11 +155,15 @@ export class UsageObserverService implements OnModuleInit {
       if (run === null || capability === undefined) {
         return;
       }
-      this.count(
-        capabilityKey(capability, run.agentKind, run.projectId),
-        Date.now(),
-        true,
-      );
+      const key = capabilityKey(capability, run.agentKind, run.projectId);
+      const at = Date.now();
+      if (
+        isReconciledCapability(capability) &&
+        this.analyses.deferLiveUse(runId, key, at)
+      ) {
+        return;
+      }
+      this.count(key, at, true);
     });
   }
 
@@ -452,19 +465,6 @@ const COUNTED_KINDS = new Set<string>([
 
 function countable(item: ItemWire): boolean {
   return COUNTED_KINDS.has(item.kind) || isCompactionRow(item.payload);
-}
-
-function capabilityKey(
-  capability: CapabilityId,
-  agentKind: string | null,
-  projectId: string | null,
-): UsageCounterKey {
-  return usageKey(
-    { subjectKind: 'capability', subject: capability, source: '' },
-    agentKind,
-    'direct',
-    projectId,
-  );
 }
 
 function geniroToolKey(

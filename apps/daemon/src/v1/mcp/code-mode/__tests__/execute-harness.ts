@@ -19,6 +19,7 @@ import type { GeniroToolsModeService } from '../../../agents/services/geniro-too
 import { HostToolResultLedger } from '../../../agents/services/host-tool-result.ledger';
 import { ProcessRegistry } from '../../../agents/services/process-registry';
 import type { RunNamedPathsService } from '../../../agents/services/run-named-paths.service';
+import type { RunScripts } from '../../../agents/services/run-scripts.registry';
 import type { McpGatewayService } from '../../../mcp-registry/services/mcp-gateway.service';
 import type { ItemKind } from '../../../runs/runs.types';
 import type { UsageRegistryService } from '../../../stats/services/usage-registry.service';
@@ -193,6 +194,7 @@ export function buildExecuteServer(
   extra: readonly BaseMcpTool[] = [],
   gateway?: { service: McpGatewayService; grants: ChatGrants },
   flags: ToolFailureFlagsService = NO_TOOL_FLAGS,
+  runScripts?: RunScripts,
 ) {
   const approvals = new ApprovalRegistry();
   const bus = new AgentEventBus();
@@ -210,6 +212,8 @@ export function buildExecuteServer(
     new ShellCapability(modes, processes),
     processes,
     gateway?.grants,
+    undefined,
+    runScripts,
   );
   const listed: BaseMcpTool[] = [...FAKE_TOOLS, ...extra];
   const tools: McpTool[] = [
@@ -229,6 +233,8 @@ export function buildExecuteServer(
 
 export interface SinkOptions {
   decide?: (toolName: string) => boolean | null;
+  /** Whether a late result reaches the caller's running turn; false when not given. */
+  lateResultJoinsTurn?: boolean;
   toolOutputLimitChars?: number;
   toolCallDeadlineMs?: number;
   folder?: string | null;
@@ -292,6 +298,7 @@ export function lendSink(codeMode: CodeModeBroker, options: SinkOptions = {}) {
     announceAwaiting: () => {},
     openExecuteCall,
     deliverLater,
+    lateResultJoinsTurn: () => options.lateResultJoinsTurn ?? false,
     folder: () => options.folder ?? null,
     policy: () => ({
       mode: options.mode ?? 'ask',

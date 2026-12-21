@@ -1955,6 +1955,21 @@ describe('TaskDetail — editing the description in place', () => {
     expect(editor(el)!.selectionEnd).toBe('a **bo'.length);
   });
 
+  it('keeps Cancel and Save in the row that docks above the on-screen keyboard', () => {
+    const el = detailWith({ task: { description: SOURCE } });
+    act(() => {
+      prose(el).click();
+    });
+
+    const row = el.querySelector('[data-keyboard-actions]');
+
+    expect(
+      [...(row?.querySelectorAll('button') ?? [])].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Cancel', 'Save']);
+  });
+
   it('opens on the Edit control with the caret at the end', () => {
     const el = detailWith({ task: { description: SOURCE } });
 
@@ -2271,7 +2286,7 @@ describe('TaskDetail — the run’s own figures', () => {
     expect(readChatTotals).not.toHaveBeenCalled();
   });
 
-  it('names the agent in the facts line by its display name', async () => {
+  it('names the agent in the facts line by its short name', async () => {
     const readChatTotals = totalsReader(42 * 60_000, 3.18);
     ({ root, container } = openRoot());
     await act(async () => {
@@ -2291,9 +2306,7 @@ describe('TaskDetail — the run’s own figures', () => {
       );
     });
 
-    expect(container.textContent).toContain(
-      'Claude (long name) · worked 42m · $3.18',
-    );
+    expect(container.textContent).toContain('Claude · worked 42m · $3.18');
   });
 });
 

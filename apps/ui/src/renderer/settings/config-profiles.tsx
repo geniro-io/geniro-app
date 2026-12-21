@@ -28,7 +28,10 @@ import { Button } from '../components/ui/button';
 import { PALETTE_LABEL } from '../components/ui/palette';
 import { PaletteDot } from '../components/ui/palette-dot';
 import { Select } from '../components/ui/select';
+import { cn } from '../components/ui/utils';
 import { randomId } from '../random-id';
+import { ON_YOUR_MAC } from '../remote/on-your-mac';
+import { isRemoteRuntime } from '../remote/remote-session';
 
 /**
  * The user's named agent configurations, as a list they can keep in order.
@@ -169,6 +172,7 @@ export function ConfigProfileList({
   const add = (): Promise<void> =>
     addConfigProfile(agent, profiles, onPickDirectory, onChange);
   const agentName = agentShortName(useContext(AgentIdentityContext), agent);
+  const macOnly = isRemoteRuntime();
 
   return (
     <div data-slot="config-profiles" className="flex flex-col gap-[8px]">
@@ -240,24 +244,34 @@ export function ConfigProfileList({
                   />
                   {/* The path is the identity and cannot be typed — a hand-edited
                     one is a directory that may not exist, and the picker is the
-                    only thing that can answer that. Pressing it re-picks. */}
-                  <button
-                    type="button"
-                    title={`${profile.dir} — press to point this configuration somewhere else`}
-                    aria-label={`Change the directory for ${profile.name}`}
-                    className="type-mono flex min-w-0 flex-1 items-center gap-[6px] rounded-md px-[6px] py-[2px] text-left text-hint is-hover:bg-accent is-hover:text-muted-foreground"
-                    onClick={() => {
-                      void onPickDirectory().then((dir) => {
-                        if (
-                          dir !== null &&
-                          !isListed(profiles, dir, profile.id)
-                        ) {
-                          replace(profile.id, { dir });
-                        }
-                      });
-                    }}>
-                    <DirectoryPath path={shortenPath(profile.dir, 2)} />
-                  </button>
+                    only thing that can answer that. Pressing it re-picks, on the
+                    Mac; a paired phone only reads it. */}
+                  {macOnly ? (
+                    <span className={PATH_CLASS} title={profile.dir}>
+                      <DirectoryPath path={shortenPath(profile.dir, 2)} />
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      title={`${profile.dir} — press to point this configuration somewhere else`}
+                      aria-label={`Change the directory for ${profile.name}`}
+                      className={cn(
+                        PATH_CLASS,
+                        'rounded-md is-hover:bg-accent is-hover:text-muted-foreground',
+                      )}
+                      onClick={() => {
+                        void onPickDirectory().then((dir) => {
+                          if (
+                            dir !== null &&
+                            !isListed(profiles, dir, profile.id)
+                          ) {
+                            replace(profile.id, { dir });
+                          }
+                        });
+                      }}>
+                      <DirectoryPath path={shortenPath(profile.dir, 2)} />
+                    </button>
+                  )}
                   {problem !== null ? (
                     <span
                       data-slot="config-login-state"
@@ -330,7 +344,7 @@ export function ConfigProfileList({
               size="sm"
               className="w-fit max-sm:h-touch"
               disabled={busy}
-              title={`Makes a new folder for ${agent} in Geniro's data folder and opens the ${agent} sign-in there, in your browser.`}
+              title={`Makes a new folder for ${agentName} in Geniro's data folder and opens the ${agentName} sign-in there, in your browser.`}
               onClick={onCreateNew}>
               <Plus className="size-[14px] shrink-0" />
               Sign in to a new configuration
@@ -341,10 +355,20 @@ export function ConfigProfileList({
             variant="ghost"
             size="sm"
             className="w-fit max-sm:h-touch"
-            title={`Choose a folder ${agent} already uses as a configuration and add it to this list.`}
+            disabled={macOnly}
+            title={
+              macOnly
+                ? undefined
+                : `Choose a folder ${agentName} already uses as a configuration and add it to this list.`
+            }
             onClick={() => void add()}>
             <FolderPlus className="size-[14px] shrink-0" />
             {onCreateNew ? 'Add existing folder' : 'Add configuration'}
+            {macOnly ? (
+              <span className="ml-[2px] text-muted-foreground">
+                {ON_YOUR_MAC}
+              </span>
+            ) : null}
           </Button>
         </div>
       ) : null}
@@ -435,6 +459,9 @@ export function defaultName(dir: string): string {
     MAX_CONFIG_PROFILE_NAME,
   );
 }
+
+const PATH_CLASS =
+  'type-mono flex min-w-0 flex-1 items-center gap-[6px] px-[6px] py-[2px] text-left text-hint';
 
 /**
  * A configuration's folder with its last segment always whole: the head gives

@@ -3,10 +3,12 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import {
   aDiscoveredSource,
   aRegistryServer,
 } from '../__fixtures__/mcp-registry';
+import { AgentIdentityContext } from '../agent-identity';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
 
 (
@@ -30,13 +32,15 @@ function makeApi() {
 async function renderSheet(): Promise<void> {
   await act(async () => {
     root?.render(
-      <McpAddServerSheet
-        api={api}
-        takenNames={new Set(['linear'])}
-        readProfiles={() => Promise.resolve([])}
-        onAdded={vi.fn()}
-        onClose={vi.fn()}
-      />,
+      <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+        <McpAddServerSheet
+          api={api}
+          takenNames={new Set(['linear'])}
+          readProfiles={() => Promise.resolve([])}
+          onAdded={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </AgentIdentityContext.Provider>,
     );
   });
 }
@@ -111,6 +115,12 @@ describe('McpAddServerSheet — its container', () => {
     expect(buttonNamed('Add server')).toBeDefined();
   });
 
+  it('docks Cancel and Add server above the on-screen keyboard in the dialog', async () => {
+    await renderSheet();
+    const row = document.querySelector('[data-keyboard-actions]');
+    expect(row?.contains(buttonNamed('Add server') ?? null)).toBe(true);
+  });
+
   it('puts focus in the Name field as it opens', async () => {
     await renderSheet();
     expect(document.activeElement).toBe(fieldOf('#mcp-server-name'));
@@ -131,6 +141,7 @@ describe('McpAddServerSheet — its container', () => {
     });
     expect(document.querySelector('[data-slot="side-sheet"]')).not.toBeNull();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.querySelector('[data-keyboard-actions]')).toBeNull();
   });
 });
 
@@ -180,9 +191,33 @@ describe('McpAddServerSheet — Also in your CLIs', () => {
       (box) => box.textContent?.trim(),
     );
     expect(labels).toEqual([
-      'Switch off claude · Default profile’s copy',
-      'Switch off claude · work’s copy',
+      'Switch off Claude · Default profile’s copy',
+      'Switch off Claude · work’s copy',
     ]);
+  });
+});
+
+describe('McpAddServerSheet — Also in your CLIs on a phone', () => {
+  it('draws each copy as a 40px row', async () => {
+    api.listMatchingMcpCopies.mockResolvedValue({
+      copies: [
+        aDiscoveredSource({ id: 'own', profile: null }),
+        aDiscoveredSource({ id: 'second', profile: '/Users/me/work/' }),
+      ],
+    });
+    await renderSheet();
+    await typeIn('#mcp-server-url', 'https://mcp.example.com/mcp');
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, MATCH_WAIT_MS);
+      });
+    });
+
+    const boxes = [...document.querySelectorAll('[role="checkbox"]')];
+    expect(boxes).toHaveLength(2);
+    for (const box of boxes) {
+      expect(box.className.split(/\s+/)).toContain('max-sm:min-h-touch');
+    }
   });
 });
 

@@ -1,6 +1,7 @@
 import { RotateCcw } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 
+import { AgentIdentityContext } from '../agent-identity';
 import type {
   KnowledgeDocumentDetailDto,
   KnowledgeRevisionDetailDto,
@@ -39,6 +40,7 @@ export function KnowledgeHistory({
   revisions: readonly KnowledgeRevisionHead[];
   onRestore: (revisionId: string) => Promise<void>;
 }): React.JSX.Element {
+  const identities = useContext(AgentIdentityContext);
   const applied = appliedRevisions(revisions);
   const [picked, setPicked] = useState<string | null>(null);
   const [details, setDetails] = useState<
@@ -114,7 +116,8 @@ export function KnowledgeHistory({
                     </span>
                   </Row>
                   <p className="mt-[2px] mb-0 text-muted-foreground">
-                    {revisionLabel(revision)} · {timeAgo(revision.createdAt)}
+                    {revisionLabel(revision, identities)} ·{' '}
+                    {timeAgo(revision.createdAt)}
                   </p>
                   {revision.reason ? (
                     <p className="m-0 break-words text-hint">

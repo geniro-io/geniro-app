@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_SETTINGS, type Settings } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
+import { expectGroupHelp } from '../__tests__/group-help';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -201,6 +202,12 @@ describe('ToolUsageGroup', () => {
     expect(button('Show all 10', container)).toBeDefined();
   });
 
+  it('explains the group behind a "?", not a title tooltip', async () => {
+    await renderGroup(statsApi(async () => listOf()));
+
+    expectGroupHelp('Tools and capabilities', /Geniro counts every tool call/);
+  });
+
   it('shows errors as a share of calls, a high share marked, with the split on hover', async () => {
     const rows = [
       row('alpha', 100, { errors: 10, refused: 4 }),
@@ -270,7 +277,7 @@ describe('ToolUsageGroup', () => {
       ...container.querySelectorAll('[data-slot="tool-usage-row"]'),
     ].map((node) => node.querySelectorAll('span')[1]?.textContent);
     expect(lines).toEqual([
-      'Claude Code · Codex',
+      'Claude · Codex',
       'CLI tool',
       'Geniro',
       'MCP · github',
@@ -460,8 +467,16 @@ describe('ToolUsageGroup', () => {
     expect(text).toContain('2,048 chars');
     expect(
       card.querySelector('[data-slot="tool-card-kind"]')?.textContent,
-    ).toBe('CLI tool · Claude Code');
-    expect(text).toContain('Claude Code');
+    ).toBe('CLI tool · Claude');
+    const byCli = [...card.querySelectorAll('section')].find(
+      (section) => section.querySelector('h3')?.textContent === 'By CLI',
+    );
+    expect(
+      [...(byCli?.querySelectorAll('li span') ?? [])].map(
+        (span) => span.textContent,
+      ),
+    ).toEqual(['Claude', '20 calls · 4 errors']);
+    expect(text).not.toContain('Claude Code');
     expect(text).toContain('Alpha');
     expect(text).toContain('No project');
     expect(text).toContain('Sub-agent');

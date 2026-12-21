@@ -3,6 +3,7 @@ import type { BrowserWindow } from 'electron';
 import {
   type DaemonHandle,
   type DaemonMigration,
+  type DaemonStartPhase,
   IPC,
 } from '../shared/contracts';
 
@@ -39,5 +40,21 @@ export function notifyDaemonMigrating(
     }
   } catch (err) {
     console.error('[ui] daemon-migrating notify failed:', err);
+  }
+}
+
+/** Tell every window how an `ensureDaemon` call stands, so a start asked from a paired device shows on the Mac too. */
+export function notifyDaemonStarting(
+  windows: readonly NotifyTarget[],
+  phase: DaemonStartPhase,
+): void {
+  for (const window of windows) {
+    try {
+      if (!window.isDestroyed()) {
+        window.webContents.send(IPC.onDaemonStarting, phase);
+      }
+    } catch (err) {
+      console.error('[ui] daemon-starting notify failed:', err);
+    }
   }
 }

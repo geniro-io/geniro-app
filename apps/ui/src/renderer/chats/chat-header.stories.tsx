@@ -174,6 +174,7 @@ export const States: Story = {
         systemSource={{
           prefix: 'Thread',
           label: 'Checkout: retry failed payments',
+          action: 'Open the thread',
           onOpen: () => undefined,
         }}
         members={[]}
@@ -186,6 +187,39 @@ export const States: Story = {
           </Button>
         }
       />
+    </div>
+  ),
+};
+
+/** A system chat's header as its width runs out: the badge goes first, then the title side whole, while the chip and the action keep their words. */
+export const SystemRunsOutOfRoom: Story = {
+  render: (args) => (
+    <div className="flex flex-col gap-[16px]">
+      {[936, 640, 356].map((width) => (
+        <div key={width} style={{ width }}>
+          <ChatHeader
+            {...args}
+            label="Analysis: Release notes team"
+            status="completed"
+            systemKind="Team analysis"
+            systemSource={{
+              prefix: 'Team',
+              label: 'Release notes team',
+              action: 'Open the team',
+              onOpen: () => undefined,
+            }}
+            members={[]}
+            changesCount={null}
+            lastActivityAt={hoursAgo(1)}
+            actions={
+              <Button type="button" variant="ghost" size="sm">
+                <RotateCw aria-hidden="true" />
+                New analysis
+              </Button>
+            }
+          />
+        </div>
+      ))}
     </div>
   ),
 };

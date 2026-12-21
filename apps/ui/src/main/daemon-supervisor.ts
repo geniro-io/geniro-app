@@ -769,7 +769,12 @@ export class DaemonSupervisor {
         return held;
       }
       const child = this.child;
-      if (this.owned && child !== null && child.exitCode === null) {
+      if (
+        this.owned &&
+        child !== null &&
+        child.exitCode === null &&
+        !(await this.exitsWithin(child, this.shutdownGraceMs))
+      ) {
         // Ours, alive, and not answering — busy, or wedged; from here the two
         // look the same. Failing closed is the answer the adopt path below
         // gives a stranger in this state, and for the same reason: a daemon
@@ -1281,6 +1286,23 @@ export class DaemonSupervisor {
     const bound = setTimeout(() => expire(), this.stopWaitMs);
     await Promise.race([pending.catch(() => undefined), expired]);
     clearTimeout(bound);
+  }
+
+  private async exitsWithin(child: ChildProcess, ms: number): Promise<boolean> {
+    if (child.exitCode !== null || (child.signalCode ?? null) !== null) {
+      return true;
+    }
+    let bound: ReturnType<typeof setTimeout> | undefined;
+    const exited = await Promise.race([
+      new Promise<boolean>((resolve) => {
+        child.once('exit', () => resolve(true));
+      }),
+      new Promise<boolean>((resolve) => {
+        bound = setTimeout(() => resolve(false), ms);
+      }),
+    ]);
+    clearTimeout(bound);
+    return exited;
   }
 
   private async stopChild(child: ChildProcess): Promise<void> {

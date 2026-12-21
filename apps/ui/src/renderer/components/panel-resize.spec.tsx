@@ -290,3 +290,47 @@ describe('PanelResizeHandle keyboard (window-splitter pattern)', () => {
     expect(width()).toBe(240);
   });
 });
+
+describe('PanelResizeHandle — double click', () => {
+  function ResettablePanel(): React.JSX.Element {
+    const { width, minWidth, maxWidth, startResize, resizeTo, reset } =
+      usePanelWidth({
+        storageKey: 'test.resettable',
+        defaultWidth: 300,
+        minWidth: 240,
+        maxWidth: 480,
+        handleEdge: 'left',
+      });
+    return (
+      <aside style={{ width }} className="relative">
+        <PanelResizeHandle
+          edge="left"
+          label="Resize panel"
+          onMouseDown={startResize}
+          value={width}
+          min={minWidth}
+          max={maxWidth}
+          onResize={resizeTo}
+          onReset={reset}
+        />
+      </aside>
+    );
+  }
+
+  it('puts the panel back to its default width and forgets the stored one', () => {
+    localStorage.setItem('test.resettable', '420');
+    act(() => {
+      root.render(<ResettablePanel />);
+    });
+    expect(width()).toBe(420);
+
+    act(() => {
+      container
+        .querySelector('[role="separator"]')!
+        .dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+
+    expect(width()).toBe(300);
+    expect(localStorage.getItem('test.resettable')).toBeNull();
+  });
+});

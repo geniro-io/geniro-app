@@ -20,6 +20,16 @@ export class NodeState extends TimestampsEntity {
   agentSessionId: string | null = null;
 
   /**
+   * The CLI and profile (JSON `{agent, configDir}`) the member's session was
+   * opened on, once this run moved the member to another one: its next own
+   * turn carries the session over, or opens a new one with its transcript.
+   * Set by `TeamExecutorService.changeRunTeam` (kept from the first move until
+   * that turn), cleared when that turn starts.
+   */
+  @Property({ type: 'text', nullable: true })
+  sessionMovedFrom: string | null = null;
+
+  /**
    * The CLI that actually ran this member's turn, stamped at turn start. Run
    * history must not depend on the live team YAML: editing a member's agent
    * after runs exist would otherwise make the terminal mirror resume a past

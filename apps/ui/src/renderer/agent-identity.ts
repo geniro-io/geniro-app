@@ -23,18 +23,33 @@ export const AgentIdentityContext = createContext<
   readonly AgentIdentityCapability[]
 >([]);
 
+/** What an agent is called while no identity is known yet: a CLI's command-line name is not a label. */
+export const UNNAMED_AGENT = 'Agent';
+
+/**
+ * What `App` provides while this device was told no identity and none has
+ * answered: the empty list, told apart from a bare `[]` by reference, which a
+ * reader rendered alone still reads as "not answered yet" with the kind fallback.
+ */
+export const IDENTITIES_NOT_KNOWN: readonly AgentIdentityCapability[] =
+  Object.freeze([]);
+
 /**
  * The one-word label a CLI is called by, wherever a row of chrome has room
  * for a single word — a sidebar row's labels, a call block's name line.
  *
  * Falls back to the kind string itself — the daemon's own wire name for it —
- * before capabilities have loaded or for a kind the daemon did not report,
- * rather than guessing at a shortening a future CLI might want.
+ * for a kind the daemon did not report, rather than guessing at a shortening a
+ * future CLI might want, and to {@link UNNAMED_AGENT} while
+ * {@link IDENTITIES_NOT_KNOWN} stands in.
  */
 export function agentShortName(
   identities: readonly AgentIdentityCapability[],
   kind: AgentKind | string,
 ): string {
+  if (identities === IDENTITIES_NOT_KNOWN) {
+    return UNNAMED_AGENT;
+  }
   return (
     identities.find((identity) => identity.agent === kind)?.shortName ?? kind
   );
@@ -42,13 +57,16 @@ export function agentShortName(
 
 /**
  * The full name a CLI is called by, where a heading has room for it — the
- * Settings preview of what each one is told. Falls back to the kind string on
- * the same reading {@link agentShortName} takes.
+ * Settings preview of what each one is told. Falls back the way
+ * {@link agentShortName} does.
  */
 export function agentDisplayName(
   identities: readonly AgentIdentityCapability[],
   kind: AgentKind | string,
 ): string {
+  if (identities === IDENTITIES_NOT_KNOWN) {
+    return UNNAMED_AGENT;
+  }
   return (
     identities.find((identity) => identity.agent === kind)?.displayName ?? kind
   );

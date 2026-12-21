@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../../__tests__/mount-into-document';
 import { closeOverlays } from '../overlay-closers';
+import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
 import { Dialog } from './dialog';
 import { PANEL_EXIT_MS } from './use-presence';
@@ -95,6 +96,46 @@ describe('BottomSheet', () => {
   });
 });
 
+describe('BottomSheet — a pick that closes it', () => {
+  it('lets the first Back after the pick close the page under it', async () => {
+    history.replaceState(null, '');
+    const leavePage = vi.fn();
+    function Page({ sheet }: { sheet: boolean }): React.JSX.Element {
+      usePhoneBackEntry('editor', true, leavePage);
+      return (
+        <BottomSheet open={sheet} onClose={vi.fn()} title="Repeat">
+          <BottomSheetOptions
+            options={OPTIONS}
+            value="week"
+            onSelect={vi.fn()}
+          />
+        </BottomSheet>
+      );
+    }
+    ({ root, container } = openRoot());
+    const draw = async (sheet: boolean): Promise<void> => {
+      await act(async () => {
+        root!.render(<Page sheet={sheet} />);
+      });
+    };
+    await draw(false);
+    await draw(true);
+    await draw(false);
+
+    await act(async () => {
+      history.back();
+    });
+
+    await vi.waitFor(() => {
+      expect(leavePage).toHaveBeenCalledTimes(1);
+    });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 20);
+    });
+    expect(leavePage).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('BottomSheet — Done', () => {
   it('draws Done only when asked, and a press on it calls onClose once', async () => {
     const onClose = vi.fn();
@@ -142,6 +183,9 @@ describe('BottomSheet — the phone tab bar', () => {
 
     expect(sheet.classList).toContain('max-sm:bottom-tab-bar');
     expect(sheet.classList).toContain('max-sm:h-auto');
+    expect(sheet.classList).not.toContain(
+      'max-sm:top-[var(--visible-viewport-top,0px)]',
+    );
     expect(
       sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.className,
     ).toContain('max-sm:pb-[22px]');
@@ -178,10 +222,35 @@ describe('BottomSheet — the phone tab bar', () => {
         '[data-slot="bottom-sheet"]',
       )!;
       expect(sheet.classList).not.toContain('max-sm:bottom-tab-bar');
+      expect(sheet.classList).toContain(
+        'max-sm:top-[var(--visible-viewport-top,0px)]',
+      );
+      expect(sheet.classList).toContain(
+        'max-sm:h-[var(--visible-viewport-height,100%)]',
+      );
+      expect(
+        sheet.querySelector<HTMLElement>('div.rounded-t-sheet')!.classList,
+      ).toContain('max-sm:max-h-full');
+      expect(sheet.hasAttribute('data-visible-viewport')).toBe(true);
       field.remove();
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('dims the tab bar under it with its scrim, which a press goes through', () => {
+    render(
+      <BottomSheet open onClose={() => undefined} title="Sort">
+        <p>Body</p>
+      </BottomSheet>,
+    );
+    const scrim = document.body.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"] [data-slot="tab-bar-scrim"]',
+    )!;
+
+    expect(scrim.className.split(' ')).toEqual(
+      expect.arrayContaining(['top-full', 'h-tab-bar', 'pointer-events-none']),
+    );
   });
 
   it('closes when a tab is pressed', () => {
@@ -534,5 +603,137 @@ describe('BottomSheet — swipe down', () => {
     down(grip(), { x: 200, y: 100 });
     move(grip(), { x: 200, y: 130 });
     expect(panel.style.transform).toBe('');
+  });
+});
+
+describe('BottomSheet — focus and its name', () => {
+  function tab(shift = false): void {
+    act(() => {
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Tab',
+          shiftKey: shift,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+  }
+
+  it('is named by its title', () => {
+    render(
+      <BottomSheet open onClose={() => undefined} title="Files">
+        <p>Body</p>
+      </BottomSheet>,
+    );
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"]',
+    )!;
+    const labelledBy = sheet.getAttribute('aria-labelledby');
+
+    expect(labelledBy).not.toBeNull();
+    expect(document.getElementById(labelledBy!)?.textContent).toBe('Files');
+  });
+
+  it('is named by its label when it shows no title', () => {
+    render(
+      <BottomSheet open onClose={() => undefined} label="Thread actions">
+        <p>Body</p>
+      </BottomSheet>,
+    );
+    const sheet = document.querySelector<HTMLElement>(
+      '[data-slot="bottom-sheet"]',
+    )!;
+
+    expect(sheet.getAttribute('aria-label')).toBe('Thread actions');
+    expect(sheet.hasAttribute('aria-labelledby')).toBe(false);
+  });
+
+  it('takes focus inside as it opens and gives it back to the opener once closed', () => {
+    vi.useFakeTimers();
+    const opener = document.createElement('button');
+    document.body.appendChild(opener);
+    try {
+      opener.focus();
+      const sheet = (open: boolean): React.ReactElement => (
+        <BottomSheet open={open} onClose={() => {}} title="Model">
+          <button type="button">Sonnet</button>
+        </BottomSheet>
+      );
+      render(sheet(true));
+
+      const panel = document.querySelector('[data-slot="bottom-sheet"]')!;
+      expect(panel.contains(document.activeElement)).toBe(true);
+
+      act(() => {
+        root!.render(sheet(false));
+      });
+      act(() => {
+        vi.advanceTimersByTime(PANEL_EXIT_MS);
+      });
+
+      expect(document.activeElement).toBe(opener);
+    } finally {
+      vi.useRealTimers();
+      opener.remove();
+    }
+  });
+
+  it('keeps Tab and Shift+Tab inside the sheet', () => {
+    const outside = document.createElement('button');
+    document.body.appendChild(outside);
+    try {
+      render(
+        <BottomSheet open onClose={() => undefined} title="Model" done>
+          <button type="button">Sonnet</button>
+          <button type="button">Opus</button>
+        </BottomSheet>,
+      );
+      const buttons = [
+        ...document.querySelectorAll<HTMLButtonElement>(
+          '[data-slot="bottom-sheet"] button',
+        ),
+      ];
+      expect(buttons.map((button) => button.textContent)).toEqual([
+        'Done',
+        'Sonnet',
+        'Opus',
+      ]);
+
+      act(() => {
+        buttons[2]!.focus();
+      });
+      tab();
+      expect(document.activeElement).toBe(buttons[0]);
+
+      tab(true);
+      expect(document.activeElement).toBe(buttons[2]);
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it('leaves focus on a control inside that took it as the sheet opened', () => {
+    function Focused(): React.JSX.Element {
+      const ref = React.useRef<HTMLButtonElement | null>(null);
+      React.useEffect(() => {
+        ref.current?.focus();
+      }, []);
+      return (
+        <>
+          <button type="button">First</button>
+          <button ref={ref} type="button">
+            Chosen
+          </button>
+        </>
+      );
+    }
+    render(
+      <BottomSheet open onClose={() => undefined} title="Time">
+        <Focused />
+      </BottomSheet>,
+    );
+
+    expect(document.activeElement?.textContent).toBe('Chosen');
   });
 });

@@ -9,6 +9,7 @@ import type {
   CliUpdateState,
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
+import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
@@ -21,6 +22,10 @@ import {
 import type * as fieldModule from './field';
 import { createLiveValue } from './live-value';
 import type { StatusTone } from './status-dot';
+import {
+  PHONE_TOUCH_REACH_CLASS,
+  PHONE_TOUCH_REACH_TALL_CLASS,
+} from './ui/touch-reach';
 
 const renders = vi.hoisted(() => ({ field: 0 }));
 
@@ -218,6 +223,64 @@ describe('AgentConfigList — CLI sign-in control', () => {
     onBrowse: vi.fn(),
   };
 
+  it('gives an agent row and its fold chevron a 40px press on a phone', () => {
+    const el = render(<AgentConfigList {...baseProps} />);
+    const toggle = el.querySelector<HTMLButtonElement>(
+      'button[aria-label="Hide Claude"]',
+    )!;
+    expect(toggle.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_CLASS.split(' ')),
+    );
+    const row = el.querySelector('[data-slot="agent-row"] > button')!;
+    expect(row.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(PHONE_TOUCH_REACH_TALL_CLASS.split(' ')),
+    );
+  });
+
+  it('keeps the binary path typed and Browse… live when the path is not locked', () => {
+    const onBrowse = vi.fn();
+    const el = render(<AgentConfigList {...baseProps} onBrowse={onBrowse} />);
+    const input = el.querySelector<HTMLInputElement>('#agent-path-claude')!;
+    expect(input.disabled).toBe(false);
+    expect(el.textContent).not.toContain('Change this on your Mac.');
+    const browse = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Browse…',
+    )!;
+    act(() => {
+      browse.click();
+    });
+    expect(onBrowse).toHaveBeenCalledWith('claude');
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="About Binary path"]',
+      )!.click();
+    });
+    expect(document.body.textContent).toContain('Browse lets you pick');
+  });
+
+  it('locks the binary path and drops Browse… and its help line when the owner says it is the Mac’s to change', () => {
+    const onBrowse = vi.fn();
+    const el = render(
+      <AgentConfigList {...baseProps} onBrowse={onBrowse} pathLocked />,
+    );
+    const input = el.querySelector<HTMLInputElement>('#agent-path-claude')!;
+    expect(input.disabled).toBe(true);
+    expect(el.textContent).toContain('Change this on your Mac.');
+    expect(
+      [...el.querySelectorAll('button')].some(
+        (b) => b.textContent?.trim() === 'Browse…',
+      ),
+    ).toBe(false);
+    expect(onBrowse).not.toHaveBeenCalled();
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="About Binary path"]',
+      )!.click();
+    });
+    expect(document.body.textContent).toContain('looks for claude by itself');
+    expect(document.body.textContent).not.toContain('Browse lets you pick');
+  });
+
   it('offers no sign-in control when the owner passes none — onboarding’s shape', () => {
     const el = render(<AgentConfigList {...baseProps} />);
     expect(
@@ -358,21 +421,16 @@ describe('AgentConfigList — the account control matches the reported state', (
   function accountButtons(
     el: HTMLElement,
   ): { label: string; button: HTMLButtonElement }[] {
-    // `Signing in…` is matched explicitly rather than by prefix: it does NOT
-    // contain the substring `Sign in`, so a filter on that alone drops the very
-    // state these tests are about and reports an empty list instead of a wrong
-    // one.
     return shownButtons(el)
       .filter(
         (b) =>
           b.textContent?.includes('Sign in') === true ||
-          b.textContent?.includes('Signing in') === true ||
           b.textContent?.includes('Sign out') === true,
       )
       .map((button) => ({
         label: button.textContent?.includes('Sign out')
           ? 'Sign out'
-          : button.textContent?.includes('Signing in')
+          : isBusyButton(button)
             ? 'Signing in…'
             : 'Sign in',
         button: button,
@@ -542,9 +600,9 @@ describe('AgentConfigList — the account control matches the reported state', (
 
     const button = accountButtons(el)[0]!;
     expect(button.label).toContain('Signing in…');
-    // Disabled as well as spinning, and that is not cosmetic: a second press
-    // starts a second browser challenge that invalidates the first.
-    expect(button.button.disabled).toBe(true);
+    // A second press starts a second browser challenge that invalidates the
+    // first, so the spinning button takes none and keeps its focus.
+    expect(isBusyButton(button.button)).toBe(true);
   });
 
   it('marks only the card whose sign-in is running', () => {
@@ -947,7 +1005,7 @@ describe('AgentConfigList — the update band', () => {
       const check = shownButtons(el).find(
         (b) => b.textContent === 'Check for updates',
       );
-      expect(check?.disabled).toBe(true);
+      expect(isBusyButton(check)).toBe(true);
       expect(
         el.querySelector('[data-slot="agent-state"]')!.textContent,
       ).toContain('Checking…');
@@ -974,7 +1032,7 @@ describe('AgentConfigList — the update band', () => {
 
     expect(el.textContent).toContain('Updating…');
     expect(updateButtons(el)[0]!.textContent).toBe('Update');
-    expect(updateButtons(el)[0]!.disabled).toBe(true);
+    expect(isBusyButton(updateButtons(el)[0])).toBe(true);
   });
 
   it('offers no update for a binary that was not found', () => {
@@ -1002,7 +1060,7 @@ describe('AgentConfigList — the update band', () => {
     expect(updateButtons(el)).toHaveLength(0);
   });
 
-  it('disables the running card’s button and leaves the other card alone', () => {
+  it('spins the running card’s button and leaves the other card alone', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -1030,9 +1088,10 @@ describe('AgentConfigList — the update band', () => {
     const buttons = updateButtons(el);
     expect(buttons).toHaveLength(2);
     // A second press would run a second installer over the files the first is
-    // writing, so the running card's button is disabled — and only that one.
-    expect(buttons[0]!.disabled).toBe(true);
+    // writing, so the running card's button takes no press — and only that one.
+    expect(isBusyButton(buttons[0])).toBe(true);
     expect(buttons[1]!.disabled).toBe(false);
+    expect(buttons[1]!.hasAttribute('aria-busy')).toBe(false);
   });
 
   it('says WHY a failed update failed on the card, with the full output on hover', () => {
@@ -1277,7 +1336,7 @@ describe('AgentConfigList — the install band', () => {
     ).not.toContain('Binary path (optional)');
   });
 
-  it('disables the button while that CLI installs', () => {
+  it('spins the button, keeping it focusable, while that CLI installs', () => {
     const el = render(
       <AgentConfigList
         {...baseProps}
@@ -1287,10 +1346,9 @@ describe('AgentConfigList — the install band', () => {
     );
 
     const [button] = installButtons(el);
-    expect(
-      button?.querySelector('[data-slot="button-busy-label"]')?.textContent,
-    ).toBe('Installing…');
-    expect(button?.disabled).toBe(true);
+    expect(button?.querySelector('[data-slot="button-busy-label"]')).toBeNull();
+    expect(button?.textContent).toBe('Install');
+    expect(isBusyButton(button)).toBe(true);
   });
 
   it('reads Installing… on the row, not Not installed, while that CLI installs', () => {
@@ -1359,7 +1417,7 @@ describe('AgentConfigList — the card header', () => {
     expect(names(el).map((name) => name.textContent)).toEqual([
       'Claude',
       'Cursor',
-      'grok',
+      'Grok',
       'Codex',
     ]);
     // The readiness beside the name is untouched by the rename.

@@ -292,6 +292,36 @@ describe('ReviewCommentsService — sending the review', () => {
     ]);
   });
 
+  it('marks the drafts the screen read as outdated in the message the agent gets', async () => {
+    ok(await db.service.add('run-1', DRAFT));
+    const second = ok(
+      await db.service.add('run-1', {
+        ...DRAFT,
+        startLine: 40,
+        endLine: 40,
+        quote: 'gone()',
+        body: 'Was this kept?',
+      }),
+    );
+    const deliver = accepting(9);
+
+    await db.service.send(
+      'run-1',
+      {
+        clientMessageId: 'm-1',
+        note: null,
+        outdated: [second.changed[0]!.id],
+      },
+      deliver,
+    );
+
+    const text = deliver.mock.calls[0]![0].text;
+    expect(text).toContain(
+      '#2 · line 40 (new) · outdated, no longer in the diff:',
+    );
+    expect(text).not.toContain('#1 · line 12 (new) · outdated');
+  });
+
   it('leaves every draft a draft when the turn is busy, and lets the refusal through', async () => {
     const added = ok(await db.service.add('run-1', DRAFT));
     const deliver = vi.fn(async (): Promise<never> => {

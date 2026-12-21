@@ -6,16 +6,19 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { betterSqliteUnderElectron } from '../check-native.mjs';
 
 import {
   LIVE_SCENARIO,
   STAND_BACKGROUND_SUBAGENT_PROMPT,
+  STAND_AGENTS_OFF_DIR,
   STAND_RENDERER_SETTLE,
   STAND_SUBAGENTS_PROMPT,
   STAND_TERMINALS_PROMPT,
@@ -24,6 +27,7 @@ import {
   SUBAGENTS_SCENARIO,
   TEAM_SCENARIO,
   TERMINALS_SCENARIO,
+  assertWorkingAgentRunnable,
   buildKillList,
   callerProcesses,
   cdpSession,
@@ -42,6 +46,7 @@ import {
   pause,
   pickSlot,
   readAllStandStates,
+  readProfileSettings,
   readProcessTable,
   readStandState,
   resolveWorktree,
@@ -49,17 +54,17 @@ import {
   signalList,
   slotPorts,
   splitSeedList,
-  standSettings,
   standStatePath,
   standUiEnv,
   withStandMode,
+  writeStandProfileSettings,
 } from './lib.mjs';
 
 const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [options]
   --slot k          port slot 0-9 (default: the lowest free one)
   --profile <dir>   scratch userData (default: ${STANDS_ROOT}/<worktree>-slot<k>)
   --fresh           wipe the default profile first
-  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, relay-thread, crowded-threads, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
+  --seed <list>     seed the profile: waiting-question, long-transcript, waterfall-figures, large-team-transcript, board-states, chat-cards, command-center, rich-thread, relay-thread, crowded-threads, pool-big-figures, readme (not in all), working-threads, working-terminals, working-subagents, working-team, all, or fixtures
                     (working-threads starts two live threads on the agent's light model once the stand is up;
                     working-terminals starts one thread of the command-center stub claude with three background commands;
                     working-subagents starts two threads of that stub that play sub-agents;
@@ -71,6 +76,11 @@ const USAGE = `usage: node scripts/stand/boot.mjs <absolute worktree path> [opti
                     the unstamped runs it finds as its own, runs continue after a restart, the autopilot and
                     schedules run; the profile must still be a scratch one under ${STANDS_ROOT}, never a real
                     user's profile
+  --real-agents     leave the agent CLIs real. By default the profile's cliPaths pins claude, cursor-agent,
+                    codex and grok that a seed has not stubbed to a stub in <profile>/${STAND_AGENTS_OFF_DIR}/
+                    that answers --version and fails every turn with a message, so nothing pressed on the
+                    stand (a message, Move stage, Run now) starts a real agent on your account; this flag
+                    spends it, and working-threads needs it unless a seed stubs that agent
   --headed          show the window; by default the stand runs headless: no window, no Dock icon, no focus taken`;
 
 const tail = (path, lines = 25) => {
@@ -132,7 +142,7 @@ function checkInstall(worktree) {
   return { electronVite, electron };
 }
 
-function prepareProfile(worktree, slot, values) {
+export function prepareProfile(worktree, slot, values) {
   const profile = values.profile
     ? resolve(values.profile)
     : defaultProfile(worktree, slot);
@@ -155,17 +165,7 @@ function prepareProfile(worktree, slot, values) {
     rmSync(profile, { recursive: true, force: true });
   }
   mkdirSync(profile, { recursive: true });
-  const settingsPath = join(profile, 'settings.json');
-  let settings = {};
-  try {
-    settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
-  } catch {
-    settings = {};
-  }
-  writeFileSync(
-    settingsPath,
-    `${JSON.stringify(standSettings(settings), null, 2)}\n`,
-  );
+  writeStandProfileSettings(profile, values['real-agents']);
   rmSync(join(profile, 'daemon.json'), { force: true });
   return profile;
 }
@@ -320,14 +320,7 @@ async function startWorkingThreads(
  */
 function assertStubClaude(profile, scenario) {
   const stub = join(profile, 'stand-cli', 'claude');
-  let cliPath = null;
-  try {
-    cliPath =
-      JSON.parse(readFileSync(join(profile, 'settings.json'), 'utf8')).cliPaths
-        ?.claude ?? null;
-  } catch {
-    cliPath = null;
-  }
+  const cliPath = readProfileSettings(profile).cliPaths?.claude ?? null;
   if (cliPath !== stub || !existsSync(stub)) {
     fail(
       `${scenario} needs the command-center seed's stub claude: add command-center to --seed`,
@@ -651,6 +644,9 @@ async function main() {
       what: 'the seed',
     });
   }
+  if (seed.live) {
+    assertWorkingAgentRunnable(profile, values['working-agent']);
+  }
 
   const out = openSync(log, 'a');
   const child = spawn(
@@ -778,6 +774,7 @@ async function main() {
       worktree,
       profile,
       standMode,
+      realAgents: values['real-agents'],
       log,
       pids: { parent: parentPid, electron: electronPid, daemon: daemon.pid },
       ports: {
@@ -811,13 +808,18 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.log(
-    JSON.stringify({
-      ok: false,
-      error: error instanceof Error ? error.message : String(error),
-      ...(error?.details ?? {}),
-    }),
-  );
-  process.exitCode = 1;
-});
+if (
+  process.argv[1] &&
+  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  main().catch((error) => {
+    console.log(
+      JSON.stringify({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+        ...(error?.details ?? {}),
+      }),
+    );
+    process.exitCode = 1;
+  });
+}

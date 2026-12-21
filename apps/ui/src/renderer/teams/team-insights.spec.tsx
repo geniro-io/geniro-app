@@ -87,7 +87,7 @@ const STATS: TeamStatsDto = {
       turns: 190,
       workedMs: 32_400_000,
       measuredWorkedMs: 0,
-      commits: 0,
+      commits: 12,
       runs: 6,
       perRun: { costUsd: null, workedMs: null },
       changes: [],
@@ -359,6 +359,7 @@ describe('TeamStatsTab', () => {
       '9 of 212',
       '75% (3 of 4)',
       '2 of 6',
+      '12',
     ]);
     expect(cells(rows[1]!).slice(1)).toEqual([
       'Not assessed',
@@ -367,6 +368,7 @@ describe('TeamStatsTab', () => {
       '—',
       '—',
       '—',
+      '0',
     ]);
   });
 

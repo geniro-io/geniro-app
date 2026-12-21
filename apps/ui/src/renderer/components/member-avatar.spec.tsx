@@ -229,4 +229,41 @@ describe('AvatarStack', () => {
       container.querySelector('[data-slot="avatar-stack-rest"]'),
     ).toBeNull();
   });
+
+  it('keeps each face’s own name on hover until the stack is given one text', () => {
+    act(() => root.render(<AvatarStack people={people.slice(0, 2)} />));
+    const stack = container.querySelector<HTMLElement>(
+      '[data-slot="avatar-stack"]',
+    )!;
+    expect(stack.getAttribute('title')).toBeNull();
+    expect(
+      [...stack.querySelectorAll('[data-slot="avatar"]')].map((face) =>
+        face.getAttribute('title'),
+      ),
+    ).toEqual(['Ada', 'Linus']);
+  });
+
+  it('puts one hover text, and one accessible name, on the whole stack in place of the faces’ own', () => {
+    act(() =>
+      root.render(
+        <AvatarStack
+          people={people.slice(0, 3)}
+          max={2}
+          title="Ada, Linus, Grace"
+        />,
+      ),
+    );
+    const stack = container.querySelector<HTMLElement>(
+      '[data-slot="avatar-stack"]',
+    )!;
+
+    expect(stack.getAttribute('title')).toBe('Ada, Linus, Grace');
+    expect(stack.getAttribute('role')).toBe('img');
+    expect(stack.getAttribute('aria-label')).toBe('Ada, Linus, Grace');
+    expect(
+      [...stack.querySelectorAll('[data-slot="avatar"]')].map((face) =>
+        face.getAttribute('title'),
+      ),
+    ).toEqual(['', '']);
+  });
 });

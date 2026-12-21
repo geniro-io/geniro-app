@@ -546,6 +546,16 @@ describe('Popover — the top layer', () => {
     expect(topLayer.shown).toEqual([panel]);
   });
 
+  it('gives a viewport panel the height of its content, not the browser’s fit-content popover box', () => {
+    const panel = panelOf(
+      render(<Harness anchor="viewport" rect={{ bottom: 140, right: 900 }} />),
+    )!;
+
+    expect(panel.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['inset-auto', 'm-0', 'p-0', 'h-auto']),
+    );
+  });
+
   it('leaves an ancestor-anchored panel in its ancestor’s layer', () => {
     const panel = panelOf(render(<Harness />))!;
 

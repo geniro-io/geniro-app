@@ -316,6 +316,23 @@ describe('CommitsFold — a folder', () => {
     );
   });
 
+  it('cuts only a long member name, so its CLI and model stay in view, and keeps the whole line on hover', async () => {
+    await mount();
+    await open();
+
+    const label = part(rows()[0]!, 'label');
+    const name = part(rows()[0]!, 'name');
+    const seat = part(rows()[0]!, 'seat');
+    expect(name.textContent).toBe('Tony Stark · Senior Engineer');
+    expect(name.className).toContain('truncate');
+    expect(seat.textContent).toBe(' · claude · Opus 5.5');
+    expect(seat.className).toContain('shrink-0');
+    expect(name.contains(seat)).toBe(false);
+    expect(label.title).toBe(
+      'Tony Stark · Senior Engineer · claude · Opus 5.5',
+    );
+  });
+
   it('marks a bad signature as such', async () => {
     listCommits.mockResolvedValue(list([{ ...BY_ENGINEER, signature: 'bad' }]));
     await mount();

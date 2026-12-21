@@ -72,12 +72,9 @@ function CommitRow({ line }: { line: CommitLine }): React.JSX.Element {
     seat.agent,
     seat.model,
   );
-  const label =
-    member === null
-      ? commit.authorName
-      : [member.memberName, seatWords]
-          .filter((part) => part !== '')
-          .join(' · ');
+  const name = member === null ? commit.authorName : member.memberName;
+  const seatText = member === null || seatWords === '' ? '' : ` · ${seatWords}`;
+  const label = `${name}${seatText}`;
   const ago = formatAgo(commit.committedAt);
   return (
     <li
@@ -101,12 +98,17 @@ function CommitRow({ line }: { line: CommitLine }): React.JSX.Element {
       )}
       <div className="flex min-w-0 flex-1 flex-col gap-[2px]">
         <Row className="min-h-[24px]">
-          <RowText
+          <span
             data-commit-part="label"
-            className="type-body font-medium"
-            title={label}>
-            {label}
-          </RowText>
+            title={label}
+            className="type-body flex min-w-0 items-center font-medium">
+            <RowText data-commit-part="name">{name}</RowText>
+            {seatText === '' ? null : (
+              <span data-commit-part="seat" className="shrink-0 whitespace-pre">
+                {seatText}
+              </span>
+            )}
+          </span>
           <time
             dateTime={commit.committedAt}
             title={formatDateTime(commit.committedAt)}

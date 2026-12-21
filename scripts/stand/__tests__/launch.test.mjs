@@ -21,9 +21,12 @@ import {
   checkLaunchOwner,
   checkLaunchRecord,
   checkPhoneProof,
+  launchLeftovers,
+  launchRoots,
   newLaunchId,
   parseLaunchId,
   proofTarget,
+  startedSince,
 } from '../launch.mjs';
 import { appCommand, resolveAppBundle } from '../boot.mjs';
 import {
@@ -246,6 +249,81 @@ describe('the page proof', () => {
     assert.equal(
       isRendererTarget({ type: 'page', url: 'file:///tmp/notes/index.html' }),
       false,
+    );
+  });
+});
+
+describe("a launch's own processes", () => {
+  it('are the recorded ones that are still the same process', () => {
+    const table = new Map([
+      [500, proc(500)],
+      [600, proc(600, 'Mon Dec 21 11:00:00 2026')],
+    ]);
+    assert.deepEqual(
+      launchRoots(table, {
+        owner: { pid: 500, started: STARTED },
+        parent: { pid: 600, started: STARTED },
+        daemon: { pid: 700, started: STARTED },
+      }),
+      [500],
+    );
+    assert.deepEqual(launchRoots(table, { owner: { pid: 500 } }), []);
+  });
+
+  it('compare start times to the second', () => {
+    const local = new Date(Date.parse(STARTED)).toISOString();
+    assert.equal(startedSince(STARTED, local), true);
+    assert.equal(
+      startedSince(STARTED, new Date(Date.parse(STARTED) + 500).toISOString()),
+      true,
+    );
+    assert.equal(
+      startedSince(STARTED, new Date(Date.parse(STARTED) + 1000).toISOString()),
+      false,
+    );
+  });
+
+  it("after a failed boot are its parent and what of its worktree started since on its ports or its profile's database", () => {
+    const since = new Date(Date.parse(STARTED)).toISOString();
+    const earlier = 'Mon Dec 21 09:00:00 2026';
+    const table = new Map([
+      [100, proc(100, STARTED, 'node /wt/node_modules/electron-vite dev')],
+      [
+        200,
+        proc(
+          200,
+          STARTED,
+          '/wt/node_modules/electron/Electron /wt/apps/daemon/dist/main.js',
+        ),
+      ],
+      [
+        300,
+        proc(
+          300,
+          STARTED,
+          '/wt2/node_modules/electron/Electron /wt2/apps/daemon/dist/main.js',
+        ),
+      ],
+      [
+        400,
+        proc(
+          400,
+          earlier,
+          '/wt/node_modules/electron/Electron /wt/apps/daemon/dist/main.js',
+        ),
+      ],
+      [500, proc(500, STARTED, '/wt/node_modules/electron/Electron')],
+    ]);
+    assert.deepEqual(
+      launchLeftovers({
+        table,
+        parentPid: 100,
+        listeners: [200, 300, 400],
+        holders: [500, 999],
+        since,
+        marks: ['/wt/'],
+      }).sort(),
+      [100, 200, 500],
     );
   });
 });

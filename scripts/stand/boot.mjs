@@ -21,6 +21,8 @@ import {
   LAUNCHES_ROOT,
   LAUNCH_PROOF_PROBE,
   checkAppProof,
+  fileHolderPids,
+  launchLeftovers,
   newLaunchId,
   readOwner,
   updateLaunchRecord,
@@ -613,22 +615,51 @@ async function startTeamThread(daemonUrl, token, profile, deadline, parentPid, l
   return { runId: run.id, stopFile: join(dir, 'release') };
 }
 
+const LEFTOVER_SWEEP_MS = 20_000;
+const LEFTOVER_QUIET_ROUNDS = 5;
+
 /**
- * Stops what this boot spawned: the parent's tree, plus slot listeners left
- * orphaned when the parent died first (the slot was free before the spawn).
+ * Stops what this boot spawned: the parent's tree, then, round after round,
+ * whatever of this launch still runs (`launchLeftovers`): a daemon the app
+ * started while it was being stopped outlives it, so one pass is not enough.
+ * Done once nothing is found for a few seconds in a row.
  */
-async function stopWhatWeStarted(parentPid, ports, bundle) {
-  const table = readProcessTable();
-  const orphans = [ports.daemon, ports.cdp]
-    .flatMap((port) => listenerPids(port))
-    .filter((pid) => table.get(pid)?.ppid === 1);
-  const { kill } = buildKillList(table, [parentPid, ...orphans], {
-    uid: process.getuid(),
-    keep: callerProcesses(table, process.pid),
-    trustRoots: true,
-    bundle,
-  });
-  await signalList(kill);
+export async function stopWhatWeStarted({
+  parentPid,
+  ports,
+  bundle,
+  profile,
+  worktree,
+  since,
+}) {
+  const deadline = Date.now() + LEFTOVER_SWEEP_MS;
+  let quiet = 0;
+  while (Date.now() < deadline && quiet < LEFTOVER_QUIET_ROUNDS) {
+    const table = readProcessTable();
+    const roots = launchLeftovers({
+      table,
+      parentPid,
+      listeners: [ports.daemon, ports.cdp].flatMap((port) =>
+        listenerPids(port),
+      ),
+      holders: fileHolderPids(join(profile, 'geniro.db')),
+      since,
+      marks: [worktree, bundle].filter(Boolean).map((path) => `${path}/`),
+    });
+    const { kill } = buildKillList(table, roots, {
+      uid: process.getuid(),
+      keep: callerProcesses(table, process.pid),
+      trustRoots: true,
+      bundle,
+    });
+    if (kill.length === 0) {
+      quiet += 1;
+      await pause(1000);
+      continue;
+    }
+    quiet = 0;
+    await signalList(kill);
+  }
 }
 
 async function main() {
@@ -742,6 +773,7 @@ async function main() {
   }
 
   const launchId = newLaunchId('stand');
+  const createdAt = new Date().toISOString();
   const launchRecord = writeLaunchRecord({
     launchId,
     kind: 'stand',
@@ -752,7 +784,7 @@ async function main() {
     slot,
     app: bundle ?? null,
     ports: { daemon: ports.daemon, cdp: ports.cdp },
-    createdAt: new Date().toISOString(),
+    createdAt,
   });
   if (values['real-agents']) {
     rememberLoginProfile(worktree, profile);
@@ -874,7 +906,9 @@ async function main() {
         `CDP port ${ports.cdp} changed hands while the stand started (now ${owner ? `pid ${owner.pid}` : 'nothing'}, the app's was ${electronPid})`,
       );
     }
-    const parentStarted = readProcessTable().get(parentPid)?.started ?? null;
+    const startedTable = readProcessTable();
+    const parentStarted = startedTable.get(parentPid)?.started ?? null;
+    const daemonStarted = startedTable.get(daemon.pid)?.started ?? null;
 
     const workingThreads = seed.live
       ? await startWorkingThreads(
@@ -959,7 +993,7 @@ async function main() {
       status: 'up',
       owner,
       parent: { pid: parentPid, started: parentStarted },
-      daemon: { pid: daemon.pid },
+      daemon: { pid: daemon.pid, started: daemonStarted },
       upAt: stand.startedAt,
     });
     mkdirSync(STANDS_ROOT, { recursive: true });
@@ -970,7 +1004,14 @@ async function main() {
     console.log(JSON.stringify(stand));
   } catch (error) {
     try {
-      await stopWhatWeStarted(parentPid, ports, bundle);
+      await stopWhatWeStarted({
+        parentPid,
+        ports,
+        bundle,
+        profile,
+        worktree,
+        since: createdAt,
+      });
     } finally {
       removeStandLogins(profile);
     }

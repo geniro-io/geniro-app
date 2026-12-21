@@ -193,6 +193,73 @@ export function checkPhoneProof({
   return null;
 }
 
+/** Whether a process `ps` reports as started at `started` began no earlier than the second of `since` (an ISO time). */
+export function startedSince(started, since) {
+  const at = Date.parse(started);
+  const from = Math.floor(Date.parse(since) / 1000) * 1000;
+  return Number.isFinite(at) && Number.isFinite(from) && at >= from;
+}
+
+/**
+ * The processes a launch recorded that are still those very processes (the
+ * same pid and start time): the only roots a stop scoped to that launch may
+ * take. Anything else in its worktree or on its slot is someone else's.
+ */
+export function launchRoots(table, record) {
+  return [record.owner, record.parent, record.daemon]
+    .filter(
+      (proc) =>
+        proc?.pid !== undefined &&
+        proc.started &&
+        table.get(proc.pid)?.started === proc.started,
+    )
+    .map((proc) => proc.pid);
+}
+
+/**
+ * What a boot that failed may still have running: the parent it spawned, and
+ * every process that started after its record was made, runs from its
+ * worktree (or its app bundle) and either listens on its slot's ports or holds
+ * its profile's database — a daemon its app started before dying, orphaned.
+ */
+export function launchLeftovers({
+  table,
+  parentPid,
+  listeners,
+  holders,
+  since,
+  marks,
+}) {
+  const ours = (pid) => {
+    const proc = table.get(pid);
+    return (
+      proc !== undefined &&
+      startedSince(proc.started, since) &&
+      marks.some((mark) => proc.command.includes(mark))
+    );
+  };
+  const roots = new Set([...listeners, ...holders].filter((pid) => ours(pid)));
+  const parent = table.get(parentPid);
+  if (parent && startedSince(parent.started, since)) {
+    roots.add(parentPid);
+  }
+  return [...roots];
+}
+
+export function fileHolderPids(path) {
+  try {
+    return execFileSync('lsof', ['-t', '--', path], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+      .split('\n')
+      .filter(Boolean)
+      .map(Number);
+  } catch {
+    return [];
+  }
+}
+
 export function readProcess(pid) {
   try {
     return (

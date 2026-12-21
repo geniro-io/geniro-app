@@ -13,7 +13,11 @@ import { registryScopeOf } from '../components/mcp-server-labels';
 import { Switch } from '../components/ui/switch';
 import { useCoalescedRead } from '../components/use-coalesced-read';
 import { useLatestCallback } from '../components/use-latest-callback';
-import { daemonErrorCode, describeDaemonError } from '../daemon-api';
+import {
+  daemonErrorCode,
+  describeDaemonError,
+  MCP_ROUTE_TIMEOUT_MS,
+} from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import {
   type CliProfileDir,
@@ -297,10 +301,10 @@ export function useMcpRegistryController({
       }
       setChecking((held) => withKey(held, server.id, true));
       void api
-        .checkMcpRegistryServer({
-          scope: registryScopeOf(server),
-          name: server.name,
-        })
+        .checkMcpRegistryServer(
+          { scope: registryScopeOf(server), name: server.name },
+          { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
+        )
         .then((checked) =>
           setServers((held) =>
             held === null

@@ -122,6 +122,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   >();
   private readonly checks = new Map<string, Promise<void>>();
   private readonly checkStarts = new Map<string, number>();
+  /** Servers whose check under way began with a press. */
+  private readonly pressedChecks = new Set<string>();
   private readonly bundles = new Map<
     string,
     { at: number; read: Promise<StoredSecrets> }
@@ -436,18 +438,31 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * Copy key), or a turn about to run with it (`folder`, the turn's), so an
    * outbound call. A check already under way is joined; when it leaves the
    * server as it is now unreached, or fails, the joiner's own runs after it.
+   * The Check press joins only a check a press began: a turn's or an Add's
+   * began earlier, so its deadline would end before the press's own wait, and
+   * its error would be shown as the press's. A press connects on its own.
    */
   check(
     projectId: string | null,
     name: string,
     folder?: string,
+    options: { press?: boolean } = {},
   ): Promise<void> {
     const id = mcpServerId(projectId, name);
-    const running = this.checks.get(id);
+    const press = options.press === true;
+    const found = this.checks.get(id);
+    const running =
+      found !== undefined && (!press || this.pressedChecks.has(id))
+        ? found
+        : undefined;
     if (running === undefined) {
       this.checkStarts.set(id, Date.now());
+      if (press) {
+        this.pressedChecks.add(id);
+      }
     }
-    const own = (): Promise<void> => this.runCheck(projectId, name, folder);
+    const own = (): Promise<void> =>
+      this.runCheck(projectId, name, folder, press);
     const next =
       running === undefined
         ? own()
@@ -460,6 +475,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       if (this.checks.get(id) === check) {
         this.checks.delete(id);
         this.checkStarts.delete(id);
+        this.pressedChecks.delete(id);
         this.events.publish({
           scope: projectId ?? 'global',
           reason: 'changed',
@@ -488,7 +504,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   private async runCheck(
     projectId: string | null,
     name: string,
-    turnFolder?: string,
+    turnFolder: string | undefined,
+    press: boolean,
   ): Promise<void> {
     const folder =
       turnFolder ??
@@ -497,7 +514,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         : ((await this.projects.get(projectId)).folder ?? homedir()));
     const pressed = turnFolder === undefined;
     let launch = await this.launch(projectId, name, folder, pressed);
-    let inventory = await this.reach(launch);
+    let inventory = await this.reach(launch, press);
     const refused = this.refusedToken(launch);
     if (inventory === null && refused !== null) {
       this.oauth.markRejected(launch.id, refused);
@@ -506,7 +523,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       );
       if (renewed !== null) {
         launch = renewed;
-        inventory = await this.reach(launch);
+        inventory = await this.reach(launch, press);
         const again = this.refusedToken(launch);
         if (inventory === null && again !== null) {
           this.oauth.markRefused(launch.id, again);
@@ -535,7 +552,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   }
 
   /** Connect, list what the server offers and keep the lists; null when it cannot be reached. */
-  private reach(launch: McpServerLaunch): Promise<McpServerInventory | null> {
+  private reach(
+    launch: McpServerLaunch,
+    fresh: boolean,
+  ): Promise<McpServerInventory | null> {
     return this.pool
       .use(
         launch,
@@ -562,7 +582,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
             extensions,
           };
         },
-        { listOnly: true },
+        { listOnly: true, fresh },
       )
       .catch(() => null);
   }

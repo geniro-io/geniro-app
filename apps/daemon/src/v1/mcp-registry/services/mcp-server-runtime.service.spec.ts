@@ -16,7 +16,9 @@ import {
   freePort,
   type LoopbackMcpOffers,
   type LoopbackMcpServer,
+  type SilentServer,
   startLoopbackMcpServer,
+  startSilentServer,
 } from '../__tests__/loopback-mcp-server';
 import {
   putServer,
@@ -45,6 +47,7 @@ interface Harness {
 }
 
 const servers: LoopbackMcpServer[] = [];
+const silents: SilentServer[] = [];
 const runtimes: McpServerRuntime[] = [];
 const pools: McpClientPool[] = [];
 
@@ -56,6 +59,7 @@ afterEach(async () => {
     pool.onApplicationShutdown();
   }
   await Promise.all(servers.splice(0).map((server) => server.close()));
+  await Promise.all(silents.splice(0).map((silent) => silent.close()));
 });
 
 async function serve(
@@ -939,6 +943,87 @@ describe('McpServerRuntime.check — the end of a check', () => {
       status: 'ready',
       cliCopyOff: true,
     });
+  });
+});
+
+describe('McpServerRuntime.check — the Check press', () => {
+  const later = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  /** A server that takes every request and never answers one, and its row, with a 600 ms connect deadline. */
+  async function mute(h: Harness) {
+    const silent = await startSilentServer();
+    silents.push(silent);
+    const pool = pools.at(-1);
+    if (pool === undefined) {
+      throw new Error('the harness made no pool');
+    }
+    pool.connectTimeoutMs = 600;
+    await putServer(h.store, null, 'mute', {
+      kind: 'remote',
+      url: silent.url,
+      transport: 'streamable-http',
+    });
+    const connects = (): number =>
+      silent.requests().filter((method) => method === 'POST').length;
+    return { silent, connects, place: new URL(silent.url).host };
+  }
+
+  it("connects on its own when a turn's check is under way, and shows that check's error and time", async () => {
+    const h = harness();
+    const { connects, place } = await mute(h);
+    const turn = h.runtime.check(null, 'mute', '/work/app');
+    await vi.waitFor(() => expect(connects()).toBe(1));
+    await later(300);
+
+    const pressed = Date.now();
+    await h.runtime.check(null, 'mute', undefined, { press: true });
+
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(580);
+    expect(connects()).toBe(2);
+    const state = await stateOf(h, null, 'mute');
+    expect(state).toMatchObject({
+      status: 'failed',
+      detail: `No answer in 0.6 s — ${place}`,
+    });
+    expect(Date.parse(state.outcome?.at ?? '')).toBeGreaterThanOrEqual(
+      pressed + 580,
+    );
+    await turn;
+  });
+
+  it('is one check for two presses: the second joins the first', async () => {
+    const h = harness();
+    const { connects } = await mute(h);
+    const first = h.runtime.check(null, 'mute', undefined, { press: true });
+    await vi.waitFor(() => expect(connects()).toBe(1));
+    await later(150);
+
+    const second = h.runtime.check(null, 'mute', undefined, { press: true });
+    expect(h.runtime.checkingSince(mcpServerId(null, 'mute'))).toBeLessThan(
+      Date.now() - 100,
+    );
+    await Promise.all([first, second]);
+
+    expect(connects()).toBe(1);
+    expect(h.runtime.checking(mcpServerId(null, 'mute'))).toBe(false);
+  });
+
+  it('is joined by a turn or an Add while it runs, and reads as under way from the press', async () => {
+    const h = harness();
+    const { connects } = await mute(h);
+    const press = h.runtime.check(null, 'mute', undefined, { press: true });
+    await vi.waitFor(() => expect(connects()).toBe(1));
+    const startedAt = h.runtime.checkingSince(mcpServerId(null, 'mute'));
+    await later(100);
+
+    const turn = h.runtime.check(null, 'mute', '/work/app');
+
+    expect(h.runtime.checkingSince(mcpServerId(null, 'mute'))).toBe(startedAt);
+    await Promise.all([press, turn]);
+    expect(connects()).toBe(1);
   });
 });
 

@@ -330,7 +330,7 @@ export class McpRegistryService implements OnModuleInit, OnModuleDestroy {
     projectId: string | null,
     name: string,
   ): Promise<McpRegistryServer> {
-    await this.runtime.check(projectId, name);
+    await this.runtime.check(projectId, name, undefined, { press: true });
     return this.wire(
       projectId,
       await this.store.files(projectId).getOrThrow(name),

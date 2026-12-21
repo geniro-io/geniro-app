@@ -844,10 +844,10 @@ describe('McpMigrationDialog', () => {
     expect(buttonLabels(moved)).not.toContain('Sign in');
     await press(buttonIn(moved, 'Check'));
 
-    expect(api.checkMcpRegistryServer).toHaveBeenCalledWith({
-      scope: 'global',
-      name: 'docs',
-    });
+    expect(api.checkMcpRegistryServer).toHaveBeenCalledWith(
+      { scope: 'global', name: 'docs' },
+      { signal: expect.any(AbortSignal) },
+    );
     expect(doneTagOf(moved)).toBeDefined();
   });
 
@@ -1437,10 +1437,10 @@ describe('McpMigrationDialog — a finished moved row', () => {
 
     await press(buttonIn(movedRow('linear'), 'Check'));
 
-    expect(api.checkMcpRegistryServer).toHaveBeenCalledWith({
-      scope: 'global',
-      name: 'linear',
-    });
+    expect(api.checkMcpRegistryServer).toHaveBeenCalledWith(
+      { scope: 'global', name: 'linear' },
+      { signal: expect.any(AbortSignal) },
+    );
     expect(doneTagOf(movedRow('linear'))).toBeDefined();
   });
 

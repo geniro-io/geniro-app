@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 
-import { ProtocolError } from '@modelcontextprotocol/client';
+import { Client, ProtocolError } from '@modelcontextprotocol/client';
 import { GetPromptResultSchema } from '@modelcontextprotocol/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -337,6 +337,105 @@ describe('McpClientPool — aborted calls, transports and lifetime', () => {
       client.listTools(),
     );
     expect([first.connects(), second.connects()]).toEqual([2, 2]);
+  });
+});
+
+describe('McpClientPool — a fresh use over a connect under way', () => {
+  const later = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  function silentLaunch(url: string): McpServerLaunch {
+    return {
+      id: ID,
+      revision: 'rev-1',
+      definition: 'file-1',
+      key: 'silent',
+      remote: { url, transport: 'streamable-http', headers: {} },
+    };
+  }
+
+  it('connects on its own with its own deadline, instead of joining one that began earlier', async () => {
+    const silent = await startSilentServer();
+    const clients = pool();
+    clients.connectTimeoutMs = 400;
+    const place = new URL(silent.url).host;
+    const earlier = clients.use(silentLaunch(silent.url), (client) =>
+      client.listTools(),
+    );
+    const earlierFailed = expect(earlier).rejects.toThrow(
+      `No answer in 0.4 s — ${place}`,
+    );
+    await vi.waitFor(() => expect(silent.requests()).toHaveLength(1));
+    await later(250);
+
+    const pressed = Date.now();
+    const fresh = clients.use(
+      silentLaunch(silent.url),
+      (client) => client.listTools(),
+      { listOnly: true, fresh: true },
+    );
+    const freshFailed = expect(fresh).rejects.toThrow(
+      `No answer in 0.4 s — ${place}`,
+    );
+
+    await earlierFailed;
+    expect(clients.lastOutcome(ID)).toBeUndefined();
+    await freshFailed;
+    expect(Date.now() - pressed).toBeGreaterThanOrEqual(380);
+    expect(silent.requests()).toHaveLength(2);
+    expect(clients.lastOutcome(ID)).toMatchObject({
+      ok: false,
+      error: `No answer in 0.4 s — ${place}`,
+    });
+    expect(
+      Date.parse(clients.lastOutcome(ID)?.at ?? ''),
+    ).toBeGreaterThanOrEqual(pressed + 380);
+    await silent.close();
+  });
+
+  it('closes the connect it took over once its own users are done', async () => {
+    const live = await serve({ tools: ['echo'], delayMs: 300 });
+    const clients = pool();
+    const close = vi.spyOn(Client.prototype, 'close');
+    try {
+      const earlier = clients.use(
+        launchAt(live.url),
+        async (client) => (await client.listTools()).tools.length,
+        { listOnly: true },
+      );
+      await vi.waitFor(() => expect(live.connects()).toBe(1));
+
+      const fresh = clients.use(
+        launchAt(live.url),
+        async (client) => (await client.listTools()).tools.length,
+        { listOnly: true, fresh: true },
+      );
+
+      await expect(Promise.all([earlier, fresh])).resolves.toEqual([1, 1]);
+      expect(live.connects()).toBe(2);
+      clients.listLingerMs = 0;
+      clients.onApplicationShutdown();
+      await vi.waitFor(() => expect(close).toHaveBeenCalledTimes(2));
+    } finally {
+      close.mockRestore();
+    }
+  });
+
+  it('shares a client already connected: only a connect still under way is started over', async () => {
+    const live = await serve({ tools: ['echo'] });
+    const clients = pool();
+    await clients.use(launchAt(live.url), (client) => client.listTools(), {
+      listOnly: true,
+    });
+
+    await clients.use(launchAt(live.url), (client) => client.listTools(), {
+      listOnly: true,
+      fresh: true,
+    });
+
+    expect(live.connects()).toBe(1);
   });
 });
 

@@ -85,6 +85,10 @@ interface Entry {
   idle: NodeJS.Timeout | null;
   /** Which connection of its key this is, counted from 1 since the daemon started. */
   generation: number;
+  /** The connect is still under way. */
+  connecting: boolean;
+  /** A fresh use took its key over while it connected: it closes once its last user is done, and records nothing. */
+  retired: boolean;
 }
 
 /**
@@ -114,13 +118,16 @@ export class McpClientPool implements OnApplicationShutdown {
    * Run `work` on a connected client, told which connection of the launch it
    * is. A failure to connect, a dropped connection or a timeout counts against
    * the server; an error the server answers with does not — it was reached.
+   * `fresh` is the user's own press: a connect still under way, started for
+   * someone else, is not joined, since its deadline runs from its own start;
+   * this use connects on its own, and only its outcome is kept.
    */
   async use<T>(
     launch: McpServerLaunch,
     work: (client: Client, generation: number) => Promise<T>,
-    options: { listOnly?: boolean } = {},
+    options: { listOnly?: boolean; fresh?: boolean } = {},
   ): Promise<T> {
-    const entry = this.entryFor(launch);
+    const entry = this.entryFor(launch, options.fresh === true);
     if (options.listOnly !== true) {
       entry.held = true;
     }
@@ -148,7 +155,11 @@ export class McpClientPool implements OnApplicationShutdown {
       throw error;
     } finally {
       entry.users -= 1;
-      this.armIdle(launch.key, entry);
+      if (!entry.retired) {
+        this.armIdle(launch.key, entry);
+      } else if (entry.users === 0) {
+        this.closeEntry(entry);
+      }
     }
   }
 
@@ -197,10 +208,13 @@ export class McpClientPool implements OnApplicationShutdown {
     }
   }
 
-  private entryFor(launch: McpServerLaunch): Entry {
+  private entryFor(launch: McpServerLaunch, fresh: boolean): Entry {
     const existing = this.entries.get(launch.key);
     if (existing !== undefined) {
-      return existing;
+      if (!(fresh && existing.connecting)) {
+        return existing;
+      }
+      this.retire(launch.key, existing);
     }
     const generation = (this.generations.get(launch.key) ?? 0) + 1;
     this.generations.set(launch.key, generation);
@@ -211,11 +225,16 @@ export class McpClientPool implements OnApplicationShutdown {
       held: false,
       idle: null,
       generation,
+      connecting: true,
+      retired: false,
     };
     const entry: Entry = Object.assign(pending, {
       client: this.connect(launch, pending),
     });
-    entry.client.catch(() => undefined);
+    const settled = (): void => {
+      entry.connecting = false;
+    };
+    entry.client.then(settled, settled);
     this.entries.set(launch.key, entry);
     return entry;
   }
@@ -327,6 +346,17 @@ export class McpClientPool implements OnApplicationShutdown {
     }
     this.entries.delete(key);
     this.clearIdle(entry);
+    this.closeEntry(entry);
+  }
+
+  /** Leave a connect under way to the uses already waiting on it; it closes with the last of them. */
+  private retire(key: string, entry: Entry): void {
+    this.entries.delete(key);
+    this.clearIdle(entry);
+    entry.retired = true;
+  }
+
+  private closeEntry(entry: Entry): void {
     void entry.client
       .then(async (client) => {
         await cancelOpenMcpTasks(client);

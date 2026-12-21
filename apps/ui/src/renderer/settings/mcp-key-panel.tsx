@@ -7,7 +7,7 @@ import { registryScopeOf } from '../components/mcp-server-labels';
 import { SecretField } from '../components/secret-field';
 import { Button } from '../components/ui/button';
 import { cn } from '../components/ui/utils';
-import { describeDaemonError } from '../daemon-api';
+import { describeDaemonError, MCP_ROUTE_TIMEOUT_MS } from '../daemon-api';
 import { headerValueOf } from './mcp-server-draft';
 
 export type McpKeyClient = Pick<McpRegistryApi, 'setMcpRegistryServerSecrets'>;
@@ -75,14 +75,17 @@ export function McpKeyPanel({
     setBusy(true);
     setError(null);
     try {
-      const saved = await api.setMcpRegistryServerSecrets({
-        scope: registryScopeOf(server),
-        name: server.name,
-        mcpServerSecretsRequestDto: {
-          headers: valuesIn('headers'),
-          env: valuesIn('env'),
+      const saved = await api.setMcpRegistryServerSecrets(
+        {
+          scope: registryScopeOf(server),
+          name: server.name,
+          mcpServerSecretsRequestDto: {
+            headers: valuesIn('headers'),
+            env: valuesIn('env'),
+          },
         },
-      });
+        { signal: AbortSignal.timeout(MCP_ROUTE_TIMEOUT_MS) },
+      );
       onSaved(saved);
     } catch (err: unknown) {
       setError(describeDaemonError(err));

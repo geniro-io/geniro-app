@@ -19,7 +19,7 @@ export function readToolArgs<TQuery>(
   options: {
     limitsInWords?: boolean;
     nullIsValue?: readonly string[];
-    example?: string;
+    example?: string | ((given: Record<string, unknown>) => string | undefined);
   } = {},
 ): ToolArgs<TQuery> {
   const given = Object.fromEntries(
@@ -38,7 +38,13 @@ export function readToolArgs<TQuery>(
   }
   return {
     ok: false,
-    error: argumentRefusal(parsed.error, strictSchema, options.example),
+    error: argumentRefusal(
+      parsed.error,
+      strictSchema,
+      typeof options.example === 'function'
+        ? options.example(given)
+        : options.example,
+    ),
   };
 }
 

@@ -161,6 +161,49 @@ describe('readGoals', () => {
     });
   });
 
+  it('shows, with a refusal, a call for the action that was attempted and no other', () => {
+    const exampleOf = (args: Record<string, unknown>): unknown => {
+      const read = readGoals(args);
+      const error = 'error' in read ? read.error : '';
+      const at = error.indexOf('; for example ');
+      return at < 0 ? null : JSON.parse(error.slice(at + 14));
+    };
+    const attempts: Record<string, unknown>[] = [
+      { action: 'list' },
+      { action: 'set' },
+      { action: 'add' },
+      { action: 'update' },
+      { action: 'remove' },
+      { action: 'reopen' },
+      { action: 'complete' },
+    ];
+    for (const attempt of attempts) {
+      const example = exampleOf({ ...attempt, note: 'x' }) as Record<
+        string,
+        unknown
+      >;
+      expect(example.action).toBe(attempt.action);
+      expect('error' in readGoals(example)).toBe(false);
+    }
+    expect(exampleOf({ action: 'complete', title: 'x' })).toEqual({
+      action: 'complete',
+      id: 'g1',
+      status: 'achieved',
+      evidence: 'the failing spec passes: pnpm test:unit',
+    });
+  });
+
+  it('shows no call when the action itself is the problem', () => {
+    for (const args of [
+      { title: 'x' },
+      { action: 'close', title: 'x' },
+      { action: 7, title: 'x' },
+    ]) {
+      const read = readGoals(args);
+      expect('error' in read && read.error).not.toContain('for example');
+    }
+  });
+
   it('refuses what an action lacks, a blank evidence and unknown arguments', () => {
     const error = (args: Record<string, unknown>): string => {
       const read = readGoals(args);

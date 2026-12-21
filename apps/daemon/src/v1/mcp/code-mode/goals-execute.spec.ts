@@ -79,4 +79,28 @@ describe('goals called from a script that never read its description', () => {
       { text: 'The migration is shipped', source: 'agent' },
     ]);
   });
+
+  it('shows the call that closes a goal, not one that adds, when a close is refused', async () => {
+    const { server, goals } = build();
+
+    const reply = await executeCall(
+      server,
+      `
+        try {
+          await geniro.goals({ action: 'complete', id: 'g1', status: 'achieved', title: 'Ship it' });
+          return 'recorded';
+        } catch (e) {
+          return e.message;
+        }
+      `,
+    );
+
+    const refusal = String(executeAnswerOf(reply).result);
+    expect(refusal).toMatch(
+      /; for example \{"action":"complete","id":"g1","status":"achieved","evidence":"[^"]+"\}$/,
+    );
+    expect(refusal).not.toContain('"action":"add"');
+    expect(refusal).not.toContain('\n');
+    expect(goals.add).not.toHaveBeenCalled();
+  });
 });

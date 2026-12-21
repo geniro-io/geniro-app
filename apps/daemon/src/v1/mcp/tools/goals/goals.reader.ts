@@ -23,9 +23,6 @@ export const GOAL_SYNONYMS: ArgSynonyms = { title: 'text' };
 /** `record_outcome`'s word for how something ended, taken on `complete`. */
 export const GOAL_ENDING_SYNONYMS: ArgSynonyms = { outcome: 'status' };
 
-const GOALS_EXAMPLE =
-  '{"action":"add","goals":[{"text":"The migration is shipped","source":"agent"}]}';
-
 export const GOAL_ACTIONS = [
   'list',
   'set',
@@ -35,6 +32,33 @@ export const GOAL_ACTIONS = [
   'complete',
   'reopen',
 ] as const;
+
+const NEW_GOALS = [{ text: 'The migration is shipped', source: 'agent' }];
+
+const GOALS_EXAMPLES: Readonly<
+  Record<(typeof GOAL_ACTIONS)[number], Record<string, unknown>>
+> = {
+  list: { action: 'list' },
+  set: { action: 'set', goals: NEW_GOALS },
+  add: { action: 'add', goals: NEW_GOALS },
+  update: { action: 'update', id: 'g1', text: 'The migration is shipped' },
+  remove: { action: 'remove', id: 'g1' },
+  reopen: { action: 'reopen', id: 'g1' },
+  complete: {
+    action: 'complete',
+    id: 'g1',
+    status: 'achieved',
+    evidence: 'the failing spec passes: pnpm test:unit',
+  },
+};
+
+/** A correct call for the action the refused one tried, or none when it named no action. */
+function goalsExampleFor(args: Record<string, unknown>): string | undefined {
+  const action = z.enum(GOAL_ACTIONS).safeParse(args.action);
+  return action.success
+    ? JSON.stringify(GOALS_EXAMPLES[action.data])
+    : undefined;
+}
 
 const GoalTextSchema = z
   .string()
@@ -125,7 +149,7 @@ export function readGoals(
     return { error: renamed.error };
   }
   const read = readToolArgs(GoalsArgsSchema, renamed.args, {
-    example: GOALS_EXAMPLE,
+    example: goalsExampleFor,
   });
   if (!read.ok) {
     return { error: read.error };

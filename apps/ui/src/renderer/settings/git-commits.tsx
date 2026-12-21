@@ -61,7 +61,50 @@ function AuthorWarning(): React.JSX.Element {
   );
 }
 
-function previewFacts(teams: ReturnType<typeof useTeamLibrary>['teams']): {
+type MemberSeat = Pick<CommitMemberFacts, 'agent' | 'model' | 'commitEmail'>;
+
+/** What a library member runs on, read from its team, so the preview's {agent} and {model} are its own. */
+function useMemberSeat(
+  api: Pick<TeamsApi, 'getTeam'> | null,
+  slug: string | null,
+  memberId: string | null,
+): MemberSeat | null {
+  const key = slug === null || memberId === null ? null : `${slug}/${memberId}`;
+  const [read, setRead] = useState<{ key: string; seat: MemberSeat } | null>(
+    null,
+  );
+  useEffect(() => {
+    if (api === null || key === null || slug === null) {
+      return;
+    }
+    let live = true;
+    void api.getTeam({ slug }).then(
+      ({ team }) => {
+        const member = team.members.find((one) => one.id === memberId);
+        if (live && member !== undefined) {
+          setRead({
+            key,
+            seat: {
+              agent: member.agent,
+              model: member.model ?? null,
+              commitEmail: member.commitEmail ?? null,
+            },
+          });
+        }
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, key, slug, memberId]);
+  return read?.key === key ? read.seat : null;
+}
+
+function previewFacts(
+  teams: ReturnType<typeof useTeamLibrary>['teams'],
+  seat: MemberSeat | null,
+): {
   facts: CommitMemberFacts;
   example: boolean;
 } {
@@ -76,8 +119,9 @@ function previewFacts(teams: ReturnType<typeof useTeamLibrary>['teams']): {
       memberName: member.name,
       teamName: team.name,
       teamSlug: team.slug,
-      agent: EXAMPLE_FACTS.agent,
-      model: EXAMPLE_FACTS.model,
+      agent: seat?.agent ?? null,
+      model: seat?.model ?? null,
+      commitEmail: seat?.commitEmail ?? null,
     },
     example: false,
   };
@@ -91,7 +135,7 @@ function previewFacts(teams: ReturnType<typeof useTeamLibrary>['teams']): {
 export function GitCommits({
   teamsApi,
 }: {
-  teamsApi: Pick<TeamsApi, 'listTeams'> | null;
+  teamsApi: Pick<TeamsApi, 'listTeams' | 'getTeam'> | null;
 }): React.JSX.Element {
   const [stored, setStored] = useState<CommitAttributionSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -163,7 +207,14 @@ export function GitCommits({
     addressTemplate:
       addressProblem === null ? addressText.trim() : current.addressTemplate,
   };
-  const sample = previewFacts(teams);
+  const sample = previewFacts(
+    teams,
+    useMemberSeat(
+      teamsApi,
+      teams[0]?.slug ?? null,
+      teams[0]?.portrait[0]?.id ?? null,
+    ),
+  );
 
   return (
     <SettingsGroups>

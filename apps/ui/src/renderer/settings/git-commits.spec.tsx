@@ -62,8 +62,29 @@ function team(name: string, slug: string, member: string): TeamSummaryDto {
   };
 }
 
-function teamsApi(teams: TeamSummaryDto[]): Pick<TeamsApi, 'listTeams'> {
-  return { listTeams: vi.fn().mockResolvedValue(teams) };
+function teamsApi(
+  teams: TeamSummaryDto[],
+  seat: { agent: 'claude' | 'codex'; model?: string } = { agent: 'claude' },
+): Pick<TeamsApi, 'listTeams' | 'getTeam'> {
+  return {
+    listTeams: vi.fn().mockResolvedValue(teams),
+    getTeam: vi.fn().mockImplementation(({ slug }: { slug: string }) => {
+      const found = teams.find((one) => one.slug === slug)!;
+      return Promise.resolve({
+        slug,
+        team: {
+          name: found.name,
+          members: found.portrait.map((member) => ({
+            id: member.id,
+            name: member.name,
+            agent: seat.agent,
+            model: seat.model,
+            approval: 'ask',
+          })),
+        },
+      });
+    }),
+  };
 }
 
 async function settle(): Promise<void> {
@@ -75,7 +96,7 @@ async function settle(): Promise<void> {
 }
 
 async function render(
-  api: Pick<TeamsApi, 'listTeams'> | null = null,
+  api: Pick<TeamsApi, 'listTeams' | 'getTeam'> | null = null,
 ): Promise<void> {
   await act(async () => {
     root.render(<GitCommits teamsApi={api} />);
@@ -296,6 +317,21 @@ describe('Git & commits settings', () => {
     ]);
     expect(container.textContent).toContain('Ada Lovelace, Review Crew');
     expect(container.textContent).not.toContain('example');
+  });
+
+  it('names the previewed member’s own CLI and model in the CLI and model line, never the example’s', async () => {
+    install({ agentTrailer: true });
+    await render(
+      teamsApi([team('Review Crew', 'review-crew', 'Ada Lovelace')], {
+        agent: 'claude',
+        model: 'haiku',
+      }),
+    );
+
+    expect(previewLines()).toEqual([
+      'Co-authored-by: Ada Lovelace (Review Crew) <ada-lovelace.review-crew@agents.geniro.invalid>',
+      'Geniro-Agent: claude · haiku',
+    ]);
   });
 
   it('shows a team name too long for the line as the shortened line, within 100 bytes', async () => {

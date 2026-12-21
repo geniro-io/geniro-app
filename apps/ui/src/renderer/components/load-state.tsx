@@ -4,7 +4,11 @@ import { readableDaemonError } from '../daemon-api';
 import { EmptyState } from './empty-state';
 import { CopyableDetails, DetailsToggle } from './error-details';
 import { Button } from './ui/button';
-import { useFocusHandOff } from './ui/return-focus';
+import {
+  resumeRetryFocus,
+  useFocusHandOff,
+  waitOnRetryFocus,
+} from './ui/return-focus';
 import { Spinner } from './ui/spinner';
 import { PHONE_TOUCH_REACH_CLASS } from './ui/touch-reach';
 import { cn } from './ui/utils';
@@ -31,6 +35,42 @@ export function LoadingState({
       <Spinner className="size-[14px]" />
       <span>{children}</span>
     </div>
+  );
+}
+
+/**
+ * Asks again. The read draws its loader while it runs, which removes this
+ * button, so a press by the keyboard user is remembered and the Retry of a
+ * repeated failure takes focus back.
+ */
+function RetryButton({
+  what,
+  onRetry,
+  className,
+}: {
+  what: string;
+  onRetry: () => void;
+  className: string;
+}): React.JSX.Element {
+  const ref = React.useRef<HTMLButtonElement | null>(null);
+  React.useLayoutEffect(() => {
+    resumeRetryFocus(what, ref.current);
+  }, [what]);
+  return (
+    <Button
+      ref={ref}
+      type="button"
+      variant="ghost"
+      size="sm"
+      className={className}
+      onClick={(event) => {
+        if (document.activeElement === event.currentTarget) {
+          waitOnRetryFocus(what);
+        }
+        onRetry();
+      }}>
+      Retry
+    </Button>
   );
 }
 
@@ -81,17 +121,14 @@ export function LoadFailed({
           </span>
         )}
         {onRetry === undefined ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
+          <RetryButton
+            what={what}
+            onRetry={onRetry}
             className={cn(
               'h-[24px] px-[8px] text-[12px]',
               PHONE_TOUCH_REACH_CLASS,
             )}
-            onClick={onRetry}>
-            Retry
-          </Button>
+          />
         )}
       </div>
     );
@@ -136,14 +173,11 @@ export function LoadFailed({
         </div>
       ) : null}
       {onRetry === undefined ? null : (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
+        <RetryButton
+          what={what}
+          onRetry={onRetry}
           className={PHONE_TOUCH_REACH_CLASS}
-          onClick={onRetry}>
-          Retry
-        </Button>
+        />
       )}
     </div>
   );

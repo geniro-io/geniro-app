@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { DataState, LoadFailed } from './load-state';
@@ -189,6 +189,207 @@ describe('LoadFailed — focus after a successful Retry', () => {
     await settle();
 
     expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+});
+
+describe('LoadFailed — focus after a Retry that fails again', () => {
+  type Phase = 'failed' | 'loading' | 'loaded';
+
+  function Pane({
+    phase,
+    what = 'your tasks',
+  }: {
+    phase: Phase;
+    what?: string;
+  }): React.JSX.Element {
+    return (
+      <DataState<string[]>
+        data={phase === 'loaded' ? ['a'] : null}
+        error={phase === 'failed' ? 'HTTP 503' : null}
+        what={what}
+        loading="Loading…"
+        onRetry={() => undefined}>
+        {(rows) => <p>{rows.join()}</p>}
+      </DataState>
+    );
+  }
+
+  function Shell({
+    phase,
+    inDialog = false,
+    what,
+  }: {
+    phase: Phase;
+    inDialog?: boolean;
+    what?: string;
+  }): React.JSX.Element {
+    return (
+      <>
+        <input aria-label="Elsewhere" />
+        <main data-focus-home>
+          {inDialog ? null : <Pane phase={phase} {...(what ? { what } : {})} />}
+        </main>
+        {inDialog ? (
+          <div role="dialog" aria-modal="true">
+            <div data-slot="card" tabIndex={-1}>
+              <Pane phase={phase} />
+            </div>
+          </div>
+        ) : null}
+      </>
+    );
+  }
+
+  const show = (phase: Phase, inDialog = false, what?: string): void => {
+    act(() => {
+      root!.render(
+        <Shell phase={phase} inDialog={inDialog} {...(what ? { what } : {})} />,
+      );
+    });
+  };
+  const settle = async (): Promise<void> => {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  };
+  const retryButton = (): HTMLButtonElement =>
+    container!.querySelector<HTMLButtonElement>(
+      '[data-slot="load-failed"] button',
+    )!;
+  const pressRetry = (): void => {
+    retryButton().focus();
+    act(() => {
+      retryButton().click();
+    });
+  };
+
+  afterEach(() => {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'x' }));
+  });
+
+  it('gives focus back to the new Retry when the read fails again', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    pressRetry();
+    show('loading');
+    await settle();
+    expect(document.activeElement).toBe(container.querySelector('main'));
+
+    show('failed');
+
+    expect(document.activeElement).toBe(retryButton());
+  });
+
+  it('does it each time the read keeps failing', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    for (let attempt = 0; attempt < 3; attempt++) {
+      pressRetry();
+      show('loading');
+      await settle();
+      show('failed');
+      expect(document.activeElement).toBe(retryButton());
+    }
+  });
+
+  it('gives it back inside a dialog as well, from the card the focus waited on', async () => {
+    ({ root, container } = openRoot());
+    show('failed', true);
+    pressRetry();
+    show('loading', true);
+    await settle();
+    expect(document.activeElement).toBe(
+      container.querySelector('[data-slot="card"]'),
+    );
+
+    show('failed', true);
+
+    expect(document.activeElement).toBe(retryButton());
+  });
+
+  it('leaves focus on the success it ends in', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    pressRetry();
+    show('loading');
+    await settle();
+
+    show('loaded');
+    await settle();
+
+    expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+
+  it('does not pull focus back from where the user went meanwhile', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    pressRetry();
+    show('loading');
+    await settle();
+    const elsewhere = container.querySelector('input')!;
+    elsewhere.focus();
+
+    show('failed');
+
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it('stops waiting once the user presses a key or the pointer', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    pressRetry();
+    show('loading');
+    await settle();
+    act(() => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+    });
+
+    show('failed');
+
+    expect(document.activeElement).toBe(container.querySelector('main'));
+  });
+
+  it('keeps waiting through the repeats of a key still held on Retry', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    pressRetry();
+    show('loading');
+    await settle();
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', repeat: true }),
+      );
+    });
+
+    show('failed');
+
+    expect(document.activeElement).toBe(retryButton());
+  });
+
+  it('waits on nothing when the press did not hold focus on Retry', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    act(() => {
+      retryButton().click();
+    });
+    show('loading');
+    await settle();
+
+    show('failed');
+
+    expect(document.activeElement).not.toBe(retryButton());
+  });
+
+  it('gives focus only to the Retry of the same read', async () => {
+    ({ root, container } = openRoot());
+    show('failed');
+    pressRetry();
+    show('loading');
+    await settle();
+
+    show('failed', false, 'your projects');
+
+    expect(document.activeElement).not.toBe(retryButton());
   });
 });
 

@@ -14309,6 +14309,42 @@ describe('Chats composer memory & suggestions', () => {
     expect(api.createChat).not.toHaveBeenCalled();
   });
 
+  it('tells a phone the same when a team run has no folder', async () => {
+    stubSettings({ projectFolder: null, lastChatTarget: 'team:review-team' });
+    teamApi.listTeams.mockResolvedValue([reviewTeamSummary]);
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    const textarea = container.querySelector('textarea')!;
+    await act(async () => {
+      const setValue = Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!;
+      setValue.call(textarea, 'build it');
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await clickEl(
+      container.querySelector<HTMLButtonElement>('[aria-label="Start run"]')!,
+    );
+
+    expect(container.textContent).toContain(
+      'Choose a folder for this run first: pick a recent one under “in …”, or choose it on your Mac.',
+    );
+    expect(teamApi.startTeamRun).not.toHaveBeenCalled();
+  });
+
   it('keeps the short sentence when the Mac’s own folder dialog is cancelled', async () => {
     runtimeOverride.remote = false;
     onTestFinished(() => {

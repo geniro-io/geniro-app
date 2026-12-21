@@ -14,6 +14,7 @@ import type { AppView } from '../components/nav-rail';
 import { Dialog, ViewerCloseContext } from '../components/ui/dialog';
 import { pushEscapeLayer } from '../components/ui/escape-layers';
 import { FRAME_STEP_MS, HISTORY_CAP } from '../components/use-phone-back-entry';
+import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import {
   ANSWERS_RETRY_MS,
   ANSWERS_SAVE_DELAY_MS,
@@ -1012,6 +1013,24 @@ describe('ArtifactFrame — a folder button on the page', () => {
       ),
     );
     expect(container.textContent).not.toContain('Click here to update');
+  });
+
+  it('says under the page that a paired phone can only do it on the Mac, never the channel’s name', async () => {
+    showInFinder.mockRejectedValueOnce(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: 'geniro:showInFinder',
+        reason: 'opens a Finder window on the computer running geniro',
+      }),
+    );
+    await render();
+    focusFrame();
+    await post({ type: 'open-path', path: '/Users/me/reports' });
+    expect(container.textContent).toContain(
+      "The page's folder could not be shown: That can only be done on your Mac.",
+    );
+    expect(container.textContent).not.toContain('showInFinder');
+    expect(container.textContent).not.toContain('no remote answer');
   });
 });
 

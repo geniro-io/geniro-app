@@ -16,10 +16,18 @@ import {
   Send,
   SquareArrowOutUpRight,
 } from 'lucide-react';
-import { createContext, memo, useContext } from 'react';
+import {
+  createContext,
+  memo,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { AgentIdentityContext, agentShortName } from '../agent-identity';
 import { AttentionBar } from '../components/attention-bar';
+import { watchClampedBody } from '../components/clamp-overflow';
 import { CopyableDetails, DetailsToggle } from '../components/error-details';
 import {
   bareThreadIdentity,
@@ -408,7 +416,11 @@ export function AgentEventCard({
   );
 }
 
-/** What became of an event, at the card's foot: one line, and the whole text behind it when the line leaves any out. */
+/**
+ * What became of an event, at the card's foot: its words held to two lines, and
+ * the whole text behind Details when the words leave any of it out or the
+ * lines cut them.
+ */
 function EventOutcomeLine({
   outcome,
   slot,
@@ -422,29 +434,43 @@ function EventOutcomeLine({
     memoryKey === undefined ? undefined : `${memoryKey}:outcome`,
     false,
   );
-  const detail = outcome.detail ?? null;
+  const wordsRef = useRef<HTMLSpanElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const words = wordsRef.current;
+    return words === null ? undefined : watchClampedBody(words, setCut);
+  }, [outcome.text]);
+  const detail = outcome.detail ?? (cut ? outcome.text : null);
   return (
     <>
       <p
         data-slot={`${slot}-outcome`}
         className={cn(
-          'flex min-w-0 items-center gap-1.5 text-xs',
+          'flex min-w-0 items-start gap-1.5 text-xs',
           outcome.tone === 'destructive'
             ? 'text-destructive'
             : 'text-muted-foreground',
+          // On a phone Details reaches 40px by padding that overhangs the line by 11px: this keeps its ring inside the card.
+          detail !== null && 'max-sm:pb-[3px]',
         )}>
-        <CornerDownRight aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="min-w-0 break-words">
-          {outcome.text}
+        <CornerDownRight
+          aria-hidden="true"
+          className="mt-px size-3.5 shrink-0"
+        />
+        <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+          <span
+            ref={wordsRef}
+            data-slot={`${slot}-outcome-words`}
+            className="line-clamp-2 min-w-0 break-words">
+            {outcome.text}
+          </span>
           {detail === null ? null : (
-            <>
-              {' '}
-              <DetailsToggle
-                data-slot={`${slot}-outcome-details`}
-                open={open}
-                onClick={() => setOpen((was) => !was)}
-              />
-            </>
+            <DetailsToggle
+              inset
+              data-slot={`${slot}-outcome-details`}
+              open={open}
+              onClick={() => setOpen((was) => !was)}
+            />
           )}
         </span>
       </p>

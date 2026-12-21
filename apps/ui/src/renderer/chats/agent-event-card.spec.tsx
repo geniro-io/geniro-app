@@ -999,6 +999,81 @@ describe('the card of a call that did not complete', () => {
     ).toBeNull();
   });
 
+  describe('a reason longer than the two lines it is held to', () => {
+    const LONG =
+      'CLI exited with code 1: ' +
+      'the connection to the service was reset by the peer '.repeat(6);
+    const layout = (cut: boolean) => {
+      const heights = { clientHeight: 32, scrollHeight: cut ? 96 : 32 };
+      for (const [name, value] of Object.entries(heights)) {
+        Object.defineProperty(HTMLElement.prototype, name, {
+          configurable: true,
+          get: () => value,
+        });
+      }
+    };
+    afterEach(() => {
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)
+        .clientHeight;
+      delete (HTMLElement.prototype as unknown as Record<string, unknown>)
+        .scrollHeight;
+    });
+    const card = (detail: string | null) =>
+      render(
+        <MemberEventCard
+          kind="failed"
+          name="Builder"
+          memberId="m-builder"
+          callId="call-1"
+          outcome={{ text: LONG, tone: 'destructive', detail }}
+          memoryKey="long-card"
+        />,
+      );
+
+    it('holds the words to two lines and puts the whole of them behind Details when nothing else does', () => {
+      layout(true);
+      const el = card(null);
+
+      expect(
+        el
+          .querySelector('[data-slot="agent-event-outcome-words"]')
+          ?.classList.contains('line-clamp-2'),
+      ).toBe(true);
+      act(() =>
+        el
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="agent-event-outcome-details"]',
+          )!
+          .click(),
+      );
+      expect(slotText(el, 'agent-event-outcome-detail')).toBe(LONG);
+    });
+
+    it('offers no Details for words the two lines hold whole', () => {
+      layout(false);
+      const el = card(null);
+
+      expect(
+        el.querySelector('[data-slot="agent-event-outcome-details"]'),
+      ).toBeNull();
+    });
+
+    it('keeps Details a button of its own, its focus ring drawn inside the card that clips', () => {
+      layout(true);
+      const el = card(null);
+      const details = el.querySelector<HTMLButtonElement>(
+        '[data-slot="agent-event-outcome-details"]',
+      )!;
+
+      expect(details.tagName).toBe('BUTTON');
+      expect(
+        details.closest('[data-slot="agent-event-outcome-words"]'),
+      ).toBeNull();
+      expect(details.classList.contains('focus-outline-inset')).toBe(true);
+      expect(details.classList.contains('focus-outline')).toBe(false);
+    });
+  });
+
   it('keeps the reason and its Details inside the card on a phone', () => {
     stubPhoneViewport();
     try {

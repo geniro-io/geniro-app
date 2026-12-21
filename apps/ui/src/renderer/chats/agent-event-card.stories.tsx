@@ -136,6 +136,30 @@ export const StoppedByTheUser: Story = {
   },
 };
 
+export const FailedWithALongReason: Story = {
+  args: {
+    kind: 'failed',
+    tail: 'woke Manager',
+    outcome: {
+      text: 'CLI exited with code 1: the connection to the service was reset by the peer while it was reading the repository, and nothing was written to disk before it did',
+      tone: 'destructive',
+      detail: null,
+    },
+  },
+};
+
+export const EndedWithNobodyTold: Story = {
+  args: {
+    kind: 'cancelled',
+    tail: null,
+    outcome: {
+      text: 'Stopped by lead: wrong branch',
+      tone: 'destructive',
+      detail: 'CALLEE_CANCELLED: Engineer was stopped by lead — wrong branch',
+    },
+  },
+};
+
 export const AskedWaitingWithOptions: Story = {
   args: {
     kind: 'asked',

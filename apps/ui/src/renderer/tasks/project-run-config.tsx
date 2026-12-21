@@ -235,6 +235,7 @@ export function ProjectRunConfig({
         side="bottom"
         align="start"
         anchor="viewport"
+        focusInside
         label="Project run settings"
         className="w-80 p-3">
         <div className="flex flex-col gap-3">

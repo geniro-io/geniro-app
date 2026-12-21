@@ -385,6 +385,7 @@ export const GroupHeader = memo(function GroupHeader({
             // Measuring the trigger and placing the panel `fixed` is the only
             // way out of a clipping ancestor.
             anchor="viewport"
+            focusInside
             label={`Options for ${group.name}`}
             className="w-64 p-1">
             <button

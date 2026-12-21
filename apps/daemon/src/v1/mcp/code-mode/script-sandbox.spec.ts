@@ -62,14 +62,19 @@ describe('ScriptSandbox', () => {
 
   it('runs calls made together at once', async () => {
     const order: string[] = [];
+    let bothStarted!: () => void;
+    const together = new Promise<void>((resolve) => {
+      bothStarted = resolve;
+    });
     const { outcome } = run(
       'const [a, b] = await Promise.all([geniro.echo({ n: 1 }), geniro.echo({ n: 2 })]); return [a.echoed.n, b.echoed.n];',
       {
         onCall: async (_name, input) => {
           order.push(`start ${JSON.stringify(input)}`);
-          await new Promise((resolve) => {
-            setTimeout(resolve, 20);
-          });
+          if (order.length === 2) {
+            bothStarted();
+          }
+          await together;
           order.push(`end ${JSON.stringify(input)}`);
           return { ok: true, value: { echoed: input } };
         },

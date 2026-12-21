@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { historyResultText } from '../tools/history-mcp-tool';
+import { hostQuestionResultText } from '../tools/ask-user-question/ask-user-question.reader';
 import { readScriptResult } from './script-result';
 
 const TASKS = [
@@ -36,6 +37,18 @@ describe('readScriptResult', () => {
       value: [1, [2]],
       note: 'Note.',
     });
+  });
+
+  it('returns a multi-line question answer whole, as text', () => {
+    const text = hostQuestionResultText({
+      status: 'answered',
+      answer: 'Подожди:\n1. Напиши в тикет.\n2. Спроси пример письма.',
+    });
+
+    expect(readScriptResult(text)).toEqual({ value: text, note: null });
+    expect(text).toBe(
+      'The user responded: Подожди:\n1. Напиши в тикет.\n2. Спроси пример письма.',
+    );
   });
 
   it('returns text that carries no JSON document as text', () => {

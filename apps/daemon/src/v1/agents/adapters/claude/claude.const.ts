@@ -357,7 +357,9 @@ export const CLAUDE_QUESTION_TOOL_NAME = 'AskUserQuestion';
  * block: the API returns prose written before a tool call only as a summary
  * of it, so the agent would otherwise believe the user read the whole text
  * and saw its pictures. Worded to stay true when the block was the model's
- * own reasoning instead, since the stream marks the two the same way.
+ * own reasoning instead, since the stream marks the two the same way. In a
+ * Code Mode turn it rides the first question's `annotations` instead, so
+ * `response` stays the user's exact words for a script that slices it.
  */
 export const CLAUDE_SUMMARIZED_LEAD_IN_NOTICE =
   "(Geniro: of everything you wrote or thought before this question, the user saw only this summary: «%summary». Any picture you put there was not shown. Put what is needed to answer, pictures included, into the question text; an option's preview only for what that option alone shows.)";

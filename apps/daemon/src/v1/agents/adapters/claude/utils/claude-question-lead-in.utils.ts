@@ -1,4 +1,4 @@
-import { asRecord, asString } from '../../../utils/json-util';
+import { asArray, asRecord, asString } from '../../../utils/json-util';
 import type { AgentEvent } from '../../adapter.types';
 import {
   CLAUDE_QUESTION_TOOL_NAME,
@@ -11,6 +11,8 @@ export class ClaudeQuestionLeadIn {
   private collected: string[] = [];
   private pendingQuestion: string | null = null;
   private readonly byRequest = new Map<string, string>();
+
+  constructor(private readonly codeMode = false) {}
 
   observe(obj: unknown, events: AgentEvent[]): AgentEvent[] {
     if (asString(asRecord(obj)?.parent_tool_use_id)) {
@@ -61,9 +63,13 @@ export class ClaudeQuestionLeadIn {
       return updatedInput;
     }
     this.byRequest.delete(id);
-    return allow
-      ? appendToAnswer(updatedInput, leadInNotice(summary))
-      : updatedInput;
+    if (!allow) {
+      return updatedInput;
+    }
+    const notice = leadInNotice(summary);
+    return this.codeMode
+      ? noteOnFirstQuestion(updatedInput, notice)
+      : appendToAnswer(updatedInput, notice);
   }
 
   private takeCollected(): string | null {
@@ -85,4 +91,20 @@ function appendToAnswer(input: unknown, notice: string): unknown {
     return input;
   }
   return { ...root, response: `${root.response}\n\n${notice}` };
+}
+
+function noteOnFirstQuestion(input: unknown, notice: string): unknown {
+  const root = asRecord(input);
+  const question = asString(asRecord(asArray(root?.questions)[0])?.question);
+  if (!root || typeof root.response !== 'string' || !question) {
+    return input;
+  }
+  const annotations = asRecord(root.annotations) ?? {};
+  return {
+    ...root,
+    annotations: {
+      ...annotations,
+      [question]: { ...asRecord(annotations[question]), notes: notice },
+    },
+  };
 }

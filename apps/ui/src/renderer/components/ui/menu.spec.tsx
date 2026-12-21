@@ -1957,7 +1957,7 @@ describe('Menu — escaping a clipping container', () => {
       );
     });
 
-    it('takes its height from its rows, not the browser’s fit-content popover box, which WebKit sizes to nothing', () => {
+    it('carries h-auto against the browser’s fit-content popover height', () => {
       const floating = panel(renderFloating((menu) => menu));
 
       expect(floating.className.split(/\s+/)).toContain('h-auto');

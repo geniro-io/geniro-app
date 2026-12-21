@@ -1,8 +1,4 @@
-/**
- * Undoes the browser's own popover box (centred, padded, `fit-content` high)
- * on a panel its own inline box places. WebKit sizes a `fit-content` flex
- * column whose list is `flex-1 min-h-0` to nothing, so the height is `auto`.
- */
+/** `h-auto`: WebKit sizes the popover box's `fit-content` height to nothing (renderer-overlay-primitives). */
 export const TOP_LAYER_PANEL = 'inset-auto m-0 h-auto p-0 text-inherit';
 
 /**

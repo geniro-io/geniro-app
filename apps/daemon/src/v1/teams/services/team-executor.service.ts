@@ -2958,14 +2958,16 @@ export class TeamExecutorService
 
   /**
    * Open the lead a turn of its own for a waiting message: `prompt` opens it
-   * and the turn's drain carries the message. A settled run is walked again,
-   * only when it completed, since a stopped one starts nothing on its own.
+   * and the turn's drain carries the message. A settled run is walked again
+   * when it completed, or failed and `revivesFailed` says the user asked; a
+   * stopped one starts nothing on its own.
    */
   async wakeLeadForThreadMessage(
     runId: string,
     prompt: string,
     row: HostRowWire,
     onDropped: (requeue: boolean) => void,
+    revivesFailed = false,
   ): Promise<MonitorWake> {
     const em = this.em.fork();
     const found = await this.runDao.getById(runId, em);
@@ -2985,7 +2987,9 @@ export class TeamExecutorService
       onDropped,
       'host',
     );
-    if (woke !== 'refused' || run.status !== 'completed') {
+    const walksAgain =
+      run.status === 'completed' || (revivesFailed && run.status === 'failed');
+    if (woke !== 'refused' || !walksAgain) {
       return woke;
     }
     return (await this.continueAsHost(runId, lead, prompt, { ...row }))

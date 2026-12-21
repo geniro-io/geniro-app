@@ -250,6 +250,8 @@ describe('readThreadOutcomeCall', () => {
     expect(
       readThreadOutcomeCall({ outcome: 'failed', summary: '  ' }),
     ).toMatchObject({ error: expect.stringContaining('summary is required') });
+    const plain = readThreadOutcomeCall({ outcome: 'failed', summary: '  ' });
+    expect('error' in plain && plain.error).not.toContain('second call');
     const mixed = readThreadOutcomeCall({
       outcome: 'success',
       summary: 'x',

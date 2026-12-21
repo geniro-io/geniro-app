@@ -320,6 +320,133 @@ describe('ProjectDetail · saving the instructions', () => {
   });
 });
 
+describe('ProjectDetail · commit marking', () => {
+  async function renderWith(
+    project: ProjectDto,
+    appMode: 'off' | 'coauthor' | 'author',
+    updateProject: ReturnType<typeof vi.fn>,
+  ): Promise<HTMLDivElement> {
+    window.geniro = createPreloadStub({
+      getSettings: () =>
+        Promise.resolve({
+          ...DEFAULT_SETTINGS,
+          commitAttribution: {
+            ...DEFAULT_SETTINGS.commitAttribution,
+            mode: appMode,
+          },
+        }),
+    });
+    ({ root, container } = openRoot());
+    await act(async () => {
+      root!.render(
+        <AgentIdentityContext.Provider value={PUBLISHED_IDENTITIES}>
+          <PracticeSampleContext.Provider value={NO_PRACTICE}>
+            <ProjectDetail
+              project={project}
+              projects={[project]}
+              apis={apisWith({ updateProject })}
+              client={null}
+              sources={sourcesWith([REVIEW_CREW])}
+              queue={null}
+              banner={null}
+              onChanged={vi.fn()}
+              onError={vi.fn()}
+              onOpenBoard={vi.fn()}
+              onOpenTeam={vi.fn()}
+              onOpenKnowledge={vi.fn()}
+              onBack={vi.fn()}
+              onRequestDelete={vi.fn()}
+              startTab="settings"
+            />
+          </PracticeSampleContext.Provider>
+        </AgentIdentityContext.Provider>,
+      );
+    });
+    return container;
+  }
+
+  function choice(label: string): HTMLButtonElement {
+    const found = [
+      ...document.body.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Commit marking"] button',
+      ),
+    ].find((button) => button.textContent === label);
+    if (found === undefined) {
+      throw new Error(`no choice ${label}`);
+    }
+    return found;
+  }
+
+  function groupText(): string {
+    return (
+      document.body.querySelector('section[aria-label="Commit marking"]')
+        ?.textContent ?? ''
+    );
+  }
+
+  it('inherits by default and names what the app setting makes of it', async () => {
+    await renderWith(aProject(), 'author', vi.fn());
+
+    expect(choice('Inherit').getAttribute('aria-pressed')).toBe('true');
+    expect(groupText()).toContain(
+      'Inherit — each team’s choice, else Author from the app setting.',
+    );
+  });
+
+  it('presses the project’s own choice and words what it does', async () => {
+    await renderWith(aProject({ commitAttribution: 'author' }), 'off', vi.fn());
+
+    expect(choice('Author').getAttribute('aria-pressed')).toBe('true');
+    expect(choice('Inherit').getAttribute('aria-pressed')).toBe('false');
+    expect(groupText()).toContain(
+      'The member is the commit’s author; you stay the committer.',
+    );
+  });
+
+  it('writes the picked mode through the project’s update', async () => {
+    const updateProject = vi.fn().mockResolvedValue({});
+    await renderWith(aProject({ id: 'p1' }), 'coauthor', updateProject);
+
+    await act(async () => {
+      choice('Off').click();
+    });
+
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { commitAttribution: 'off' },
+    });
+  });
+
+  it('writes null, which is Inherit, and not the mode the app setting holds', async () => {
+    const updateProject = vi.fn().mockResolvedValue({});
+    await renderWith(
+      aProject({ id: 'p1', commitAttribution: 'off' }),
+      'coauthor',
+      updateProject,
+    );
+
+    await act(async () => {
+      choice('Inherit').click();
+    });
+
+    expect(updateProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      updateProjectDto: { commitAttribution: null },
+    });
+  });
+
+  it('writes nothing when the pressed choice is pressed again', async () => {
+    const updateProject = vi.fn().mockResolvedValue({});
+    await renderWith(aProject(), 'coauthor', updateProject);
+
+    await act(async () => {
+      choice('Inherit').click();
+    });
+
+    expect(updateProject).not.toHaveBeenCalled();
+  });
+});
+
 describe('ProjectsLibrary · before the list answers', () => {
   function draw(props: {
     projects: ProjectDto[] | null;

@@ -152,6 +152,7 @@ describe('the member a run’s picker shows', () => {
       },
       profileName: 'Personal',
       next: null,
+      slot: { member: 2, size: 3 },
     });
     expect(runMemberTargetOf(manager, 3, null, names).settings).toEqual({
       agent: 'codex',
@@ -190,5 +191,14 @@ describe('the member a run’s picker shows', () => {
       profileName: 'Work',
     });
     expect(runMemberTargetOf(manager, 2, 2, names).next).toBeNull();
+  });
+
+  it('places the member in its pool, slot 1 before any reading, and none without a pool', () => {
+    expect(runMemberTargetOf(manager, null, null, names).slot).toEqual({
+      member: 1,
+      size: 3,
+    });
+    const solo = { ...manager, pool: undefined } as unknown as TeamMember;
+    expect(runMemberTargetOf(solo, null, null, names).slot).toBeNull();
   });
 });

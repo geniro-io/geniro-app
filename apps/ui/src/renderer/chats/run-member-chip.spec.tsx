@@ -41,6 +41,7 @@ const LEAD: RunMemberSettingsTarget = {
   },
   profileName: 'Work',
   next: null,
+  slot: null,
 };
 
 function offerOf(over: Partial<MemberSettingsOffer> = {}): MemberSettingsOffer {
@@ -123,7 +124,21 @@ describe('RunMemberChip', () => {
     await render(offerOf({ targetOf: () => moving }));
 
     expect(props().settings?.model).toBe('opus');
-    expect(props().note).toBe('From its next turn: Personal · sonnet · low');
+    expect(props().note).toBe('Next turn: Personal · sonnet · low');
+  });
+
+  it('names the pool slot it runs on when no switch is pending, so the line is always there', async () => {
+    await render(
+      offerOf({ targetOf: () => ({ ...LEAD, slot: { member: 2, size: 3 } }) }),
+    );
+
+    expect(props().note).toBe('Pool slot 2 of 3');
+  });
+
+  it('draws no line for a member with no pool', async () => {
+    await render(offerOf());
+
+    expect(props().note).toBeUndefined();
   });
 
   it('applies a model picked in the popover for this run at once, with the member’s other settings', async () => {

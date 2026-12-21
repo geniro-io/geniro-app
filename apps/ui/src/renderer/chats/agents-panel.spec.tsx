@@ -607,6 +607,7 @@ describe('AgentsTab', () => {
         },
         profileName: null,
         next: null,
+        slot: null,
       }),
       apply: vi.fn(async () => true),
       agentsApi: null as unknown as DaemonApis['agents'],

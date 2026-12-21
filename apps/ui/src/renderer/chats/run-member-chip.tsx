@@ -137,9 +137,8 @@ export function RunMemberChip({
   }
   const next = target.next;
   const note =
-    next === null
-      ? undefined
-      : `From its next turn: ${[
+    next !== null
+      ? `Next turn: ${[
           next.profileName ?? next.settings.configDir ?? 'default profile',
           next.settings.agent === shown.agent
             ? (settings.models.find((entry) => entry.id === next.settings.model)
@@ -148,7 +147,10 @@ export function RunMemberChip({
           next.settings.effort,
         ]
           .filter((part): part is string => part !== null)
-          .join(' · ')}`;
+          .join(' · ')}`
+      : target.slot === null
+        ? undefined
+        : `Pool slot ${target.slot.member} of ${target.slot.size}`;
   return (
     <WhoChip
       target={shown.agent}

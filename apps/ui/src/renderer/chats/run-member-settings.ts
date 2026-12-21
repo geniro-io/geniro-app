@@ -39,6 +39,8 @@ export interface RunMemberSettingsTarget {
   profileName: string | null;
   /** The pool member its conversation moves to when its next turn starts; null when it stays. */
   next: { settings: MemberCliSettings; profileName: string | null } | null;
+  /** Which pool member it runs on, of how many; null for a member with no pool. */
+  slot: { member: number; size: number } | null;
 }
 
 /**
@@ -67,11 +69,13 @@ export function runMemberTargetOf(
         configDir === null ? null : (profileNames?.[configDir] ?? null),
     };
   };
+  const size = 1 + (member.pool?.length ?? 0);
   return {
     id: member.id,
     name: member.name ?? member.id,
     ...slotOf(slot),
     next: next === null || next === (slot ?? 1) ? null : slotOf(next),
+    slot: size > 1 ? { member: slot ?? 1, size } : null,
   };
 }
 

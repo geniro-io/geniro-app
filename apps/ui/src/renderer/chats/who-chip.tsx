@@ -163,7 +163,7 @@ export function WhoChip({
   oneLine?: boolean;
   /** Opens the same panel from an icon button named `label` instead of the chip. */
   trigger?: { icon: React.ReactNode; label: string; className?: string };
-  /** A line under the settings, e.g. what changes at the agent's next turn. */
+  /** One line under the settings, e.g. what changes at the agent's next turn; never wraps, so the panel keeps its height when it changes. */
   note?: string;
 }): React.JSX.Element {
   const identities = React.useContext(AgentIdentityContext);
@@ -382,7 +382,20 @@ export function WhoChip({
         (value) => modelSettingsPick(settings, value),
         settingsFirst ? undefined : whoText,
       ),
-      ...(note === undefined ? [] : [{ items: [], note }]),
+      ...(note === undefined
+        ? []
+        : [
+            {
+              items: [],
+              content: (
+                <div
+                  title={note}
+                  className="truncate px-[9px] pb-[6px] text-[12px]/[16px] text-muted-foreground">
+                  {note}
+                </div>
+              ),
+            },
+          ]),
     );
   }
   const panes: PanelPane[] =

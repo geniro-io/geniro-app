@@ -1957,6 +1957,12 @@ describe('Menu — escaping a clipping container', () => {
       );
     });
 
+    it('carries h-auto against the browser’s fit-content popover height', () => {
+      const floating = panel(renderFloating((menu) => menu));
+
+      expect(floating.className.split(/\s+/)).toContain('h-auto');
+    });
+
     it('lands over the dialog it was opened from', () => {
       renderFloating((menu) => (
         <Dialog open onClose={vi.fn()} title="Above">

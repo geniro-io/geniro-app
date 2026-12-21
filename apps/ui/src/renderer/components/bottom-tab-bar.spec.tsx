@@ -255,6 +255,50 @@ describe('BottomTabBar — typed input in an open window', () => {
     }
   });
 
+  it('takes back Leave without saving? once the window holding typed input closes, as when Back leaves its page', () => {
+    const close = vi.fn();
+    const onNavigate = vi.fn();
+    const unregister = registerOverlayCloser(close, () => true);
+    let unregistered = false;
+    try {
+      const el = render('chats', { onNavigate });
+      act(() => {
+        tabNamed(el, 'Tasks').click();
+      });
+      expect(document.body.textContent).toContain('Leave without saving?');
+
+      act(() => {
+        unregister();
+        unregistered = true;
+      });
+
+      expect(document.body.textContent).not.toContain('Leave without saving?');
+      expect(onNavigate).not.toHaveBeenCalled();
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      if (!unregistered) {
+        unregister();
+      }
+    }
+  });
+
+  it('keeps Leave without saving? while the window holding typed input stays open', () => {
+    const unregister = registerOverlayCloser(vi.fn(), () => true);
+    try {
+      const el = render('chats');
+      act(() => {
+        tabNamed(el, 'Tasks').click();
+      });
+      act(() => {
+        registerOverlayCloser(vi.fn())();
+      });
+
+      expect(document.body.textContent).toContain('Leave without saving?');
+    } finally {
+      unregister();
+    }
+  });
+
   it('keeps the window and the page on Keep editing', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();

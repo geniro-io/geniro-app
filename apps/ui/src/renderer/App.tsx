@@ -1375,6 +1375,35 @@ export function App(): React.JSX.Element {
   // failed may be fixed there (an agent's binary path, the inspector switch).
   const showStartup = handle === null && view !== 'settings';
 
+  const renderAlertStrip = (
+    connection: AlertStripConnection | null,
+  ): React.JSX.Element => (
+    <AlertStrip
+      connection={connection}
+      alerts={resourceAlerts.alerts}
+      agentName={agentName}
+      stoppingId={resourceAlerts.stoppingId}
+      error={resourceAlerts.error}
+      onOpenProcesses={(runId) => {
+        setThreadRequest(runId);
+        setProcessesRequest(runId);
+        setView('chats');
+      }}
+      onStop={(alertId) => void resourceAlerts.stop(alertId)}
+      onDismiss={resourceAlerts.dismiss}
+      onOpenStorage={
+        remote
+          ? undefined
+          : () => {
+              setSettingsSection('storage');
+              setSettingsSectionOpen(true);
+              setView('settings');
+            }
+      }
+      wrap={remote}
+    />
+  );
+
   if (phase === 'onboarding') {
     return (
       <>
@@ -1483,32 +1512,9 @@ export function App(): React.JSX.Element {
                         }
                       />
                     )}
-                    {showStartup ? null : (
-                      <AlertStrip
-                        connection={daemonConnection}
-                        alerts={resourceAlerts.alerts}
-                        agentName={agentName}
-                        stoppingId={resourceAlerts.stoppingId}
-                        error={resourceAlerts.error}
-                        onOpenProcesses={(runId) => {
-                          setThreadRequest(runId);
-                          setProcessesRequest(runId);
-                          setView('chats');
-                        }}
-                        onStop={(alertId) => void resourceAlerts.stop(alertId)}
-                        onDismiss={resourceAlerts.dismiss}
-                        onOpenStorage={
-                          remote
-                            ? undefined
-                            : () => {
-                                setSettingsSection('storage');
-                                setSettingsSectionOpen(true);
-                                setView('settings');
-                              }
-                        }
-                        wrap={remote}
-                      />
-                    )}
+                    {showStartup || daemonConnection !== null
+                      ? null
+                      : renderAlertStrip(null)}
                     {offerOpen &&
                     !showStartup &&
                     practice.practice.startedAt === null &&
@@ -1539,6 +1545,13 @@ export function App(): React.JSX.Element {
                       <main
                         data-focus-home=""
                         className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background outline-none sm:rounded-tl-card">
+                        {showStartup || daemonConnection === null ? null : (
+                          <div
+                            data-slot="alert-strip-float"
+                            className="absolute inset-x-0 top-0 z-20 bg-background">
+                            {renderAlertStrip(daemonConnection)}
+                          </div>
+                        )}
                         <TaskOpenContext.Provider value={openTaskFromTitleBar}>
                           {/* Above every view, because every view is made of daemon calls: a
             failure here explains an empty chat list, a Send that does nothing

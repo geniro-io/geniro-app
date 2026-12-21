@@ -2106,7 +2106,7 @@ describe('App — the connection banner’s Retry', () => {
     );
   });
 
-  it('draws the connection line above the columns, with Retry, and no title bar in a browser', async () => {
+  it('draws the connection line over the page, with Retry, so no column moves, and no title bar in a browser', async () => {
     window.geniro = createPreloadStub({
       ensureDaemon: () => Promise.resolve(HANDLE),
     });
@@ -2129,10 +2129,9 @@ describe('App — the connection banner’s Retry', () => {
       (button) => button.textContent?.trim() === 'Retry',
     );
     expect(retry).toBeDefined();
-    expect(
-      strip!.compareDocumentPosition(container.querySelector('main')!) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    const floating = strip!.closest('[data-slot="alert-strip-float"]');
+    expect(floating?.classList.contains('absolute')).toBe(true);
+    expect(container.querySelector('main')!.contains(floating)).toBe(true);
     expect(container.querySelector('[data-slot="titlebar"]')).toBeNull();
   });
 

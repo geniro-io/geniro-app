@@ -129,6 +129,27 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
     return row?.handle ?? null;
   }
 
+  /** The live or proposed documents in `placeKeys` whose body is `body`, nearest key first. */
+  async sameBodyIn(
+    placeKeys: readonly string[],
+    body: string,
+    em: EntityManager = this.em,
+  ): Promise<KnowledgeHead[]> {
+    const rows = await this.database(em)
+      .selectFrom('knowledge_documents')
+      .select(HEAD_COLUMNS)
+      .where('deleted_at', 'is', null)
+      .where('status', 'in', ['active', 'proposed'])
+      .where('place_key', 'in', [...placeKeys])
+      .where('body', 'in', [...new Set([body, body.trim()])])
+      .execute();
+    return rows
+      .map(toHead)
+      .sort(
+        (a, b) => placeKeys.indexOf(a.placeKey) - placeKeys.indexOf(b.placeKey),
+      );
+  }
+
   async activitySince(since: Date) {
     const active = { status: 'active' as const };
     const repo = this.getRepo(this.em.fork());

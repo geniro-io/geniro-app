@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -94,6 +94,7 @@ function setup(
   const memory = { enabled: memoryOn } as MemoryService;
   const written: { kind: string; payload: unknown }[] = [];
   const checked: { runId: string; maxSeq: number }[] = [];
+  const projectFolders = new Set<string>();
   const reports = new AnalysisReportsService(
     { fork: () => ({}) } as unknown as EntityManager,
     {
@@ -132,7 +133,9 @@ function setup(
       cardPullRequests: () => Promise.resolve(new Map()),
       analysedTeamOf: () => Promise.resolve({ slug: 'dev-team' }),
     } as unknown as ThreadReaderService,
-    {} as ProjectScopeService,
+    {
+      liveFolders: () => Promise.resolve(projectFolders),
+    } as unknown as ProjectScopeService,
     knowledge as KnowledgeService,
   );
   const analysis = new AnalysisBroker();
@@ -190,7 +193,7 @@ function setup(
       context,
     );
   const description = () => tool.list(CONTEXT)[0]?.description ?? '';
-  return { report, description, written, checked };
+  return { report, description, written, checked, projectFolders };
 }
 
 describe('ReportRecommendationsTool — knowledge items', () => {
@@ -342,7 +345,9 @@ describe('ReportRecommendationsTool — knowledge items', () => {
     await expect(
       refusalOf([{ ...item('R-1'), movesWith: 'K-1' }, adding]),
     ).resolves.toMatchObject({
-      text: expect.stringContaining('only a knowledge item'),
+      text: expect.stringContaining(
+        'R-1: movesWith goes on a knowledge item (K-…), or on the project or overlay item',
+      ),
     });
   });
 });
@@ -647,11 +652,12 @@ describe('ReportRecommendationsTool', () => {
     expect(written).toHaveLength(1);
   });
 
-  it('files an external item only for a repository root that exists', async () => {
-    const { report, written } = setup('dev-team');
-    const plain = mkdtempSync(join(tmpdir(), 'external-plain-'));
+  it('files an external item only for the folder of a local project', async () => {
+    const { report, written, projectFolders } = setup('dev-team');
+    const project = mkdtempSync(join(tmpdir(), 'external-project-'));
     const repository = mkdtempSync(join(tmpdir(), 'external-repo-'));
     mkdirSync(join(repository, '.git'));
+    projectFolders.add(realpathSync(project));
     const external = (location: string) => ({
       ...item('R-1'),
       id: 'X-1',
@@ -660,20 +666,24 @@ describe('ReportRecommendationsTool', () => {
     });
 
     try {
-      for (const location of [plain, join(plain, 'gone'), 'relative/folder']) {
+      for (const location of [
+        repository,
+        join(project, 'gone'),
+        'relative/folder',
+      ]) {
         const refused = await report({ items: [external(location)] });
         expect(refused.content[0]!.text).toContain(
-          'location must be the absolute root folder',
+          'location must be the folder of a local project',
         );
       }
       expect(written).toEqual([]);
 
-      const filed = await report({ items: [external(repository)] });
+      const filed = await report({ items: [external(project)] });
 
       expect(filed.isError).toBe(false);
       expect(written).toHaveLength(1);
     } finally {
-      rmSync(plain, { recursive: true, force: true });
+      rmSync(project, { recursive: true, force: true });
       rmSync(repository, { recursive: true, force: true });
     }
   });

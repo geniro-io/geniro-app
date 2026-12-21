@@ -118,10 +118,11 @@ export class KnowledgeSaveTool extends KnowledgeMcpTool {
     }
     const outcome = await this.knowledge.save(actor, read.query, place, {
       teamOnly,
+      elsewhere: elsewhere === true,
     });
     return this.masked(
       knowledgeSaveResultText(outcome, elsewhere === true),
-      outcome.kind === 'refused',
+      outcome.kind === 'refused' || outcome.kind === 'duplicate',
     );
   }
 }

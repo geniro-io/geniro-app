@@ -117,7 +117,14 @@ export interface KnowledgeDocLine {
   reviewed: boolean | null;
 }
 
-type SaveOutcome = 'saved' | 'proposed' | 'stale' | 'refused';
+type SaveOutcome =
+  | 'saved'
+  | 'proposed'
+  | 'existing'
+  | 'existingProposed'
+  | 'pendingChange'
+  | 'stale'
+  | 'refused';
 
 /** What a knowledge tool call said and got back, read off its untyped payloads. */
 export type KnowledgeToolEntry = KnowledgeToolKind & {
@@ -171,6 +178,9 @@ const READ_REV = /^- \S+ \(rev (\d+),/m;
 const SAVED = /^Saved `([^`]+)` at rev \d+\./;
 const PROPOSED = /^Proposed (a new document|a change to) `([^`]+)`:/;
 const SAVE_STALE = /^Not saved: `([^`]+)` is at rev \d+ now\./;
+const SAVE_EXISTING =
+  /^Already (saved|proposed): (the same change to )?`([^`]+)`/;
+const SAVE_DUPLICATE = /^Not saved: `([^`]+)` in .+ already holds this text,/;
 
 /** A string argument, trimmed; null when it is absent or blank. */
 /** The text before its first blank line: a read's header, never its body. */
@@ -317,6 +327,29 @@ function saveReadingOf(text: string | null, failed: boolean): SaveReading {
         created: proposed[1] === 'a new document',
       };
     }
+    const existing = SAVE_EXISTING.exec(text);
+    if (existing !== null) {
+      return {
+        ...none,
+        outcome:
+          existing[2] !== undefined
+            ? 'pendingChange'
+            : existing[1] === 'proposed'
+              ? 'existingProposed'
+              : 'existing',
+        named: existing[3] ?? null,
+      };
+    }
+  }
+  const duplicate = SAVE_DUPLICATE.exec(text);
+  if (duplicate !== null) {
+    const named = duplicate[1] ?? null;
+    return {
+      ...none,
+      outcome: 'refused',
+      named,
+      note: named === null ? null : `already in ${named}`,
+    };
   }
   const stale = SAVE_STALE.exec(text);
   if (stale !== null) {
@@ -334,14 +367,21 @@ function saveEntry(
   failed: boolean,
 ): KnowledgeToolEntry | null {
   const argHandle = textArg(args, 'handle');
-  const title = textArg(args, 'title');
-  if (argHandle === null && title === null) {
+  const sentTitle = textArg(args, 'title');
+  if (argHandle === null && sentTitle === null) {
     return null;
   }
-  const whenToRead = textArg(args, 'whenToRead');
   const reading = saveReadingOf(text, failed);
   const handle = reading.named ?? argHandle;
-  const filed = reading.outcome === 'saved' || reading.outcome === 'proposed';
+  const sent = !nothingNewWritten(reading.outcome);
+  const title = sent ? sentTitle : null;
+  const whenToRead = sent ? textArg(args, 'whenToRead') : null;
+  const filed =
+    reading.outcome === 'saved' ||
+    reading.outcome === 'proposed' ||
+    reading.outcome === 'existing' ||
+    reading.outcome === 'existingProposed' ||
+    reading.outcome === 'pendingChange';
   return {
     tool: 'knowledge_save',
     handle,
@@ -441,6 +481,15 @@ function saveLabel(entry: SaveEntry, running: boolean): string {
       ? `Proposed ${entry.handle}`
       : `Proposed a change to ${entry.handle}`;
   }
+  if (entry.outcome === 'existing' && entry.handle !== null) {
+    return `Already in ${entry.handle}`;
+  }
+  if (entry.outcome === 'existingProposed' && entry.handle !== null) {
+    return `Already proposed as ${entry.handle}`;
+  }
+  if (entry.outcome === 'pendingChange' && entry.handle !== null) {
+    return `Change already proposed for ${entry.handle}`;
+  }
   if (entry.outcome === 'stale' || entry.outcome === 'refused') {
     return 'Knowledge not saved';
   }
@@ -467,27 +516,39 @@ function actionLabel(entry: KnowledgeToolEntry, running: boolean): string {
   }
 }
 
-function SaveOutcomeTag({
-  entry,
-}: {
-  entry: SaveEntry;
-}): React.JSX.Element | null {
-  const text =
-    entry.outcome === 'stale'
-      ? 'changed since it was read'
-      : entry.outcome === 'refused'
-        ? (entry.note ?? 'refused')
-        : entry.outcome === 'proposed'
-          ? 'waits for review'
-          : null;
+function nothingNewWritten(outcome: SaveOutcome | null): boolean {
+  return (
+    outcome === 'existing' ||
+    outcome === 'existingProposed' ||
+    outcome === 'pendingChange'
+  );
+}
+
+function saveResultText(entry: SaveEntry): string | null {
+  if (entry.outcome === 'stale') {
+    return 'changed since it was read';
+  }
+  if (entry.outcome === 'proposed') {
+    return 'waits for review';
+  }
+  return nothingNewWritten(entry.outcome) ? 'nothing new written' : null;
+}
+
+function SaveResult({ entry }: { entry: SaveEntry }): React.JSX.Element | null {
+  const text = saveResultText(entry);
   if (text === null) {
     return null;
   }
-  const refused = entry.outcome === 'stale' || entry.outcome === 'refused';
   return (
     <>
-      {entry.title === null ? null : <Dot />}
-      <span className={cn(refused ? 'text-destructive' : 'text-warning')}>
+      {' '}
+      <span aria-hidden="true" className="text-muted-foreground/60">
+        ·
+      </span>{' '}
+      <span
+        className={cn(
+          entry.outcome === 'stale' ? 'text-destructive' : 'text-warning',
+        )}>
         {text}
       </span>
     </>
@@ -503,10 +564,7 @@ function hasDetail(entry: KnowledgeToolEntry): boolean {
     case 'knowledge_read':
       return true;
     case 'knowledge_save':
-      return (
-        entry.title !== null ||
-        (entry.outcome !== null && entry.outcome !== 'saved')
-      );
+      return entry.title !== null || entry.outcome === 'refused';
   }
 }
 
@@ -565,7 +623,14 @@ function Detail({
               {entry.title}
             </span>
           )}
-          <SaveOutcomeTag entry={entry} />
+          {entry.outcome === 'refused' ? (
+            <>
+              {entry.title === null ? null : <Dot />}
+              <span className="text-destructive">
+                {entry.note ?? 'refused'}
+              </span>
+            </>
+          ) : null}
         </>
       );
   }
@@ -774,11 +839,21 @@ export function KnowledgeToolRow({
     'data-role': 'knowledge-tool',
     'data-knowledge-tool': entry.tool,
     wrapOnPhone: status === 'error',
+    result:
+      entry.tool === 'knowledge_save' &&
+      !running &&
+      saveResultText(entry) !== null ? (
+        <SaveResult entry={entry} />
+      ) : undefined,
   };
   const time = entry.at ?? null;
   if (documents.length === 0 && !searchesItself) {
     return (
-      <EventRow icon={<Icon aria-hidden="true" />} time={time} {...rowProps}>
+      <EventRow
+        icon={<Icon aria-hidden="true" />}
+        time={time}
+        wraps={entry.tool === 'knowledge_save' && entry.outcome === 'refused'}
+        {...rowProps}>
         {words}
       </EventRow>
     );

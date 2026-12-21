@@ -21,6 +21,7 @@ import {
 
 import { GENIRO_ORM_RUNTIME } from '../../../db/sqlite.driver';
 import type { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { ProjectInstructionChangeDao } from '../../projects/dao/project-instruction-change.dao';
 import { member, teamOf } from '../../teams/__tests__/team-builders';
 import { TeamChangeLogDao } from '../../teams/dao/team-change-log.dao';
 import { TeamChangeLogEntry } from '../../teams/entity/team-change-log-entry.entity';
@@ -81,7 +82,10 @@ describe('TeamVersionsService (in-memory sqlite)', () => {
     activityDao = new UsageActivityDao(em);
     usageDao = new UsageEventDao(em);
     versionDao = new TeamVersionDao(em);
-    changeLog = new TeamChangeLogService(new TeamChangeLogDao(em));
+    changeLog = new TeamChangeLogService(
+      new TeamChangeLogDao(em),
+      new ProjectInstructionChangeDao(em),
+    );
     get = vi.fn(async () => ({ slug: 'dev-team', team: graph, hash: 'h' }));
     service = new TeamVersionsService(
       em,

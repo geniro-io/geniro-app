@@ -9,8 +9,8 @@ import type {
 import type { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import {
   kilobytes,
+  knowledgePlaceWords,
   placeKeysOf,
-  placeOfKey,
 } from '../../knowledge/utils/knowledge-text';
 import type { RunPlace } from '../../projects/projects.types';
 import type {
@@ -148,15 +148,6 @@ export abstract class KnowledgeMcpTool extends BaseMcpTool {
   protected masked(text: string, isError = false): McpToolResult {
     return this.text(redactSecrets(text), isError);
   }
-}
-
-/** A place as a result names it: "team `dev`", "project `p1`", "Global". */
-export function knowledgePlaceWords(placeKey: string): string {
-  const place = placeOfKey(placeKey);
-  if (place?.projectId) {
-    return `project \`${place.projectId}\``;
-  }
-  return place?.teamSlug ? `team \`${place.teamSlug}\`` : 'Global';
 }
 
 /** Where a call that named a place looked, nearest first. */

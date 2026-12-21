@@ -1,3 +1,5 @@
+import type { FailureRetry } from './failure-retry';
+
 /** How long an error signature is kept. */
 const SIGNATURE_CHARS = 120;
 
@@ -186,7 +188,7 @@ export interface FailureGroup {
   firstAt: string;
   lastAt: string;
   /** At most {@link FAILURE_GROUP_EXAMPLES} of its calls, from as many threads as it has. */
-  examples: { runId: string; seq: number }[];
+  examples: { runId: string; seq: number; retry?: FailureRetry | null }[];
   /** The first call's error text, clipped, naming the row that holds it whole. */
   error: string;
   rootTool?: string | null;

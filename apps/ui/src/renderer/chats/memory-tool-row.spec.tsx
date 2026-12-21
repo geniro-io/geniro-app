@@ -329,6 +329,12 @@ describe('memory_save', () => {
       ),
     );
     expect(line()).toBe('Saved to memory — m12 · Use pnpm · waits for review');
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.trim()).toBe('· waits for review');
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.textContent,
+    ).not.toContain('waits for review');
   });
 
   it('says a near-duplicate was not saved and links no handle for it', () => {
@@ -350,7 +356,35 @@ describe('memory_save', () => {
     expect(line()).toBe(
       'Memory not saved — Use pnpm · near-duplicate of an existing entry',
     );
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.trim()).toBe(
+      '· near-duplicate of an existing entry',
+    );
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
     expect(trigger()?.getAttribute('aria-label')).toBe('Memory not saved: m7');
+  });
+
+  it('moves a wrapping row’s result under its words on a phone, so the words keep the width', () => {
+    draw(
+      pair(
+        'memory_save',
+        { title: 'Use pnpm', body: 'b' },
+        {
+          text: [
+            PREFACE,
+            HIT('m7', 'Use pnpm for installs'),
+            'Not saved: this looks like a note memory already has. Update one of them.',
+          ].join('\n'),
+          isError: true,
+        },
+      ),
+      { status: 'error', open: () => {} },
+    );
+    const words = container.querySelector('[data-slot="event-row-words"]');
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(words?.contains(result ?? null)).toBe(true);
+    expect(words?.className).toContain('max-sm:flex-wrap');
+    expect(result?.className).toContain('max-sm:whitespace-normal');
   });
 
   it('says a refusal and quotes its reason', () => {
@@ -368,6 +402,9 @@ describe('memory_save', () => {
     expect(line()).toBe(
       'Memory not saved — Key · the body looks like it holds a credential.',
     );
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.className.split(' '),
+    ).toContain('whitespace-normal');
   });
 
   it('says which argument a validation refusal found wrong, not the bracket its list opens with', () => {

@@ -1,3 +1,7 @@
+import { mkdtempSync, realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import {
   defineConfig,
   MikroORM,
@@ -40,6 +44,7 @@ import type {
   AnalysedTeam,
   AnalysisSource,
   PullRequestLifecycle,
+  RecommendationItem,
   RecommendationsTeamPopulation,
 } from '../chat.types';
 import { AgentFlagDao } from '../dao/agent-flag.dao';
@@ -49,9 +54,11 @@ import { NodeStateDao } from '../dao/node-state.dao';
 import { RunDao } from '../dao/run.dao';
 import { WallTurnDao } from '../dao/wall-turn.dao';
 import { systemAnalysisTurn } from '../utils/analysed-runs';
+import { ReadTimeSpent } from '../utils/before-deadline';
 import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { toolCallHandBackMs } from '../utils/tool-call-hand-back';
 import type { AgentAdapterRegistry } from './agent-adapter.registry';
+import { checkItems, isProjectFolder } from './analysis-reports.service';
 import { ChatWaterfallService } from './chat-waterfall.service';
 import type { HeldWorkService } from './held-work.service';
 import type { ItemCallIndexService } from './item-call-index.service';
@@ -400,6 +407,143 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       ).toEqual([
         ['p-billing', ['source']],
         ['p-ledger', ['other']],
+      ]);
+    });
+
+    it('lists every live project under localProjects, the analysed one marked, a deleted one left out and a long description clipped', async () => {
+      await bindSource({ instructions: 'Use pnpm.' }, null);
+      const fork = orm.em.fork();
+      fork.persist(
+        Object.assign(new Project(), {
+          id: 'p-ledger',
+          name: 'Ledger',
+          folder: '/tmp/ledger',
+          taskKey: 'LED',
+          description: 'L'.repeat(400),
+        }),
+      );
+      fork.persist(
+        Object.assign(new Project(), {
+          id: 'p-gone',
+          name: 'Gone',
+          folder: '/tmp/gone',
+          taskKey: 'GON',
+          deletedAt: new Date(T0),
+        }),
+      );
+      await fork.flush();
+
+      const answer = await reader.read(
+        { sourceRunId: 'source', snapshotSeq: 0, sourceWorking: false },
+        { view: 'project' },
+      );
+
+      expect(answer.localProjects).toEqual([
+        {
+          projectId: 'p-billing',
+          key: 'BIL',
+          name: 'Billing',
+          folder: '/tmp/project',
+          description: null,
+          analysed: true,
+        },
+        {
+          projectId: 'p-ledger',
+          key: 'LED',
+          name: 'Ledger',
+          folder: '/tmp/ledger',
+          description: `${'L'.repeat(300)}… [list_projects project=p-ledger]`,
+        },
+      ]);
+      expect(answer).not.toHaveProperty('localProjectsLeftOut');
+      expect(answer.next).toContain(
+        '`localProjects` is every project on this Mac',
+      );
+    });
+
+    it('lists localProjects when the runs belong to no project, past 40 counting the rest', async () => {
+      const fork = orm.em.fork();
+      for (let at = 0; at < 42; at += 1) {
+        fork.persist(
+          Object.assign(new Project(), {
+            id: `p-${at}`,
+            name: `Project ${at}`,
+            folder: `/tmp/many/${at}`,
+            taskKey: `K${at}`,
+          }),
+        );
+      }
+      await fork.flush();
+
+      const answer = await reader.read(
+        { sourceRunId: 'source', snapshotSeq: 0, sourceWorking: false },
+        { view: 'project' },
+      );
+
+      expect(answer.projects).toEqual([]);
+      expect(answer.localProjects).toHaveLength(40);
+      expect(answer.localProjectsLeftOut).toBe(2);
+      expect(
+        (answer.localProjects as Record<string, unknown>[]).some(
+          (project) => 'analysed' in project,
+        ),
+      ).toBe(false);
+    });
+
+    it('lists the folders an external item may name: one from localProjects passes checkItems, any other is refused', async () => {
+      const listed = realpathSync(mkdtempSync(join(tmpdir(), 'listed-')));
+      const unlisted = realpathSync(mkdtempSync(join(tmpdir(), 'unlisted-')));
+      const fork = orm.em.fork();
+      fork.persist(
+        Object.assign(new Project(), {
+          id: 'p-tool',
+          name: 'Tool',
+          folder: listed,
+          taskKey: 'TOO',
+          description: 'The CLI the runs call.',
+        }),
+      );
+      await fork.flush();
+      const scope = new ProjectScopeService(
+        orm.em.fork(),
+        new TaskDao(orm.em.fork()),
+        new ProjectDao(orm.em.fork()),
+        {} as ProjectRootsService,
+      );
+
+      const answer = await reader.read(
+        { sourceRunId: 'source', snapshotSeq: 0, sourceWorking: false },
+        { view: 'project' },
+      );
+      const folder = (answer.localProjects as { folder: string }[])[0]!.folder;
+      const external = (location: string) =>
+        ({
+          id: 'X-1',
+          target: 'external',
+          kind: 'code',
+          title: 'Fix the tool',
+          territory: 'process',
+          change: 'Make the tool check its input.',
+          location,
+          evidence: [],
+        }) as unknown as RecommendationItem;
+      const locationProblems = async (location: string) =>
+        checkItems(
+          { hotspots: [], items: [external(location)] },
+          'chat',
+          true,
+          new Set(),
+          new Set(),
+          false,
+          isProjectFolder(await scope.liveFolders()),
+        ).filter((problem) => problem.startsWith('X-1: location'));
+
+      expect(folder).toBe(listed);
+      expect(await locationProblems(folder)).toEqual([]);
+      expect(await locationProblems(unlisted)).toEqual([
+        expect.stringContaining(
+          'find the project that holds that program or tool under `localProjects` in view=project and send its `folder`',
+        ),
       ]);
     });
 
@@ -4552,15 +4696,139 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       ]);
       expect((answer.groups as Record<string, unknown>[])[0]!.examples).toEqual(
         [
-          { runId: 'source', seq: 2 },
-          { runId: 'second', seq: 1 },
-          { runId: 'source', seq: 4 },
+          {
+            runId: 'source',
+            seq: 2,
+            retry: { seq: 4, failed: true, dropped: [], added: [] },
+          },
+          { runId: 'second', seq: 1, retry: null },
+          { runId: 'source', seq: 4, retry: null },
         ],
       );
       expect(answer.byTool).toEqual([
         { tool: 'Bash', failed: 3, groups: 1 },
         { tool: 'mcp__geniro__memory_read', failed: 1, groups: 1 },
       ]);
+    });
+
+    describe("each example's retry", () => {
+      async function call(
+        seq: number,
+        input: Record<string, unknown>,
+        outcome: { error: string } | { result: string },
+        memberId: string | null = null,
+      ): Promise<void> {
+        const fork = orm.em.fork();
+        for (const [at, kind, payload] of [
+          [seq, 'tool_call', { id: `e${seq}`, name: 'Edit', input }],
+          [
+            seq + 1,
+            'tool_result',
+            'error' in outcome
+              ? { id: `e${seq}`, result: outcome.error, isError: true }
+              : { id: `e${seq}`, result: outcome.result },
+          ],
+        ] as const) {
+          const when = new Date(T0 + at * 1000);
+          fork.create(Item, {
+            runId: 'source',
+            seq: at,
+            kind,
+            memberId,
+            payload: JSON.stringify(payload),
+            createdAt: when,
+            updatedAt: when,
+          });
+        }
+        await fork.flush();
+      }
+
+      const editGroup = async () =>
+        (
+          (await reader.read(TURN(), { view: 'failures', runId: 'source' }))
+            .groups as {
+            tool: string;
+            examples: Record<string, unknown>[];
+          }[]
+        ).find((group) => group.tool === 'Edit')!;
+
+      it('names the keys a retry in the same turn left out and sent anew, never their values', async () => {
+        await call(
+          12,
+          { a: 'kept', pr: 'value-of-pr' },
+          { error: 'refused: too long' },
+        );
+        await call(
+          14,
+          { a: 'kept', summary: 'value-of-summary' },
+          { result: 'ok' },
+        );
+
+        const answer = await reader.read(TURN(), {
+          view: 'failures',
+          runId: 'source',
+        });
+        const group = (
+          answer.groups as { tool: string; examples: unknown[] }[]
+        ).find((entry) => entry.tool === 'Edit')!;
+
+        expect(group.examples).toEqual([
+          {
+            runId: 'source',
+            seq: 12,
+            retry: {
+              seq: 14,
+              failed: false,
+              dropped: ['pr'],
+              added: ['summary'],
+            },
+          },
+        ]);
+        expect(JSON.stringify(answer)).not.toContain('value-of-pr');
+        expect(JSON.stringify(answer)).not.toContain('value-of-summary');
+      });
+
+      it('marks a retry that failed too', async () => {
+        await call(12, { a: 1 }, { error: 'refused: too long' });
+        await call(14, { a: 2 }, { error: 'refused: too long' });
+
+        expect((await editGroup()).examples[0]!.retry).toEqual({
+          seq: 14,
+          failed: true,
+          dropped: [],
+          added: [],
+        });
+      });
+
+      it('reads a call of the tool only in the next turn as no retry', async () => {
+        await call(12, { a: 1, pr: 2 }, { error: 'refused: too long' });
+        await row('source', 14, 'turn_complete', { usage: { durationMs: 1 } });
+        await call(15, { a: 1 }, { result: 'ok' });
+
+        expect((await editGroup()).examples[0]!.retry).toBeNull();
+      });
+
+      it("never reads another member's call of the tool as the retry", async () => {
+        await call(
+          12,
+          { a: 1, pr: 2 },
+          { error: 'refused: too long' },
+          'builder',
+        );
+        await call(14, { a: 1 }, { result: 'ok' }, 'reviewer');
+
+        expect((await editGroup()).examples[0]!.retry).toBeNull();
+      });
+
+      it('leaves retry out when the read ran out of time, rather than calling it none', async () => {
+        await call(12, { a: 1, pr: 2 }, { error: 'refused: too long' });
+        await call(14, { a: 1 }, { result: 'ok' });
+        vi.spyOn(itemDao, 'turnEndingsAfter').mockRejectedValueOnce(
+          new ReadTimeSpent(),
+        );
+
+        expect((await editGroup()).examples[0]).not.toHaveProperty('retry');
+      });
     });
 
     it('signs a script by what it ended in, naming the refused call it handed on and its code, and a script error as its own', async () => {
@@ -4629,6 +4897,11 @@ describe('ThreadReaderService (in-memory sqlite)', () => {
       expect(groups.find((group) => group.tool === 'Bash')).not.toHaveProperty(
         'rootTool',
       );
+      for (const group of ofExecute) {
+        for (const example of group.examples as Record<string, unknown>[]) {
+          expect(example).not.toHaveProperty('retry');
+        }
+      }
     });
 
     it('keeps the root tool of a script failure when the failures are narrowed to execute, and keeps two causes with the same words apart', async () => {

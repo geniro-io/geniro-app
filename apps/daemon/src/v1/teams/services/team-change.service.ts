@@ -18,6 +18,7 @@ import {
   moveOrderRefusal,
   newestWritableApply,
   readCard,
+  ruleMoveRefusal,
   unappliedRefusal,
 } from '../../agents/utils/recommendations-card';
 import { sizedUserInstructionFiles } from '../../agents/utils/user-instruction-files';
@@ -36,6 +37,10 @@ import {
 } from '../utils/card-edits';
 import { firstLineOf } from '../utils/config-dir-redaction';
 import { editTeam, TEAM_FILE_EDIT_COPY } from '../utils/edit-team';
+import {
+  unknownOverlayKeysOf,
+  unknownOverlayKeysRefusal,
+} from '../utils/overlay-change-keys';
 import { backUpTeam, readTeamSource } from '../utils/team-backup';
 import { diffTeams } from '../utils/team-diff';
 import type { TeamEdit } from '../utils/team-edits';
@@ -47,6 +52,7 @@ import {
   type InstructionSizesInput,
   InstructionSizesService,
 } from './instruction-sizes.service';
+import { RuleMoveCheckService } from './rule-move-check.service';
 import { TeamChangeLogService } from './team-change-log.service';
 import { TeamOverlayService } from './team-overlay.service';
 import { TeamStoreService } from './team-store.service';
@@ -190,6 +196,7 @@ export class TeamChangeService {
     private overlays: TeamOverlayService,
     private freshSessionBases: FreshSessionBaseService,
     private cliProfiles: CliProfilesService,
+    private readonly ruleMoves: RuleMoveCheckService,
     @Optional() private knowledge?: KnowledgeService,
   ) {
     this.store = budgetedReads(store);
@@ -334,6 +341,13 @@ export class TeamChangeService {
         card === null
           ? 'the card these items were filed on can no longer be read'
           : `${elsewhere.map((item) => item.id).join(', ')} ${elsewhere.length === 1 ? 'is' : 'are'} about another project's overlay`,
+      );
+    }
+    const unknownKeys = unknownOverlayKeysOf(change.overlay);
+    if (unknownKeys.length > 0) {
+      return refuse(
+        'OVERLAY_UNKNOWN_KEYS',
+        unknownOverlayKeysRefusal('overlay', unknownKeys),
       );
     }
     const current = await this.readCurrent(change.slug);
@@ -910,6 +924,14 @@ export class TeamChangeService {
         authority.ids,
         this.em.fork(),
         this.knowledge,
+      )) ??
+      (await ruleMoveRefusal(
+        this.itemDao,
+        authority.analysisRunId,
+        apply,
+        authority.ids,
+        this.em.fork(),
+        this.ruleMoves.for('analysis'),
       ));
     return refusal === null ? null : refuse(refusal.error, refusal.message);
   }

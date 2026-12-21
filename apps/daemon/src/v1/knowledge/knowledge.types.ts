@@ -304,6 +304,7 @@ export const KNOWLEDGE_REFUSAL_CODES = [
   'NO_TEAM',
   'PROPOSAL_STALE',
   'TOO_MANY_PROPOSALS',
+  'DUPLICATE_DOCUMENT',
 ] as const;
 export type KnowledgeRefusalCode = (typeof KNOWLEDGE_REFUSAL_CODES)[number];
 
@@ -318,14 +319,43 @@ export interface KnowledgeRefusal {
  * it was, so an agent is told nothing changed yet.
  */
 export type KnowledgeSaveOutcome =
-  | { kind: 'applied'; document: KnowledgeDocumentDto; created: boolean }
-  | { kind: 'proposed'; document: KnowledgeHeadDto; created: boolean }
+  | {
+      kind: 'applied';
+      document: KnowledgeDocumentDto;
+      created: boolean;
+      sameText?: KnowledgeHeadDto[];
+      sameTitle?: KnowledgeHeadDto[];
+    }
+  | {
+      kind: 'proposed';
+      document: KnowledgeHeadDto;
+      created: boolean;
+      sameText?: KnowledgeHeadDto[];
+      sameTitle?: KnowledgeHeadDto[];
+    }
   | { kind: 'stale'; current: KnowledgeDocumentDto }
+  | KnowledgeCopyOutcome
   | KnowledgeRefusal;
+
+/**
+ * A write that found its text already there, so nothing was written:
+ * `existing` holds it in the place asked for, `duplicate` where that place's
+ * readers already see it, `pending` the same change already waits on review.
+ */
+export type KnowledgeCopyOutcome =
+  | { kind: 'existing'; document: KnowledgeHeadDto }
+  | { kind: 'duplicate'; document: KnowledgeHeadDto }
+  | { kind: 'pending'; document: KnowledgeHeadDto };
+
+/** A write that went through to a row or was refused: never a copy found first. */
+export type KnowledgeWriteOutcome = Exclude<
+  KnowledgeSaveOutcome,
+  KnowledgeCopyOutcome
+>;
 
 /** What writing a recommendation came to. */
 export type KnowledgeItemOutcome =
-  KnowledgeSaveOutcome | { kind: 'archived'; document: KnowledgeHeadDto };
+  KnowledgeWriteOutcome | { kind: 'archived'; document: KnowledgeHeadDto };
 
 export type KnowledgeRead =
   | { kind: 'found'; document: KnowledgeDocumentDto }

@@ -27,6 +27,7 @@ import {
   type AnalysisSpanKind,
   type DigestToolUsage,
   type FoldedRun,
+  HOST_EXECUTE_TOOL,
   type ReadAnalyzedThreadArgs,
   type RecommendationsTeamPopulation,
   type RunFold,
@@ -37,6 +38,7 @@ import {
   type TeamVersionIndex,
   type TeamVersionIndexReader,
   ThreadOutcomePayloadSchema,
+  type ToolSpan,
 } from '../chat.types';
 import { AgentFlagDao } from '../dao/agent-flag.dao';
 import { GoalDao } from '../dao/goal.dao';
@@ -50,6 +52,7 @@ import {
   beforeDeadline,
   budgetedReads,
   pastDeadline,
+  ReadTimeSpent,
   RUN_OUT_OF_TIME,
 } from '../utils/before-deadline';
 import { callWorkedMsByStart } from '../utils/call-worked';
@@ -60,9 +63,17 @@ import { failedCallReadings } from '../utils/failed-call-errors';
 import {
   errorCodeOf,
   type FailedCall,
+  type FailureGroup,
   groupFailures,
 } from '../utils/failure-groups';
 import { handedOnCallOf, handsOnCall } from '../utils/failure-incidents';
+import {
+  type FailureRetry,
+  inputKeysOf,
+  retryKeyChange,
+  retrySpanOf,
+} from '../utils/failure-retry';
+import { HOST_MCP_SERVER_NAME } from '../utils/host-question';
 import { asRecord, parseJsonColumn } from '../utils/json-util';
 import { payloadFieldText, toolResultText } from '../utils/payload-field-text';
 import { pullRequestOutcomeKey } from '../utils/pull-request-capture';
@@ -159,7 +170,22 @@ const SPAN_TEXT_WINDOW = 40;
 const USER_MESSAGE_CHARS = 400;
 
 const FAILURES_NOTE =
-  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. An execute is signed by what its script ended in, never by the answer that carries it: its group names errorCode and rootTool — the tool whose refusal the script handed on (read even when tool= narrows the answer; null when that call left no failed result), or execute itself for the script's own error — and the same words from two causes are two groups. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=….";
+  "Every failed tool call of the threads read, grouped by tool and error signature (the error's message or first line, with ids, paths, quoted text and numbers masked), largest group first: once a group shows count 1, every group after it is a single call (singleCallGroups says how many). Each group counts all its calls; examples names at most 3 of them, from different threads where it can, and error is the first one's text, clipped. A tool named other is a call its CLI titled with a command or a path. An execute is signed by what its script ended in, never by the answer that carries it: its group names errorCode and rootTool — the tool whose refusal the script handed on (read even when tool= narrows the answer; null when that call left no failed result), or execute itself for the script's own error — and the same words from two causes are two groups. For every call of a group in one thread: view=spans runId=… failed=true tool=…; one call in full: view=item runId=… seq=…. An example's `retry` is that member's next call of the same tool before its turn ended: `dropped` names the input keys it left out, so what they carried was not sent again by that call, and `added` the keys it sent anew; null means the tool was not called again in that turn, and no `retry` means it was not read.";
+
+/** How many of this Mac's projects view=project lists under `localProjects`. */
+const LOCAL_PROJECTS_LISTED = 40;
+
+const LOCAL_PROJECTS_NEXT =
+  '`localProjects` is every project on this Mac, for an external item (X-): its `location` is the `folder` of the project whose name, folder and description say it holds that program or tool. Only when none of them does is there no item.';
+
+/** A listed project's description is clipped to this. */
+const LOCAL_PROJECT_DESCRIPTION_CHARS = 300;
+
+/** One run's tool spans, as view=failures read them, and where its snapshot ends. */
+interface RunToolSpans {
+  spans: readonly ToolSpan[];
+  snapshotSeq: number;
+}
 
 const USER_MESSAGES_NOTE = `Every message the user sent in the threads read, oldest first per thread, each clipped to ${USER_MESSAGE_CHARS} characters with a pointer to view=item for the rest. Cards the user answered and approvals are not messages: view=items runId=… reads around one.`;
 
@@ -868,15 +894,36 @@ export class ThreadReaderService {
         })),
       });
     }
+    const live = await this.projectScope.liveProjects();
+    const listed = [
+      ...live.filter((project) => byProject.has(project.id)),
+      ...live.filter((project) => !byProject.has(project.id)),
+    ];
     return maskedAnswer({
       projects,
+      localProjects: listed.slice(0, LOCAL_PROJECTS_LISTED).map((project) => ({
+        projectId: project.id,
+        key: project.taskKey ?? '',
+        name: project.name,
+        folder: project.folder,
+        description:
+          project.description === null ||
+          project.description.length <= LOCAL_PROJECT_DESCRIPTION_CHARS
+            ? project.description
+            : `${project.description.slice(0, LOCAL_PROJECT_DESCRIPTION_CHARS)}… [list_projects project=${project.id}]`,
+        ...(byProject.has(project.id) ? { analysed: true } : {}),
+      })),
+      ...(listed.length > LOCAL_PROJECTS_LISTED
+        ? { localProjectsLeftOut: listed.length - LOCAL_PROJECTS_LISTED }
+        : {}),
       ...(withoutProject.length > 0
         ? { runsWithoutProject: withoutProject }
         : {}),
-      next:
+      next: `${
         projects.length === 0
           ? 'The analysed runs belong to no project, so there are no project instructions to improve.'
-          : 'A project-instructions recommendation (P-) names its projectId and changes only its instruction blocks (each run receives their texts joined in order, `instructionsChars` of the `instructionsMaxChars` all of them together may hold); once applied it is written with the project’s instructionsRevision as read here.',
+          : 'A project-instructions recommendation (P-) names its projectId and changes only its instruction blocks (each run receives their texts joined in order, `instructionsChars` of the `instructionsMaxChars` all of them together may hold); once applied it is written with the project’s instructionsRevision as read here.'
+      } ${LOCAL_PROJECTS_NEXT}`,
     });
   }
 
@@ -2077,6 +2124,7 @@ export class ThreadReaderService {
     const yieldTurn = eventLoopSlicer();
     const calls: FailedCall[] = [];
     const gone: string[] = [];
+    const spansOf = new Map<string, RunToolSpans>();
     for (const analysed of runs) {
       const em = this.em.fork();
       const run = await this.runDao.getById(analysed.runId, em);
@@ -2089,6 +2137,10 @@ export class ThreadReaderService {
         analysed.snapshotSeq,
         analysed.working,
       );
+      spansOf.set(analysed.runId, {
+        spans: reading?.timeline.tools ?? [],
+        snapshotSeq: analysed.snapshotSeq,
+      });
       await yieldTurn();
       const failed = (reading?.timeline.tools ?? []).flatMap((span) => {
         if (!span.failed || span.resultSeq === null) {
@@ -2159,7 +2211,10 @@ export class ThreadReaderService {
         });
       }
     }
-    const groups = groupFailures(calls, FAILED_SPAN_TEXT_CHARS);
+    const groups = await this.withRetries(
+      groupFailures(calls, FAILED_SPAN_TEXT_CHARS),
+      spansOf,
+    );
     const byTool = new Map<string, { failed: number; groups: number }>();
     for (const group of groups) {
       const entry = byTool.get(group.tool) ?? { failed: 0, groups: 0 };
@@ -2179,6 +2234,99 @@ export class ThreadReaderService {
         .sort((a, b) => b.failed - a.failed || a.tool.localeCompare(b.tool)),
       groups,
     };
+  }
+
+  /**
+   * `groups` with each example's `retry` (`retrySpanOf`), its two inputs
+   * read through `rowsAtSeqs`; a script's wrapper group carries none, its
+   * tool's own group does, and a run whose reads the call's time ran out
+   * before leaves its examples without one.
+   */
+  private async withRetries(
+    groups: readonly FailureGroup[],
+    spansOf: ReadonlyMap<string, RunToolSpans>,
+  ): Promise<FailureGroup[]> {
+    const wrapper = `mcp__${HOST_MCP_SERVER_NAME}__${HOST_EXECUTE_TOOL}`;
+    const takesRetry = (group: FailureGroup): boolean =>
+      !('rootTool' in group) && group.tool !== wrapper;
+    const failedSeqs = new Map<string, Set<number>>();
+    for (const group of groups.filter(takesRetry)) {
+      for (const example of group.examples) {
+        const seqs = failedSeqs.get(example.runId) ?? new Set<number>();
+        seqs.add(example.seq);
+        failedSeqs.set(example.runId, seqs);
+      }
+    }
+    const retries = new Map<string, Map<number, FailureRetry | null>>();
+    for (const [runId, seqs] of failedSeqs) {
+      const run = spansOf.get(runId);
+      if (run === undefined) {
+        continue;
+      }
+      try {
+        retries.set(runId, await this.retriesIn(runId, run, [...seqs]));
+      } catch (error) {
+        if (!(error instanceof ReadTimeSpent)) {
+          throw error;
+        }
+      }
+    }
+    return groups.map((group) =>
+      takesRetry(group)
+        ? {
+            ...group,
+            examples: group.examples.map((example) => {
+              const retry = retries.get(example.runId)?.get(example.seq);
+              return retry === undefined ? example : { ...example, retry };
+            }),
+          }
+        : group,
+    );
+  }
+
+  /** The retry of each failed call at `seqs` in one run, null where the tool was not called again in its turn. */
+  private async retriesIn(
+    runId: string,
+    run: RunToolSpans,
+    seqs: readonly number[],
+  ): Promise<Map<number, FailureRetry | null>> {
+    const em = this.em.fork();
+    const endings = (
+      await this.itemDao.turnEndingsAfter(runId, Math.min(...seqs), em)
+    ).filter((ending) => ending.seq <= run.snapshotSeq);
+    const pairs = seqs.flatMap((seq) => {
+      const failed = run.spans.find((span) => span.seq === seq);
+      return failed === undefined
+        ? []
+        : [{ failed, retry: retrySpanOf(failed, run.spans, endings) }];
+    });
+    const inputs = new Map(
+      (
+        await this.itemDao.rowsAtSeqs(
+          runId,
+          pairs.flatMap(({ failed, retry }) =>
+            retry === null ? [] : [failed.seq, retry.seq],
+          ),
+          run.snapshotSeq,
+          em,
+        )
+      ).map((row) => [row.seq, inputKeysOf(row.payload)]),
+    );
+    return new Map(
+      pairs.map(({ failed, retry }) => [
+        failed.seq,
+        retry === null
+          ? null
+          : {
+              seq: retry.seq,
+              failed: retry.failed,
+              ...retryKeyChange(
+                inputs.get(failed.seq) ?? [],
+                inputs.get(retry.seq) ?? [],
+              ),
+            },
+      ]),
+    );
   }
 
   /** What the user said in each of `runs`, oldest first per thread, each message clipped. */

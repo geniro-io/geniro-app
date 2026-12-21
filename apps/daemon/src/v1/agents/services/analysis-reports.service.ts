@@ -1,5 +1,4 @@
-import { existsSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute } from 'node:path';
 
 import { EntityManager } from '@mikro-orm/sqlite';
 import { Injectable, Logger, Optional } from '@nestjs/common';
@@ -113,10 +112,14 @@ function withNotes(
     : { ...filed, reason: `${filed.reason} Note: ${notes.join('; ')}.` };
 }
 
-/** Whether a path is the root of a repository, where a board card's run could work. */
-function isRepositoryRoot(path: string): boolean {
-  const folder = existingDirectory(path);
-  return folder !== null && existsSync(join(folder, '.git'));
+/** Whether a path, canonicalized, is the folder of one of these projects. */
+export function isProjectFolder(
+  folders: ReadonlySet<string>,
+): (path: string) => boolean {
+  return (path) => {
+    const folder = existingDirectory(path);
+    return folder !== null && folders.has(folder);
+  };
 }
 
 /**
@@ -344,7 +347,11 @@ export class AnalysisReportsService {
         ? await overlayProjectIdsOf(turn, projects, em)
         : new Set(),
       this.knowledge?.agentsMayWrite ?? false,
-      isRepositoryRoot,
+      isProjectFolder(
+        report.items.some((item) => item.target === 'external')
+          ? await this.projectScope.liveFolders()
+          : new Set(),
+      ),
     );
     if (whole && turn.team && report.instructionReview === undefined) {
       problems.push(
@@ -468,7 +475,12 @@ export class AnalysisReportsService {
     report: RecommendationsReport,
     { reviewTeamText }: CardReaders,
   ): Promise<ReviewedText | { problem: string } | null> {
-    const items = report.items.filter((item) => item.target === 'team');
+    const items = report.items.filter(
+      (item) =>
+        item.target === 'team' ||
+        item.target === 'overlay' ||
+        (movesRuleIn(item) && item.sources !== undefined),
+    );
     if (reviewTeamText === null || (!turn.team && items.length === 0)) {
       return null;
     }
@@ -953,13 +965,27 @@ function teamItemProblems(item: RecommendationItem): string[] {
     if (item.change === undefined) {
       problems.push(`${id}: \`change\` is missing — the exact change`);
     }
+    const quotesTeam = movesRuleIn(item);
     for (const field of ['edits', 'options', 'finding', 'sources'] as const) {
-      if (item[field] !== undefined) {
+      if (item[field] !== undefined && !(field === 'sources' && quotesTeam)) {
         problems.push(`${id}: only a team item (W-…) carries \`${field}\``);
       }
     }
     if (item.evidence.length === 0) {
-      problems.push(`${id}: cite at least one row of the analysed runs`);
+      if (!quotesTeam || (item.sources?.length ?? 0) === 0) {
+        problems.push(
+          quotesTeam
+            ? `${id}: cite at least one row of the analysed runs, or quote in \`sources\` the rule ${item.movesWith} takes out of the team, word for word with the field it stands in`
+            : `${id}: cite at least one row of the analysed runs`,
+        );
+      } else if (
+        item.impact.minutesSaved !== 0 ||
+        (item.impact.costSavedUsd ?? 0) !== 0
+      ) {
+        problems.push(
+          `${id}: no run is cited, so it claims no time or money — send minutesSaved 0 and costSavedUsd null; a saving the runs show goes on ${item.movesWith}, with the row that shows it`,
+        );
+      }
     }
     return problems;
   }
@@ -1006,6 +1032,53 @@ function teamItemProblems(item: RecommendationItem): string[] {
   return problems;
 }
 
+/** A project or overlay item that adds a rule its `movesWith` W- item takes out of the team. */
+function movesRuleIn(item: RecommendationItem): boolean {
+  return (
+    item.movesWith !== undefined &&
+    (item.target === 'project' || item.target === 'overlay')
+  );
+}
+
+/** Why a rule's move out of the team cannot go on a card: both halves, one each. */
+function ruleMoveProblems(
+  item: RecommendationItem,
+  byId: ReadonlyMap<string, RecommendationItem>,
+): string[] {
+  const problems: string[] = [];
+  if (item.document !== undefined) {
+    problems.push(
+      `${item.id}: \`document\` goes on a knowledge item (K-…) only — leave it out of an item that adds a rule moved out of the team`,
+    );
+  }
+  const movesWith = item.movesWith!;
+  const source = byId.get(movesWith);
+  if (source === undefined) {
+    problems.push(
+      `${item.id}: movesWith names ${movesWith}, which is not on this card — file the W- item that takes the rule out of the team on the same card, or leave movesWith out and cite a row of the runs`,
+    );
+    return problems;
+  }
+  if (source.target !== 'team') {
+    problems.push(
+      `${item.id}: movesWith on a project or overlay item names the W- item that takes the rule out of the team, and ${movesWith} is not a team item — name that W- item, or leave movesWith out`,
+    );
+  } else if (source.options !== undefined) {
+    problems.push(
+      `${item.id}: ${movesWith} is a contradiction, which the user settles by picking an option — leave movesWith out here and file the move on a later card, once one rule stands`,
+    );
+  }
+  const also = [...byId.values()].find(
+    (other) => other.id !== item.id && other.movesWith === movesWith,
+  );
+  if (also !== undefined) {
+    problems.push(
+      `${movesWith} moves with both ${item.id} and ${also.id} — a rule moves to one place: keep one of them, or give each its own W- item`,
+    );
+  }
+  return problems;
+}
+
 /** Why a knowledge item, or an item naming a document, cannot go on a card. */
 function knowledgeItemProblems(
   item: RecommendationItem,
@@ -1013,10 +1086,13 @@ function knowledgeItemProblems(
   writable: boolean,
 ): string[] {
   if (item.target !== 'knowledge') {
+    if (movesRuleIn(item)) {
+      return ruleMoveProblems(item, byId);
+    }
     return item.document === undefined && item.movesWith === undefined
       ? []
       : [
-          `${item.id}: only a knowledge item (K-…) names a document or what it moves with`,
+          `${item.id}: movesWith goes on a knowledge item (K-…), or on the project or overlay item that adds a rule a W- item takes out of the team, never on that W- item; \`document\` goes on a knowledge item only — leave them out here`,
         ];
   }
   if (!writable) {
@@ -1161,8 +1237,8 @@ export function checkItems(
   /** Of those, the ones defaulting to the analysed team — an overlay item must name one. */
   overlayProjectIds: ReadonlySet<string> = projectIds,
   knowledgeWritable = false,
-  /** Whether a folder an external item names is a repository to file a card for. */
-  repositoryAt: (path: string) => boolean = () => true,
+  /** Whether a folder an external item names is a local project's, where a card can be filed. */
+  projectFolderAt: (path: string) => boolean = () => true,
 ): string[] {
   const problems: string[] = [];
   const seen = new Set<string>();
@@ -1235,10 +1311,10 @@ export function checkItems(
     }
     if (
       item.target === 'external' &&
-      (!isAbsolute(item.location) || !repositoryAt(item.location))
+      (!isAbsolute(item.location) || !projectFolderAt(item.location))
     ) {
       problems.push(
-        `${item.id}: location must be the absolute root folder of that repository on this Mac, holding its .git, and ${item.location} is not one — a repository not on this Mac cannot get a card: say so in your reply instead`,
+        `${item.id}: location must be the folder of a local project, exactly as list_projects names it, and ${item.location} is not one — find the project that holds that program or tool under \`localProjects\` in view=project and send its \`folder\`; when no project holds it, drop the item and name the fix in your reply and in its hotspot's \`why\``,
       );
     }
   }

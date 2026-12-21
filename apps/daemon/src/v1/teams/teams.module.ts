@@ -33,6 +33,7 @@ import {
 import { ProjectChatService } from './services/project-chat.service';
 import { ProjectInstructionSizesService } from './services/project-instruction-sizes.service';
 import { RestartContinuationService } from './services/restart-continuation.service';
+import { RuleMoveCheckService } from './services/rule-move-check.service';
 import { RunMemberSettingsService } from './services/run-member-settings.service';
 import { RunTeamService } from './services/run-team.service';
 import { StageService } from './services/stage.service';
@@ -141,6 +142,7 @@ import { ThreadDeliveryService } from './services/thread-delivery.service';
     TeamInstructionReviewService,
     TeamChangeLogDao,
     TeamChangeLogService,
+    RuleMoveCheckService,
     TeamActionsService,
     TeamReviewService,
     TeamProposalService,

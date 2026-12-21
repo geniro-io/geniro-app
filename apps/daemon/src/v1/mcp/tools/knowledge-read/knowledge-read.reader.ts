@@ -9,8 +9,9 @@ import {
   type KnowledgeDocumentDto,
 } from '../../../knowledge/knowledge.types';
 import { levelOfKey } from '../../../knowledge/utils/knowledge-text';
+import { knowledgePlaceWords } from '../../../knowledge/utils/knowledge-text';
 import type { ToolArgs } from '../../mcp.types';
-import { knowledgeHitLine, knowledgePlaceWords } from '../knowledge-mcp-tool';
+import { knowledgeHitLine } from '../knowledge-mcp-tool';
 import type { NameablePlaces } from '../knowledge-place-args';
 import { pagedText } from '../paged-text';
 import { readToolArgs } from '../tool-args';

@@ -413,7 +413,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(line()).toBe(
-      'Proposed a change to commit-format — waits for review',
+      'Proposed a change to commit-format · waits for review',
     );
   });
 
@@ -432,7 +432,7 @@ describe('knowledge_save', () => {
         },
       ),
     );
-    expect(line()).toBe('Knowledge not saved — changed since it was read');
+    expect(line()).toBe('Knowledge not saved · changed since it was read');
   });
 
   it('says a refusal and quotes its reason', () => {
@@ -457,7 +457,7 @@ describe('knowledge_save', () => {
     );
   });
 
-  it('lets a refused save wrap on a phone, so its reason can be read, and leaves a saved one cut to a line', () => {
+  it('lets a refused save wrap on every width, so its reason can be read, and leaves a saved one cut to a line', () => {
     const rowText = () =>
       container.querySelector('[data-slot="row-text"]')?.className ?? '';
     draw(
@@ -477,6 +477,7 @@ describe('knowledge_save', () => {
       { status: 'error' },
     );
     expect(rowText()).toContain('max-sm:whitespace-normal');
+    expect(rowText().split(' ')).toContain('whitespace-normal');
     draw(
       pair(
         'knowledge_save',
@@ -492,6 +493,7 @@ describe('knowledge_save', () => {
       ),
     );
     expect(rowText()).not.toContain('max-sm:whitespace-normal');
+    expect(rowText().split(' ')).not.toContain('whitespace-normal');
   });
 
   it('stops clipping its line while the peek trigger holds keyboard focus, so the focus ring is drawn whole', () => {
@@ -517,6 +519,136 @@ describe('knowledge_save', () => {
     expect(rowText).not.toBeNull();
     expect(rowTextReleasesFocusOf(rowText as Element, press as Element)).toBe(
       true,
+    );
+  });
+
+  it('names the document that already holds a save sent again, and says nothing new was written', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: 'Already saved: `release-notes` (rev 3, team `crew`) holds this text. Nothing new was written; use that handle.',
+        },
+      ),
+    );
+    expect(line()).toBe('Already in release-notes · nothing new written');
+  });
+
+  it('keeps the result beside the words, out of the part a narrow row cuts', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: 'Already saved: `release-notes` (rev 3, team `crew`) holds this text. Nothing new was written; use that handle.',
+        },
+      ),
+    );
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+      '· nothing new written',
+    );
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
+    expect(
+      container.querySelector('[data-slot="row-text"]')?.textContent,
+    ).not.toContain('nothing new written');
+  });
+
+  it('keeps a proposal waiting for review beside the words as well', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'project',
+          reason: 'r',
+        },
+        {
+          text: "Proposed a new document `release-notes`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.",
+        },
+      ),
+    );
+    const result = container.querySelector('[data-slot="event-row-result"]');
+    expect(result?.textContent).toContain('waits for review');
+    expect(result?.closest('[data-slot="row-text"]')).toBeNull();
+  });
+
+  it('names the proposal a new document sent again already waits as', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release notes',
+          whenToRead: 'Tagging.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: "Already proposed: `release-notes` (rev 0, team `crew`) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.",
+        },
+      ),
+    );
+    expect(line()).toBe(
+      'Already proposed as release-notes · nothing new written',
+    );
+  });
+
+  it('names the document a change already waiting on review was for', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          handle: 'commit-format',
+          rev: 2,
+          edits: [{ find: 'a', replace: 'b' }],
+          reason: 'r',
+        },
+        {
+          text: "Already proposed: the same change to `commit-format` waits for the user's review. Nothing new was written.",
+        },
+      ),
+    );
+    expect(line()).toBe(
+      'Change already proposed for commit-format · nothing new written',
+    );
+  });
+
+  it('names the document a refused copy repeats', () => {
+    draw(
+      pair(
+        'knowledge_save',
+        {
+          title: 'Release steps',
+          whenToRead: 'Cutting a release.',
+          body: 'b',
+          place: 'team',
+          reason: 'r',
+        },
+        {
+          text: 'Not saved: `release-steps` in Global (rev 1) already holds this text, and the readers you named see it. To add what differs for them, save only the difference and name `release-steps` in it.',
+          isError: true,
+        },
+      ),
+      { status: 'error' },
+    );
+    expect(line()).toBe(
+      'Knowledge not saved — Release steps · already in release-steps',
     );
   });
 

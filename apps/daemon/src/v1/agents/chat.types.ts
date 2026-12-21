@@ -1155,14 +1155,14 @@ export const RecommendationItemSchema = z.object({
     .min(1)
     .max(40)
     .describe(
-      'team: role|instructions|stage|parallelize|model|effort|termination|member|revert; repo/user: check|standard|rule|skill|pointer|access|remove; memory: add|update|forget; project: add|update|remove; knowledge: add|update|retire; external: as repo, or code; geniro: code|instruction',
+      'team: role|instructions|stage|parallelize|model|effort|termination|member|revert; repo/user: check|standard|rule|skill|pointer|access|remove; memory: add|update|forget; project: add|update|remove; knowledge: add|update|retire; external: as repo, code or instruction; geniro: code|instruction',
     ),
   location: z
     .string()
     .min(1)
     .max(300)
     .describe(
-      'A team member id, a repo file:line, the user-instructions file path, for memory the entry handle (m12) to update or forget, or new to add, for project the projectId view=project names, for knowledge the document handle, or new to add, for external the absolute root folder of that repository on this Mac, or for geniro the component it changes (daemon: read_analyzed_thread, host preamble, lessons reflection guide)',
+      'A team member id, a repo file:line, the user-instructions file path, for memory the entry handle (m12) to update or forget, or new to add, for project the projectId view=project names, for knowledge the document handle, or new to add, for external the folder of the local project that holds that repository, as list_projects names it, or for geniro the component it changes (daemon: read_analyzed_thread, host preamble, lessons reflection guide)',
     ),
   title: z.string().min(1).max(200),
   change: z
@@ -1171,7 +1171,7 @@ export const RecommendationItemSchema = z.object({
     .max(12_000)
     .optional()
     .describe(
-      "Every item but a team one: the exact change — replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes. A team item leaves it out and carries `edits`",
+      "Every item but a team one: the exact change — replacement text, a YAML diff, or a WHEN…→… rule. For knowledge add or update, the document's WHOLE text as it should read; for retire, why it goes. A team item leaves it out and carries `edits`. For an overlay item, a YAML fragment in the overlay's own keys (members.<id>.extraInstructions, never instructions).",
     ),
   edits: z
     .array(TeamEditSchema)
@@ -1193,14 +1193,14 @@ export const RecommendationItemSchema = z.object({
     .enum(INSTRUCTION_FINDINGS)
     .optional()
     .describe(
-      "A team item from the review of the team's instruction text: duplicate (the same rule twice, reworded or in another language included), verbose (words that change nothing), stale (names what is gone), contradiction (two rules that cannot both be followed), audience (a rule reaching members it is not for) or language (text not in English)",
+      "A team item from the review of the team's instruction text: duplicate (the same rule twice, reworded or in another language included), verbose (words that change nothing), stale (names what is gone), contradiction (two rules that cannot both be followed), audience (a rule reaching members, or projects, it is not for) or language (text not in English)",
     ),
   sources: z
     .array(InstructionSourceSchema)
     .max(MAX_INSTRUCTION_SOURCES)
     .optional()
     .describe(
-      "An item with `finding`: every place it is read in the team's text, the copy that stays included — at least two for a duplicate or a contradiction",
+      "An item with `finding`: every place it is read in the team's text, the copy that stays included — at least two for a duplicate or a contradiction; on an overlay or project item with `movesWith`, the rule where the team has it",
     ),
   document: z
     .object({
@@ -1237,13 +1237,13 @@ export const RecommendationItemSchema = z.object({
     .optional()
     .describe('Knowledge items only: the document the item acts on'),
   movesWith: RecommendationIdSchema.optional().describe(
-    'Knowledge items only: the W-, R-, U-, P- or O- item on this card holding the other side of a move. The user selects the two together',
+    'The other side of a move, on this card: on a knowledge item, the W-, R-, U-, P- or O- item its text moves from or to; on an overlay or project item, the W- item that removes the rule it adds. The user selects the two together',
   ),
   evidence: z
     .array(RecommendationEvidenceSchema)
     .max(6)
     .describe(
-      "Rows of the analysed runs. [] only for an item with `finding` that the team's text alone shows: its `sources` are the evidence, and it claims no minutes or dollars",
+      "Rows of the analysed runs. [] only for an item with `finding` that the team's text alone shows, or the overlay or project item its rule moves to: its `sources` are the evidence, and it claims no minutes or dollars",
     ),
   addressesFlags: z
     .array(z.string().regex(/^F-[0-9a-f]{6}$/, 'a flag handle is F-<6 hex>'))
@@ -1275,7 +1275,9 @@ export const RecommendationHotspotSchema = z.object({
     .string()
     .min(1)
     .max(160)
-    .describe('Where the time or money went, in one line'),
+    .describe(
+      'Where the time or money went, then what went wrong without costing time, in one line',
+    ),
   node: z
     .string()
     .min(1)
@@ -1376,7 +1378,7 @@ export const RecommendationsReportSchema = z.object({
     .array(RecommendationHotspotSchema)
     .max(MAX_RECOMMENDATION_HOTSPOTS)
     .describe(
-      'Where the time and money went, costliest first, and why — the card draws them over the figures the daemon measured',
+      'Where the time and money went, costliest first, then what went wrong without costing time, and why — the card draws them over the figures the daemon measured',
     ),
   items: z.array(RecommendationItemSchema).max(MAX_RECOMMENDATIONS),
   members: z
@@ -1858,6 +1860,8 @@ export interface ToolSpan {
   seq: number;
   resultSeq: number | null;
   memberId: string | null;
+  /** The call whose conversation made it (`Item.inCall`): `''` the run's own flow, null not stamped. */
+  inCall: string | null;
   name: string;
   startMs: number;
   /** Null when no result was ever written and the run is no longer working. */

@@ -7,7 +7,7 @@ import {
 import type {
   KnowledgeDocumentDto,
   KnowledgeRefusal,
-  KnowledgeSaveOutcome,
+  KnowledgeWriteOutcome,
 } from '../knowledge.types';
 
 /** The HTTP error a refusal is. */
@@ -26,7 +26,7 @@ export function refusalError(refusal: KnowledgeRefusal): Error {
 
 /** The document a user's write produced, or the HTTP error its refusal is. */
 export function savedDocumentOrThrow(
-  outcome: KnowledgeSaveOutcome | KnowledgeRefusal,
+  outcome: KnowledgeWriteOutcome | KnowledgeRefusal,
 ): KnowledgeDocumentDto {
   if (outcome.kind === 'applied') {
     return outcome.document;

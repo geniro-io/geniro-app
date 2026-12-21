@@ -153,6 +153,7 @@ describe('KnowledgeService search by meaning', () => {
     const outcome = await service.save(
       AGENT,
       {
+        place: 'global',
         title: 'Release notes',
         whenToRead: 'Writing release notes.',
         body: 'Lead with the user-visible change.',

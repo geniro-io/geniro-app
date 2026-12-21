@@ -289,7 +289,7 @@ export function Dialog({
       // gives it to the app's content.
       if (opener?.isConnected) {
         opener.focus();
-      } else if (openerGone !== null) {
+      } else if (openerGone?.isConnected) {
         openerGone.focus();
       } else {
         focusHomeIfLost();

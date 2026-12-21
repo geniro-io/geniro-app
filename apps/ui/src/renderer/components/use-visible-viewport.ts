@@ -82,22 +82,20 @@ function actionsRoom(): number {
     return 0;
   }
   const surface = field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
-  const scroller = surface === null ? null : scrollerOf(field, surface);
-  if (scroller === null) {
-    return 0;
-  }
+  let row: Element | null = null;
   for (
     let node = field.parentElement;
-    node !== null && scroller.contains(node);
+    node !== null && surface?.contains(node) === true;
     node = node.parentElement
   ) {
-    const row = node.querySelector('[data-keyboard-actions]');
-    if (row !== null) {
+    row ??= node.querySelector('[data-keyboard-actions]');
+    const body = getComputedStyle(node);
+    if (row !== null && /auto|scroll/.test(body.overflowY)) {
       const room =
         row.getBoundingClientRect().height +
         DOCKED_ROW_SHADOW_PX +
-        (parseFloat(getComputedStyle(scroller).paddingBottom) || 0);
-      const sight = scroller.clientHeight - lineOf(getComputedStyle(field));
+        (parseFloat(body.paddingBottom) || 0);
+      const sight = node.clientHeight - lineOf(getComputedStyle(field));
       return Math.max(0, Math.min(room, sight));
     }
   }

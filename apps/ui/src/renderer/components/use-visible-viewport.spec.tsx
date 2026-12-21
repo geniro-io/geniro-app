@@ -248,12 +248,12 @@ describe('useVisibleViewport', () => {
   it('measures the room again when the focus moves to a field of another form with the keyboard up', () => {
     stubDevice({ touch: true, phone: true });
     mountWith(new FakeViewport());
-    const first = formIn({ clientHeight: 300, scrolls: false });
+    const first = formIn({ clientHeight: 80 });
     const second = formIn({ clientHeight: 300 });
     act(() => {
       first.focus();
     });
-    expect(room()).toBe('0px');
+    expect(room()).toBe(`${80 - 20}px`);
 
     act(() => {
       second.focus();
@@ -262,7 +262,7 @@ describe('useVisibleViewport', () => {
     expect(room()).toBe(`${40 + 8 + 14}px`);
   });
 
-  it('gives no room in a body that does not scroll, where the row stands in place', () => {
+  it('gives the room in a body that still fits, which typing can make scroll', () => {
     stubDevice({ touch: true, phone: true });
     mountWith(new FakeViewport());
     const field = formIn({ clientHeight: 300, scrolls: false });
@@ -271,7 +271,7 @@ describe('useVisibleViewport', () => {
       field.focus();
     });
 
-    expect(room()).toBe('0px');
+    expect(room()).toBe(`${40 + 8 + 14}px`);
   });
 
   it('publishes nothing on a phone while no field takes typing', () => {

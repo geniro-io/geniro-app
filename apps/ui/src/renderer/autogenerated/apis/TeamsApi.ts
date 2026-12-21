@@ -53,6 +53,8 @@ import type {
   SendMessageDto,
   SendReviewDto,
   SetPoolMemberResultDto,
+  SetRunMemberSettingsDto,
+  SetRunMemberSettingsResultDto,
   SetTeamRunPoolMemberDto,
   StageMoveResultDto,
   StalledCallSettledDto,
@@ -283,6 +285,12 @@ export interface TeamsApiSendTeamReviewRequest {
 export interface TeamsApiSendTeamRunMessageRequest {
     runId: string;
     sendMessageDto: SendMessageDto;
+}
+
+export interface TeamsApiSetTeamRunMemberSettingsRequest {
+    runId: string;
+    memberId: string;
+    setRunMemberSettingsDto: SetRunMemberSettingsDto;
 }
 
 export interface TeamsApiSetTeamRunPoolMemberRequest {
@@ -2594,6 +2602,69 @@ export class TeamsApi extends runtime.BaseAPI {
      */
     async sendTeamRunMessage(requestParameters: TeamsApiSendTeamRunMessageRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<ItemDto> {
         const response = await this.sendTeamRunMessageRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberSettingsRaw(requestParameters: TeamsApiSetTeamRunMemberSettingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SetRunMemberSettingsResultDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling setTeamRunMemberSettings().'
+            );
+        }
+
+        if (requestParameters['memberId'] == null) {
+            throw new runtime.RequiredError(
+                'memberId',
+                'Required parameter "memberId" was null or undefined when calling setTeamRunMemberSettings().'
+            );
+        }
+
+        if (requestParameters['setRunMemberSettingsDto'] == null) {
+            throw new runtime.RequiredError(
+                'setRunMemberSettingsDto',
+                'Required parameter "setRunMemberSettingsDto" was null or undefined when calling setTeamRunMemberSettings().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/teams/runs/{runId}/members/{memberId}/settings`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+        urlPath = urlPath.replace(`{${"memberId"}}`, encodeURIComponent(String(requestParameters['memberId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'PUT',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['setRunMemberSettingsDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async setTeamRunMemberSettings(requestParameters: TeamsApiSetTeamRunMemberSettingsRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SetRunMemberSettingsResultDto> {
+        const response = await this.setTeamRunMemberSettingsRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

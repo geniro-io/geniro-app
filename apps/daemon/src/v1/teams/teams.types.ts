@@ -1157,7 +1157,14 @@ export const RunTeamChangeSchema = z.discriminatedUnion('op', [
     /** Each changed field as it reads now and as the change writes it. */
     fields: z.array(
       z.object({
-        field: z.enum(['role', 'instructions', 'model', 'effort', 'profile']),
+        field: z.enum([
+          'role',
+          'instructions',
+          'agent',
+          'model',
+          'effort',
+          'profile',
+        ]),
         before: z.string().nullable(),
         after: z.string().nullable(),
       }),
@@ -1254,6 +1261,7 @@ export type RunTeamEdit =
       role?: string;
       task?: string;
       instructions?: string;
+      agent?: AgentKind;
       model?: string;
       effort?: string;
       configDir?: string;
@@ -1461,6 +1469,8 @@ export type HeldRunsAnswered = z.infer<typeof HeldRunsAnsweredSchema>;
  */
 export const RunTeamSnapshotWireSchema = z.object({
   team: TeamSchema,
+  /** What a card calls each profile folder the copy names, by the folder as the copy holds it. */
+  profileNames: z.record(z.string(), z.string()),
 });
 export type RunTeamSnapshotWire = z.infer<typeof RunTeamSnapshotWireSchema>;
 
@@ -1679,6 +1689,53 @@ export const SetPoolMemberResultSchema = z.object({
     ),
 });
 export type SetPoolMemberResult = z.infer<typeof SetPoolMemberResultSchema>;
+
+const RunMemberSettingText = (max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .max(max)
+    .refine((value) => !value.includes('\u0000'), 'must not contain NUL');
+
+export const SetRunMemberSettingsRequestSchema = z.object({
+  agent: AgentKindSchema.describe('The CLI the member runs on from now on'),
+  model: RunMemberSettingText(200)
+    .nullable()
+    .describe("The model, or null for the CLI's default"),
+  effort: RunMemberSettingText(40)
+    .nullable()
+    .describe("The reasoning effort, or null for the CLI's default"),
+  configDir: RunMemberSettingText(4096)
+    .nullable()
+    .describe(
+      "The CLI profile folder (the account), or null for the CLI's default profile",
+    ),
+});
+export type SetRunMemberSettingsRequest = z.infer<
+  typeof SetRunMemberSettingsRequestSchema
+>;
+
+export const RUN_MEMBER_SESSION_MOVES = ['same', 'carry', 'fresh'] as const;
+
+export const SetRunMemberSettingsResultSchema = z.object({
+  changed: z
+    .boolean()
+    .describe('False when the settings were already the member’s own'),
+  session: z
+    .enum(RUN_MEMBER_SESSION_MOVES)
+    .describe(
+      '`same`: the next turn resumes the same session; `carry`: it moves the session to the new profile of the same CLI, or starts a new one from the transcript where the CLI cannot; `fresh`: another CLI, so it starts a new session from the transcript',
+    ),
+  reaches: z
+    .enum(['now', 'next-pass'])
+    .describe(
+      "`now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it",
+    ),
+});
+export type SetRunMemberSettingsResult = z.infer<
+  typeof SetRunMemberSettingsResultSchema
+>;
 
 // ── Agent-to-agent call runtime ─────────────────────────────────────────────
 // The shared contract between the CallBroker (call semantics), the team

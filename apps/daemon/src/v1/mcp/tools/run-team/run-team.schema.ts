@@ -49,7 +49,7 @@ export function runTeamSchema(): Record<string, unknown> {
     reason: 'Why, for the card: what the user asked for',
     plan: `To START a team from an ordinary chat: the plan, one short step per line, at most ${MAX_RUN_TEAM_PLAN_LINES}. Never sent by a team's lead`,
     team: `To START a team from an ordinary chat: a short name, and the agents who join this chat (at most ${MAX_CHAT_TEAM_MEMBERS}). This chat leads them; do not list it. Never sent by a team's lead`,
-    edits: `To CHANGE the team you lead: one edit per agent — {op: 'add', member} with the same fields a team member takes; {op: 'remove', memberId}; {op: 'update', memberId, role?, task?, instructions?, model?, effort?, configDir?} with only the fields that change; configDir only for an agent that has not worked yet. Ids are the ones your "May call" block names. Never sent from an ordinary chat`,
+    edits: `To CHANGE the team you lead: one edit per agent — {op: 'add', member} with the same fields a team member takes; {op: 'remove', memberId}; {op: 'update', memberId, role?, task?, instructions?, agent?, model?, effort?, configDir?} with only the fields that change — yours included, to move yourself to another CLI, model or profile. Ids are the ones your "May call" block names; name yourself 'self'. Never sent from an ordinary chat`,
   });
   const team = (schema.properties as Record<string, Record<string, unknown>>)
     .team as Record<string, unknown>;

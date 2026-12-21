@@ -311,6 +311,14 @@ export function formatContinueTime(at: number, now: number): string {
  * whenever a promise is made, kept or called off — so the chip goes away the
  * moment the continue happens, and survives a reload and a daemon restart.
  */
+/** What one promised continue picks up: each agent's own turn, then each call. */
+export function resetWakeSubjects(wake: RunResetWake): string[] {
+  return [
+    ...wake.members.map((member) => `${member.name}'s turn`),
+    ...wake.callIds,
+  ];
+}
+
 export function ResetWakeChip({
   wakes,
   onCancel,
@@ -327,13 +335,13 @@ export function ResetWakeChip({
   }
   const next = Math.min(...wakes.map((wake) => wake.continuesAt));
   const at = formatContinueTime(next, now);
-  const callIds = wakes.flatMap((wake) => wake.callIds);
+  const subjects = wakes.flatMap(resetWakeSubjects);
   return (
     <HoverPopover
       slot="reset-wake"
       openOn="click"
-      label={`geniro continues ${callIds.join(', ')} at ${at}, when the usage limit resets`}
-      title={`Continues at ${at}, when the usage limit resets`}
+      label={`Geniro continues ${subjects.join(', ')} at ${at}, right after the usage limit resets`}
+      title={`Continues at ${at}, right after the usage limit resets`}
       panelLabel="Continue after the usage limit"
       side="top"
       align="start"
@@ -348,14 +356,17 @@ export function ResetWakeChip({
       }>
       {(close) => (
         <div className="flex flex-col gap-2 p-3 text-xs">
-          {wakes.map((wake) => (
-            <p key={wake.instant} className="text-foreground">
-              {wake.callIds.join(', ')} stopped at the usage limit (resets{' '}
-              {wake.resetsAt}). geniro continues{' '}
-              {wake.callIds.length === 1 ? 'it' : 'them'} at{' '}
-              {formatContinueTime(wake.continuesAt, now)}.
-            </p>
-          ))}
+          {wakes.map((wake) => {
+            const stopped = resetWakeSubjects(wake);
+            return (
+              <p key={wake.instant} className="text-foreground">
+                {stopped.join(', ')} stopped at the usage limit, which resets at{' '}
+                {formatContinueTime(wake.instant, now)}. Geniro continues{' '}
+                {stopped.length === 1 ? 'it' : 'them'} right after, at{' '}
+                {formatContinueTime(wake.continuesAt, now)}.
+              </p>
+            );
+          })}
           <Button
             type="button"
             size="sm"

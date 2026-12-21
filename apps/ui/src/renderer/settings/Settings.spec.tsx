@@ -18,6 +18,7 @@ import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { THEMES } from '../../shared/themes';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { runtime } from '../__tests__/remote-runtime';
 import type {
   CapabilitiesDto,
   KeptSessionConfigStateDto,
@@ -26,7 +27,6 @@ import type {
 import type * as settingsPanelModule from '../components/settings-panel';
 import type * as daemonApiModule from '../daemon-api';
 import type { PracticeController } from '../practice/use-practice';
-import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { setThemePreference } from '../theme/apply-theme';
 import { CapabilitiesContext } from '../use-capabilities';
 import { SETTINGS_CATALOG } from './catalog/every-setting';
@@ -172,11 +172,11 @@ vi.mock('../daemon-api', async (importOriginal) => ({
   })),
 }));
 
-const runtime = vi.hoisted(() => ({ remote: false }));
-vi.mock('../remote/remote-session', async (importOriginal) => ({
-  ...(await importOriginal<typeof remoteRemoteSessionModule>()),
-  isRemoteRuntime: () => runtime.remote,
-}));
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
 
 const handle = {
   host: '127.0.0.1',
@@ -1216,6 +1216,54 @@ describe('Settings updates section', () => {
     expect(geniro.updateSettings).toHaveBeenCalledWith({
       cliPaths: { claude: '/opt/new-claude' },
     });
+  });
+
+  it('keeps the binary path typed and its Browse… live on the Mac', async () => {
+    await mount('agents');
+    const claudeToggle = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent?.includes('claude'),
+    )!;
+    await act(async () => {
+      claudeToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+    await openMoreSettings('claude');
+
+    const input =
+      container.querySelector<HTMLInputElement>('#agent-path-claude')!;
+    expect(input.disabled).toBe(false);
+    expect(container.textContent).not.toContain('Change this on your Mac.');
+    expect(
+      [...container.querySelectorAll('button')].some(
+        (button) => button.textContent?.trim() === 'Browse…',
+      ),
+    ).toBe(true);
+  });
+
+  it('locks the binary path on a paired phone, which may not set cliPaths, and offers no Browse…', async () => {
+    runtime.remote = true;
+    try {
+      await mount('agents');
+      const claudeToggle = [...container.querySelectorAll('button')].find(
+        (button) => button.textContent?.includes('claude'),
+      )!;
+      await act(async () => {
+        claudeToggle.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      await openMoreSettings('claude');
+
+      const input =
+        container.querySelector<HTMLInputElement>('#agent-path-claude')!;
+      expect(input.disabled).toBe(true);
+      expect(container.textContent).toContain('Change this on your Mac.');
+      expect(
+        [...container.querySelectorAll('button')].some(
+          (button) => button.textContent?.trim() === 'Browse…',
+        ),
+      ).toBe(false);
+      expect(geniro.updateSettings).not.toHaveBeenCalled();
+    } finally {
+      runtime.remote = false;
+    }
   });
 });
 

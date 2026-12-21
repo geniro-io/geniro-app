@@ -249,6 +249,33 @@ describe('TooltipLayer', () => {
     expect(time.getAttribute('title')).toBe('Last activity: Oct 27');
   });
 
+  it('draws no title of the page under a sheet the pointer is over', () => {
+    const el = mount(
+      <>
+        <div data-testid="row" title="claude -p --output-format stream-json">
+          claude
+        </div>
+        <div popover="manual" data-testid="sheet">
+          <p>Agent or team</p>
+        </div>
+      </>,
+    );
+    const row = el.querySelector('[data-testid="row"]')!;
+    const sheetText = el.querySelector('[data-testid="sheet"] p')!;
+    placeAt(row, { left: 0, top: 100, width: 390, height: 40 });
+    placeAt(sheetText, { left: 0, top: 90, width: 390, height: 60 });
+
+    pointer('pointerover', sheetText, { x: 100, y: 120 });
+    pointer('pointermove', sheetText, { x: 100, y: 120 });
+    wait(16);
+    wait(TOOLTIP_OPEN_DELAY_MS);
+
+    expect(tooltip()).toBeNull();
+    expect(row.getAttribute('title')).toBe(
+      'claude -p --output-format stream-json',
+    );
+  });
+
   it('measures nothing and opens nothing while a held button drags across titled elements', () => {
     const el = mount(
       <section>

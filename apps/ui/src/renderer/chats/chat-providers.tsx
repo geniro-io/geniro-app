@@ -86,6 +86,10 @@ import {
 } from './recommendations-apply-context';
 import { RetryContext } from './retry-context';
 import { RowsShownOnCardsContext } from './rows-shown-on-cards';
+import {
+  MemberSettingsContext,
+  type MemberSettingsOffer,
+} from './run-member-settings';
 import { type RunOutcomes, RunOutcomesContext } from './run-outcome';
 import {
   type RunningMonitors,
@@ -225,6 +229,7 @@ export function ChatProviders({
   signIn,
   retry,
   folderTrust = null,
+  memberSettings = null,
   callContext,
   approvalRequestBody = null,
   queuedMessages = 0,
@@ -278,6 +283,8 @@ export function ChatProviders({
   retry: (() => void) | null;
   /** The refusals a press on Trust this folder answers — see `FolderTrust`. */
   folderTrust?: FolderTrust | null;
+  /** Opens the change of a team member's CLI settings; null outside a live team run. */
+  memberSettings?: MemberSettingsOffer | null;
   /**
    * How a call block resolves its callee's context window while the call is
    * still open — see `CalleeContextResolverContext`. Provided HERE rather than
@@ -469,9 +476,14 @@ export function ChatProviders({
                                                                             value={
                                                                               runningMonitors
                                                                             }>
-                                                                            {
-                                                                              children
-                                                                            }
+                                                                            <MemberSettingsContext.Provider
+                                                                              value={
+                                                                                memberSettings
+                                                                              }>
+                                                                              {
+                                                                                children
+                                                                              }
+                                                                            </MemberSettingsContext.Provider>
                                                                           </RunningMonitorsContext.Provider>
                                                                         </LocalFileReaderContext.Provider>
                                                                       </FolderTrustContext.Provider>

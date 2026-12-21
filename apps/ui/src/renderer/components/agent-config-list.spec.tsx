@@ -237,6 +237,50 @@ describe('AgentConfigList — CLI sign-in control', () => {
     );
   });
 
+  it('keeps the binary path typed and Browse… live when the path is not locked', () => {
+    const onBrowse = vi.fn();
+    const el = render(<AgentConfigList {...baseProps} onBrowse={onBrowse} />);
+    const input = el.querySelector<HTMLInputElement>('#agent-path-claude')!;
+    expect(input.disabled).toBe(false);
+    expect(el.textContent).not.toContain('Change this on your Mac.');
+    const browse = [...el.querySelectorAll('button')].find(
+      (b) => b.textContent?.trim() === 'Browse…',
+    )!;
+    act(() => {
+      browse.click();
+    });
+    expect(onBrowse).toHaveBeenCalledWith('claude');
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="About Binary path"]',
+      )!.click();
+    });
+    expect(document.body.textContent).toContain('Browse lets you pick');
+  });
+
+  it('locks the binary path and drops Browse… and its help line when the owner says it is the Mac’s to change', () => {
+    const onBrowse = vi.fn();
+    const el = render(
+      <AgentConfigList {...baseProps} onBrowse={onBrowse} pathLocked />,
+    );
+    const input = el.querySelector<HTMLInputElement>('#agent-path-claude')!;
+    expect(input.disabled).toBe(true);
+    expect(el.textContent).toContain('Change this on your Mac.');
+    expect(
+      [...el.querySelectorAll('button')].some(
+        (b) => b.textContent?.trim() === 'Browse…',
+      ),
+    ).toBe(false);
+    expect(onBrowse).not.toHaveBeenCalled();
+    act(() => {
+      el.querySelector<HTMLButtonElement>(
+        'button[aria-label="About Binary path"]',
+      )!.click();
+    });
+    expect(document.body.textContent).toContain('looks for claude by itself');
+    expect(document.body.textContent).not.toContain('Browse lets you pick');
+  });
+
   it('offers no sign-in control when the owner passes none — onboarding’s shape', () => {
     const el = render(<AgentConfigList {...baseProps} />);
     expect(

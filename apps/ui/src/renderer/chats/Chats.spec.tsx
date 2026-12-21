@@ -28,6 +28,7 @@ import { afterPopstate } from '../__tests__/after-popstate';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { NO_TOTALS, totals } from '../__tests__/chat-totals';
 import { withHistoryPages } from '../__tests__/history-page';
+import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
@@ -55,8 +56,8 @@ import type {
   RunStatusEvent,
   VerdictAck,
 } from '../daemon-client';
+import type * as debugReportUiErrorsModule from '../debug/report-ui-errors';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
-import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { SettingsSection } from '../settings/Settings';
 import { announceTeamsChanged } from '../teams/team-write-signals';
 import {
@@ -203,6 +204,7 @@ const teamApi = vi.hoisted(() => ({
   // The graph an OPEN team run draws its agents from — the run's own copy,
   // not the library's (`GET /v1/teams/runs/:runId/team`).
   getTeamRunSnapshot: vi.fn(),
+  setTeamRunMemberSettings: vi.fn(),
   listTeamRuns: vi.fn(),
   // The per-node context readings a team run's rings fall back to
   // (`use-node-context.ts`). Every team case reaches it, so it is reset to
@@ -283,14 +285,17 @@ vi.mock('../daemon-api', async (importOriginal) => ({
 // The module reads `window.geniro` once at import, before this spec installs its
 // stub, so it answers "paired browser"; a test that needs the desktop's answer
 // sets it, and every other test keeps the real one.
-const runtimeOverride = vi.hoisted(() => ({ remote: null as boolean | null }));
-vi.mock('../remote/remote-session', async (importOriginal) => {
-  const actual = await importOriginal<typeof remoteRemoteSessionModule>();
-  return {
-    ...actual,
-    isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
-  };
-});
+vi.mock('../remote/remote-session', async (importOriginal) =>
+  (await import('../__tests__/remote-runtime')).remoteSessionAsRuntime(
+    importOriginal,
+  ),
+);
+runtime.remote = null;
+const rendererIssues = vi.hoisted(() => ({ report: vi.fn() }));
+vi.mock('../debug/report-ui-errors', async (importOriginal) => ({
+  ...(await importOriginal<typeof debugReportUiErrorsModule>()),
+  reportRendererIssue: rendererIssues.report,
+}));
 // Counts the chat screen's own renders through a child it redraws on every one.
 const chatHeaderRenders = vi.hoisted(() => ({
   count: 0,
@@ -1481,6 +1486,7 @@ beforeEach(() => {
     ).team,
   }));
   teamApi.listTeamRuns.mockReset().mockResolvedValue([]);
+  teamApi.setTeamRunMemberSettings.mockReset().mockResolvedValue({});
   teamApi.listTeamRunNodes.mockReset().mockResolvedValue([]);
   teamApi.startTeamRun.mockReset();
   // Reset like its neighbours: a test asserting a team send has NOT gone
@@ -1648,11 +1654,11 @@ describe('Chats transcript — no sideways scroll', () => {
 
 describe('Chats — the chat browser column', () => {
   afterEach(() => {
-    runtimeOverride.remote = null;
+    runtime.remote = null;
   });
 
   it('puts the browser column between the transcript and the agents panel', async () => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client } = makeClient();
     Object.assign(client, {
@@ -1704,7 +1710,7 @@ describe('Chats — the chat browser column', () => {
   });
 
   it('keeps one browser column and the inspector in its own track across chat switches', async () => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     const run2: ChatRun = { ...run1, id: 'r2', title: 'Second chat' };
     api.listChats.mockResolvedValue([run1, run2]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
@@ -1730,7 +1736,7 @@ describe('Chats — the chat browser column', () => {
   });
 
   it('draws no browser column or globe on a paired device', async () => {
-    runtimeOverride.remote = true;
+    runtime.remote = true;
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
     const { client } = makeClient();
     const container = await mount(client);
@@ -1760,14 +1766,14 @@ describe('Chats — room for the inspector', () => {
   beforeEach(() => {
     previousObserver = globals.ResizeObserver;
     globals.ResizeObserver = noopObserver;
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
   });
 
   afterEach(() => {
     globals.ResizeObserver = previousObserver;
     delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
-    runtimeOverride.remote = null;
+    runtime.remote = null;
   });
 
   const opened = async (): Promise<HTMLElement> => {
@@ -11812,10 +11818,10 @@ describe('Chats team runs', () => {
 
 describe('Chats — opening a team run reads its whole-run lists once', () => {
   beforeEach(() => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
   });
   afterEach(() => {
-    runtimeOverride.remote = null;
+    runtime.remote = null;
   });
 
   const teamRow = (
@@ -12335,10 +12341,10 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
 
 describe('Chats — the whole-run reads a thread’s own rows move', () => {
   beforeEach(() => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
   });
   afterEach(() => {
-    runtimeOverride.remote = null;
+    runtime.remote = null;
   });
 
   // A run's own server is `geniro-<its first eight characters>`, so the
@@ -12400,13 +12406,13 @@ describe('Chats — the whole-run reads a thread’s own rows move', () => {
   });
 
   it('reads the open chat’s shares on a paired device too, so its pages can be shared from there', async () => {
-    runtimeOverride.remote = true;
+    runtime.remote = true;
     try {
       await openChat([msg(1, 'user', 'publish it'), showArtifactCall]);
 
       expect(sharesApi.listShares).toHaveBeenCalledTimes(1);
     } finally {
-      runtimeOverride.remote = null;
+      runtime.remote = null;
     }
   });
 
@@ -14187,9 +14193,9 @@ describe('Chats composer memory & suggestions', () => {
     // The recents used to be suggestion chips under the composer, which could
     // only ever show folders the user had already LEFT. In the menu the
     // current folder is a row like any other — and the one that is checked.
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     onTestFinished(() => {
-      runtimeOverride.remote = null;
+      runtime.remote = null;
     });
     stubSettings({ recentFolders: ['/proj', '/alpha', '/beta'] });
     projectsApi.listProjects.mockResolvedValue([]);
@@ -14228,9 +14234,9 @@ describe('Chats composer memory & suggestions', () => {
   });
 
   it('the folder menu opens the native picker from its Choose folder… row', async () => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     onTestFinished(() => {
-      runtimeOverride.remote = null;
+      runtime.remote = null;
     });
     stubSettings({ recentFolders: ['/proj'] });
     (
@@ -14259,9 +14265,9 @@ describe('Chats composer memory & suggestions', () => {
   });
 
   it('keeps a greyed Choose folder… row in a phone’s Folder menu, naming where it works', async () => {
-    runtimeOverride.remote = true;
+    runtime.remote = true;
     onTestFinished(() => {
-      runtimeOverride.remote = null;
+      runtime.remote = null;
     });
     stubSettings({ recentFolders: ['/proj'] });
     const pick = vi.fn().mockResolvedValue('/picked');
@@ -14343,6 +14349,10 @@ describe('Chats composer memory & suggestions', () => {
 
   it('takes the no-folder strip away once a folder is picked from the where pill', async () => {
     stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    window.geniro.updateSettings = vi.fn(async (patch) => {
+      stubSettings({ projectFolder: null, recentFolders: ['/proj'], ...patch });
+      return {} as never;
+    });
     (
       window as unknown as {
         geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
@@ -14393,6 +14403,142 @@ describe('Chats composer memory & suggestions', () => {
     expect(container.textContent).toContain('refused for another reason');
   });
 
+  function holdSettingsChanged(): () => Promise<void> {
+    const listeners = new Set<() => void>();
+    window.geniro.onSettingsChanged = vi.fn((listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    });
+    return () =>
+      act(async () => {
+        for (const listener of listeners) {
+          listener();
+        }
+      });
+  }
+
+  async function pickRecent(
+    container: HTMLElement,
+    folder: string,
+  ): Promise<void> {
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    await clickEl(
+      [...container.querySelectorAll<HTMLElement>('[role="option"]')].find(
+        (row) => row.textContent?.startsWith(folder),
+      )!,
+    );
+  }
+
+  it('shows a folder another client picked: the pill, the recents, and no no-folder strip', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await sendTask(container);
+    expect(container.textContent).toContain('Choose a folder for this chat');
+    expect(wherePill(container).textContent).toContain('No folder');
+
+    stubSettings({ projectFolder: '/mac', recentFolders: ['/mac', '/beta'] });
+    await settingsChanged();
+
+    expect(wherePill(container).textContent).toContain('mac');
+    expect(container.textContent).not.toContain('Choose a folder for this');
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    expect(
+      [...container.querySelectorAll<HTMLElement>('[role="option"]')]
+        .map((row) => row.textContent)
+        .slice(0, 2),
+    ).toEqual(['/mac', '/beta']);
+  });
+
+  it('keeps a folder picked here while its write is in flight, and takes the file’s answer once it lands', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    let landed = (): void => undefined;
+    window.geniro.updateSettings = vi.fn().mockReturnValue(
+      new Promise((resolve) => {
+        landed = () => resolve({});
+      }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await pickRecent(container, '/proj');
+    expect(wherePill(container).textContent).toContain('proj');
+
+    await settingsChanged();
+    expect(wherePill(container).textContent).toContain('proj');
+
+    stubSettings({
+      projectFolder: '/other',
+      recentFolders: ['/other', '/proj'],
+    });
+    await act(async () => {
+      landed();
+    });
+    expect(wherePill(container).textContent).toContain('other');
+  });
+
+  it('says in the debug log when the folder cannot be read, and leaves the folder alone', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: '/proj', recentFolders: ['/proj'] });
+    rendererIssues.report.mockClear();
+    const { client } = makeClient();
+    const container = await mount(client);
+    window.geniro.getSettings = vi
+      .fn()
+      .mockRejectedValue(new Error('settings.json is gone'));
+
+    await settingsChanged();
+
+    expect(rendererIssues.report).toHaveBeenCalledTimes(1);
+    expect(rendererIssues.report).toHaveBeenCalledWith(
+      "could not read the new chat's folder",
+      { error: 'Error: settings.json is gone' },
+    );
+    expect(wherePill(container).textContent).toContain('proj');
+  });
+
+  it('drops a read that began before a folder was picked here', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
+    const { client } = makeClient();
+    const container = await mount(client);
+    let answerStale = (): void => undefined;
+    window.geniro.getSettings = vi
+      .fn()
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerStale = () =>
+            resolve({ projectFolder: null, recentFolders: ['/proj'] });
+        }),
+      )
+      .mockReturnValue(new Promise(() => {}));
+
+    await settingsChanged();
+    await pickRecent(container, '/proj');
+    await act(async () => {
+      answerStale();
+    });
+
+    expect(wherePill(container).textContent).toContain('proj');
+  });
+
   it('tells a phone the same when a team run has no folder', async () => {
     stubSettings({
       projectFolder: null,
@@ -14434,9 +14580,9 @@ describe('Chats composer memory & suggestions', () => {
   });
 
   it('keeps the short sentence when the Mac’s own folder dialog is cancelled', async () => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     onTestFinished(() => {
-      runtimeOverride.remote = null;
+      runtime.remote = null;
     });
     stubSettings({ projectFolder: null });
     (
@@ -18119,6 +18265,67 @@ describe('Chats run composer chips', () => {
 
     expect(modelTrigger(container).disabled).toBe(false);
     expect(modelTrigger(container).title).toContain('next message');
+  });
+
+  it('a live team run’s composer chip opens the chat’s own model popover for its lead, a pick running the lead on it for this run', async () => {
+    teamApi.listTeamRuns.mockResolvedValue([
+      {
+        id: 'w1',
+        status: 'completed',
+        title: null,
+        agentKind: null,
+        teamId: 'review-team',
+        cwd: '/proj',
+        model: null,
+        archivedAt: null,
+        createdAt: 'later',
+        updatedAt: 'later',
+        lastMessage: null,
+      },
+    ]);
+    teamApi.listTeams.mockResolvedValue([
+      {
+        slug: 'review-team',
+        name: 'Review team',
+        description: null,
+        memberCount: 1,
+        updatedAt: 'now',
+      },
+    ]);
+    teamApi.getTeam.mockResolvedValue({
+      slug: 'review-team',
+      team: {
+        name: 'Review team',
+        members: [
+          {
+            id: 'a1',
+            name: 'Manager',
+            agent: 'claude',
+            model: 'sonnet',
+            approval: 'auto',
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'a1' }],
+        instructionBlocks: [],
+      },
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Review team');
+
+    expect(modelTrigger(container).textContent).toContain('Manager');
+    await pickSetting(container, 'Model', 'opus');
+
+    expect(teamApi.setTeamRunMemberSettings).toHaveBeenCalledWith({
+      runId: 'w1',
+      memberId: 'a1',
+      setRunMemberSettingsDto: {
+        agent: 'claude',
+        model: 'opus',
+        effort: null,
+        configDir: null,
+      },
+    });
   });
 
   it('a team run shows team + folder chips, and its send goes to the team', async () => {
@@ -23475,6 +23682,10 @@ describe('Chats — signing a server in', () => {
   });
 
   it('switches the profile of the chat it was browsed from, though another was opened meanwhile', async () => {
+    runtime.remote = false;
+    onTestFinished(() => {
+      runtime.remote = null;
+    });
     api.listChats.mockResolvedValue([
       chatIn('r1', 'First chat', '/proj-a'),
       chatIn('r2', 'Second chat', '/proj-b'),
@@ -23497,6 +23708,7 @@ describe('Chats — signing a server in', () => {
         }),
     );
     const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
     const container = await mount(client);
     await clickRun(container, 'First chat');
     await pickSetting(container, 'Profile', 'Choose config directory…');
@@ -28609,6 +28821,10 @@ describe('Chats — the sidebar groups threads into folders', () => {
   });
 
   it('points a group at a folder so new chats there file themselves', async () => {
+    runtime.remote = false;
+    onTestFinished(() => {
+      runtime.remote = null;
+    });
     groupApi.listRunGroups.mockResolvedValue([work]);
     groupApi.updateRunGroup.mockResolvedValue({
       ...work,
@@ -28617,7 +28833,9 @@ describe('Chats — the sidebar groups threads into folders', () => {
     (
       window as unknown as { geniro: Partial<GeniroApi> }
     ).geniro.pickProjectFolder = vi.fn().mockResolvedValue('/proj/app');
-    const container = await mount(makeClient().client);
+    const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
+    const container = await mount(client);
 
     await openMenu(container, 'Group options for Work');
     // The panel SAYS what the rule does before the folder is chosen — a path
@@ -32421,7 +32639,7 @@ describe('Chats — searching every chat', () => {
  */
 describe('Chats — the chat search the shell reaches', () => {
   afterEach(() => {
-    runtimeOverride.remote = null;
+    runtime.remote = null;
   });
 
   // A desktop window reads line counts on mount, which needs these two subscriptions.
@@ -32436,13 +32654,13 @@ describe('Chats — the chat search the shell reaches', () => {
 
   it('draws the list’s Search all chats button in a browser only, since the desktop title bar carries its own field', async () => {
     api.listChats.mockResolvedValue([run1]);
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     const desktop = await mount(desktopClient());
     expect(
       desktop.querySelector('button[aria-label="Search all chats"]'),
     ).toBeNull();
 
-    runtimeOverride.remote = true;
+    runtime.remote = true;
     const browser = await mount(makeClient().client);
     expect(
       browser.querySelector('button[aria-label="Search all chats"]'),
@@ -32450,7 +32668,7 @@ describe('Chats — the chat search the shell reaches', () => {
   });
 
   it('opens the chat search when the shell bumps chatSearchSignal', async () => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     const client = desktopClient();
     await mount(client, undefined, { chatSearchSignal: 0 });
     expect(
@@ -33543,12 +33761,12 @@ describe('Chats — Claude Code shortcuts', () => {
   const charlie: ChatRun = { ...alpha, id: 'charlie', title: 'Charlie' };
 
   beforeEach(() => {
-    runtimeOverride.remote = false;
+    runtime.remote = false;
     api.listChats.mockResolvedValue([alpha, bravo, charlie]);
     api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
   });
   afterEach(() => {
-    runtimeOverride.remote = null;
+    runtime.remote = null;
   });
 
   function desktopClient(): DaemonClient {

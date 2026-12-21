@@ -6,6 +6,7 @@ import type { Run } from '../../runs/entity/run.entity';
 import { member, teamOf } from '../__tests__/team-builders';
 import type { Team } from '../teams.types';
 import { teamSnapshotOf } from '../utils/team-snapshot';
+import type { CliProfilesService } from './cli-profiles.service';
 import { RunTeamService } from './run-team.service';
 import type { TeamStoreService } from './team-store.service';
 
@@ -183,5 +184,39 @@ describe('RunTeamService', () => {
     const chat = { id: 'chat-1', teamId: null } as Run;
     const { service: forChat } = doubles(teamWith('library'), chat);
     await expect(forChat.snapshotOfRun('chat-1')).rejects.toThrow();
+  });
+
+  it('names each profile folder the copy holds the way a card names it', async () => {
+    const team = teamOf(
+      [
+        member('lead', {
+          configDir: '/private/var/profiles/work',
+          pool: [{ agent: 'claude', configDir: '/private/var/profiles/spare' }],
+        }),
+      ],
+      { name: 'Dev Team' },
+    );
+    const run = {
+      id: 'run-4',
+      teamId: 'dev-team',
+      teamSnapshot: teamSnapshotOf(team),
+    } as Run;
+    const runDao = { getById: vi.fn(async () => run) } as unknown as RunDao;
+    const cardNameOf = vi.fn((folder: string) =>
+      folder.endsWith('/work') ? 'Work' : '~/spare (unnamed)',
+    );
+    const service = new RunTeamService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      runDao,
+      {} as TeamStoreService,
+      { cardNameOf } as unknown as CliProfilesService,
+    );
+
+    await expect(service.snapshotOfRun('run-4')).resolves.toMatchObject({
+      profileNames: {
+        '/private/var/profiles/work': 'Work',
+        '/private/var/profiles/spare': '~/spare (unnamed)',
+      },
+    });
   });
 });

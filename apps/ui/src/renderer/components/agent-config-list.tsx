@@ -683,7 +683,7 @@ function AgentRowGroup({
     <Field
       label={offerInstall ? 'Binary path (optional)' : 'Binary path'}
       htmlFor={pathId}
-      help={`Leave this empty and Geniro looks for ${name} by itself. Set a path when Geniro could not find it, or when you want it to use one specific copy of the program. Browse lets you pick the program file instead of typing its path.`}
+      help={`Leave this empty and Geniro looks for ${name} by itself. Set a path when Geniro could not find it, or when you want it to use one specific copy of the program.${pathLocked ? '' : ' Browse lets you pick the program file instead of typing its path.'}`}
       hint={
         pathLocked
           ? 'Change this on your Mac.'

@@ -40,7 +40,11 @@ export function readPersistedResetWakes(
         const callee = asString(item?.callee);
         return callId === null || callee === null ? [] : [{ callId, callee }];
       });
-      return calls.length === 0 ? [] : [{ owner, calls }];
+      const ownTurn = asString(record?.ownTurn);
+      if (calls.length === 0 && ownTurn === null) {
+        return [];
+      }
+      return [{ owner, calls, ...(ownTurn === null ? {} : { ownTurn }) }];
     });
     return owners.length === 0
       ? []
@@ -48,7 +52,7 @@ export function readPersistedResetWakes(
   });
 }
 
-/** What the renderer is told: when, in whose words, and which calls. */
+/** What the renderer is told: when, in whose words, which calls and whose own turns. An own turn's owner is the member's bare id. */
 export function resetWakesWire(
   wakes: readonly PersistedResetWake[],
 ): RunResetWake[] {
@@ -58,6 +62,11 @@ export function resetWakesWire(
     resetsAt: wake.resetsAt,
     callIds: wake.owners.flatMap((owner) =>
       owner.calls.map((call) => call.callId),
+    ),
+    members: wake.owners.flatMap((owner) =>
+      owner.ownTurn === undefined
+        ? []
+        : [{ memberId: owner.owner, name: owner.ownTurn }],
     ),
   }));
 }

@@ -1352,6 +1352,8 @@ export const STAND_STUB_PROMPTS = {
   leftCommandTeamMember: 'stand:left-command-team-member',
   finishedTeamMember: 'stand:finished-team-member',
   failingTeamMember: 'stand:failing-team-member',
+  /** A lead whose default profile is out of its usage limit: it answers only once moved to another profile or to haiku. */
+  usageLimit: 'stand:usage-limit',
 } as const;
 
 /** The stub's background commands: long, so the panel shows how they cut. */
@@ -1894,6 +1896,23 @@ const questionsTurn = () => {
   }, 500);
   return { exitsOnEof: false, onUser: () => {} };
 };
+const usageLimitTurn = (message) => {
+  const limited = () => !process.env.CLAUDE_CONFIG_DIR && flagValue('--model') !== 'haiku';
+  const reply = (next) => {
+    send(initLine(['Bash']));
+    send(replayLine(next));
+    if (limited()) {
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const resets = new Date(Date.now() + 2 * 60 * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: zone }).replace(' ', '').replace('\u202f', '').toLowerCase();
+      send({ type: 'result', subtype: 'success', is_error: true, session_id: SESSION_ID, result: "You've hit your session limit · resets " + resets + ' (' + zone + ')', num_turns: 1, duration_ms: 0, total_cost_usd: 0, usage: usage, permission_denials: [] });
+      return;
+    }
+    const where = process.env.CLAUDE_CONFIG_DIR ? 'the other profile' : 'haiku';
+    say('Picking the work back up on ' + where + ' (session ' + SESSION_ID.slice(0, 8) + ', ' + (flagValue('--resume') ? 'resumed' : JSON.stringify(next).includes('moved to another CLI or profile') ? 'new, the transcript handed over' : 'new, no transcript') + ').');
+  };
+  reply(message);
+  return { exitsOnEof: true, onUser: reply };
+};
 const DEFAULT_TURN = releaseTurn(false);
 const BEHAVIOURS = {
   terminals: releaseTurn(true),
@@ -1921,6 +1940,7 @@ const BEHAVIOURS = {
   askingTeamMember: askingMemberTurn,
   leftCommandTeamMember: backgroundMemberTurn(false),
   finishedTeamMember: finishedMemberTurn,
+  usageLimit: usageLimitTurn,
   failingTeamMember: failingMemberTurn,
 };
 if (argv.includes('--version')) {

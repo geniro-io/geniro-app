@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resetInstantFrom } from './reset-instant';
+import { resetClock, resetInstantFrom } from './reset-instant';
 
 const at = (iso: string): Date => new Date(iso);
 const iso = (ms: number | null): string | null =>
@@ -92,5 +92,17 @@ describe('resetInstantFrom', () => {
     expect(resetInstantFrom('6pm (Not/AZone)', now)).toBeNull();
     expect(resetInstantFrom('Nov 5 (UTC)', now)).toBeNull();
     expect(resetInstantFrom('Nov 5 at (UTC)', now)).toBeNull();
+  });
+});
+
+describe('resetClock', () => {
+  it('reads an instant today as the app’s local HH:MM, and another day with its weekday', () => {
+    const today = new Date(2026, 11, 21, 0, 15).getTime();
+    expect(resetClock(new Date(2026, 11, 21, 0, 32).getTime(), today)).toBe(
+      '00:32',
+    );
+    expect(resetClock(new Date(2026, 11, 22, 18, 5).getTime(), today)).toBe(
+      'Tue 18:05',
+    );
   });
 });

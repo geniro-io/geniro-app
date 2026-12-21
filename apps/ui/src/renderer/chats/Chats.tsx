@@ -28,6 +28,7 @@ import type {
   PullRequestInfo,
   PullRequestRefResult,
   RunConfig,
+  Settings,
 } from '../../shared/contracts';
 import {
   CHAT_LIST_WIDTH,
@@ -442,6 +443,13 @@ import {
   splitPinnedRuns,
 } from './run-group';
 import { inScope } from './run-list-pages';
+import { RunMemberChip } from './run-member-chip';
+import {
+  type MemberCliSettings,
+  memberRowSeqs,
+  type MemberSettingsOffer,
+  type RunMemberSettingsTarget,
+} from './run-member-settings';
 import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
 import { effectiveConfigDir } from './run-profile';
@@ -3731,6 +3739,40 @@ export function Chats({
     }
   }, [sessionPickerOpen, sessionQuery]);
 
+  const folderPicks = useRef({ started: 0, open: 0 });
+
+  // A read that began before a pick here, or lands while its write is still
+  // in flight, would put the old folder back: it is dropped, and the read
+  // after the write settles takes its place.
+  const readFolderSettings = useLatestCallback((): void => {
+    const picks = folderPicks.current;
+    const startedAt = picks.started;
+    void window.geniro.getSettings().then(
+      (s: Settings) => {
+        if (picks.started !== startedAt || picks.open > 0) {
+          return;
+        }
+        setFolder(s.projectFolder);
+        setRecentFolders(s.recentFolders ?? []);
+        if (s.projectFolder) {
+          setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
+        }
+      },
+      (err: unknown) => {
+        reportRendererIssue("could not read the new chat's folder", {
+          error: String(err),
+        });
+      },
+    );
+  }, [setError]);
+
+  // The new chat's folder and recents follow settings.json whoever writes it:
+  // the Mac's picker, another window, a paired phone.
+  useEffect(
+    () => window.geniro.onSettingsChanged(readFolderSettings),
+    [readFolderSettings],
+  );
+
   /**
    * Re-read the fast actions whenever this screen comes back into view.
    *
@@ -4701,12 +4743,20 @@ export function Chats({
       );
       setRecentFolders(next);
       setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
-      void window.geniro.updateSettings({
-        projectFolder: chosen,
-        recentFolders: next,
-      });
+      const picks = folderPicks.current;
+      picks.started += 1;
+      picks.open += 1;
+      const written = (): void => {
+        picks.open -= 1;
+        if (picks.open === 0) {
+          readFolderSettings();
+        }
+      };
+      void window.geniro
+        .updateSettings({ projectFolder: chosen, recentFolders: next })
+        .finally(written);
     },
-    [recentFolders, setError],
+    [recentFolders, setError, readFolderSettings],
   );
 
   const pickFolder = useLatestCallback(async (): Promise<void> => {
@@ -7557,6 +7607,8 @@ export function Chats({
      * so its rows need no identity (see {@link rootAgentOf}).
      */
     rootId: string | null;
+    /** What a card calls each profile folder the run's copy names. */
+    profileNames?: Readonly<Record<string, string>>;
   }>({
     agents: [],
     triggers: [],
@@ -8264,7 +8316,7 @@ export function Chats({
     // chats should not be changed if i change current team").
     void teamApi
       .getTeamRunSnapshot({ runId })
-      .then(({ team }) => {
+      .then(({ team, profileNames }) => {
         if (cancelled) {
           return;
         }
@@ -8273,6 +8325,7 @@ export function Chats({
           triggers: runTriggersOf(team),
           allIds: new Set(team.members.map((member) => member.id)),
           rootId: rootAgentOf(team),
+          profileNames,
         };
         runSnapshots.current.delete(runId);
         runSnapshots.current.set(runId, read);
@@ -8315,6 +8368,80 @@ export function Chats({
       cancelled = true;
     };
   }, [activeRun?.id, activeRun?.teamId, activeTeamHash, teamApi]);
+  const memberRows = useMemo(() => memberRowSeqs(items), [items]);
+  const resetWakes = activeRun?.resetWakes;
+  const memberTargetOf = useLatestCallback(
+    (memberId: string): RunMemberSettingsTarget | null => {
+      const member = wfNodes.agents.find((node) => node.id === memberId);
+      return member === undefined
+        ? null
+        : {
+            id: member.id,
+            name: member.name ?? member.id,
+            settings: {
+              agent: member.agent,
+              model: member.model ?? null,
+              effort: member.effort ?? null,
+              configDir: member.configDir ?? null,
+            },
+            profileName:
+              member.configDir === undefined
+                ? null
+                : (wfNodes.profileNames?.[member.configDir] ?? null),
+          };
+    },
+    [wfNodes],
+  );
+  const applyMemberSettings = useLatestCallback(
+    async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (runId === null) {
+        return false;
+      }
+      try {
+        await apis.teams.setTeamRunMemberSettings({
+          runId,
+          memberId,
+          setRunMemberSettingsDto: settings,
+        });
+        if (activeRunIdRef.current === runId) {
+          setNodeReadingsNonce((nonce) => nonce + 1);
+        }
+        return true;
+      } catch (err) {
+        setError(
+          stripFailureOf(err, { action: 'change the agent’s settings' }),
+        );
+        return false;
+      }
+    },
+    [apis],
+  );
+  const memberSettingsOffer = useMemo(
+    (): MemberSettingsOffer | null =>
+      activeRun?.teamId && activeRun.archivedAt === null
+        ? {
+            targetOf: memberTargetOf,
+            apply: applyMemberSettings,
+            agentsApi: apis.agents,
+            cliDetections,
+            configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
+            rows: memberRows,
+            resetWakes: resetWakes ?? [],
+          }
+        : null,
+    [
+      activeRun?.teamId,
+      activeRun?.archivedAt,
+      memberTargetOf,
+      applyMemberSettings,
+      apis.agents,
+      cliDetections,
+      configDirReasonFor,
+      memberRows,
+      resetWakes,
+    ],
+  );
 
   /**
    * Why THIS run's CLI cannot be handed a message mid-turn, or null when it
@@ -13356,6 +13483,7 @@ export function Chats({
           signIn={resolveSignIn}
           retry={retryActiveRun}
           folderTrust={activeRun?.archivedAt ? null : folderTrust}
+          memberSettings={memberSettingsOffer}
           callContext={resolveCallReading}
           approvalRequestBody={approvalRequestBody}
           callChannel={callChannel}
@@ -15213,7 +15341,18 @@ export function Chats({
                                     wfNodes.triggers.length > 0 ? (
                                     <>
                                       {hosted?.hideRunSettings ===
-                                      true ? null : (
+                                      true ? null : memberSettingsOffer !==
+                                          null &&
+                                        memberSettingsOffer.targetOf(
+                                          wfNodes.triggers[0]!.id,
+                                        ) !== null ? (
+                                        <RunMemberChip
+                                          memberId={wfNodes.triggers[0]!.id}
+                                          offer={memberSettingsOffer}
+                                          openRequest={composerSettingsRequest}
+                                          oneLine={docked || compactComposer}
+                                        />
+                                      ) : (
                                         <WhoChip
                                           who={wfNodes.triggers[0]!.name}
                                         />
@@ -15390,6 +15529,7 @@ export function Chats({
                             onSetPoolMember: activeRun.teamId
                               ? setOwnPoolMember
                               : undefined,
+                            memberSettings: memberSettingsOffer,
                           }}
                           timeline={{
                             goals: runGoals,

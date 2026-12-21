@@ -10369,6 +10369,8 @@ export const RunResetWakeSchema = z
     resetsAt: z.string(),
     /** Every call this reset stopped, which the continue picks back up. */
     callIds: z.array(z.string()),
+    /** Every agent whose own turn this reset stopped, which the continue starts again. */
+    members: z.array(z.object({ memberId: z.string(), name: z.string() })),
   })
   .meta({ id: 'RunResetWake' });
 export type RunResetWake = z.infer<typeof RunResetWakeSchema>;
@@ -10382,7 +10384,12 @@ export interface PersistedResetWake {
   instant: number;
   continuesAt: number;
   resetsAt: string;
-  owners: { owner: string; calls: { callId: string; callee: string }[] }[];
+  owners: {
+    owner: string;
+    calls: { callId: string; callee: string }[];
+    /** The agent's name, when the limit also stopped this owner's own turn. */
+    ownTurn?: string;
+  }[];
 }
 
 /**

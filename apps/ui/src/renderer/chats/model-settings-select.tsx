@@ -30,6 +30,7 @@ import { Select } from '../components/ui/select';
 import { Spinner } from '../components/ui/spinner';
 import { cn } from '../components/ui/utils';
 import { useNarrowViewport } from '../components/use-narrow-viewport';
+import { macDialogRow } from '../remote/on-your-mac';
 import { formatTokens } from './agent-activity';
 import { approvalOptions } from './approval-mode-select';
 import {
@@ -499,6 +500,7 @@ export function modelSettingsRows(p: ModelSettingsSelectProps): MenuItem[] {
               label: 'Choose config directory…',
               icon: <FolderOpen />,
               action: true,
+              ...macDialogRow(),
             },
           ],
         },

@@ -14294,6 +14294,64 @@ describe('Chats composer memory & suggestions', () => {
     expect(pick).not.toHaveBeenCalled();
   });
 
+  it('starts a chat with no folder chosen in the picked project’s folder, never asking for one', async () => {
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    const pick = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = pick;
+    const container = await mountWithProjects();
+
+    await pickProject(container, 'Other');
+    await sendTask(container);
+
+    expect(api.createChat).toHaveBeenLastCalledWith({
+      createChatDto: expect.objectContaining({
+        cwd: '/w',
+        projectId: 'p-other',
+      }),
+    });
+    expect(pick).not.toHaveBeenCalled();
+    expect(container.textContent).not.toContain('Choose a folder for this');
+  });
+
+  it('still asks for a folder when no project is picked and none is chosen', async () => {
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const container = await mountWithProjects();
+
+    await sendTask(container);
+
+    expect(container.textContent).toContain('Choose a folder for this chat');
+    expect(api.createChat).not.toHaveBeenCalled();
+  });
+
   it('tells a phone what it can do when Send finds no folder, not the name of the Mac-only channel', async () => {
     stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
     (

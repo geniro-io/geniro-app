@@ -4783,6 +4783,12 @@ export function Chats({
       if (folder) {
         return { cwd: folder };
       }
+      const projectFolder =
+        projects.find((project) => project.id === composerProject.projectId)
+          ?.folder ?? '';
+      if (projectFolder !== '') {
+        return { cwd: projectFolder };
+      }
       let chosen: string | null;
       try {
         chosen = await window.geniro.pickProjectFolder();
@@ -4803,7 +4809,7 @@ export function Chats({
       chooseFolder(chosen);
       return { cwd: chosen };
     },
-    [folder, chooseFolder, recentFolders],
+    [folder, chooseFolder, recentFolders, projects, composerProject.projectId],
   );
 
   /**

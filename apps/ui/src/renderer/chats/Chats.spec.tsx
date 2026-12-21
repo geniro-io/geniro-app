@@ -14410,6 +14410,42 @@ describe('Chats composer memory & suggestions', () => {
     expect(api.createChat).not.toHaveBeenCalled();
   });
 
+  it('takes the no-folder strip away as soon as a project with a folder is picked, before the next Send', async () => {
+    onTestFinished(() => {
+      projectsApi.listProjects.mockResolvedValue([]);
+      projectsApi.resolveProjectForFolder.mockResolvedValue({ project: null });
+    });
+    stubSettings({ projectFolder: null, recentFolders: [] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockRejectedValue(
+      new RemoteChannelDeniedError({
+        code: 'REMOTE_CHANNEL_DENIED',
+        channel: IPC.pickProjectFolder,
+        reason: 'opens a native folder picker on the computer running geniro',
+      }),
+    );
+    const container = await mountWithProjects();
+    await sendTask(container);
+    expect(container.textContent).toContain('Choose a folder for this chat');
+
+    await pickProject(container, 'Other');
+
+    expect(container.textContent).not.toContain('Choose a folder for this');
+    expect(api.createChat).not.toHaveBeenCalled();
+
+    await sendTask(container);
+
+    expect(api.createChat).toHaveBeenLastCalledWith({
+      createChatDto: expect.objectContaining({
+        cwd: '/w',
+        projectId: 'p-other',
+      }),
+    });
+  });
+
   it('tells a phone what it can do when Send finds no folder, not the name of the Mac-only channel', async () => {
     stubSettings({ projectFolder: null, recentFolders: ['/proj'] });
     (

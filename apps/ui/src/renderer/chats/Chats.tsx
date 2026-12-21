@@ -4772,6 +4772,10 @@ export function Chats({
     }
   }, [chooseFolder]);
 
+  const projectFolder =
+    projects.find((project) => project.id === composerProject.projectId)
+      ?.folder ?? '';
+
   // Resolve the working directory for a new chat: reuse the default, else
   // prompt. Answers the strip to show when the picker is cancelled, or when
   // this device has none (a paired phone: the dialog is the Mac's).
@@ -4782,9 +4786,6 @@ export function Chats({
       if (folder) {
         return { cwd: folder };
       }
-      const projectFolder =
-        projects.find((project) => project.id === composerProject.projectId)
-          ?.folder ?? '';
       if (projectFolder !== '') {
         return { cwd: projectFolder };
       }
@@ -4808,8 +4809,14 @@ export function Chats({
       chooseFolder(chosen);
       return { cwd: chosen };
     },
-    [folder, chooseFolder, recentFolders, projects, composerProject.projectId],
+    [folder, chooseFolder, recentFolders, projectFolder],
   );
+  const hasStartFolder = Boolean(folder) || projectFolder !== '';
+  useEffect(() => {
+    if (hasStartFolder) {
+      setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
+    }
+  }, [hasStartFolder, setError]);
 
   /**
    * Keep a profile among the recents without making it any chat's default —

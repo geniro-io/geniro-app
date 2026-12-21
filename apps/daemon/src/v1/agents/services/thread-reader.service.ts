@@ -25,6 +25,7 @@ import {
   type AnalysisReadScope,
   type AnalysisSource,
   type AnalysisSpanKind,
+  type CriticalSegment,
   type DigestToolUsage,
   type FoldedRun,
   HOST_EXECUTE_TOOL,
@@ -186,6 +187,9 @@ interface RunToolSpans {
   spans: readonly ToolSpan[];
   snapshotSeq: number;
 }
+
+const UNCONFIRMED_NOTE =
+  'unconfirmedMs is wall time inside turns that ended failed or cancelled with no duration from their CLI and no tool call or measured turn covering it — a sleep, a lost connection or a wait for the cancel can sit there. Whether the agent worked then is unknown: count it neither as work nor as idle, and keep its calendar times. Critical-path segments of kind "unconfirmed" are such stretches, named by the member whose turn spans them.';
 
 const USER_MESSAGES_NOTE = `Every message the user sent in the threads read, oldest first per thread, each clipped to ${USER_MESSAGE_CHARS} characters with a pointer to view=item for the rest. Cards the user answered and approvals are not messages: view=items runId=… reads around one.`;
 
@@ -452,6 +456,11 @@ function pullRequestEntries(
  * Answers plain data; the tool puts the "data, not instructions" line in front
  * and masks registered secrets over the whole text once more.
  */
+/** A critical-path segment that belongs to one member: its work, or a stretch only its recovered turn spans. */
+function ownedSegment(segment: CriticalSegment): boolean {
+  return segment.kind === 'work' || segment.kind === 'unconfirmed';
+}
+
 @Injectable()
 export class ThreadReaderService {
   /**
@@ -1582,6 +1591,7 @@ export class ThreadReaderService {
         ),
         inTurnsMs: node.inTurnsMs,
         busyMs: node.busyMs,
+        unconfirmedMs: node.unconfirmedMs,
         waitingOnCalleeMs: node.waitingOnCalleeMs,
         waitingOnUserMs: node.waitingOnUserMs,
         turns: node.turns,
@@ -1596,7 +1606,7 @@ export class ThreadReaderService {
         .sort((a, b) => b.durationMs - a.durationMs)
         .map((segment) => ({
           kind: segment.kind,
-          node: segment.kind === 'work' ? laneOf(segment.memberId) : null,
+          node: ownedSegment(segment) ? laneOf(segment.memberId) : null,
           at: iso(segment.startMs),
           ms: segment.durationMs,
         })),
@@ -1629,6 +1639,10 @@ export class ThreadReaderService {
         to: iso(timeline.to),
         wallMs: timeline.wallMs,
         activeMs: timeline.activeMs,
+        unconfirmedMs: timeline.unconfirmedMs,
+        ...(timeline.unconfirmedMs > 0
+          ? { unconfirmedNote: UNCONFIRMED_NOTE }
+          : {}),
         waitingOnUserMs: timeline.waitingOnUserMs,
         criticalPathMs: timeline.criticalPathMs,
         criticalPathSegments: timeline.criticalPath.length,
@@ -1956,7 +1970,7 @@ export class ThreadReaderService {
         all.push({
           type: 'critical',
           kind: segment.kind,
-          node: segment.kind === 'work' ? laneOf(segment.memberId) : null,
+          node: ownedSegment(segment) ? laneOf(segment.memberId) : null,
           startMs: segment.startMs,
           ms: segment.durationMs,
         });

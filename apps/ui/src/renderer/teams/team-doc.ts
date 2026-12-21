@@ -34,6 +34,9 @@ export function normalizedTeam(team: Team): Team {
       ? { stages: team.stages }
       : {}),
     ...(team.lessons !== undefined ? { lessons: team.lessons } : {}),
+    ...(team.commitAttribution !== undefined
+      ? { commitAttribution: team.commitAttribution }
+      : {}),
   };
 }
 

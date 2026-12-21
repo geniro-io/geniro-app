@@ -3,6 +3,7 @@ import {
   BookOpen,
   Bot,
   Brain,
+  GitCommitHorizontal,
   HardDrive,
   Plug,
   Puzzle,
@@ -28,6 +29,7 @@ export type SettingsSection =
   | 'fast-actions'
   | 'plugins'
   | 'mcp'
+  | 'git-commits'
   | 'memory'
   | 'knowledge'
   | 'search'
@@ -56,6 +58,7 @@ export const SETTINGS_NAV: readonly SettingsNavGroup[] = [
       'fast-actions',
       'plugins',
       ...(MCP_REGISTRY_VISIBLE ? (['mcp'] as const) : []),
+      'git-commits',
     ],
   },
   { title: 'What agents know', sections: ['memory', 'knowledge', 'search'] },
@@ -71,6 +74,7 @@ export const SECTION_LABEL: Record<SettingsSection, string> = {
   'fast-actions': 'Fast actions',
   plugins: 'Plugins',
   mcp: 'MCP servers',
+  'git-commits': 'Git & commits',
   memory: 'Memory',
   knowledge: 'Knowledge',
   search: 'Search',
@@ -88,6 +92,7 @@ export const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   'fast-actions': Zap,
   plugins: Puzzle,
   mcp: Plug,
+  'git-commits': GitCommitHorizontal,
   memory: Brain,
   knowledge: BookOpen,
   search: Search,
@@ -109,6 +114,8 @@ export const SECTION_LEAD: Record<SettingsSection, string> = {
   plugins:
     'Panels an agent builds for a chat’s right side. Each runs a command you approved and shows its result.',
   mcp: 'The MCP servers every agent can use through Geniro, whatever its CLI. Servers your CLIs already have can move here.',
+  'git-commits':
+    'How the commits your team members make are marked, so a history shows who made them.',
   memory:
     'The notes every agent shares, whatever its CLI — saved by agents as they work, or by you.',
   knowledge:

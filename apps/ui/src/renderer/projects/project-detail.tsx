@@ -12,6 +12,10 @@ import { projectChatSubject } from '../chats/system-chat';
 import { useChangeChat } from '../chats/use-change-chat';
 import { useFollowedChat } from '../chats/use-followed-chat';
 import { projectColorsOf } from '../command-center/project-colors';
+import {
+  CommitMarkingGroup,
+  ownCommitMarking,
+} from '../components/commit-marking-group';
 import { InlineRenameInput } from '../components/inline-rename-input';
 import { LessonsGroup, ownLessonsValue } from '../components/lessons-group';
 import {
@@ -29,6 +33,7 @@ import { Button } from '../components/ui/button';
 import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import { Tag } from '../components/ui/tag';
 import { cn } from '../components/ui/utils';
+import { useAppCommitAttribution } from '../components/use-app-commit-attribution';
 import { useAppLessonsMode } from '../components/use-app-lessons-mode';
 import { useLatestCallback } from '../components/use-latest-callback';
 import { type DaemonApis, describeDaemonError } from '../daemon-api';
@@ -226,6 +231,7 @@ export function ProjectDetail({
   startTab?: ProjectTab;
 }): React.JSX.Element {
   const appLessonsMode = useAppLessonsMode();
+  const appCommitMarking = useAppCommitAttribution();
   const [tab, setTab] = useState<ProjectTab>(startTab);
   const projectColor =
     projectColorsOf(projects).find((entry) => entry.id === project.id)?.color ??
@@ -621,6 +627,15 @@ export function ProjectDetail({
           inheritsFrom="app"
           onChange={(next) =>
             void patchProject({ lessons: ownLessonsValue(next) })
+          }
+        />
+
+        <CommitMarkingGroup
+          value={project.commitAttribution ?? 'inherit'}
+          appMode={appCommitMarking?.mode ?? null}
+          inheritsFrom="team"
+          onChange={(next) =>
+            void patchProject({ commitAttribution: ownCommitMarking(next) })
           }
         />
 

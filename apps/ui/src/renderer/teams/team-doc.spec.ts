@@ -52,6 +52,37 @@ describe('normalizedTeam / teamSnapshot', () => {
     );
   });
 
+  it('keeps the team’s own commit marking in a save, Off included, and leaves it out while inherited', () => {
+    expect(
+      normalizedTeam(team({ commitAttribution: 'off' })).commitAttribution,
+    ).toBe('off');
+    expect(
+      normalizedTeam(team({ commitAttribution: 'author' })).commitAttribution,
+    ).toBe('author');
+    expect(
+      'commitAttribution' in
+        normalizedTeam(team({ commitAttribution: undefined })),
+    ).toBe(false);
+    expect(teamSnapshot(team({ commitAttribution: 'off' }))).not.toBe(
+      teamSnapshot(team()),
+    );
+  });
+
+  it('keeps a member’s own commit address in a save', () => {
+    const own = team();
+    const withAddress = {
+      ...own,
+      members: own.members.map((member) => ({
+        ...member,
+        commitEmail: 'ada@example.com',
+      })),
+    };
+    expect(normalizedTeam(withAddress).members[0]?.commitEmail).toBe(
+      'ada@example.com',
+    );
+    expect(teamSnapshot(withAddress)).not.toBe(teamSnapshot(own));
+  });
+
   it('serializes equal teams alike, whatever order their fields came in', () => {
     const { members, ...rest } = team({ description: 'd', maxActiveTurns: 2 });
     expect(teamSnapshot({ members, ...rest })).toBe(

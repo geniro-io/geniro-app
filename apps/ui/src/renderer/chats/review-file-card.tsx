@@ -271,7 +271,7 @@ export function ReviewFileCard({
         data-slot="review-file-heading"
         onClick={foldOnPress(() => onToggleOpen(!open))}
         className={cn(
-          'sticky top-0 z-10 flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
+          'relative z-10 flex cursor-pointer flex-wrap items-center gap-2 rounded-lg bg-card px-3 py-2',
           open && 'rounded-b-none border-b border-border',
         )}>
         <button

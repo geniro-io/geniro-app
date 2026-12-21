@@ -427,7 +427,9 @@ function JsonEditor({
           {checked.reason}
         </ErrorText>
       ) : null}
-      <div className="flex items-center justify-end gap-2">
+      <div
+        data-keyboard-actions=""
+        className="flex items-center justify-end gap-2">
         <Button
           type="button"
           size="sm"

@@ -1097,7 +1097,9 @@ function DestinationForm({
           </>
         )}
       </div>
-      <div className="flex items-center justify-end gap-[8px] border-t border-border px-[16px] py-[12px]">
+      <div
+        data-keyboard-actions=""
+        className="flex items-center justify-end gap-[8px] border-t border-border px-[16px] py-[12px]">
         <Button
           type="button"
           variant="ghost"

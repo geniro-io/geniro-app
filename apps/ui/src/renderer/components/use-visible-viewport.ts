@@ -5,9 +5,26 @@ import { takesTyping, useSoftKeyboardOpen } from './use-soft-keyboard-open';
 
 export const VISIBLE_VIEWPORT_TOP = '--visible-viewport-top';
 export const VISIBLE_VIEWPORT_HEIGHT = '--visible-viewport-height';
+/** The bottom room a docked actions row takes in the typed field's body, its scroll padding. */
+export const KEYBOARD_ACTIONS_ROOM = '--keyboard-actions-room';
+
+/** The band of the surface's ground a docked row draws above itself (`styles/global.css`). */
+export const KEYBOARD_ACTIONS_LIFT = '--keyboard-actions-lift';
+const KEYBOARD_ACTIONS_LIFT_PX = 8;
+
+/** The colour of the surface a docked row lies on, which it paints itself and its bands in. */
+export const KEYBOARD_ACTIONS_GROUND = '--keyboard-actions-ground';
 
 /** Marks a surface placed by {@link VISIBLE_VIEWPORT_BOX}: its body keeps the typed field in sight. */
 export const VISIBLE_VIEWPORT_SURFACE = 'data-visible-viewport';
+
+/**
+ * Set on the root while the on-screen keyboard is up on a phone and the typed
+ * field's body keeps a line in sight beside its actions row: the row marked
+ * `data-keyboard-actions` then docks at the bottom of that sight
+ * (`styles/global.css`).
+ */
+export const DOCKED_ACTIONS_ROOT = 'data-keyboard-actions-docked';
 
 /**
  * A phone surface fixed to the window, placed over the part of it the
@@ -37,10 +54,13 @@ function scrollerOf(field: HTMLElement, surface: Element): HTMLElement | null {
   return null;
 }
 
+function lineOf(style: CSSStyleDeclaration): number {
+  return parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 0;
+}
+
 function firstLineInset(field: HTMLElement, edge: 'top' | 'bottom'): number {
   const style = getComputedStyle(field);
-  const line =
-    parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2 || 0;
+  const line = lineOf(style);
   const padding = edge === 'top' ? style.paddingTop : style.paddingBottom;
   const border =
     edge === 'top' ? style.borderTopWidth : style.borderBottomWidth;
@@ -51,8 +71,86 @@ function caretAtEnd(field: HTMLElement): boolean {
   return (
     (field instanceof HTMLInputElement ||
       field instanceof HTMLTextAreaElement) &&
+    field.value !== '' &&
     field.selectionEnd === field.value.length
   );
+}
+
+/** The body a docked row sticks in: its nearest scroll container, as `position: sticky` finds it. */
+function stickyBodyOf(row: Element): HTMLElement | null {
+  for (let node = row.parentElement; node !== null; node = node.parentElement) {
+    if (/auto|scroll|hidden/.test(getComputedStyle(node).overflowY)) {
+      return node;
+    }
+  }
+  return null;
+}
+
+/** The alpha of a computed colour: `rgba(r, g, b, a)`, `rgb(r g b / a)`, `oklch(l c h / a)`; 1 when it gives none. */
+function alphaOf(color: string): number {
+  if (color === '' || color === 'transparent') {
+    return 0;
+  }
+  const inner = /\(([^)]*)\)/.exec(color)?.[1] ?? '';
+  const [channels, slashed] = inner.split('/');
+  const alpha = slashed ?? channels!.split(',')[3];
+  if (alpha === undefined) {
+    return 1;
+  }
+  const value = parseFloat(alpha);
+  return alpha.trim().endsWith('%') ? value / 100 : value;
+}
+
+/** The background of the nearest box under the row that paints an opaque one: the card or the surface it lies on. */
+function groundOf(row: Element): string | null {
+  for (let node = row.parentElement; node !== null; node = node.parentElement) {
+    const { backgroundColor } = getComputedStyle(node);
+    if (alphaOf(backgroundColor) >= 1) {
+      return backgroundColor;
+    }
+  }
+  return null;
+}
+
+interface ActionsDock {
+  room: number;
+  ground: string | null;
+}
+
+const UNDOCKED: ActionsDock = { room: 0, ground: null };
+
+/**
+ * How the actions row of the typed field's form docks in the body it sticks
+ * in: the room it takes at the bottom (the row, the band drawn above it and the
+ * body's own bottom padding) and the ground it lies on. Undocked when no field
+ * takes typing, its form has no row or the body would keep less than a line in
+ * sight beside it, where the text matters more and the row stays in place.
+ */
+function actionsDock(): ActionsDock {
+  const field = document.activeElement;
+  if (!(field instanceof HTMLElement) || !takesTyping(field)) {
+    return UNDOCKED;
+  }
+  const surface = field.closest(`[${VISIBLE_VIEWPORT_SURFACE}]`);
+  let row: Element | null = null;
+  for (
+    let node = field.parentElement;
+    row === null && node !== null && surface?.contains(node) === true;
+    node = node.parentElement
+  ) {
+    row = node.querySelector('[data-keyboard-actions]');
+  }
+  const body = row === null ? null : stickyBodyOf(row);
+  if (row === null || body === null || surface?.contains(body) !== true) {
+    return UNDOCKED;
+  }
+  const room =
+    row.getBoundingClientRect().height +
+    KEYBOARD_ACTIONS_LIFT_PX +
+    (parseFloat(getComputedStyle(body).paddingBottom) || 0);
+  return body.clientHeight - room >= lineOf(getComputedStyle(field))
+    ? { room, ground: groundOf(row) }
+    : UNDOCKED;
 }
 
 /**
@@ -63,7 +161,8 @@ function caretAtEnd(field: HTMLElement): boolean {
  * sight is left to the browser, which keeps the caret there itself, so a long
  * text typed at its end never jumps to its first line. Brought back, a field
  * shows its end when the caret is there or the whole field fits, and its
- * start otherwise.
+ * start otherwise. The body's bottom scroll padding, the room a docked actions
+ * row takes, is out of sight.
  */
 export function keepTypedFieldInView(): void {
   const field = document.activeElement;
@@ -77,16 +176,16 @@ export function keepTypedFieldInView(): void {
   }
   const box = field.getBoundingClientRect();
   const room = scroller.getBoundingClientRect();
-  const inSight =
-    Math.min(box.bottom, room.bottom) - Math.max(box.top, room.top);
-  if (
-    inSight >= firstLineInset(field, box.top >= room.top ? 'top' : 'bottom')
-  ) {
+  const top = room.top;
+  const bottom =
+    room.bottom -
+    (parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0);
+  const inSight = Math.min(box.bottom, bottom) - Math.max(box.top, top);
+  if (inSight >= firstLineInset(field, box.top >= top ? 'top' : 'bottom')) {
     return;
   }
-  const showEnd =
-    caretAtEnd(field) || box.bottom - box.top <= room.bottom - room.top;
-  scroller.scrollTop += showEnd ? box.bottom - room.bottom : box.top - room.top;
+  const showEnd = caretAtEnd(field) || box.bottom - box.top <= bottom - top;
+  scroller.scrollTop += showEnd ? box.bottom - bottom : box.top - top;
 }
 
 /**
@@ -107,22 +206,43 @@ export function useVisibleViewport(): void {
       return;
     }
     const root = document.documentElement;
+    root.style.setProperty(
+      KEYBOARD_ACTIONS_LIFT,
+      `${KEYBOARD_ACTIONS_LIFT_PX}px`,
+    );
     let frame = 0;
     const write = (): void => {
       root.style.setProperty(VISIBLE_VIEWPORT_TOP, `${viewport.offsetTop}px`);
       root.style.setProperty(VISIBLE_VIEWPORT_HEIGHT, `${viewport.height}px`);
+      const { room, ground } = actionsDock();
+      root.style.setProperty(KEYBOARD_ACTIONS_ROOM, `${room}px`);
+      root.toggleAttribute(DOCKED_ACTIONS_ROOT, room > 0);
+      if (ground === null) {
+        root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
+      } else {
+        root.style.setProperty(KEYBOARD_ACTIONS_GROUND, ground);
+      }
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(keepTypedFieldInView);
     };
     write();
+    const themes = new MutationObserver(write);
+    themes.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
     viewport.addEventListener('resize', write);
     viewport.addEventListener('scroll', write);
+    document.addEventListener('focusin', write);
     return () => {
       cancelAnimationFrame(frame);
+      themes.disconnect();
       viewport.removeEventListener('resize', write);
       viewport.removeEventListener('scroll', write);
+      document.removeEventListener('focusin', write);
       root.style.removeProperty(VISIBLE_VIEWPORT_TOP);
       root.style.removeProperty(VISIBLE_VIEWPORT_HEIGHT);
+      root.style.removeProperty(KEYBOARD_ACTIONS_ROOM);
+      root.style.removeProperty(KEYBOARD_ACTIONS_LIFT);
+      root.style.removeProperty(KEYBOARD_ACTIONS_GROUND);
+      root.removeAttribute(DOCKED_ACTIONS_ROOT);
     };
   }, [active]);
 }

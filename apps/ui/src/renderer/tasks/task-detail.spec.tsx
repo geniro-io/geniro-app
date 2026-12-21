@@ -1955,6 +1955,21 @@ describe('TaskDetail — editing the description in place', () => {
     expect(editor(el)!.selectionEnd).toBe('a **bo'.length);
   });
 
+  it('keeps Cancel and Save in the row that docks above the on-screen keyboard', () => {
+    const el = detailWith({ task: { description: SOURCE } });
+    act(() => {
+      prose(el).click();
+    });
+
+    const row = el.querySelector('[data-keyboard-actions]');
+
+    expect(
+      [...(row?.querySelectorAll('button') ?? [])].map(
+        (button) => button.textContent,
+      ),
+    ).toEqual(['Cancel', 'Save']);
+  });
+
   it('opens on the Edit control with the caret at the end', () => {
     const el = detailWith({ task: { description: SOURCE } });
 

@@ -424,7 +424,7 @@ export const CallSteps = memo(function CallSteps({
   return (
     <div data-slot="call-steps" ref={fold.rootRef}>
       <SectionLabel>
-        <span className="flex items-center justify-between gap-[8px]">
+        <span className="flex flex-wrap items-center justify-between gap-x-[8px] gap-y-[4px]">
           {folded && steps.length > 0 ? (
             <button
               type="button"
@@ -756,9 +756,9 @@ export function CallFiguresLine({
           size="sm"
           data-slot="call-show-conversation"
           onClick={onShowWhole}
-          className="ml-auto">
+          className="ml-auto max-w-full">
           <MessagesSquare aria-hidden="true" />
-          Show the whole conversation
+          <span className="truncate">Show the whole conversation</span>
         </Button>
       )}
     </div>

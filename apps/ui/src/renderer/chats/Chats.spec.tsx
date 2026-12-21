@@ -55,6 +55,7 @@ import type {
   RunStatusEvent,
   VerdictAck,
 } from '../daemon-client';
+import type * as debugReportUiErrorsModule from '../debug/report-ui-errors';
 import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import type { SettingsSection } from '../settings/Settings';
@@ -291,6 +292,11 @@ vi.mock('../remote/remote-session', async (importOriginal) => {
     isRemoteRuntime: () => runtimeOverride.remote ?? actual.isRemoteRuntime(),
   };
 });
+const rendererIssues = vi.hoisted(() => ({ report: vi.fn() }));
+vi.mock('../debug/report-ui-errors', async (importOriginal) => ({
+  ...(await importOriginal<typeof debugReportUiErrorsModule>()),
+  reportRendererIssue: rendererIssues.report,
+}));
 // Counts the chat screen's own renders through a child it redraws on every one.
 const chatHeaderRenders = vi.hoisted(() => ({
   count: 0,
@@ -14486,6 +14492,26 @@ describe('Chats composer memory & suggestions', () => {
       landed();
     });
     expect(wherePill(container).textContent).toContain('other');
+  });
+
+  it('says in the debug log when the folder cannot be read, and leaves the folder alone', async () => {
+    const settingsChanged = holdSettingsChanged();
+    stubSettings({ projectFolder: '/proj', recentFolders: ['/proj'] });
+    rendererIssues.report.mockClear();
+    const { client } = makeClient();
+    const container = await mount(client);
+    window.geniro.getSettings = vi
+      .fn()
+      .mockRejectedValue(new Error('settings.json is gone'));
+
+    await settingsChanged();
+
+    expect(rendererIssues.report).toHaveBeenCalledTimes(1);
+    expect(rendererIssues.report).toHaveBeenCalledWith(
+      "could not read the new chat's folder",
+      { error: 'Error: settings.json is gone' },
+    );
+    expect(wherePill(container).textContent).toContain('proj');
   });
 
   it('drops a read that began before a folder was picked here', async () => {

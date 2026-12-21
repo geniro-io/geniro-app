@@ -3751,7 +3751,11 @@ export function Chats({
           setError(clearFailureFrom(FOLDER_NEEDED_SOURCE));
         }
       },
-      () => undefined,
+      (err: unknown) => {
+        reportRendererIssue("could not read the new chat's folder", {
+          error: String(err),
+        });
+      },
     );
   }, [setError]);
 

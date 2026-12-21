@@ -28,7 +28,6 @@ import {
 import { AgentOptionsPush } from './agent-options-push';
 import { installApplicationMenu, showInMainWindow } from './app-menu';
 import { appSettingsSnapshotOf } from './app-settings';
-import { announceSettingsWritten } from './app-settings-announce';
 import { AppSettingsSnapshotPush } from './app-settings-push';
 import { guardArtifactFrameNavigations } from './artifact-frame-navigation';
 import {
@@ -99,8 +98,11 @@ import {
   SearchModelDownloader,
 } from './search-model/search-model-downloader';
 import { onSettingsWritten, readSettings, updateSettings } from './settings';
-import { notifySettingsChanged } from './settings-changed-notify';
 import { migrateSettingsFile } from './settings-migrations';
+import {
+  settingsWritten,
+  type SettingsWrittenEffect,
+} from './settings-written';
 import { ShareConfigPush } from './share-config-push';
 import type { RunStartDeps } from './task-run-start';
 import { TerminalSessions } from './terminal-sessions';
@@ -308,53 +310,52 @@ const appSettingsSnapshotPush = new AppSettingsSnapshotPush((message) => {
     source: 'app-settings-snapshot',
   });
 });
+const settingsWrittenEffects: readonly SettingsWrittenEffect[] = [
+  (settings, handle) =>
+    appSettingsSnapshotPush.pushIfChanged(
+      handle,
+      appSettingsSnapshotOf(settings),
+    ),
+  (settings, handle) => shareConfigPush.pushIfChanged(handle, settings.sharing),
+  (settings, handle) =>
+    keptSessionConfigPush.pushIfChanged(handle, {
+      idleMinutes: settings.keptSessionIdleMinutes,
+      limit: settings.keptSessionLimit,
+    }),
+  (settings, handle) =>
+    toolUsageConfigPush.pushIfChanged(handle, {
+      toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
+    }),
+  (settings, handle) =>
+    agentOptionsPush.pushIfChanged(handle, { options: settings.agentOptions }),
+  (settings, handle) =>
+    geniroToolsPush.pushIfChanged(handle, geniroToolsConfigOf(settings)),
+  (settings, handle) =>
+    commandCenterInstructionsPush.pushIfChanged(handle, {
+      instructions: settings.commandCenterInstructions,
+    }),
+  (settings, handle) =>
+    memoryConfigPush.pushIfChanged(handle, memoryConfigOf(settings)),
+  (settings, handle) =>
+    lessonsConfigPush.pushIfChanged(handle, settings.lessons),
+  (settings, handle) =>
+    knowledgeConfigPush.pushIfChanged(handle, settings.knowledge),
+  (settings, handle) =>
+    resourceAlertsConfigPush.pushIfChanged(handle, settings.resourceAlerts),
+  () => pushSearchConfig(),
+  (settings) => keepAwake.setEnabled(settings.preventSleepWhileWorking),
+];
 onSettingsWritten((settings) => {
-  notifySettingsChanged(BrowserWindow.getAllWindows());
-  void announceSettingsWritten(supervisor.getHandle(), (message) => {
-    void reportMainLog(supervisor.getHandle(), 'warn', message, {
-      source: 'app-settings-announce',
-    });
+  settingsWritten(settings, {
+    windows: () => BrowserWindow.getAllWindows(),
+    handle: () => supervisor.getHandle(),
+    reportAnnounce: (message) => {
+      void reportMainLog(supervisor.getHandle(), 'warn', message, {
+        source: 'app-settings-announce',
+      });
+    },
+    effects: settingsWrittenEffects,
   });
-  void appSettingsSnapshotPush.pushIfChanged(
-    supervisor.getHandle(),
-    appSettingsSnapshotOf(settings),
-  );
-  void shareConfigPush.pushIfChanged(supervisor.getHandle(), settings.sharing);
-  void keptSessionConfigPush.pushIfChanged(supervisor.getHandle(), {
-    idleMinutes: settings.keptSessionIdleMinutes,
-    limit: settings.keptSessionLimit,
-  });
-  void toolUsageConfigPush.pushIfChanged(supervisor.getHandle(), {
-    toolCallLogRetentionDays: settings.toolCallLogRetentionDays,
-  });
-  void agentOptionsPush.pushIfChanged(supervisor.getHandle(), {
-    options: settings.agentOptions,
-  });
-  void geniroToolsPush.pushIfChanged(
-    supervisor.getHandle(),
-    geniroToolsConfigOf(settings),
-  );
-  void commandCenterInstructionsPush.pushIfChanged(supervisor.getHandle(), {
-    instructions: settings.commandCenterInstructions,
-  });
-  void memoryConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    memoryConfigOf(settings),
-  );
-  void lessonsConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.lessons,
-  );
-  void knowledgeConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.knowledge,
-  );
-  void resourceAlertsConfigPush.pushIfChanged(
-    supervisor.getHandle(),
-    settings.resourceAlerts,
-  );
-  void pushSearchConfig();
-  keepAwake.setEnabled(settings.preventSleepWhileWorking);
 });
 
 /**

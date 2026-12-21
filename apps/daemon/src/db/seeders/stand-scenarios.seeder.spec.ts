@@ -2087,7 +2087,7 @@ describe('StandScenariosSeeder', () => {
     const bodyOf = (row: Item): Record<string, unknown> =>
       JSON.parse(row.payload) as Record<string, unknown>;
 
-    it('writes a team whose two pool members each have three seats', async () => {
+    it('writes a team whose three pool members each have three seats', async () => {
       await seed(['pool-big-figures']);
 
       const run = await db.em.fork().findOneOrFail(Run, { id: POOL_RUN });
@@ -2100,6 +2100,7 @@ describe('StandScenariosSeeder', () => {
         ['lead', 1],
         ['builder', 3],
         ['reviewer', 3],
+        ['tester', 3],
       ]);
     });
 
@@ -2146,6 +2147,33 @@ describe('StandScenariosSeeder', () => {
         },
       });
       expect(POOL_FIGURES_CALLS[0]?.seconds).toBe(13 * 3600 + 49 * 60 + 13);
+    });
+  });
+
+  describe('pool-big-figures, the seat with no model', () => {
+    it('reports a turn on seat 3 of the tester that names no model, and gives the tester none either', async () => {
+      await seed(['pool-big-figures']);
+
+      const run = await db.em
+        .fork()
+        .findOneOrFail(Run, { id: fixtureId(POOL_FIGURES_THREAD) });
+      const tester = readTeamSnapshot(run.teamSnapshot)?.members.find(
+        (member) => member.id === 'tester',
+      );
+      expect([
+        tester?.model,
+        ...(tester?.pool ?? []).map((seat) => seat.model),
+      ]).toEqual([undefined, undefined, undefined]);
+      const rows = await itemsOf(fixtureId(POOL_FIGURES_THREAD));
+      const turn = rows.find(
+        (row) =>
+          row.kind === 'turn_complete' &&
+          (JSON.parse(row.payload) as { callId?: string }).callId ===
+            `pool-call-${POOL_FIGURES_CALLS.length - 1}`,
+      );
+      const body = JSON.parse(turn?.payload ?? '{}') as Record<string, unknown>;
+      expect(body.turnPoolMember).toBe(3);
+      expect(body).not.toHaveProperty('turnModel');
     });
   });
 

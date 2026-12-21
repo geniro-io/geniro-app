@@ -4031,15 +4031,24 @@ const POOL_FIGURES_TEAM = TeamSchema.parse({
       ],
       approval: 'auto',
     },
+    {
+      id: 'tester',
+      name: 'Tester',
+      role: 'Runs the checks',
+      agent: 'claude',
+      pool: [{ agent: 'claude' }, { agent: 'claude' }],
+      approval: 'auto',
+    },
   ],
   triggers: [{ kind: 'first-message', member: 'lead' }],
   instructionBlocks: [],
 });
 
 interface PoolFiguresCall {
-  callee: 'builder' | 'reviewer';
+  callee: 'builder' | 'reviewer' | 'tester';
   member: number;
-  turnModel: string;
+  /** Absent for a seat whose CLI names no model. */
+  turnModel?: string;
   costUsd: number;
   contextTokens: number;
   contextWindowTokens: number;
@@ -4050,8 +4059,8 @@ interface PoolFiguresCall {
 /**
  * One call per pool seat with the widest figures a phone row carries: the
  * owner's own call (member 3 of the builder, 436.1k / 1M, $41.57, 13h 49m 13s),
- * a clock past a day, a context past 900k, and a Codex pool of three; the last
- * is a row that fits at every width.
+ * a clock past a day, a context past 900k, a Codex pool of three, a seat of a
+ * member with no model, and a short row that stays on one line.
  */
 export const POOL_FIGURES_CALLS: readonly PoolFiguresCall[] = [
   {
@@ -4108,6 +4117,14 @@ export const POOL_FIGURES_CALLS: readonly PoolFiguresCall[] = [
     contextWindowTokens: 200_000,
     seconds: 540,
   },
+  {
+    callee: 'tester',
+    member: 3,
+    costUsd: 41.57,
+    contextTokens: 436_100,
+    contextWindowTokens: 1_000_000,
+    seconds: 49_753,
+  },
 ];
 
 /** A call of the pool-figures thread: the lead's start, the callee's clock from running to completed, its turn and the lead's result. */
@@ -4158,7 +4175,7 @@ function poolFiguresCall(
       'assistant',
     ),
     of(endedAgo, 'turn_complete', {
-      turnModel: call.turnModel,
+      ...(call.turnModel === undefined ? {} : { turnModel: call.turnModel }),
       turnPoolMember: call.member,
       usage: {
         costUsd: call.costUsd,
@@ -4226,6 +4243,7 @@ function writePoolFigures(em: EntityManager, cwd: string): void {
         { id: 'lead', agentKind: AgentKind.Claude },
         { id: 'builder', agentKind: AgentKind.Claude },
         { id: 'reviewer', agentKind: AgentKind.Codex },
+        { id: 'tester', agentKind: AgentKind.Claude },
       ],
     },
     items,

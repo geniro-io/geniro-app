@@ -189,6 +189,15 @@ describe('AgentEventBus', () => {
       expect(statuses).toEqual([]);
     });
 
+    it('announces a read position on the same stream, not to the status subscribers', () => {
+      bus.announceRead('r1', 7);
+
+      expect(times).toEqual([
+        { runId: 'r1', status: null, lastReadRootSeq: 7 },
+      ]);
+      expect(statuses).toEqual([]);
+    });
+
     it('announces a row that bumps the thread at once, inside an open window too', () => {
       bus.announceRowWritten('r1', t(1), null);
       bus.announceRowWritten('r1', t(2), null, true);

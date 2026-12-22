@@ -115,6 +115,7 @@ const run1: ChatRun = {
   archivedAt: null,
   attentionAt: null,
   seenAt: null,
+  lastReadRootSeq: null,
   notes: null,
   lastMessage: null,
   lastActivityAt: null,

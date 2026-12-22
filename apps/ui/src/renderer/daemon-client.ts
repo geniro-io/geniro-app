@@ -723,6 +723,8 @@ export interface RunStatusEvent {
    */
   attentionAt?: string;
   seenAt?: string;
+  /** TWIN PARSER of the daemon's `RunStatusEvent.lastReadRootSeq`: a device read the run this far. */
+  lastReadRootSeq?: number;
   /**
    * When this chat's prompt cache lapses — TWIN PARSER of the daemon's
    * `RunStatusEvent.promptCacheExpiresAt`. Sent on a settle alone and absent
@@ -842,6 +844,7 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     titlePending,
     attentionAt,
     seenAt,
+    lastReadRootSeq,
     promptCacheExpiresAt,
     promptCacheTtlMs,
     promptCacheTtlReason,
@@ -1036,6 +1039,9 @@ export function parseRunStatus(data: unknown): RunStatusEvent | null {
     // alone rather than read as "never".
     ...(isInstant(attentionAt) ? { attentionAt } : {}),
     ...(isInstant(seenAt) ? { seenAt } : {}),
+    ...(Number.isInteger(lastReadRootSeq) && (lastReadRootSeq as number) >= 0
+      ? { lastReadRootSeq: lastReadRootSeq as number }
+      : {}),
     ...(isInstant(promptCacheExpiresAt) ? { promptCacheExpiresAt } : {}),
     // The lifetime and its reason describe THAT expiry, so neither is read
     // without it. A positive number only; a reason outside the generated

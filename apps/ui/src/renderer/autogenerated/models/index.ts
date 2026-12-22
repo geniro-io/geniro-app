@@ -5307,6 +5307,12 @@ export interface CommandCenterCardRun {
     seenAt: string | null;
     /**
      * 
+     * @type {number}
+     * @memberof CommandCenterCardRun
+     */
+    lastReadRootSeq: number | null;
+    /**
+     * 
      * @type {string}
      * @memberof CommandCenterCardRun
      */
@@ -11989,6 +11995,19 @@ export interface LogoutResultDto {
 }
 
 
+/**
+ * 
+ * @export
+ * @interface MarkRunReadDto
+ */
+export interface MarkRunReadDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof MarkRunReadDto
+     */
+    seq: number;
+}
 /**
  * 
  * @export
@@ -19684,6 +19703,12 @@ export interface RunDto {
     seenAt: string | null;
     /**
      * 
+     * @type {number}
+     * @memberof RunDto
+     */
+    lastReadRootSeq: number | null;
+    /**
+     * 
      * @type {string}
      * @memberof RunDto
      */
@@ -20404,6 +20429,25 @@ export interface RunPullRequestOutcomes {
      * @memberof RunPullRequestOutcomes
      */
     outcomes: Array<RunOutcomeEntry>;
+}
+/**
+ * 
+ * @export
+ * @interface RunReadDto
+ */
+export interface RunReadDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof RunReadDto
+     */
+    runId: string;
+    /**
+     * 
+     * @type {number}
+     * @memberof RunReadDto
+     */
+    lastReadRootSeq: number | null;
 }
 /**
  * 
@@ -27714,6 +27758,12 @@ export interface ThreadOverviewDtoAnalysisAnalysis {
      * @memberof ThreadOverviewDtoAnalysisAnalysis
      */
     seenAt: string | null;
+    /**
+     * 
+     * @type {number}
+     * @memberof ThreadOverviewDtoAnalysisAnalysis
+     */
+    lastReadRootSeq: number | null;
     /**
      * 
      * @type {string}

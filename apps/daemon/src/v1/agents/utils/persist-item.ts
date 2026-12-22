@@ -315,6 +315,7 @@ export function runToWire(
     archivedAt: run.archivedAt?.toISOString() ?? null,
     attentionAt: run.attentionAt?.toISOString() ?? null,
     seenAt: run.seenAt?.toISOString() ?? null,
+    lastReadRootSeq: run.lastReadRootSeq,
     notes: run.notes,
     lastMessage: preview?.lastMessage ?? null,
     lastActivityAt: preview?.lastActivityAt?.toISOString() ?? null,

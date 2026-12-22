@@ -2010,6 +2010,8 @@ export function Chats({
     runs,
     setRuns,
     markRunSeen,
+    markRunRead,
+    flushRunReads,
     runsLoaded,
     runsRef,
     runRowOf,
@@ -8945,6 +8947,8 @@ export function Chats({
     onRowRef,
     setAboveTail,
     letGoOfLanding,
+    onRead: markRunRead,
+    flushReads: flushRunReads,
   });
   /**
    * The analysis and lessons cards still waiting on the user, docked beside the

@@ -10017,6 +10017,8 @@ export interface RunStatusEvent {
    */
   attentionAt?: string;
   seenAt?: string;
+  /** `Run.lastReadRootSeq` after a device read further; absent when it did not move. */
+  lastReadRootSeq?: number;
   /**
    * When this chat's prompt cache lapses (`Run.promptCacheExpiresAt`), sent on
    * a SETTLE alone — the only moment it moves — and absent when no lifetime is
@@ -11024,6 +11026,13 @@ export const RunWireSchema = z.object({
     .string()
     .nullable()
     .describe('When the user last opened this run on any device, or null'),
+  lastReadRootSeq: z
+    .number()
+    .int()
+    .nullable()
+    .describe(
+      "The newest row of the run's own flow the user has read on any device, or null while no device has reported one",
+    ),
   notes: z
     .string()
     .nullable()
@@ -11228,6 +11237,13 @@ export const RunSeenWireSchema = z.object({
   seenAt: z.string(),
 });
 export type RunSeenWire = z.infer<typeof RunSeenWireSchema>;
+
+/** Where a run's read position stands after a device reported reading it. */
+export const RunReadWireSchema = z.object({
+  runId: z.string(),
+  lastReadRootSeq: z.number().int().nullable(),
+});
+export type RunReadWire = z.infer<typeof RunReadWireSchema>;
 
 /**
  * How much of the archive a chat listing covers.

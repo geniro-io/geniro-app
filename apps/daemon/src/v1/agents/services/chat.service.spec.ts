@@ -393,6 +393,14 @@ class FakeRunDao {
       Object.assign(run, data);
     }
   }
+  async advanceReadSeq(id: string, seq: number): Promise<boolean> {
+    const run = this.runs.get(id);
+    if (!run || (run.lastReadRootSeq ?? -1) >= seq) {
+      return false;
+    }
+    run.lastReadRootSeq = seq;
+    return true;
+  }
   /**
    * Mirrors the real query: one SCOPE's pinned runs, in band order. Scoped
    * rather than filtered over every pinned run, because `pinnedPosition` is
@@ -1425,6 +1433,8 @@ function setup(
         statuses.push({ runId, status: null, preview, activityAt: at });
       }
     },
+    announceRead: (runId: string, lastReadRootSeq: number) =>
+      statuses.push({ runId, status: null, lastReadRootSeq }),
     activityOf: () => null,
     publishRunDeleted: (runId: string) => deletedRuns.push(runId),
     publishRunsChanged: (runs: RunWire[]) => changedRuns.push(runs),
@@ -13113,6 +13123,50 @@ describe('ChatService', () => {
   it('setNotes 404s on an unknown run', async () => {
     const { service } = setup();
     await expect(service.setNotes('nope', 'x')).rejects.toThrow(
+      /RUN_NOT_FOUND|not found/,
+    );
+  });
+
+  it('markRead moves the read position forward only, tells every client once per move, and leaves seenAt alone', async () => {
+    const { service, runDao, itemDao, statuses } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    vi.spyOn(itemDao, 'maxSeq').mockResolvedValue(9);
+    statuses.length = 0;
+
+    expect(await service.markRead(run.id, 7)).toEqual({
+      runId: run.id,
+      lastReadRootSeq: 7,
+    });
+    expect(await service.markRead(run.id, 7)).toMatchObject({
+      lastReadRootSeq: 7,
+    });
+    expect(await service.markRead(run.id, 3)).toMatchObject({
+      lastReadRootSeq: 7,
+    });
+
+    expect(statuses).toEqual([
+      { runId: run.id, status: null, lastReadRootSeq: 7 },
+    ]);
+    expect((await runDao.getById(run.id))?.seenAt ?? null).toBeNull();
+  });
+
+  it('markRead never reads past the newest row the run holds', async () => {
+    const { service, itemDao } = setup();
+    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
+    const newest = vi.spyOn(itemDao, 'maxSeq').mockResolvedValue(-1);
+
+    expect(
+      (await service.markRead(run.id, 5)).lastReadRootSeq ?? null,
+    ).toBeNull();
+    newest.mockResolvedValue(4);
+    expect(await service.markRead(run.id, 900)).toMatchObject({
+      lastReadRootSeq: 4,
+    });
+  });
+
+  it('markRead 404s on an unknown run', async () => {
+    const { service } = setup();
+    await expect(service.markRead('nope', 1)).rejects.toThrow(
       /RUN_NOT_FOUND|not found/,
     );
   });

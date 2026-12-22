@@ -116,6 +116,7 @@ const api = vi.hoisted(() => ({
   renameRun: vi.fn(),
   setRunNotes: vi.fn(),
   markRunSeen: vi.fn(),
+  markRunRead: vi.fn(),
   deleteChat: vi.fn(),
   archiveChat: vi.fn(),
   unarchiveChat: vi.fn(),
@@ -573,6 +574,7 @@ const run1: ChatRun = {
   archivedAt: null,
   attentionAt: null,
   seenAt: null,
+  lastReadRootSeq: null,
   notes: null,
   lastMessage: null,
   lastActivityAt: null,
@@ -1179,6 +1181,7 @@ const retractNotification = vi.fn(() => Promise.resolve());
 
 beforeEach(() => {
   forgetReadingPlaces();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   // The composer's queues persist in localStorage (`queued-message-store.ts`),
   // and every spec here reuses the same run ids — so a queue one test left
   // behind would be drained into the next one's run.
@@ -1295,6 +1298,7 @@ beforeEach(() => {
   api.setRunGroup.mockReset();
   api.setRunColor.mockReset();
   api.markRunSeen.mockReset().mockResolvedValue({});
+  api.markRunRead.mockReset().mockResolvedValue({});
   // No groups by default: the sidebar must look and behave exactly as it did
   // before this feature for a user who never makes one.
   groupApi.listRunGroups.mockReset().mockResolvedValue([]);
@@ -2798,6 +2802,165 @@ describe('Chats transcript auto-scroll', () => {
   const rowAfterLine = (container: HTMLElement): string =>
     newMessagesLine(container)?.nextElementSibling?.textContent ?? '';
 
+  /** Every position this window told the daemon it read `runId` to. */
+  const readsOf = (runId: string): number[] =>
+    api.markRunRead.mock.calls
+      .map(
+        ([call]) => call as { runId: string; markRunReadDto: { seq: number } },
+      )
+      .filter((call) => call.runId === runId)
+      .map((call) => call.markRunReadDto.seq);
+
+  const watchWindow = async (watched: boolean): Promise<void> => {
+    vi.mocked(document.hasFocus).mockReturnValue(watched);
+    await act(async () => {
+      window.dispatchEvent(new Event(watched ? 'focus' : 'blur'));
+    });
+  };
+
+  /** Opens a thread in a window nobody watches, so nothing in it is read. */
+  const showUnread = async (
+    container: HTMLElement,
+    title: string,
+  ): Promise<void> => {
+    await watchWindow(false);
+    await clickRun(container, title);
+    vi.mocked(document.hasFocus).mockReturnValue(true);
+  };
+
+  it('opens a thread this device never showed on the first row no device has read', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read on the Mac'),
+      msg(2, 'assistant', 'read nowhere'),
+    ]);
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+
+    expect(rowAfterLine(container)).toContain('read nowhere');
+    expect(readsOf('r1')).toEqual([2]);
+  });
+
+  it('goes by an older build’s mark only until the daemon holds a position', async () => {
+    localStorage.setItem(
+      'geniro.readMark.r1',
+      JSON.stringify({ seq: 1, at: Date.now() }),
+    );
+    localStorage.setItem(
+      'geniro.readMark.r2',
+      JSON.stringify({ seq: 1, at: Date.now() }),
+    );
+    api.listChats.mockResolvedValue([
+      run1,
+      { ...run1, id: 'r2', title: 'Second chat', lastReadRootSeq: 2 },
+    ]);
+    api.listRunItems.mockImplementation(({ runId }: { runId: string }) =>
+      Promise.resolve(
+        [1, 2, 3].map((seq) => ({
+          ...msg(seq, 'assistant', `row ${seq}`),
+          runId,
+        })),
+      ),
+    );
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    expect(rowAfterLine(container)).toContain('row 2');
+    await clickRun(container, 'Second chat');
+    expect(rowAfterLine(container)).toContain('row 3');
+  });
+
+  it('takes the line off rows another device turns out to have read, news of it landing after the thread opened', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read before'),
+      msg(2, 'assistant', 'read on the phone'),
+    ]);
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await showUnread(container, 'My chat');
+    const scroller = [...container.querySelectorAll('div')].find((el) =>
+      el.className.includes('overflow-y-auto'),
+    )!;
+    Object.defineProperty(scroller, 'scrollHeight', { value: 4000 });
+    Object.defineProperty(scroller, 'clientHeight', { value: 400 });
+    expect(rowAfterLine(container)).toContain('read on the phone');
+
+    await act(async () => {
+      emitItem(msg(3, 'assistant', 'read on the phone too'));
+      emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 3 });
+    });
+
+    expect(newMessagesLine(container)).toBeNull();
+  });
+
+  it('takes the line off an idle window that stands at the end, once another device reads the thread', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read before'),
+      msg(2, 'assistant', 'read on the phone'),
+    ]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await showUnread(container, 'My chat');
+    expect(rowAfterLine(container)).toContain('read on the phone');
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 2 });
+    });
+
+    expect(newMessagesLine(container)).toBeNull();
+  });
+
+  it('keeps the line over rows this window itself has just read', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read before'),
+      msg(2, 'assistant', 'read now'),
+    ]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(readsOf('r1')).toEqual([2]);
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 2 });
+    });
+
+    expect(rowAfterLine(container)).toContain('read now');
+  });
+
+  it('reads nothing in a window without focus, and reads what stands on screen once it has it', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'assistant', 'the first row')]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await showUnread(container, 'My chat');
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    await act(async () => {
+      emitItem(msg(1, 'assistant', 'came to an idle window'));
+    });
+    expect(readsOf('r1')).toEqual([]);
+
+    await watchWindow(true);
+
+    expect(readsOf('r1')).toEqual([1]);
+  });
+
+  it('tells the daemon again, once the connection is back, a read it could not take', async () => {
+    api.markRunRead.mockRejectedValueOnce(new Error('offline'));
+    api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read offline')]);
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    expect(readsOf('r1')).toEqual([1]);
+
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(readsOf('r1')).toEqual([1, 1]);
+  });
+
   it('opens a thread it showed before on the first row that came since, under a New messages line', async () => {
     api.listChats.mockResolvedValue([
       run1,
@@ -2984,14 +3147,12 @@ describe('Chats transcript auto-scroll', () => {
     await clickRun(container, 'My chat');
     await clickRun(container, 'Second chat');
 
-    const at = (offsetMs: number): string =>
-      new Date(Date.now() + offsetMs).toISOString();
     await act(async () => {
       emitRunStatus({
         runId: 'r1',
         status: null,
         activity: null,
-        seenAt: at(60_000),
+        lastReadRootSeq: 3,
       });
     });
     let landDelta: (rows: ChatItem[]) => void = () => {};
@@ -3006,11 +3167,8 @@ describe('Chats transcript auto-scroll', () => {
       landDelta([
         msg(1, 'user', 'hi'),
         msg(2, 'assistant', 'read here'),
-        { ...msg(3, 'assistant', 'read on the phone'), createdAt: at(30_000) },
-        {
-          ...msg(4, 'assistant', 'came after the phone'),
-          createdAt: at(90_000),
-        },
+        msg(3, 'assistant', 'read on the phone'),
+        msg(4, 'assistant', 'came after the phone'),
       ]);
     });
     await flushChats();
@@ -3177,29 +3335,21 @@ describe('Chats transcript auto-scroll', () => {
         document.dispatchEvent(new Event('visibilitychange'));
       });
     };
-    const at = (offsetMs: number): string =>
-      new Date(Date.now() + offsetMs).toISOString();
     try {
       await showPage('hidden');
       await act(async () => {
-        emitItem({
-          ...msg(2, 'assistant', 'read on the phone'),
-          createdAt: at(30_000),
-        });
+        emitItem(msg(2, 'assistant', 'read on the phone'));
       });
       await act(async () => {
         emitRunStatus({
           runId: 'r1',
           status: null,
           activity: null,
-          seenAt: at(60_000),
+          lastReadRootSeq: 2,
         });
       });
       await act(async () => {
-        emitItem({
-          ...msg(3, 'assistant', 'came after the phone'),
-          createdAt: at(90_000),
-        });
+        emitItem(msg(3, 'assistant', 'came after the phone'));
       });
       await showPage('visible');
 
@@ -3308,7 +3458,7 @@ describe('Chats transcript auto-scroll', () => {
     }
   });
 
-  it('keeps the mark’s leave when the page is hidden or closed while another view is shown, so a return still counts another device’s reading', async () => {
+  it('reads nothing while another view is shown, page hidden or closed included, and a return still counts another device’s reading', async () => {
     api.listRunItems.mockResolvedValue([msg(1, 'assistant', 'read here')]);
     const { client, emitItem, emitRunStatus } = makeClient();
     const container = await mount(client);
@@ -3329,38 +3479,29 @@ describe('Chats transcript auto-scroll', () => {
         document.dispatchEvent(new Event('visibilitychange'));
       });
     };
-    const at = (offsetMs: number): string =>
-      new Date(Date.now() + offsetMs).toISOString();
     try {
       await setActive(false);
-      const left = localStorage.getItem('geniro.readMark.r1');
-      expect(left).not.toBeNull();
+      expect(readsOf('r1')).toEqual([1]);
 
       await act(async () => {
-        emitItem({
-          ...msg(2, 'assistant', 'read on the phone'),
-          createdAt: at(30_000),
-        });
+        emitItem(msg(2, 'assistant', 'read on the phone'));
       });
       await act(async () => {
         emitRunStatus({
           runId: 'r1',
           status: null,
           activity: null,
-          seenAt: at(60_000),
+          lastReadRootSeq: 2,
         });
       });
       await act(async () => {
-        emitItem({
-          ...msg(3, 'assistant', 'came after the phone'),
-          createdAt: at(90_000),
-        });
+        emitItem(msg(3, 'assistant', 'came after the phone'));
       });
       await showPage('hidden');
       await act(async () => {
         window.dispatchEvent(new Event('pagehide'));
       });
-      expect(localStorage.getItem('geniro.readMark.r1')).toBe(left);
+      expect(readsOf('r1')).toEqual([1]);
 
       await showPage('visible');
       await setActive(true);
@@ -3495,14 +3636,13 @@ describe('Chats transcript auto-scroll', () => {
       msg(2, 'assistant', 'read before'),
       msg(3, 'assistant', 'left unread below'),
     ]);
-    const { client, emitItem } = makeClient();
+    const { client, emitItem, emitRunStatus } = makeClient();
     const container = await mount(client);
-    await clickRun(container, 'My chat');
+    await showUnread(container, 'My chat');
     await clickRun(container, 'Second chat');
-    localStorage.setItem(
-      'geniro.readMark.r1',
-      JSON.stringify({ seq: 2, at: Date.now() }),
-    );
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 2 });
+    });
     const tops = new WeakMap<Element, number>();
     let height = 2600;
     const lineAt = 2400;
@@ -3610,7 +3750,7 @@ describe('Chats transcript auto-scroll', () => {
     expect(localStorage.getItem('geniro.readMark.r1')).toBe(mark);
   });
 
-  it('notes the rows a landing on the line shows, though the landing moved nothing, so leaving moves the mark past them', async () => {
+  it('notes the rows a landing on the line shows, though the landing moved nothing, and reads them', async () => {
     api.listChats.mockResolvedValue([
       run1,
       { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
@@ -3629,12 +3769,10 @@ describe('Chats transcript auto-scroll', () => {
 
     await clickRun(container, 'Second chat');
 
-    expect(
-      JSON.parse(localStorage.getItem('geniro.readMark.r1') ?? 'null'),
-    ).toMatchObject({ seq: 2 });
+    expect(readsOf('r1')).toEqual([1, 2]);
   });
 
-  it('writes the mark of the thread left, read to its end, when the next thread lands on its line as it opens', async () => {
+  it('reads the thread left to its end when the next thread lands on its line as it opens', async () => {
     api.listChats.mockResolvedValue([
       run1,
       { ...run1, id: 'r2', title: 'Second chat', status: 'completed' },
@@ -3652,21 +3790,18 @@ describe('Chats transcript auto-scroll', () => {
             ],
       ),
     );
-    const { client } = makeClient();
+    const { client, emitRunStatus } = makeClient();
     const container = await mount(client);
-    await clickRun(container, 'My chat');
+    await showUnread(container, 'My chat');
     await clickRun(container, 'Second chat');
-    localStorage.setItem(
-      'geniro.readMark.r1',
-      JSON.stringify({ seq: 1, at: Date.now() }),
-    );
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 1 });
+    });
 
     await clickRun(container, 'My chat');
 
     expect(rowAfterLine(container)).toContain('left unread below');
-    expect(
-      JSON.parse(localStorage.getItem('geniro.readMark.r2') ?? 'null'),
-    ).toMatchObject({ seq: 5 });
+    expect(readsOf('r2').at(-1)).toBe(5);
   });
 
   it('lets go of a landing and follows the tail once a newer window drops the line it landed on', async () => {
@@ -3690,14 +3825,13 @@ describe('Chats transcript auto-scroll', () => {
       msg(1, 'assistant', 'read before'),
       msg(2, 'assistant', 'left unread below'),
     ]);
-    const { client } = makeClient();
+    const { client, emitRunStatus } = makeClient();
     const container = await mount(client);
-    await clickRun(container, 'My chat');
+    await showUnread(container, 'My chat');
     await clickRun(container, 'Second chat');
-    localStorage.setItem(
-      'geniro.readMark.r1',
-      JSON.stringify({ seq: 1, at: Date.now() }),
-    );
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 1 });
+    });
     let readNewest: () => void = () => {};
     api.listRunItems.mockImplementation(
       ({ afterSeq }: { afterSeq?: number }) =>
@@ -7433,6 +7567,47 @@ describe('Chats — newest messages of a thread still being read', () => {
     }
   });
 
+  it('tells the daemon nothing is read past rows that failed to load, when the reader leaves without them', async () => {
+    const reads = holdNewerReads();
+    const { client, emitItem } = makeClient();
+    api.listChats.mockResolvedValue([run1, run2]);
+    const container = await reopenFromKeptWindow(client);
+    api.markRunRead.mockClear();
+    await reads.fail();
+    await reads.fail();
+    await act(async () => {
+      emitItem(msg(5, 'assistant', 'came live past the gap'));
+    });
+    expect(transcriptText(container)).toContain('came live past the gap');
+    await clickRun(container, 'Second chat');
+
+    expect(
+      api.markRunRead.mock.calls.filter(
+        ([call]) => (call as { runId: string }).runId === 'r1',
+      ),
+    ).toEqual([]);
+  });
+
+  it('tells the daemon the rows are read once Retry brings them', async () => {
+    const reads = holdNewerReads();
+    const { client } = makeClient();
+    api.listChats.mockResolvedValue([run1, run2]);
+    const container = await reopenFromKeptWindow(client);
+    await reads.fail();
+    await reads.fail();
+    await act(async () => {
+      retryButton(container)?.click();
+    });
+    await reads.answer([msg(4, 'assistant', 'was missing')]);
+    await flushChats();
+    await clickRun(container, 'Second chat');
+
+    expect(api.markRunRead).toHaveBeenCalledWith({
+      runId: 'r1',
+      markRunReadDto: { seq: 4 },
+    });
+  });
+
   it('reads them again by itself once the connection returns after a failed open', async () => {
     const reads = holdNewerReads();
     const { client, fireDisconnect, fireReconnect } = makeClient();
@@ -9635,6 +9810,7 @@ describe('Chats team runs', () => {
     archivedAt: null,
     attentionAt: null,
     seenAt: null,
+    lastReadRootSeq: null,
     notes: null,
     lastMessage: null,
     lastActivityAt: null,
@@ -13078,6 +13254,7 @@ describe('Chats — handing a conversation to the user', () => {
       archivedAt: null,
       attentionAt: null,
       seenAt: null,
+      lastReadRootSeq: null,
       notes: null,
       lastMessage: null,
       lastActivityAt: null,

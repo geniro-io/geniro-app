@@ -44,6 +44,7 @@ import type {
   KeepRecommendationsDto,
   LocalFileDto,
   LocalImageDto,
+  MarkRunReadDto,
   NamedPathsDto,
   NamedPathsResultDto,
   PressActionDto,
@@ -61,6 +62,7 @@ import type {
   RunGoalsDto,
   RunOutcomesDto,
   RunProcessesDto,
+  RunReadDto,
   RunSeenDto,
   RunStateDto,
   RunTeamNotesDto,
@@ -223,6 +225,11 @@ export interface ChatsApiListRunItemsRequest {
 
 export interface ChatsApiListWaitingMessagesRequest {
     runId: string;
+}
+
+export interface ChatsApiMarkRunReadRequest {
+    runId: string;
+    markRunReadDto: MarkRunReadDto;
 }
 
 export interface ChatsApiMarkRunSeenRequest {
@@ -1873,6 +1880,61 @@ export class ChatsApi extends runtime.BaseAPI {
      */
     async listWaitingMessages(requestParameters: ChatsApiListWaitingMessagesRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<Array<WaitingMessageDto>> {
         const response = await this.listWaitingMessagesRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async markRunReadRaw(requestParameters: ChatsApiMarkRunReadRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<RunReadDto>> {
+        if (requestParameters['runId'] == null) {
+            throw new runtime.RequiredError(
+                'runId',
+                'Required parameter "runId" was null or undefined when calling markRunRead().'
+            );
+        }
+
+        if (requestParameters['markRunReadDto'] == null) {
+            throw new runtime.RequiredError(
+                'markRunReadDto',
+                'Required parameter "markRunReadDto" was null or undefined when calling markRunRead().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/chats/{runId}/read`;
+        urlPath = urlPath.replace(`{${"runId"}}`, encodeURIComponent(String(requestParameters['runId'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['markRunReadDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async markRunRead(requestParameters: ChatsApiMarkRunReadRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<RunReadDto> {
+        const response = await this.markRunReadRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

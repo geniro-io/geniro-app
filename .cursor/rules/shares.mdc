@@ -17,7 +17,7 @@ alwaysApply: false
 ## Signed out
 
 - Before every upload the sign-in profile's credential check runs with stdout DISCARDED (`discardStdout`: `gcloud auth print-access-token` prints a live token). A failure is a sign-in problem only by the profile's patterns, never a spawn error, a timeout or a network failure.
-- Such a share waits as `awaiting-sign-in` with its key minted (`sharedVersion` 0; the column stays NOT NULL, since a nullability change rebuilds the table). After the user's press and a passed re-check it is retried once.
+- Such a share waits as `awaiting-sign-in` with its key minted. A first upload waits with `sharedVersion` 0 (the column stays NOT NULL, since a nullability change rebuilds the table), a page shared before with the version already uploaded. After the user's press and a passed re-check it is retried once.
 - Every outcome wakes the agents that asked, never with a link while agents may not share, asked again as each wake leaves: turning the switch off withdraws every link not yet sent, also from a wake waiting for its turn (a note already owed is not recalled).
 - A waiting share that was never uploaded is dropped with its key when its run goes, or when the agents' switch is off (on any settings push, and again at the retry) and an agent asked for it; when its place was removed it ends `failed` with its asker told. In each of these cases a waiting share that holds an older upload goes back to `live`: its page is still public, and the row and key are the only way to revoke it.
 - A wake lost to a restart is sent again by the boot sweep, only after the first settings push and only to askers whose wake never settled (`asker`, `agentToldAt`).

@@ -57,7 +57,7 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 Main hosts them because a renderer timer dies with the window. All are `unref`'d and disposed on `before-quit`.
 
-- **Autopilot** and **command center starts** decide nothing about capacity: the daemon enforces the cap and the breaker. A start posts the branch, never a folder; a card attached to a running thread (`runAttached`) gets no worktree and posts no branch. A refusal is ordinary: give back only the worktree this start made, and only when the daemon says no other start of the card holds it (`mayGiveBack`); when it cannot say, keep it. A 409, a 5xx or a dropped connection is left for the next tick, unreported.
+- **Autopilot** and **command center starts** decide nothing about capacity: the daemon enforces the cap and the breaker. A start posts the branch, never a folder; an attached card (`runAttached`) has neither: `daemon-projects-tasks.md` → _A card's run_. A refusal is ordinary: give back only the worktree this start made, and only when the daemon says no other start of the card holds it (`mayGiveBack`); when it cannot say, keep it. A 409, a 5xx or a dropped connection is left for the next tick, unreported.
   - The autopilot's starts always run in `auto`. A worktree it cannot prepare is reported, and the daemon decides the retry.
   - A command center start names no approval of its own, so the user's default applies, never `auto`. A worktree that cannot be made and a refusal waiting will not change (a 4xx other than 409) are reported to `POST /v1/command-center/starts/:startId/failed`, which ends the request and wakes the manager.
 - **Schedules**: `daemon-schedules.md`.

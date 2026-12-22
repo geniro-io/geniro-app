@@ -55,5 +55,5 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 ## Renderer
 
 - A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s).
-- The timer runs only while the section and the inspector are open and the window is visible, whichever inspector tab is shown.
+- A block runs its command when it opens and on its timer, only while it is approved, its section and the inspector are open and the window is visible, whichever inspector tab is shown.
 - A saved edit or a changed file opens `PluginReviewDialog` before anything runs; last data stays drawn dimmed.

@@ -71,7 +71,7 @@ Mechanics: `shares.md`.
 
 Mechanics: `plugins.md`.
 
-- Run on this Mac through `/bin/sh -c` in the open thread's folder, under the user's own login, only while its block is on view (`plugins.md` → _Renderer_), or on a button press. geniro holds no credential for it and keeps its output in memory only.
+- Run on this Mac through `/bin/sh -c` in the open thread's folder, under the user's own login. When an open block runs its command by itself: `plugins.md` → _Renderer_; else only a press runs one. geniro holds no credential for it and keeps its output in memory only.
 - Only the exact text the user approved runs, and a command's output never becomes a command: `plugins.md` → _Approval_, _Buttons_.
 - 30 s default timeout (120 s at most), 1 MB of output, one run per plugin and folder at a time, a timed one at most once a minute.
 - Only a registered secret is masked in the output (`redactSecrets`); an unregistered one can show in the block.
@@ -108,6 +108,7 @@ Mechanics: `mcp-registry.md`.
 
 - Tunnel requests meet the same Host guard, pairing gate, `Origin` check and injected credential.
 - The Host widening is a `*.suffix` mask that exists only while the tunnel is open, and the exact printed host only while it is checked. Never admit a bare `*` or a one-label suffix, and match only at a label boundary (`evilngrok-free.app` is not under `*.ngrok-free.app`).
-- The readiness check runs while starting only, in main's Node, reaching only the user's own tunnel and its zone's nameservers, with no credential. Never ask the system resolver for the new name: an early lookup can leave the address dead on the user's network. Once per start the nameservers are first asked for a name outside every zone: where a resolver on the way answers it (port 53 intercepted), the new name is never asked and this Mac cannot check. Only then is the address shown with a warning, after about 30 s (user decision); while the check works and the address does not answer yet, it waits.
+- The readiness check runs while starting only, in main's Node, reaching only the user's own tunnel and its zone's nameservers, with no credential. Never ask the system resolver for the new name: an early lookup can leave the address dead on the user's network. Once per start the nameservers are first asked for a name outside every zone: where a resolver on the way answers it (port 53 intercepted), the new name is never asked and this Mac cannot check.
+- The address is shown with a warning (`unchecked`) only once several checks in a row (`TUNNEL_UNCHECKED_MIN_RESULTS`) could not be run on this Mac and about 30 s have passed since the address came (user decision), whatever the cause: port 53 intercepted, the zone's nameservers out of reach, or no connection to the address. A check that ran and found no answer yet starts that count again, and the address waits.
 - Opened only by a press at the Mac (`denyRemotely`). A launch starts with no tunnel; turning remote access off closes it.
 - Never: a relay or rendezvous host of geniro's own, a credential for one, a tunnel opened unasked, or reaching the daemon other than through loopback.

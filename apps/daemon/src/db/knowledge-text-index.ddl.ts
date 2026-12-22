@@ -4,7 +4,7 @@
  * `knowledge_documents` by three triggers.
  *
  * The third recorded exception to the typed-builder rule
- * (`.claude/rules/database-queries.md`), for the reason
+ * (`.claude/rules/daemon-module-structure.md`), for the reason
  * `chat-text-index.ddl.ts` gives. Every statement is a constant, and every
  * QUERY against the table goes through the typed builder.
  *

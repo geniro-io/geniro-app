@@ -1,3 +1,4 @@
+import dns from 'node:dns';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 import { NotFoundException } from '@packages/common';
@@ -1232,7 +1233,9 @@ describe('McpServerRuntime — a failure other servers share', () => {
     const shared = (await stateOf(h, null, 'calendar')).detail ?? '';
 
     expect(alone).not.toContain('check your network');
-    expect(shared).toBe(`${alone} — others failed too: check your network`);
+    expect(shared).toBe(
+      alone.replace(' — ', ' — check your network, others failed too — '),
+    );
     expect(noteReason(shared)).toBe(noteReason(alone));
   });
 });
@@ -1310,6 +1313,113 @@ describe('McpServerRuntime — trying a silent remote server again on its own', 
     await later(PAUSE_MS * 3);
 
     expect(tries).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends nothing more once a press found the server refusing, a try already preparing included', async () => {
+    const h = harness();
+    const { offers } = await silentAt(h, [PAUSE_MS]);
+    const requests = vi.spyOn(McpClientPool.prototype, 'use');
+    try {
+      await h.runtime.check(null, 'wispr');
+      offers.key = 'secret';
+      const launch = h.runtime.launch.bind(h.runtime);
+      const preparing = vi
+        .spyOn(h.runtime, 'launch')
+        .mockImplementationOnce(async (...args) => {
+          const prepared = await launch(...args);
+          await later(PAUSE_MS * 2);
+          return prepared;
+        });
+      await vi.waitFor(() => expect(preparing).toHaveBeenCalledTimes(1));
+
+      await h.runtime.check(null, 'wispr', undefined, { press: true });
+      expect((await stateOf(h, null, 'wispr')).outcome).toMatchObject({
+        unauthorized: true,
+      });
+      await later(PAUSE_MS * 4);
+
+      expect(requests).toHaveBeenCalledTimes(2);
+    } finally {
+      requests.mockRestore();
+    }
+  });
+
+  it('sends nothing for a try that was preparing when the server was switched off', async () => {
+    const h = harness();
+    await silentAt(h, [20]);
+    const requests = vi.spyOn(McpClientPool.prototype, 'use');
+    try {
+      await h.runtime.check(null, 'wispr');
+      const launch = h.runtime.launch.bind(h.runtime);
+      const preparing = vi
+        .spyOn(h.runtime, 'launch')
+        .mockImplementationOnce(async (...args) => {
+          const prepared = await launch(...args);
+          h.runtime.disconnect(mcpServerId(null, 'wispr'));
+          return prepared;
+        });
+      await vi.waitFor(() => expect(preparing).toHaveBeenCalledTimes(1));
+      await later(PAUSE_MS);
+
+      expect(requests).toHaveBeenCalledTimes(1);
+    } finally {
+      requests.mockRestore();
+    }
+  });
+
+  it('cancels the pause under way when a press found the server refusing', async () => {
+    const h = harness();
+    const { offers, tries } = await silentAt(h, [PAUSE_MS * 2]);
+    await h.runtime.check(null, 'wispr');
+    offers.delayMs = 0;
+    offers.refusesCalls = { status: 403, method: 'tools/list' };
+    pools.at(-1)!.connectTimeoutMs = 5_000;
+
+    await h.runtime.check(null, 'wispr', undefined, { press: true });
+    expect(await stateOf(h, null, 'wispr')).toMatchObject({
+      status: 'failed',
+      detail: 'Access refused (HTTP 403)',
+    });
+    await later(PAUSE_MS * 5);
+
+    expect(tries).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends once a try finds the address gone, a network failure that is not silence', async () => {
+    const h = harness();
+    const { tries } = await silentAt(h, [PAUSE_MS, 20, 20]);
+    const current = (await h.store.files(null).getOrThrow('wispr')).value!;
+    await rewriteServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: current.url!.replace('127.0.0.1', 'localhost'),
+      transport: 'streamable-http',
+    });
+    await h.runtime.check(null, 'wispr');
+    const lookup = vi.spyOn(dns, 'lookup').mockImplementation(((
+      hostname: string,
+      _options: unknown,
+      done: (error: Error) => void,
+    ) => {
+      done(
+        Object.assign(new Error(`getaddrinfo ENOTFOUND ${hostname}`), {
+          code: 'ENOTFOUND',
+          syscall: 'getaddrinfo',
+          hostname,
+        }),
+      );
+    }) as unknown as typeof dns.lookup);
+    try {
+      await vi.waitFor(async () =>
+        expect((await stateOf(h, null, 'wispr')).detail).toBe(
+          'Address not found — localhost',
+        ),
+      );
+      await later(PAUSE_MS * 3);
+
+      expect(tries).toHaveBeenCalledTimes(2);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 
   it('never tries again a server that refused, or a silent command', async () => {

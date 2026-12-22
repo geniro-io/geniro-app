@@ -21,6 +21,11 @@ export class SilentServerRetries {
     }
   }
 
+  /** Whether a series for this server is under way. */
+  running(id: string): boolean {
+    return this.series.has(id);
+  }
+
   stop(id: string): void {
     clearTimeout(this.series.get(id));
     this.series.delete(id);

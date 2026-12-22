@@ -19,7 +19,6 @@ import {
   type McpServerFile,
   type McpServerStatus,
 } from '../mcp-registry.types';
-import { mayBeNetwork } from '../utils/connection-problem';
 import { gatewayDropsOf } from '../utils/gateway-drops';
 import { secretNamesOf } from '../utils/mcp-server-file';
 import { SilentServerRetries } from '../utils/silent-server-retries';
@@ -105,8 +104,13 @@ const SECRETS_CACHE_MS = 30_000;
 const KEYCHAIN_NOT_ANSWERING =
   'macOS isn’t giving Geniro the keys saved for this server, so Geniro can’t use it. Restarting your Mac usually fixes this';
 
-/** Added to a failure other servers shared; a turn's note keeps only the clause before the dash. */
-const NETWORK_HINT = ' — others failed too: check your network';
+const NETWORK_HINT = 'check your network, others failed too';
+
+/** The advice goes before the address, which a row cuts off when it is long; a turn's note keeps only the clause before the first dash. */
+function withNetworkHint(error: string): string {
+  const [what, ...place] = error.split(' — ');
+  return [what, NETWORK_HINT, ...place].join(' — ');
+}
 
 interface StoredSecrets {
   bundle: McpSecretBundle | null;
@@ -159,7 +163,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       this.keepOutcome(id);
       if (this.pool.remoteGaveNoAnswer(id)) {
         this.silentRetries.start(id);
-      } else if (this.pool.lastOutcome(id)?.ok !== false) {
+      } else {
         this.silentRetries.stop(id);
       }
       this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
@@ -300,8 +304,8 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     return this.state(
       current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
-      current?.ok === false && !remembered && this.pool.networkLooksDown(id)
-        ? `${current.error}${NETWORK_HINT}`
+      current?.error && !remembered && this.pool.networkLooksDown(id)
+        ? withNetworkHint(current.error)
         : (current?.error ?? null),
       [],
       current,
@@ -455,12 +459,14 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
    * The Check press joins only a check a press began: a turn's or an Add's
    * began earlier, so its deadline would end before the press's own wait, and
    * its error would be shown as the press's. A press connects on its own.
+   * `whileSilent` is one of {@link SilentServerRetries}: it sends nothing once
+   * its series has ended, however far it was in preparing.
    */
   check(
     projectId: string | null,
     name: string,
     folder?: string,
-    options: { press?: boolean } = {},
+    options: { press?: boolean; whileSilent?: boolean } = {},
   ): Promise<void> {
     const id = mcpServerId(projectId, name);
     const press = options.press === true;
@@ -476,7 +482,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       }
     }
     const own = (): Promise<void> =>
-      this.runCheck(projectId, name, folder, press);
+      this.runCheck(projectId, name, folder, press, options.whileSilent);
     const next =
       running === undefined
         ? own()
@@ -520,6 +526,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     name: string,
     turnFolder: string | undefined,
     press: boolean,
+    whileSilent = false,
   ): Promise<void> {
     const folder =
       turnFolder ??
@@ -528,6 +535,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
         : ((await this.projects.get(projectId)).folder ?? homedir()));
     const pressed = turnFolder === undefined;
     let launch = await this.launch(projectId, name, folder, pressed);
+    if (whileSilent && !this.silentRetries.running(launch.id)) {
+      return;
+    }
     let inventory = await this.reach(launch, press);
     const refused = this.refusedToken(launch);
     if (inventory === null && refused !== null) {
@@ -552,7 +562,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     await this.askSignInOfferIfRefused(launch.id);
   }
 
-  /** One try of {@link SilentServerRetries}; false once the server answered, or is no longer one a turn would be given. */
+  /** One try of {@link SilentServerRetries}; true only while the last outcome is still no answer. */
   private async tryAgain(id: string): Promise<boolean> {
     const { projectId, name } = partsOfId(id);
     const stored = await this.store.files(projectId).get(name);
@@ -562,8 +572,10 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     ) {
       return false;
     }
-    await this.check(projectId, name, homedir()).catch(() => undefined);
-    return mayBeNetwork(this.pool.lastOutcome(id)?.error ?? null);
+    await this.check(projectId, name, homedir(), { whileSilent: true }).catch(
+      () => undefined,
+    );
+    return this.pool.remoteGaveNoAnswer(id);
   }
 
   private async stillUnreached(

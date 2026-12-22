@@ -127,12 +127,6 @@ describe('responsePreview', () => {
   it('masks a JSON answer', () => {
     expect(responsePreview('{"token":"abc"}')).toContain(MASKED_VALUE);
   });
-
-  it('keeps the words before a JSON tail, and masks the tail', () => {
-    expect(
-      responsePreview('The user responded: use this\n{"token":"abc"}'),
-    ).toBe(`The user responded: use this\n{\n  "token": "${MASKED_VALUE}"\n}`);
-  });
 });
 
 describe('formatScriptDuration', () => {

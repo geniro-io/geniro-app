@@ -95,29 +95,28 @@ export function maskSecrets(value: unknown, depth = 0): unknown {
 }
 
 /**
- * A call's answer split where its JSON document starts: the whole text, or a
- * tail that runs to the end from the start of a line.
+ * A call's answer as data: the whole text as JSON, or the JSON that runs to
+ * the end from the start of a line after a note; else null.
  *
  * TWIN PARSER: `readScriptResult` in
  * `apps/daemon/src/v1/mcp/code-mode/script-result.ts`. It reads a tail only
  * from an answer its tool marked; a row holds no mark, so any tail reads here.
  */
-function answerParts(text: string): { lead: string; value: unknown } | null {
+export function answerValueOf(text: string | null): unknown {
+  if (text === null) {
+    return null;
+  }
   const whole = parsed(text);
   if (whole !== undefined) {
-    return { lead: '', value: whole };
+    return whole;
   }
   for (const line of text.matchAll(/\n[ \t]*(?=[[{])/g)) {
     const value = parsed(text.slice(line.index + 1));
     if (value !== undefined) {
-      return { lead: text.slice(0, line.index).trim(), value };
+      return value;
     }
   }
   return null;
-}
-
-export function answerValueOf(text: string | null): unknown {
-  return text === null ? null : (answerParts(text)?.value ?? null);
 }
 
 function parsed(text: string): unknown {
@@ -128,18 +127,14 @@ function parsed(text: string): unknown {
   }
 }
 
-/** A call's answer as its row shows it: its words, then its JSON pretty and masked, cut to {@link RESPONSE_PREVIEW_CHARS}. */
+/** A call's answer as its row shows it: JSON pretty and masked, cut to {@link RESPONSE_PREVIEW_CHARS}. */
 export function responsePreview(text: string | null): string | null {
   if (text === null) {
     return null;
   }
-  const parts = answerParts(text);
+  const value = answerValueOf(text);
   const shown =
-    parts === null
-      ? text
-      : [parts.lead, JSON.stringify(maskSecrets(parts.value), null, 2)]
-          .filter((part) => part !== '')
-          .join('\n');
+    value === null ? text : JSON.stringify(maskSecrets(value), null, 2);
   return shown.length > RESPONSE_PREVIEW_CHARS
     ? `${shown.slice(0, RESPONSE_PREVIEW_CHARS)}…`
     : shown;

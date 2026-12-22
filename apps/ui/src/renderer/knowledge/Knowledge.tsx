@@ -47,7 +47,7 @@ import {
   moveSendable,
 } from './knowledge-form';
 import { KnowledgeList } from './knowledge-list';
-import { ReviewActions } from './knowledge-review-bar';
+import { approvalOf, ReviewActions } from './knowledge-review-bar';
 import { currentOf, GLOBAL_PLACE, placeLabel } from './knowledge-text';
 import {
   type KnowledgeStatusFilter,
@@ -506,9 +506,9 @@ export function Knowledge({
     const wasNew = revision.baseRev === 0;
     try {
       if (kind === 'approve') {
-        const done = await apis.knowledge.approveKnowledgeRevision({
-          revisionId,
-        });
+        const done = await apis.knowledge.approveKnowledgeRevision(
+          approvalOf(revision),
+        );
         await openDocument(documentId);
         setNotice(`Approved. ${done.handle} is now rev ${done.rev}.`);
       } else {
@@ -521,7 +521,8 @@ export function Knowledge({
         setNotice(`Rejected ${title}.`);
       }
     } catch (err: unknown) {
-      if (daemonErrorCode(err) === 'PROPOSAL_STALE') {
+      const code = daemonErrorCode(err);
+      if (code === 'PROPOSAL_STALE' || code === 'PROPOSAL_MOVED') {
         setRevision(await apis.knowledge.readKnowledgeRevision({ revisionId }));
         return;
       }
@@ -713,6 +714,7 @@ export function Knowledge({
               apis={apis}
               document={document}
               placeName={nameOf(document.place)}
+              nameOf={nameOf}
               revisions={revisions}
               revision={revision}
               threadTitle={threadTitle}
@@ -732,6 +734,7 @@ export function Knowledge({
             <ReviewActions
               revision={revision}
               touch
+              nameOf={nameOf}
               onApprove={() => decide('approve')}
               onReject={() => decide('reject')}
             />

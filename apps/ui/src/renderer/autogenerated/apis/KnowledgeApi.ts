@@ -15,6 +15,7 @@
 
 import * as runtime from '../runtime';
 import type {
+  ApproveKnowledgeRevisionDto,
   CreateKnowledgeDto,
   KnowledgeConfigAckDto,
   KnowledgeConfigDto,
@@ -35,6 +36,7 @@ import type {
 
 export interface KnowledgeApiApproveKnowledgeRevisionRequest {
     revisionId: string;
+    approveKnowledgeRevisionDto: ApproveKnowledgeRevisionDto;
 }
 
 export interface KnowledgeApiArchiveKnowledgeRequest {
@@ -139,9 +141,18 @@ export class KnowledgeApi extends runtime.BaseAPI {
             );
         }
 
+        if (requestParameters['approveKnowledgeRevisionDto'] == null) {
+            throw new runtime.RequiredError(
+                'approveKnowledgeRevisionDto',
+                'Required parameter "approveKnowledgeRevisionDto" was null or undefined when calling approveKnowledgeRevision().'
+            );
+        }
+
         const queryParameters: any = {};
 
         const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
 
         if (this.configuration && this.configuration.accessToken) {
             const token = this.configuration.accessToken;
@@ -160,6 +171,7 @@ export class KnowledgeApi extends runtime.BaseAPI {
             method: 'POST',
             headers: headerParameters,
             query: queryParameters,
+            body: requestParameters['approveKnowledgeRevisionDto'],
         }, initOverrides);
 
         return new runtime.JSONApiResponse(response);

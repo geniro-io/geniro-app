@@ -1,4 +1,5 @@
 import {
+  History,
   Info,
   Link2Off,
   TriangleAlert,
@@ -134,6 +135,17 @@ export function KnowledgeMovePreview({
           Gains access: {audienceWords(audience, places)}
         </Line>
       ))}
+      {preview.gains.length === 0 || preview.earlierVersions === 0 ? null : (
+        <Line icon={<History className={icon} />} tone="attention">
+          <span data-slot="knowledge-move-history">
+            Its history moves with it: they can read its{' '}
+            {preview.earlierVersions === 1
+              ? 'earlier version'
+              : `${preview.earlierVersions} earlier versions`}{' '}
+            too.
+          </span>
+        </Line>
+      )}
       {preview.loses.map((audience) => (
         <Line
           key={`lose-${audience.place}`}

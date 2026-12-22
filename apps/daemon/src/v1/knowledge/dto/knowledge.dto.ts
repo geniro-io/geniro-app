@@ -2,6 +2,7 @@ import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
 
 import {
+  KnowledgeApproveSchema,
   KnowledgeCountsSchema,
   KnowledgeCreateSchema,
   KnowledgeDocumentSchema,
@@ -77,6 +78,10 @@ export class KnowledgeMovePreviewDto extends createZodDto(
 ) {}
 
 export class MoveKnowledgeDto extends createZodDto(KnowledgeMoveSchema) {}
+
+export class ApproveKnowledgeRevisionDto extends createZodDto(
+  KnowledgeApproveSchema,
+) {}
 
 export class RestoreKnowledgeRevisionDto extends createZodDto(
   KnowledgeRevisionRestoreSchema,

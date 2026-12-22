@@ -23,6 +23,7 @@ export function refusalError(refusal: KnowledgeRefusal): Error {
     case 'HANDLE_TAKEN':
     case 'KNOWLEDGE_CHANGED':
     case 'PROPOSAL_STALE':
+    case 'PROPOSAL_MOVED':
     case 'TOO_MANY_PROPOSALS':
       return new ConflictException(refusal.code, refusal.reason);
     default:

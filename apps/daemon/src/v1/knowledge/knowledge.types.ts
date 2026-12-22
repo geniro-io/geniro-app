@@ -275,8 +275,6 @@ export interface KnowledgeSaveInput {
   body?: string;
   edits?: KnowledgeEdit[];
   place?: KnowledgePlaceLevel;
-  /** An earlier version whose text the change brings back (edits apply on top of it). */
-  fromVersion?: number;
   reason: string;
 }
 
@@ -309,6 +307,7 @@ export const KNOWLEDGE_REFUSAL_CODES = [
   'TOO_MANY_PROPOSALS',
   'DUPLICATE_DOCUMENT',
   'KNOWLEDGE_CHANGED',
+  'PROPOSAL_MOVED',
 ] as const;
 export type KnowledgeRefusalCode = (typeof KNOWLEDGE_REFUSAL_CODES)[number];
 
@@ -415,6 +414,12 @@ export const KnowledgeRevisionDetailSchema = z.object({
   diff: z.string(),
   /** A pending change whose base the document has moved past. */
   stale: z.boolean(),
+  /**
+   * A pending change proposed while the document stood in this other place:
+   * approving it reaches the readers of the place it stands in now, so it is
+   * approved again for that place.
+   */
+  movedFrom: z.string().nullable(),
   /** False when the version it was made from is no longer kept, so `diff` is empty. */
   baseKept: z.boolean(),
   document: KnowledgeHeadSchema,
@@ -422,6 +427,12 @@ export const KnowledgeRevisionDetailSchema = z.object({
 export type KnowledgeRevisionDetail = z.infer<
   typeof KnowledgeRevisionDetailSchema
 >;
+
+/** Approving a change; `place` confirms it for where the document stands now, after a move. */
+export const KnowledgeApproveSchema = z.object({
+  place: KnowledgePlaceKeySchema.optional(),
+});
+export type KnowledgeApproveInput = z.infer<typeof KnowledgeApproveSchema>;
 
 /** Restoring an old version writes it as a new one, at the `rev` read. */
 export const KnowledgeRevisionRestoreSchema = z.object({
@@ -573,6 +584,8 @@ export const KnowledgeMovePreviewSchema = z.object({
   references: z.array(KnowledgeReferenceSchema),
   /** What the preview could not check, in the user's words; empty when it checked everything it knows of. */
   incomplete: z.array(z.string()),
+  /** The applied versions before the current one, which move with it and its new readers can read. */
+  earlierVersions: z.number().int(),
   /**
    * The state and consequences this preview shows, as one token: a move sent
    * with it is refused, with nothing written, once either has changed.
@@ -616,6 +629,7 @@ export const KNOWLEDGE_MANAGE_ACTIONS = [
   'delete',
   'index',
   'search_only',
+  'restore_version',
 ] as const;
 export type KnowledgeManageAction = (typeof KNOWLEDGE_MANAGE_ACTIONS)[number];
 
@@ -631,6 +645,8 @@ export interface KnowledgeManageInput {
   to?: string;
   /** `move` or `rename` of one document: the handle it takes. */
   handle?: string;
+  /** `restore_version` of one active document: the applied version whose text becomes the newest. */
+  version?: number;
   /** `delete` of an active document archives it in the same step. */
   archiveFirst?: true;
   /** `move` or `rename` of one document by the user: its new text, written in the same step. */
@@ -653,6 +669,8 @@ export interface KnowledgeManageArgs {
   to?: string;
   /** `move` or `rename` of one document: the handle it takes. */
   handle?: string;
+  /** `restore_version`: the applied version to bring back. */
+  version?: number;
   /** Another project or team whose documents the call acts on, where the chat may name one. */
   project?: string;
   team?: string;

@@ -404,6 +404,7 @@ describe('WaitingItemsCard', () => {
       });
       expect(made.approveKnowledgeRevision).toHaveBeenCalledWith({
         revisionId: 'rev-1',
+        approveKnowledgeRevisionDto: {},
       });
       expect(made.rejectKnowledgeRevision).not.toHaveBeenCalled();
       expect(made.store.reloadKnowledge).toHaveBeenCalled();

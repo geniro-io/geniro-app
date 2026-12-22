@@ -2804,6 +2804,19 @@ export type ApprovalMode = typeof ApprovalMode[keyof typeof ApprovalMode];
 /**
  * 
  * @export
+ * @interface ApproveKnowledgeRevisionDto
+ */
+export interface ApproveKnowledgeRevisionDto {
+    /**
+     * 
+     * @type {string}
+     * @memberof ApproveKnowledgeRevisionDto
+     */
+    place?: string;
+}
+/**
+ * 
+ * @export
  * @interface ArtifactAnswersDto
  */
 export interface ArtifactAnswersDto {
@@ -10085,6 +10098,12 @@ export interface KnowledgeMovePreviewDto {
     incomplete: Array<string>;
     /**
      * 
+     * @type {number}
+     * @memberof KnowledgeMovePreviewDto
+     */
+    earlierVersions: number;
+    /**
+     * 
      * @type {string}
      * @memberof KnowledgeMovePreviewDto
      */
@@ -10294,6 +10313,12 @@ export interface KnowledgeRevisionDetailDto {
      * @memberof KnowledgeRevisionDetailDto
      */
     stale: boolean;
+    /**
+     * 
+     * @type {string}
+     * @memberof KnowledgeRevisionDetailDto
+     */
+    movedFrom: string | null;
     /**
      * 
      * @type {boolean}

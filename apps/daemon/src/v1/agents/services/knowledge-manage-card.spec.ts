@@ -411,4 +411,90 @@ describe('KnowledgeManageCard', () => {
     expect(seen).toMatchObject({ ok: false, code: 'HANDLE_TAKEN' });
     expect(seen.ok ? '' : seen.message).toContain('is taken in team Crew');
   });
+
+  it('tells the user that a move to a wider place lets the new readers read its earlier versions too', async () => {
+    const made = await create('with-history', IN_A, 'First.');
+    for (const [rev, body] of [
+      [1, 'Second.'],
+      [2, 'Third.'],
+    ] as const) {
+      await knowledge.edit(made.id, {
+        rev,
+        title: made.title,
+        whenToRead: made.whenToRead,
+        body,
+      });
+    }
+
+    const shown = await prepared({
+      documents: [{ handle: 'with-history', rev: 3 }],
+      to: 'global',
+    });
+
+    expect(shown.input.notices).toEqual(
+      expect.arrayContaining([
+        "Its history moves with it: every chat, apart from those of project p-alpha will also be able to read with-history's 2 earlier versions.",
+      ]),
+    );
+  });
+
+  it('shows bringing back an earlier version as its own step, naming the document, the version and where it stands, and writes it only on the press', async () => {
+    const made = await create('rollback', 'global', 'Old way.');
+    await knowledge.edit(made.id, {
+      rev: 1,
+      title: made.title,
+      whenToRead: made.whenToRead,
+      body: 'New way.',
+    });
+
+    const shown = await prepared({
+      action: 'restore_version',
+      documents: [{ handle: 'rollback', rev: 2 }],
+      version: 1,
+    });
+
+    expect(shown.input).toMatchObject({
+      summary: 'Bring back version 1 of rollback in Global',
+      primary: 'Bring back this version',
+      changes: [
+        {
+          label: 'rollback — Guide rollback',
+          was: 'rev 2 in Global',
+          becomes: 'rev 3 in Global, the text of version 1',
+        },
+      ],
+    });
+    expect((await knowledge.get(made.id))?.body).toBe('New way.');
+
+    expect(await write(shown)).toMatchObject({ status: 'saved' });
+    expect(await knowledge.get(made.id)).toMatchObject({
+      rev: 3,
+      body: 'Old way.',
+    });
+  });
+
+  it('writes no version back once the document changed after the card was shown', async () => {
+    const made = await create('drifting', 'global', 'Old way.');
+    await knowledge.edit(made.id, {
+      rev: 1,
+      title: made.title,
+      whenToRead: made.whenToRead,
+      body: 'New way.',
+    });
+    const shown = await prepared({
+      action: 'restore_version',
+      documents: [{ handle: 'drifting', rev: 2 }],
+      version: 1,
+    });
+    await knowledge.manage({
+      action: 'search_only',
+      documents: [{ id: made.id }],
+    });
+
+    expect(await write(shown)).toMatchObject({ status: 'not-saved' });
+    expect(await knowledge.get(made.id)).toMatchObject({
+      rev: 2,
+      body: 'New way.',
+    });
+  });
 });

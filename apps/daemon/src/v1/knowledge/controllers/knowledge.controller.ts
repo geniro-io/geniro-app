@@ -14,6 +14,7 @@ import { NotFoundException } from '@packages/common';
 import { ZodResponse } from 'nestjs-zod';
 
 import {
+  ApproveKnowledgeRevisionDto,
   CreateKnowledgeDto,
   KnowledgeCountsDto,
   KnowledgeDocumentDetailDto,
@@ -133,8 +134,11 @@ export class KnowledgeController {
   @ZodResponse({ status: 200, type: KnowledgeDocumentDetailDto })
   async approve(
     @Param('revisionId') revisionId: string,
+    @Body() body: ApproveKnowledgeRevisionDto,
   ): Promise<KnowledgeDocumentDto> {
-    return savedDocumentOrThrow(await this.knowledge.approve(revisionId));
+    return savedDocumentOrThrow(
+      await this.knowledge.approve(revisionId, body.place),
+    );
   }
 
   @Post('revisions/:revisionId/reject')

@@ -28,6 +28,7 @@ function fakeKnowledge(read: KnowledgeRead, enabled = true) {
     },
     placeNamed: async (named: RunPlace) => named,
     reachable: async () => null,
+    movedTo: async () => null,
   } as unknown as KnowledgeService;
   return { service, scopes, reads };
 }

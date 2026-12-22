@@ -22,7 +22,7 @@ export const KnowledgeManageArgsSchema = z
     action: z
       .enum(KNOWLEDGE_MANAGE_ACTIONS)
       .describe(
-        "move: to another place, keeping the same document. rename: a new handle in its place. archive: out of every agent's reach, restorable. restore: an archived document back. delete: for good (an active one is archived first). index: listed in every new chat's index. search_only: out of the index, still found by search.",
+        "move: to another place, keeping the same document. rename: a new handle in its place. archive: out of every agent's reach, restorable. restore: an archived document back. delete: for good (an active one is archived first). index: listed in every new chat's index. search_only: out of the index, still found by search. restore_version: one active document's text becomes that of an earlier applied version (with version).",
       ),
     documents: z
       .array(
@@ -65,6 +65,14 @@ export const KnowledgeManageArgsSchema = z
     handle: HandleSchema.optional().describe(
       'rename, or a move of one document whose handle is taken there: the new handle. References that name the old one stop working, as the card says.',
     ),
+    version: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe(
+        'restore_version only: the rev of the applied version to bring back, as knowledge_read with history lists it.',
+      ),
     project: z
       .string()
       .trim()
@@ -93,6 +101,29 @@ export function readKnowledgeManageArgs(
     KnowledgeManageArgsSchema,
     args,
   );
+  if (
+    read.ok &&
+    (read.query.version !== undefined) !==
+      (read.query.action === 'restore_version')
+  ) {
+    return {
+      ok: false,
+      error:
+        'INVALID_ARGS: version goes with restore_version, and restore_version names the version',
+    };
+  }
+  if (
+    read.ok &&
+    read.query.action === 'restore_version' &&
+    (read.query.documents.length !== 1 ||
+      read.query.documents[0]?.archived === true)
+  ) {
+    return {
+      ok: false,
+      error:
+        "INVALID_ARGS: restore_version takes one active document; an archived one's text is closed until restore brings it back",
+    };
+  }
   if (
     read.ok &&
     read.query.action === 'restore' &&

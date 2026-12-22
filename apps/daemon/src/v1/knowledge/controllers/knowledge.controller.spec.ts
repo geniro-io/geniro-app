@@ -39,11 +39,15 @@ describe('KnowledgeController', () => {
   });
 
   it('answers a taken handle and a stale proposal with 409', async () => {
-    for (const code of ['HANDLE_TAKEN', 'PROPOSAL_STALE'] as const) {
+    for (const code of [
+      'HANDLE_TAKEN',
+      'PROPOSAL_STALE',
+      'PROPOSAL_MOVED',
+    ] as const) {
       const subject = controller({
         approve: vi.fn(async () => refusal(code)),
       });
-      await expect(subject.approve('r1')).rejects.toBeInstanceOf(
+      await expect(subject.approve('r1', {})).rejects.toBeInstanceOf(
         ConflictException,
       );
     }

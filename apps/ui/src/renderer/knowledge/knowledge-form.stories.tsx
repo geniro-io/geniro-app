@@ -90,6 +90,7 @@ const MOVING_PREVIEW = {
     },
   ],
   incomplete: [],
+  earlierVersions: 2,
   consent: 'c1',
 };
 

@@ -7,6 +7,7 @@ import {
   SHARED_TEAM,
 } from '../__tests__/knowledge-world';
 import type {
+  KnowledgeActor,
   KnowledgeChangedEvent,
   KnowledgeManageOutcome,
   KnowledgeMovePreview,
@@ -21,6 +22,14 @@ const TEAM_IN_A = { projectId: PROJECT_A, teamSlug: SHARED_TEAM };
 const TEAM_IN_B = { projectId: PROJECT_B, teamSlug: SHARED_TEAM };
 const CHAT_IN_B = { projectId: PROJECT_B, teamSlug: null };
 const NOWHERE = { projectId: null, teamSlug: null };
+const CHAT_IN_A = { projectId: PROJECT_A, teamSlug: null };
+const AGENT: KnowledgeActor = {
+  kind: 'agent',
+  runId: 'run-1',
+  memberId: 'senior',
+  agentKind: 'claude',
+  model: 'opus',
+};
 
 function previewOf(preview: KnowledgeMovePreview | KnowledgeRefusal) {
   if ('code' in preview) {
@@ -684,5 +693,159 @@ describe('KnowledgeService — moving a document in place', () => {
       body: 'New steps.',
     });
     expect(seenEvents.map((event) => event.change)).toEqual(['updated']);
+  });
+
+  describe('decisions on a moved document', () => {
+    const edited = async (id: string, rev: number, body: string) => {
+      const outcome = await knowledge.edit(id, {
+        rev,
+        title: `Guide ${rev}`,
+        whenToRead: 'Before a release.',
+        body,
+      });
+      if (outcome.kind !== 'applied') {
+        throw new Error(`not edited: ${JSON.stringify(outcome)}`);
+      }
+      return outcome.document;
+    };
+
+    it('counts the earlier versions that move with a document, so the new readers are told they can read them', async () => {
+      const made = await create('versioned', IN_A, 'First text.');
+      await edited(made.id, 1, 'Second text.');
+      await edited(made.id, 2, 'Third text.');
+
+      expect(
+        previewOf(await knowledge.movePreview(made.id, { to: 'global' }))
+          .earlierVersions,
+      ).toBe(2);
+      const fresh = await create('fresh', IN_A);
+      expect(
+        previewOf(await knowledge.movePreview(fresh.id, { to: 'global' }))
+          .earlierVersions,
+      ).toBe(0);
+    });
+
+    it('holds a change proposed before a move until it is approved again for the new place, even at the same rev', async () => {
+      const made = await create('reviewed-later', IN_A, 'Internal steps.');
+      knowledge.setConfig({ enabled: true, agentWrites: 'review' });
+      const proposal = await knowledge.save(
+        AGENT,
+        {
+          handle: 'reviewed-later',
+          rev: 1,
+          edits: [{ find: 'Internal', replace: 'Secret internal' }],
+          reason: 'r',
+        },
+        CHAT_IN_A,
+      );
+      expect(proposal.kind).toBe('proposed');
+      const pending = (await knowledge.revisions(made.id)).revisions.find(
+        (revision) => revision.status === 'pending',
+      );
+      if (pending === undefined) {
+        throw new Error('no pending change');
+      }
+      expect((await knowledge.revision(pending.id))?.movedFrom).toBeNull();
+      done(
+        await knowledge.manage({
+          action: 'move',
+          documents: [{ id: made.id, rev: 1 }],
+          to: 'global',
+        }),
+      );
+
+      const detail = await knowledge.revision(pending.id);
+      expect(detail).toMatchObject({ stale: false, movedFrom: IN_A });
+      expect(await knowledge.approve(pending.id)).toMatchObject({
+        kind: 'refused',
+        code: 'PROPOSAL_MOVED',
+      });
+      expect(await knowledge.approve(pending.id, IN_A)).toMatchObject({
+        code: 'PROPOSAL_MOVED',
+      });
+      expect(await knowledge.get(made.id)).toMatchObject({
+        rev: 1,
+        body: 'Internal steps.',
+      });
+
+      expect(await knowledge.approve(pending.id, 'global')).toMatchObject({
+        kind: 'applied',
+        document: { rev: 2, place: 'global', body: 'Secret internal steps.' },
+      });
+    });
+
+    it('brings back an earlier version as the newest one, pinned to the state the card showed', async () => {
+      const made = await create('restorable', 'global', 'Old way.');
+      await edited(made.id, 1, 'New way.');
+      const check = await knowledge.checkManage({
+        action: 'restore_version',
+        documents: [{ id: made.id, rev: 2 }],
+        version: 1,
+      });
+      if ('code' in check) {
+        throw new Error(check.reason);
+      }
+      expect(check.changes).toEqual([true]);
+
+      const restored = done(
+        await knowledge.manage({
+          action: 'restore_version',
+          documents: [{ id: made.id, rev: 2, consent: check.consents[0] }],
+          version: 1,
+        }),
+      );
+      expect(restored.documents[0]?.head).toMatchObject({ rev: 3 });
+      expect(await knowledge.get(made.id)).toMatchObject({
+        rev: 3,
+        body: 'Old way.',
+      });
+      expect(
+        (await knowledge.revisions(made.id)).revisions.map(
+          (revision) => revision.rev,
+        ),
+      ).toEqual([3, 2, 1]);
+
+      expect(
+        await knowledge.manage({
+          action: 'restore_version',
+          documents: [{ id: made.id, rev: 3 }],
+          version: 7,
+        }),
+      ).toMatchObject({ kind: 'refused', code: 'NOT_FOUND' });
+      expect(
+        await knowledge.manage({
+          action: 'archive',
+          documents: [{ id: made.id, rev: 3 }],
+          version: 1,
+        }),
+      ).toMatchObject({ kind: 'refused', code: 'INVALID_DOCUMENT' });
+    });
+
+    it('answers where a document went for a caller that reaches its new address, and nothing for one that does not', async () => {
+      const made = await create('old-name', IN_A);
+      done(
+        await knowledge.manage({
+          action: 'move',
+          documents: [{ id: made.id, rev: 1 }],
+          to: TEAM,
+          handle: 'new-name',
+        }),
+      );
+      expect(await knowledge.movedTo(TEAM_IN_A, 'old-name')).toMatchObject({
+        id: made.id,
+        handle: 'new-name',
+        placeKey: TEAM,
+      });
+      expect(await knowledge.movedTo(CHAT_IN_A, 'old-name')).toBeNull();
+      expect(await knowledge.movedTo(TEAM_IN_B, 'old-name')).toBeNull();
+
+      done(
+        await knowledge.manage({
+          action: 'archive',
+          documents: [{ id: made.id }],
+        }),
+      );
+      expect(await knowledge.movedTo(TEAM_IN_A, 'old-name')).toBeNull();
+    });
   });
 });

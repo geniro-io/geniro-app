@@ -38,6 +38,7 @@ const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
   delete: 'Delete for good',
   index: 'Put in every chat',
   search_only: 'Keep to search only',
+  restore_version: 'Bring back this version',
 };
 
 type Label = (key: string) => Promise<string>;
@@ -141,6 +142,7 @@ export class KnowledgeManageCard
       documents: heads.map((head) => ({ id: head.id, rev: head.rev })),
       ...(args.to === undefined ? {} : { to: args.to }),
       ...(args.handle === undefined ? {} : { handle: args.handle }),
+      ...(args.version === undefined ? {} : { version: args.version }),
       ...(args.action === 'delete' ? { archiveFirst: true as const } : {}),
     };
     const checked = await this.knowledge.checkManage(step);
@@ -303,6 +305,16 @@ export class KnowledgeManageCard
           for (const gap of preview.incomplete) {
             add({ kind: 'none', label: 'Not checked', detail: `— ${gap}` });
           }
+          if (preview.gains.length > 0 && preview.earlierVersions > 0) {
+            const who = (
+              await Promise.all(
+                preview.gains.map((audience) => audienceWords(audience, label)),
+              )
+            ).join('; ');
+            notices.push(
+              `Its history moves with it: ${who} will also be able to read ${head.handle}'s ${plural(preview.earlierVersions, 'earlier version')}.`,
+            );
+          }
         }
         if (elsewhere) {
           add({
@@ -385,6 +397,21 @@ export class KnowledgeManageCard
           );
         }
         break;
+      case 'restore_version': {
+        const version = args.version as number;
+        summary = `Bring back version ${version} of ${first.handle} in ${where}`;
+        add({
+          kind: 'affected',
+          label: `Agents read version ${version}'s text`,
+          detail: `— as rev ${first.rev + 1}, from their next read`,
+        });
+        add({
+          kind: 'kept',
+          label: 'The current text',
+          detail: `— kept in its history as rev ${first.rev}`,
+        });
+        break;
+      }
       case 'search_only':
         summary = `Keep ${name} to search only`;
         add({
@@ -446,6 +473,11 @@ async function changeOf(
       return row(`${indexState} · ${place}`, `in every new chat · ${place}`);
     case 'search_only':
       return row(`${indexState} · ${place}`, `search only · ${place}`);
+    case 'restore_version':
+      return row(
+        `rev ${head.rev} in ${place}`,
+        `rev ${head.rev + 1} in ${place}, the text of version ${args.version ?? '?'}`,
+      );
   }
 }
 
@@ -532,6 +564,7 @@ function readPlan(plan: Record<string, unknown>): KnowledgeManageInput | null {
     documents: pins,
     ...(typeof plan.to === 'string' ? { to: plan.to } : {}),
     ...(typeof plan.handle === 'string' ? { handle: plan.handle } : {}),
+    ...(typeof plan.version === 'number' ? { version: plan.version } : {}),
     ...(plan.archiveFirst === true ? { archiveFirst: true as const } : {}),
   };
 }

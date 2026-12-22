@@ -1055,6 +1055,7 @@ describe('Knowledge — review on the document', () => {
 
     expect(knowledgeApi.approveKnowledgeRevision).toHaveBeenCalledWith({
       revisionId: 'r1',
+      approveKnowledgeRevisionDto: {},
     });
     expect(el.textContent).toContain(
       'Approved. release-checklist is now rev 8.',
@@ -1062,6 +1063,37 @@ describe('Knowledge — review on the document', () => {
     expect(
       pane(el).querySelector('[data-slot="knowledge-review-bar"]'),
     ).toBeNull();
+  });
+
+  it('asks again for a change proposed before the document moved, naming both places, and approves it for where it stands now', async () => {
+    proposeChange({ movedFrom: 'global' });
+    knowledgeApi.approveKnowledgeRevision.mockResolvedValue({
+      handle: 'release-checklist',
+      rev: 8,
+    });
+    const el = await mount({ request: { documentId: 'd1' } });
+    const bar = pane(el).querySelector('[data-slot="knowledge-review-bar"]')!;
+
+    expect(bar.textContent).toContain(
+      'proposed this change before the document moved',
+    );
+    expect(bar.textContent).toContain(
+      'Proposed in Global; approve it again for Atlas',
+    );
+    await press(pane(el), 'Approve for Atlas');
+    expect(dialog().textContent).toContain(
+      'It was proposed while the document was in Global. It is in Atlas now, so everyone who reads it there will read this text.',
+    );
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ rev: 8 }),
+    );
+    knowledgeApi.listKnowledgeRevisions.mockResolvedValue({ revisions: [] });
+    await press(dialog(), 'Approve for Atlas');
+
+    expect(knowledgeApi.approveKnowledgeRevision).toHaveBeenCalledWith({
+      revisionId: 'r1',
+      approveKnowledgeRevisionDto: { place: 'project:p1' },
+    });
   });
 
   it('rejects after its confirm', async () => {
@@ -1471,6 +1503,7 @@ const movePreview = (over = {}) => ({
   hides: [],
   references: [],
   incomplete: [],
+  earlierVersions: 0,
   consent: 'consent-1',
   ...over,
 });
@@ -1540,6 +1573,9 @@ describe('Knowledge — moving a document from its form', () => {
     expect(preview?.textContent).toContain(
       'Gains access: every chat, apart from those of Atlas',
     );
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-move-history"]'),
+    ).toBeNull();
 
     await press(pane(el), 'Save');
 
@@ -1690,6 +1726,23 @@ describe('Knowledge — moving a document from its form', () => {
     await restForCheck();
     expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
     expect(knowledgeApi.updateKnowledge).not.toHaveBeenCalled();
+  });
+
+  it('says the new readers can read its earlier versions too when it moves with a history', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({ earlierVersions: 2 }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-move-history"]')
+        ?.textContent,
+    ).toBe(
+      'Its history moves with it: they can read its 2 earlier versions too.',
+    );
   });
 
   it('offers the free handle when the new place holds the same one, and moves under it', async () => {

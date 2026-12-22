@@ -208,7 +208,7 @@ describe('earlier versions and the archive', () => {
       'Versions kept of `release-checklist` (active, rev 7 now), newest first:',
       '- release-checklist (rev 7, project, 2.0 KB) — Release checklist. When: Cutting a release.',
       '- rev 7, applied, 2026-12-01 09:30 by claude: Release checklist — Tag after CI',
-      'Read one with version; bring one back with knowledge_save fromVersion.',
+      'Read one with version; bring one back with knowledge_manage action restore_version, which the user confirms on a card.',
     ]);
   });
 

@@ -19,6 +19,7 @@ import {
 } from '../components/use-memory-editor';
 import { daemonErrorCode, describeDaemonError } from '../daemon-api';
 import { KnowledgeReview } from '../knowledge/knowledge-review';
+import { approvalOf } from '../knowledge/knowledge-review-bar';
 import { byLine } from '../knowledge/knowledge-text';
 import { LessonProposalRow } from '../settings/waiting-lessons';
 import { KnowledgeOpenContext } from './knowledge-tool-row';
@@ -433,14 +434,19 @@ function KnowledgeReviewDialog({
   const decide = async (kind: 'approve' | 'reject'): Promise<void> => {
     try {
       if (kind === 'approve') {
-        await knowledge.approveKnowledgeRevision({ revisionId: head.id });
+        await knowledge.approveKnowledgeRevision(
+          detail === null
+            ? { revisionId: head.id, approveKnowledgeRevisionDto: {} }
+            : approvalOf(detail),
+        );
       } else {
         await knowledge.rejectKnowledgeRevision({ revisionId: head.id });
       }
       store.reloadKnowledge();
       onClose();
     } catch (err: unknown) {
-      if (daemonErrorCode(err) === 'PROPOSAL_STALE') {
+      const code = daemonErrorCode(err);
+      if (code === 'PROPOSAL_STALE' || code === 'PROPOSAL_MOVED') {
         setDetail(
           await knowledge.readKnowledgeRevision({ revisionId: head.id }),
         );

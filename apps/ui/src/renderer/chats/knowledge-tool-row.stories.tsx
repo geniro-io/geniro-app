@@ -86,6 +86,7 @@ export const Read: Story = {
       failure: null,
       history: false,
       version: null,
+      movedFrom: null,
     },
   },
 };
@@ -101,6 +102,7 @@ export const ReadChanged: Story = {
       failure: null,
       history: false,
       version: null,
+      movedFrom: null,
     },
   },
 };
@@ -118,6 +120,7 @@ export const ReadNotFound: Story = {
         'this run sees no knowledge document `ghost`. Did you mean `ghost-2`?',
       history: false,
       version: null,
+      movedFrom: null,
     },
   },
 };
@@ -249,6 +252,7 @@ export const WithoutAKnowledgePage: Story = {
       failure: null,
       history: false,
       version: null,
+      movedFrom: null,
     },
   },
   decorators: [

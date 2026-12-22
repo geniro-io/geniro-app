@@ -59,13 +59,13 @@ export const KnowledgeReadArgsSchema = z
       .min(1)
       .optional()
       .describe(
-        'Read the text of this earlier version (history lists them). knowledge_save with fromVersion brings one back.',
+        "Read the text of this earlier version of an active document (history lists them). knowledge_manage with restore_version brings one back. An archived document's text is never read.",
       ),
     archived: z
       .boolean()
       .optional()
       .describe(
-        'With history or version: the archived document of this handle, as knowledge_search with status "archived" listed it, rather than the active one.',
+        'With history: the archived document of this handle, as knowledge_search with status "archived" listed it, rather than the active one. Its versions are listed, never read.',
       ),
   })
   .strict();
@@ -75,17 +75,12 @@ export function readKnowledgeReadArgs(
   args: Record<string, unknown>,
 ): ToolArgs<KnowledgeReadArgs> {
   const read = readToolArgs(KnowledgeReadArgsSchema, args);
-  if (
-    read.ok &&
-    read.query.archived === true &&
-    read.query.history !== true &&
-    read.query.version === undefined
-  ) {
+  if (read.ok && read.query.archived === true && read.query.history !== true) {
     return {
       ok: false,
       error: leadWithCall(
         `call ${KNOWLEDGE_READ_CALL}.`,
-        'archived goes with history or version: an archived document is not read as it stands',
+        "archived goes with history alone: an archived document's text, current or earlier, is closed to agents until knowledge_manage restore brings it back",
       ),
     };
   }
@@ -213,7 +208,7 @@ function hitOf(document: KnowledgeHead): string {
 /** A document the run reaches only in the archive: named, its text not read. */
 export function knowledgeArchivedText(document: KnowledgeHead): string {
   return [
-    `ARCHIVED: \`${document.handle}\` in ${knowledgePlaceWords(document.placeKey)} is archived, so no agent reads it. knowledge_manage with action restore brings it back when the user asks; knowledge_read with history (and archived: true) lists its versions.`,
+    `ARCHIVED: \`${document.handle}\` in ${knowledgePlaceWords(document.placeKey)} is archived, so no agent reads its text, now or in earlier versions. knowledge_manage with action restore brings it back when the user asks; knowledge_read with history (and archived: true) lists its versions.`,
     hitOf(document),
   ].join('\n');
 }
@@ -236,7 +231,9 @@ export function knowledgeHistoryText(
     `Versions kept of \`${document.handle}\` (${document.status}, rev ${document.rev} now), newest first:`,
     hitOf(document),
     ...lines,
-    'Read one with version; bring one back with knowledge_save fromVersion.',
+    document.status === 'archived'
+      ? 'Its text is closed while it is archived; knowledge_manage with restore brings it back first.'
+      : 'Read one with version; bring one back with knowledge_manage action restore_version, which the user confirms on a card.',
   ].join('\n');
 }
 
@@ -255,6 +252,22 @@ export function knowledgeVersionText(
     `Quote version ${rev} on the next read.`,
     (chunk) => `<${fence}>\n${chunk}\n</${fence}>`,
   );
+}
+
+/**
+ * A handle the caller once read here, now another address it reaches: where it
+ * went, never its text.
+ *
+ * TWIN PARSER: `READ_MOVED` in `apps/ui/src/renderer/chats/knowledge-tool-row.tsx`.
+ */
+export function knowledgeMovedText(
+  handle: string,
+  document: KnowledgeHead,
+): string {
+  return [
+    `MOVED: \`${handle}\` is no longer here — the same document is \`${document.handle}\` in ${knowledgePlaceWords(document.placeKey)} now (rev ${document.rev}). Read it with knowledge_read({handle: "${document.handle}"}), and name it by that handle from now on.`,
+    hitOf(document),
+  ].join('\n');
 }
 
 /** No such version is kept. */

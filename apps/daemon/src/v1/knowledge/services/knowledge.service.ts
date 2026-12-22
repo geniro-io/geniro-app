@@ -36,6 +36,7 @@ import type {
 import { ProjectScopeService } from '../../projects/services/project-scope.service';
 import { KnowledgeDocumentDao } from '../dao/knowledge-document.dao';
 import { KnowledgeRevisionDao } from '../dao/knowledge-revision.dao';
+import { KnowledgeAddress } from '../entity/knowledge-address.entity';
 import { KnowledgeDocument } from '../entity/knowledge-document.entity';
 import { KnowledgeRevision } from '../entity/knowledge-revision.entity';
 import {
@@ -182,6 +183,8 @@ interface KnowledgeStepChange {
   handle?: string;
   status?: Exclude<KnowledgeStatus, 'proposed'>;
   indexed?: boolean;
+  /** `restore_version`: the applied version whose text becomes the newest. */
+  version?: number;
   event: KnowledgeChange;
 }
 
@@ -916,6 +919,9 @@ export class KnowledgeService implements OnModuleInit {
         const ids = changing.map(({ row }) => row.id);
         await em.transactional(async (tx) => {
           await this.revisionRows.deleteForDocuments(ids, tx);
+          await tx.nativeDelete(KnowledgeAddress, {
+            documentId: { $in: [...ids] },
+          });
           for (const id of ids) {
             await this.documents.hardDeleteById(id, tx);
           }
@@ -941,12 +947,14 @@ export class KnowledgeService implements OnModuleInit {
         this.stageText(rewritten, USER, text, null, em);
       }
       await em.flush();
-      if (rewritten !== undefined) {
-        await this.revisionRows.trim(
-          rewritten.id,
-          KNOWLEDGE_REVISIONS_KEPT,
-          em,
-        );
+      const rewrote = new Set([
+        ...(rewritten === undefined ? [] : [rewritten.id]),
+        ...changing
+          .filter(({ change }) => change?.version !== undefined)
+          .map(({ row }) => row.id),
+      ]);
+      for (const id of rewrote) {
+        await this.revisionRows.trim(id, KNOWLEDGE_REVISIONS_KEPT, em);
       }
       for (const { row, change } of changing) {
         this.publish(row, (change as KnowledgeStepChange).event);
@@ -1155,6 +1163,12 @@ export class KnowledgeService implements OnModuleInit {
       hides: [...hides],
       references,
       incomplete: unread,
+      earlierVersions: (await this.revisionRows.heads(head.id, em)).filter(
+        (revision) =>
+          revision.status === 'applied' &&
+          revision.rev !== null &&
+          revision.rev < head.rev,
+      ).length,
     };
     return {
       document: await this.headDtoOf(head, em),
@@ -1197,6 +1211,7 @@ export class KnowledgeService implements OnModuleInit {
       status: head.status,
       indexed: head.approvedAt !== null,
       action: input.action,
+      version: input.version ?? null,
     });
   }
 
@@ -1387,6 +1402,15 @@ export class KnowledgeService implements OnModuleInit {
         'a new handle is given to one document at a time, when it moves or is renamed',
       );
     }
+    if (
+      (input.version !== undefined) !== (input.action === 'restore_version') ||
+      (input.action === 'restore_version' && rows.length !== 1)
+    ) {
+      return refused(
+        'INVALID_DOCUMENT',
+        'restore_version brings back one version of one document, and only it names a version',
+      );
+    }
     const steps: {
       row: KnowledgeDocument;
       change: KnowledgeStepChange | null;
@@ -1464,6 +1488,25 @@ export class KnowledgeService implements OnModuleInit {
               'NOT_EDITABLE',
               'only an archived document is deleted for good',
             );
+      case 'restore_version': {
+        if (row.status !== 'active') {
+          return refused(
+            'NOT_EDITABLE',
+            'restore the document before bringing back a version of it',
+          );
+        }
+        const version = input.version as number;
+        if (version === row.rev) {
+          return { change: null };
+        }
+        const kept = await this.revisionRows.appliedAt(row.id, version, em);
+        return kept === null
+          ? refused(
+              'NOT_FOUND',
+              `no version ${version} of ${row.handle} is kept — knowledge_read with history lists the versions kept`,
+            )
+          : { change: { version, event: 'updated' } };
+      }
       case 'index':
       case 'search_only': {
         if (row.status !== 'active') {
@@ -1485,7 +1528,22 @@ export class KnowledgeService implements OnModuleInit {
     change: KnowledgeStepChange,
     em: EntityManager,
   ): Promise<void> {
+    if (change.version !== undefined) {
+      const kept = await this.revisionRows.appliedAt(
+        row.id,
+        change.version,
+        em,
+      );
+      if (kept !== null) {
+        this.stageText(row, USER, kept, null, em, kept);
+      }
+    }
     if (change.placeKey !== undefined && change.handle !== undefined) {
+      const left = new KnowledgeAddress();
+      left.documentId = row.id;
+      left.placeKey = row.placeKey;
+      left.handle = row.handle;
+      em.persist(left);
       const place = placeOfKey(change.placeKey) ?? {
         projectId: null,
         teamSlug: null,
@@ -1535,6 +1593,7 @@ export class KnowledgeService implements OnModuleInit {
       diff: baseKept ? knowledgeDiff(document.handle, base, row) : '',
       baseKept,
       stale: row.status === 'pending' && row.baseRev !== document.rev,
+      movedFrom: row.status === 'pending' ? movedFromOf(row, document) : null,
       document: toHeadWire(
         document,
         (await this.revisionRows.pendingCounts([document.id], em)).get(
@@ -1546,9 +1605,12 @@ export class KnowledgeService implements OnModuleInit {
 
   /**
    * Publish a proposal, refused when the document has moved past what it was
-   * made against: approving it would overwrite newer text unseen.
+   * made against: approving it would overwrite newer text unseen. One made
+   * while the document stood in another place is approved only with `place`
+   * naming where it stands now, since its readers are not the ones it was
+   * proposed for.
    */
-  approve(revisionId: string): Promise<KnowledgeWriteOutcome> {
+  approve(revisionId: string, place?: string): Promise<KnowledgeWriteOutcome> {
     return this.serialize(async () => {
       const em = this.em.fork();
       const found = await this.pendingRevision(revisionId, em);
@@ -1568,6 +1630,13 @@ export class KnowledgeService implements OnModuleInit {
           `the document moved on to rev ${row.rev} after this was proposed against rev ${revision.baseRev}`,
         );
       }
+      const movedFrom = movedFromOf(revision, row);
+      if (movedFrom !== null && place !== row.placeKey) {
+        return refused(
+          'PROPOSAL_MOVED',
+          `this change was proposed while ${row.handle} was in ${knowledgePlaceWords(movedFrom)}; it is in ${knowledgePlaceWords(row.placeKey)} now, so approve it again for that place`,
+        );
+      }
       const now = new Date();
       row.rev += 1;
       row.title = revision.title;
@@ -1579,6 +1648,7 @@ export class KnowledgeService implements OnModuleInit {
       stampSource(row, revision);
       revision.status = 'applied';
       revision.rev = row.rev;
+      revision.placeKey = row.placeKey;
       revision.decidedAt = now;
       revision.approvedAt = now;
       await em.flush();
@@ -1734,6 +1804,9 @@ export class KnowledgeService implements OnModuleInit {
     if (fate === 'delete') {
       const ids = rows.map((row) => row.id);
       await this.revisionRows.deleteForDocuments(ids, tx);
+      await tx.nativeDelete(KnowledgeAddress, {
+        documentId: { $in: [...ids] },
+      });
       await this.documents.deleteIds(ids, tx);
       await this.embeddings?.deleteDocuments('knowledge', ids);
       return { moved: 0, deleted: rows.length, renamed: [] };
@@ -1993,17 +2066,13 @@ export class KnowledgeService implements OnModuleInit {
     if (input.rev !== row.rev) {
       return { kind: 'stale', current: await this.toDocument(row, em) };
     }
-    const base = await this.baseTextOf(row, input.fromVersion, em);
-    if ('code' in base) {
-      return base;
-    }
-    const edits = applyEdits(base.body, input.edits ?? []);
+    const edits = applyEdits(row.body, input.edits ?? []);
     if (!edits.ok) {
       return refused('INVALID_EDITS', edits.problems.join('; '));
     }
     const text = {
-      title: input.title ?? base.title,
-      whenToRead: input.whenToRead ?? base.whenToRead,
+      title: input.title ?? row.title,
+      whenToRead: input.whenToRead ?? row.whenToRead,
       body: edits.body,
     };
     if (
@@ -2049,26 +2118,11 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   /** The text an agent's change starts from: the document now, or an earlier version of it. */
-  private async baseTextOf(
-    row: KnowledgeDocument,
-    fromVersion: number | undefined,
-    em: EntityManager,
-  ): Promise<KnowledgeText | KnowledgeRefusal> {
-    if (fromVersion === undefined || fromVersion === row.rev) {
-      return row;
-    }
-    const old = await this.revisionRows.appliedAt(row.id, fromVersion, em);
-    return old === null
-      ? refused(
-          'NOT_FOUND',
-          `no version ${fromVersion} of ${row.handle} is kept — knowledge_read with history lists the versions kept`,
-        )
-      : old;
-  }
-
   /**
-   * The versions kept of the document of `status` a run in `place` reaches
-   * by handle, newest first, with the document as it stands.
+   * The applied versions kept of the document of `status` a run in `place`
+   * reaches by handle, newest first, with the document as it stands: what an
+   * agent may read of its history, never a change waiting on review or one
+   * turned down.
    */
   async historyOf(
     place: RunPlace,
@@ -2083,7 +2137,40 @@ export class KnowledgeService implements OnModuleInit {
       return null;
     }
     const rows = await this.revisionRows.heads(document.id, this.em.fork());
-    return { document, revisions: rows.map(toRevisionHead) };
+    return {
+      document,
+      revisions: rows
+        .filter((row) => row.status === 'applied')
+        .map(toRevisionHead),
+    };
+  }
+
+  /**
+   * Where a document that once stood under `handle` in a place a run in
+   * `place` reads went, when that run reaches it there now; null otherwise,
+   * so a caller that cannot read the new place learns nothing of it.
+   */
+  async movedTo(
+    place: RunPlace,
+    handle: string,
+  ): Promise<KnowledgeHead | null> {
+    const em = this.em.fork();
+    const left = await em.find(
+      KnowledgeAddress,
+      { handle: handle.trim(), placeKey: { $in: placeKeysOf(place) } },
+      { orderBy: { createdAt: 'desc' } },
+    );
+    if (left.length === 0) {
+      return null;
+    }
+    const reached = await this.nearestHeads(place, 'active', em);
+    for (const address of left) {
+      const document = reached.find((head) => head.id === address.documentId);
+      if (document !== undefined) {
+        return document;
+      }
+    }
+    return null;
   }
 
   /** One applied version's text of a document a run in `place` reaches. */
@@ -2147,7 +2234,7 @@ export class KnowledgeService implements OnModuleInit {
     em.persist(row);
     em.persist(
       revisionOf(
-        { ...text, id: row.id, handle, rev: 0 },
+        { ...text, id: row.id, handle, rev: 0, placeKey },
         text,
         actor,
         reason,
@@ -2257,6 +2344,7 @@ export class KnowledgeService implements OnModuleInit {
   private async hardDelete(id: string, em: EntityManager): Promise<void> {
     await em.transactional(async (tx) => {
       await this.revisionRows.deleteForDocuments([id], tx);
+      await tx.nativeDelete(KnowledgeAddress, { documentId: id });
       await this.documents.hardDeleteById(id, tx);
     });
     await this.forgetVectors([id]);
@@ -2619,7 +2707,7 @@ function stampSource(
 }
 
 function revisionOf(
-  base: { id: string; handle: string; rev: number },
+  base: { id: string; handle: string; rev: number; placeKey: string },
   text: KnowledgeText,
   actor: KnowledgeActor,
   reason: string | null,
@@ -2632,6 +2720,7 @@ function revisionOf(
   revision.documentId = base.id;
   revision.handle = base.handle;
   revision.baseRev = base.rev;
+  revision.placeKey = base.placeKey;
   revision.status = status;
   revision.rev = rev;
   revision.title = text.title.trim();
@@ -2728,4 +2817,14 @@ function toHit(head: KnowledgeHead): KnowledgeHit {
     bodyBytes: head.bodyBytes,
     reviewed: head.approvedAt !== null,
   };
+}
+
+/** The place a pending change was proposed in, when the document has stood elsewhere since. */
+function movedFromOf(
+  revision: Pick<KnowledgeRevision, 'placeKey'>,
+  document: { placeKey: string },
+): string | null {
+  return revision.placeKey !== null && revision.placeKey !== document.placeKey
+    ? revision.placeKey
+    : null;
 }

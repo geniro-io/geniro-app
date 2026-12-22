@@ -73,14 +73,6 @@ export const KnowledgeSaveArgsSchema = z
       .describe(
         "Who reads a new document: `project` — whoever works in this run's project; `team` — this run's team in every project; `global` — every agent everywhere. Required to create; never with handle: knowledge_manage moves an existing document.",
       ),
-    fromVersion: z
-      .number()
-      .int()
-      .min(1)
-      .optional()
-      .describe(
-        'With handle and rev: bring back the text of this earlier version (knowledge_read with history lists them); edits, title and whenToRead apply on top of it.',
-      ),
     reason: z
       .string()
       .min(1)
@@ -128,19 +120,23 @@ export function knowledgeItemResultText(
 export function readKnowledgeSaveArgs(
   args: Record<string, unknown>,
 ): ToolArgs<KnowledgeSaveArgs> {
+  if ('fromVersion' in args) {
+    return {
+      ok: false,
+      error:
+        'knowledge_save no longer brings back an earlier version: call knowledge_manage with action restore_version, the handle and version, and the user confirms it on a card',
+    };
+  }
   const read = readToolArgs(KnowledgeSaveArgsSchema, args);
   if (!read.ok) {
     return read;
   }
-  const { handle, place, edits, rev, fromVersion } = read.query;
+  const { handle, place, edits, rev } = read.query;
   if (handle !== undefined && place !== undefined) {
     return { ok: false, error: 'place only files a new document' };
   }
-  if (
-    handle === undefined &&
-    (edits !== undefined || rev !== undefined || fromVersion !== undefined)
-  ) {
-    return { ok: false, error: 'edits, rev and fromVersion go with handle' };
+  if (handle === undefined && (edits !== undefined || rev !== undefined)) {
+    return { ok: false, error: 'edits and rev go with handle' };
   }
   return read;
 }

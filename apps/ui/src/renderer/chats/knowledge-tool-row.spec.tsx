@@ -282,6 +282,21 @@ describe('archived documents and earlier versions', () => {
     expect(line()).not.toContain('Release checklist');
   });
 
+  it('names the address a read asked for when the answer was where its document moved', () => {
+    draw(
+      pair(
+        'knowledge_read',
+        { handle: 'deploy-notes' },
+        {
+          text: `MOVED: \`deploy-notes\` is no longer here — the same document is \`release-checklist\` in team Crew now (rev 7). Read it with knowledge_read({handle: "release-checklist"}), and name it by that handle from now on.\n${RELEASE_CHECKLIST}`,
+        },
+      ),
+    );
+    expect(line()).toBe(
+      'Read knowledge — Release checklist · moved from deploy-notes',
+    );
+  });
+
   it('says it read a document’s history rather than its text', () => {
     draw(
       pair(

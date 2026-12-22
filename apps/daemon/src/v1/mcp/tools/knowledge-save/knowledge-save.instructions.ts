@@ -18,7 +18,7 @@ export function knowledgeSaveInstructions(): string {
     ' With no handle it creates one and takes title, whenToRead (one line saying when the document helps, ' +
     'not what it holds), body and place. ' +
     `With a handle it changes that document at the rev you read with ${HOST_KNOWLEDGE_READ_TOOL}: pass edits, ` +
-    "each find unique in the text, and optionally a new title or whenToRead, never a whole body; with fromVersion it brings back an earlier version's text. Always say why in reason. " +
+    'each find unique in the text, and optionally a new title or whenToRead, never a whole body; an earlier version comes back only through knowledge_manage with restore_version. Always say why in reason. ' +
     PLACEMENT.knowledge +
     ' ' +
     KNOWLEDGE_MOVING +

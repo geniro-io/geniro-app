@@ -8,6 +8,7 @@ import {
   knowledgeArchivedText,
   knowledgeHistoryText,
   knowledgeMissingText,
+  knowledgeMovedText,
   knowledgeNoVersionText,
   knowledgeReadResultText,
   knowledgeVersionText,
@@ -57,6 +58,10 @@ export class KnowledgeReadTool extends KnowledgeMcpTool {
       );
       if (archived !== null) {
         return this.masked(knowledgeArchivedText(archived), true);
+      }
+      const moved = await this.knowledge.movedTo(place, handle);
+      if (moved !== null) {
+        return this.masked(knowledgeMovedText(handle, moved));
       }
       return this.masked(
         knowledgeMissingText(

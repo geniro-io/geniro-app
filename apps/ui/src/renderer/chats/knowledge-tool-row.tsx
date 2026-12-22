@@ -155,6 +155,8 @@ type KnowledgeToolKind = (
       history: boolean;
       /** The earlier version read, never the text it has now. */
       version: number | null;
+      /** The handle the call named, when the answer was where its document moved. */
+      movedFrom: string | null;
     }
   | {
       tool: 'knowledge_save';
@@ -188,6 +190,8 @@ const SAVE_STALE = /^Not saved: `([^`]+)` is at rev \d+ now\./;
 const SAVE_EXISTING =
   /^Already (saved|proposed): (the same change to )?`([^`]+)`/;
 const SAVE_DUPLICATE = /^Not saved: `([^`]+)` in .+ already holds this text,/;
+const READ_MOVED =
+  /^MOVED: `[^`]+` is no longer here — the same document is `[^`]+`/;
 const SAVE_MOVE_INSTEAD =
   /^Not saved: `([^`]+)` in .+ already holds this text\. Nothing was written\. A document moves with knowledge_manage/;
 
@@ -288,6 +292,7 @@ function readEntry(
       failure: text === null ? null : refusalReason(text),
       history,
       version,
+      movedFrom: null,
     };
   }
   if (history || version !== null) {
@@ -302,6 +307,7 @@ function readEntry(
       failure: null,
       history,
       version,
+      movedFrom: null,
     };
   }
   const changed = text !== null && READ_CHANGED.test(text);
@@ -326,6 +332,7 @@ function readEntry(
     failure: null,
     history: false,
     version: null,
+    movedFrom: text !== null && READ_MOVED.test(text) ? handle : null,
   };
 }
 
@@ -481,7 +488,7 @@ function ownEntryOf(
  * caller then draws the ordinary tool row.
  *
  * TWIN PARSER: the result texts of `knowledgeSearchResultText`,
- * `knowledgeReadResultText` and `knowledgeSaveResultText` (each in
+ * `knowledgeReadResultText`, `knowledgeMovedText` and `knowledgeSaveResultText` (each in
  * `apps/daemon/src/v1/mcp/tools/knowledge-<tool>/knowledge-<tool>.reader.ts`),
  * read through {@link knowledgeToolDocsOf}.
  */
@@ -657,6 +664,14 @@ function Detail({
           <span className="min-w-0 truncate text-foreground">
             {entry.documents[0]?.title ?? entry.handle}
           </span>
+          {entry.movedFrom === null ? null : (
+            <>
+              <Dot />
+              <span data-slot="knowledge-read-moved">
+                moved from {entry.movedFrom}
+              </span>
+            </>
+          )}
           {entry.version === null ? null : (
             <>
               <Dot />

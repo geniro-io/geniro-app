@@ -72,15 +72,24 @@ export function RunMemberChip({
   const currentKey =
     current === null
       ? null
-      : JSON.stringify([current, currentPercent, target?.next ?? null]);
+      : JSON.stringify([
+          offer?.runId,
+          memberId,
+          current,
+          currentPercent,
+          target?.next ?? null,
+        ]);
   const [picked, setPicked] = useState<MemberCliSettings | null>(null);
-  const [pickedPercent, setPickedPercent] = useState<number | null>();
+  const [pickedPercent, setPickedPercent] = useState<{
+    percent: number | null;
+    saving: boolean;
+  } | null>(null);
   useEffect(() => {
     setPicked(null);
-    setPickedPercent(undefined);
+    setPickedPercent(null);
   }, [currentKey]);
   const shownPercent =
-    pickedPercent === undefined ? currentPercent : pickedPercent;
+    pickedPercent === null ? currentPercent : pickedPercent.percent;
   const shown = configOf(
     picked ??
       current ?? {
@@ -108,20 +117,24 @@ export function RunMemberChip({
     setPicked(settings);
     void offer.apply(memberId, settings).then((ok) => {
       if (!ok) {
-        setPicked(null);
+        setPicked((held) => (held === settings ? null : held));
       }
     });
   };
   const applyPercent = (percent: number | null): void => {
-    // Not `shownPercent`: another pool slot may hold a different threshold.
-    if (offer === null || percent === pickedPercent) {
+    // A threshold already shown is still sent: another pool slot may hold a different one.
+    if (
+      offer === null ||
+      (pickedPercent?.saving === true && pickedPercent.percent === percent)
+    ) {
       return;
     }
-    setPickedPercent(percent);
+    const pick = { percent, saving: true };
+    setPickedPercent(pick);
     void offer.applyAutoCompact(memberId, percent).then((ok) => {
-      if (!ok) {
-        setPickedPercent(undefined);
-      }
+      setPickedPercent((held) =>
+        held !== pick ? held : ok ? { percent, saving: false } : null,
+      );
     });
   };
   const { settings } = useSetupModelSettings({

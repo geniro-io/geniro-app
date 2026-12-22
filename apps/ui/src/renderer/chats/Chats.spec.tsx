@@ -15722,6 +15722,66 @@ describe('Chats run composer chips', () => {
     expect(saidInMenu()).toBeUndefined();
   });
 
+  it('a member’s pick in one team thread neither holds back nor fills in the same member’s in the next', async () => {
+    const run = {
+      status: 'completed',
+      agentKind: null,
+      teamId: 'review-team',
+      cwd: '/proj',
+      model: null,
+      archivedAt: null,
+      createdAt: 'later',
+      updatedAt: 'later',
+      lastMessage: null,
+    };
+    teamApi.listTeamRuns.mockResolvedValue([
+      { ...run, id: 'w1', title: 'Thread A' },
+      { ...run, id: 'w2', title: 'Thread B' },
+    ]);
+    const teamOn = (model: string) => ({
+      team: {
+        name: 'Review team',
+        members: [
+          {
+            id: 'a1',
+            name: 'Manager',
+            agent: 'claude',
+            model,
+            approval: 'auto',
+            pool: [{ agent: 'claude', autoCompactPercent: 90 }],
+          },
+        ],
+        triggers: [{ kind: 'first-message', member: 'a1' }],
+        instructionBlocks: [],
+      },
+    });
+    let answerSecond: () => void = () => undefined;
+    teamApi.getTeamRunSnapshot.mockImplementation(
+      ({ runId }: { runId: string }) =>
+        runId === 'w1'
+          ? Promise.resolve(teamOn('sonnet'))
+          : new Promise((resolve) => {
+              answerSecond = () => resolve(teamOn('sonnet'));
+            }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Thread A');
+    await pickSetting(container, 'Auto-compact', 'off');
+
+    await clickRun(container, 'Thread B');
+    expect(modelTrigger(container)?.textContent ?? '').not.toContain('sonnet');
+    await act(async () => answerSecond());
+    await flushChats();
+    await pickSetting(container, 'Auto-compact', 'off');
+
+    expect(
+      teamApi.setTeamRunMemberAutoCompact.mock.calls.map(
+        ([request]) => (request as { runId: string }).runId,
+      ),
+    ).toEqual(['w1', 'w2']);
+  });
+
   it('a team run shows team + folder chips, and its send goes to the team', async () => {
     teamApi.listTeamRuns.mockResolvedValue([
       {

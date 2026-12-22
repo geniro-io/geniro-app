@@ -114,6 +114,7 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
   };
   const offer = (over: Partial<MemberSettingsOffer>): MemberSettingsOffer => ({
     targetOf: () => null,
+    runId: 'w1',
     apply: vi.fn(async () => true),
     applyAutoCompact: vi.fn(async () => true),
     failureOf: () => null,

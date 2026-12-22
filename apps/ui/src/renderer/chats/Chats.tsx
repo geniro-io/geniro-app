@@ -8375,7 +8375,10 @@ export function Chats({
   const resetWakes = activeRun?.resetWakes;
   const memberTargetOf = useLatestCallback(
     (memberId: string): RunMemberSettingsTarget | null => {
-      const member = wfNodes.agents.find((node) => node.id === memberId);
+      const member =
+        snapshotRunId === activeRunId
+          ? wfNodes.agents.find((node) => node.id === memberId)
+          : undefined;
       const reading = nodeReadings.get(memberId);
       return member === undefined
         ? null
@@ -8386,7 +8389,7 @@ export function Chats({
             wfNodes.profileNames,
           );
     },
-    [wfNodes, nodeReadings],
+    [wfNodes, nodeReadings, snapshotRunId, activeRunId],
   );
   const applyMemberSettings = useLatestCallback(
     async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {
@@ -8403,13 +8406,13 @@ export function Chats({
         if (activeRunIdRef.current === runId) {
           setNodeReadingsNonce((nonce) => nonce + 1);
         }
-        setError(clearFailureFrom(memberSettingsSource(memberId)));
+        setError(clearFailureFrom(memberSettingsSource(runId, memberId)));
         return true;
       } catch (err) {
         setError(
           stripFailureOf(err, {
             action: 'change the agent’s settings',
-            source: memberSettingsSource(memberId),
+            source: memberSettingsSource(runId, memberId),
           }),
         );
         return false;
@@ -8429,13 +8432,13 @@ export function Chats({
           memberId,
           setRunMemberAutoCompactDto: { autoCompactPercent: percent },
         });
-        setError(clearFailureFrom(memberSettingsSource(memberId)));
+        setError(clearFailureFrom(memberSettingsSource(runId, memberId)));
         return true;
       } catch (err) {
         setError(
           stripFailureOf(err, {
             action: 'change the agent’s auto-compact',
-            source: memberSettingsSource(memberId),
+            source: memberSettingsSource(runId, memberId),
           }),
         );
         return false;
@@ -8447,13 +8450,14 @@ export function Chats({
     (): MemberSettingsOffer | null =>
       activeRun?.teamId && activeRun.archivedAt === null
         ? {
+            runId: activeRun.id,
             targetOf: memberTargetOf,
             apply: applyMemberSettings,
             applyAutoCompact: applyMemberAutoCompact,
             failureOf: (memberId) =>
               error !== null &&
               typeof error !== 'string' &&
-              error.source === memberSettingsSource(memberId)
+              error.source === memberSettingsSource(activeRun.id, memberId)
                 ? error.message
                 : null,
             agentsApi: apis.agents,
@@ -8464,6 +8468,7 @@ export function Chats({
           }
         : null,
     [
+      activeRun?.id,
       activeRun?.teamId,
       activeRun?.archivedAt,
       memberTargetOf,

@@ -48,6 +48,7 @@ const LEAD: RunMemberSettingsTarget = {
 function offerOf(over: Partial<MemberSettingsOffer> = {}): MemberSettingsOffer {
   return {
     targetOf: (id) => (id === LEAD.id ? LEAD : null),
+    runId: 'w1',
     apply: vi.fn(async () => true),
     applyAutoCompact: vi.fn(async () => true),
     failureOf: () => null,
@@ -196,6 +197,71 @@ describe('RunMemberChip', () => {
       'lead',
       null,
     );
+  });
+
+  it('holds back a repeated threshold only while its request is unanswered', async () => {
+    let answer: (ok: boolean) => void = () => undefined;
+    const offer = offerOf({
+      applyAutoCompact: vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            answer = resolve;
+          }),
+      ),
+    });
+    await render(offer);
+    const pickOff = async (): Promise<void> =>
+      act(async () => {
+        props().settings!.onAutoCompactChange!(null);
+      });
+
+    await pickOff();
+    await pickOff();
+    expect(offer.applyAutoCompact).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer(true));
+    await pickOff();
+    expect(offer.applyAutoCompact).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts every pick over in another thread with the same member, whatever the first thread still waits for', async () => {
+    const refusals: (() => void)[] = [];
+    const refuseLater = (): Promise<boolean> =>
+      new Promise((resolve) => {
+        refusals.push(() => resolve(false));
+      });
+    const first = offerOf({
+      apply: vi.fn(refuseLater),
+      applyAutoCompact: vi.fn(refuseLater),
+    });
+    const second = offerOf({ runId: 'w2' });
+    const { root } = openRoot();
+    const show = async (offer: MemberSettingsOffer): Promise<void> =>
+      act(async () => {
+        root.render(<RunMemberChip memberId={LEAD.id} offer={offer} />);
+      });
+    const pick = async (): Promise<void> => {
+      await act(async () => {
+        props().settings!.onModelChange('sonnet');
+      });
+      await act(async () => {
+        props().settings!.onAutoCompactChange!(null);
+      });
+    };
+    await show(first);
+    await pick();
+
+    await show(second);
+    expect(props().settings?.model).toBe('opus');
+    await pick();
+    expect(second.apply).toHaveBeenCalledOnce();
+    expect(second.applyAutoCompact).toHaveBeenCalledExactlyOnceWith(
+      'lead',
+      null,
+    );
+
+    await act(async () => refusals.forEach((refuse) => refuse()));
+    expect(props().settings?.model).toBe('sonnet');
   });
 
   it('shows the member’s own threshold again when the daemon refuses the new one', async () => {

@@ -84,12 +84,13 @@ export function runMemberTargetOf(
 }
 
 /** The screen error's source for a refused change of this member's settings. */
-export function memberSettingsSource(memberId: string): string {
-  return `member-settings:${memberId}`;
+export function memberSettingsSource(runId: string, memberId: string): string {
+  return `member-settings:${runId}:${memberId}`;
 }
 
 /** The change of one member's CLI settings, in a live team run. Null elsewhere. */
 export interface MemberSettingsOffer {
+  runId: string;
   /** The member as the run's copy holds it; null for one the run no longer has. */
   targetOf: (memberId: string) => RunMemberSettingsTarget | null;
   /** Runs the member on `settings` from its next turn; false when the daemon refused. */

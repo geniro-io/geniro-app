@@ -13,6 +13,8 @@ import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
+import { settingsWaitingCounts } from '../settings/settings-attention';
+import { countCliSignInsNeeded } from '../settings/use-cli-attention';
 import {
   AgentConfigList,
   cliUpdateRow,
@@ -1713,5 +1715,97 @@ describe('AgentConfigList — typing a binary path redraws the field, not the ca
     expect(renders.field).toBe(before);
     expect(paths.get().claude).toBe('/us');
     expect(onBinaryPathChange).toHaveBeenLastCalledWith('claude', '/us');
+  });
+});
+
+describe('AgentConfigList — a signed-out configuration shows on its agent row', () => {
+  const configDir = '/Users/x/.claude-work';
+  const draw = (
+    claude: CliDetection,
+    agentConfigurations: React.ComponentProps<
+      typeof AgentConfigList
+    >['agentConfigurations'] = { claude: null },
+  ): HTMLElement =>
+    render(
+      <AgentConfigList
+        clis={[claude]}
+        open={{}}
+        onToggle={vi.fn()}
+        binaryPaths={createLiveValue({})}
+        onBinaryPathChange={vi.fn()}
+        onBrowse={vi.fn()}
+        agentConfigurations={agentConfigurations}
+      />,
+    ).querySelector<HTMLElement>('[data-slot="agent-row-group"]')!;
+  const state = (group: HTMLElement): HTMLElement =>
+    group.querySelector<HTMLElement>('[data-slot="agent-state"]')!;
+
+  it('counts it on the collapsed row, warned and barred', () => {
+    const group = draw(
+      det('claude', { loggedIn: true, profileLogins: { [configDir]: false } }),
+    );
+
+    expect(state(group).textContent).toBe('1 account needs sign-in');
+    expect(
+      state(group).querySelector<HTMLElement>('[data-slot="status-dot"]')!
+        .dataset.tone,
+    ).toBe('warn');
+    expect(group.querySelector('[data-slot="attention-bar"]')).not.toBeNull();
+    expect(group.querySelector('[title="1.2.3"]')!.className).toContain(
+      'max-sm:hidden',
+    );
+  });
+
+  it('adds the default account to the count when it is signed out too', () => {
+    const group = draw(
+      det('claude', { loggedIn: false, profileLogins: { [configDir]: false } }),
+    );
+
+    expect(state(group).textContent).toBe('2 accounts need sign-in');
+  });
+
+  it('counts what the Settings badge counts', () => {
+    const detections = [
+      det('claude', {
+        loggedIn: true,
+        profileLogins: { [configDir]: false, '/Users/x/.claude-b': true },
+      }),
+    ];
+    const badge = settingsWaitingCounts({
+      cliUpdatesAvailable: 0,
+      cliSignInsNeeded: countCliSignInsNeeded(detections),
+      memoryWaiting: 0,
+    });
+
+    expect(badge.agents).toBe(1);
+    expect(state(draw(detections[0]!)).textContent).toContain(
+      String(badge.agents),
+    );
+  });
+
+  it('keeps Ready and no bar while every configuration is signed in', () => {
+    const group = draw(
+      det('claude', { loggedIn: true, profileLogins: { [configDir]: true } }),
+    );
+
+    expect(state(group).textContent).toBe('Ready');
+    expect(group.querySelector('[data-slot="attention-bar"]')).toBeNull();
+  });
+
+  it('says nothing of configurations where none are drawn (onboarding)', () => {
+    const el = render(
+      <AgentConfigList
+        clis={[det('claude', { profileLogins: { [configDir]: false } })]}
+        open={{}}
+        onToggle={vi.fn()}
+        binaryPaths={createLiveValue({})}
+        onBinaryPathChange={vi.fn()}
+        onBrowse={vi.fn()}
+      />,
+    );
+
+    expect(el.querySelector('[data-slot="agent-state"]')!.textContent).toBe(
+      'Ready',
+    );
   });
 });

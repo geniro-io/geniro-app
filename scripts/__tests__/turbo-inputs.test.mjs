@@ -17,6 +17,7 @@ const DIRECTORY_READERS = new Set([
   'globSync',
 ]);
 const ESLINT_CONFIG = /^eslint\.config\.[cm]?[jt]s$/;
+const OXLINT_CONFIG = /^(\.oxlintrc\.jsonc?|oxlint\.config\.[cm]?[jt]s)$/;
 const FORMAT_CONFIG =
   /^(\.prettierrc(\..+)?|\.prettierignore|prettier\.config\.[cm]?[jt]s|\.editorconfig)$/;
 const VITEST_CONFIG = /^vitest\..+\.[cm]?[jt]s$/;
@@ -505,9 +506,11 @@ describe('what a cached turbo task hashes', () => {
         const workspace = workspaceOf(id);
         const configs = [
           ...namedIn(workspace, ESLINT_CONFIG),
+          ...namedIn(workspace, OXLINT_CONFIG),
           ...namedIn(workspace, FORMAT_CONFIG),
           ...nearestEslintConfigs(workspace),
           ...namedIn(REPO, ESLINT_CONFIG),
+          ...namedIn(REPO, OXLINT_CONFIG),
           ...namedIn(REPO, FORMAT_CONFIG),
         ];
         assert.ok(configs.length > 0, id);

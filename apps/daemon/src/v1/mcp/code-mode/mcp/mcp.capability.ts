@@ -133,7 +133,7 @@ export class McpCapability implements ScriptCapability {
             }
             const name = this.serverArg(servers, server);
             const asked = tool === undefined ? null : stringArg('tool', tool);
-            return this.read(
+            const described = this.read(
               caller,
               name,
               'describe',
@@ -149,14 +149,24 @@ export class McpCapability implements ScriptCapability {
                     .join('\n');
                 }
                 const found = tools.find((entry) => entry.name === asked);
-                if (found === undefined) {
+                return found === undefined
+                  ? null
+                  : `mcp.${name}.${asked}(input: ${jsonSchemaToTypeScript(found.inputSchema)})\n${found.description ?? ''}`;
+              },
+            );
+            return {
+              ...described,
+              run: async (scope, sent) => {
+                const text = await described.run(scope, sent);
+                if (text === null) {
+                  // Thrown inside the pool's work it would count as the server failing.
                   throw new ScriptCapabilityError(
                     `${name} has no tool ${asked}`,
                   );
                 }
-                return `mcp.${name}.${asked}(input: ${jsonSchemaToTypeScript(found.inputSchema)})\n${found.description ?? ''}`;
+                return text;
               },
-            );
+            };
           },
         },
       ],

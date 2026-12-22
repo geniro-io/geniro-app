@@ -14769,6 +14769,53 @@ describe('TeamExecutorService — agent calls', () => {
       expect(runDao.runs.get(run.id)?.status).toBe('completed');
     });
 
+    it('keeps the conversation on member 1 when its CLI refuses to start for now', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const { service, claude, cursor, runDao, sessions } = setup();
+      const run = await service.startRun({
+        slug: 'root-pool',
+        team: ROOT_POOL_WF,
+        cwd: dir,
+        prompt: 'first',
+      });
+      await drain();
+      claude.starts[0]!.emit({ type: 'session', sessionId: 'lead-session' });
+      completeTurn(claude.starts[0]!, 'first done');
+      await drain();
+      sessions.closeRun(run.id);
+
+      await service.sendMessage(run.id, 'second');
+      await drain();
+      for (const index of [1, 2, 3]) {
+        const start = claude.starts[index]!;
+        expect(start.input.resumeSessionId).toBe('lead-session');
+        expect(start.input.prompt).toContain('second');
+        start.emit({
+          type: 'error',
+          message: 'policy unread',
+          startRefused: { cause: 'Policy unread.' },
+        });
+        start.finish();
+        await drain();
+        await vi.advanceTimersByTimeAsync(15_000);
+        await drain();
+      }
+
+      expect(claude.starts).toHaveLength(4);
+      expect(cursor.starts).toHaveLength(0);
+      expect(runDao.runs.get(run.id)?.status).toBe('failed');
+
+      await service.sendMessage(run.id, 'third');
+      await drain();
+      expect(cursor.starts).toHaveLength(0);
+      expect(claude.starts[4]!.input.resumeSessionId).toBe('lead-session');
+      completeTurn(claude.starts[4]!, 'third done');
+      await drain();
+    });
+
     it('starts a new run on member 2 while member 1 is still spent from another run', async () => {
       const { service, claude, cursor, callBroker, itemDao } = setup();
       const first = await service.startRun({

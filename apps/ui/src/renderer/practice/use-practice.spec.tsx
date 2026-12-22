@@ -296,7 +296,7 @@ describe('usePractice', () => {
   it('writes nothing for a push about a run the practice did not make', async () => {
     await mount();
 
-    await push(runOf('stranger', { pinnedPosition: 0, color: 'red' as never }));
+    await push(runOf('stranger', { pinnedPosition: 0, color: 'red' }));
 
     expect(updates).toEqual([]);
     expect(controller.reward).toBeNull();

@@ -612,7 +612,7 @@ describe('status', () => {
 
   it('moves the card from the panel, which used to need a drag', () => {
     const onMove = vi.fn();
-    const el = withMove(onMove, { status: 'todo' as TaskDto['status'] });
+    const el = withMove(onMove, { status: 'todo' });
 
     act(() => {
       statusTrigger(el).click();
@@ -631,7 +631,7 @@ describe('status', () => {
     // `moveTaskStatus` is a compare-and-set the daemon answers 400 to when
     // `from` equals `to`, so a no-op pick must never reach it.
     const onMove = vi.fn();
-    const el = withMove(onMove, { status: 'todo' as TaskDto['status'] });
+    const el = withMove(onMove, { status: 'todo' });
 
     act(() => {
       statusTrigger(el).click();
@@ -661,7 +661,7 @@ describe('status', () => {
     })) as unknown as typeof window.matchMedia;
     const onMove = vi.fn();
     try {
-      const el = withMove(onMove, { status: 'todo' as TaskDto['status'] });
+      const el = withMove(onMove, { status: 'todo' });
       const trigger = el.querySelector<HTMLButtonElement>(
         '[data-slot="side-sheet-phone-sub"] [data-menu-trigger][aria-label="Status"]',
       );
@@ -695,7 +695,7 @@ describe('status', () => {
   });
 
   it('draws the status picker once, in the header beside the panel, and only as a word in the phone bar', () => {
-    const el = withMove(vi.fn(), { status: 'todo' as TaskDto['status'] });
+    const el = withMove(vi.fn(), { status: 'todo' });
 
     expect(el.querySelectorAll('[aria-label="Status"]')).toHaveLength(1);
     expect(

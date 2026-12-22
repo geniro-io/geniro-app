@@ -23,6 +23,7 @@ import {
   answeredError,
   authRefusal,
   connectionProblem,
+  gotNoAnswer,
   mayBeNetwork,
 } from '../utils/connection-problem';
 import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';
@@ -222,6 +223,13 @@ export class McpClientPool implements OnApplicationShutdown {
     );
   }
 
+  /** Whether a remote server's last connection got no answer. */
+  remoteGaveNoAnswer(id: string): boolean {
+    return (
+      this.hosts.has(id) && gotNoAnswer(this.outcomes.get(id)?.error ?? null)
+    );
+  }
+
   /** Whether a client of this launch is open now. */
   isOpen(launch: McpServerLaunch): boolean {
     return this.entries.has(launch.key);
@@ -258,6 +266,7 @@ export class McpClientPool implements OnApplicationShutdown {
   /** Close every client of a server whose file or keys changed, and forget its outcome. */
   forget(id: string): void {
     this.close(id);
+    this.hosts.delete(id);
     if (this.outcomes.delete(id)) {
       this.emit(id);
     }
@@ -519,6 +528,7 @@ export class McpClientPool implements OnApplicationShutdown {
       previous === undefined ||
       previous.ok !== (error === null) ||
       previous.unauthorized !== refused ||
+      gotNoAnswer(previous.error) !== gotNoAnswer(error) ||
       previous.revision !== launch.revision
     ) {
       if (error !== null) {

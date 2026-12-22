@@ -1236,3 +1236,105 @@ describe('McpServerRuntime — a failure other servers share', () => {
     expect(noteReason(shared)).toBe(noteReason(alone));
   });
 });
+
+describe('McpServerRuntime — trying a silent remote server again on its own', () => {
+  const PAUSE_MS = 150;
+  const later = (ms: number): Promise<void> =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    });
+
+  /** A server that takes the connection and answers later than the connect deadline, while `delayMs` stands. */
+  async function silentAt(h: Harness, delaysMs: number[]) {
+    pools.at(-1)!.connectTimeoutMs = 100;
+    h.runtime.silentRetries.delaysMs = delaysMs;
+    const offers: LoopbackMcpOffers = { tools: ['echo'], delayMs: 400 };
+    const live = await serve(offers);
+    await putServer(h.store, null, 'wispr', {
+      kind: 'remote',
+      url: live.url,
+      transport: 'streamable-http',
+    });
+    const tries = vi.spyOn(h.runtime, 'check');
+    return { offers, tries };
+  }
+
+  it('reads ready again once the server answers, with no turn and no press, and stops there', async () => {
+    const h = harness();
+    const { offers, tries } = await silentAt(h, Array(10).fill(PAUSE_MS));
+    await h.runtime.check(null, 'wispr');
+    expect((await stateOf(h, null, 'wispr')).status).toBe('failed');
+
+    offers.delayMs = 0;
+    pools.at(-1)!.connectTimeoutMs = 5_000;
+
+    await vi.waitFor(
+      async () =>
+        expect((await stateOf(h, null, 'wispr')).status).toBe('ready'),
+      { timeout: 4_000 },
+    );
+    const made = tries.mock.calls.length;
+    await later(PAUSE_MS * 3);
+    expect(tries).toHaveBeenCalledTimes(made);
+  });
+
+  it('gives up after the last pause while the server stays silent', async () => {
+    const h = harness();
+    const { tries } = await silentAt(h, [20, 40]);
+
+    await h.runtime.check(null, 'wispr');
+    await vi.waitFor(() => expect(tries).toHaveBeenCalledTimes(3), {
+      timeout: 4_000,
+    });
+    await later(PAUSE_MS * 3);
+
+    expect(tries).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    [
+      'switched off',
+      (h: Harness) => h.runtime.disconnect(mcpServerId(null, 'wispr')),
+    ],
+    ['removed', (h: Harness) => h.runtime.forget(mcpServerId(null, 'wispr'))],
+    [
+      'left by a daemon that stops',
+      (h: Harness) => h.runtime.onModuleDestroy(),
+    ],
+  ])('stops trying a server %s', async (_how, end) => {
+    const h = harness();
+    const { tries } = await silentAt(h, [PAUSE_MS]);
+    await h.runtime.check(null, 'wispr');
+
+    end(h);
+    await later(PAUSE_MS * 3);
+
+    expect(tries).toHaveBeenCalledTimes(1);
+  });
+
+  it('never tries again a server that refused, or a silent command', async () => {
+    const h = harness();
+    pools.at(-1)!.connectTimeoutMs = 200;
+    h.runtime.silentRetries.delaysMs = [20];
+    await putServer(h.store, null, 'refused', {
+      kind: 'remote',
+      url: `http://127.0.0.1:${await freePort()}/mcp`,
+      transport: 'streamable-http',
+    });
+    await putServer(h.store, null, 'mute-command', {
+      kind: 'command',
+      command: '/bin/sleep',
+      args: ['600'],
+    });
+    const tries = vi.spyOn(h.runtime, 'check');
+
+    await h.runtime.check(null, 'refused');
+    await h.runtime.check(null, 'mute-command');
+    await later(PAUSE_MS * 2);
+
+    expect((await stateOf(h, null, 'mute-command')).detail).toContain(
+      'No answer in 0.2 s',
+    );
+    expect(tries).toHaveBeenCalledTimes(2);
+  });
+});

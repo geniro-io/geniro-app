@@ -19,8 +19,10 @@ import {
   type McpServerFile,
   type McpServerStatus,
 } from '../mcp-registry.types';
+import { mayBeNetwork } from '../utils/connection-problem';
 import { gatewayDropsOf } from '../utils/gateway-drops';
 import { secretNamesOf } from '../utils/mcp-server-file';
+import { SilentServerRetries } from '../utils/silent-server-retries';
 import {
   McpClientPool,
   type McpConnectionOutcome,
@@ -135,6 +137,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   /** Each server's revision when this launch first read it: a kept outcome holds only while it stays. */
   private readonly launchRevisions = new Map<string, string>();
   private readonly folderLists = new McpFolderLists();
+  readonly silentRetries = new SilentServerRetries((id) => this.tryAgain(id));
   private changes: Subscription | null = null;
   private stopOutcomes: (() => void) | null = null;
 
@@ -154,6 +157,11 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
       .subscribe(() => this.bundles.clear());
     this.stopOutcomes = this.pool.onOutcome((id) => {
       this.keepOutcome(id);
+      if (this.pool.remoteGaveNoAnswer(id)) {
+        this.silentRetries.start(id);
+      } else if (this.pool.lastOutcome(id)?.ok !== false) {
+        this.silentRetries.stop(id);
+      }
       this.events.publish({ scope: scopeOfId(id), reason: 'checked' });
       void this.settleIfRefused(id).catch(() => undefined);
       void this.askSignInOfferIfRefused(id)
@@ -169,6 +177,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
   onModuleDestroy(): void {
     this.changes?.unsubscribe();
     this.stopOutcomes?.();
+    this.silentRetries.stopAll();
   }
 
   /**
@@ -543,6 +552,20 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     await this.askSignInOfferIfRefused(launch.id);
   }
 
+  /** One try of {@link SilentServerRetries}; false once the server answered, or is no longer one a turn would be given. */
+  private async tryAgain(id: string): Promise<boolean> {
+    const { projectId, name } = partsOfId(id);
+    const stored = await this.store.files(projectId).get(name);
+    if (
+      stored?.value?.kind !== 'remote' ||
+      (await this.stateOf(projectId, stored, true)).status !== 'failed'
+    ) {
+      return false;
+    }
+    await this.check(projectId, name, homedir()).catch(() => undefined);
+    return mayBeNetwork(this.pool.lastOutcome(id)?.error ?? null);
+  }
+
   private async stillUnreached(
     projectId: string | null,
     name: string,
@@ -687,6 +710,7 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
 
   /** Stop using a server that is switched off; what is known of it stays. */
   disconnect(id: string): void {
+    this.silentRetries.stop(id);
     this.pool.close(id);
   }
 

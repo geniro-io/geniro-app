@@ -303,6 +303,17 @@ describe('SearchSettings', () => {
     expect(h.geniro.retrySearchModelDownload).toHaveBeenCalledTimes(1);
   });
 
+  it('a newer model waits for Download, which downloads it', async () => {
+    const h = harness(state({ phase: 'update-available', modelBytes: TOTAL }));
+    await mount(<SearchSettings api={h.api} events={h.events} />);
+
+    expect(textOf()).toContain('A newer search model is available');
+
+    await press(buttonNamed('Download'));
+
+    expect(h.geniro.updateSearchModel).toHaveBeenCalledTimes(1);
+  });
+
   it('Delete… asks first, then deletes the model and the index', async () => {
     const h = harness(state({ phase: 'ready', modelBytes: TOTAL }));
     await mount(<SearchSettings api={h.api} events={h.events} />);

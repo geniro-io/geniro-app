@@ -12,6 +12,12 @@ describe('changedInstructionsNote', () => {
       'Your team instructions have changed. The block below replaces the team instructions you were given earlier in this conversation, if any; follow it from now on:\n<team-instructions>\nEnd with BANANA.\n</team-instructions>',
     );
   });
+
+  it('says the earlier ones no longer hold when the new ones are empty', () => {
+    expect(changedInstructionsNote('   ')).toMatch(
+      /removed.*disregard.*earlier/,
+    );
+  });
 });
 
 describe('readConversationInstructions', () => {

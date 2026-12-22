@@ -24188,6 +24188,26 @@ describe('Chats — the sidebar groups threads into folders', () => {
     expect(api.deleteChat).not.toHaveBeenCalled();
   });
 
+  it('cancelling the delete leaves the group alone', async () => {
+    groupApi.listRunGroups.mockResolvedValue([work]);
+    const container = await mount(makeClient().client);
+
+    await openMenu(container, 'Group options for Work');
+    await clickText(container, 'Delete group');
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ]
+        .find((b) => b.textContent === 'Cancel')
+        ?.click();
+    });
+
+    expect(groupApi.deleteRunGroup).not.toHaveBeenCalled();
+    expect(headerOf(container, 'Work')).not.toBeNull();
+  });
+
   it('files a chat into a group by dragging it onto the header', async () => {
     groupApi.listRunGroups.mockResolvedValue([work]);
     api.setRunGroup.mockResolvedValue({ ...run1, groupId: 'g1' });

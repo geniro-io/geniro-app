@@ -49,6 +49,18 @@ async function mount(access: PullRequestAccess): Promise<void> {
 }
 
 describe('PullRequestAccessNote', () => {
+  it('offers the install in the terminal with the command as data', async () => {
+    await mount(GLAB_MISSING);
+    const button = container.querySelector('button');
+    expect(button?.textContent).toBe('Install glab in Terminal');
+    await act(async () => button?.click());
+    expect(openInTerminal).toHaveBeenCalledWith({
+      command: 'brew',
+      args: ['install', 'glab'],
+      cwd: '/',
+    });
+  });
+
   it('has no button on a paired device', async () => {
     runtime.remote = true;
     await mount(GLAB_MISSING);

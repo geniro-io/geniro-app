@@ -552,18 +552,6 @@ describe('AgentsTab', () => {
 
   it('leaves a refused slot move behind when another thread with the same agent opens', async () => {
     const { root, container: el } = openRoot();
-    const offerIn = (runId: string): MemberSettingsOffer => ({
-      runId,
-      targetOf: () => null,
-      apply: vi.fn(async () => true),
-      applyAutoCompact: vi.fn(async () => true),
-      failureOf: () => null,
-      agentsApi: null as unknown as DaemonApis['agents'],
-      cliDetections: null,
-      configDirReasonFor: () => null,
-      rows: { settingsChanges: new Map(), failures: new Map() },
-      resetWakes: [],
-    });
     const show = (runId: string): void =>
       act(() => {
         root.render(
@@ -580,7 +568,7 @@ describe('AgentsTab', () => {
             ]}
             onOpenThread={vi.fn()}
             onSetPoolMember={() => Promise.reject(new Error('refused'))}
-            memberSettings={offerIn(runId)}
+            metricsRunId={runId}
           />,
         );
       });

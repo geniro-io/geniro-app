@@ -197,6 +197,7 @@ const teamApi = vi.hoisted(() => ({
   getTeamRunSnapshot: vi.fn(),
   setTeamRunMemberSettings: vi.fn(),
   setTeamRunMemberAutoCompact: vi.fn(),
+  setTeamRunPoolMember: vi.fn(),
   listTeamRuns: vi.fn(),
   // The per-node context readings a team run's rings fall back to
   // (`use-node-context.ts`). Every team case reaches it, so it is reset to
@@ -1482,6 +1483,7 @@ beforeEach(() => {
   teamApi.listTeamRuns.mockReset().mockResolvedValue([]);
   teamApi.setTeamRunMemberSettings.mockReset().mockResolvedValue({});
   teamApi.setTeamRunMemberAutoCompact.mockReset().mockResolvedValue({});
+  teamApi.setTeamRunPoolMember.mockReset().mockResolvedValue({});
   teamApi.listTeamRunNodes.mockReset().mockResolvedValue([]);
   teamApi.startTeamRun.mockReset();
   // Reset like its neighbours: a test asserting a team send has NOT gone
@@ -15722,7 +15724,8 @@ describe('Chats run composer chips', () => {
     expect(saidInMenu()).toBeUndefined();
   });
 
-  it('a member’s pick in one team thread neither holds back nor fills in the same member’s in the next', async () => {
+  /** Two finished threads of one team, whose lead has a pool. */
+  function twoTeamThreads(): { team: unknown } {
     const run = {
       status: 'completed',
       agentKind: null,
@@ -15738,7 +15741,7 @@ describe('Chats run composer chips', () => {
       { ...run, id: 'w1', title: 'Thread A' },
       { ...run, id: 'w2', title: 'Thread B' },
     ]);
-    const teamOn = (model: string) => ({
+    const snapshot = {
       team: {
         name: 'Review team',
         members: [
@@ -15746,7 +15749,7 @@ describe('Chats run composer chips', () => {
             id: 'a1',
             name: 'Manager',
             agent: 'claude',
-            model,
+            model: 'sonnet',
             approval: 'auto',
             pool: [{ agent: 'claude', autoCompactPercent: 90 }],
           },
@@ -15754,14 +15757,20 @@ describe('Chats run composer chips', () => {
         triggers: [{ kind: 'first-message', member: 'a1' }],
         instructionBlocks: [],
       },
-    });
+    };
+    teamApi.getTeamRunSnapshot.mockResolvedValue(snapshot);
+    return snapshot;
+  }
+
+  it('a member’s pick in one team thread neither holds back nor fills in the same member’s in the next', async () => {
+    const snapshot = twoTeamThreads();
     let answerSecond: () => void = () => undefined;
     teamApi.getTeamRunSnapshot.mockImplementation(
       ({ runId }: { runId: string }) =>
         runId === 'w1'
-          ? Promise.resolve(teamOn('sonnet'))
+          ? Promise.resolve(snapshot)
           : new Promise((resolve) => {
-              answerSecond = () => resolve(teamOn('sonnet'));
+              answerSecond = () => resolve(snapshot);
             }),
     );
     const { client } = makeClient();
@@ -15780,6 +15789,155 @@ describe('Chats run composer chips', () => {
         ([request]) => (request as { runId: string }).runId,
       ),
     ).toEqual(['w1', 'w2']);
+  });
+
+  const stripsOf = (container: HTMLElement): string =>
+    [...container.querySelectorAll('[role="alert"]')]
+      .map((strip) => strip.textContent)
+      .join(' | ');
+
+  /** Refuses the next call of `method` only when the answer is called. */
+  function refuseLate(method: {
+    mockImplementationOnce: (answer: () => Promise<unknown>) => unknown;
+  }): () => Promise<void> {
+    let refuse: () => void = () => undefined;
+    method.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          refuse = () => reject(new Error('refused late'));
+        }),
+    );
+    return async () => {
+      await act(async () => refuse());
+      await flushChats();
+    };
+  }
+
+  it.each([
+    {
+      setting: 'Auto-compact',
+      value: 'at 60%',
+      method: teamApi.setTeamRunMemberAutoCompact,
+      said: "Couldn't change the agent’s auto-compact",
+    },
+    {
+      setting: 'Model',
+      value: 'opus',
+      method: teamApi.setTeamRunMemberSettings,
+      said: "Couldn't change the agent’s settings",
+    },
+  ])(
+    'a late refusal of a member’s $setting is said in the thread it was made in, never in the one opened since',
+    async ({ setting, value, method, said }) => {
+      twoTeamThreads();
+      const { client } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'Thread A');
+      const refuse = refuseLate(method);
+      await pickSetting(container, setting, value);
+      await clickRun(container, 'Thread B');
+      await flushChats();
+
+      await refuse();
+      expect(stripsOf(container)).not.toContain(said);
+      await pickSetting(container, setting, value);
+      await flushChats();
+      expect(method).toHaveBeenCalledTimes(2);
+      expect(stripsOf(container)).not.toContain(said);
+
+      await clickRun(container, 'Thread A');
+      await flushChats();
+      expect(stripsOf(container)).toContain(said);
+
+      const refuseOpen = refuseLate(method);
+      await clickRun(container, 'Thread B');
+      await flushChats();
+      expect(stripsOf(container)).not.toContain(said);
+      await pickSetting(
+        container,
+        setting,
+        setting === 'Model' ? 'default model' : 'at 80%',
+      );
+      await refuseOpen();
+      expect(stripsOf(container)).toContain(said);
+    },
+  );
+
+  it('a late refusal of a pool slot move is said in the thread it was made in, never in the one opened since', async () => {
+    twoTeamThreads();
+    teamApi.listTeamRunNodes.mockImplementation(
+      async ({ runId }: { runId: string }) => [
+        {
+          promptCacheExpiresAt: null,
+          poolMember: 1,
+          poolMemberPinned: false,
+          poolMemberNext: null,
+          runId,
+          memberId: 'a1',
+          status: 'completed',
+          contextTokens: null,
+          contextEstimated: false,
+          contextWindowTokens: null,
+          model: null,
+          calls: [],
+          callFigures: [],
+          totals: NO_TOTALS,
+          mainTotals: NO_TOTALS,
+          workedMs: null,
+          toolCalls: 0,
+          startedAt: null,
+          endedAt: null,
+          error: null,
+        },
+      ],
+    );
+    const refuse = refuseLate(teamApi.setTeamRunPoolMember);
+    const { client } = makeClient();
+    const container = await mount(client);
+    setInspectorOpen('w1', true);
+    setInspectorOpen('w2', true);
+    await clickRun(container, 'Thread A');
+    await flushChats();
+    await clickEl(
+      container.querySelector('[data-slot="pool-slot"] [data-menu-trigger]')!,
+    );
+    await clickEl([...document.querySelectorAll('[role="option"]')].at(-1)!);
+    expect(teamApi.setTeamRunPoolMember).toHaveBeenCalledOnce();
+    await clickRun(container, 'Thread B');
+    await flushChats();
+
+    await refuse();
+    expect(stripsOf(container)).not.toContain('pool slot');
+    expect(container.querySelector('[data-slot="pool-slot-error"]')).toBeNull();
+
+    await clickRun(container, 'Thread A');
+    await flushChats();
+    expect(stripsOf(container)).toContain(
+      "Couldn't move the agent’s pool slot",
+    );
+  });
+
+  it('a late refusal of a one-agent chat’s setting is said in that chat, never in the one opened since', async () => {
+    api.listChats.mockResolvedValue([
+      { ...run1, status: 'completed' },
+      { ...run1, id: 'r2', title: 'Other chat', status: 'completed' },
+    ]);
+    const refuse = refuseLate(api.updateChatSettings);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await pickSetting(container, 'Model', 'opus');
+    await clickRun(container, 'Other chat');
+    await flushChats();
+
+    await refuse();
+    expect(stripsOf(container)).not.toContain('change the chat’s settings');
+
+    await clickRun(container, 'My chat');
+    await flushChats();
+    expect(stripsOf(container)).toContain(
+      "Couldn't change the chat’s settings",
+    );
   });
 
   it('a team run shows team + folder chips, and its send goes to the team', async () => {

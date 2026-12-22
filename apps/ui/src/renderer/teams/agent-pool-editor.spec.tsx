@@ -591,30 +591,34 @@ describe('a member’s fallbacks', () => {
     {
       name: 'a saved profile, in its colour',
       member: { agent: 'claude', configDir: '/profiles/manifest' },
-      reads: 'Claude Manifest',
+      reads: '·Claude Manifest',
       color: 'orange',
+      titled: true,
     },
     {
       name: 'an unsaved folder, by its name',
       member: { agent: 'claude', configDir: '/profiles/.claude-lab' },
-      reads: '.claude-lab',
+      reads: '·.claude-lab',
       color: undefined,
+      titled: true,
     },
     {
-      name: 'no profile as the CLI’s default, beside a chosen model',
+      name: 'nothing for the CLI’s default profile, beside a chosen model',
       member: { agent: 'claude', model: 'claude-opus-5' },
-      reads: 'default profile',
+      reads: undefined,
       color: undefined,
+      titled: true,
     },
     {
       name: 'nothing for a CLI that takes no profile',
       member: { agent: 'codex' },
       reads: undefined,
       color: undefined,
+      titled: false,
     },
   ] as const)(
     'names $name on a fallback’s chip',
-    ({ member, reads, color }) => {
+    ({ member, reads, color, titled }) => {
       renderEditor([member], null, undefined, {
         capabilities: {
           ...CAPABILITIES,
@@ -641,9 +645,7 @@ describe('a member’s fallbacks', () => {
       expect(
         chip.querySelector<HTMLElement>('[data-color]')?.dataset.color,
       ).toBe(color);
-      expect(chip.getAttribute('title')?.includes('Profile:')).toBe(
-        reads !== undefined,
-      );
+      expect(chip.getAttribute('title')?.includes('Profile:')).toBe(titled);
     },
   );
 

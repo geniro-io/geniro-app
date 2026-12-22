@@ -1431,22 +1431,22 @@ describe('ModelSettingsSelect — a chip that names its profile', () => {
       return trigger(el);
     }
 
-    it('names no profile while the model is the default too, and keeps it in the tooltip', () => {
-      const chip = defaultProfileChip(null);
+    it.each([
+      ['the model is the default too', null, 'default model'],
+      ['a model is chosen', 'claude-opus-5', 'Claude Opus 5'],
+    ])(
+      'stays one line and names no profile when %s, keeping it in the tooltip',
+      (_case, model, text) => {
+        const chip = defaultProfileChip(model);
 
-      expect(chip.querySelector('[data-slot="chip-profile"]')).toBeNull();
-      expect(chip.textContent).toBe('default model');
-      expect(chip.className).not.toContain('h-auto');
-      expect(chip.getAttribute('title')).toContain('Profile: default profile');
-    });
-
-    it('names the default profile once a model is chosen', () => {
-      const chip = defaultProfileChip('claude-opus-5');
-
-      expect(
-        chip.querySelector('[data-slot="chip-profile"]')?.textContent,
-      ).toContain('default profile');
-    });
+        expect(chip.querySelector('[data-slot="chip-profile"]')).toBeNull();
+        expect(chip.textContent).toBe(text);
+        expect(chip.className).not.toContain('h-auto');
+        expect(chip.getAttribute('title')).toContain(
+          'Profile: default profile',
+        );
+      },
+    );
   });
 
   it('keeps the profile beside the model on one line on a desktop', () => {

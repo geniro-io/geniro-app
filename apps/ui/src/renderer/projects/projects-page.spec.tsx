@@ -2320,7 +2320,7 @@ describe('Projects page', () => {
         });
       };
 
-      it('names the member’s profile and each pool member’s on their model chips', async () => {
+      it('names a member’s non-default profile on its model chip, and none for a default one', async () => {
         teamsApi.getTeam.mockResolvedValue({
           slug: 'crew',
           hash: 'team-1',
@@ -2345,7 +2345,7 @@ describe('Projects page', () => {
               '[aria-label="Model and its settings"] [data-slot="chip-profile"]',
             ),
           ].map((profile) => profile.textContent),
-        ).toEqual(['.claude-manifest', 'default profile']);
+        ).toEqual(['·.claude-manifest']);
       });
 
       it('offers Sign in on a pool member’s own server, under its profile and the project’s folder', async () => {

@@ -53,7 +53,7 @@ export function MemberRowModel({
           capabilitiesLoading={capabilitiesLoading}
           recentConfigDirs={sources.recentConfigDirs}
           configProfiles={sources.configProfiles}
-          showProfile="stacked"
+          showProfile
           autoCompactPercent={member.autoCompactPercent ?? null}
           onAutoCompactChange={(percent) =>
             onPatch({ autoCompactPercent: percent ?? undefined })

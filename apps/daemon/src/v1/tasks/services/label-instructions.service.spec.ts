@@ -156,6 +156,21 @@ describe('LabelInstructionsService (in-memory sqlite)', () => {
     ).resolves.toMatchObject({ label: 'bug', projectId });
   });
 
+  it('refuses renaming a row onto a label its own scope already holds', async () => {
+    await service.create({ label: 'bug', projectId, instructions: 'a' });
+    const other = await service.create({
+      label: 'frontend',
+      projectId,
+      instructions: 'b',
+    });
+
+    await expect(
+      service.update(other.id, { label: 'bug' }),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('already exists'),
+    });
+  });
+
   it('lets a row keep its own label — updating unrelated fields is not a self-collision', async () => {
     const row = await service.create({
       label: 'bug',

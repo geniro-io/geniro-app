@@ -417,6 +417,15 @@ describe('BrowserPane', () => {
     expect(focus).toHaveBeenCalledWith(RUN);
   });
 
+  it('sends no bounds while the pane is hidden or unmounted', async () => {
+    await render(<BrowserPane runId={RUN} visible onClose={() => undefined} />);
+    setBounds.mockClear();
+    await render(
+      <BrowserPane runId={RUN} visible={false} onClose={() => undefined} />,
+    );
+    expect(setBounds).toHaveBeenLastCalledWith(RUN, null);
+  });
+
   it('shows the driving banner and stops the agent', async () => {
     const stop = vi.fn(() => Promise.resolve());
     overrides.browserStopAgent = stop;

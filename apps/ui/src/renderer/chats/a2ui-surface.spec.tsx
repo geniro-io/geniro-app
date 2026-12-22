@@ -721,6 +721,22 @@ describe('SurfaceCard — the other input kinds', () => {
     );
   });
 
+  it('saves the one chip a user picks as a single-item list', async () => {
+    const surface = surfaceOf({ components: CHIP_CHOICE });
+    const api = fakeApi(surface);
+    await renderCard(hostOf(surface, api));
+
+    act(() => buttonWithText('a').click());
+
+    await vi.waitFor(() =>
+      expect(api.saveSurfaceDrafts).toHaveBeenCalledWith({
+        runId: 'run-1',
+        surfaceId: 'form',
+        saveSurfaceDraftsDto: { version: 1, changes: { '/picked': ['a'] } },
+      }),
+    );
+  });
+
   it('saves a slider value as a number', async () => {
     const surface = surfaceOf({ components: LEVEL });
     const api = fakeApi(surface);

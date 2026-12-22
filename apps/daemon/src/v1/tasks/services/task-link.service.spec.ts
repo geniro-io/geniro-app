@@ -272,7 +272,10 @@ describe('TaskLinkService (in-memory sqlite)', () => {
     });
 
     it.each([
+      ['backlog', 'in_progress'],
+      ['todo', 'in_progress'],
       ['done', 'in_progress'],
+      ['failed', 'in_progress'],
       ['in_progress', 'in_progress'],
       ['in_review', 'in_review'],
     ] as const)('moves a card from %s to %s', async (from, to) => {
@@ -367,6 +370,7 @@ describe('TaskLinkService (in-memory sqlite)', () => {
 
     it.each([
       ['failed', 'failed'],
+      ['cancelled', 'cancelled'],
       ['completed', null],
     ] as const)(
       'remembers a thread that already ended %s as an ending the settle must not act on',
@@ -496,6 +500,8 @@ describe('TaskLinkService (in-memory sqlite)', () => {
 
     it.each<[string, Partial<Run>]>([
       ['an analysis', { analysisPurpose: 'system' }],
+      ['the command center', { commandCenter: true }],
+      ['a team builder', { editsTeamSlug: 'builder' }],
       ['a project chat', { editsProjectId: 'project-x' }],
     ])(
       "refuses %s, one of Geniro's own chats, which works no card",
@@ -732,6 +738,17 @@ describe('TaskLinkService (in-memory sqlite)', () => {
   });
 
   describe('the broker install', () => {
+    it('installs attach and detach on the broker at boot and removes them at shutdown', () => {
+      service.onModuleInit();
+
+      expect(install).toHaveBeenCalledWith({
+        attach: expect.any(Function),
+        detach: expect.any(Function),
+      });
+      service.onModuleDestroy();
+      expect(uninstall).toHaveBeenCalledTimes(1);
+    });
+
     it('answers a refusal through the installed handler as {refused}, and lets any other error through', async () => {
       service.onModuleInit();
       const handler = install.mock.calls[0]?.[0] as TaskLinkHandler;

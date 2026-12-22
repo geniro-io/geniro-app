@@ -52,7 +52,6 @@ import {
   type ToolPair,
   toolResultText,
   type TranscriptEntry,
-  transcriptEntryKey,
   type TurnBlockEntry,
   withCardsOffWindow,
   withDurableTaskLists,
@@ -1483,52 +1482,6 @@ describe('groupTranscript', () => {
       expect(roleOfText(block.entries, 'Sure, another')).toBeNull();
     });
 
-    /**
-     * A call that returned, whose callee then carried on BY ITSELF under the
-     * same call id — a background reviewer reporting back — and whose
-     * carried-on stretch ended with a status row of its own.
-     */
-    const carriedOnAndEnded = (stretchEndedAs: string): CallBlockEntry =>
-      callBlockOf([
-        item('call_started', { callId: 'call-7', calleeNodeId: 'qa' }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'message',
-          { text: 'REVIEW: 2 bugs found', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'status',
-          { status: 'completed', nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-        item('call_result', {
-          callId: 'call-7',
-          callerNodeId: 'orch',
-          calleeNodeId: 'qa',
-          status: 'ok',
-        }),
-        item(
-          'status',
-          { status: 'running', nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'message',
-          { text: 'Background reviewer: nothing new.', callId: 'call-7' },
-          'qa',
-        ),
-        item(
-          'status',
-          { status: stretchEndedAs, nodeId: 'qa', callId: 'call-7' },
-          'qa',
-        ),
-      ]);
-
     it('bounds the RESULT by the settle envelope when no status row ended the call', () => {
       // A call settled by its envelope alone: what the callee said after it,
       // the caller was never handed either.
@@ -1829,6 +1782,59 @@ describe('groupTranscript', () => {
 
     expect(entries.map((e) => e.type)).toEqual(['tools', 'metrics', 'tools']);
     expect(countTools(entries)).toBe(2);
+  });
+
+  it('folds a show_comparison row into its own card, hiding the tool’s row', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__show_comparison', 't1', { title: 'x' }),
+      result('t1', 'Comparison drawn for the user: 2 options over 1 criteria.'),
+      item('show_comparison', {
+        title: 'Local store',
+        options: [{ name: 'SQLite' }, { name: 'Postgres' }],
+        criteria: [
+          {
+            label: 'Setup cost',
+            cells: [
+              { value: 'none', verdict: 'good' },
+              { value: 'a server', verdict: 'bad' },
+            ],
+          },
+        ],
+        recommendation: { option: 'sqlite', reason: 'local-first' },
+      }),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['comparison']);
+    const card = entries[0] as {
+      comparison: { title: string; recommendedIndex: number | null };
+    };
+    expect(card.comparison.title).toBe('Local store');
+    // Matched case-insensitively back to its column.
+    expect(card.comparison.recommendedIndex).toBe(0);
+  });
+
+  it('folds a show_gallery row into its own card, hiding the tool’s row', () => {
+    const entries = groupTranscript([
+      call('mcp__geniro-run-1__show_gallery', 't1', { images: ['a.png'] }),
+      result('t1', 'Gallery shown to the user: 2 images.'),
+      item('show_gallery', {
+        title: 'Before and after',
+        images: [
+          { path: '/tmp/a.png', caption: 'old' },
+          { path: '/tmp/b.png' },
+        ],
+      }),
+    ]);
+
+    expect(entries.map((e) => e.type)).toEqual(['gallery']);
+    const card = entries[0] as {
+      gallery: { title: string | null; images: { path: string }[] };
+    };
+    expect(card.gallery.title).toBe('Before and after');
+    expect(card.gallery.images.map((i) => i.path)).toEqual([
+      '/tmp/a.png',
+      '/tmp/b.png',
+    ]);
   });
 
   it('files browser_screenshot as a card and other browser tools as rows', () => {
@@ -2554,6 +2560,14 @@ describe('groupTranscript', () => {
         }),
       ]),
     ).toMatchObject([{ action: { argv: [], cwd: null } }]);
+  });
+
+  it('drops an action row that does not parse', () => {
+    expect(
+      groupTranscript([
+        item('action', { actionId: 'x', label: 'X', spec: { kind: 'shell' } }),
+      ]),
+    ).toEqual([]);
   });
 
   it('keeps EVERY publish of one artifact as its own card', () => {
@@ -6751,7 +6765,18 @@ describe('buildSubagentBlocks', () => {
       }
     });
 
- });
+    it('ignores a declaration naming no tool call at all', () => {
+      const source = [
+        call('Grep', 'g1', { pattern: 'x' }),
+        item('subagent_info', { label: 'orphan' }),
+      ];
+      expect(
+        collectSubagentBlocks(
+          buildSubagentBlocks(groupTranscript(source), source),
+        ),
+      ).toEqual([]);
+    });
+  });
 });
 
 describe('groupTranscript task lists', () => {
@@ -7457,7 +7482,6 @@ describe('resolveCallChains — a conversation outlives the loaded window', () =
     // call-1 naming call-2 is refused (later), call-2 naming call-1 joins.
     expect(chains.get('call-2')).toEqual(['call-1', 'call-2']);
   });
-
 });
 
 describe('withLiveText — a card being WRITTEN', () => {
@@ -7949,7 +7973,6 @@ describe('a question tool call whose approval card follows', () => {
     ]);
     expect([...ids]).toEqual(['q-1', 'q-2']);
   });
-
 });
 
 describe('one member turn cut by rows no agent owns', () => {

@@ -72,8 +72,21 @@ describe('updateRecordFile', () => {
     expect(store.read()).toEqual(failed);
   });
 
+  it('reads nothing when no record was ever written', () => {
+    expect(updateRecordFile(() => recordPath).read()).toBeNull();
+  });
+
   it('reads nothing from a file that is not JSON', () => {
     writeFileSync(recordPath, '{"status": ');
+
+    expect(updateRecordFile(() => recordPath).read()).toBeNull();
+  });
+
+  it('reads nothing from a record with an unknown status', () => {
+    writeFileSync(
+      recordPath,
+      JSON.stringify({ ...APPLIED, status: 'pending' }),
+    );
 
     expect(updateRecordFile(() => recordPath).read()).toBeNull();
   });
@@ -105,5 +118,15 @@ describe('updateRecordFile', () => {
     updateRecordFile(() => recordPath).write(APPLIED);
 
     expect(statSync(recordPath).mode & 0o777).toBe(0o600);
+  });
+
+  it('creates the folder it is written into', () => {
+    const nested = join(dir, 'updates', UPDATE_RECORD_FILE);
+    const store = updateRecordFile(() => nested);
+
+    store.write(APPLIED);
+
+    expect(existsSync(nested)).toBe(true);
+    expect(store.read()).toEqual(APPLIED);
   });
 });

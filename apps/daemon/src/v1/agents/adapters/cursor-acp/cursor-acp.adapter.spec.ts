@@ -2731,6 +2731,17 @@ describe('CursorAcpAdapter.sessionResumable', () => {
     ).resolves.toBe('unsaved');
   });
 
+  it('does not resume a session whose saved messages hold no user message', async () => {
+    await expect(
+      resumable((store) =>
+        saveConversation(store, {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'on it' }],
+        }),
+      ),
+    ).resolves.toBe('unsaved');
+  });
+
   it('does not resume a session the CLI never wrote', async () => {
     await expect(resumable(() => {})).resolves.toBe('unsaved');
   });
@@ -4610,7 +4621,6 @@ describe('CursorAcpAdapter misuse', () => {
         }).listModels({ configDir: null }),
       ).resolves.toEqual([]);
     });
-
   });
 
   describe('listModelEfforts + listModelContextWindows share one handshake', () => {
@@ -5340,6 +5350,36 @@ describe('CursorAcpAdapter misuse', () => {
       } finally {
         killSpy.mockRestore();
       }
+    });
+
+    it('never answers with a confident listing that omits a row it could not read', async () => {
+      // The unreadable answer above only fires when EVERY row drops, and a
+      // PARTLY reworded listing is the likelier release: one server carries a
+      // wording this vocabulary does not have while the rest still read. If
+      // the unreadable row is dropped, the result is no longer empty, the
+      // three-way split never reaches its third arm, and the listing goes out
+      // as `ok: true` — so the panel states, as fact, that `linear` is the
+      // only server in a folder that has two. `AgentMcpService` caches only
+      // `ok` results, so that answer then stands for the whole TTL.
+      const { groupSpawnFn } = fakeListing(
+        'linear: ready\nsentry: awaiting-auth\n',
+      );
+
+      const result = await new CursorAcpAdapter({
+        vocabularyStore: freshVocabularyStore(),
+        groupSpawnFn,
+      }).listMcpServers({
+        cwd: '/proj',
+      });
+      const answer = result.ok
+        ? result.servers.map((server) => server.name)
+        : result.reason;
+
+      // Either honest answer passes: reporting the output as unreadable, or
+      // keeping `sentry` with its health unstated the way the claude parser
+      // does. Naming `linear` alone is the one answer that denies a server
+      // the CLI printed.
+      expect(answer).not.toEqual(['linear']);
     });
   });
 
@@ -7472,4 +7512,3 @@ describe('CursorAcpAdapter — what an MCP call answered', () => {
     ).toBeUndefined();
   });
 });
-

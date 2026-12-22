@@ -18,7 +18,9 @@ describe('readHostNotify', () => {
   it.each([
     ['a blank message', { message: '   ' }],
     ['a non-string message', { message: 42 }],
+    ['no message at all', {}],
     ['no arguments', undefined],
+    ['an array', ['Ready']],
   ])('refuses %s', (_label, args) => {
     expect(readHostNotify(args)).toBeNull();
   });

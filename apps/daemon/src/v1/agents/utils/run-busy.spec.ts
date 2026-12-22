@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { queuedBehind, runBusy } from './run-busy';
+import { runBusy } from './run-busy';
 
 describe('run-busy', () => {
   it('refuses RUN_BUSY with that sentence', () => {

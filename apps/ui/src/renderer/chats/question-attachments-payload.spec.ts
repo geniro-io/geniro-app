@@ -23,6 +23,15 @@ describe('readQuestionAttachmentSet', () => {
     expect(questionAttachmentSetOf(null)).toBeNull();
   });
 
+  it('reads an empty list as a question that attached nothing', () => {
+    expect(
+      readQuestionAttachmentSet({
+        toolName: 'ask_user_question',
+        attachments: [],
+      }),
+    ).toEqual({ attachments: [] });
+  });
+
   it('reads exactly the page entries of an ask_user_question row and drops a gallery entry', () => {
     const gallery = {
       kind: 'gallery',

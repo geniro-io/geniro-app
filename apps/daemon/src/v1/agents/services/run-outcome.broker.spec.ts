@@ -1075,7 +1075,7 @@ describe('RunOutcomeBroker — a success while goals stand open', () => {
     });
   });
 
-  it.each(['partial', 'abandoned'] as const)(
+  it.each(['partial', 'failed', 'abandoned'] as const)(
     'records %s with goals open',
     async (kind) => {
       const harness = leadRun(goal('g1', 'open'));

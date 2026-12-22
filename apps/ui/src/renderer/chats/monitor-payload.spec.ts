@@ -61,6 +61,25 @@ describe('readMonitorNotice', () => {
     });
   });
 
+  it('keeps an entry whose command, start or timeout is malformed, without them', () => {
+    const [read] =
+      readMonitorNotice(
+        notice([entry({ command: 7, startedAt: 'yesterday', timeoutMs: -1 })]),
+      )?.monitors ?? [];
+    expect(read).toMatchObject({
+      id: 'm1',
+      command: null,
+      startedAt: null,
+      timeoutMs: null,
+    });
+  });
+
+  it('reads a row that did not wake the agent', () => {
+    expect(
+      readMonitorNotice(notice([entry({ event: 'end' })], false))?.woke,
+    ).toBe(false);
+  });
+
   it.each([
     [
       { kind: 'exit', code: 0 },

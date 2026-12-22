@@ -2,11 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { member } from '../__tests__/team-builders';
 import type { TeamMember } from '../teams.types';
-import {
-  ANSWERING_A_CALL,
-  ANSWERING_WITH_CALLS_OUT,
-  calleeSummary,
-} from './callee-text';
+import { calleeSummary } from './callee-text';
 
 function agent(patch: Partial<TeamMember> = {}): TeamMember {
   return member('reviewer', patch);
@@ -80,4 +76,3 @@ describe('calleeSummary', () => {
     expect(summary).toBe('Reviewer (agent id: reviewer) — Reviews co…');
   });
 });
-

@@ -530,7 +530,6 @@ describe('useNodeDurableReadingsState', () => {
 
     expect(renders.at(-1)).toBe(true);
   });
-
 });
 
 /** Renders {@link useNodeDurableReadingsState} and records its `loaded` on every render. */

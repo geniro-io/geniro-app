@@ -27,13 +27,12 @@ import type { UsageSignal } from '../../agents/chat.types';
 import { type RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
-import { RunGroupDao } from '../../agents/dao/run-group.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import { RunGroupsService } from '../../agents/services/run-groups.service';
+import type { RunGroupsService } from '../../agents/services/run-groups.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -611,7 +610,7 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
     });
 
-    it.each(['user', 'autopilot'] as const)(
+    it.each(['user', 'autopilot', 'manager'] as const)(
       'starts a team-targeted card with every member in auto when the start is by %s',
       async (startedBy) => {
         const task = await seedTeamCard();
@@ -663,6 +662,8 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   it.each([
     ['autopilot', true],
     ['user', false],
+    ['manager', false],
+    [undefined, false],
   ] as const)(
     "records whether a card's chat was started without a user: by %s → %s",
     async (startedBy, startedUnattended) => {
@@ -915,6 +916,26 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(reportIndex).toBeGreaterThan(labelIndex);
   });
 
+  it('hands the AGENT every label instruction whole, however long', async () => {
+    // Past the old 16,000-character cap, which used to leave this row out.
+    const huge = 'x'.repeat(20_000);
+    forTask.mockResolvedValueOnce([
+      aLabelInstruction({ id: 'li-1', label: 'huge', instructions: huge }),
+      aLabelInstruction({
+        id: 'li-2',
+        label: 'short',
+        instructions: 'fits fine',
+      }),
+    ]);
+    const task = await seed();
+
+    await service.start(task.id, start());
+
+    const [passed] = createChat.mock.calls[0] as [{ taskInstructions: string }];
+    expect(passed.taskInstructions).toContain(`## Label "huge"\n${huge}\n\n`);
+    expect(passed.taskInstructions).toContain('## Label "short"\nfits fine');
+  });
+
   it('refuses a second start while the first run is still working', async () => {
     const task = await seed();
     await service.start(task.id, start());
@@ -1158,6 +1179,19 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     moveStatus.mockRestore();
   });
 
+  it('opens a NEW thread when the old one was deleted', async () => {
+    // A card whose conversation the user threw away has nothing to continue,
+    // and that is not an error — it is the ordinary way back to a fresh start.
+    const task = await seed();
+    await service.start(task.id, start());
+    await settleAndReturn(task.id);
+    await runDao.hardDeleteIncludingSoftDeleted({ id: 'run-1' }, em);
+
+    await service.start(task.id, start());
+
+    expect(createChat).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a NEW thread when the old one is ARCHIVED', async () => {
     // An archived chat is inert by design — `sendMessage` refuses it with
     // `RUN_ARCHIVED` — so continuing into one would turn a press of Run into a
@@ -1250,6 +1284,26 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
     expect(sendMessage).toHaveBeenCalledWith('run-1', 'ship it');
     expect(updateSettings).toHaveBeenCalledWith('run-1', {
+      taskInstructions: TASK_REPORT_INSTRUCTIONS,
+    });
+  });
+
+  it('sends ONLY the rungs that resolved, never the ones that did not', async () => {
+    // The mixed case the two specs above cannot reach on their own: one field
+    // set on the card leaves the other three unresolved, and each of those is
+    // destructive if carried through as a null.
+    const task = await seed();
+    await service.start(task.id, start());
+    await settleAndReturn(task.id);
+    const row = await taskDao.getById(task.id);
+    (row as Task).effort = 'high';
+    await em.flush();
+    updateSettings.mockClear();
+
+    await service.start(task.id, start());
+
+    expect(updateSettings).toHaveBeenCalledWith('run-1', {
+      effort: 'high',
       taskInstructions: TASK_REPORT_INSTRUCTIONS,
     });
   });
@@ -1916,6 +1970,16 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     expect(started.status).toBe('in_progress');
   });
 
+  // How a user checks that whatever broke is fixed, before re-arming.
+  it('lets a person start while the breaker is open', async () => {
+    await arm({ streak: PROJECT_FAILURE_BREAKER_THRESHOLD });
+    const task = await seed();
+
+    const started = await service.start(task.id, start());
+
+    expect(started.status).toBe('in_progress');
+  });
+
   // The race neither the per-card claim nor the status compare-and-set can
   // see: two conductors picking two DIFFERENT cards, both counting a free
   // slot, both starting. Only serializing a project's starts closes it.
@@ -1993,6 +2057,31 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(await todoOrder()).toEqual(['second', 'third', 'first']);
     });
 
+    it('sends a card the AUTOPILOT could not continue in its own thread to the end of To do', async () => {
+      const first = await workedOnce();
+      await withTwoBehind();
+      sendMessage.mockRejectedValueOnce(new Error('agent refused'));
+
+      await expect(
+        service.start(first.id, start({ startedBy: 'autopilot' })),
+      ).rejects.toThrow('agent refused');
+
+      expect(await todoOrder()).toEqual(['second', 'third', 'ship it']);
+    });
+
+    it('sends a card the AUTOPILOT could not continue in its own team run to the end of To do', async () => {
+      snapshotApprovals = { 'dev-team': 'auto' };
+      const first = await seed({ title: 'first' });
+      await runTeamAndReturn(first.id);
+      await withTwoBehind();
+      sendTeamMessage.mockRejectedValueOnce(new Error('RUN_BUSY'));
+
+      await expect(
+        service.start(first.id, start({ startedBy: 'autopilot' })),
+      ).rejects.toThrow('RUN_BUSY');
+
+      expect(await todoOrder()).toEqual(['second', 'third', 'first']);
+    });
   });
 
   describe('a card its user STOPPED', () => {

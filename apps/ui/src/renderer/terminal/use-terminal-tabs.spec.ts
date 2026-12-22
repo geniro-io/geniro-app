@@ -7,7 +7,6 @@ import {
   terminalTabLabel,
   type TerminalTabsAction,
   terminalTabsReducer,
-  terminalTabTitle,
 } from './use-terminal-tabs';
 
 function run(...actions: TerminalTabsAction[]) {

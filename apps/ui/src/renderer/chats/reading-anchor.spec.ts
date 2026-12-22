@@ -73,43 +73,6 @@ function makeScroller(rowOffsets: number[]): {
   };
 }
 
-/**
- * One top-level turn block holding the given rows — the shape a long agent
- * turn takes, whose block an older page continues.
- */
-function makeTurnBlock(
-  scroller: HTMLElement,
-  key: string,
-  rows: readonly { key: string; offset: number; height: number }[],
-): {
-  block: HTMLElement;
-  rows: { row: HTMLElement; moveTo: (offset: number) => void }[];
-} {
-  const top = rows[0]!.offset;
-  const last = rows[rows.length - 1]!;
-  const { row: block } = placedRow(
-    scroller,
-    key,
-    top,
-    last.offset + last.height - top,
-  );
-  const placed = rows.map((row) =>
-    placedRow(scroller, row.key, row.offset, row.height),
-  );
-  for (const { row } of placed) {
-    block.append(row);
-  }
-  scroller.append(block);
-  return { block, rows: placed };
-}
-
-const TURN_ROWS = [
-  { key: 'row:500', offset: 0, height: 400 },
-  { key: 'row:510', offset: 400, height: 500 },
-  { key: 'row:520', offset: 900, height: 600 },
-  { key: 'row:530', offset: 1_500, height: 1_500 },
-];
-
 function manualClock(): ReadingAnchorClock & {
   step: (ms?: number) => void;
   pending: () => number;
@@ -302,7 +265,6 @@ describe('holdReadingPlace', () => {
     clock.step(READING_ANCHOR_SETTLE_MS);
     expect(clock.pending()).toBe(0);
   });
-
 });
 
 describe('readReadingPlace and restoreReadingPlace', () => {

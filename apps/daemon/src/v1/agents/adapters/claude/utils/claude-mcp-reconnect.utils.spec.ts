@@ -135,4 +135,10 @@ describe('notConnectedMcpServer', () => {
       ),
     ).toBeNull();
   });
+
+  it('ignores every other line', () => {
+    expect(notConnectedMcpServer({ type: 'assistant' })).toBeNull();
+    expect(notConnectedMcpServer(toolResult('File written'))).toBeNull();
+    expect(notConnectedMcpServer(undefined)).toBeNull();
+  });
 });

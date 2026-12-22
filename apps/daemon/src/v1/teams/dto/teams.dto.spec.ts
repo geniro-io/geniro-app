@@ -18,6 +18,7 @@ describe('AnswerHeldRunsSchema', () => {
 
   it.each([
     [{ continueRunIds: ['run-1'] }],
+    [{ continueRunIds: [7], declineRunIds: [] }],
     [{ continueRunIds: 'run-1', declineRunIds: [] }],
   ])('refuses an answer that does not name two lists of ids: %j', (body) => {
     expect(AnswerHeldRunsSchema.safeParse(body).success).toBe(false);

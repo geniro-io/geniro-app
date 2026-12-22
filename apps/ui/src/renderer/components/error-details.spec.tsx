@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { CopyableDetails, DetailsToggle, ErrorDetails } from './error-details';
+import { DetailsToggle, ErrorDetails } from './error-details';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -32,12 +32,6 @@ describe('ErrorDetails', () => {
 });
 
 describe('the presses behind a plain sentence take a finger on a phone', () => {
-  const reach = [
-    'max-sm:after:absolute',
-    'max-sm:after:h-touch',
-    'max-sm:after:min-w-touch',
-  ];
-
   const textReach = [
     'max-sm:pt-[14px]',
     'max-sm:pb-[11px]',
@@ -74,5 +68,4 @@ describe('the presses behind a plain sentence take a finger on a phone', () => {
       expect.arrayContaining(textReach),
     );
   });
-
 });

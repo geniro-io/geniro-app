@@ -32,5 +32,4 @@ describe('CountBadge', () => {
   it('reads 99+ past 99', () => {
     expect(render(100).textContent).toBe('99+');
   });
-
 });

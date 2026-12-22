@@ -143,6 +143,35 @@ describe('applicationMenuTemplate', () => {
     expect(submenu.indexOf(row!)).toBe(1);
   });
 
+  it('gives every item something Electron will build — label, role or type', () => {
+    // Not a style rule: `Menu.buildFromTemplate` THROWS on an item carrying
+    // none of the three ("Invalid template for MenuItem"), and the throw
+    // happens inside `installApplicationMenu`, where it aborts the install and
+    // leaves Electron's own default menu — dev-tools row included — standing.
+    // The first cut of the app submenu shipped with only `submenu` on it and
+    // did exactly that in the running app, with every unit test green.
+    //
+    // Built from the DEV template, which is a superset: the conditionally
+    // spread catalog row contributes nothing to the packaged arm, so checking
+    // that one would leave the only conditionally-built item unchecked.
+    const items = applicationMenuTemplate({
+      ...APP,
+      componentCatalogUrl: COMPONENT_CATALOG_URL,
+    }).flatMap((item) => [
+      item,
+      ...(Array.isArray(item.submenu) ? item.submenu : []),
+    ]);
+
+    expect(items.length).toBeGreaterThan(0);
+    for (const item of items) {
+      expect(
+        item.label !== undefined ||
+          item.role !== undefined ||
+          item.type !== undefined,
+      ).toBe(true);
+    }
+  });
+
   it('leads Help with Geniro guide, and that row opens the guide', () => {
     const openGuide = vi.fn();
     const help = applicationMenuTemplate({ ...APP, openGuide }).find(

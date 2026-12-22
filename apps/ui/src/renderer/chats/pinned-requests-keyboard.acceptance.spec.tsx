@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { stubCssZoom } from '../__tests__/stub-css-zoom';
 import {
   TranscriptCard,
   TranscriptCardFooter,
@@ -274,5 +273,4 @@ describe('a pinned question with the on-screen keyboard up', () => {
 
     expect(field().getBoundingClientRect().bottom).toBe(freeBottom());
   });
-
 });

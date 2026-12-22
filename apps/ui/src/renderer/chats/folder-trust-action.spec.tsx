@@ -206,6 +206,30 @@ describe('Trust this folder', () => {
     expect(buttons('Retry')).toHaveLength(1);
   });
 
+  it('names on the button what becomes trusted when that is more than this folder', () => {
+    draw(
+      <TranscriptItem
+        item={row(
+          7,
+          'error',
+          {
+            message: MESSAGE,
+            detail: {
+              untrustedFolder: { ...FOLDER, press: 'Trust all of Desktop' },
+            },
+          },
+          null,
+        )}
+      />,
+    );
+
+    expect(buttons('Trust all of Desktop')).toHaveLength(1);
+    expect(buttons('Trust all of Desktop')[0]!.title).toBe(
+      'Trust all of Desktop and try again',
+    );
+    expect(buttons('Trust this folder')).toHaveLength(0);
+  });
+
   it('says why a press was refused, and can be pressed again', async () => {
     draw(SURFACES[0]![1], () =>
       Promise.reject(new Error('this chat is still working')),

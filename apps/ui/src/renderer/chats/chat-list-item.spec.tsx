@@ -10,11 +10,7 @@ import { PHONE_TOUCH_REACH_CLASS } from '../components/ui/touch-reach';
 import { controlOf } from '../debug/ui-freeze-recorder';
 import { PracticeSampleContext } from '../practice/practice-sample-context';
 import { ChatListItem } from './chat-list-item';
-import {
-  HELD_ACTIVITY,
-  RUN_STATUS_META,
-  STANDING_ACTIVITY,
-} from './run-status';
+import { RUN_STATUS_META, STANDING_ACTIVITY } from './run-status';
 import type { ThreadLessonsMark } from './use-thread-lessons';
 
 /** The one identity fixture this file needs — cursor's own short name, as the daemon publishes it. */
@@ -257,13 +253,6 @@ describe('ChatListItem', () => {
         ].find((el) => el.textContent?.trim().startsWith('Reflect'));
       const settle = async (): Promise<void> => {
         await act(async () => {});
-      };
-      const closeMenu = async (): Promise<void> => {
-        await act(async () => {
-          document.body.dispatchEvent(
-            new MouseEvent('mousedown', { bubbles: true }),
-          );
-        });
       };
 
       it('holds the item, labelled, while the thread has nothing new', async () => {
@@ -628,8 +617,7 @@ describe('ChatListItem', () => {
       await click(rowLabelled('No colour'));
       expect(onSetColor).toHaveBeenCalledWith('run-1', null);
     });
-
- });
+  });
 
   it('stretches the ⋯ press target to 40px by the shared box on a phone and keeps the 22px button', async () => {
     const container = await mount(<ChatListItem {...props()} />);
@@ -982,6 +970,22 @@ describe('ChatListItem', () => {
     expect(shelf.onActivate).not.toHaveBeenCalled();
   });
 
+  it('clicking the row activates it via a REAL button that keeps li semantics', async () => {
+    const p = props();
+    const container = await mount(<ChatListItem {...p} />);
+    // The li keeps its listitem role (no role="button") — ARIA forbids the
+    // nested rename control inside a button role.
+    expect(container.querySelector('li')?.getAttribute('role')).toBeNull();
+    const activate = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Review team"]',
+    );
+    expect(activate).not.toBeNull();
+    await act(async () => {
+      activate!.click();
+    });
+    expect(p.onActivate).toHaveBeenCalledOnce();
+    expect(p.onActivate).toHaveBeenCalledWith('run-1');
+  });
 });
 
 describe('ChatListItem — the running row never goes phrase-less', () => {
@@ -1015,7 +1019,6 @@ describe('ChatListItem — the running row never goes phrase-less', () => {
     expect(dot.className).toContain('bg-attention');
     expect(dot.parentElement?.getAttribute('data-slot')).toBe('chat-row-glyph');
   });
-
 });
 
 describe('ChatListItem — the state glyph stays in the slot; an unread row wears the dot on its corner', () => {
@@ -1089,7 +1092,6 @@ describe('ChatListItem — the attention bar marks a row that needs the user', (
     expect(bar).not.toBeNull();
     expect(bar!.parentElement!.tagName).toBe('LI');
   });
-
 });
 
 describe('ChatListItem — a HELD row reads as live, not as history', () => {
@@ -1194,8 +1196,7 @@ describe('ChatListItem — the time room a working row keeps on a phone', () => 
       expect(row.getAttribute('data-practice-run')).toBe('run-1');
       expect(row.textContent).toContain('Sample');
     });
-
- });
+  });
 
   describe('scheduled run mark', () => {
     it('opens the schedule that started the run, without opening the row', async () => {

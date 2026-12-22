@@ -44,6 +44,11 @@ describe('readHostChart', () => {
     expect(readHostChart(chart({ kind: undefined }))?.kind).toBe('line');
   });
 
+  it('keeps each declared kind', () => {
+    expect(readHostChart(chart({ kind: 'bar' }))?.kind).toBe('bar');
+    expect(readHostChart(chart({ kind: 'area' }))?.kind).toBe('area');
+  });
+
   it('returns null when there are no labels to plot against', () => {
     expect(readHostChart(chart({ labels: [] }))).toBeNull();
     expect(readHostChart(chart({ labels: 'three' }))).toBeNull();
@@ -112,7 +117,7 @@ describe('readHostChart', () => {
     expect(read?.series[0]?.values).toEqual([12.1, 13.4, 11.9]);
   });
 
-  it.each([[''], [null], ['n/a']])(
+  it.each([[''], [' '], [null], [{}], ['n/a'], [true]])(
     'reads %p as a GAP, never as zero',
     (value) => {
       const read = readHostChart(

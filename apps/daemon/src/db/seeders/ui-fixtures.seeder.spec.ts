@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,7 +12,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { liveProcesses } from '../../__tests__/live-processes';
-import { readRunStageProgress } from '../../v1/agents/utils/stage-progress';
 import { CommandCenterRosterEntry } from '../../v1/command-center/entity/command-center-roster.entity';
 import { Goal } from '../../v1/runs/entity/goal.entity';
 import { Item } from '../../v1/runs/entity/item.entity';
@@ -115,10 +113,6 @@ describe('UiFixturesSeeder', () => {
     await em.flush();
     em.clear();
     return em;
-  }
-
-  function git(folder: string, ...args: string[]): string {
-    return execFileSync('git', args, { cwd: folder, encoding: 'utf8' }).trim();
   }
 
   it('starts no process when asked to seed without one', async () => {

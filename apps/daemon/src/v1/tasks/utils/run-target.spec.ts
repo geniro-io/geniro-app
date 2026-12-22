@@ -149,7 +149,7 @@ describe('resolveRunTarget', () => {
     expect(target).toEqual({ kind: 'team', teamSlug: 'dev-team' });
   });
 
-  it.each(['user', 'autopilot'] as const)(
+  it.each(['user', 'autopilot', 'manager'] as const)(
     'resolves a card on a team for a start by %s: a team is never a refusal',
     (startedBy) => {
       expect(

@@ -63,4 +63,8 @@ describe('readWorktreeEntries', () => {
       'version',
     ]);
   });
+
+  it('answers null when git answers nothing', async () => {
+    expect(await readWorktreeEntries(async () => null)).toBeNull();
+  });
 });

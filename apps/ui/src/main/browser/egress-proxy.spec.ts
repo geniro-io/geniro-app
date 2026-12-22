@@ -281,6 +281,13 @@ describe('egress proxy, over real sockets', () => {
     }
   });
 
+  it('tunnels CONNECT to port 80, which a URL drops as the default', async () => {
+    const tunnel = await sendConnect(proxy.port, 'localhost:80');
+    sockets.push(tunnel.socket);
+
+    expect(tunnel.head).not.toMatch(/^HTTP\/1\.1 400 /);
+  });
+
   it('maps *.localhost to 127.0.0.1 for a forwarded http request too', async () => {
     const body = await new Promise<string>((resolve, reject) => {
       get(

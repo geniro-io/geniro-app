@@ -87,6 +87,20 @@ describe('editEnvRow — Secret follows a key-like name', () => {
     expect(row.secretTouched).toBe(true);
   });
 
+  it('ticks Secret for a value that looks like a key under a plain name, and leaves it off for a path, a flag or a plain address', () => {
+    const named = editEnvRow(blank, { name: 'GITHUB' });
+    expect(
+      editEnvRow(named, { value: 'ghp_0123456789abcdefABCDEF0123456789abcd' })
+        .secret,
+    ).toBe(true);
+    for (const value of [
+      '/Users/me/Projects/app',
+      '--read-only',
+      'https://api.example.com/v2',
+    ]) {
+      expect(editEnvRow(named, { value }).secret).toBe(false);
+    }
+  });
 });
 
 describe('checkDraft — name', () => {
@@ -121,6 +135,12 @@ describe('checkDraft — remote', () => {
     });
   });
 
+  it('asks for the key when the sign-in is a key in a header', () => {
+    expect(
+      checkDraft(remote({ signIn: 'key' }), NO_NAMES).errors.headerValue,
+    ).toBe('Enter the key.');
+  });
+
   it('sends the key as a secret header value, and no other place', () => {
     const check = checkDraft(
       remote({
@@ -146,6 +166,19 @@ describe('checkDraft — command', () => {
     expect(checkDraft(command({ command: '' }), NO_NAMES).errors.command).toBe(
       'Enter the command that starts the server.',
     );
+  });
+
+  it('takes one argument per line and drops blank lines', () => {
+    const check = checkDraft(command({}), NO_NAMES);
+    expect(check.body).toEqual({
+      name: 'git-tools',
+      projectId: null,
+      kind: 'command',
+      command: 'uvx',
+      args: ['git-tools', '--read-only'],
+      env: {},
+      auth: 'none',
+    });
   });
 
   it('marks each environment value as secret or plain, by its row', () => {
@@ -263,6 +296,15 @@ describe('the editor of a server in Geniro', () => {
     expect(editBodyOf(body!, 'h-1')).not.toHaveProperty('name');
   });
 
+  it('still asks for a key a new server has none of', () => {
+    const { errors } = checkDraft(
+      { ...draftOfServer(keyed), headerName: 'X-Other' },
+      new Set(),
+      keyed.secretNames,
+    );
+    expect(errors.headerValue).toBe('Enter the key.');
+  });
+
   it('shows a kept secret as {"secret": true} in JSON and never a value', () => {
     const json = serverJsonOf(command);
     expect(JSON.parse(json)).toEqual({
@@ -329,5 +371,21 @@ describe('the editor of a server in Geniro', () => {
       inputOfJson('{"command":"x","url":"https://a.test"}', 'gh').error,
     ).toBe('Give either "url" or "command", not both.');
     expect(inputOfJson('{not json', 'gh').error).toMatch(/^Not valid JSON/);
+  });
+
+  it('keeps a definition the form cannot show for the JSON view', () => {
+    expect(formFits(keyed)).toBe(true);
+    expect(
+      formFits(
+        aRegistryServer({
+          definition: {
+            kind: 'remote',
+            url: 'https://a.test/mcp',
+            transport: 'sse',
+            auth: 'none',
+          },
+        }),
+      ),
+    ).toBe(false);
   });
 });

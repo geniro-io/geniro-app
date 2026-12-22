@@ -44,6 +44,10 @@ describe('readHostArtifact', () => {
     expect(readPage({ html: PAGE })).toBeNull();
   });
 
+  it('refuses a title with no document', () => {
+    expect(readPage({ title: 'Just a name' })).toBeNull();
+  });
+
   it('refuses a document that is only whitespace', () => {
     expect(readPage({ title: 'x', html: '   \n  ' })).toBeNull();
   });

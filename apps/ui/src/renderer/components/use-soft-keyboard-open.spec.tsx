@@ -60,12 +60,6 @@ async function focus(element: HTMLElement): Promise<void> {
   });
 }
 
-async function blur(element: HTMLElement): Promise<void> {
-  await act(async () => {
-    element.blur();
-  });
-}
-
 describe('useSoftKeyboardOpen', () => {
   it('reads a focus leaving for another field from the event, as the body already holds the focus then', async () => {
     stubPointer(true);
@@ -138,6 +132,28 @@ describe('useSoftKeyboardOpen', () => {
     expect(clicks).toEqual(['open']);
 
     await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+    expect(span.textContent).toBe('closed');
+  });
+
+  it('stays open through a tap whose button takes the focus, as Android gives it', async () => {
+    stubPointer(true);
+    const span = await mount();
+    const textarea = field(document.createElement('textarea'));
+    const send = field(document.createElement('button'));
+    await focus(textarea);
+
+    await act(async () => {
+      send.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      send.focus();
+    });
+    expect(span.textContent).toBe('open');
+
+    await act(async () => {
+      send.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
       await new Promise<void>((resolve) => {
         setTimeout(resolve, 0);
       });

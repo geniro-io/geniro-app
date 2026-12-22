@@ -222,6 +222,15 @@ describe('AcpSession handshake', () => {
     );
   });
 
+  it('emits an error when the opening frame cannot be written', () => {
+    const h = harness({}, false);
+    expect(h.emitted).toEqual([
+      // No invented cause: the parenthetical this used to carry ("the agent's
+      // stdin is closed") was one of four possibilities stated as fact.
+      { type: 'error', message: 'acp: failed to send initialize' },
+    ]);
+  });
+
   it('names the WRITER’s reason on an opening frame that could not go out', () => {
     const h = harness({}, false, () => 'its process group has been terminated');
     expect(h.emitted).toEqual([
@@ -2468,6 +2477,21 @@ describe('AcpSession session updates', () => {
       ]);
     });
 
+    it('writes a held call before the words the agent says after it', () => {
+      const h = harness();
+      h.feed(update(placeholder));
+      expect(h.feed(chunk('agent_message_chunk', 'done'))).toEqual([
+        {
+          type: 'tool_call',
+          id: 'mcp-1',
+          name: 'MCP: tool',
+          input: null,
+          kind: 'other',
+        },
+        { type: 'text_delta', text: 'done' },
+      ]);
+    });
+
     it('writes a held call before a permission card for it', () => {
       const h = harness();
       h.feed(update(placeholder));
@@ -2499,6 +2523,19 @@ describe('AcpSession session updates', () => {
           input: refresh.rawInput,
         },
       ]);
+    });
+
+    it('writes a held call before the turn settles', () => {
+      const h = harness();
+      h.feed(initializeReply(1));
+      h.feed({ id: 2, result: { sessionId: 's' } });
+      h.feed(update(placeholder));
+      const events = h.feed({ id: 3, result: { stopReason: 'end_turn' } });
+      const types = events.map((event) => event.type);
+      expect(types).toContain('tool_call');
+      expect(types.indexOf('tool_call')).toBeLessThan(
+        types.indexOf('turn_complete'),
+      );
     });
 
     it('releases only up to the call that started, holding the ones still being written', () => {
@@ -2959,10 +2996,6 @@ describe('AcpSession turn completion', () => {
           },
         };
         return { overrides, froms };
-      };
-      const SAVED_BRIEF = {
-        messages: 3,
-        userTexts: ['<user_query>\ndo the thing\n</user_query>'],
       };
 
       it('re-sends the brief when the conversation dropped the request the agent had already acted on', () => {
@@ -4819,6 +4852,25 @@ describe('AcpSession permissions', () => {
     });
   });
 
+  it('passes the tool call to the policy so it can classify the request', () => {
+    const autoDecide = vi.fn(() => null);
+    const h = harness({ autoDecide });
+    h.feed(permissionRequest(5));
+    expect(autoDecide).toHaveBeenCalledWith({
+      toolCallId: 't-1',
+      name: 'write_file',
+      kind: 'edit',
+      status: null,
+      rawInput: { path: 'a.ts' },
+      rawOutput: null,
+      // Null rather than absent: `readToolCall` always produces the key, and a
+      // permission request's toolCall stub names no files. No policy reads it,
+      // so this is shape rather than signal — asserted exactly so the day it
+      // becomes signal is a day this test has to be revisited.
+      locations: null,
+    });
+  });
+
   it('restores the cached NAME onto a stub request, and never its kind or locations', () => {
     // The merge exists so a stubbed request is drawn on what the opening frame
     // announced. The kind and `locations` are deliberately left out of it: no
@@ -5197,6 +5249,32 @@ describe('AcpSession permissions', () => {
     it('is an error when the policy denied it without asking', () => {
       const h = withCall({ autoDecide: () => 'deny' });
       h.feed(permissionRequest(5));
+
+      expect(settle(h)).toMatchObject([
+        { result: REFUSED_TOOL_RESULT, isError: true },
+      ]);
+    });
+
+    it('is a success when the policy allowed it without asking', () => {
+      const h = withCall({ autoDecide: () => 'allow' });
+      h.feed(permissionRequest(5));
+
+      expect(settle(h, { rawOutput: { ok: true } })).toMatchObject([
+        { result: { ok: true }, isError: false },
+      ]);
+    });
+
+    it('is an error when the policy allowed it but the agent offered no allow option', () => {
+      const h = withCall({ autoDecide: () => 'allow' });
+      h.feed({
+        id: 5,
+        method: 'session/request_permission',
+        params: {
+          sessionId: 'sess-1',
+          toolCall: { toolCallId: 't-1', name: 'write_file' },
+          options: [{ optionId: 'o-rej', name: 'Reject', kind: 'reject_once' }],
+        },
+      });
 
       expect(settle(h)).toMatchObject([
         { result: REFUSED_TOOL_RESULT, isError: true },

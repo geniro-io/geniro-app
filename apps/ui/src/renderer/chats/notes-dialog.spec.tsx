@@ -124,12 +124,6 @@ const count = (): string | undefined =>
     ?.textContent ?? undefined;
 const card = (seq: number): HTMLElement =>
   dialog().querySelector<HTMLElement>(`li[data-note-seq="${seq}"]`)!;
-const body = (seq: number): HTMLElement =>
-  card(seq).querySelector<HTMLElement>('[class*="break-words"]')!;
-const heading = (seq: number): HTMLButtonElement =>
-  card(seq).querySelector<HTMLButtonElement>(
-    '[data-slot="team-note-body"] > button[aria-expanded]',
-  )!;
 const buttonIn = (
   element: HTMLElement,
   label: string,
@@ -244,7 +238,6 @@ describe('NotesBody — team notes', () => {
     expect(rows()).toHaveLength(3);
     expect(card(4).dataset.selected).toBe('true');
   });
-
 });
 
 describe('NotesBody — the user’s own notes', () => {
@@ -361,6 +354,5 @@ describe('NotesBody — the user’s own notes', () => {
       expect(seqs()).toEqual(['21', '20', '19']);
       expect(card(20).textContent).toContain('· merged');
     });
-
   });
 });

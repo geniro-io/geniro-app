@@ -24,6 +24,14 @@ describe('chatExportBaseName', () => {
     ).not.toThrow();
   });
 
+  it('bounds a generated title well inside the 255-byte name limit', () => {
+    // Chat titles are generated from an opening line and run long.
+    const name = chatExportBaseName('word '.repeat(200));
+    expect(name.length).toBeLessThanOrEqual(255);
+    expect(() =>
+      chatExportSaveSchema.parse(save({ suggestedName: name })),
+    ).not.toThrow();
+  });
 });
 
 describe('chatExportSaveSchema', () => {
@@ -68,5 +76,18 @@ describe('chatExportSaveSchema', () => {
     expect(() => chatExportSaveSchema.parse(withoutMarkdown)).toThrow();
     const { json: _json, ...withoutJson } = save({});
     expect(() => chatExportSaveSchema.parse(withoutJson)).toThrow();
+  });
+
+  it('accepts a LARGE document — the long conversations are the point', () => {
+    // Neither document is length-bounded; a cap would refuse exactly the
+    // transcripts this feature exists for.
+    expect(() =>
+      chatExportSaveSchema.parse(
+        save({
+          json: 'x'.repeat(20_000_000),
+          markdown: 'y'.repeat(20_000_000),
+        }),
+      ),
+    ).not.toThrow();
   });
 });

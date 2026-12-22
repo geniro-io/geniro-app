@@ -6,11 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { unsettled } from '../__tests__/busy-button';
 import { sharePanelsStub } from '../__tests__/share-panels';
-import { MENU_PANEL_SELECTOR } from '../components/ui/menu';
-import {
-  PHONE_TOUCH_CLUSTER_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
-} from '../components/ui/touch-reach';
 import { TOUCH_DEVICE_QUERY } from '../components/use-touch-device';
 import type * as remoteSessionModule from '../remote/remote-session';
 import { ArtifactCard } from './artifact-block';
@@ -151,6 +146,31 @@ describe('ArtifactCard — saving the page as a file', () => {
     expect(sent.html).toContain('<body>p</body>');
   });
 
+  it('says so when the page could not be read', async () => {
+    // A refusal written to disk under the plan's own name would be a file
+    // containing the words "not found".
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() =>
+        Promise.resolve({
+          ok: false,
+          status: 404,
+          text: () => Promise.resolve('no'),
+        }),
+      ),
+    );
+    vi.stubGlobal('geniro', { saveArtifact: vi.fn() });
+    await render();
+
+    await act(async () => {
+      button(/Save .* as an HTML file/).click();
+    });
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toMatch(
+      /404/,
+    );
+  });
+
   it('in a paired browser, downloads the file from the full-screen header and never asks the Mac', async () => {
     remote.value = true;
     const { saveArtifact, fetched } = stubSaving();
@@ -241,7 +261,6 @@ describe('ArtifactCard', () => {
       fullScreenControls.some((b) => b.closest('div')?.contains(frame)),
     ).toBe(true);
   });
-
 });
 
 describe('ArtifactCard — the full-screen header', () => {

@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { recordOutcomeInstructions } from './record-outcome.instructions';
 import {
   answerMarkResultText,
   isThreadOutcomeCall,
@@ -120,7 +119,6 @@ describe('recordOutcomeResultText', () => {
       'Recorded as outcome 412 (3 questions asked of the user on this run so far).',
     );
   });
-
 });
 
 describe('readThreadOutcomeCall', () => {
@@ -277,7 +275,7 @@ describe('takeAnswer', () => {
     });
   });
 
-  it.each(['last', 1])(
+  it.each(['last', '', 1, ['final']])(
     'refuses %j, naming the two values',
     (answer) => {
       const read = takeAnswer({ answer });

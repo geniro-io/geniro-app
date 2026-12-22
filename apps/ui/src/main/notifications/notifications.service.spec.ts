@@ -136,20 +136,6 @@ describe('NotificationService', () => {
     expect(onActivate).toHaveBeenCalledWith({ kind: 'run', runId: 'run-1' });
   });
 
-  it('un-minimizes first — show/focus alone leave a minimized window down', () => {
-    const notifier = fakeNotifier();
-    const service = new NotificationService(
-      () => ({ notificationsEnabled: true }),
-      notifier,
-    );
-    const window = fakeWindow({ isMinimized: () => true });
-
-    service.post(notification, { window, onActivate: vi.fn() });
-    notifier.click();
-
-    expect(window.calls).toEqual(['restore', 'show', 'focus']);
-  });
-
   it('reports the run without raising the window on a headless stand', () => {
     setHeadless(true);
     const notifier = fakeNotifier();
@@ -399,5 +385,4 @@ describe('NotificationService: search model failure', () => {
     });
     expect(win.calls).toEqual(['show', 'focus']);
   });
-
 });

@@ -103,7 +103,6 @@ describe('MemberAvatar', () => {
     expect(avatar().dataset.avatarKind).toBe('initials');
     expect(avatar().textContent).toBe('A');
   });
-
 });
 
 describe('AvatarStack', () => {

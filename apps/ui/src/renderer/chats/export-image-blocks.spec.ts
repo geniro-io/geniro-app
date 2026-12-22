@@ -67,4 +67,10 @@ describe('collapseImageBlocks', () => {
     expect(collapseImageBlocks(payload)).toBe(payload);
   });
 
+  it('leaves a long base64 string alone unless something DECLARED it an image', () => {
+    // A blob nobody said was a picture could be anything, and a reader who loses
+    // it has lost the only copy in the file.
+    const payload = { data: base64(100 * 1024) };
+    expect(collapseImageBlocks(payload)).toBe(payload);
+  });
 });

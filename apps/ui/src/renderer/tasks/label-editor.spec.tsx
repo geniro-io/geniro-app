@@ -204,6 +204,5 @@ describe('LabelEditor', () => {
 
       expect(suggestions(el)).toEqual(['bug', 'Backend']);
     });
-
- });
+  });
 });

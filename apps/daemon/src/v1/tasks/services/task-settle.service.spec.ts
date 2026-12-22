@@ -417,6 +417,14 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(board.find((row) => row.id === task.id)?.status).toBe('failed');
   });
 
+  it('leaves a still-running card alone when a board reconciles', async () => {
+    const task = await working();
+
+    await service.reconcileProject(projectId);
+
+    expect((await taskDao.getById(task.id))?.status).toBe('in_progress');
+  });
+
   it('settles from the LIVE bus', async () => {
     const task = await working();
     const run = await runDao.getById('run-1');
@@ -503,6 +511,17 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     await settleRun('run-1', 'failed');
 
     expect(await statusOf(task.id)).toBe('in_progress');
+  });
+
+  it('still settles the card when the run ends in a different way than the one it had when attached', async () => {
+    const task = await working();
+    const row = await taskDao.getById(task.id, em);
+    (row as Task).attachedRunEnding = 'cancelled';
+    await em.flush();
+
+    await settleRun('run-1', 'failed');
+
+    expect(await statusOf(task.id)).toBe('failed');
   });
 
   it('forgets the ending it had when the thread works again', async () => {
@@ -819,6 +838,17 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     );
   });
 
+  it('counts any other failure and holds nothing', async () => {
+    await armProject({ enabled: true });
+    await working();
+
+    await failWith('the CLI crashed');
+
+    const project = await freshProject();
+    expect(project.autopilotFailureStreak).toBe(1);
+    expect(project.autopilotLimitUntil).toBeNull();
+  });
+
   it('ends the hold on a completed run', async () => {
     await armProject({ enabled: true });
     const task = await working();
@@ -1022,7 +1052,7 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       };
     };
 
-    it.each(['crash'] as const)(
+    it.each(['crash', 'unknown'] as const)(
       'holds the card for a person after a %s — back in intake, but stopped',
       async (cause) => {
         // The agent may have been halfway through an edit; the autopilot
@@ -1042,7 +1072,7 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       },
     );
 
-    it.each(['quit', 'restart'] as const)(
+    it.each(['quit', 'self-update', 'restart'] as const)(
       'leaves the card to the autopilot after a %s — the app stopped on purpose',
       async (cause) => {
         await armProject({ enabled: true, streak: 0 });
@@ -1125,6 +1155,17 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       expect(await streak()).toBe(1);
     });
 
+    it('is a real failure when the last error is an ordinary one', async () => {
+      await armProject({ enabled: true, streak: 0 });
+      const task = await working();
+      await row('error', { message: 'boom', interrupted: false });
+
+      await settleRun('run-1', 'failed');
+
+      expect(await statusOf(task.id)).toBe('failed');
+      expect(await streak()).toBe(1);
+    });
+
     it('goes to the column the project’s autopilot picks work up from', async () => {
       const project = await projectDao.getById(projectId, em);
       (project as Project).autopilotIntakeStatus = 'backlog';
@@ -1177,6 +1218,24 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect((await taskDao.getById(task.id))?.status).toBe('done');
   });
 
+  it('waits for a monitor still running when the run settles under a Done card', async () => {
+    const task = await working();
+    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'done' });
+    live.hold('run-1', 'monitor');
+
+    await settleRun('run-1', 'completed');
+    expect(changes.at(-1)?.reason).toBeUndefined();
+
+    live.release('run-1');
+    await vi.waitFor(() =>
+      expect(changes.at(-1)).toMatchObject({
+        taskId: task.id,
+        status: 'done',
+        reason: 'work-finished',
+      }),
+    );
+  });
+
   it('marks the work finished when a settled card is moved to Done', async () => {
     const task = await working();
     await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
@@ -1189,6 +1248,46 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       status: 'done',
       reason: 'work-finished',
     });
+  });
+
+  it('ends the run’s processes at once when the card’s work is finished', async () => {
+    // Its worktree is collected next: nothing may go on running in it.
+    const task = await working();
+    service.onModuleInit();
+    await settleRun('run-1', 'completed');
+    expect(sessions.closeFinishedRun).not.toHaveBeenCalled();
+
+    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'done' });
+
+    await vi.waitFor(() =>
+      expect(sessions.closeFinishedRun).toHaveBeenCalledWith('run-1'),
+    );
+  });
+
+  it('reaps what a finished card’s agents left running, once its CLIs have gone', async () => {
+    // A dev server or watcher the agent detached is not in the CLI's process
+    // group, so the graceful close does not reach it. Run during the close, the
+    // reap would signal a CLI still finishing on its own.
+    const task = await working();
+    let closed = (): void => {};
+    sessions.closeFinishedRun.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        closed = () => resolve(true);
+      }),
+    );
+    service.onModuleInit();
+    await settleRun('run-1', 'completed');
+
+    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'done' });
+    await vi.waitFor(() =>
+      expect(sessions.closeFinishedRun).toHaveBeenCalled(),
+    );
+    expect(idleReap.reap).not.toHaveBeenCalled();
+
+    closed();
+    await vi.waitFor(() =>
+      expect(idleReap.reap).toHaveBeenCalledWith('run-1', 'finished-card'),
+    );
   });
 
   it('reaps nothing when a turn of the run is in flight at the close', async () => {
@@ -1428,5 +1527,17 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     const stored = await taskDao.getById(task.id);
     expect(stored?.status).toBe('in_review');
     expect(stored?.runId).toBeNull();
+  });
+
+  it('ignores a deleted run no card ever held', async () => {
+    const task = await working();
+    service.onModuleInit();
+
+    bus.publishRunDeleted('some-other-run');
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+
+    expect((await taskDao.getById(task.id))?.runId).toBe('run-1');
   });
 });

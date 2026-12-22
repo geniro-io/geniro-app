@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { UsersRound } from 'lucide-react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -98,6 +97,4 @@ describe('TabStrip', () => {
     drawClosable('third');
     expect(strip.scrollLeft).toBe(210);
   });
-
 });
-

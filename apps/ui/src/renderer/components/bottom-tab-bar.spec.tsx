@@ -7,7 +7,6 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
 import { registerOverlayCloser } from './overlay-closers';
-import * as backEntry from './use-phone-back-entry';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -98,7 +97,6 @@ describe('BottomTabBar', () => {
         ?.textContent,
     ).toBe('5');
   });
-
 });
 
 describe('phoneTabOf', () => {

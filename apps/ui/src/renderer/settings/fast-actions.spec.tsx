@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FastAction } from '../../shared/contracts';
 import { MAX_FAST_ACTION_NAME, MAX_FAST_ACTIONS } from '../../shared/contracts';
-import { expectGroupHelp } from '../__tests__/group-help';
 import { FastActionsPane } from './fast-actions';
 
 let container: HTMLDivElement;
@@ -143,7 +142,6 @@ describe('FastActionsPane — list', () => {
     click(button('Confirm delete Review the branch'));
     expect(onDelete).toHaveBeenCalledWith('fa-1');
   });
-
 });
 
 describe('FastActionsPane — editor', () => {
@@ -198,6 +196,21 @@ describe('FastActionsPane — editor', () => {
     );
   });
 
+  it('refuses a name longer than the IPC schema accepts, rather than losing the save', () => {
+    // That boundary throws on the WHOLE patch, so without this guard the editor
+    // closes, the row shows from React state, and nothing is written.
+    const { onSave } = render({ actions: [] });
+    openNew();
+    const long = 'x'.repeat(MAX_FAST_ACTION_NAME + 1);
+    // Past the field's own maxLength, so it is set directly — a paste through
+    // a harness that does not enforce it lands here.
+    type(nameField(), long);
+    type(descriptionField(), 'Fine.');
+    click(button('Add action'));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(container.textContent).toContain(String(long.length));
+  });
+
   it('refuses a new action once the list is full, and still allows editing one', () => {
     const full = Array.from({ length: MAX_FAST_ACTIONS }, (_, i) =>
       action({ id: `fa-${i}`, name: `Action ${i}` }),
@@ -244,5 +257,4 @@ describe('FastActionsPane — explanations and long lists', () => {
     expect(rows()).toBe(10);
     expect(container.textContent).toContain(`10 of ${MAX_FAST_ACTIONS}`);
   });
-
 });

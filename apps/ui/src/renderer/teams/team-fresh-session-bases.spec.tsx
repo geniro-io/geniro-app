@@ -153,5 +153,4 @@ describe('TeamFreshSessionBases', () => {
     );
     expect(el.textContent).not.toContain('−');
   });
-
 });

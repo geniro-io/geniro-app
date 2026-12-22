@@ -346,21 +346,6 @@ function savedDto(): SavedSchedule {
   return input.createScheduleDto;
 }
 
-function timeOption(list: string, text: string): HTMLElement {
-  const box = must(
-    document.body.querySelector<HTMLElement>(
-      `[role="listbox"][aria-label="${list}"]`,
-    ),
-    `the ${list} list`,
-  );
-  return must(
-    [...box.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (option) => option.textContent === text,
-    ),
-    `${list} ${text}`,
-  );
-}
-
 describe('the schedule dialog: the agent that runs it', () => {
   it('saves the agent with the model and effort picked in its settings', async () => {
     await openNewSchedule();
@@ -483,6 +468,40 @@ describe('the schedule dialog: the agent that runs it', () => {
     });
   });
 
+  it('shows the window a schedule holds when it is edited, and keeps it on save', async () => {
+    offerContextWindows();
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          target: {
+            ...aSchedule().target,
+            agentKind: 'claude',
+            model: 'opus',
+            contextWindow: '1m',
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+    press(must(byLabel('Actions for Dependency check', el), 'the row actions'));
+    press(menuEntry('Edit'));
+    await settle();
+
+    openModelChip();
+    expect(settingRow('Context window').textContent).toContain('1M');
+    press(saveButton());
+    await settle();
+
+    const [input] = api.updateSchedule.mock.calls[0] as [
+      { updateScheduleDto: SavedSchedule },
+    ];
+    expect(input.updateScheduleDto.target).toMatchObject({
+      agentKind: 'claude',
+      model: 'opus',
+      contextWindow: '1m',
+    });
+  });
+
   it('clears the window when the agent changes', async () => {
     offerContextWindows();
     await openNewSchedule();
@@ -553,6 +572,24 @@ describe('the schedule dialog: the approval when who runs it changes', () => {
     expect(savedDto().target).toMatchObject({
       agentKind: 'cursor-agent',
       approval: 'auto',
+    });
+  });
+
+  it('keeps an approval the new agent offers', async () => {
+    await openNewSchedule();
+    fillNameAndPrompt('Morning check', 'Check the build');
+    pick('Agent or team for this schedule', 'claude');
+    await settle();
+    pick('Approval', 'ask');
+
+    pick('Agent or team for this schedule', 'cursor-agent');
+    await settle();
+    press(saveButton());
+    await settle();
+
+    expect(savedDto().target).toMatchObject({
+      agentKind: 'cursor-agent',
+      approval: 'ask',
     });
   });
 

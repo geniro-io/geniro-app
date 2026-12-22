@@ -536,7 +536,6 @@ describe('workingAgentsSummary', () => {
       ]),
     ).toBe('2 working · 1 queued · 1 done · 1 failed');
   });
-
 });
 
 describe('leadWorkingAgent', () => {

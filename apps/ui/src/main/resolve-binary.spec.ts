@@ -132,4 +132,10 @@ describe('withWellKnownDirs', () => {
       join(home, '.npm-global', 'bin'),
     ]);
   });
+
+  it('gives a process with no PATH the well-known dirs alone', () => {
+    expect(withWellKnownDirs(undefined).split(':')).toContain(
+      join(home, '.grok', 'bin'),
+    );
+  });
 });

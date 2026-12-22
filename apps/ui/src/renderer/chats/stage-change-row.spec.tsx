@@ -8,11 +8,8 @@ import { AGENTS_PANEL_COLLAPSED_FLAG } from './panel-flags';
 import type { StageChangePayload } from './stage-change-payload';
 import {
   ClampedText,
-  stageActorLabel,
-  stageChangeHeadline,
   StageChangeRow,
   stageChangeSuperseded,
-  stageChangeVerb,
   stageTitleOf,
 } from './stage-change-row';
 import {

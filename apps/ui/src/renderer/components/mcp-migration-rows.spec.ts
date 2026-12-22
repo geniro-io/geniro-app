@@ -11,7 +11,6 @@ import {
   EMPTY_STEP,
   movedStateOf,
   sourceLabels,
-  sourcesLine,
 } from './mcp-migration-rows';
 
 function aDone(
@@ -84,7 +83,6 @@ describe('movedStateOf', () => {
         .keyNeeded,
     ).toBe(false);
   });
-
 });
 
 describe('sourceLabels', () => {
@@ -101,4 +99,3 @@ describe('sourceLabels', () => {
     expect(labels.get('src-project')).toBe('Claude · project');
   });
 });
-

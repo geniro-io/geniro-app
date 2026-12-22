@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   BIG_TEAM_CHANGE,
   RECORDED_REPLACE_PROPOSAL,
-  REPLACE_TO_AUTO_PROPOSAL,
   RUN_CHANGE_PROPOSAL,
   STAGES_PROPOSAL,
 } from './__fixtures__/member-team-proposals';

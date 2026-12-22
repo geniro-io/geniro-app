@@ -362,7 +362,6 @@ describe('AttentionGallery', () => {
   });
 });
 
-
 describe('AttentionGallery across a width change', () => {
   const CARDS = [QUESTION, APPROVAL, FAILED, REVIEW, FINISHED];
 
@@ -589,4 +588,3 @@ describe('AttentionGallery as one large card', () => {
     vi.unstubAllGlobals();
   });
 });
-

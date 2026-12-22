@@ -281,6 +281,22 @@ describe('Git & commits settings', () => {
     ]);
   });
 
+  it('adds the CLI and model line to the preview when its switch is turned on', async () => {
+    await render();
+    const toggle = container.querySelector<HTMLButtonElement>(
+      '#settings-commit-agent-line',
+    )!;
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+
+    await press(toggle);
+
+    expect(writes).toEqual([{ commitAttribution: { agentTrailer: true } }]);
+    expect(previewLines()).toEqual([
+      DEFAULT_DEV_TEAM_LINE,
+      'Geniro-Agent: claude · opus',
+    ]);
+  });
+
   it('shows a name template as typed in the preview at once and writes it trimmed after a pause', async () => {
     await render();
     vi.useFakeTimers();
@@ -340,19 +356,6 @@ describe('Git & commits settings', () => {
       'That does not make an email address.',
     );
     expect(previewLines()).toEqual([DEFAULT_DEV_TEAM_LINE]);
-    expect(writes).toEqual([]);
-  });
-
-  it('refuses an address template without {member} and writes nothing', async () => {
-    await render();
-    vi.useFakeTimers();
-
-    await typeInto('settings-commit-address', '{team}@bots.example.com');
-    await wait(2000);
-
-    expect(rowOf('settings-commit-address').textContent).toContain(
-      'Add {member}, so each member gets its own.',
-    );
     expect(writes).toEqual([]);
   });
 

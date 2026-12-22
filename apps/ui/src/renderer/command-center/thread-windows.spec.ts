@@ -6,8 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { WindowRect } from '../components/floating-window';
 import {
-  readRememberedWindowRect,
-  THREAD_WINDOW_MAX_WIDTH,
   THREAD_WINDOW_RECT_KEY,
   threadWindowRect,
   type ThreadWindows,

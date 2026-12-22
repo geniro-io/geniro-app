@@ -1,7 +1,7 @@
 import type * as nodeFsModule from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import type * as nodeOsModule from 'node:os';
-import { homedir, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -344,7 +344,6 @@ describe('TerminalSessions', () => {
 
     expect(ptys.map((pty) => pty.signals)).toEqual([['SIGHUP'], ['SIGHUP']]);
   });
-
 });
 
 describe('TerminalSessions without an injected spawn', () => {

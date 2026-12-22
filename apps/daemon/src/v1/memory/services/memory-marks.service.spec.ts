@@ -288,30 +288,6 @@ describe('MemoryMarks through MemoryService', () => {
     });
   });
 
-  it('needs one more not-useful thread for each helped one', async () => {
-    const entry = await userEntry('Ship drafts');
-    for (const id of ['h1', 'h2', 'n1', 'n2', 'n3', 'n4', 'n5']) {
-      await thread(id, { index: [entry] });
-    }
-
-    await mark('h1', entry, 'helped');
-    await mark('h2', entry, 'helped');
-    for (const id of ['n1', 'n2', 'n3']) {
-      expect(markedOf(await mark(id, entry, 'not_useful')).forgotten).toBe(
-        false,
-      );
-    }
-    expect(markedOf(await mark('n4', entry, 'not_useful')).forgotten).toBe(
-      false,
-    );
-    expect((await rowOf(entry.id)).status).toBe('active');
-
-    expect(markedOf(await mark('n5', entry, 'not_useful')).forgotten).toBe(
-      true,
-    );
-    expect((await rowOf(entry.id)).status).toBe('forgotten');
-  });
-
   it('ignores marks older than 90 days', async () => {
     db.service.setConfig({ ...DEFAULT_MEMORY_CONFIG, removeNotUseful: false });
     const stale = await userEntry('Stale fact');

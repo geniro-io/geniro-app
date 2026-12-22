@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { afterPopstate } from '../__tests__/after-popstate';
 import {
-  forgetSheetSteps,
   FRAME_STEP_MS,
   HELD_BACKS,
   HISTORY_CAP,
@@ -217,7 +216,6 @@ describe('usePhoneBackEntry', () => {
 
   describe('when a stacked page closed by a tab switch does not come back', () => {
     const closeTeam = vi.fn();
-    let teamBack: () => void = () => undefined;
     function Stack({
       active,
       member,
@@ -225,7 +223,7 @@ describe('usePhoneBackEntry', () => {
       active: boolean;
       member: boolean;
     }): null {
-      teamBack = usePhoneBackEntry('team', active, closeTeam, {
+      usePhoneBackEntry('team', active, closeTeam, {
         stackedOwners: ['team-member'],
       });
       usePhoneBackEntry('team-member', active && member, vi.fn());
@@ -320,6 +318,18 @@ describe('usePhoneBackEntry', () => {
     expect(historyBack).not.toHaveBeenCalled();
   });
 
+  it('works where `crypto.randomUUID` does not exist — the phone’s plain-http LAN page', async () => {
+    vi.spyOn(crypto, 'randomUUID').mockImplementation(() => {
+      throw new TypeError('crypto.randomUUID is not a function');
+    });
+    const push = vi.spyOn(history, 'pushState');
+    const onBack = vi.fn();
+    await draw(true, onBack);
+
+    expect(push).toHaveBeenCalledTimes(1);
+    await systemBack();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
 });
 
 /** Runs `go` and waits for the popstate it leads to, outside the act that runs it. */
@@ -424,7 +434,6 @@ describe('usePhoneBackHold', () => {
 
     expect(push).not.toHaveBeenCalled();
   });
-
 });
 
 describe('usePhoneBackEntry — a sheet closed by a pick', () => {
@@ -512,7 +521,6 @@ describe('usePhoneBackEntry — a sheet closed by a pick', () => {
     await backAndSettle();
     expect(onPage).toHaveBeenCalledTimes(1);
   });
-
 });
 
 describe('usePhoneBackEntry — a page left and Backed into again', () => {
@@ -551,8 +559,6 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
       });
     });
   };
-  const stateOf = (): Record<string, unknown> =>
-    (history.state as Record<string, unknown> | null) ?? {};
   const backAndSettle = async (): Promise<void> => {
     await systemBack();
     await settle(50);
@@ -563,14 +569,6 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
     await act(async () => {
       root.render(<Thread {...props} page={false} />);
       history.replaceState(history.state, '', '#/tasks');
-    });
-    await settle();
-  };
-  /** A link followed, or an address typed: the browser adds the entry. */
-  const followLink = async (props: React.ComponentProps<typeof Thread>) => {
-    await act(async () => {
-      history.pushState(null, '', '#/tasks');
-      root.render(<Thread {...props} page={false} />);
     });
     await settle();
   };
@@ -586,13 +584,6 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
     push.mockRestore();
     return pushed;
   };
-  const pick = async (onPage: () => void): Promise<void> => {
-    history.replaceState({ start: true }, '');
-    await drawThread({ page: true, onPage });
-    await drawThread({ page: true, sheet: true, onPage });
-    await drawThread({ page: true, sheet: false, onPage });
-    await settle();
-  };
 
   it('pushes nothing after a Back from a tab back into the page, and the next Back closes it', async () => {
     const onPage = vi.fn();
@@ -604,7 +595,6 @@ describe('usePhoneBackEntry — a page left and Backed into again', () => {
     await backAndSettle();
     expect(onPage).toHaveBeenCalledTimes(1);
   });
-
 });
 
 describe('usePhoneBackEntry — a close over a frame in a history at the browser’s cap', () => {
@@ -663,7 +653,6 @@ describe('usePhoneBackEntry — a close over a frame in a history at the browser
     await systemBack();
     expect(closeThread).toHaveBeenCalledTimes(1);
   });
-
 });
 
 /** A Navigation API whose current entry is the last of `keys`. */

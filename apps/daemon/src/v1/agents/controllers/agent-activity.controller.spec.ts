@@ -2,7 +2,6 @@ import { GUARDS_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { describe, expect, it } from 'vitest';
 
 import { DesktopOnlyGuard } from '../../../auth/desktop-only.guard';
-import type { AgentActivityService } from '../services/agent-activity.service';
 import { AgentActivityController } from './agent-activity.controller';
 
 describe('AgentActivityController', () => {

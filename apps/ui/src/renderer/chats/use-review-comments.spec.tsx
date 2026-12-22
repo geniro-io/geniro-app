@@ -10,7 +10,6 @@ import {
   type ReviewComment,
   type ReviewCommentInput,
   type ReviewController,
-  unsentCommentsPhrase,
   useReviewComments,
 } from './use-review-comments';
 

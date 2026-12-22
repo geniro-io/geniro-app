@@ -14,7 +14,7 @@ import { downloadInBrowser } from '../browser-download';
 import { ArtifactDialog } from './artifact-dialog';
 import type * as artifactExportModule from './artifact-export';
 import { buildArtifactFile } from './artifact-export';
-import { type ArtifactSaver, useArtifactSaver } from './artifact-save';
+import { useArtifactSaver } from './artifact-save';
 import { ArtifactShareContext } from './artifact-share';
 import { BrowserPaneContext } from './browser/browser-pane-context';
 import {
@@ -203,7 +203,6 @@ describe('ArtifactDialog — the footer', () => {
     expect(footer()).toContain('2 answers saved on the page');
     expect(footer()).toContain('Updated time is not recorded');
   });
-
 });
 
 describe('ArtifactDialog — the header', () => {

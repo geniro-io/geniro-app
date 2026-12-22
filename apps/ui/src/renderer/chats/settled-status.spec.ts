@@ -7,7 +7,6 @@ import {
   replayTail,
   settledRunStatus,
   settleMomentOf,
-  TERMINAL_KINDS,
 } from './settled-status';
 
 function item(
@@ -130,6 +129,14 @@ describe('settledRunStatus', () => {
     expect(settledRunStatus(item('error', {}, 'coder'))).toBeNull();
   });
 
+  it('answers null for anything that is not a turn end', () => {
+    expect(settledRunStatus(item('message', { text: 'hi' }))).toBeNull();
+    expect(settledRunStatus(item('tool_call'))).toBeNull();
+    // `unanswerable` and `system` rows are written AFTER a settle by the same
+    // sweep, and reading either as terminal would settle a run twice.
+    expect(settledRunStatus(item('unanswerable'))).toBeNull();
+    expect(settledRunStatus(item('system'))).toBeNull();
+  });
 });
 
 describe('lastTerminalItemAt', () => {
@@ -206,7 +213,6 @@ describe('replayTail', () => {
 
     expect(replayTail([ended, compacted])).toBe(ended);
   });
-
 });
 
 describe('replayTail past a relayed thread question', () => {

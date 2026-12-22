@@ -1,7 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import { agentShortName } from '../agent-identity';
 import {
   followUpButton,
   followUpDelivery,
@@ -26,6 +24,10 @@ const IDLE: FollowUpFacts = {
 const WORKING: FollowUpFacts = { ...IDLE, streaming: true };
 
 describe('followUpDelivery', () => {
+  it('sends to an idle thread, which starts a turn', () => {
+    expect(followUpDelivery(IDLE)).toEqual({ action: 'send' });
+  });
+
   it('sends a message the daemon already holds straight in, whatever the agent is doing or waiting behind', () => {
     expect(followUpDelivery({ ...WORKING, takenByDaemon: true })).toEqual({
       action: 'send',

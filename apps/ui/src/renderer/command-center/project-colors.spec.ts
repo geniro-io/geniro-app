@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { PROFILE_COLORS } from '../../shared/contracts';
 import { projectColorsOf } from './project-colors';
 
 describe('projectColorsOf', () => {
@@ -32,4 +31,3 @@ describe('projectColorsOf', () => {
     );
   });
 });
-

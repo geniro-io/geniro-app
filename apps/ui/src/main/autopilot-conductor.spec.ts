@@ -420,6 +420,25 @@ describe('AutopilotConductor', () => {
       expect(discardWorktree).not.toHaveBeenCalled();
     });
 
+    it('keeps it when the card is being worked once the refusal lands', async () => {
+      const { fetchMock, refuseWith, cards } = daemon(queue);
+      refuseWith.set('/v1/tasks/t1/runs', {
+        status: 400,
+        body: JSON.stringify({
+          statusCode: 400,
+          code: 'TASK_STATUS_CONFLICT',
+          message: 'task t1 is in in_progress, not todo',
+        }),
+      });
+      cards.set('t1', 'in_progress');
+      vi.stubGlobal('fetch', fetchMock);
+      const discardWorktree = vi.fn(async () => true);
+
+      await new AutopilotConductor(deps({ discardWorktree })).tick();
+
+      expect(discardWorktree).not.toHaveBeenCalled();
+    });
+
     it('gives it back when the card is gone', async () => {
       const { fetchMock, refuse } = daemon(queue);
       refuse.add('/v1/tasks/t1/runs');
@@ -429,6 +448,18 @@ describe('AutopilotConductor', () => {
       await new AutopilotConductor(deps({ discardWorktree })).tick();
 
       expect(discardWorktree).toHaveBeenCalledWith('t1');
+    });
+
+    it('keeps it when the card cannot be read', async () => {
+      const { fetchMock, refuse, cards } = daemon(queue);
+      refuse.add('/v1/tasks/t1/runs');
+      cards.set('t1', 500);
+      vi.stubGlobal('fetch', fetchMock);
+      const discardWorktree = vi.fn(async () => true);
+
+      await new AutopilotConductor(deps({ discardWorktree })).tick();
+
+      expect(discardWorktree).not.toHaveBeenCalled();
     });
   });
 
@@ -661,6 +692,25 @@ describe('AutopilotConductor', () => {
       await new AutopilotConductor(deps({ prepareWorktree })).tick();
 
       expect(reports).toEqual([{ taskId: 't1', reason: long.slice(0, 1000) }]);
+    });
+
+    it('sends a fixed line when the failure says nothing, rather than an empty reason the daemon refuses', async () => {
+      const { fetchMock, reports } = daemon({
+        p1: {
+          projectId: 'p1',
+          eligible: [{ id: 't1', title: 'head', status: 'todo' }],
+        },
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      const prepareWorktree = vi.fn(async () => {
+        throw new Error('');
+      });
+
+      await new AutopilotConductor(deps({ prepareWorktree })).tick();
+
+      expect(reports).toEqual([
+        { taskId: 't1', reason: 'git failed without saying why' },
+      ]);
     });
 
     it('logs a report the daemon refused and goes on to the next card', async () => {

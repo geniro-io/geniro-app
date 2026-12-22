@@ -112,14 +112,6 @@ function cards(): HTMLButtonElement[] {
   ];
 }
 
-function pages(): HTMLElement[] {
-  return [
-    ...document.querySelectorAll<HTMLElement>(
-      '[data-slot="question-attachment"]',
-    ),
-  ];
-}
-
 describe('QuestionAttachments preview variant', () => {
   it('draws the unavailable placeholder, and no page, when the listing does not hold the page', async () => {
     await draw(

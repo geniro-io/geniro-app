@@ -325,4 +325,12 @@ describe('useSubagentLiveFigures', () => {
     expect(liveFor('toolu_9', plane)).toBeNull();
     expect(liveFor('toolu_1', null)).toBeNull();
   });
+
+  it('does not match an inherited object key', () => {
+    const plane = new Map<string, LiveState>([
+      ['node-a', liveState({ toolu_1: figures() })],
+    ]);
+
+    expect(liveFor('constructor', plane)).toBeNull();
+  });
 });

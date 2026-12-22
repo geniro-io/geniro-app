@@ -14,4 +14,17 @@ describe('GeniroToolsController', () => {
     });
     expect(tools.mode).toBe('classic');
   });
+
+  it('hands the pushed bridges to the service', () => {
+    const tools = new GeniroToolsModeService();
+    const controller = new GeniroToolsController(tools);
+
+    expect(
+      controller.set({ mode: 'code', bridges: { files: true, shell: true } }),
+    ).toEqual({
+      mode: 'code',
+      bridges: { files: true, shell: true },
+    });
+    expect(tools.bridges).toEqual({ files: true, shell: true });
+  });
 });

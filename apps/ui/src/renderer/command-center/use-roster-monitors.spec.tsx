@@ -34,10 +34,9 @@ const onStopFailed = vi.fn();
 let container: HTMLDivElement;
 let root: Root;
 let seen: readonly MonitorGroup[] = [];
-let refresh: () => void = () => {};
 
 function Probe({ threads }: { threads: readonly RosterMonitorThread[] }): null {
-  ({ groups: seen, refresh } = useRosterMonitors(api, threads, onStopFailed));
+  ({ groups: seen } = useRosterMonitors(api, threads, onStopFailed));
   return null;
 }
 

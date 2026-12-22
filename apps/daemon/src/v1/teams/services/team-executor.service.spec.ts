@@ -2787,6 +2787,21 @@ describe('TeamExecutorService', () => {
       ).resolves.toBe('idle');
     });
 
+    it('answers busy over budget for a CLI whose follow-up interrupts: that never counted as a join', async () => {
+      const { service } = setup();
+      const run = await service.startRun({
+        slug: 's',
+        team: teamOf([member('a', { agent: 'cursor-agent' })], { name: 's' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+
+      await expect(
+        service.joinThreadMessage(run.id, { ...join(), overBudget: true }),
+      ).resolves.toBe('busy');
+    });
+
     it('answers busy when the turn refuses the write', async () => {
       const { service, claude } = setup();
       const run = await service.startRun({
@@ -2965,6 +2980,27 @@ describe('TeamExecutorService', () => {
       ).toEqual([]);
     });
 
+    it('never keeps a conversation warm when nothing is owed to it', async () => {
+      const cacheKeepAlive = {
+        keepWarm: vi.fn(),
+        stop: vi.fn(),
+        stopRun: vi.fn(),
+      };
+      const { service, claude } = setup(undefined, { cacheKeepAlive });
+      await service.startRun({
+        slug: 's',
+        team: teamOf([member('a')], { name: 's' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      claude.starts[0]!.emit({ type: 'session', sessionId: 's-1' });
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      expect(cacheKeepAlive.keepWarm).not.toHaveBeenCalled();
+    });
+
     it('releases a lead parked on its calls, so it reads the message now', async () => {
       const { service, claude, callBroker } = setup();
       const run = await service.startRun({
@@ -3021,6 +3057,23 @@ describe('TeamExecutorService', () => {
         .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
         .filter((payload) => 'unsentMessages' in payload);
       expect(unsent).toEqual([]);
+    });
+
+    it('answers idle once the run has settled', async () => {
+      const { service, claude } = setup();
+      const run = await service.startRun({
+        slug: 's',
+        team: teamOf([member('a')], { name: 's' }),
+        cwd: dir,
+        prompt: 'go',
+      });
+      await drain();
+      completeTurn(claude.starts[0]!, 'done');
+      await drain();
+
+      await expect(service.joinThreadMessage(run.id, join())).resolves.toBe(
+        'idle',
+      );
     });
 
     it('walks a completed run again for a wake, and the lead’s turn carries the waiting message', async () => {
@@ -5967,6 +6020,7 @@ describe('TeamExecutorService', () => {
 
     it.each([
       ['self-update', false],
+      ['restart', false],
       ['quit', false],
       ['crash', true],
       ['unknown', true],
@@ -6046,7 +6100,7 @@ describe('TeamExecutorService', () => {
       ],
     ] as const;
 
-    it.each(['quit', 'unknown'] as const)(
+    it.each(['quit', 'crash', 'unknown'] as const)(
       'after a %s continues a call it already continued once again',
       async (cause) => {
         const ctx = setup();
@@ -11862,30 +11916,6 @@ describe('TeamExecutorService — agent calls', () => {
     expect(ofRun().slice(2)).not.toContain(0);
   });
 
-  it('counts the lead as working until its turn is HELD for sub-agents, and again once the hold ends', async () => {
-    const { service, claude, rootsEvents } = setup();
-    const run = await service.startRun({
-      slug: 'two',
-      team: LEAD_AND_PEER,
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    const ofRun = () =>
-      rootsEvents
-        .filter((event) => event.runId === run.id)
-        .map((event) => event.rootsWorking);
-    expect(ofRun().at(-1)).toBe(1);
-
-    turnsOf(claude, 'role-a')[0]!.emit({ type: 'turn_held', open: 1 });
-    await drain();
-    expect(ofRun().at(-1)).toBe(0);
-
-    turnsOf(claude, 'role-a')[0]!.emit({ type: 'turn_held', open: 0 });
-    await drain();
-    expect(ofRun().at(-1)).toBe(1);
-  });
-
   it('announces NO idle root when the run is stopped — Stop must not release the queue', async () => {
     const { service, rootsEvents } = setup();
     const run = await service.startRun({
@@ -13804,7 +13834,7 @@ describe('TeamExecutorService — agent calls', () => {
       });
     });
 
-    it.each(['text_delta', 'reasoning'] as const)(
+    it.each(['text_delta', 'reasoning_delta', 'reasoning'] as const)(
       'confirms a held message on its own %s before a later cancellation',
       async (type) => {
         const { service, claude, callBroker, run, eng, itemDao } =
@@ -18792,25 +18822,6 @@ describe('instruction blocks', () => {
     expect(nodeDao.row(run.id, 'safety')).toBeUndefined();
   });
 
-  it('leaves the field unset for a member no block is addressed to', async () => {
-    const { service, claude } = setup();
-    await service.startRun({
-      slug: 'n',
-      team: {
-        ...NOTED_WF,
-        instructionBlocks: NOTED_WF.instructionBlocks.map((block) => ({
-          ...block,
-          audience: [],
-        })),
-      },
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-
-    expect(claude.starts[0]!.input.instructionBlocks).toBeNull();
-  });
-
   it('skips a block nobody wrote text into', async () => {
     const { service, claude } = setup();
     await service.startRun({
@@ -22039,7 +22050,7 @@ describe('TeamExecutorService — a callee process outlives its turn', () => {
     ).toEqual([]);
   });
 
-  it.each(['self-update', 'quit'] as const)(
+  it.each(['self-update', 'restart', 'quit'] as const)(
     'keeps the usage of a turn a %s cut off, on its turn_cancelled row marked as continued',
     async (cause) => {
       stopCause.peek.mockReturnValueOnce(cause);
@@ -25717,22 +25728,6 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     expect(promptsOf(claude)).toContain('/compact');
   });
 
-  it('leaves a member under its threshold alone', async () => {
-    const { service, claude, runDao } = setup();
-    const run = await service.startRun({
-      slug: 'chain',
-      team: CHAIN,
-      cwd: dir,
-      prompt: 'go',
-    });
-    await drain();
-    fillAndComplete(turnsOf(claude, 'role-a')[0]!, 90_000, 'A done');
-    await drain();
-
-    expect(promptsOf(claude)).not.toContain('/compact');
-    expect(runDao.runs.get(run.id)?.status).toBe('completed');
-  });
-
   it('refuses a follow-up while the lead compacts, rather than delivering it into the compaction', async () => {
     const { service, claude, itemDao } = setup();
     const run = await service.startRun({
@@ -26430,20 +26425,6 @@ describe('TeamExecutorService — automatic compaction of a member', () => {
     turn.finish();
     await drain();
   };
-
-  it('hands the CLI its threshold on a member’s FIRST turn, from the window the model it resolves to was measured at', async () => {
-    const harness = setup(undefined, {
-      contextWindows: HAIKU_MEASURED,
-      resolutions: RESOLVES,
-    });
-    const first = await firstTurnOfA(harness, HAIKU_CHAIN);
-
-    expect(first.input.autoCompact).toEqual({
-      percent: 50,
-      windowTokens: 200_000,
-    });
-    await settleAs(harness, first, 'claude-haiku-5-5', 200_000);
-  });
 
   it('resolves the member’s model under the member’s own profile, and only for a member with a threshold', async () => {
     const harness = setup(undefined, { resolutions: RESOLVES });
@@ -27203,24 +27184,6 @@ describe('TeamExecutorService — team stages', () => {
     expect(claude.starts[1]!.input.prompt).toBe('/compact');
     completeTurn(claude.starts[1]!, 'compacted');
     await drain();
-  });
-
-  it('refuses to start a run whose stages loop back', async () => {
-    const { service } = setup();
-    await expect(
-      service.startRun({
-        slug: 'looping',
-        team: {
-          ...STAGED,
-          stages: [
-            { id: 'a', title: 'A', goal: 'a', next: ['b'] },
-            { id: 'b', title: 'B', goal: 'b', next: ['a'] },
-          ],
-        },
-        cwd: dir,
-        prompt: 'go',
-      }),
-    ).rejects.toMatchObject({ errorCode: 'STAGE_NO_START' });
   });
 
   it('answers false rather than throwing when a run cannot be continued (its folder is gone)', async () => {

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   forgetThread,
-  MAX_FLAGS_PER_THREAD,
   MAX_REMEMBERED_THREADS,
   readThreadFlag,
   ThreadUiMemoryContext,

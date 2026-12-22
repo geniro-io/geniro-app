@@ -7,7 +7,6 @@ import {
   BLOCK_PLACES_KEY,
   blockIdOf,
   type BlockPlacesStore,
-  NO_PROJECT_BLOCK,
   useBlockPlaces,
 } from './block-places';
 import type { NodeOffset } from './node-positions';

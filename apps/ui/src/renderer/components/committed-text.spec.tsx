@@ -126,6 +126,19 @@ describe('useCommittedText', () => {
     expect(paused).toHaveBeenCalledOnce();
   });
 
+  it('commits at the owner’s ask, before the pause', () => {
+    render('a');
+    typeText('ab');
+
+    owner!.commitNow();
+
+    expect(commit).toHaveBeenCalledExactlyOnceWith('ab');
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(commit).toHaveBeenCalledOnce();
+  });
+
   it('takes a value that changed elsewhere over what was typed, and commits nothing for it', () => {
     render('a');
     typeText('ab');
@@ -137,5 +150,18 @@ describe('useCommittedText', () => {
 
     expect(field().value).toBe('z');
     expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('keeps what was typed when the owner draws back its own commit', () => {
+    render('a');
+    typeText('ab');
+    act(() => {
+      vi.advanceTimersByTime(500);
+    });
+    typeText('abc');
+
+    render('ab');
+
+    expect(field().value).toBe('abc');
   });
 });

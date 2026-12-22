@@ -116,6 +116,12 @@ describe('threadPullRequestsOf', () => {
     expect(only?.ref.url).toBe('https://github.com/acme/platform/pull/87');
   });
 
+  it('answers empty for a run row that carries no pull requests at all', () => {
+    // Reached with rows from `run_status` broadcasts and hand-built fixtures,
+    // where the field can be absent; throwing here takes the chat pane down.
+    expect(threadPullRequestsOf({}, new Map())).toEqual([]);
+    expect(threadPullRequestsOf(null, new Map())).toEqual([]);
+  });
 });
 
 describe('GitLab merge requests', () => {
@@ -550,7 +556,6 @@ describe('ThreadPullRequestChips', () => {
     );
     expect(readThreadFlag('run-2', AGENTS_PANEL_COLLAPSED_FLAG)).toBeNull();
   });
-
 });
 
 describe('currentThreadPullRequest', () => {

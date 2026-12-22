@@ -5,7 +5,6 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../../__tests__/mount-into-document';
-import { contrast, rgbOf, THEMES } from '../../__tests__/theme-contrast';
 import { closeOverlays } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { BottomSheet, BottomSheetOptions } from './bottom-sheet';
@@ -499,7 +498,6 @@ describe('BottomSheet — swipe down', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
-
 });
 
 describe('BottomSheet — focus and its name', () => {

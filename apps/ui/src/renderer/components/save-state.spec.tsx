@@ -82,7 +82,6 @@ describe('SaveState', () => {
     });
     expect(onOpenChat).toHaveBeenCalledTimes(1);
   });
-
 });
 
 describe('SaveState · held states', () => {

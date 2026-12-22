@@ -273,4 +273,20 @@ describe('ScheduleConductor', () => {
 
     expect(dueCalls()).toBe(1);
   });
+
+  it('ticks on its interval until stopped', async () => {
+    vi.useFakeTimers();
+    const { fetchMock, dueCalls } = daemon([]);
+    vi.stubGlobal('fetch', fetchMock);
+    const conductor = new ScheduleConductor(deps());
+
+    conductor.start();
+    await vi.advanceTimersByTimeAsync(12);
+    conductor.stop();
+    const seen = dueCalls();
+    await vi.advanceTimersByTimeAsync(50);
+
+    expect(seen).toBeGreaterThan(0);
+    expect(dueCalls()).toBe(seen);
+  });
 });

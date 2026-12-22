@@ -50,7 +50,6 @@ describe('ClampedText', () => {
       'line-clamp-4',
     );
   });
-
 });
 
 describe('ClampedText on a box its line clamp cuts', () => {

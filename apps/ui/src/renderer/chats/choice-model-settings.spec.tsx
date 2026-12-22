@@ -127,6 +127,12 @@ describe('changedChoice', () => {
     });
   });
 
+  it('carries a cleared window and an emptied parameter set as they are', () => {
+    expect(
+      changedChoice(OWN, { ...OWN, contextWindow: null, modelParameters: {} }),
+    ).toEqual({ contextWindow: null, modelParameters: {} });
+  });
+
   it('leaves out a field the surface does not store', () => {
     const card: AgentModelChoice = {
       agent: 'claude',

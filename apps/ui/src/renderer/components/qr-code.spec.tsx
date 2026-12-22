@@ -27,5 +27,4 @@ describe('QrCode', () => {
     const pathB = b.querySelector('path')!.getAttribute('d');
     expect(pathA).not.toBe(pathB);
   });
-
 });

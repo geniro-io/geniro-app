@@ -45,8 +45,10 @@ describe('callMessagesQuerySchema', () => {
   });
 
   it.each([
+    ['none', {}],
     ['zero', { limit: '0' }],
     ['past the cap', { limit: String(CALL_MESSAGES_MAX + 1) }],
+    ['a fraction', { limit: '1.5' }],
   ])('refuses a limit of %s', (_label, query) => {
     expect(callMessagesQuerySchema.safeParse(query).success).toBe(false);
   });
@@ -64,6 +66,12 @@ describe('callMessagesQuerySchema', () => {
 describe('setRunNotesSchema', () => {
   it('accepts an empty string, which is how notes are cleared', () => {
     expect(setRunNotesSchema.parse({ notes: '' }).notes).toBe('');
+  });
+
+  it('keeps the text exactly as typed', () => {
+    expect(setRunNotesSchema.parse({ notes: '  a\n b ' }).notes).toBe(
+      '  a\n b ',
+    );
   });
 
   it('refuses notes past the length bound', () => {

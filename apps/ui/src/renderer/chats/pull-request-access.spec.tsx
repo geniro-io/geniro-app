@@ -5,10 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestAccess } from '../../shared/contracts';
 import type * as remoteSessionModule from '../remote/remote-session';
-import {
-  PullRequestAccessNote,
-  pullRequestAccessText,
-} from './pull-request-access';
+import { PullRequestAccessNote } from './pull-request-access';
 
 const runtime = vi.hoisted(() => ({ remote: false }));
 vi.mock('../remote/remote-session', async (importOriginal) => {

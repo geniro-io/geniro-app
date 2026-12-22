@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import { openFold, verdictOf } from '../__tests__/receipt';
 import { SAVE_PLUGIN } from './geniro-tool';
 import {
   type PluginCard,
@@ -133,17 +133,16 @@ function buttonNamed(el: HTMLElement, text: string): HTMLButtonElement {
   return found;
 }
 
-function itemWith(el: HTMLElement, text: string): HTMLLIElement {
-  const found = [...el.querySelectorAll<HTMLLIElement>('li')].find((item) =>
-    item.textContent.includes(text),
-  );
-  if (found === undefined) {
-    throw new Error(`no list item with "${text}"`);
-  }
-  return found;
-}
-
 describe('PluginProposalCard', () => {
+  it('shows what it runs, where it shows and how often it refreshes', () => {
+    const el = renderCard(CARD);
+
+    expect(el.textContent).toContain('node weather.js');
+    expect(el.textContent).toContain('every chat');
+    expect(el.textContent).toContain('stopped after 30 s');
+    expect(el.textContent).toContain('on open, every 5 min while visible, ↻');
+  });
+
   it('Approve answers true once', () => {
     const onRespond = vi.fn<(allow: boolean) => void>();
     const el = renderCard(CARD, { onRespond });

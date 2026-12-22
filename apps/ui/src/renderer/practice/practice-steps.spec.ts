@@ -8,7 +8,6 @@ import {
 } from '../../shared/contracts';
 import {
   currentStep,
-  doneCount,
   hasSampleItems,
   MAX_SAMPLE_CONFIGS,
   minutesLeft,
@@ -192,6 +191,20 @@ describe('withReachedSteps', () => {
     );
 
     expect(next?.steps.color).toBe('done');
+  });
+
+  it('ticks project and config for a project of the user in the sample folder but records none of it', () => {
+    const next = withReachedSteps(
+      practice(),
+      facts({
+        project: project({ agentKind: 'claude', model: 'sonnet' }),
+        runConfigs: [{ id: 'c1', projectId: 'p1' }],
+      }),
+    );
+
+    expect(next?.steps).toEqual({ project: 'done', config: 'done' });
+    expect(next?.sample.projectId).toBeNull();
+    expect(next?.sample.configIds).toEqual([]);
   });
 
   it('records the configurations of the project the practice made, once', () => {

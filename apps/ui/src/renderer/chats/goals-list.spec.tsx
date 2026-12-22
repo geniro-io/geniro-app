@@ -231,7 +231,6 @@ describe('GoalsList while a request is on its way', () => {
       container.querySelector('button[aria-label="Edit g1"]'),
     ).not.toBeNull();
   });
-
 });
 
 describe('GoalsList — what stays active beside a request in flight', () => {

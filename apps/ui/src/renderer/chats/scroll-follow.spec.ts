@@ -9,7 +9,6 @@ import {
   nextFollowState,
   shouldLoadNewer,
   shouldLoadOlder,
-  TOUCH_MAX_SILENCE_MS,
   TOUCH_SETTLE_MS,
   UPWARD_INTENT_MS,
 } from './scroll-follow';
@@ -165,6 +164,14 @@ describe('createTouchScrollGuard', () => {
 });
 
 describe('frame gestures', () => {
+  it('reads only the gestures a frame relays', () => {
+    expect(frameGestureOf('touch-start')).toBe('touch-start');
+    expect(frameGestureOf('touch-end')).toBe('touch-end');
+    expect(frameGestureOf('wheel-up')).toBe('wheel-up');
+    expect(frameGestureOf('wheel-down')).toBeNull();
+    expect(frameGestureOf(undefined)).toBeNull();
+  });
+
   it('holds a touch from inside a frame until it ends and settles', () => {
     const touch = createTouchScrollGuard();
     const upward = createUpwardScrollIntent();

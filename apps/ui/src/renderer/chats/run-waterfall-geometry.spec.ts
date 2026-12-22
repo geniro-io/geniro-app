@@ -16,12 +16,9 @@ import {
   place,
   placeIn,
   stackRows,
-  toolsCaption,
-  toolsTitle,
   topTurns,
   turnCacheShare,
   turnContextFill,
-  turnTitle,
 } from './run-waterfall-geometry';
 
 const FROM = Date.parse('2026-09-07T12:00:00.000Z');
@@ -165,7 +162,6 @@ describe('cumulativeSpend', () => {
       1,
     ]);
   });
-
 });
 
 describe('topTurns', () => {
@@ -203,7 +199,6 @@ describe('costSplit', () => {
     expect(costSplit(turn({ modelCosts: [SPLIT[0]!] }))).toBeNull();
     expect(costSplit(turn({ modelCosts: null }))).toBeNull();
   });
-
 });
 
 describe('stackRows', () => {
@@ -220,7 +215,6 @@ describe('stackRows', () => {
     expect(rows).toEqual([0, 1, 2, 0]);
     expect(count).toBe(3);
   });
-
 });
 
 describe('placeIn', () => {

@@ -113,11 +113,17 @@ describe('NotifyBroker', () => {
   });
 
   it.each([
+    ['an agent message', userMessage({ role: 'assistant' })],
     ['a row filed in a call', userMessage({ inCall: 'call-1' })],
+    [
+      'a message to a call',
+      userMessage({ payload: { text: 'go', callId: 'call-1' } }),
+    ],
     [
       "a delegate's message",
       userMessage({ payload: { text: 'go', parentToolUseId: 'tool-1' } }),
     ],
+    ['another kind of row', userMessage({ kind: 'user_flag' })],
   ])('leaves the flag standing on %s', async (_label, item) => {
     const bus = new AgentEventBus();
     const clearUserFlag = vi.fn(async () => true);

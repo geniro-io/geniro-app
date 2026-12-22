@@ -134,6 +134,12 @@ describe('parseMcpList', () => {
     expect(parseMcpList(REAL_EMPTY_OUTPUT)).toEqual([]);
   });
 
+  it('returns nothing when the command produced no output at all', () => {
+    // null is the adapter's spawn-failure signal (missing binary, timeout).
+    expect(parseMcpList(null)).toEqual([]);
+    expect(parseMcpList('')).toEqual([]);
+  });
+
   it('keeps a server whose status wording it does not recognise, as unknown', () => {
     // The version-drift guard. A future release rewording "Connected" must
     // cost the health badge, never the row — a server the user cannot see is

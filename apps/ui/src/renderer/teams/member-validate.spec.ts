@@ -100,6 +100,12 @@ describe('validateMember mirrors the daemon’s member schema', () => {
     ]);
   });
 
+  it('leaves an ESC, a form-feed and line breaks in a role alone', () => {
+    expect(
+      validateMember({ ...MEMBER, role: 'bold \u001b[1mx\u000c\n\tmore\r\n' }),
+    ).toEqual([]);
+  });
+
   it('flags a switched-off MCP list past the cap, and a bad name, naming whose', () => {
     expect(
       validateMember({

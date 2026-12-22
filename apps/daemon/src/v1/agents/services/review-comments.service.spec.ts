@@ -525,6 +525,38 @@ describe('ReviewCommentsService — the agent’s answers', () => {
     ).toBe('REVIEW_COMMENT_NOT_SENT');
   });
 
+  it('refuses an answer on a resolved comment', async () => {
+    await sendOne();
+    const [comment] = (await db.service.list('run-1'))!;
+    ok(await db.service.setStatus('run-1', comment!.id, 'resolved'));
+
+    expect(
+      refusal(
+        await db.service.answer(
+          'run-1',
+          { memberId: 'dev' },
+          { comment: 1, reply: 'Done.', status: 'fixed' },
+        ),
+      ).code,
+    ).toBe('REVIEW_COMMENT_NOT_SENT');
+  });
+
+  it('refuses an answer on a deleted comment', async () => {
+    await sendOne();
+    const [comment] = (await db.service.list('run-1'))!;
+    ok(await db.service.remove('run-1', comment!.id));
+
+    expect(
+      refusal(
+        await db.service.answer(
+          'run-1',
+          { memberId: 'dev' },
+          { comment: 1, reply: 'Done.', status: 'fixed' },
+        ),
+      ).status,
+    ).toBe('refused');
+  });
+
   it('refuses a number no comment of the run has', async () => {
     await sendOne();
 

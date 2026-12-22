@@ -27,8 +27,23 @@ describe('endsReasoningStretch', () => {
   it.each<[string, AgentEvent]>([
     ['a background delegate settling', DELEGATE_SETTLED],
     [
+      'a background unit settling',
+      {
+        type: 'background_work',
+        id: 'task_1',
+        phase: 'settled',
+        unit: 'other',
+        toolCallId: 'toolu_fork',
+        outcome: 'completed',
+      },
+    ],
+    [
       'a command detaching',
       { type: 'shell_open', toolCallId: 'toolu_sh', workId: 'bash_1' },
+    ],
+    [
+      'a detached command ending',
+      { type: 'shell_info', toolCallId: 'toolu_sh', workId: 'bash_1' },
     ],
     [
       'a workflow reporting its roster',
@@ -61,6 +76,7 @@ describe('endsReasoningStretch', () => {
   it.each<[string, AgentEvent]>([
     ['a tool call', { type: 'tool_call', id: 't1', name: 'Bash', input: {} }],
     ['its words', { type: 'text', text: 'Done.' }],
+    ['its reasoning row', { type: 'reasoning', text: 'Weighing the forks' }],
     ['its turn held on background work', { type: 'turn_held', open: 2 }],
     [
       'a failed request',

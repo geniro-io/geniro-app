@@ -85,9 +85,6 @@ let notices: SettingsNotice[];
 let listCommandCenterNotices: ReturnType<typeof vi.fn>;
 let dismissCommandCenterNotice: ReturnType<typeof vi.fn>;
 let commandCenterChanged: (event: { runIds: string[]; reason: string }) => void;
-let memoryChanged: () => void;
-let sharesChanged: () => void;
-let reconnected: () => void;
 
 function apis(): DaemonApis {
   return {
@@ -112,19 +109,10 @@ function apis(): DaemonApis {
 }
 
 const client = {
-  onMemoryChanged: (listener: () => void) => {
-    memoryChanged = listener;
-    return () => undefined;
-  },
-  onSharesChanged: (listener: () => void) => {
-    sharesChanged = listener;
-    return () => undefined;
-  },
+  onMemoryChanged: () => () => undefined,
+  onSharesChanged: () => () => undefined,
   onSignInsChanged: () => () => undefined,
-  onReconnect: (listener: () => void) => {
-    reconnected = listener;
-    return () => undefined;
-  },
+  onReconnect: () => () => undefined,
   onCommandCenterChanged: (
     listener: (event: { runIds: string[]; reason: string }) => void,
   ) => {

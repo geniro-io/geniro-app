@@ -52,77 +52,9 @@ const options = (name: Column): HTMLElement[] => [
   ...column(name).querySelectorAll<HTMLElement>('[role="option"]'),
 ];
 
-const selectedTexts = (name: Column): (string | null)[] =>
-  options(name)
-    .filter((option) => option.getAttribute('aria-selected') === 'true')
-    .map((option) => option.textContent);
-
 const pick = (name: Column, text: string): void => {
   click(options(name).find((item) => item.textContent === text)!);
 };
-
-/** Rows of a 7-row window; the layout jsdom does not do, for the scroll maths. */
-const ROW = 30;
-const WINDOW = 7 * ROW;
-const SPACER = 3 * ROW;
-
-/** Gives each option its place in the window, so the centring runs as in a browser. */
-function stubLayout(): () => void {
-  const names = ['offsetTop', 'offsetHeight', 'clientHeight', 'scrollTop'];
-  const saved = names.map(
-    (name) =>
-      [
-        name,
-        Object.getOwnPropertyDescriptor(HTMLElement.prototype, name),
-      ] as const,
-  );
-  const scroll = new WeakMap<Element, number>();
-  Object.defineProperties(HTMLElement.prototype, {
-    offsetTop: {
-      configurable: true,
-      get(this: HTMLElement) {
-        if (this.getAttribute('role') !== 'option') {
-          return 0;
-        }
-        return (
-          SPACER + Array.from(this.parentElement!.children).indexOf(this) * ROW
-        );
-      },
-    },
-    offsetHeight: {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this.getAttribute('role') === 'option' ? ROW : 0;
-      },
-    },
-    clientHeight: {
-      configurable: true,
-      get(this: HTMLElement) {
-        return this.getAttribute('role') === 'listbox' ? WINDOW : 0;
-      },
-    },
-    scrollTop: {
-      configurable: true,
-      get(this: HTMLElement) {
-        return scroll.get(this) ?? 0;
-      },
-      set(this: HTMLElement, next: number) {
-        scroll.set(this, next);
-      },
-    },
-  });
-  return () => {
-    for (const [name, descriptor] of saved) {
-      if (descriptor) {
-        Object.defineProperty(HTMLElement.prototype, name, descriptor);
-      } else {
-        delete (HTMLElement.prototype as unknown as Record<string, unknown>)[
-          name
-        ];
-      }
-    }
-  };
-}
 
 describe('TimeField', () => {
   it('commits an hour with the current minute and keeps the panel open', () => {

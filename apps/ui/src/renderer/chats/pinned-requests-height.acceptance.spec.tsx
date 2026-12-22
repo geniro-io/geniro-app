@@ -30,21 +30,6 @@ const question: DockCard = {
   payload: { questions: [{ question: 'Which colour should the header be?' }] },
 };
 
-function classesOfRegion(): string[] {
-  act(() => {
-    root.render(
-      <PinnedRequests
-        requests={[question]}
-        renderCard={() => <div>card</div>}
-        askerOf={() => null}
-      />,
-    );
-  });
-  return container
-    .querySelector<HTMLElement>('[data-slot="pinned-request"]')!
-    .className.split(' ');
-}
-
 interface ChatMeasures {
   chat: number;
   draft: number;
@@ -54,8 +39,6 @@ interface ChatMeasures {
 const HEADER_PX = 52;
 const COMPOSER_REST_PX = 115;
 const DOCK_HEADER_PX = 32;
-
-const tall: DockCard = { ...question, id: 'pinned-height-tall' };
 
 /** jsdom lays nothing out, so the column's boxes are stated by the spec. */
 function layOut(measures: ChatMeasures): void {
@@ -186,21 +169,6 @@ describe('a long draft under a pinned card', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
-
-  /** As the browser does: only an element something observes reports its new size. */
-  function resize(slot: string): void {
-    const target = container.querySelector(`[data-slot="${slot}"]`)!;
-    act(() => {
-      for (const { targets, callback } of observers) {
-        if (targets.has(target)) {
-          callback(
-            [{ target } as unknown as ResizeObserverEntry],
-            {} as ResizeObserver,
-          );
-        }
-      }
-    });
-  }
 
   const cramped = (): ChatMeasures => ({
     chat: 450,

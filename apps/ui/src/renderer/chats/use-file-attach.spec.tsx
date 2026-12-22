@@ -25,7 +25,6 @@ describe('appendPaths', () => {
       'look at these\n/a b/x.pdf\n/c.zip',
     );
   });
-
 });
 
 const file = (name: string, type: string, size = 4): File => {

@@ -44,6 +44,12 @@ describe('neverSent', () => {
         ]),
       ),
     ],
+    [
+      'an untrusted certificate',
+      fetchFailed(
+        systemError('self-signed', { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' }),
+      ),
+    ],
     ['a transport that would not write', new NotSentError('gone')],
     [
       'a client with no connection',
@@ -59,6 +65,10 @@ describe('neverSent', () => {
       fetchFailed(
         systemError('reset', { code: 'ECONNRESET', syscall: 'read' }),
       ),
+    ],
+    [
+      'a socket closed by the other side',
+      fetchFailed(systemError('closed', { code: 'UND_ERR_SOCKET' })),
     ],
     [
       'no answer in time',
@@ -171,6 +181,7 @@ describe('authRefusal', () => {
 
   it.each([
     ['a POST answered 401', posted(401), 401],
+    ['a POST answered 403', posted(403), 403],
     ['a sign-in the SDK wants', new UnauthorizedError(), 401],
     [
       'a step-up it cannot make',
@@ -199,6 +210,7 @@ describe('authRefusal', () => {
       new Error('Error POSTing to endpoint (HTTP 500): x'),
     ],
     ['a server error that quotes a 401', new Error('upstream said HTTP 401')],
+    ['a dropped connection', new Error('other side closed')],
     ['nothing at all', undefined],
   ])('reads no refusal in %s', (_case, error) => {
     expect(authRefusal(error)).toBeNull();
@@ -303,10 +315,12 @@ describe('answeredError', () => {
     ['a 403, which refuses the one sent', postFailed(403, jsonRpcError)],
     ['a body that is not JSON', postFailed(500, 'Internal Server Error')],
     ['a JSON body with no error', postFailed(502, '{"jsonrpc":"2.0"}')],
+    ['a JSON body that is not an object', postFailed(500, 'null')],
     [
       'an error without a numeric code',
       postFailed(400, '{"error":{"code":"x","message":"bad"}}'),
     ],
+    ['no body at all', postFailed(500)],
     ['an error that is no HTTP failure', new Error('fetch failed')],
   ])('leaves %s as it was', (_label, error) => {
     expect(answeredError(error)).toBeNull();

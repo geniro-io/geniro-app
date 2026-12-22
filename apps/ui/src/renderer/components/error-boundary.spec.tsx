@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { reloadForNewBundle } from '../stale-bundle';
-import { ErrorBoundary, errorDetails } from './error-boundary';
+import { ErrorBoundary } from './error-boundary';
 
 const { writeClipboardMock } = vi.hoisted(() => ({
   writeClipboardMock: vi.fn(),

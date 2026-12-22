@@ -22,7 +22,6 @@ import { RevealCallContext } from './call-block';
 import type { MonitorEnd, MonitorEntry } from './monitor-payload';
 import { RunningMonitorsContext } from './running-monitors-context';
 import { ThreadEventCard } from './thread-event-card';
-import { ThreadDestinationsContext, ThreadOpenContext } from './thread-title';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

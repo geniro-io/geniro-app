@@ -49,5 +49,4 @@ describe('where a fix belongs, said once in every guide that recommends one', ()
       );
     },
   );
-
 });

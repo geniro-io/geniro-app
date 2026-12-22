@@ -7,7 +7,6 @@ import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { shareCoveredConnection } from './alert-strip';
 import {
   clampWindow,
-  cornerWindow,
   FloatingWindow,
   resizeWindow,
   WINDOW_MIN_SIZE,
@@ -129,11 +128,6 @@ describe('FloatingWindow', () => {
           clientY: y,
         }),
       );
-    });
-  };
-  const lostCapture = (target: Element): void => {
-    act(() => {
-      target.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
     });
   };
 

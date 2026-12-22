@@ -49,7 +49,6 @@ describe('settledShell', () => {
       'running',
     );
   });
-
 });
 
 describe('useOpenShell', () => {

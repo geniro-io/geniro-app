@@ -20,12 +20,7 @@ import type { DaemonClient } from '../daemon-client';
 import { aProject, aTask } from './__tests__/fixtures';
 import { soonestRetryInMs } from './queue-holds';
 import { TaskDetail } from './task-detail';
-import {
-  arrangeColumn,
-  type BoardApi,
-  columnOrderAfterDrop,
-  useBoard,
-} from './use-board';
+import { type BoardApi, columnOrderAfterDrop, useBoard } from './use-board';
 import type { StagedImage } from './use-description-paste';
 
 (
@@ -593,7 +588,6 @@ describe('the autopilot queue read for the board on view', () => {
       'p1-0',
     ]);
   });
-
 });
 
 describe('useBoard', () => {
@@ -895,6 +889,29 @@ describe('useBoard', () => {
     });
   });
 
+  it('counts a started run as started when reading the card back fails, and reloads the board instead', async () => {
+    window.geniro = createPreloadStub();
+    window.geniro.startTaskRun = vi.fn(() =>
+      Promise.resolve({ ok: true as const }),
+    );
+    const { apis } = stubApis();
+    const board = await mount(apis);
+    Object.assign(apis.tasks, {
+      readTask: vi.fn().mockRejectedValue(new Error('timed out')),
+    });
+    const reconcile = apis.tasks.reconcileTasks as ReturnType<typeof vi.fn>;
+    const readsBefore = reconcile.mock.calls.length;
+
+    let started = false;
+    await act(async () => {
+      started = await board.current.runTask('t1');
+    });
+
+    expect(started).toBe(true);
+    expect(board.current.error).toBeNull();
+    expect(reconcile.mock.calls.length).toBeGreaterThan(readsBefore);
+  });
+
   it('shows main’s reason and starts nothing when the press fails', async () => {
     window.geniro = createPreloadStub();
     window.geniro.startTaskRun = vi.fn(() =>
@@ -1117,8 +1134,7 @@ describe('useBoard', () => {
 
       expect(listTasks.mock.calls.length).toBeGreaterThan(before);
     });
-
- });
+  });
 
   describe('a run announcing a stage move', () => {
     const moved = {
@@ -1279,6 +1295,20 @@ describe('useBoard', () => {
       expect(settle).not.toHaveBeenCalled();
     });
 
+    it('does NOT collect it when the card merely moved', async () => {
+      // A drag writes the column optimistically, before the daemon has
+      // answered — so a card dropped in Done while its agent is still working
+      // reaches this same broadcast. Acting on the column rather than on the
+      // daemon's reason is what would remove a live agent's checkout.
+      await mountWithClient();
+
+      await act(async () => {
+        emit?.({ taskId: 't9', projectId: 'p1', status: 'done' });
+      });
+
+      expect(settle).not.toHaveBeenCalled();
+    });
+
     it('prunes a deleted card’s worktree — on any board, without committing anything', async () => {
       const prune = vi.fn(() => Promise.resolve(true));
       window.geniro.pruneTaskWorktree = prune;
@@ -1297,7 +1327,18 @@ describe('useBoard', () => {
       expect(settle).not.toHaveBeenCalled();
     });
 
- });
+    it('prunes nothing for a card that merely changed', async () => {
+      const prune = vi.fn(() => Promise.resolve(true));
+      window.geniro.pruneTaskWorktree = prune;
+      await mountWithClient();
+
+      await act(async () => {
+        emit?.({ taskId: 't9', projectId: 'p1', status: 'done' });
+      });
+
+      expect(prune).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('the first read of the board failing', () => {
@@ -1396,8 +1437,7 @@ describe('the first read of the board failing', () => {
       expect(board.current.tasksError).toContain('the database is busy');
       expect(board.current.error).toBeNull();
     });
-
- });
+  });
 });
 
 describe('useBoard error text and refresh scope', () => {

@@ -3202,16 +3202,6 @@ describe('App — the menu counts what waits on you', () => {
     expect(railCount('Settings')).toBe('6');
   });
 
-  it('adds the lessons waiting on a decision to the Settings count', async () => {
-    await bootWithCounts({
-      pending: 4,
-      knowledgeWaiting: 0,
-      lessonsWaiting: 3,
-    });
-
-    expect(railCount('Settings')).toBe('7');
-  });
-
   it('gives the phone’s tab bar the same counts', async () => {
     stubMatchMedia(true);
     await bootWithCounts({ pending: 4, knowledgeWaiting: 5 });

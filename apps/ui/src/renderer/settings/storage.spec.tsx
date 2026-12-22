@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppStorageUsage, WorktreeRemoval } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   type StorageArchivedPeriod,
@@ -156,16 +155,6 @@ function dialogText(): string {
   return document.body.querySelector('[role="dialog"]')?.textContent ?? '';
 }
 
-async function unfold(name: string): Promise<void> {
-  const button = rowNamed(name).querySelector<HTMLButtonElement>(
-    'button[aria-expanded]',
-  );
-  if (!button) {
-    throw new Error('nothing to unfold in "' + name + '"');
-  }
-  await act(async () => button.click());
-}
-
 function rowNamedOrNull(name: string): HTMLElement | null {
   return (
     [
@@ -189,16 +178,6 @@ function rowNamed(name: string): HTMLElement {
 function figureOf(name: string): string | null | undefined {
   return rowNamed(name).querySelector('[data-slot="storage-size"]')
     ?.textContent;
-}
-
-function helpOf(name: string): HTMLButtonElement {
-  const button = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="About ' + name + '"]',
-  );
-  if (!button) {
-    throw new Error('no "?" for "' + name + '"');
-  }
-  return button;
 }
 
 function archivedDelete(): HTMLButtonElement {
@@ -304,6 +283,29 @@ describe('Storage', () => {
       storageCleanDto: {
         target: 'archivedChats',
         archivedBefore: THIRTY_DAYS_BACK,
+      },
+    });
+  });
+
+  it('says every archived chat goes when the whole archive is picked', async () => {
+    const api = {
+      getStorageUsage: vi.fn(() => Promise.resolve(usage())),
+      getStorageJob: vi.fn(() => Promise.resolve({ job: null })),
+      cleanStorage: vi.fn(() => Promise.reject(new Error('stop here'))),
+    };
+    await act(async () => root.render(<Storage api={api} remote={false} />));
+    await flush();
+
+    await act(async () => archivedDelete().click());
+    await pickPeriod('All archived');
+
+    expect(dialogText()).toContain('Delete all 778 chats in the archive?');
+    await act(async () => dialogButton('Delete 778 chats').click());
+    await flush();
+    expect(api.cleanStorage).toHaveBeenCalledWith({
+      storageCleanDto: {
+        target: 'archivedChats',
+        archivedBefore: SCANNED_AT,
       },
     });
   });

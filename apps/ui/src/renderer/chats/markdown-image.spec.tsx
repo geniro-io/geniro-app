@@ -72,6 +72,19 @@ describe('an image an agent referenced from its own markdown', () => {
     expect(src()).toBe('data:image/png;base64,AAA');
   });
 
+  it('asks for a RELATIVE reference exactly as written, for the daemon to resolve', async () => {
+    // `a.png` resolves against the app's own origin in a browser, which has
+    // nothing to do with the folder the agent was working in. Only the daemon
+    // knows the run's cwd, so the reference must travel unchanged — a renderer
+    // that "helpfully" absolutized it would have to guess that base.
+    const load = vi.fn(async () => 'data:image/png;base64,BBB');
+
+    await render('![chart](a.png)', load);
+
+    expect(load).toHaveBeenCalledWith('a.png');
+    expect(src()).toBe('data:image/png;base64,BBB');
+  });
+
   it('asks for a percent-encoded path by the name the file really has', async () => {
     // The pipeline hands `src` over percent-encoded, and the daemon reads the
     // path it is given literally — `%20` names no file.
@@ -189,7 +202,6 @@ describe('a markdown image naming a file that is not a picture', () => {
       ['/tmp/plan-pages/dynamic-workflows.html'],
     ]);
   });
-
 });
 
 describe('a chat image takes a line of its own', () => {
@@ -225,7 +237,6 @@ describe('a chat image takes a line of its own', () => {
         ?.textContent,
     ).toBe('spec');
   });
-
 });
 
 describe('a block drawn again with another text', () => {

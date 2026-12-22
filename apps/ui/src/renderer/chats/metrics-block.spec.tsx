@@ -95,4 +95,3 @@ describe('MetricsCard', () => {
     expect(figure.querySelector('[data-slot="metric-delta"]')).toBeNull();
   });
 });
-

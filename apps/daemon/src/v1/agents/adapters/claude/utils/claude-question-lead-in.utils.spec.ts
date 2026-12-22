@@ -135,6 +135,7 @@ describe('ClaudeQuestionLeadIn', () => {
   it.each([
     [600, `«${'x'.repeat(600)}»`],
     [601, `«${'x'.repeat(599)}…»`],
+    [5000, `«${'x'.repeat(599)}…»`],
   ])('quotes a %i-character summary as %s', (length, quoted) => {
     const leadIn = new ClaudeQuestionLeadIn();
     feed(leadIn, reasoning('x'.repeat(length)), askCall(), askRequest());

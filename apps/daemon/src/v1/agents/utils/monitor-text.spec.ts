@@ -12,7 +12,6 @@ import {
   promptNamingRunning,
   type StoppedMonitor,
   stoppedMonitorLine,
-  stoppedMonitorsText,
   wakesOnMonitorProgress,
 } from './monitor-text';
 

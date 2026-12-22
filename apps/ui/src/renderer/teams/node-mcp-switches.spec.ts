@@ -13,11 +13,9 @@ import {
   cliCopiesOf,
   COPY_OF_GENIRO,
   copyRequestOf,
-  copyScopeOfCliServer,
   GROK_MOVED_TWICE_WARNING,
   isAccountConnector,
   loadingServerNames,
-  mcpAllowedWords,
   memberRegistryOf,
   nextMcpAllowed,
   nextMcpDisabled,
@@ -117,7 +115,6 @@ describe('withNodeSwitches', () => {
       target: NOT_IN_PROFILE,
     });
   });
-
 });
 
 describe('nextMcpDisabled', () => {

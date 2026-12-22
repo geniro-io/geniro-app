@@ -5,7 +5,6 @@ import { AgentKind } from '../../runs/runs.types';
 import {
   BOARD_LIST_TASKS_MAX_LIMIT,
   TASK_DESCRIPTION_MAX,
-  TASK_FILES_MAX,
   TASK_PRIORITIES,
   TASK_RUN_CONFIG_FIELDS,
   TASK_STATUSES,

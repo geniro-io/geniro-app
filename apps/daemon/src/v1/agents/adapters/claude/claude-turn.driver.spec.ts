@@ -118,7 +118,7 @@ describe('the model this turn served', () => {
     }
   });
 
-  it.each(['opus', 'opus[1m]', undefined])(
+  it.each(['opus', 'sonnet', 'opus[1m]', undefined])(
     'does not guess an id for requested alias %s',
     (requested) => {
       const events = driverFor(requested).onMessage(
@@ -795,6 +795,16 @@ describe('a question asked after text the API returned only as a summary', () =>
     ]) as { response: string };
 
     expect(sent.response).toMatch(/^Yes\n\n\(Geniro: .*«Plan for the user\.»/);
+  });
+
+  it('leaves the answer untouched after visible text, on answers and response alike', () => {
+    const sent = askAfter([{ type: 'text', text: 'Plan for the user.' }]) as {
+      answers: Record<string, string>;
+      response: string;
+    };
+
+    expect(sent.answers['Is this right?']).toBe('Yes');
+    expect(sent.response).toBe('Yes');
   });
 });
 

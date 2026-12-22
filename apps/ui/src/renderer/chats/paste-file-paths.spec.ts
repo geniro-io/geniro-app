@@ -67,4 +67,11 @@ describe('paste-file-paths', () => {
     ).toBe(false);
     expect(execCommand).not.toHaveBeenCalled();
   });
+
+  it('gives the paste back when the field refused the insertion', () => {
+    execCommand.mockReturnValue(false);
+    expect(insertPastedFilePaths(clipboard([doc('notes.txt')]), resolve)).toBe(
+      false,
+    );
+  });
 });

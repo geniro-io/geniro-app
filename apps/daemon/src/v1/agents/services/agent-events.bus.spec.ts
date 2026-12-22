@@ -122,7 +122,7 @@ describe('AgentEventBus', () => {
     expect(bus.activityOf('r1')).toBe('waiting on 2 sub-agents');
   });
 
-  it.each(['completed', 'cancelled'] as const)(
+  it.each(['completed', 'failed', 'cancelled'] as const)(
     'forgets the phrase once the run is %s, whatever the announce carried',
     (status) => {
       const bus = new AgentEventBus();

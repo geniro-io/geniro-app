@@ -1,34 +1,20 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { FastAction } from '../../shared/contracts';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import type { AgentDisplay } from '../chats/agent-activity';
 import { AgentsTab } from '../chats/agents-panel';
-import { ContextMeter } from '../chats/context-meter';
-import { FastActionsButton } from '../chats/fast-actions-button';
 import { ThreadFindBar } from '../chats/thread-find-bar';
-import { ThreadRequestActions } from '../chats/thread-question-card';
-import { ThreadOpenContext } from '../chats/thread-title';
-import { ThreadCard } from '../command-center/thread-card';
-import { LabelEditor } from '../tasks/label-editor';
-import { TaskLabelRemove } from '../tasks/task-chip';
-import { CopyButton } from './copy-button';
-import { ThreadFoot } from './thread-head';
 import {
   PHONE_TOUCH_CLUSTER_CLASS,
   PHONE_TOUCH_CLUSTER_WRAP_CLASS,
   PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
   PHONE_TOUCH_REACH_TIGHT_CLASS,
 } from './ui/touch-reach';
-import { WarnPill } from './warn-pill';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const NOW = Date.parse('2026-11-17T12:00:00Z');
 
 const render = mountIntoDocument();
 const names = (el: Element | null | undefined): string[] => {
@@ -36,7 +22,6 @@ const names = (el: Element | null | undefined): string[] => {
   return (el as HTMLElement).className.split(/\s+/);
 };
 const REACH = PHONE_TOUCH_REACH_CLASS.split(' ');
-const TALL = PHONE_TOUCH_REACH_TALL_CLASS.split(' ');
 const TIGHT = PHONE_TOUCH_REACH_TIGHT_CLASS.split(' ');
 const CLUSTER = PHONE_TOUCH_CLUSTER_CLASS.split(' ');
 

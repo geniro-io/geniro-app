@@ -45,15 +45,6 @@ const monthTitle = (date: Date): string =>
 const gridTitle = (): string | null =>
   document.querySelector('[role="grid"]')?.getAttribute('aria-label') ?? null;
 
-const navigate = (label: 'Next month' | 'Previous month'): void => {
-  click(document.querySelector(`[aria-label="${label}"]`)!);
-};
-
-const monthButton = (
-  label: 'Next month' | 'Previous month',
-): HTMLButtonElement =>
-  document.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!;
-
 function field(over: {
   value: string;
   min?: string;

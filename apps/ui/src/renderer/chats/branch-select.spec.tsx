@@ -35,9 +35,6 @@ const REPO: GitInfo = {
   worktreeOf: null,
 };
 
-const classes = (el: Element): string[] =>
-  (el.getAttribute('class') ?? '').split(/\s+/).filter(Boolean);
-
 describe('BranchSelect', () => {
   it('renders nothing for a folder that is not a repository', () => {
     const el = render({ ...REPO, isRepo: false, branch: null, branches: [] });

@@ -18,7 +18,6 @@ describe('lateResultSentence', () => {
       'The agent continued with the result of sh.run',
     );
   });
-
 });
 
 describe('LateResultDivider', () => {

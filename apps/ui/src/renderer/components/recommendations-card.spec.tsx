@@ -4,16 +4,12 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  CONTRADICTION_ITEM,
   DUPLICATE_ITEM,
-  EXTERNAL_ITEM,
   HOTSPOTS,
   INSTRUCTION_ITEMS,
-  INSTRUCTION_REVIEW,
   ITEMS,
   LOOK,
   MEMBERS,
-  recommendation,
   SAMPLED_TEAM_STATS,
   SYSTEM_ITEMS,
   SYSTEM_TOOL_ITEM,
@@ -21,12 +17,10 @@ import {
   TEAM_STATS,
   TIMING,
 } from '../__fixtures__/recommendations';
-import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { ProjectRef } from '../projects/use-projects';
 import type { MeasureTextChange } from './recommendation-text-change';
 import { RecommendationsCard, systemOutcomeOf } from './recommendations-card';
-import { CardLayoutProvider } from './transcript-card';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -83,12 +77,6 @@ function populationLine(el: HTMLElement): string {
   );
 }
 
-function projectionRows(el: HTMLElement): string[] {
-  return [...el.querySelectorAll('[data-slot="analysis-projection-row"]')].map(
-    (row) => row.textContent ?? '',
-  );
-}
-
 describe('RecommendationsCard', () => {
   describe('a move', () => {
     const MOVE = [
@@ -140,7 +128,6 @@ describe('RecommendationsCard', () => {
       act(() => tick(el, id).click());
       expect([pressed('K-1'), pressed('P-1')]).toEqual(['false', 'false']);
     });
-
   });
 
   it('locks the checkboxes once an Apply is sent, and queues what has no outcome yet', () => {
@@ -461,7 +448,6 @@ describe('RecommendationsCard', () => {
       expect(projection(el)).toContain('items can overlap');
     },
   );
-
 });
 
 const PROJECTS: ProjectRef[] = [
@@ -495,12 +481,6 @@ function systemCard(
 function splitMain(el: HTMLElement): HTMLButtonElement {
   return el.querySelector<HTMLButtonElement>(
     '[data-slot="split-button"] button',
-  )!;
-}
-
-function splitMenu(el: HTMLElement): HTMLElement {
-  return el.querySelector<HTMLElement>(
-    '[data-slot="split-button"] [data-menu-trigger]',
   )!;
 }
 
@@ -598,7 +578,6 @@ describe('RecommendationsCard with system actions', () => {
       systemRow(el, 'G-2').querySelector('[data-slot="recommendation-filed"]'),
     ).toBeNull();
   });
-
 });
 
 describe('systemOutcomeOf', () => {
@@ -706,7 +685,6 @@ describe('RecommendationsCard: instruction findings', () => {
     el.querySelector<HTMLInputElement>(
       `[data-slot="recommendation-option"][data-option="${option}"] input`,
     )!;
-  const openAll = { isOpen: () => true, toggle: () => undefined };
   const card = (
     over: Partial<React.ComponentProps<typeof RecommendationsCard>> = {},
   ): React.JSX.Element => (

@@ -203,6 +203,4 @@ describe('DebugPanel', () => {
     expect(container.textContent).toContain('third');
     expect(container.textContent).not.toContain('keep me');
   });
-
 });
-

@@ -144,5 +144,4 @@ describe('MemberDisclosureRow', () => {
     const host = mount(<MemberDisclosureRow avatar={null} name="Mira" />);
     expect(host.querySelector('[data-slot="member-run"]')).toBeNull();
   });
-
 });

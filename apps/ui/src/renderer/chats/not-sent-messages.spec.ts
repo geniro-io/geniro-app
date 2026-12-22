@@ -53,6 +53,21 @@ describe('notSentDeliveryIds', () => {
       ['d-2', 'turn already finishing'],
     ]);
   });
+
+  it('ignores an id relayed from the CLI and one an agent row carries', () => {
+    const ids = notSentDeliveryIds([
+      row('message', 'assistant', { text: 'a', deliveryId: 'd-1' }),
+      row('message', 'user', { text: 'b', deliveryId: 'd-2' }),
+      row('system', null, { message: 'x', unsentMessages: ['d-1'] }),
+      row('system', null, {
+        message: 'y',
+        origin: 'cli',
+        unsentMessages: ['d-2'],
+      }),
+    ]);
+
+    expect(ids.size).toBe(0);
+  });
 });
 
 describe('notSentDeliveryIds for call messages', () => {
@@ -103,6 +118,17 @@ describe('callTargetOf', () => {
       callId: 'call-1',
       blockId: thisPass.id,
     });
+  });
+
+  it('answers null for a callee message whose call is not loaded', () => {
+    const message = row(
+      'message',
+      'user',
+      { text: 'use v2', callId: 'call-1', nodeId: 'helper' },
+      9,
+    );
+
+    expect(callTargetOf(message, [])).toBeNull();
   });
 });
 

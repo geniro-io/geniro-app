@@ -409,6 +409,23 @@ describe('listClaudeSessions', () => {
     expect(rows.map((row) => row.title)).toEqual(['fix the build']);
   });
 
+  it('leaves out the session context geniro sent with a prompt', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'claude-sessions-spec-'));
+    roots.push(root);
+    const dir = join(root, 'projects', 'proj');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'context.jsonl'),
+      JSON.stringify(
+        userLine('/tmp/proj', wrapHostContext('fix the build', 'MEMORY INDEX')),
+      ),
+    );
+
+    const rows = await listSessions({ profileDir: root, cwd: null, limit: 10 });
+
+    expect(rows.map((row) => row.title)).toEqual(['fix the build']);
+  });
+
   it('does not take a SYNTHETIC or REPLAYED line as something the user said', async () => {
     // The CLI injects a synthetic line after a compaction and re-appends
     // replayed ones with `isReplay`. Titling a row with either puts words in
@@ -474,6 +491,34 @@ describe('listClaudeSessions', () => {
     const rows = await listSessions({ profileDir: root, cwd: null, limit: 10 });
 
     expect(rows[0]?.title).toBe('why does this fail?');
+  });
+
+  it('does not title a session with the IDE context of a message that is only a picture', async () => {
+    const root = profile([
+      {
+        dir: 'proj',
+        id: 'ide',
+        lines: [
+          ideUserLine('/w', [IDE_OPENED_FILE, IMAGE]),
+          ideUserLine('/w', [IDE_OPENED_FILE, IMAGE, 'see these']),
+        ],
+      },
+    ]);
+
+    const rows = await listSessions({ profileDir: root, cwd: null, limit: 10 });
+
+    expect(rows[0]?.title).toBe('see these');
+  });
+
+  it('titles a session with a message the user typed as nothing but an IDE tag', async () => {
+    const typed = '<ide_selection>x</ide_selection>';
+    const root = profile([
+      { dir: 'proj', id: 'typed', lines: [userLine('/w', typed)] },
+    ]);
+
+    const rows = await listSessions({ profileDir: root, cwd: null, limit: 10 });
+
+    expect(rows[0]?.title).toBe(typed);
   });
 
   it('answers an absent profile with an empty list rather than throwing', async () => {
@@ -1520,6 +1565,7 @@ describe('readClaudeSessionHistory — background commands', () => {
         dropped: 1,
       },
       { limit: 2, calls: [], opens: [], dropped: 2 },
+      { limit: 1, calls: [], opens: [], dropped: 3 },
     ])(
       'keeps only the opens of the calls held under a cap of $limit',
       async ({ limit, calls, opens, dropped }) => {
@@ -1637,6 +1683,15 @@ describe('eachJsonLine', () => {
         'keep-me',
       );
       expect(malformed).toBe(0);
+    });
+
+    it('still flags an unparseable line that carries it', async () => {
+      const { seen, malformed } = await scan(
+        '{"id":"keep-me"}\n{"id":"keep-me",\n',
+        'keep-me',
+      );
+      expect(seen).toEqual([{ id: 'keep-me' }]);
+      expect(malformed).toBe(1);
     });
 
     it('reads every line when the substring would be spelled differently in JSON', async () => {

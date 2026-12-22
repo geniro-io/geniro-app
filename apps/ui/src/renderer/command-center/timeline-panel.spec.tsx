@@ -3,7 +3,6 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { isBusyButton } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   ThreadArchiveContext,
@@ -28,7 +27,6 @@ const openRoot = mountRoots();
 
 const EVENT_AT = new Date('2026-11-17T10:00:00').toISOString();
 const BILLING = { threadRunId: 'run-billing', threadTitle: 'Billing export' };
-const RELEASE = { threadRunId: 'run-release', threadTitle: 'Release notes' };
 
 /** A timeline row whose id is `<kind>:<itemId>`, as the daemon writes it. */
 function eventOf(
@@ -99,12 +97,6 @@ function press(button: HTMLElement): void {
   act(() => {
     button.click();
   });
-}
-
-function shownKinds(el: HTMLElement): string[] {
-  return [
-    ...el.querySelectorAll<HTMLElement>('[data-slot="timeline-event"]'),
-  ].map((row) => row.dataset.kind ?? '');
 }
 
 function rowsOf(el: HTMLElement, kind: TimelineEvent['kind']): HTMLElement[] {
@@ -231,7 +223,6 @@ describe('TimelinePanel — threads and messages', () => {
   });
 });
 
-
 describe('TimelinePanel — answering from the timeline', () => {
   it('draws Reply only on a question or an approval its thread still waits on', () => {
     const el = render({
@@ -316,7 +307,6 @@ describe('TimelinePanel — board card and project', () => {
   });
 });
 
-
 describe('TimelinePanel — archiving a finished thread', () => {
   it('draws Archive on a finished thread the archive context offers, and on no other row', () => {
     const el = render(
@@ -381,7 +371,6 @@ describe('isAnswerable', () => {
   });
 });
 
-
 describe('TimelinePanel — loading and errors', () => {
   it('asks for older events from Load older', () => {
     const onLoadOlder = vi.fn();
@@ -433,4 +422,3 @@ describe('TimelinePanel — loading and errors', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
-

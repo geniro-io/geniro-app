@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { shareCoveredConnection } from './alert-strip';
 import { SideSheet } from './side-sheet';
-import { Dialog } from './ui/dialog';
 import { pushEscapeLayer } from './ui/escape-layers';
 
 (

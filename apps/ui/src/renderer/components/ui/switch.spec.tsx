@@ -81,14 +81,7 @@ function renderSwitch(props: Parameters<typeof Switch>[0]): HTMLElement {
   return track;
 }
 
-const SIZES = ['default', 'sm', 'touch'] as const;
-
 describe('Switch geometry', () => {
-  for (const size of SIZES) {
-    for (const checked of [false, true]) {
-    }
-  }
-
   it('takes the phone’s 40×24 track and 20px knob at the touch size', () => {
     const track = renderSwitch({
       checked: true,

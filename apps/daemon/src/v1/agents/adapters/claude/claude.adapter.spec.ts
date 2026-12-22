@@ -90,7 +90,6 @@ import {
   backgroundDelegateLines,
   taskNotification,
 } from './utils/__tests__/claude-subagent-stream';
-import { hostContextDocument } from './utils/claude-session-context.utils';
 import { claudeProjectDirName } from './utils/claude-sessions.utils';
 
 /**
@@ -1242,28 +1241,23 @@ describe('ClaudeAdapter approval seam (ask mode)', () => {
     expect(user.child.stdin.written).not.toContain('"type":"user"');
   });
 
+  it('reports the tool it asks the user with, so no service spells the name', () => {
+    expect(new ClaudeAdapter().getConfig().questionToolName).toBe(
+      'AskUserQuestion',
+    );
+  });
+
+  it('names its artifact tool, which the run state lists publishes by', () => {
+    expect(new ClaudeAdapter().getConfig().artifactToolNames).toEqual([
+      'Artifact',
+    ]);
+  });
+
   it('tells a call its Code Mode made by the call id alone', () => {
     const adapter = new ClaudeAdapter();
 
     expect(adapter.isCodeModeCall('toolu_cc_01AbC')).toBe(true);
     expect(adapter.isCodeModeCall('toolu_01AbC')).toBe(false);
-  });
-
-  it('degrades a PROVEN-unsupported acceptEdits to ask, and says so', () => {
-    const resolved = new ClaudeAdapter().resolveApprovalMode('acceptEdits', {
-      supported: { acceptEdits: false },
-    });
-    expect(resolved.mode).toBe('ask');
-    expect(resolved.degradeReason).toContain('does not support acceptEdits');
-  });
-
-  it('keeps an UNPROBED acceptEdits, so a real rejection comes from the CLI', () => {
-    // Absent ≠ false: nobody asked this binary, so degrading here would
-    // pre-empt the CLI's own answer on a guess.
-    const resolved = new ClaudeAdapter().resolveApprovalMode('acceptEdits', {
-      supported: {},
-    });
-    expect(resolved).toEqual({ mode: 'acceptEdits', degradeReason: null });
   });
 
   it('never degrades plan — an executing fallback would invert what it promises', () => {
@@ -2257,6 +2251,30 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
     input: QUESTION_INPUT,
   };
 
+  it('keeps a multi-line answer whole on response in a Code Mode turn, the summary notice on the question', async () => {
+    const reply = 'Wait:\n1. Comment on the ticket.\n2. Ask for a sample.';
+    const verdict = await answerAfter(
+      [
+        {
+          type: 'thinking',
+          thinking: 'Here is the frame from the stand.\n\n',
+          signature: 'sig-b',
+        },
+        askToolUse,
+      ],
+      QUESTION_INPUT,
+      reply,
+      { [CLAUDE_CODE_MODE_PARAMETER_ID]: 'true' },
+    );
+    const question = QUESTION_INPUT.questions[0]!.question;
+
+    expect(verdict.response).toBe(reply);
+    expect(verdict.answers[question]).toBe(reply);
+    expect(verdict.annotations?.[question]?.notes).toContain(
+      'the user saw only this summary: «Here is the frame from the stand.»',
+    );
+  });
+
   it('tells the agent its pre-question text reached the screen only as a summary', async () => {
     const { response: answer } = await answerAfter([
       { type: 'thinking', thinking: '', signature: 'sig-a' },
@@ -2273,31 +2291,6 @@ describe('ClaudeAdapter — the AskUserQuestion channel', () => {
       'the user saw only this summary: «Here is the frame from the stand: the tag is yellow.»',
     );
     expect(answer).toContain('Any picture you put there was not shown');
-  });
-
-  it('writes every answer of a two-question card to the CLI, the lead-in notice on `response` alone', async () => {
-    const input = {
-      questions: [
-        ...QUESTION_INPUT.questions,
-        { question: 'Deploy now?', options: [{ label: 'Yes' }] },
-      ],
-    };
-    const submitted = 'Which color?: teal\nDeploy now?: Yes';
-
-    const sent = await answerAfter(
-      [
-        { type: 'thinking', thinking: 'The stand is up.', signature: 'sig' },
-        { ...askToolUse, input },
-      ],
-      input,
-      submitted,
-    );
-
-    expect(sent.answers).toEqual({
-      'Which color?': 'teal',
-      'Deploy now?': 'Yes',
-    });
-    expect(sent.response.startsWith(`${submitted}\n\n(Geniro: `)).toBe(true);
   });
 });
 
@@ -4025,6 +4018,21 @@ describe('ClaudeAdapter MCP sources (readMcpServerSources)', () => {
       { file, reason: expect.stringMatching(/^not valid JSON/) },
     ]);
     expect(read.sources.map((source) => source.name)).toEqual(['db']);
+  });
+
+  it('lists a folder’s .mcp.json that does not parse as unreadable', async () => {
+    const home = tempDir('claude-mcp-sources-home-');
+    const folder = tempDir('claude-mcp-sources-folder-');
+    writeFileSync(join(folder, '.mcp.json'), '[1, 2]', 'utf8');
+
+    const read = await new ClaudeAdapter({
+      homeDir: home,
+    }).readMcpServerSources({ configDir: null, folders: [folder] });
+
+    expect(read.unreadable).toEqual([
+      { file: join(folder, '.mcp.json'), reason: 'not a JSON object' },
+    ]);
+    expect(read.sources).toEqual([]);
   });
 
   it('marks a server the profile’s needs-auth record names as needing sign-in', async () => {

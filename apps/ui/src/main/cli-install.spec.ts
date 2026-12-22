@@ -19,11 +19,7 @@ vi.mock('./process-path', () => ({
   loginShellPathSettled: () => Promise.resolve(),
 }));
 
-import {
-  installCommand,
-  installFailureReason,
-  runCliInstall,
-} from './cli-install';
+import { installCommand, runCliInstall } from './cli-install';
 
 type ExecFileCallback = (
   err: Error | null,
@@ -227,4 +223,3 @@ describe('runCliInstall', () => {
     expect(await third).not.toBe(await first);
   });
 });
-

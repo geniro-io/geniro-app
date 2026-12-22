@@ -64,25 +64,6 @@ const LINEAR = aFound({
   sources: [aSource({ id: 'src-linear' })],
 });
 
-const NOTES = aFound({
-  key: 'k-notes',
-  name: 'notes',
-  destination: 'project',
-  projectId: 'p1',
-  projectName: 'Atlas',
-  sources: [aSource({ id: 'src-notes' })],
-});
-
-const SCRATCH = aFound({
-  key: 'k-scratch',
-  name: 'scratch',
-  kind: 'command',
-  target: 'npx scratch-server',
-  destination: 'no_project',
-  folder: '/Users/me/scratch',
-  sources: [aSource({ id: 'src-scratch', scope: 'project' })],
-});
-
 const SENTRY = aFound({
   key: 'k-sentry',
   name: 'sentry',
@@ -135,13 +116,6 @@ const FIGMA = aFound({
     "Can't be moved: Figma allows only its approved apps. It keeps working in your CLIs.",
 });
 
-const BLOCKED_HELD = aFound({
-  key: 'k-slack',
-  name: 'slack',
-  inGeniro: 'global/slack',
-  blocked:
-    "Can't be moved: Slack allows only its approved apps. It keeps working in your CLIs.",
-});
 function makeApi() {
   return {
     listDiscoveredMcpServers: vi.fn(),
@@ -439,6 +413,34 @@ describe('McpMigrationDialog', () => {
         profiles: PROFILES,
         items: [
           { key: 'k-linear', sources: ['src-linear'], projectId: 'p-web' },
+        ],
+      },
+    });
+  });
+
+  it('keeps every CLI copy on when none is ticked by default, tying them all to the moved server', async () => {
+    const own = aFound({
+      key: 'k-own',
+      name: 'own',
+      signIn: 'oauth',
+      sources: [
+        aSource({ id: 'src-a', ticked: false }),
+        aSource({
+          id: 'src-b',
+          profile: '/Users/me/.claude-work',
+          ticked: false,
+        }),
+      ],
+    });
+    await renderWith([own]);
+
+    await press(buttonIn(cardOf('k-own'), 'Move'));
+
+    expect(movedRequest()).toEqual({
+      mcpMoveRequestDto: {
+        profiles: PROFILES,
+        items: [
+          { key: 'k-own', sources: ['src-a', 'src-b'], keepCopiesOn: true },
         ],
       },
     });

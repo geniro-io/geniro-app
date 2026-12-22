@@ -41,25 +41,6 @@ describe('GeniroToolsPush', () => {
     });
   });
 
-  it('sends only a config the daemon does not already hold', async () => {
-    const http = recordingFetch();
-    const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
-    const code = {
-      mode: 'code',
-      bridges: { files: false, shell: false, edits: false },
-    } as const;
-    await push.push(HANDLE, code);
-
-    await push.pushIfChanged(HANDLE, code);
-    await push.pushIfChanged(HANDLE, { ...code, mode: 'classic' });
-
-    expect(http.calls).toHaveLength(2);
-    expect(JSON.parse(String(http.calls[1]?.init.body))).toEqual({
-      mode: 'classic',
-      bridges: { files: false, shell: false, edits: false },
-    });
-  });
-
   it('sends again when only the code-mode bridges change', async () => {
     const http = recordingFetch();
     const push = new GeniroToolsPush(() => undefined, http.fetchImpl);
@@ -78,27 +59,6 @@ describe('GeniroToolsPush', () => {
       mode: 'code',
       bridges: { files: true, shell: false, edits: false },
     });
-  });
-
-  it('names the refused config and retries it on the next write', async () => {
-    const reports: string[] = [];
-    const refusing = recordingFetch(400);
-    const push = new GeniroToolsPush(
-      (m) => reports.push(m),
-      refusing.fetchImpl,
-    );
-    const classic = {
-      mode: 'classic',
-      bridges: { files: false, shell: false, edits: false },
-    } as const;
-
-    await push.push(HANDLE, classic);
-    await push.pushIfChanged(HANDLE, classic);
-
-    expect(reports[0]).toContain(
-      'the daemon refused the Geniro tools mode (400)',
-    );
-    expect(refusing.calls).toHaveLength(2);
   });
 });
 

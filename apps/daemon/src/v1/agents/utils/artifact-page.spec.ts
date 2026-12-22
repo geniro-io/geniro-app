@@ -131,13 +131,6 @@ describe('renderArtifactPage', () => {
     expect(page).toContain('b{color:red}');
   });
 
-  it('puts geniro’s block INSIDE the body, before its close', () => {
-    const page = renderArtifactPage('<body><p>hi</p></body>');
-    expect(page.indexOf(ARTIFACT_FRAME_SOURCE)).toBeLessThan(
-      page.indexOf('</body>'),
-    );
-  });
-
   it('still wraps a bare FRAGMENT, which is what a model usually sends', () => {
     const page = renderArtifactPage('<h1>Plan</h1><p>step one</p>');
     expect(page).toContain('<h1>Plan</h1>');

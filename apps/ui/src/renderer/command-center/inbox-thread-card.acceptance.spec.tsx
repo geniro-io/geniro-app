@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { boardCard } from '../__fixtures__/board-cards';
-import { questionRequest } from '../__fixtures__/open-requests';
 import { stubPhoneViewport } from '../__tests__/phone-viewport';
 import { pressRowMenuItem, rowMenuLabels } from '../__tests__/row-menu';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
@@ -46,22 +45,6 @@ const HANDLE: DaemonHandle = {
   token: 'launch-token',
   version: '1.0.0',
   startedAt: '2026-11-28T00:00:00.000Z',
-};
-
-const WORKING_THREAD: ThreadIdentity = {
-  title: 'Otter — ship the badge',
-  face: { kind: 'agent', icon: 'terminal', name: 'claude' },
-  pullRequest: {
-    number: 412,
-    state: 'open',
-    url: 'https://github.com/acme/app/pull/412',
-  },
-  status: { attention: 'working', text: 'Working' },
-  agentLabel: 'claude',
-  isTeam: false,
-  boardCard: { identifier: 'WEB-7', title: 'Badge', status: 'todo' },
-  project: 'Web',
-  projectColor: 'teal',
 };
 
 type BoardCardOptions = NonNullable<Parameters<typeof boardCard>[1]>;
@@ -233,24 +216,6 @@ function failedCard(
   };
 }
 
-function page(
-  artifactId: string,
-  kind: string | null,
-  title: string,
-  seq: number,
-): object {
-  return {
-    artifactId,
-    version: 1,
-    title,
-    summary: null,
-    key: `key-${artifactId}`,
-    at: '2026-11-28T10:05:00.000Z',
-    seq,
-    kind,
-  };
-}
-
 describe('the Inbox thread card, as the user meets it', () => {
   it('a decision card shows Needs decision, its summary, what it needs from the user, and exactly one primary button, Reply', async () => {
     const el = await draw(
@@ -393,6 +358,44 @@ describe('the Inbox thread card, as the user meets it', () => {
     });
   });
 
+  it("an open reply box takes the primary Reply's place and closes from its own button, keeping the draft", async () => {
+    const el = await draw(
+      decisionCard(
+        'r-open',
+        'Decide on the ship label.',
+        'The badge is merged.',
+      ),
+      'r-open',
+    );
+
+    act(() => {
+      slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply').click();
+    });
+    const box = slot(el, 'inbox-card-reply-box');
+    expect(el.querySelector('[data-slot="inbox-card-primary"]')).toBeNull();
+    expect(el.querySelector('[data-slot="inbox-card-reply"]')).toBeNull();
+    const field = box.querySelector<HTMLTextAreaElement>('textarea')!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        'value',
+      )!.set!.call(field, 'Half a thought');
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    act(() => {
+      slot(box, 'inbox-card-reply-close').click();
+    });
+    expect(el.querySelector('[data-slot="inbox-card-reply-box"]')).toBeNull();
+    const reply = slot(slot(el, 'inbox-card-primary'), 'inbox-card-reply');
+    act(() => {
+      reply.click();
+    });
+    expect(
+      slot(el, 'inbox-card-reply-box').querySelector('textarea')!.value,
+    ).toBe('Half a thought');
+  });
+
   it('on a phone, the ⋯ trigger of the row is a filled tile as tall as the buttons beside it', async () => {
     stubPhoneViewport();
     const el = await draw(
@@ -453,4 +456,3 @@ describe('the Inbox thread card, as the user meets it', () => {
     ).toHaveLength(0);
   });
 });
-

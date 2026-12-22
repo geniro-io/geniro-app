@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../shared/contracts';
 import {
-  describeLoadFailure,
   ERR_ABORTED,
   flushMainLogs,
   isRealLoadFailure,

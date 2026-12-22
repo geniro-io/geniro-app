@@ -463,5 +463,4 @@ describe('GroupHeader options menu — focus', () => {
 
     expect(document.activeElement?.textContent).toBe('Rename group');
   });
-
 });

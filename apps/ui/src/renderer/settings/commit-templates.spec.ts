@@ -15,6 +15,11 @@ describe('nameTemplateProblem', () => {
     expect(nameTemplateProblem('Geniro agent')).toBeNull();
   });
 
+  it('refuses an empty or blank template', () => {
+    expect(nameTemplateProblem('')).not.toBeNull();
+    expect(nameTemplateProblem('   ')).not.toBeNull();
+  });
+
   it('counts the trimmed text against the 200-character limit', () => {
     expect(nameTemplateProblem(`  ${'a'.repeat(200)}  `)).toBeNull();
     expect(nameTemplateProblem('a'.repeat(201))).toContain('201');
@@ -49,4 +54,11 @@ describe('addressTemplateProblem', () => {
     expect(addressTemplateProblem('@example.com')).not.toBeNull();
   });
 
+  it('refuses an empty template, a long one and a control character', () => {
+    expect(addressTemplateProblem('')).not.toBeNull();
+    expect(addressTemplateProblem(`${'a'.repeat(250)}@example.com`)).toContain(
+      'At most 254',
+    );
+    expect(addressTemplateProblem('{member}@example.com\u0000')).not.toBeNull();
+  });
 });

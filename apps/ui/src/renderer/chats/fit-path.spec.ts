@@ -8,7 +8,6 @@ const within =
     text.length <= chars;
 const ROOT = '/Users/dev/acme/apps/web/src/features/case-workflow/widgets';
 const PANEL = `${ROOT}/case-phase-panel/index.ts`;
-const LIST = `${ROOT}/receipts-list/index.ts`;
 
 describe('fitPath', () => {
   it('leaves what fits as it stands', () => {

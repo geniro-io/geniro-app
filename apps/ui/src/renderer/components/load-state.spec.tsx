@@ -138,7 +138,6 @@ describe('LoadFailed — focus after a successful Retry', () => {
       container.querySelector('[data-slot="card"]'),
     );
   });
-
 });
 
 describe('LoadFailed — focus after a Retry that fails again', () => {
@@ -242,7 +241,6 @@ describe('LoadFailed — focus after a Retry that fails again', () => {
 
     expect(document.activeElement).toBe(elsewhere);
   });
-
 });
 
 describe('DataState', () => {
@@ -307,4 +305,3 @@ describe('DataState', () => {
     expect(view.querySelector('[role="status"]')).toBeNull();
   });
 });
-

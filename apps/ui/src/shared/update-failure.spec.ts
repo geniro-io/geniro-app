@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
-import type { UpdateEnvironment, UpdateFailure, UpdateStep } from './contracts';
+import type { UpdateFailure, UpdateStep } from './contracts';
 import {
   classifyUpdateError,
   isUpdateFailure,
-  manualDownloadUrl,
-  updateFailureAdvice,
-  updateFailureDetails,
   UpdateFailureError,
-  updateFailureHeadline,
 } from './update-failure';
 
 const GB = 1024 ** 3;
@@ -187,6 +183,24 @@ describe('classifyUpdateError', () => {
     ).toMatchObject({ reason: 'disk-full', code: null });
   });
 
+  it('reads a copy macOS refused as no-permission at the stage step', () => {
+    const output =
+      'Command failed: /usr/bin/ditto Geniro.app\nditto: Geniro.app: Operation not permitted';
+
+    expect(
+      classify(Object.assign(new Error(output), { code: 1 }), 'stage'),
+    ).toMatchObject({ reason: 'no-permission', code: null });
+  });
+
+  it('reads a copy onto a read-only volume as not-installable-location', () => {
+    const output =
+      'Command failed: /usr/bin/ditto Geniro.app\nditto: Geniro.app: Read-only file system';
+
+    expect(
+      classify(Object.assign(new Error(output), { code: 1 }), 'stage'),
+    ).toMatchObject({ reason: 'not-installable-location', code: null });
+  });
+
   it.each([
     [
       'checksum-mismatch',
@@ -279,7 +293,22 @@ describe('isUpdateFailure', () => {
     ).toBe(true);
   });
 
+  it.each([
+    ['an unknown reason', { reason: 'bogus' }],
+    ['an unknown step', { step: 'nope' }],
+    ['an error that is not text', { error: 42 }],
+    ['a size that is not a number', { neededBytes: 'lots' }],
+    ['a version that is not text', { fromVersion: null }],
+    ['a time that is not text', { at: 1 }],
+  ])('rejects a value with %s', (_, patch) => {
+    expect(isUpdateFailure({ ...failure(), ...patch })).toBe(false);
+  });
+
   it('rejects a value with no error text', () => {
     expect(isUpdateFailure({ ...failure(), error: undefined })).toBe(false);
+  });
+
+  it.each([null, undefined, 'a string', 7])('rejects %s', (value) => {
+    expect(isUpdateFailure(value)).toBe(false);
   });
 });

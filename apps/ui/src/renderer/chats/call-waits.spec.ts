@@ -156,5 +156,4 @@ describe('memberCallWaits', () => {
 
     expect(waits.get('manager')?.callId).toBe('call-2');
   });
-
 });

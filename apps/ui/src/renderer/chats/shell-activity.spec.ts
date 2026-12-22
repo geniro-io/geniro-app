@@ -145,6 +145,46 @@ describe('shellRuns', () => {
     );
   });
 
+  it('does not read an announcement BURIED in output as a launch either', () => {
+    // The anchor, which earned itself within a day of the fix above: a
+    // `sqlite3` query printing past launch replies, and a `grep` over the CLI
+    // binary, each produced a phantom shell in this very conversation — one of
+    // them carrying the literal handle `${e}`. The announcement is the whole
+    // of what the CLI answers a detached launch with, never something quoted
+    // in the middle of output.
+    const shells = shellRuns([
+      bash('c1', 'sqlite3 geniro.db "select result from items"'),
+      reply('c1', `some earlier output\n${LAUNCHED('bash_9')}\nmore output\n`),
+    ]);
+    expect(shells[0]).toEqual(
+      expect.objectContaining({ background: false, status: 'completed' }),
+    );
+  });
+
+  it('recognises all three of the CLI’s own launch wordings', () => {
+    // One ternary in the shipped binary, three arms — a plain launch, one the
+    // user backgrounded by hand, and one that outran its timeout. The middle
+    // one wraps its id in PARENTHESES, which the old reader captured into the
+    // handle (`bash_7)`), so no later probe could ever match it.
+    for (const [announcement, id] of [
+      [LAUNCHED('bash_1'), 'bash_1'],
+      [BACKGROUNDED_BY_USER('bash_2'), 'bash_2'],
+      [TIMED_OUT_INTO_BACKGROUND('bash_3'), 'bash_3'],
+    ] as const) {
+      const shells = shellRuns([
+        bash('c1', 'pnpm dev'),
+        reply('c1', announcement),
+      ]);
+      expect(shells[0]).toEqual(
+        expect.objectContaining({
+          background: true,
+          handle: id,
+          status: 'running',
+        }),
+      );
+    }
+  });
+
   it('closes a command that ASKED for the background and came back with output', () => {
     // The reply decides BOTH ways, which is what was missing: a call carrying
     // `run_in_background` whose reply is plain output was never detached, so
@@ -178,6 +218,16 @@ describe('shellRuns', () => {
     expect(shells[0]).toEqual(
       expect.objectContaining({ status: 'failed', exitCode: 1 }),
     );
+  });
+
+  it('leaves a background command running while its probe says so', () => {
+    const shells = shellRuns([
+      bash('c1', 'pnpm dev', { run_in_background: true }),
+      reply('c1', LAUNCHED('bash_3')),
+      namedCall('c2', 'BashOutput', { bash_id: 'bash_3' }),
+      namedReply('c2', 'BashOutput', '<status>running</status>\nReady in 1s'),
+    ]);
+    expect(shells[0]?.status).toBe('running');
   });
 
   it('reads a kill as one, and a FAILED kill as no kill at all', () => {
@@ -316,6 +366,18 @@ describe('shellRuns', () => {
     expect(shells[0]?.background).toBe(true);
   });
 
+  it('lets the PROSE handle win, since only a probe can be addressed to it', () => {
+    // The two ids are different namespaces: `shell_info` names the CLI's work
+    // id, while a `BashOutput` probe names the handle the launch announced. The
+    // open only fills a handle nothing else supplied.
+    const shells = shellRuns([
+      bash('c1', 'sleep 240', { run_in_background: true }),
+      item('shell_open', { id: 'c1', workId: 'task-77' }),
+      reply('c1', LAUNCHED('bash_9')),
+    ]);
+    expect(shells[0]?.handle).toBe('bash_9');
+  });
+
   it('marks and never CREATES: an open for a call below the window adds nothing', () => {
     // A launch outside the loaded transcript would otherwise become a command
     // with no name to draw. It is also not an ending, so a foreground command
@@ -328,7 +390,6 @@ describe('shellRuns', () => {
     expect(shells[0]?.id).toBe('c1');
     expect(shells[0]?.background).toBe(false);
   });
-
 });
 
 /** What `Chats` does: fold the window, then group the running ones. */
@@ -424,5 +485,4 @@ describe('shellRuns — a background command this fold did not recognise', () =>
     // for the right reason this time.
     expect(groupRunningShellsOf(items).size).toBe(0);
   });
-
 });

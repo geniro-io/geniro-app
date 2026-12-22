@@ -19,8 +19,6 @@ import {
   type PullRequestRef,
   type PullRequestRefResult,
 } from '../../shared/contracts';
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { aProject } from '../__fixtures__/projects';
 import { RECORDED_NEW_PROPOSAL } from '../__fixtures__/team-proposals';
@@ -30,8 +28,6 @@ import { NO_TOTALS, totals } from '../__tests__/chat-totals';
 import { withHistoryPages } from '../__tests__/history-page';
 import { runtime } from '../__tests__/remote-runtime';
 import { emptyRunState } from '../__tests__/run-state';
-import { pinWholeSecond } from '../__tests__/whole-second';
-import { AgentIdentityContext } from '../agent-identity';
 import type {
   ItemDto as ChatItem,
   ItemKind,
@@ -66,22 +62,16 @@ import {
   createBeforeSendGuards,
 } from './before-send-guards';
 import { BROWSER_PANE_OPEN_KEY } from './browser/browser-pane-store';
-import { CHAT_COLUMN_PX } from './chat-column';
 import type * as chatHeaderModule from './chat-header';
 import type * as chatListItemModule from './chat-list-item';
 import { Chats } from './Chats';
 import { COMPOSER_MAX_LINES } from './composer-card';
-import { PARKED_SEND_TITLE } from './follow-up-delivery';
 import type { HostedThread } from './hosted-thread';
 import type { LiveTextEvent } from './live-text';
-import {
-  AGENTS_PANEL_COLLAPSED_FLAG,
-  revealInspectorTab,
-  setInspectorOpen,
-} from './panel-flags';
+import { AGENTS_PANEL_COLLAPSED_FLAG, setInspectorOpen } from './panel-flags';
 import { forgetReadingPlaces } from './reading-places';
 import { RUN_LIST_PAGE } from './run-list-pages';
-import { FRAME_GESTURE_EVENT, TOUCH_SETTLE_MS } from './scroll-follow';
+import { TOUCH_SETTLE_MS } from './scroll-follow';
 import {
   forgetThread,
   readThreadFlag,
@@ -5297,6 +5287,42 @@ describe('Chats sidebar badges stay honest for runs you are not watching', () =>
     expect(rowStatus(secondRow())).toBe('running');
   });
 
+  it('leaves a parked run parked when a tool announce says nothing about waiting', async () => {
+    // Why `awaiting` is a THREE-state field. An activity announce carries no
+    // opinion about waiting, so it must leave the reading alone; if absent were
+    // read as null, any straggler announce during a parked turn would put the
+    // spinner straight back.
+    api.listChats.mockResolvedValue([
+      run1,
+      {
+        ...run1,
+        id: 'r2',
+        title: 'Second chat',
+        status: 'running',
+        awaiting: 'question',
+      },
+    ]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const secondRow = (): HTMLElement =>
+      [...container.querySelectorAll<HTMLElement>('li[draggable="true"]')].find(
+        (el) => el.textContent?.includes('Second chat'),
+      )!;
+    // Straight from the SNAPSHOT — a window that connected after the transition
+    // has nothing else to read it off, and no event has fired for this run. The
+    // phrase comes with it, which is the half that used to be missing: it was
+    // published as an activity string, and the activity plane is events-only.
+    expect(rowStatus(secondRow())).toBe('needs-input');
+    expect(secondRow().textContent).toContain('needs your answer');
+
+    await act(async () => {
+      emitRunStatus({ runId: 'r2', status: null, activity: 'running Bash' });
+    });
+    expect(rowStatus(secondRow())).toBe('needs-input');
+  });
+
   it('reads a team run the daemon holds after a crash as waiting on the user, not as working', async () => {
     api.listChats.mockResolvedValue([
       run1,
@@ -6664,6 +6690,72 @@ describe('Chats — newest messages of a thread still being read', () => {
     }
   });
 
+  it('says the thread may be behind while the connection is down, and loads what was missed when it returns', async () => {
+    const reads = holdNewerReads();
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    expect(indicator(container)).toBeNull();
+
+    await act(async () => {
+      fireDisconnect();
+    });
+    expect(indicator(container)?.textContent).toContain('Not connected');
+    expect(retryButton(container)).toBeDefined();
+
+    await act(async () => {
+      fireReconnect();
+    });
+    expect(indicator(container)?.textContent).toContain('Loading newest…');
+    await reads.answer([msg(1, 'assistant', 'written while offline')]);
+
+    expect(transcriptText(container)).toContain('written while offline');
+    expect(indicator(container)).toBeNull();
+  });
+
+  it('ends the working state when Retry brings the turn end a drop hid', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, status: 'running' }]);
+    const rows: ChatItem[] = [msg(0, 'user', 'go')];
+    let down = false;
+    api.listRunItems.mockImplementation(
+      ({ afterSeq }: { afterSeq?: number }) =>
+        down
+          ? Promise.reject(new FetchError(new Error('offline'), 'offline'))
+          : Promise.resolve(rows.filter((row) => row.seq > (afterSeq ?? -1))),
+    );
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await flushChats();
+    expect(composerButton(container, 'Stop')).not.toBeNull();
+
+    await act(async () => {
+      fireDisconnect();
+    });
+    rows.push(msg(1, 'assistant', 'all done'), {
+      ...msg(2, 'assistant', ''),
+      id: 'end',
+      kind: 'turn_complete',
+      role: null,
+      payload: {},
+    });
+    api.listChats.mockResolvedValue([{ ...run1, status: 'completed' }]);
+    down = true;
+    await act(async () => {
+      fireReconnect();
+    });
+    await flushChats();
+    down = false;
+    await act(async () => {
+      retryButton(container)?.click();
+    });
+    await flushChats();
+
+    expect(composerButton(container, 'Stop')).toBeNull();
+    expect(indicator(container)).toBeNull();
+  });
+
   it('says the newest are loading in the same pill as Latest, centred in the column', async () => {
     holdNewerReads();
     const { client } = makeClient();
@@ -6702,6 +6794,29 @@ describe('Chats — newest messages of a thread still being read', () => {
 });
 
 describe('Chats reconnect seam', () => {
+  it('waits for room membership before fetching the history snapshot', async () => {
+    let resolveJoin!: () => void;
+    const joined = new Promise<void>((resolve) => {
+      resolveJoin = resolve;
+    });
+    const { client, joinRun } = makeClient();
+    joinRun.mockReturnValueOnce(joined);
+    const container = await mount(client);
+
+    await clickRun(container, 'My chat');
+    expect(api.listRunItems).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveJoin();
+      await joined;
+    });
+    expect(api.listRunItems).toHaveBeenCalledWith({
+      runId: 'r1',
+      limit: HISTORY_PAGE,
+      conversation: 'root',
+    });
+  });
+
   it('does not rebuild the autoscroll observer on every streamed token', async () => {
     // `liveText` is a fresh Map per delta and the daemon coalesces nothing, so
     // keying the observer on it cost a `disconnect()` plus one `observe()` per
@@ -7073,6 +7188,19 @@ describe('Chats reconnect seam', () => {
     expect(container.textContent).not.toContain('half a thou');
   });
 
+  it('ignores a live item addressed to a non-active run', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi')]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const before = container.querySelectorAll('[data-role]').length;
+    await act(async () => {
+      emitItem({ ...msg(5, 'assistant', 'other run'), runId: 'r2' });
+    });
+    expect(container.querySelectorAll('[data-role]')).toHaveLength(before);
+  });
+
   it('replays offline items when a newer live item arrives before reconnect recovery starts', async () => {
     api.listRunItems.mockImplementation(
       ({ afterSeq }: { afterSeq?: number }) => {
@@ -7213,6 +7341,18 @@ describe('Chats reconnect seam', () => {
     // The error belonged to run A, which is no longer active — B must not show it.
     expect(container.textContent).not.toContain('reconnect delta failed for A');
     expect(container.textContent).toContain('B-transcript');
+  });
+
+  it('does not show the working state when an in-flight run already ended on a terminal item', async () => {
+    // status 'running' but the replayed transcript ends on a terminal item → the
+    // derive must NOT re-arm Stop.
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(composerButton(container, 'Send')).not.toBeNull();
+    expect(composerButton(container, 'Stop')).toBeNull();
   });
 
   it('clears the stuck working state when Stop finds nothing in flight (cancelled:false)', async () => {
@@ -8042,6 +8182,44 @@ describe('Chats verdict acknowledgments', () => {
         status: 'expired',
       });
     });
+
+    expect(container.textContent).not.toContain(
+      'expired — it is no longer waiting for an answer',
+    );
+    expect(
+      [...container.querySelectorAll('button')].map(
+        (button) => button.textContent,
+      ),
+    ).toContain('Approve');
+  });
+
+  it('keeps a later run actionable after the active run receives an expired ack with the same request id', async () => {
+    const run2: ChatRun = {
+      ...run1,
+      id: 'r2',
+      title: 'Second chat',
+      status: 'running',
+    };
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.listRunItems.mockImplementation(({ runId }: { runId: string }) =>
+      Promise.resolve([approval(runId, 0, 'shared-request-id')]),
+    );
+    const { client, fireVerdictAck } = makeClient();
+    const container = await mount(client);
+
+    await clickRun(container, 'My chat');
+    await act(async () => {
+      fireVerdictAck({
+        runId: 'r1',
+        requestId: 'shared-request-id',
+        status: 'expired',
+      });
+    });
+    expect(container.textContent).toContain(
+      'expired — it is no longer waiting for an answer',
+    );
+
+    await clickRun(container, 'Second chat');
 
     expect(container.textContent).not.toContain(
       'expired — it is no longer waiting for an answer',
@@ -10533,6 +10711,19 @@ describe('Chats — opening a team run reads its whole-run lists once', () => {
     expect(transcriptOf(container)).toContain('brief');
   });
 
+  it('releases the transcript when the nodes read is refused too', async () => {
+    api.listRunItems.mockResolvedValue(FIRST_PAGE);
+    teamApi.listTeamRunNodes.mockRejectedValueOnce(
+      new Error('daemon GET failed (500)'),
+    );
+    const { client } = makeClient();
+    const container = await openDevTeam(client);
+    await flushChats();
+
+    expect(placeholderOf(container)).toBeNull();
+    expect(transcriptOf(container)).toContain('brief');
+  });
+
   it('keeps a team run’s placeholder up until its run state answers, though its nodes have', async () => {
     api.listRunItems.mockResolvedValue(FIRST_PAGE);
     let answerState: (state: RunStateDto) => void = () => undefined;
@@ -11262,6 +11453,16 @@ describe('Chats composer memory & suggestions', () => {
     expect(await approvalStands(container)).toContain('auto-approve');
   });
 
+  it('ignores a stored mode the daemon does not accept', async () => {
+    // settings.json is a file the user can edit, and the mode vocabulary is
+    // the daemon's — a bad value must not ride into a run's approval setting.
+    stubSettings({ lastApprovalMode: 'yolo' });
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    expect(await approvalStands(container)).toContain('ask');
+  });
+
   /** Type a task into the composer and send it, creating the run. */
   async function sendTask(container: HTMLElement): Promise<void> {
     const textarea = container.querySelector('textarea')!;
@@ -11923,6 +12124,21 @@ describe('Chats composer memory & suggestions', () => {
     });
   });
 
+  it('omits the config directory entirely when the composer names none', async () => {
+    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await sendTask(container);
+
+    // Absent, never `configDir: null`: the create schema has no null arm, and
+    // the CLI's own profile is the default the daemon already applies.
+    expect(api.createChat.mock.calls[0]![0].createChatDto).not.toHaveProperty(
+      'configDir',
+    );
+  });
+
   it('hides the chip — and withholds a remembered directory — on a CLI that has no profile mechanism', async () => {
     // The daemon REFUSES a config directory on such a CLI (an interactive
     // choice is answered, not silently dropped), so a directory left over from
@@ -12195,6 +12411,26 @@ describe('Chats composer memory & suggestions', () => {
     expect(await settingRows(container, 'Effort')).toBeUndefined();
   });
 
+  it('sends no effort at all when the composer is on the CLI default', async () => {
+    // A run that names no level is what makes the daemon omit `--effort`;
+    // sending the sentinel would reach the CLI as an unknown value.
+    stubSettings({ lastEfforts: { claude: 'high' } });
+    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'hello'));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await pickSetting(container, 'Effort', 'default effort');
+    await sendTask(container);
+
+    expect(api.createChat).toHaveBeenCalled();
+    for (const [arg] of api.createChat.mock.calls) {
+      expect(
+        (arg as { createChatDto: object }).createChatDto,
+      ).not.toHaveProperty('effort');
+    }
+  });
+
   it('hides the whole model panel for a team target', async () => {
     // A team's members carry their own settings in its YAML — a composer
     // effort would silently apply to none of them, exactly like the model.
@@ -12276,6 +12512,37 @@ describe('Chats composer memory & suggestions', () => {
     expect(window.geniro.updateSettings).toHaveBeenCalledWith({
       projectFolder: '/beta',
       recentFolders: ['/beta', '/proj', '/alpha'],
+    });
+  });
+
+  it('the folder menu opens the native picker from its Choose folder… row', async () => {
+    runtime.remote = false;
+    onTestFinished(() => {
+      runtime.remote = null;
+    });
+    stubSettings({ recentFolders: ['/proj'] });
+    (
+      window as unknown as {
+        geniro: { pickProjectFolder: ReturnType<typeof vi.fn> };
+      }
+    ).geniro.pickProjectFolder = vi.fn().mockResolvedValue('/picked');
+    const { client } = makeClient();
+    Object.assign(client, { onUsageRecorded: () => () => undefined });
+    const container = await mount(client);
+
+    await clickEl(wherePill(container));
+    await clickEl(panelRowLabelled(container, 'Folder')!);
+    const browse = [
+      ...container.querySelectorAll<HTMLElement>('[role="option"]'),
+    ].find((r) => r.textContent === 'Choose folder…')!;
+    await act(async () => {
+      browse.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(window.geniro.pickProjectFolder).toHaveBeenCalled();
+    expect(window.geniro.updateSettings).toHaveBeenCalledWith({
+      projectFolder: '/picked',
+      recentFolders: ['/picked', '/proj'],
     });
   });
 
@@ -12627,7 +12894,6 @@ describe('Chats composer memory & suggestions', () => {
     );
     expect(teamApi.startTeamRun).not.toHaveBeenCalled();
   });
-
 });
 
 describe('Chats queued messages', () => {
@@ -13466,6 +13732,23 @@ describe('Chats queued messages', () => {
     expect(chipBox.className).toContain('[&>*]:min-w-0');
   });
 
+  it('leaves a plain text paste alone', async () => {
+    // The handler only swallows the event when it carried images; otherwise
+    // the browser's own paste must still land in the textarea.
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    const textarea = container.querySelector('textarea')!;
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { files: [] } });
+    await act(async () => {
+      textarea.dispatchEvent(event);
+    });
+
+    expect(event.defaultPrevented).toBe(false);
+    expect(staged(container)).toHaveLength(0);
+  });
   it('shows a message waiting from another thread above the composer, and delivers it on a press', async () => {
     api.listWaitingMessages.mockResolvedValue([
       {
@@ -13931,6 +14214,121 @@ describe('Chats queued messages', () => {
     );
   });
 
+  it('keeps the command at the head when the retries and rechecks run out, and re-drains on the NEXT terminal item', async () => {
+    // Past the rechecks there is no error and no further trigger from THIS
+    // drain: a turn still running fires it again when it ends. So the message
+    // survives at the head and a LATER ending still delivers it.
+    vi.useFakeTimers();
+    try {
+      agentsApi.listAgentSkills.mockResolvedValue([
+        {
+          name: 'compact',
+          description: 'Compact the conversation',
+          kind: 'command' as const,
+          source: 'geniro' as const,
+        },
+      ]);
+      api.sendChatMessage.mockRejectedValue(
+        new Error('daemon POST failed (409): RUN_BUSY'),
+      );
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      await type(container, '/compact');
+      await clickButton(container, 'Queue');
+
+      await act(async () => {
+        emitItem(terminal(5));
+      });
+      // The whole ladder, every recheck after it, and well past them.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(QUEUED_BUSY_RECHECK_FOR_MS + 20_000);
+      });
+      const spent = api.sendChatMessage.mock.calls.length;
+      expect(spent).toBeGreaterThan(5);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      // …and then it stops rather than retrying for ever.
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(spent);
+
+      // Given up on, and deliberately NOT an error: a turn is by definition
+      // still running, so no banner and the message is still queued.
+      expect(container.textContent).not.toContain('RUN_BUSY');
+      expect(
+        container.querySelector('[aria-label="Queued messages"]')?.textContent,
+      ).toContain('/compact');
+
+      api.sendChatMessage.mockResolvedValueOnce(msg(11, 'user', '/compact'));
+      await act(async () => {
+        emitItem(terminal(6));
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(spent + 1);
+      expect(
+        container.querySelector('[aria-label="Queued messages"]'),
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the RUN_BUSY fallback DELIVERS the message it queued, without waiting for another item', async () => {
+    // The composer believed no turn was running and the daemon disagreed — the
+    // window where a turn's teardown outlives its terminal item. There is no
+    // further item coming, so the kick beside that enqueue is the only thing
+    // that can deliver it. It read the queue off a ref the enqueue had not
+    // reached yet (it syncs in an effect), found the map empty — which on this
+    // path it always is, the message having just failed to send rather than
+    // been queued behind anything — and returned at once.
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    // Settle the run first, so the composer takes the SEND path rather than the
+    // queue-it-because-busy branch above.
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+
+    api.sendChatMessage
+      .mockRejectedValueOnce(new Error('daemon POST failed (409): RUN_BUSY'))
+      .mockResolvedValueOnce(msg(11, 'user', 'squeezed in'));
+    await type(container, 'squeezed in');
+    await clickButton(container, 'Send');
+
+    // Twice: the refused send, then the kicked drain that actually delivers.
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(api.sendChatMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        sendMessageDto: expect.objectContaining({
+          pressTrace: {
+            pressedAt: expect.any(String),
+            decision: 'send',
+            rule: null,
+            drainKicked: false,
+          },
+        }),
+      }),
+    );
+    expect(api.sendChatMessage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        sendMessageDto: expect.objectContaining({
+          pressTrace: {
+            pressedAt: expect.any(String),
+            decision: 'queue',
+            rule: 'run-busy',
+            drainKicked: true,
+          },
+        }),
+      }),
+    );
+    expect(container.textContent).not.toContain('RUN_BUSY');
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
+  });
+
   it('sends what the user wrote FIRST first, never the message typed last', async () => {
     // Reported as "если у меня два сообщения, в кью первым будет доставлено то,
     // которое я написал последним, но должно быть, наоборот, фифа". Stop is the
@@ -14075,6 +14473,33 @@ describe('Chats queued messages', () => {
     expect(
       container.querySelector('[aria-label="Queued messages"]')?.textContent,
     ).toContain('queued question');
+  });
+
+  it('sends by itself, once, what the user wrote while the stopped turn was ending', async () => {
+    api.cancelChat.mockResolvedValue({ cancelled: true });
+    api.sendChatMessage.mockResolvedValue(msg(10, 'user', 'do this instead'));
+    const { client, emitItem, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await clickButton(container, 'Stop');
+
+    await type(container, 'do this instead');
+    await clickButton(container, 'Queue');
+    expect(api.sendChatMessage).not.toHaveBeenCalled();
+
+    await act(async () => {
+      emitItem(cancelled(5));
+      emitRunStatus({ runId: 'r1', status: 'cancelled' });
+    });
+
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    expect(api.sendChatMessage.mock.calls[0]![0].sendMessageDto).toMatchObject({
+      text: 'do this instead',
+      waitForAnswer: true,
+    });
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
   });
 
   it('does not release it on the NEXT visit either, off a cancelled tail', async () => {
@@ -14295,6 +14720,46 @@ describe('Chats queued messages', () => {
     expect(api.sendChatMessage).not.toHaveBeenCalled();
   });
 
+  it('a queued message removed DURING the busy backoff is not delivered anyway', async () => {
+    // The head keeps its Remove control for the whole in-flight window, and the
+    // RUN_BUSY backoff can stretch that to seconds. Removing it there used to
+    // remove the ROW while the retry still went out — the agent received a
+    // message the UI had said was cancelled.
+    vi.useFakeTimers();
+    try {
+      // The shared fixture, not a bare Error: the queue is entered by reading
+      // the daemon's 409, so a message that merely says RUN_BUSY is not what
+      // this path reacts to.
+      api.sendChatMessage.mockRejectedValue(busy());
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      await type(container, 'changed my mind');
+      await clickButton(container, 'Queue');
+      await act(async () => {
+        emitItem(terminal(5));
+      });
+      // The drain's first attempt was refused; the head is now in the backoff.
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Remove queued message 1"]',
+          )!
+          .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      // Let every retry window elapse.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10_000);
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a failed auto-send keeps the message at the queue head with the error', async () => {
     api.sendChatMessage.mockRejectedValue(
       new Error('daemon POST failed (400)'),
@@ -14316,6 +14781,50 @@ describe('Chats queued messages', () => {
     expect(
       container.querySelector('[aria-label="Queued messages"]')?.textContent,
     ).toContain('unlucky');
+  });
+
+  it('retries a RUN_BUSY auto-send — the daemon frees the turn slot a beat after the terminal item', async () => {
+    vi.useFakeTimers();
+    try {
+      // The terminal item races the daemon's claim release: first two sends
+      // hit RUN_BUSY, the third lands.
+      api.sendChatMessage
+        .mockRejectedValueOnce(new Error('daemon POST failed (409): RUN_BUSY'))
+        .mockRejectedValueOnce(new Error('daemon POST failed (409): RUN_BUSY'))
+        .mockResolvedValueOnce(msg(10, 'user', 'delayed'));
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      await type(container, 'delayed');
+      await clickButton(container, 'Queue');
+      await act(async () => {
+        emitItem(terminal(5));
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(3);
+      const ids = api.sendChatMessage.mock.calls.map(
+        ([request]): unknown => request.sendMessageDto.clientMessageId,
+      );
+      expect(ids[0]).toEqual(expect.any(String));
+      expect(new Set(ids).size).toBe(1);
+
+      // Third attempt succeeded: no error line, nothing left queued.
+      expect(container.textContent).not.toContain('RUN_BUSY');
+      expect(
+        container.querySelector('[aria-label="Queued messages"]'),
+      ).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('the queue SURVIVES leaving the transcript and shows again on return', async () => {
@@ -14431,6 +14940,40 @@ describe('Chats queued messages', () => {
     ).toBeNull();
   });
 
+  it('a “send now” the daemon answers only once the team has started says sending… on its row, then clears it, sent once', async () => {
+    let answer!: (item: ChatItem) => void;
+    api.sendChatMessage.mockImplementationOnce(
+      () =>
+        new Promise<ChatItem>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'urgent');
+    await clickButton(container, 'Queue');
+
+    await clickButton(container, 'Send queued message 1 now');
+
+    const strip = (): Element | null =>
+      container.querySelector('[aria-label="Queued messages"]');
+    expect(strip()?.textContent).toContain('sending…');
+    const send = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Send queued message 1 now"]',
+    )!;
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    await clickButton(container, 'Send queued message 1 now');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      answer(msg(10, 'user', 'urgent'));
+    });
+
+    expect(strip()).toBeNull();
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+  });
+
   /** Rewrite the queued row at `position` (1-based) and commit it. */
   const rewriteQueued = async (
     container: HTMLElement,
@@ -14457,6 +15000,53 @@ describe('Chats queued messages', () => {
       );
     });
   };
+
+  it('editing a queued message during the drain’s backoff does NOT send it twice', async () => {
+    // The race the stable id exists for. `dropHead` used to filter by object
+    // IDENTITY while an edit minted a NEW object, so the removal quietly
+    // matched nothing, the message stayed queued, and the next terminal item
+    // sent it a second time. Revert the id keying to `queued !== next` and the
+    // final assertion below fails with a third delivery.
+    //
+    // In the BACKOFF, not mid-POST: while a POST is in the air the row's Edit
+    // is withheld (the test above), so the backoff between two attempts is the
+    // window where an edit can still meet the drain.
+    vi.useFakeTimers();
+    try {
+      api.sendChatMessage
+        .mockRejectedValueOnce(busy())
+        .mockResolvedValue(msg(10, 'user', 'second draft'));
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+
+      await type(container, 'first draft');
+      await clickButton(container, 'Queue');
+
+      // The turn ends: the drain's first attempt is refused, and it backs off.
+      await act(async () => {
+        emitItem(terminal(5));
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+
+      await rewriteQueued(container, 1, 'second draft');
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300);
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+
+      // Removed despite being a different object, so nothing is left to resend.
+      expect(
+        container.querySelector('[aria-label="Queued messages"]'),
+      ).toBeNull();
+      await act(async () => {
+        emitItem(terminal(6));
+      });
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it('a RETRY after an edit sends the edited text, not the snapshot it started with', async () => {
     // The other half of the same race — and the half the id keying CREATED.
@@ -14676,7 +15266,43 @@ describe('Chats queued messages', () => {
         vi.unstubAllGlobals();
       }
     });
+  });
 
+  it('holds a queued message while its agent cannot sign in, says why on its row, and sends it once a sign-in lands', async () => {
+    const reason =
+      'the agent needs a working sign-in — your message goes out once it has one';
+    api.sendChatMessage.mockRejectedValueOnce(
+      new Error(
+        'daemon POST /v1/chats/r1/messages failed (409): ' +
+          JSON.stringify({ code: 'RUN_AWAITS_SIGN_IN', message: reason }),
+      ),
+    );
+    const { client, emitItem, fireSignInsChanged } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    await type(container, 'later');
+    await clickButton(container, 'Queue');
+
+    await act(async () => {
+      emitItem(terminal(5));
+    });
+    expect(
+      container.querySelector('[data-slot="queued-refusal"]')?.textContent,
+    ).toBe(reason);
+    expect(
+      container
+        .querySelector('button[aria-label="Send queued message 1 now"]')
+        ?.getAttribute('aria-disabled'),
+    ).toBe('false');
+
+    api.sendChatMessage.mockResolvedValue(msg(11, 'user', 'later'));
+    await act(async () => {
+      fireSignInsChanged();
+    });
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(
+      container.querySelector('[aria-label="Queued messages"]'),
+    ).toBeNull();
   });
 
   it('holds a queued message back from a card the user has not answered, with no banner', async () => {
@@ -14708,6 +15334,66 @@ describe('Chats queued messages', () => {
     expect(container.textContent).not.toContain('waiting for your answer');
     // Nothing started, so the composer is the idle one again.
     expect(queueText(container)).toContain('waiting for you');
+  });
+
+  it('an older “send now” refusal does not unlock a row whose own send is still in flight', async () => {
+    // Two rows steered in a row: the SECOND press is the current one, and the
+    // first row's POST is still out. When that stale POST comes back refused,
+    // the outcome it records must not replace the live row's — the second
+    // row's inert Send control is the only thing standing between the user and
+    // a second copy of a message already on its way to the agent.
+    let refuseFirst!: (err: unknown) => void;
+    let settleSecond!: (value: unknown) => void;
+    api.sendChatMessage
+      .mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            refuseFirst = reject;
+          }),
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            settleSecond = resolve;
+          }),
+      )
+      // Anything past those two is the duplicate this test exists to catch.
+      .mockResolvedValue(msg(12, 'user', 'beta'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await type(container, 'alpha');
+    await clickButton(container, 'Queue');
+    await type(container, 'beta');
+    await clickButton(container, 'Queue');
+
+    await clickButton(container, 'Send queued message 1 now');
+    await clickButton(container, 'Send queued message 2 now');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+
+    // The FIRST row's POST resolves last, and is refused.
+    await act(async () => {
+      refuseFirst(busy());
+      await Promise.resolve();
+    });
+
+    // A second press on the row whose POST is still out delivers it twice.
+    await clickButton(container, 'Send queued message 2 now');
+    const sentTexts = api.sendChatMessage.mock.calls.map(
+      (call: unknown[]) =>
+        (call[0] as { sendMessageDto: { text: string } }).sendMessageDto.text,
+    );
+    expect(sentTexts.filter((text) => text === 'beta')).toHaveLength(1);
+    // …because the control that should have refused it went live again.
+    const second = container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Send queued message 2 now"]',
+    )!;
+    expect(second.getAttribute('aria-disabled')).toBe('true');
+
+    await act(async () => {
+      settleSecond(msg(11, 'user', 'beta'));
+    });
   });
 
   it('a “send now” the drain was already serving recovers when that drain fails', async () => {
@@ -14762,6 +15448,24 @@ describe('Chats queued messages', () => {
       container.querySelector('[aria-label="Queued messages"]')?.textContent ??
         '',
     ).not.toContain('sending…');
+  });
+
+  it('a “send now” that fails for a REAL reason says so, and keeps the message', async () => {
+    // The opposite of the RUN_BUSY case above: this one the user does need to
+    // know about, and the message must survive so it can be retried.
+    api.sendChatMessage.mockRejectedValueOnce(new Error('daemon unreachable'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await type(container, 'urgent');
+    await clickButton(container, 'Queue');
+    await clickButton(container, 'Send queued message 1 now');
+
+    expect(container.textContent).toContain('daemon unreachable');
+    expect(
+      container.querySelector('[aria-label="Queued messages"]')?.textContent,
+    ).toContain('urgent');
   });
 
   it('a “send now” with no turn running does not leave the chat THINKING when it fails', async () => {
@@ -15842,14 +16546,6 @@ describe('Chats queued messages — a team run', () => {
 });
 
 describe('Chats sidebar list', () => {
-  const wfSummary = {
-    slug: 'review-team',
-    name: 'Review team',
-    description: null,
-    memberCount: 2,
-    updatedAt: 'now',
-  };
-
   it('shows the board card’s identifier as a label on its sidebar row', async () => {
     // Every run fixture in this file carries `taskIdentifier: null`, which
     // renders the same whether or not the prop is still wired through — this
@@ -16491,38 +17187,6 @@ describe('Chats sidebar list', () => {
     expect(
       container.querySelector('[data-slot="chat-header"]')?.textContent,
     ).toContain('My chat');
-  });
-
-  it('offers Archive on the desk and keeps Delete for the archive alone', async () => {
-    // "I wanna archive threads instead of delete, and then i can delete it
-    // from archive" — the one-way door is reached only from the shelf.
-    api.listChats.mockImplementation(
-      (params?: { scope?: string }): Promise<ChatRun[]> =>
-        Promise.resolve(
-          params?.scope === 'archived'
-            ? [{ ...run1, archivedAt: 'then' }]
-            : [run1],
-        ),
-    );
-    const { client } = makeClient();
-    const container = await mount(client);
-
-    expect(rowAction(container, 'Archive My chat')).not.toBeNull();
-    expect(rowAction(container, 'Unarchive My chat')).toBeNull();
-    expect(await rowMenuLabels(container, 'Archive My chat')).not.toContain(
-      'Delete permanently',
-    );
-
-    await pickScope(container, 'Archived only');
-
-    expect(rowAction(container, 'Unarchive My chat')).not.toBeNull();
-    expect(rowAction(container, 'Archive My chat')).toBeNull();
-    // Reached from the archive, and now from the archive's MENU — one more
-    // press from the pointer's resting place than it used to be, which is the
-    // whole of the change to the one-way door.
-    expect(await rowMenuLabels(container, 'Unarchive My chat')).toContain(
-      'Delete permanently',
-    );
   });
 
   it('offers Archive on a TEAM row, and moves its Delete behind the shelf', async () => {
@@ -18005,7 +18669,6 @@ describe('Chats sidebar list', () => {
       ),
     ).toHaveLength(2);
   });
-
 });
 
 describe('Chats skill autocomplete', () => {
@@ -18393,6 +19056,26 @@ describe('Chats follow-up send failure', () => {
     expect(ids[2]).not.toBe(ids[1]);
   });
 
+  it('mints a new message id once the failed text is changed', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    api.sendChatMessage.mockRejectedValue(lostConnection());
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await typeInto(container, 'first try');
+    await act(async () => {
+      composerButton(container, 'Send')?.click();
+    });
+    await typeInto(container, 'first try, edited');
+    await act(async () => {
+      composerButton(container, 'Send')?.click();
+    });
+
+    const ids = sentIds();
+    expect(ids).toHaveLength(2);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
 });
 
 describe('Chats — a send the daemon has not confirmed yet', () => {
@@ -18520,6 +19203,17 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(button(container, 'Sending…')).toBeNull();
   });
 
+  it('leaves what was typed after the press when the message is confirmed', async () => {
+    const container = await openIdleThread();
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'first thing');
+    await press(container, 'Send');
+    await write(container, 'first thing and a second');
+
+    await act(async () => send.land(msg(2, 'user', 'first thing')));
+    expect(box(container).value).toBe('and a second');
+  });
+
   it('keeps the text with a Retry when the answer is lost, and the Retry is the same message', async () => {
     const container = await openIdleThread();
     const send = hold<ChatItem>(api.sendChatMessage);
@@ -18567,6 +19261,31 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     await write(container, 'and now?');
     await press(container, 'Send');
     expect(api.sendChatMessage).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps Stop on a Retry while the turn the lost press started is still running, and queues the next message', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const first = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'are you there');
+    await press(container, 'Send');
+    await act(async () =>
+      emitRunStatus({ runId: 'r1', status: 'running', activity: null }),
+    );
+    await act(async () => first.fail(lost()));
+    expect(button(container, 'Stop')).toBeNull();
+
+    api.sendChatMessage.mockResolvedValueOnce(msg(2, 'user', 'are you there'));
+    await act(async () => retry(container)!.click());
+    expect(box(container).value).toBe('');
+    expect(button(container, 'Stop')).not.toBeNull();
+
+    await write(container, 'and now?');
+    await press(container, 'Queue');
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(queueText(container)).toContain('and now?');
   });
 
   it('sends a Retry straight in while the turn the lost press started still runs, so the message is queued no second time and the next one leaves once', async () => {
@@ -18907,6 +19626,48 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the text when the live copy turns out to be another device’s message', async () => {
+    api.listRunItems.mockImplementation(
+      async ({ afterSeq }: { afterSeq?: number }) =>
+        afterSeq === 1
+          ? [
+              {
+                ...msg(2, 'user', 'go on'),
+                payload: { text: 'go on', clientMessageId: 'from-the-desktop' },
+              },
+            ]
+          : [msg(0, 'user', 'hi'), terminal(1)],
+    );
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    const send = hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'go on');
+    await press(container, 'Send');
+    await act(async () => emitItem(msg(2, 'user', 'go on')));
+    await act(async () => send.fail(lost()));
+    expect(box(container).value).toBe('go on');
+    expect(retry(container)).not.toBeNull();
+  });
+
+  it('keeps the text when another message arrives in the transcript', async () => {
+    api.listRunItems.mockResolvedValue([msg(0, 'user', 'hi'), terminal(1)]);
+    const { client, emitItem } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+    hold<ChatItem>(api.sendChatMessage);
+    await write(container, 'mine');
+    await press(container, 'Send');
+    await act(async () =>
+      emitItem({
+        ...msg(2, 'user', 'mine'),
+        payload: { text: 'mine', clientMessageId: 'from-the-desktop' },
+      }),
+    );
+    expect(box(container).value).toBe('mine');
+    expect(button(container, 'Sending…')).not.toBeNull();
+  });
+
   it('clears a sent message out of its own thread’s draft when it is confirmed after a switch', async () => {
     api.listChats.mockResolvedValue([
       { ...run1, status: 'completed' },
@@ -19047,6 +19808,20 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
     },
   );
 
+  it('asks under a new id once the new chat’s own settings change after a lost press', async () => {
+    const container = await loseFirstPress();
+    api.createChat.mockResolvedValue({
+      ...run1,
+      id: 'r-new',
+      status: 'pending',
+    });
+    await pickMenuRow(container, targetTrigger(container), 'cursor-agent');
+    await press(container, 'Send');
+
+    expect(startedUnder()).toHaveLength(2);
+    expect(startedUnder()[1]).not.toBe(startedUnder()[0]);
+  });
+
   const NOT_TAKEN = {
     'the phone is still offline': new TypeError('Failed to fetch'),
     'the gateway cannot reach the daemon': new Error(
@@ -19085,6 +19860,51 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       const runIds = api.createChat.mock.calls.map(
         ([request]) =>
           (request as { createChatDto: { runId: string } }).createChatDto.runId,
+      );
+      expect(runIds).toHaveLength(failure instanceof TypeError ? 2 : 3);
+      expect(new Set(runIds).size).toBe(1);
+      expect(box(container).value).toBe('');
+    },
+  );
+
+  it.each(Object.entries(NOT_TAKEN))(
+    'keeps a lost team start’s id through a Retry that fails because %s',
+    async (_why, failure) => {
+      teamApi.listTeams.mockResolvedValue([
+        {
+          slug: 'review-team',
+          name: 'Review team',
+          description: null,
+          memberCount: 2,
+          updatedAt: 'now',
+        },
+      ]);
+      const { client } = makeClient();
+      const container = await mount(client);
+      await pickMenuRow(container, targetTrigger(container), 'Review team');
+      await write(container, 'build it');
+      teamApi.startTeamRun.mockRejectedValueOnce(lost());
+      await press(container, 'Start run');
+
+      if (failure instanceof TypeError) {
+        vi.spyOn(window.geniro, 'getGitStamp').mockRejectedValueOnce(failure);
+      } else {
+        teamApi.startTeamRun.mockRejectedValueOnce(failure);
+      }
+      await act(async () => retry(container)!.click());
+      expect(box(container).value).toBe('build it');
+
+      teamApi.startTeamRun.mockResolvedValue({
+        ...run1,
+        id: 'w9',
+        agentKind: null,
+        teamId: 'review-team',
+      });
+      await act(async () => retry(container)!.click());
+
+      const runIds = teamApi.startTeamRun.mock.calls.map(
+        ([request]) =>
+          (request as { runTeamDto: { runId: string } }).runTeamDto.runId,
       );
       expect(runIds).toHaveLength(failure instanceof TypeError ? 2 : 3);
       expect(new Set(runIds).size).toBe(1);
@@ -19213,6 +20033,31 @@ describe('Chats — a send the daemon has not confirmed yet', () => {
       expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps a message whose answer is lost in the box until the opening thread shows its copy', async () => {
+      const page = hold<ChatItem[]>(api.listRunItems);
+      const { client, emitItem } = makeClient();
+      const container = await mount(client);
+      await clickRun(container, 'My chat');
+      const send = hold<ChatItem>(api.sendChatMessage);
+      await write(container, 'are you there');
+      await press(container, 'Send');
+      await act(async () =>
+        emitItem({
+          ...msg(2, 'user', 'are you there'),
+          payload: {
+            text: 'are you there',
+            clientMessageId: messageIds().at(-1),
+          },
+        }),
+      );
+      await act(async () => send.fail(lost()));
+      expect(shownIn(container, 'are you there')).toEqual(['box']);
+      expect(container.textContent).not.toContain('still in the box');
+
+      await act(async () => page.land([msg(0, 'user', 'hi'), terminal(1)]));
+      expect(shownIn(container, 'are you there')).toEqual(['thread']);
+      expect(api.sendChatMessage).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
@@ -20551,6 +21396,22 @@ describe('Chats — what the status badge says the run is doing', () => {
     expect(headerStatus(container)).not.toContain('Needs your approval');
   });
 
+  it('keeps a card the window drew after the state read, which that read could not cover', async () => {
+    const asked = approval('r1', 4, 'req-new');
+    api.listRunItems.mockResolvedValue([asked]);
+    api.readRunState.mockResolvedValue({
+      ...emptyRunState(),
+      throughSeq: 3,
+    });
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    expect(
+      container.querySelector('[data-slot="pinned-request"]'),
+    ).not.toBeNull();
+  });
+
   it('lets the pinned question shrink to a column shorter than its content', async () => {
     api.listRunItems.mockResolvedValue([
       msg(0, 'user', 'hi'),
@@ -21711,7 +22572,6 @@ describe('Chats — every card that waits on the user is pinned', () => {
     );
     expect(headerOf(container)).not.toContain('Needs your');
   });
-
 });
 
 describe('Chats — a screenshot pasted into a question answer', () => {
@@ -23020,19 +23880,6 @@ describe('Chats — the sidebar groups threads into folders', () => {
     });
   }
 
-  /** A menu row by its visible label, inside whichever menu is open. */
-  async function pickMenuRow(
-    container: HTMLElement,
-    label: string,
-  ): Promise<void> {
-    const row = [...container.querySelectorAll('[role="option"]')].find(
-      (option) => option.textContent?.trim().startsWith(label),
-    );
-    await act(async () => {
-      (row as HTMLElement | undefined)?.click();
-    });
-  }
-
   async function openMenu(
     container: HTMLElement,
     label: string,
@@ -23867,6 +24714,58 @@ describe('Chats — a queue in a thread you are not watching', () => {
     expect(composerButton(container, 'Stop')).not.toBeNull();
     expect(container.textContent).not.toContain('disk on fire');
   });
+
+  it('keeps retrying a RUN_BUSY while you read another thread', async () => {
+    // The drain POSTs the instant the settle lands, which can beat the daemon's
+    // own release of the turn slot — hence the backoff. That retry used to
+    // ABORT as soon as the active run was not the one being drained, which for
+    // a background queue is ALWAYS: the one case the backoff exists for could
+    // never survive it, and the message sat there until the chat was opened.
+    api.listChats.mockResolvedValue([run1, run2]);
+    api.sendChatMessage
+      .mockRejectedValueOnce(
+        // The daemon's real envelope — the renderer reads the 409 and the
+        // `code` out of it to tell "a turn is still in flight" from a failure.
+        new Error(
+          'daemon POST /v1/chats/r1/messages failed (409): ' +
+            '{"statusCode":409,"code":"RUN_BUSY",' +
+            '"message":"a turn is already in progress for this run",' +
+            '"fullMessage":"[RUN_BUSY] a turn is already in progress for this run",' +
+            '"fields":[]}',
+        ),
+      )
+      .mockResolvedValue(msg(10, 'user', QUEUED));
+    const { client, emitRunStatus } = makeClient();
+    const container = await mount(client);
+
+    await queueThenLookAway(container);
+    await act(async () => {
+      emitRunStatus({ runId: 'r1', status: 'completed', activity: null });
+    });
+
+    // The first backoff is 300ms of real time — waited out on the observable
+    // rather than a fixed sleep, so this cannot go flaky under load.
+    for (let tick = 0; tick < 60; tick += 1) {
+      if (api.sendChatMessage.mock.calls.length >= 2) {
+        break;
+      }
+      await act(async () => {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 50);
+        });
+      });
+    }
+    expect(api.sendChatMessage).toHaveBeenCalledTimes(2);
+    expect(api.sendChatMessage).toHaveBeenLastCalledWith({
+      runId: 'r1',
+      sendMessageDto: {
+        clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
+        waitForAnswer: true,
+        text: QUEUED,
+      },
+    });
+  });
 });
 
 describe('Chats — a compaction ends on its own row', () => {
@@ -24528,6 +25427,23 @@ describe('Chats — a fast action writes into the composer', () => {
     expect(api.createChat).not.toHaveBeenCalled();
     expect(window.geniro.updateSettings).not.toHaveBeenCalledWith(
       expect.objectContaining({ projectFolder: expect.anything() }),
+    );
+  });
+
+  it('appends to what the user has already typed rather than eating it', async () => {
+    // A button that discards the sentence in progress is a button nobody
+    // presses twice.
+    withActions([action]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    typeInto(composer(container), 'In apps/ui:');
+
+    await act(async () => {
+      actionButtons(container)[0]?.click();
+    });
+
+    expect(composer(container).value).toBe(
+      'In apps/ui:\n\nReview what changed and report findings.',
     );
   });
 
@@ -25979,6 +26895,24 @@ describe('Chats — system chats', () => {
     }
   });
 
+  it('keeps the builder chat when Start over is cancelled', async () => {
+    api.listChats.mockResolvedValue([BUILDER]);
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'Dev Team change');
+
+    await act(async () => {
+      buttonNamed('Start over')!.click();
+    });
+    await act(async () => {
+      buttonNamed('Cancel')!.click();
+    });
+
+    expect(teamApi.startTeamChat).not.toHaveBeenCalled();
+    expect(api.deleteChat).not.toHaveBeenCalled();
+    expect(headerTitle(container)).toBe('Dev Team change');
+  });
+
   describe('on the plain screen, a turn in a system chat waits for its page', () => {
     const RECOMMENDATIONS_CARD = {
       id: 'h-card',
@@ -26073,6 +27007,124 @@ describe('Chats — system chats', () => {
       expect(guard.mock.invocationCallOrder[0]!).toBeLessThan(
         api.sendChatMessage.mock.invocationCallOrder[0]!,
       );
+    });
+
+    it('holds an agent’s button press until the builder page has saved', async () => {
+      const { guards, guard, savePage } = heldPage();
+      api.listChats.mockResolvedValue([BUILDER]);
+      api.readRunState.mockResolvedValue({
+        ...emptyRunState(),
+        actions: [
+          {
+            seq: 5,
+            actionId: 'go-on',
+            memberId: null,
+            conversationId: null,
+            label: 'Go on',
+            once: true,
+            spec: { kind: 'message', text: 'go on' },
+            publisher: {
+              nodeId: null,
+              conversationId: null,
+              callId: null,
+              agentLabel: null,
+            },
+            pending: false,
+          },
+        ],
+      });
+      api.pressChatAction.mockResolvedValue({
+        outcome: {
+          actionSeq: 5,
+          actionId: 'go-on',
+          memberId: null,
+          conversationId: null,
+          state: 'succeeded',
+        },
+      });
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+
+      await act(async () => {
+        container
+          .querySelector<HTMLButtonElement>(
+            '[data-slot="chat-actions"] [data-slot="action-chip"]',
+          )!
+          .click();
+      });
+
+      expect(guard).toHaveBeenCalledTimes(1);
+      expect(api.pressChatAction).not.toHaveBeenCalled();
+      await savePage();
+      expect(api.pressChatAction).toHaveBeenCalledTimes(1);
+      expect(guard.mock.invocationCallOrder[0]!).toBeLessThan(
+        api.pressChatAction.mock.invocationCallOrder[0]!,
+      );
+    });
+
+    it('holds an Apply until the builder page has saved', async () => {
+      const { guards, guard, savePage } = heldPage();
+      api.listChats.mockResolvedValue([BUILDER]);
+      api.listRunItems.mockResolvedValue([RECOMMENDATIONS_CARD]);
+      api.applyRecommendations.mockReset().mockResolvedValue(undefined);
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+      const buttons = (): HTMLButtonElement[] => [
+        ...container.querySelectorAll<HTMLButtonElement>('button'),
+      ];
+
+      await act(async () => {
+        buttons()
+          .find((b) => b.getAttribute('aria-label')?.startsWith('R-1 '))!
+          .click();
+      });
+      await act(async () => {
+        buttons()
+          .find((b) => /^Apply( \d+)? selected$/.test(b.textContent ?? ''))!
+          .click();
+      });
+
+      expect(guard).toHaveBeenCalledTimes(1);
+      expect(api.applyRecommendations).not.toHaveBeenCalled();
+      await savePage();
+      expect(api.applyRecommendations).toHaveBeenCalledWith({
+        runId: 'builder-1',
+        applyRecommendationsDto: expect.objectContaining({
+          cardSeq: 7,
+          ids: ['R-1'],
+        }),
+      });
+    });
+
+    it('holds a Retry until the builder page has saved', async () => {
+      const { guards, guard, savePage } = heldPage();
+      api.listChats.mockResolvedValue([{ ...BUILDER, status: 'failed' }]);
+      api.listRunItems.mockResolvedValue([
+        onBuilder(msg(0, 'user', 'go')),
+        {
+          ...onBuilder(msg(1, 'assistant', '')),
+          kind: 'error',
+          role: null,
+          payload: { message: 'the CLI exited' },
+        },
+      ]);
+      api.retryChat.mockReset().mockResolvedValue(undefined);
+      const { client } = makeClient();
+      const container = await mountOver(client, guards);
+      await clickRun(container, 'Dev Team change');
+
+      await act(async () => {
+        [...container.querySelectorAll('button')]
+          .find((b) => b.textContent?.trim() === 'Retry')!
+          .click();
+      });
+
+      expect(guard).toHaveBeenCalledTimes(1);
+      expect(api.retryChat).not.toHaveBeenCalled();
+      await savePage();
+      expect(api.retryChat).toHaveBeenCalledWith({ runId: 'builder-1' });
     });
 
     it('starts an ordinary chat’s turn with no page to wait for', async () => {
@@ -26431,6 +27483,60 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
     });
   });
 
+  it('holds the NEW-CHAT composer’s Send the same way while its paste is read', async () => {
+    // The landing card is the other door a first message leaves by, with the
+    // same async read in front of it.
+    const reads = holdImageReads();
+    api.createChat.mockResolvedValue({ ...run1, id: 'r-new' });
+    api.sendChatMessage.mockResolvedValue(msg(0, 'user', 'first message'));
+    const { client } = makeClient();
+    const container = await mount(client);
+
+    await type(container, 'first message');
+    await paste(container, [pngFile('shot.png')]);
+    const send = composerButton(container, 'Send')!;
+    expect(send.getAttribute('aria-disabled')).toBe('true');
+    expect(send.title).toContain('Reading the pasted image');
+    await clickButton(container, 'Send');
+    expect(api.createChat).not.toHaveBeenCalled();
+
+    await reads.release();
+    await clickButton(container, 'Send');
+    expect(api.sendChatMessage).toHaveBeenCalledWith({
+      runId: 'r-new',
+      sendMessageDto: {
+        clientMessageId: expect.any(String),
+        pressTrace: expect.any(Object),
+        text: 'first message',
+        images: [{ mediaType: 'image/png', data: READ_BASE64 }],
+      },
+    });
+  });
+
+  it('lands an image still being read when the thread is switched in ITS thread, never the one on screen', async () => {
+    // One stage serves every thread's draft in turn, and the read outlived the
+    // switch: the screenshot turned up staged in the other conversation — the
+    // one it could then be sent from.
+    const reads = holdImageReads();
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await paste(container, [pngFile('shot.png')]);
+    await clickRun(container, 'Second chat');
+    // This thread's Send is not held for another thread's read.
+    await type(container, 'hello');
+    expect(
+      composerButton(container, 'Send')!.getAttribute('aria-disabled'),
+    ).toBe('false');
+
+    await reads.release();
+    expect(staged(container)).toHaveLength(0);
+
+    await clickRun(container, 'My chat');
+    expect(staged(container)).toHaveLength(1);
+  });
+
   it('parks no more images in an off-screen draft than one message can carry', async () => {
     // The cap the live stage enforces, where nothing on screen can say so: the
     // daemon refuses a message over it whole, so a ninth image parked here
@@ -26516,6 +27622,23 @@ describe('Chats — a send and a paste that outlive a thread switch', () => {
 
     // …and every part of it back in the thread it was written in.
     await clickRun(container, 'My chat');
+    expect(composerText(container)).toBe('look at this');
+    expect(staged(container)).toHaveLength(1);
+  });
+
+  it('keeps a follow-up that fails in the SAME thread on screen, image included, with the error', async () => {
+    const reads = holdImageReads();
+    api.sendChatMessage.mockRejectedValueOnce(new Error('daemon unreachable'));
+    const { client } = makeClient();
+    const container = await mount(client);
+    await clickRun(container, 'My chat');
+
+    await paste(container, [pngFile('shot.png')]);
+    await reads.release();
+    await type(container, 'look at this');
+    await clickButton(container, 'Send');
+
+    expect(container.textContent).toContain('daemon unreachable');
     expect(composerText(container)).toBe('look at this');
     expect(staged(container)).toHaveLength(1);
   });
@@ -27743,7 +28866,6 @@ describe('Chats — Claude Code shortcuts', () => {
   }
 
   const NEXT = { code: 'BracketRight', metaKey: true, shiftKey: true };
-  const PREVIOUS = { code: 'BracketLeft', metaKey: true, shiftKey: true };
 
   it('⇧⌘] and ⌃Tab open the next thread in the sidebar, wrapping at the end', async () => {
     const { container, seen } = await mountTracked();

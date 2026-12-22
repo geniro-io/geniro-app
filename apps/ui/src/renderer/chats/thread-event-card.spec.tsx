@@ -51,8 +51,6 @@ const PELICAN: ThreadIdentity = {
   projectColor: 'teal',
 };
 
-const IDENTITIES = new Map([['r-pelican', PELICAN]]);
-
 const DONE_IDENTITIES = new Map([
   ['r-pelican', { ...PELICAN, status: { attention: 'done', text: 'Done' } }],
 ] as const);
@@ -186,7 +184,6 @@ describe('ThreadEventCard', () => {
       }
     });
   });
-
 });
 
 describe('ThreadEventRow', () => {
@@ -357,9 +354,6 @@ describe('ThreadEventRow', () => {
 });
 
 describe('ThreadEventCard — the manager chat footer and links', () => {
-  const ADDRESS =
-    'https://docs.example.com/atlas/crawler/queue-design/revision-four/retry-budget-and-backoff-table';
-
   function drawDone(
     text: string | null,
     popOut: ((runId: string) => void) | null = vi.fn(),
@@ -405,16 +399,6 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
       );
   }
 
-  function addressLink(el: HTMLElement): HTMLAnchorElement {
-    const link = [...el.querySelectorAll<HTMLAnchorElement>('a')].find(
-      (anchor) => anchor.getAttribute('href') === ADDRESS,
-    );
-    if (link === undefined) {
-      throw new Error('no link to the address');
-    }
-    return link;
-  }
-
   describe('on a phone', () => {
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -437,21 +421,6 @@ describe('ThreadEventCard — the manager chat footer and links', () => {
 });
 
 describe("ThreadEventCard — a finished thread drawn as the graph's card", () => {
-  const CREW: ThreadIdentity = {
-    ...PELICAN,
-    face: {
-      kind: 'team',
-      total: 4,
-      people: [
-        { key: 'lead', name: 'Lead' },
-        { key: 'senior', name: 'Senior Engineer' },
-        { key: 'qa', name: 'QA' },
-      ],
-    },
-    isTeam: true,
-    agentLabel: 'Dev Team',
-  };
-
   it('puts the time it finished and its actions in a foot, Archive worded with its icon', () => {
     const el = render(
       <ThreadDoneDismissalsContext.Provider
@@ -502,9 +471,6 @@ describe("ThreadEventCard — a finished thread drawn as the graph's card", () =
 });
 
 describe('ThreadEventCard — archive', () => {
-  const ARCHIVE_CONTROLS =
-    '[data-slot="thread-head-archive"], [data-slot="thread-event-archive"], [data-slot="thread-event-unarchive"]';
-
   it('draws the Archive button on a finished thread only, and archives its thread from it', () => {
     const archive = vi.fn();
     const archiveOf = vi.fn<ThreadArchiveOf>(() => archive);
@@ -887,5 +853,4 @@ describe('ThreadEventCard — archived Done card', () => {
     act(() => slot(el, 'thread-event-unarchive')!.click());
     expect(unarchive).toHaveBeenCalledTimes(1);
   });
-
 });

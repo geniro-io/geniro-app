@@ -323,5 +323,4 @@ describe('a long timeline', () => {
     expect(showAll()?.textContent).toBe('Show fewer');
     expect(readThreadFlag('run-1', 'timeline:all')).toBe(true);
   });
-
 });

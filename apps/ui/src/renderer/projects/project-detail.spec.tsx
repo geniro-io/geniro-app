@@ -302,13 +302,6 @@ describe('ProjectDetail · commit marking', () => {
     return found;
   }
 
-  function groupText(): string {
-    return (
-      document.body.querySelector('section[aria-label="Commit marking"]')
-        ?.textContent ?? ''
-    );
-  }
-
   it('writes the picked mode through the project’s update', async () => {
     const updateProject = vi.fn().mockResolvedValue({});
     await renderWith(aProject({ id: 'p1' }), 'coauthor', updateProject);

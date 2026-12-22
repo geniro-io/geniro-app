@@ -400,6 +400,32 @@ describe('AgentMcpService.list', () => {
     expect(listMcpServers).toHaveBeenCalledTimes(1);
   });
 
+  it('does NOT serve one config directory’s rows for another', async () => {
+    // The configDir half of the key, and the whole reason the dimension
+    // exists: two team members pointed at different plugin directories are
+    // MEANT to differ, so sharing a cache entry would show one member's tools
+    // under the other's name — wrong, not merely stale.
+    const cwd = realDir();
+    const pluginA = realDir();
+    const pluginB = realDir();
+    const { service, listMcpServers } = harness((input) =>
+      Promise.resolve([
+        server(input.configDir === pluginA ? 'from-a' : 'from-b'),
+      ]),
+    );
+
+    const a = await service.list(AgentKind.Claude, cwd, {
+      configDir: pluginA,
+    });
+    const b = await service.list(AgentKind.Claude, cwd, {
+      configDir: pluginB,
+    });
+
+    expect(a.servers.map((s) => s.name)).toEqual(['from-a']);
+    expect(b.servers.map((s) => s.name)).toEqual(['from-b']);
+    expect(listMcpServers).toHaveBeenCalledTimes(2);
+  });
+
   it('does NOT serve a plugin-less listing for one carrying a plugin', async () => {
     // The absent case specifically: `undefined` and a real path must not
     // collapse onto one key, or the inspector's first member would poison the
@@ -491,6 +517,54 @@ describe('AgentMcpService.list', () => {
 
     expect(a.servers.map((s) => s.name)).toEqual(['from-a']);
     expect(b.servers.map((s) => s.name)).toEqual(['from-b']);
+    expect(listMcpServers).toHaveBeenCalledTimes(2);
+  });
+
+  it('does NOT serve one agent’s rows for another agent', async () => {
+    const cwd = realDir();
+    const seen: AgentKind[] = [];
+    const listMcpServers = vi.fn(() =>
+      Promise.resolve({ ok: true as const, servers: [server('x')] }),
+    );
+    const registry = {
+      for: (kind: AgentKind) => {
+        seen.push(kind);
+        return {
+          listMcpServers,
+          getConfig: () => ({
+            mcp: {
+              listingUnavailableReason: null,
+              toggleUnavailableReason: null,
+              notInToggleableScopeReason: 'not a project server',
+              userDisabledReason: 'you switched it off yourself',
+            },
+          }),
+          readMcpFolderFacts: () =>
+            Promise.resolve({
+              disabled: [],
+              lockedOff: [],
+              origins: {},
+              interactiveOnlyNote: null,
+              plugins: [],
+            }),
+        } as unknown as AgentAdapter;
+      },
+    } as unknown as AgentAdapterRegistry;
+    const service = new AgentMcpService(
+      registry,
+      new ProcessRegistry(),
+      new AgentVersionService(),
+      emptyHarvest(),
+      new AgentSessionRegistry(),
+      {
+        resolveVersionFn: () => Promise.resolve('1'),
+      },
+    );
+
+    await service.list(AgentKind.Claude, cwd);
+    await service.list(AgentKind.CursorAgent, cwd);
+
+    expect(seen).toEqual([AgentKind.Claude, AgentKind.CursorAgent]);
     expect(listMcpServers).toHaveBeenCalledTimes(2);
   });
 
@@ -1620,6 +1694,23 @@ describe('AgentMcpService.setEnabled', () => {
       disabled: true,
       toggleUnavailableReason: null,
     });
+  });
+
+  it('switches it back on', async () => {
+    const cwd = realDir();
+    const { service } = harness(() => Promise.resolve([server('proj')]), {
+      facts: nothingOff,
+    });
+    await service.setEnabled(AgentKind.Claude, cwd, 'proj', false);
+
+    const listing = await service.setEnabled(
+      AgentKind.Claude,
+      cwd,
+      'proj',
+      true,
+    );
+
+    expect(listing.servers[0]?.disabled).toBe(false);
   });
 
   it('reports a failed write as a refusal instead of a silent success', async () => {
@@ -3346,7 +3437,6 @@ describe('AgentMcpService — account connectors a turn did not load', () => {
     expect(first.missing).toEqual(['claude.ai Slack']);
     expect(second.missing).toEqual([]);
   });
-
 });
 
 describe('AgentMcpService — repeated turn reports of the same missing server', () => {

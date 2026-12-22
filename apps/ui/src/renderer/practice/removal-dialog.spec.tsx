@@ -331,7 +331,6 @@ describe('useSampleRemoval', () => {
     );
     expect(button(document.body, 'Remove sample items').disabled).toBe(true);
   });
-
 });
 
 const LEFT_EMPTY: RemovalPlan = { ...LEFT, folder: null };

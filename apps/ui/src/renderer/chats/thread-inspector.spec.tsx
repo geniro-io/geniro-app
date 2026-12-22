@@ -222,6 +222,15 @@ describe('ThreadInspector tabs', () => {
     ).toContain('2 of 3 goals achieved');
   });
 
+  it('goes back to the thread through the page’s back control', () => {
+    const onClose = vi.fn();
+    const el = render(inspector({ placement: 'page', onClose }));
+
+    expect(el.querySelector('[data-placement="page"]')).not.toBeNull();
+    click(el.querySelector('button[aria-label="Back to the thread"]'));
+
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('the Pull requests tab', () => {
@@ -372,5 +381,4 @@ describe('ThreadInspector Plugins tab', () => {
     expect(mark!.getAttribute('class')).not.toContain('text-destructive');
     expect(tab.textContent).toContain('1 waits for review, 1 failed');
   });
-
 });

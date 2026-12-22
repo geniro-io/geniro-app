@@ -177,4 +177,15 @@ describe('updateStatusText', () => {
       `The update could not be installed: this copy of Geniro cannot replace itself — update with: ${UPDATE_COMMAND}`,
     );
   });
+
+  it('does not call this build the newest while the last check failed', () => {
+    expect(
+      updateStatusText(
+        updateState({
+          phase: 'up-to-date',
+          lastFailure: { ...DOWNLOAD_FAILURE, step: 'check' },
+        }),
+      ),
+    ).toBe('Last check failed (v1.2.3).');
+  });
 });

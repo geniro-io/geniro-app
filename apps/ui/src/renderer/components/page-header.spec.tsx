@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { PAGE_BODY_SCROLL, PageHeader } from './page-header';
+import { PageHeader } from './page-header';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -128,5 +128,4 @@ describe('PageHeader', () => {
       vi.unstubAllGlobals();
     }
   });
-
 });

@@ -115,17 +115,6 @@ function problemLine(): HTMLElement {
   return line;
 }
 
-function factValue(label: string): HTMLElement {
-  const term = [...document.querySelectorAll<HTMLElement>('dt')].find(
-    (dt) => dt.textContent === label,
-  );
-  const value = term?.nextElementSibling;
-  if (!(value instanceof HTMLElement)) {
-    throw new Error(`no fact ${label}`);
-  }
-  return value;
-}
-
 function groupNamed(title: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(
     `[data-slot="settings-group"][aria-label="${title}"]`,
@@ -249,7 +238,6 @@ describe('McpServerDetails', () => {
     );
   });
 
-
   it('lists the one copy that is on under Loaded twice, switched off with one press', () => {
     const claude = copy('claude', null, true);
     const server = aServer({
@@ -344,7 +332,6 @@ describe('McpServerDetails', () => {
       true,
     );
   });
-
 });
 
 describe('McpServerDetails — edit and move', () => {

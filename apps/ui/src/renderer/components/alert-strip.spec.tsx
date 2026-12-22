@@ -10,12 +10,8 @@ import {
   connectFailureReason,
   CONNECTION_STARTING,
   MAC_NOT_ANSWERING,
-  SERVICE_NOT_ANSWERING,
-  SERVICE_NOT_ANSWERING_ON_MAC,
   SERVICE_STUCK,
-  socketFailureReason,
 } from './alert-strip';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -86,7 +82,6 @@ describe('AlertStrip', () => {
   const onOpenProcesses = vi.fn();
   const onStop = vi.fn();
   const onDismiss = vi.fn();
-  const onOpenStorage = vi.fn();
 
   function render(props: Partial<Props> = {}): void {
     act(() =>

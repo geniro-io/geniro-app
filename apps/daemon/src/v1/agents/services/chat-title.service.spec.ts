@@ -598,6 +598,25 @@ describe('ChatTitleService', () => {
     expect(retitle).not.toHaveBeenCalled();
   });
 
+  it('stops re-asking once the agent has named the chat', async () => {
+    const { settle, readSessionTitle, generateTitle, retitle } = build({
+      run: { title: 'Fix Conflicts Worktree' },
+      nativeTitle: 'Fix Conflicts Worktree',
+      firstUserMessageText: 'look at the merge conflicts',
+    });
+
+    await settle();
+    await settle();
+
+    // A title that is not what this service would derive is not this service's
+    // to replace — the agent's own name reads exactly like the user's own — so
+    // it neither writes nor spends anything asking, on this turn or any later
+    // one. That check comes first precisely so asking is not spent to find out.
+    expect(retitle).not.toHaveBeenCalled();
+    expect(readSessionTitle).not.toHaveBeenCalled();
+    expect(generateTitle).not.toHaveBeenCalled();
+  });
+
   it('forgets a deleted run rather than holding its counter forever', async () => {
     // The per-run map outlives the operation that writes it, so it needs its
     // own teardown — a map cleared only at the next turn's start is exactly the
@@ -1259,6 +1278,21 @@ describe('a chat whose user has said nothing in words (an image pasted alone)', 
       null,
       expect.anything(),
     );
+  });
+
+  it('never asks over a title the user gave a chat that opened with an image', async () => {
+    const { assistantMessage, retitle, generateTitle } = build({
+      run: { title: 'My rename', agentKind: AgentKind.Claude },
+      firstUserMessageText: null,
+      firstAssistantMessageText: 'Reading the screenshot you sent.',
+      nativeTitle: null,
+      generatedTitle: 'Review screenshot defects',
+    });
+
+    await assistantMessage();
+
+    expect(generateTitle).not.toHaveBeenCalled();
+    expect(retitle).not.toHaveBeenCalled();
   });
 
   it('does not ask on the user’s own message, which only derives', async () => {

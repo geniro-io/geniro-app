@@ -76,7 +76,9 @@ describe('ContextWindowStore — what it remembers', () => {
 describe('ContextWindowStore — what it refuses to remember', () => {
   it.each([
     ['zero', 0],
+    ['negative', -1],
     ['NaN', Number.NaN],
+    ['Infinity', Number.POSITIVE_INFINITY],
   ])('rejects a %s window rather than storing it', (_label, window) => {
     // Consumers read this as "the window" and DIVIDE by it. A zero reaching a
     // consumer puts "Context Infinity% full" in the accessible name.
@@ -141,6 +143,11 @@ describe('ContextWindowStore — a file it cannot trust', () => {
 
   it('degrades to knowing nothing when the file is malformed', () => {
     writeFileSync(file, '{not json at all', 'utf8');
+    expect(new ContextWindowStore({ file }).get(AGENT, MODEL)).toBeNull();
+  });
+
+  it('degrades to knowing nothing when the root is not an object', () => {
+    writeFileSync(file, '"a string"', 'utf8');
     expect(new ContextWindowStore({ file }).get(AGENT, MODEL)).toBeNull();
   });
 

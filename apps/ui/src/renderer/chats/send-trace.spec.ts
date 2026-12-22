@@ -6,7 +6,6 @@ import {
   daemonSendTracer,
   pressTraceOf,
   runBusyTraceOf,
-  SEND_TRACE_LIMIT,
   SEND_TRACE_TTL_MS,
   type SendTracer,
 } from './send-trace';
@@ -193,7 +192,6 @@ describe('createSendTracer', () => {
 
     expect(painted(h)).toEqual([]);
   });
-
 });
 
 describe('daemonSendTracer', () => {

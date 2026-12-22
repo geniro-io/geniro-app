@@ -8,11 +8,9 @@ import {
   type CardBand,
   type CardSize,
   DEFAULT_CARD_SIZE,
-  MAX_REMEMBERED_CARD_SIZES,
   type OpenCards,
   readCardSizes,
   useOpenCards,
-  withCardSize,
 } from './open-cards';
 
 (
@@ -28,7 +26,6 @@ const OTHER_BAND: CardBand = {
   lastAt: '2026-11-17T11:00:00.000Z',
 };
 const SIZE: CardSize = { width: 500, height: 300 };
-const OTHER_SIZE: CardSize = { width: 380, height: 240 };
 
 let latest: OpenCards;
 let root: Root;
@@ -148,4 +145,3 @@ describe('useOpenCards — card sizes', () => {
     expect(readCardSizes()).toEqual({});
   });
 });
-

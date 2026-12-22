@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { MILESTONE_TEXT_MAX_CHARS } from '../../../agents/chat.types';
-import { milestoneResultText, readMilestone } from './milestone.reader';
+import { readMilestone } from './milestone.reader';
 
 describe('readMilestone', () => {
   it('reads a step onto one line, kind progress by default', () => {
@@ -41,4 +41,3 @@ describe('readMilestone', () => {
     expect(readMilestone({ text: 'x', summary: 'y' })).toHaveProperty('error');
   });
 });
-

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { readTerminalFont, readTerminalTheme } from './terminal-theme';
+import { readTerminalTheme } from './terminal-theme';
 
 afterEach(() => {
   document.documentElement.removeAttribute('style');
@@ -32,4 +32,3 @@ describe('readTerminalTheme', () => {
     });
   });
 });
-

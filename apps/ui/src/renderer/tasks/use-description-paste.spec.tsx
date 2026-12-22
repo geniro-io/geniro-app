@@ -7,9 +7,7 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type { DaemonApis } from '../daemon-api';
 import {
-  referencesStagedImage,
   resolveStagedImage,
-  stripStagedImages,
   useDescriptionPaste,
   useStagedDescriptionPaste,
 } from './use-description-paste';
@@ -252,6 +250,16 @@ describe('useDescriptionPaste', () => {
     expect(harness.state().error).toContain('/u/a.png');
   });
 
+  it('leaves a plain TEXT paste to the browser', () => {
+    const api = {
+      addTaskAttachment: vi.fn(),
+    } as unknown as DaemonApis['tasks'];
+    const harness = mount(api);
+
+    expect(harness.paste(clipboard(null)).defaultPrevented).toBe(false);
+    expect(api.addTaskAttachment).not.toHaveBeenCalled();
+  });
+
   it('writes a NON-image file as its own path, uploading nothing', () => {
     // That file already IS a path, and the agent reading the description can
     // open it — the composer's own rule.
@@ -298,7 +306,6 @@ describe('staged picture references', () => {
       'Before\n![Pasted image](staged-image:1)\nmiddle  after',
     );
   });
-
 });
 
 /**

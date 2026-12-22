@@ -12,8 +12,10 @@ describe('claudeMcpServerSegment — the CLI’s own normalizer', () => {
   // Each pair is a server name and the tool-name segment claude 2.1.284
   // printed for it in `system/init`.
   it.each([
+    ['codegraph', 'codegraph'],
     ['plugin:playwright:playwright', 'plugin_playwright_playwright'],
     ['claude.ai Booking.com', 'claude_ai_Booking_com'],
+    ['claude.ai Google Calendar', 'claude_ai_Google_Calendar'],
     ['my-server_2', 'my-server_2'],
   ])('%s → %s', (server, segment) => {
     expect(claudeMcpServerSegment(server)).toBe(segment);

@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { WHOLE_SECOND } from '../__tests__/whole-second';
 import type { ShellRun } from './shell-activity';
 import { ShellOutputDialog } from './shell-output-dialog';
 

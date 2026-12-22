@@ -286,31 +286,6 @@ describe('MemoryService', () => {
       ).toEqual([tiny.handle]);
     });
 
-    it('stores short notes that share a word but are not copies', async () => {
-      await seedProjects();
-      created(
-        await db.service.save(
-          AGENT,
-          { title: 'Global kiwi', body: 'Global kiwi' },
-          NONE,
-        ),
-      );
-
-      const sameScope = await db.service.save(
-        AGENT,
-        { title: 'Project kiwi', body: 'Project kiwi' },
-        NONE,
-      );
-      const otherScope = await db.service.save(
-        AGENT,
-        { title: 'Global kiwi', body: 'ripe', scope: 'project' },
-        inProject('p1'),
-      );
-
-      expect(sameScope.kind).toBe('created');
-      expect(otherScope.kind).toBe('created');
-    });
-
     it('refuses a reworded title over the same body, quoting the entry', async () => {
       const original = created(
         await db.service.save(

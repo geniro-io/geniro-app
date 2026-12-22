@@ -112,12 +112,6 @@ function draw(
   );
 }
 
-const rowTexts = (): string[] =>
-  [
-    ...container.querySelectorAll(
-      '[data-slot="sign-ins-row"] [data-slot="row-text"]',
-    ),
-  ].map((node) => node.textContent ?? '');
 const logInButtons = (): HTMLButtonElement[] => [
   ...container.querySelectorAll<HTMLButtonElement>(
     '[data-slot="sign-ins-log-in"]',
@@ -150,6 +144,16 @@ describe('SignInsCard', () => {
       kind: 'cursor-agent',
       server: 'linear',
       configDir: null,
+    });
+  });
+
+  it("opens Geniro's own sign-in for a Geniro server on the press", () => {
+    draw([registry], controller());
+    expect(registryApi.signInMcpRegistryServer).not.toHaveBeenCalled();
+    act(() => logInButtons()[0]!.click());
+    expect(registryApi.signInMcpRegistryServer).toHaveBeenCalledWith({
+      scope: 'global',
+      name: 'notion',
     });
   });
 

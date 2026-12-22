@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import { pressFold, verdictOf } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
 import { ApprovalCard } from './approval-card';
 import {
@@ -76,6 +76,25 @@ describe('the new-host card in the gallery layout', () => {
 });
 
 describe('the new-host card', () => {
+  it('names the agent and the host, with the whole address beneath', () => {
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict={null}
+          onRespond={vi.fn()}
+        />,
+      ),
+    );
+    expect(container.textContent).toContain(
+      'QA wants to open staging.acme.dev',
+    );
+    expect(container.textContent).toContain(
+      'First visit to this site in this chat.',
+    );
+    expect(container.textContent).toContain('https://staging.acme.dev/login');
+  });
+
   it('sends Approve and Deny as a plain verdict', () => {
     const onRespond = vi.fn();
     act(() =>
@@ -89,6 +108,21 @@ describe('the new-host card', () => {
     );
     press('Approve');
     expect(onRespond).toHaveBeenCalledWith(true);
+  });
+
+  it('sends Deny as a refusal', () => {
+    const onRespond = vi.fn();
+    act(() =>
+      root.render(
+        <BrowserHostCard
+          request={REQUEST}
+          verdict={null}
+          onRespond={onRespond}
+        />,
+      ),
+    );
+    press('Deny');
+    expect(onRespond).toHaveBeenCalledWith(false);
   });
 
   it('sends Allow for this session as optionId session', () => {

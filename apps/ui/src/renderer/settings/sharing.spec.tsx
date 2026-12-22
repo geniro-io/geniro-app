@@ -10,7 +10,6 @@ import {
 } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { confirmInDialog } from '../__tests__/confirm-in-dialog';
-import { expectGroupHelp } from '../__tests__/group-help';
 import type {
   RevokeAllSharesDto,
   Share,
@@ -554,6 +553,29 @@ describe('Settings → Sharing', () => {
     expect(api.listShares).toHaveBeenCalledTimes(2);
   });
 
+  it('says how many links survived a Revoke all, and why', async () => {
+    install({
+      destinations: [GCS],
+      defaultDestinationId: 'company',
+      agentsMayShare: true,
+      autoRevokeAfterDays: null,
+    });
+    const api = fakeApi([SHARED, { ...SHARED, id: 'share-2' }]);
+    api.revokeAllShares.mockResolvedValue({
+      revoked: 1,
+      failed: 1,
+      detail: 'ERROR: permission denied',
+    });
+    await render(api);
+
+    await press(button('Revoke all'));
+    await press(confirmInDialog('Revoke all'));
+
+    expect(container.textContent).toContain(
+      '1 of 2 links could not be removed: ERROR: permission denied',
+    );
+  });
+
   it('saves an auto-revoke window as a number of days, and Never as null', async () => {
     install({
       destinations: [GCS],
@@ -607,8 +629,6 @@ describe('Sharing — explanations and long lists', () => {
     agentsMayShare: false,
     autoRevokeAfterDays: null,
   });
-  const aboutTrigger = (label: string): Element | null =>
-    document.querySelector(`button[aria-label="About ${label}"]`);
   const sharedTitles = (): string[] =>
     [...container.querySelectorAll('li')]
       .map((row) => row.textContent ?? '')

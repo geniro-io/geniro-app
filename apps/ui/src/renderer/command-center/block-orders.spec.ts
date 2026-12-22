@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   BLOCK_ORDERS_KEY,
-  type BlockOrders,
   type BlockOrdersStore,
   orderedWithin,
   prunedOrders,
@@ -19,7 +18,6 @@ import {
 
 let latest: BlockOrdersStore;
 let root: Root;
-let container: HTMLDivElement;
 
 function Probe(): null {
   latest = useBlockOrders();
@@ -38,7 +36,7 @@ function storedOrders(): unknown {
 
 beforeEach(() => {
   localStorage.clear();
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
 });
 
 afterEach(() => {
@@ -65,7 +63,6 @@ describe('orderedWithin — the order of the threads in one block', () => {
     expect(orderedWithin(['a', 'b', 'c'], ['b', 'a'])).toEqual(['b', 'a', 'c']);
   });
 });
-
 
 describe('prunedOrders — the orders of threads still on the board', () => {
   it('drops the threads that left the board, and a block left with none', () => {

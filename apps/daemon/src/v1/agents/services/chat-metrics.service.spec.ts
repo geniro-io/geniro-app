@@ -2272,6 +2272,29 @@ describe('ChatMetricsService — plan limits are the ACCOUNT’s', () => {
     expect(evicted.plan?.windows[0]?.percent).toBe(64);
   });
 
+  it('never asks a running agent on another account for this conversation’s limits', async () => {
+    const readPlanLimits = vi.fn().mockResolvedValue(reading(64, false));
+    const { service } = build({
+      planReading: { kind: 'reads', channel: 'live-process' },
+      peek: () => null,
+      liveSessions: [
+        {
+          key: 'run-9::call:call-3',
+          agent: AgentKind.Claude,
+          cwd: '/proj/run-9',
+          configDir: '/Users/x/.claude-work',
+          session: {},
+        },
+      ],
+      readPlanLimits,
+    });
+
+    const evicted = await service.read('run-1');
+
+    expect(readPlanLimits).not.toHaveBeenCalled();
+    expect(evicted.plan).toBeNull();
+  });
+
   it('never asks a default-profile agent in a PINNED folder for an unpinned conversation’s limits', async () => {
     const readPlanLimits = vi.fn().mockResolvedValue(reading(64, false));
     const { service } = build({

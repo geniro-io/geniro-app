@@ -11,7 +11,6 @@ import { readThreadFlag, ThreadUiMemoryContext } from './thread-ui-memory';
 import {
   buildWorkflowCards,
   groupTranscript,
-  type ToolGroupEntry,
   workflowCardStatus,
   type WorkflowEntry,
 } from './transcript-groups';

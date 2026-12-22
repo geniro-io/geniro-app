@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { cn } from '../components/ui/utils';
-import {
-  SHELF_ACTION_CLASS,
-  SHELF_COUNTER_CLASS,
-  shelfChip,
-} from './shelf-chip';
+import { shelfChip } from './shelf-chip';
 
 const tokens = (classes: string): string[] => classes.split(' ');
 

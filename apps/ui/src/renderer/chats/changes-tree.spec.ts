@@ -109,7 +109,6 @@ describe('buildChangesTree', () => {
       'z.ts',
     ]);
   });
-
 });
 
 describe('summarizeChanges', () => {

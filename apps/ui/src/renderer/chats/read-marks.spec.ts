@@ -451,7 +451,6 @@ describe('the New messages line over a team member’s automatic compaction', ()
       firstNewEntry(fold([...rows(true), ...ending(13)]), 10, false),
     ).toBeNull();
   });
-
 });
 
 describe('the New messages line over updates to a block the reader saw', () => {

@@ -6,16 +6,11 @@ import type {
   SettingsChange,
   SettingsChangeResult,
 } from '../../shared/contracts';
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
-import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import { mountIntoDocument } from '../__tests__/mount-into-document';
-import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
-import { AgentIdentityContext } from '../agent-identity';
-import type { DaemonApis } from '../daemon-api';
+import { openFold, verdictOf } from '../__tests__/receipt';
 import type { VerdictAck } from '../daemon-client';
 import { setThemePreference } from '../theme/apply-theme';
-import { AgentsApiContext } from './agents-api-context';
 import { ApprovalCard } from './approval-card';
 import {
   applySettingsWhenAcked,
@@ -120,16 +115,6 @@ const importInput = {
       mcpServers: ['linear'],
     },
   ],
-};
-
-const exportInput = {
-  resource: 'team',
-  action: 'export',
-  name: 'Dev Team',
-  summary: 'Export team Dev Team',
-  primary: 'Export',
-  path: '/Users/me/Desktop/dev-team.team.yaml',
-  notices: ['A file is already there, and exporting replaces it.'],
 };
 
 const settings: ResourceCardSettingsApply = {
@@ -263,6 +248,39 @@ describe('resourceCardOf', () => {
     ).toBeNull();
   });
 
+  it('reads a tick with no detail line as a null detail', () => {
+    expect(
+      resourceCardOf({
+        ...moveInput,
+        option: { answer: 'copy-keys', label: 'Copy keys' },
+      })?.option,
+    ).toEqual({ answer: 'copy-keys', label: 'Copy keys', detail: null });
+  });
+
+  it('drops one unreadable change and keeps the rest', () => {
+    const card = resourceCardOf({
+      ...changeInput,
+      changes: [{ label: 'Moved', tag: 'moved' }, changeInput.changes[1]],
+    });
+    expect(card?.changes.map((change) => change.label)).toEqual(['Group']);
+  });
+});
+
+describe('the card body', () => {
+  it('draws an import card with its path, its members and the members that run unasked', () => {
+    const { el } = renderCard('import_team', importInput);
+    expect(el.textContent).toContain('claude wants to import team Dev Team');
+    expect(el.textContent).toContain('/Users/me/dev-team.team.yaml');
+    expect(el.textContent).toContain('Dmitri');
+    expect(el.textContent).toContain('Runs without asking');
+    expect(el.querySelector('[data-runs-unasked="yes"]')).not.toBeNull();
+  });
+
+  it('answers a settings Apply with the apply verdict', () => {
+    const { el, onRespond } = renderCard('save_settings', settingsInput);
+    press(buttonNamed(el, 'Apply'));
+    expect(onRespond).toHaveBeenCalledWith(true, 'apply');
+  });
 });
 
 describe('a settled card', () => {
@@ -453,6 +471,44 @@ describe('applySettingsWhenAcked', () => {
     );
   });
 
+  it('ignores an ack for another request', async () => {
+    const write = vi.fn(
+      async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
+        ok: true,
+        revision: 'rev-2',
+      }),
+    );
+    window.geniro = createPreloadStub({ applySettingsChange: write });
+    const { port, ack } = fakePort();
+
+    applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+    ack({ runId: 'run-1', requestId: 'req-2', status: 'applied' });
+    await flush();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('stops listening after 30 seconds without an ack', () => {
+    vi.useFakeTimers();
+    try {
+      const write = vi.fn(
+        async (_change: SettingsChange): Promise<SettingsChangeResult> => ({
+          ok: true,
+          revision: 'rev-2',
+        }),
+      );
+      window.geniro = createPreloadStub({ applySettingsChange: write });
+      const { port, off, ack } = fakePort();
+
+      applySettingsWhenAcked(port, 'run-1', 'req-1', settings);
+      vi.advanceTimersByTime(30_000);
+      expect(off).toHaveBeenCalledTimes(1);
+
+      ack({ runId: 'run-1', requestId: 'req-1', status: 'applied' });
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe('resourceHeaderOf', () => {
@@ -461,7 +517,6 @@ describe('resourceHeaderOf', () => {
       'Agent wants to move MCP server linear into Geniro',
     );
   });
-
 });
 
 describe('resourceWaitsForMac', () => {

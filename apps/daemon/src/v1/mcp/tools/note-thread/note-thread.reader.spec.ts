@@ -6,15 +6,9 @@ import {
   type NoteThreadAnswer,
   THREAD_NOTE_MAX_CHARS,
 } from '../../../agents/chat.types';
-import { AnalysisBroker } from '../../../agents/services/analysis.broker';
 import { CommandCenterBroker } from '../../../agents/services/command-center.broker';
 import { CommandCenterOpsBroker } from '../../../agents/services/command-center-ops.broker';
-import { ProjectChatBroker } from '../../../agents/services/project-chat.broker';
-import { TeamBuilderBroker } from '../../../agents/services/team-builder.broker';
-import type { ThreadDeliveryService } from '../../../teams/services/thread-delivery.service';
 import type { McpCallContext, McpListContext } from '../../mcp.types';
-import { ListThreadsTool } from '../list-threads/list-threads.tool';
-import { MessageThreadTool } from '../message-thread/message-thread.tool';
 import { noteThreadResultText, readNoteThreadArgs } from './note-thread.reader';
 import { NoteThreadTool } from './note-thread.tool';
 
@@ -71,26 +65,6 @@ function tool(
 
 function textOf(result: { content: { text: string }[] }): string {
   return result.content[0]!.text;
-}
-
-function listedNamesFor(
-  managers: CommandCenterBroker,
-  commandOps: CommandCenterOpsBroker,
-): string[] {
-  const gates = {
-    analysis: new AnalysisBroker(),
-    teamBuilders: new TeamBuilderBroker(),
-    projectChats: new ProjectChatBroker(),
-    commandCenters: managers,
-  };
-  const threads = {} as ThreadDeliveryService;
-  return [
-    new NoteThreadTool(managers, commandOps),
-    new ListThreadsTool(threads, gates),
-    new MessageThreadTool(threads, gates),
-  ]
-    .flatMap((listed) => listed.list(LISTING))
-    .map((listed) => listed.name);
 }
 
 describe('readNoteThreadArgs', () => {

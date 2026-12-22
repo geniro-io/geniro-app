@@ -183,6 +183,29 @@ describe('parsePullRequests', () => {
     ]);
   });
 
+  it('leaves checks null when gh reports no rollup or a state it does not know, and keeps the row', () => {
+    const parsed = parsePullRequests(
+      answer([
+        {
+          ...row(1, 'OPEN'),
+          commits: { nodes: [{ commit: { statusCheckRollup: null } }] },
+        },
+        {
+          ...row(2, 'OPEN'),
+          commits: {
+            nodes: [
+              { commit: { statusCheckRollup: { state: 'SOMETHING_NEW' } } },
+            ],
+          },
+        },
+        row(3, 'OPEN'),
+      ]),
+    );
+
+    expect(parsed).toHaveLength(3);
+    expect(parsed?.map((entry) => entry.checks)).toEqual([null, null, null]);
+  });
+
   describe('checks read from a head commit’s listed contexts', () => {
     const checkRun = (conclusion: string | null, status = 'COMPLETED') => ({
       __typename: 'CheckRun',
@@ -229,6 +252,12 @@ describe('parsePullRequests', () => {
       ).toBe('passing');
     });
 
+    it('leaves a list cut short to the rollup, which saw every check', () => {
+      expect(
+        checksOfRow('FAILURE', [checkRun('SUCCESS'), checkRun('SUCCESS')], 101),
+      ).toBe('failing');
+    });
+
     it.each(['FAILURE', 'TIMED_OUT', 'STARTUP_FAILURE', 'CANCELLED'])(
       'reads a check run concluding %s as failing',
       (conclusion) => {
@@ -264,6 +293,10 @@ describe('parsePullRequests', () => {
         expect(checksOfRow('FAILURE', [checkRun(conclusion)])).toBe('passing');
       },
     );
+
+    it('reads an action-required check on its own as no reading at all', () => {
+      expect(checksOfRow('FAILURE', [checkRun('ACTION_REQUIRED')])).toBeNull();
+    });
 
     it('lets a failing check outweigh a running one', () => {
       expect(
@@ -315,6 +348,16 @@ describe('parsePullRequests', () => {
         'passing',
       ]);
     });
+  });
+
+  it('keeps a row with no base or head commit, leaving both keys out', () => {
+    const parsed = parsePullRequests(
+      answer([{ ...row(1, 'OPEN'), baseRefName: 7, headRefOid: null }]),
+    );
+
+    expect(parsed).toHaveLength(1);
+    expect(parsed?.[0]).not.toHaveProperty('baseRefName');
+    expect(parsed?.[0]).not.toHaveProperty('headRefOid');
   });
 
   it('reads an unusable figure as NOT MEASURED rather than as zero', () => {
@@ -374,6 +417,12 @@ describe('parsePullRequests', () => {
     expect(parsed?.map((entry) => entry.number)).toEqual([1, 3]);
   });
 
+  it('drops a state outside gh’s enum rather than relabelling it', () => {
+    // Relabelling would file a pull request under the wrong heading, and the
+    // heading is the entire reading of the section.
+    expect(parsePullRequests(answer([row(1, 'SOMETHING_NEW')]))).toEqual([]);
+  });
+
   it('drops a row carrying no isCrossRepository rather than defaulting it', () => {
     // The fork exclusion downstream reads `!isCrossRepository`, so an absent
     // field would read as "not a fork" and every fork pull request would become
@@ -406,6 +455,11 @@ describe('parsePullRequests', () => {
     expect(parsePullRequests(answer([hostile]))).toEqual([]);
   });
 
+  it('answers null for output that carries no repository', () => {
+    expect(parsePullRequests('not json at all')).toBeNull();
+    expect(parsePullRequests('[]')).toBeNull();
+    expect(parsePullRequests('{"data":{"repository":null}}')).toBeNull();
+  });
 });
 
 describe('readPullRequestsByRef', () => {
@@ -503,6 +557,24 @@ describe('readPullRequestsByRef', () => {
     ]);
   });
 
+  it('asks gh for the merge time and hands it on', async () => {
+    writeFileSync(
+      headJson,
+      answer([
+        {
+          ...ghRow(1, 'MERGED', '2026-01-01T00:00:00Z'),
+          mergedAt: '2026-01-01T00:00:00Z',
+        },
+      ]),
+    );
+    installGhShim(recordingShim());
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 1)]);
+
+    expect(ghCalls()[0]).toContain(' mergedAt ');
+    expect(results[0]?.pullRequest?.mergedAt).toBe('2026-01-01T00:00:00Z');
+  });
+
   it('asks gh for the head commit’s checks and hands them on', async () => {
     writeFileSync(
       headJson,
@@ -579,6 +651,18 @@ describe('readPullRequestsByRef', () => {
     expect(results[24]).toEqual({ ref: refs[24], pullRequest: null });
   });
 
+  it('still returns the ref when gh cannot answer at all', async () => {
+    // The thread demonstrably opened it — that is why it is in the list — so a
+    // logged-out CLI must cost the STATE and not the row.
+    installGhShim('exit 1');
+
+    const results = await readPullRequestsByRef([ref('acme', 'platform', 7)]);
+
+    expect(results).toEqual([
+      { ref: ref('acme', 'platform', 7), pullRequest: null, unread: 'failed' },
+    ]);
+  });
+
   it('says the state went unread because GitHub’s request limit is spent, never that it is a draft', async () => {
     installGhShim(
       `echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1`,
@@ -630,6 +714,19 @@ exit 1`,
       pullRequest: null,
       unread: 'not-found',
     });
+  });
+
+  it('does not call a missing repository a missing pull request', async () => {
+    installGhShim(
+      `echo '{"data":{"repository":null},"errors":[{"type":"NOT_FOUND","path":["repository"],"message":"Could not resolve to a Repository with the name 'acme/ghost'."}]}'
+exit 1`,
+    );
+
+    const results = await readPullRequestsByRef([ref('acme', 'ghost', 4)]);
+
+    expect(results).toEqual([
+      { ref: ref('acme', 'ghost', 4), pullRequest: null, unread: 'failed' },
+    ]);
   });
 
   it('says gh is signed out when it reports a missing login', async () => {

@@ -128,5 +128,4 @@ describe('usePluginBlocks', () => {
     const latest = await mount(apiWith(list), listenerBoard().events, 'run-1');
     expect(latest()).toEqual([]);
   });
-
 });

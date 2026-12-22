@@ -143,9 +143,11 @@ describe('followsPastItsReader', () => {
     'LOG=a.log; tail -f $LOG | grep -m1 DONE',
     'tail -F a.log | grep --max-count=1 DONE',
     'tail -fn0 a.log | grep -qE "DONE|FAILED"',
+    'tail -n 0 -f a.log 2>&1 | egrep --quiet DONE',
     'tail --follow=name a.log | rg -m 1 DONE',
     'tail -50f a.log | head -1',
     "tail -f a.log | sed -n '/DONE/{p;q;}'",
+    "tail -f a.log | sed '/DONE/q'",
     "tail -f a.log | awk '/DONE/{print; exit}'",
     'tail -f a.log | grep --line-buffered x | grep -m 1 DONE',
     '(tail -f a.log) | grep -m 1 DONE',
@@ -156,6 +158,7 @@ describe('followsPastItsReader', () => {
 
   it.each([
     'tail -f app.log | grep --line-buffered ERROR',
+    'tail -F a.log | grep --line-buffered -E "^exit=|FAIL"',
     'tail -f a.log | grep --line-buffered "-m 1"',
     'tail -f a.log | grep --line-buffered head',
     "tail -f a.log | sed -u 's/q/x/'",
@@ -163,6 +166,7 @@ describe('followsPastItsReader', () => {
     'tail -n 5 log-f | grep -m 1 DONE',
     'until grep -q DONE a.log; do sleep 5; done; grep DONE a.log',
     'tail -f a.log; grep -m 1 DONE b.log',
+    'tail -f a.log & grep -m 1 DONE b.log',
     'grep -m 1 DONE a.log | tail -f',
     'echo "tail -f a | grep -m 1 x"',
     'gh run watch 12 --exit-status | grep --line-buffered -m 1 failed',

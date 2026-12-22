@@ -28,6 +28,10 @@ describe('readTeamDepartures', () => {
     expect(readTeamDepartures('{not json')).toEqual([]);
   });
 
+  it('reads no departures from JSON of another shape', () => {
+    expect(readTeamDepartures('{"memberId":"qa"}')).toEqual([]);
+  });
+
   it('reads each departure its column holds', () => {
     expect(
       readTeamDepartures(

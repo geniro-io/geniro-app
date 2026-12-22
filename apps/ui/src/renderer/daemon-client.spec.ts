@@ -1135,6 +1135,14 @@ describe('parseRunStatus — the run_status twin', () => {
     ).toEqual({ runId: 'r1', status: null, activity: 'running Bash' });
   });
 
+  it('reads a MISSING status the same way', () => {
+    expect(parseRunStatus({ runId: 'r1', activity: 'running Bash' })).toEqual({
+      runId: 'r1',
+      status: null,
+      activity: 'running Bash',
+    });
+  });
+
   it('keeps whether a task group was stated whole, reading anything but true as patched', () => {
     const event = parseRunStatus({
       runId: 'r1',
@@ -1422,6 +1430,13 @@ describe('parseDeletedRunId — the run_deleted twin', () => {
     expect(parseDeletedRunId({ runId: 'r1' })).toBe('r1');
   });
 
+  it('rejects a payload with no object shape at all', () => {
+    // The whole reason this has its own reader rather than reusing
+    // parseRunStatus: that one requires a status shape this event never
+    // carries, so reusing it would refuse every deletion outright.
+    expect(parseDeletedRunId(null)).toBeNull();
+  });
+
   it('rejects an object carrying no runId', () => {
     expect(parseDeletedRunId({})).toBeNull();
   });
@@ -1586,6 +1601,12 @@ describe('parseCommandCenterChanged — the command_center_changed twin', () => 
     expect(
       parseCommandCenterChanged({ runIds: ['a', 'b'], reason: 'items' }),
     ).toEqual({ runIds: ['a', 'b'], reason: 'items' });
+  });
+
+  it('reads runs re-filed by an archive or an unarchive', () => {
+    expect(
+      parseCommandCenterChanged({ runIds: ['a'], reason: 'refiled' }),
+    ).toEqual({ runIds: ['a'], reason: 'refiled' });
   });
 
   it('reads a deleted run, so its card leaves the board', () => {
@@ -1801,6 +1822,12 @@ describe('parseTaskChanged — the task_changed reader', () => {
     expect(
       parseTaskChanged({ taskId: 't1', projectId: 'p1', status: 'todo' }),
     ).toEqual({ taskId: 't1', projectId: 'p1', status: 'todo' });
+  });
+
+  it('refuses a payload that is not an object', () => {
+    expect(parseTaskChanged(null)).toBeNull();
+    expect(parseTaskChanged('task_changed')).toBeNull();
+    expect(parseTaskChanged(7)).toBeNull();
   });
 
   it('refuses an event missing any of the three fields', () => {

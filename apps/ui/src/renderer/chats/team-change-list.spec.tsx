@@ -7,8 +7,8 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import { REPLACE_TO_AUTO_PROPOSAL } from './__fixtures__/member-team-proposals';
 import { ApprovalCard } from './approval-card';
 import { PROPOSE_TEAM } from './geniro-tool';
-import { changeLineCounts, LineCounts } from './team-change-list';
-import { NOT_SET, type PhrasedChange } from './team-proposal-changes';
+import { changeLineCounts } from './team-change-list';
+import { type PhrasedChange } from './team-proposal-changes';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
 (

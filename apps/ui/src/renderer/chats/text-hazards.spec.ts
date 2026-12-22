@@ -78,6 +78,13 @@ describe('scanTextHazards', () => {
     expect(hit?.offset).toBe(1);
   });
 
+  it('flags a Latin token carrying one Greek character as mixedScript', () => {
+    const result = scanTextHazards(`${GREEK_ALPHA}pple`);
+    const hit = result.hits.find((h) => h.class === 'mixedScript');
+    expect(hit?.codePoint).toBe(0x0391);
+    expect(hit?.offset).toBe(0);
+  });
+
   it('reports the minority script by COUNT, not by which side is Latin', () => {
     // A mostly-Cyrillic token with one stray Latin letter must name the Latin
     // outlier, not the Cyrillic majority — pins that the rule is "fewer

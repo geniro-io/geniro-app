@@ -3,11 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  BACKGROUND_JOBS,
-  JOBS_NOW,
-  NO_BACKGROUND_JOBS,
-} from '../__fixtures__/background-jobs';
+import { BACKGROUND_JOBS, JOBS_NOW } from '../__fixtures__/background-jobs';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { BackgroundJobsButton } from './background-jobs-button';
 

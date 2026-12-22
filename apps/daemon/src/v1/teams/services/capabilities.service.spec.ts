@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { freshVocabularyStore } from '../../agents/adapters/__tests__/fresh-vocabulary-store';
-import { AGENT_OPTION_TIMING } from '../../agents/adapters/adapter.types';
 import { ClaudeAdapter } from '../../agents/adapters/claude/claude.adapter';
 import type { ClaudeModeProbe } from '../../agents/adapters/claude/claude.types';
 import { CodexAdapter } from '../../agents/adapters/codex/codex.adapter';
@@ -14,7 +13,6 @@ import {
   GENIRO_UI_PREAMBLE,
   GENIRO_UI_PREAMBLE_CODE_MODE,
 } from '../../agents/utils/agent-instructions';
-import { MAX_PARALLEL_AGENTS } from '../utils/parallelism';
 import { CapabilitiesService } from './capabilities.service';
 
 const CLAUDE_MODES = {
@@ -165,13 +163,6 @@ describe('CapabilitiesService', () => {
 });
 
 describe('CapabilitiesService — a message into a running turn', () => {
-  const followUps = (): Map<string, string | null> =>
-    new Map(
-      service()
-        .service.capabilitiesWire()
-        .followUps.map((f) => [f.agent, f.unavailableReason]),
-    );
-
   it('says which CLI a mid-turn message INTERRUPTS', () => {
     // The renderer cannot describe the control without this: on claude the
     // message joins the running turn, on cursor it cancels whatever is in
@@ -274,13 +265,6 @@ describe('CapabilitiesService — how each CLI is named', () => {
 });
 
 describe('CapabilitiesService — the light model', () => {
-  const lightModels = () =>
-    new Map(
-      service()
-        .service.capabilitiesWire()
-        .agents.map((row) => [row.agent, row.lightModel]),
-    );
-
   it('reads the light model off the adapter config, never from a list of its own', () => {
     const claude = new ClaudeAdapter();
     const config = claude.getConfig();

@@ -39,6 +39,15 @@ function result(seq: number, id: string, text: string): ChatItem {
   };
 }
 
+describe('isArtifactToolName', () => {
+  it('reads the Artifact tool ignoring case, and nothing that merely contains it', () => {
+    expect(isArtifactToolName('Artifact')).toBe(true);
+    expect(isArtifactToolName('artifact')).toBe(true);
+    expect(isArtifactToolName('ARTIFACT')).toBe(true);
+    expect(isArtifactToolName('Artifacts')).toBe(false);
+  });
+});
+
 describe('artifactsFrom', () => {
   it('reads the page a publish reported, with the name the tool gave it', () => {
     const items = [
@@ -105,6 +114,14 @@ describe('artifactsFrom', () => {
         'toolu_1',
         `5 published artifacts (most recent first):\n- One — ${URL_A} — updated 2026-08-11\n- Two — ${URL_B} — updated 2026-08-09`,
       ),
+    ];
+    expect(artifactsFrom(items)).toEqual([]);
+  });
+
+  it('ignores another tool that merely mentions an artifact URL', () => {
+    const items = [
+      call(1, 'toolu_1', { command: `curl ${URL_A}` }, 'Bash'),
+      result(2, 'toolu_1', `fetched ${URL_A}`),
     ];
     expect(artifactsFrom(items)).toEqual([]);
   });

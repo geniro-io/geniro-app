@@ -2,11 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GROUP_COLOR_LABEL } from '../chats/run-group';
-import {
-  type CoachContext,
-  coachFallbackText,
-  coachTarget,
-} from './practice-coach';
+import { type CoachContext, coachTarget } from './practice-coach';
 
 const BOX = { width: 40, height: 20, top: 10, left: 10, bottom: 30, right: 50 };
 

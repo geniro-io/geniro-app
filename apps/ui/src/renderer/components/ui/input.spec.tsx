@@ -41,5 +41,4 @@ describe('text field primitives on a phone', () => {
       expect(field.className).not.toContain('max-sm:text-base');
     }
   });
-
 });

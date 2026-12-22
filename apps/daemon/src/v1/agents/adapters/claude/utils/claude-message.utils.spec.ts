@@ -453,6 +453,22 @@ describe('mapClaudeMessage', () => {
     ]);
   });
 
+  it('does NOT fire on a tool that merely mentions one half', () => {
+    // A grep hit or a test name containing "Stream closed" is not the channel
+    // dying; requiring BOTH markers is what keeps this from crying wolf over
+    // the user's own source.
+    for (const content of [
+      'Stream closed by the peer',
+      'Tool permission request failed for an unrelated reason',
+      null,
+      42,
+    ]) {
+      expect(permissionFailure(content)).toEqual([
+        expect.objectContaining({ type: 'tool_result' }),
+      ]);
+    }
+  });
+
   it('does NOT fire when a tool result merely QUOTES the sentence further down', () => {
     // Measured, not hypothetical. On a real 47-minute run this fired three
     // times, every one of them a sub-agent `Read`ing geniro's own source: the

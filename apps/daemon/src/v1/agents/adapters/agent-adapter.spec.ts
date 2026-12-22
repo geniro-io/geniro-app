@@ -194,18 +194,6 @@ describe('AgentAdapter.resolveApprovalMode', () => {
     ).toEqual({ mode: 'auto', degradeReason: null });
   });
 
-  it("never degrades claude's plan — an executing fallback inverts what it promises", () => {
-    // `plan` is probed exactly like acceptEdits and its FAIL is proved here,
-    // yet it is deliberately ABSENT from claude's degradeOnProbeFail table:
-    // turning a no-execute mode into an executing one would invert the intent
-    // the user selected it for. Adding it "for completeness" fails this.
-    expect(
-      new ClaudeAdapter().resolveApprovalMode('plan', {
-        supported: { plan: false },
-      }),
-    ).toEqual({ mode: 'plan', degradeReason: null });
-  });
-
   it('degrades acceptEdits ONLY on a PROVED false, never on an absent verdict', () => {
     const adapter = new ClaudeAdapter();
 
@@ -693,6 +681,27 @@ describe('AgentAdapter — the sign-in and sign-out argv each CLI declares', () 
     await expect(
       new NoLogoutAdapter().runLogout({ timeoutMs: 1_000, onSpawn }),
     ).resolves.toBe(false);
+    expect(onSpawn).not.toHaveBeenCalled();
+  });
+
+  it('runs nothing for a CLI that declares no MCP sign-in', async () => {
+    // And on the server half, where an empty argv would compose `claude
+    // <server-name>` — the server's name run as a PROMPT.
+    class NoMcpLoginAdapter extends ClaudeAdapter {
+      override getConfig(): AdapterConfig {
+        const base = super.getConfig();
+        return { ...base, mcp: { ...base.mcp, loginArgs: null } };
+      }
+    }
+    const onSpawn = vi.fn();
+    await expect(
+      new NoMcpLoginAdapter().runMcpLogin({
+        server: 'probe-linear',
+        cwd: process.cwd(),
+        timeoutMs: 1_000,
+        onSpawn,
+      }),
+    ).resolves.toBeNull();
     expect(onSpawn).not.toHaveBeenCalled();
   });
 
@@ -1276,6 +1285,22 @@ describe('AgentAdapter sessions separate on the Geniro tools mode', () => {
           cwd: '/proj',
           geniroTools: 'code',
           codeModeBridges: { files: true, shell: false },
+        },
+        () => {},
+      ),
+    ).toBeNull();
+  });
+
+  it('refuses to serve a turn after the shell bridge was switched', async () => {
+    const session = await sessionIn('code');
+
+    expect(
+      session.startTurn(
+        {
+          prompt: 'second',
+          cwd: '/proj',
+          geniroTools: 'code',
+          codeModeBridges: { files: false, shell: true },
         },
         () => {},
       ),

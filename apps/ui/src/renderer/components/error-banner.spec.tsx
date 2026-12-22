@@ -39,26 +39,10 @@ function render(props: Partial<Props> = {}): void {
   });
 }
 
-function strip(): HTMLElement {
-  const el = container.querySelector<HTMLElement>('[data-tone]');
-  if (!el) {
-    throw new Error('no banner rendered');
-  }
-  return el;
-}
-
 function message(): HTMLElement {
   const el = container.querySelector<HTMLElement>('[role="alert"]');
   if (!el) {
     throw new Error('no message rendered');
-  }
-  return el;
-}
-
-function glyphSlot(): HTMLElement {
-  const el = strip().querySelector<HTMLElement>(':scope > [aria-hidden]');
-  if (!el) {
-    throw new Error('no glyph slot rendered');
   }
   return el;
 }
@@ -97,7 +81,6 @@ describe('ErrorBanner', () => {
     );
     expect(labels).toEqual(['Delete this run', 'Dismiss error']);
   });
-
 });
 
 describe('ErrorBanner detail', () => {

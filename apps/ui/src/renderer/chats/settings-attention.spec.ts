@@ -9,7 +9,6 @@ import {
 import {
   configDirName,
   reportedNoticeReadings,
-  shareWaitOf,
   shareWaitsByPlace,
 } from './settings-attention';
 
@@ -140,4 +139,3 @@ describe('reportedNoticeReadings', () => {
     ]);
   });
 });
-

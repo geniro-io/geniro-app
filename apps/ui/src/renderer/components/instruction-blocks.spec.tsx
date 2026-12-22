@@ -3,10 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  InstructionBlockCard,
-  InstructionBlockList,
-} from './instruction-blocks';
+import { InstructionBlockCard } from './instruction-blocks';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -53,16 +50,6 @@ function draw(
   return container;
 }
 
-function pressByText(label: string): void {
-  const button = [...container.querySelectorAll('button')].find(
-    (entry) => entry.textContent?.trim() === label,
-  );
-  if (button === undefined) {
-    throw new Error(`no button ${label}`);
-  }
-  act(() => button.click());
-}
-
 describe('InstructionBlockCard', () => {
   it('opens on a press', () => {
     draw(card());
@@ -89,4 +76,3 @@ describe('InstructionBlockCard', () => {
     expect(container.querySelector('[data-open="false"]')).not.toBeNull();
   });
 });
-

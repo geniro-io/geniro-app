@@ -20,7 +20,6 @@ const ROOT: GraphBox = { id: 'root', width: 360, height: 112 };
 const CARD_WIDTH = 272;
 const CARD_HEIGHT = 150;
 const COLUMN_GAP = 40;
-const LINE_GAP = 72;
 const BLOCK_GAP = 24;
 const FRAME_PAD = 12;
 
@@ -82,31 +81,6 @@ function overlapping(
       }
     }
   });
-  return hits;
-}
-
-/** Does any straight segment of a wire pass through a box other than its own end? */
-function wiresThroughBoxes(geometry: GraphGeometry): string[] {
-  const hits: string[] = [];
-  for (const [id, route] of geometry.routes) {
-    for (let index = 1; index < route.length; index += 1) {
-      const a = route[index - 1]!;
-      const b = route[index]!;
-      for (const box of geometry.boxes.values()) {
-        if (box.id === id) {
-          continue;
-        }
-        if (
-          Math.min(a.x, b.x) < box.x + box.width - 1 &&
-          Math.max(a.x, b.x) > box.x + 1 &&
-          Math.min(a.y, b.y) < box.y + box.height - 1 &&
-          Math.max(a.y, b.y) > box.y + 1
-        ) {
-          hits.push(`${id} through ${box.id}`);
-        }
-      }
-    }
-  }
   return hits;
 }
 
@@ -367,7 +341,6 @@ describe('layoutBlocks', () => {
     expect(overlapping(after, opened)).toEqual([]);
   });
 });
-
 
 describe('withBoxAt', () => {
   it('stands one box at the root plus its offset with a pinned wire, and leaves every block, box and wire where it was', () => {

@@ -337,6 +337,44 @@ describe('startCardPress', () => {
     expect(d.discardWorktree).toHaveBeenCalledWith('t1');
   });
 
+  it('keeps the worktree when the card is being worked after the refusal', async () => {
+    daemon({
+      card: card(),
+      cardAfterRefusal: card({ status: 'in_progress' }),
+      projectFolder: '/repo',
+      start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 is in in_progress'),
+    });
+    const d = deps();
+
+    await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(d.discardWorktree).not.toHaveBeenCalled();
+  });
+
+  it('keeps the worktree when the card cannot be read after the refusal', async () => {
+    daemon({
+      card: card(),
+      cardAfterRefusal: 500,
+      projectFolder: '/repo',
+      start: refusal(400, 'TASK_STATUS_CONFLICT', 'task t1 moved'),
+    });
+    const d = deps();
+
+    await startCardPress(
+      d,
+      handle,
+      { taskId: 't1', from: 'todo' },
+      () => undefined,
+    );
+
+    expect(d.discardWorktree).not.toHaveBeenCalled();
+  });
+
   it('logs a worktree it could not give back, and still answers the refusal', async () => {
     daemon({
       card: card(),

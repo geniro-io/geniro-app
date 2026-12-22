@@ -9,7 +9,6 @@ import type * as fieldModule from './field';
 import { createLiveValue, type LiveValue } from './live-value';
 import {
   MEMORY_BODY_MAX_BYTES,
-  MEMORY_TITLE_MAX_CHARS,
   MemoryForm,
   type MemoryFormValue,
   projectIdOfScope,
@@ -107,10 +106,6 @@ const submit = (el: HTMLElement): HTMLButtonElement =>
   [...el.querySelectorAll('button')].find(
     (button) => button.textContent === 'Save note',
   )!;
-const cancel = (el: HTMLElement): HTMLButtonElement =>
-  [...el.querySelectorAll('button')].find(
-    (button) => button.textContent === 'Cancel',
-  )!;
 
 function press(target: HTMLElement, key: string): void {
   act(() => {
@@ -153,6 +148,11 @@ describe('MemoryForm', () => {
     expect(spies.onSubmit).toHaveBeenCalledTimes(1);
   });
 
+  it('disables submit while saving', () => {
+    const { el } = render(VALID, { saving: true });
+    expect(submit(el).disabled).toBe(true);
+  });
+
   it('disables submit for a blank title or a blank note', () => {
     expect(submit(render({ ...VALID, title: '   ' }).el).disabled).toBe(true);
     act(() => root!.unmount());
@@ -183,6 +183,16 @@ describe('MemoryForm', () => {
     const blank = render({ ...VALID, title: '' });
     press(titleField(blank.el), 'Enter');
     expect(blank.spies.onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the typed title and note in its store', () => {
+    const { el, spies } = render(VALID);
+    type(titleField(el), 'New title');
+    type(bodyField(el), 'New note');
+    expect(spies.store.get()).toMatchObject({
+      title: 'New title',
+      body: 'New note',
+    });
   });
 
   it('maps Global to a null project and a project to its id', () => {
@@ -222,5 +232,4 @@ describe('MemoryForm', () => {
       [...el.querySelectorAll('[role="option"]')].map((o) => o.textContent),
     ).toContain('gone-team');
   });
-
 });

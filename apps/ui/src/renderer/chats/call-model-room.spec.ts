@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  MODEL_LEAST_EM,
-  type ModelRoomFigures,
-  modelRoomOf,
-} from './call-model-room';
+import { type ModelRoomFigures, modelRoomOf } from './call-model-room';
 
 /** The call of the owner's screenshot: "Claude · 3/3 · Sonnet 5.5" over 436.1k / 1M, $41.57 and 13h 49m 13s. */
 const SONNET: ModelRoomFigures = {
@@ -44,5 +40,4 @@ describe('modelRoomOf', () => {
       'above',
     );
   });
-
 });

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../../__tests__/mount-into-document';
-import { Checkbox, CheckIndicator, Radio } from './checkbox';
+import { Checkbox, Radio } from './checkbox';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 
 (
@@ -11,14 +11,6 @@ import { PHONE_TOUCH_REACH_TALL_CLASS } from './touch-reach';
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const render = mountIntoDocument();
-
-function indicatorOf(el: ParentNode): HTMLElement {
-  const indicator = el.querySelector('[data-slot="check-indicator"]');
-  if (!(indicator instanceof HTMLElement)) {
-    throw new Error('no check indicator rendered');
-  }
-  return indicator;
-}
 
 function checkboxOf(el: ParentNode): HTMLButtonElement {
   const button = el.querySelector('[role="checkbox"]');
@@ -87,7 +79,6 @@ describe('Checkbox', () => {
     });
     expect(onCheckedChange).not.toHaveBeenCalled();
   });
-
 });
 
 describe('Radio', () => {
@@ -142,4 +133,3 @@ describe('a compact checkbox on a phone', () => {
     expect(names.filter((name) => name.includes('min-h-touch'))).toEqual([]);
   });
 });
-

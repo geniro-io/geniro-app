@@ -48,7 +48,6 @@ describe('byLine', () => {
       byLine({ ...agent, agentKind: null, model: null }, PUBLISHED_IDENTITIES),
     ).toBe('an agent');
   });
-
 });
 
 const NOW = Date.parse('2026-11-30T12:00:00.000Z');

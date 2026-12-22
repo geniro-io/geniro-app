@@ -21,16 +21,9 @@ import {
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import type * as remoteSessionModule from '../remote/remote-session';
-import { AGENTS_SETTINGS } from '../settings/catalog/agents';
 import { GENERAL_SETTINGS } from '../settings/catalog/general';
-import { INSTRUCTIONS_SETTINGS } from '../settings/catalog/instructions';
-import { KNOWLEDGE_SETTINGS } from '../settings/catalog/knowledge';
 import { MEMORY_SETTINGS } from '../settings/catalog/memory';
-import {
-  REMOTE_ACCESS_SETTINGS,
-  REMOTE_ACCESS_STATE_LINE,
-} from '../settings/catalog/remote-access';
-import { SHARING_SETTINGS } from '../settings/catalog/sharing';
+import { REMOTE_ACCESS_SETTINGS } from '../settings/catalog/remote-access';
 import { THEME_OPTIONS } from '../theme/theme-choice';
 import { OnboardingSettings } from './onboarding-settings';
 import type { SettingsWriteQueue } from './step-row';
@@ -43,45 +36,6 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const GROUPS = [
-  {
-    title: 'Memory and learning',
-    entries: [
-      MEMORY_SETTINGS.agentNotes,
-      KNOWLEDGE_SETTINGS.agentKnowledge,
-      MEMORY_SETTINGS.reflections,
-    ],
-  },
-  {
-    title: 'While agents work',
-    entries: [
-      GENERAL_SETTINGS.notifications,
-      AGENTS_SETTINGS.preventSleep,
-      GENERAL_SETTINGS.resourceAlerts,
-    ],
-  },
-  {
-    title: 'Access and sharing',
-    entries: [
-      REMOTE_ACCESS_SETTINGS.remoteAccess,
-      SHARING_SETTINGS.agentsShare,
-      GENERAL_SETTINGS.checkForUpdates,
-    ],
-  },
-  {
-    title: 'How agents answer you',
-    entries: [
-      INSTRUCTIONS_SETTINGS.replyLanguage,
-      INSTRUCTIONS_SETTINGS.customInstructions,
-    ],
-  },
-  { title: 'Appearance', entries: [GENERAL_SETTINGS.theme] },
-  {
-    title: 'Housekeeping',
-    entries: [AGENTS_SETTINGS.keepIdleAgent, GENERAL_SETTINGS.archivedChats],
-  },
-];
 
 let container: HTMLDivElement;
 let root: Root | null;
@@ -376,6 +330,28 @@ describe('OnboardingSettings', () => {
     expect(
       switchById('onboarding-notifications').getAttribute('aria-checked'),
     ).toBe('false');
+  });
+
+  it('writes Agent notes as a memory patch', async () => {
+    await mount();
+
+    await click(
+      buttonIn(rowOf(MEMORY_SETTINGS.agentNotes.id), 'Wait for my review')!,
+    );
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      memory: { agentWrites: 'pending' },
+    });
+  });
+
+  it('writes the reflections choice as a lessons patch', async () => {
+    await mount();
+
+    await pickOption(container.querySelector('#onboarding-reflections'), 'Off');
+
+    expect(patchSettings).toHaveBeenLastCalledWith({
+      lessons: { mode: 'off' },
+    });
   });
 
   it('trims the reply language before saving it, and shows the saved value', async () => {

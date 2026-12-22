@@ -68,6 +68,14 @@ describe('readFinishedScheduleFires', () => {
     await expect(readFinishedScheduleFires(handle, ['t1'])).resolves.toBeNull();
   });
 
+  it('answers null for a reply that is not the answer', async () => {
+    vi.stubGlobal('fetch', answering(200, { finished: 't1' }));
+    await expect(readFinishedScheduleFires(handle, ['t1'])).resolves.toBeNull();
+
+    vi.stubGlobal('fetch', answering(200, null));
+    await expect(readFinishedScheduleFires(handle, ['t1'])).resolves.toBeNull();
+  });
+
   it('answers null when the daemon cannot be reached', async () => {
     vi.stubGlobal(
       'fetch',

@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  anyWordMatchQuery,
-  chatTextMatchQuery,
-  matchEveryWordElseAny,
-} from './chat-text-query';
+import { anyWordMatchQuery, chatTextMatchQuery } from './chat-text-query';
 
 describe('anyWordMatchQuery', () => {
   it('joins the words as alternatives, never as a conjunction', () => {
@@ -32,4 +28,3 @@ describe('anyWordMatchQuery', () => {
     );
   });
 });
-

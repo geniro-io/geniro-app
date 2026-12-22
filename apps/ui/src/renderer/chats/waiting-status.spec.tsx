@@ -4,11 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import {
-  ATTENTION_CHIP_CLASS,
-  ATTENTION_CHIP_HOVER_CLASS,
-} from '../components/attention-chip';
-import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
+import { ATTENTION_CHIP_CLASS } from '../components/attention-chip';
 import type { WaitReading } from './waiting';
 import { WaitingStatus } from './waiting-status';
 
@@ -119,5 +115,4 @@ describe('WaitingStatus', () => {
     });
     expect(onJump).toHaveBeenCalledTimes(1);
   });
-
 });

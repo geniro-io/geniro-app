@@ -242,6 +242,20 @@ view:
     expect(read.ok && read.proposal.text).toContain('enabled: false');
   });
 
+  it('refuses a view with no component whose id is "root", with its pointer', async () => {
+    const error = refused(
+      await proposalsIn(chatFolder).prepare('run-1', {
+        ...SAVE,
+        view: [
+          { id: 'top', component: 'Column', children: ['title'] },
+          { id: 'title', component: 'Text', text: { '@path': '/title' } },
+        ],
+      }),
+    );
+
+    expect(error).toBe('/view: one component must have the id "root"');
+  });
+
   it('refuses a sample over 256 KB, with its pointer', async () => {
     const error = refused(
       await proposalsIn(chatFolder).prepare('run-1', {

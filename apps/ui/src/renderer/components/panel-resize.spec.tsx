@@ -4,11 +4,7 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import {
-  panelDragging,
-  PanelResizeHandle,
-  usePanelWidth,
-} from './panel-resize';
+import { PanelResizeHandle, usePanelWidth } from './panel-resize';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -27,25 +23,6 @@ afterEach(() => {
 });
 
 const openRoot = mountRoots();
-
-/** Frames are run by hand, so a test sees what one frame draws. */
-function holdFrames(): () => void {
-  const queued: FrameRequestCallback[] = [];
-  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-    queued.push(callback);
-    return queued.length;
-  });
-  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {
-    queued.length = 0;
-  });
-  return () => {
-    act(() => {
-      for (const callback of queued.splice(0)) {
-        callback(0);
-      }
-    });
-  };
-}
 
 /** A right-side panel like the inspector: the handle sits on its LEFT edge. */
 function RightPanel(): React.JSX.Element {
@@ -109,7 +86,6 @@ describe('usePanelWidth (left-edge handle)', () => {
     drag(1000, 0); // far left → would be 240 + 1000
     expect(width()).toBe(480);
   });
-
 });
 
 describe('PanelResizeHandle keyboard (window-splitter pattern)', () => {
@@ -137,7 +113,6 @@ describe('PanelResizeHandle keyboard (window-splitter pattern)', () => {
         .getAttribute('aria-valuenow'),
     ).toBe('300');
   });
-
 });
 
 describe('PanelResizeHandle — double click', () => {

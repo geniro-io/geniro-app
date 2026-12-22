@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { isPlainNoteRow, readSystemRowView } from './system-row-view';
 
 describe('readSystemRowView', () => {
+  it('draws nothing for a row with no message', () => {
+    expect(readSystemRowView({ severity: 'info' })).toEqual({ kind: 'empty' });
+  });
+
   it('reads a settings notice as the settings card', () => {
     expect(
       readSystemRowView({
@@ -19,6 +23,16 @@ describe('readSystemRowView', () => {
       kind: 'settings-notice',
       row: { noticeId: 'n1', kind: 'app-update' },
     });
+  });
+
+  it('reads a row naming servers as the MCP notes', () => {
+    expect(
+      readSystemRowView({
+        severity: 'info',
+        message: 'Some servers need you',
+        mcpNotes: [{ server: 'linear', copy: null, reason: 'not signed in' }],
+      }),
+    ).toMatchObject({ kind: 'mcp-notes', message: 'Some servers need you' });
   });
 
   it('reads a row about messages from other threads as a thread row', () => {
@@ -39,6 +53,16 @@ describe('readSystemRowView', () => {
     ).toMatchObject({ kind: 'thread', row: { kind: 'received' } });
   });
 
+  it('reads what an agent call did as agent-call events', () => {
+    expect(
+      readSystemRowView({
+        severity: 'info',
+        message: 'Ada asked a question.',
+        wake: [{ callId: 'call-1', callee: 'Ada', reason: 'asked' }],
+      }),
+    ).toMatchObject({ kind: 'agent-call' });
+  });
+
   it('reads a monitor notice as a monitor', () => {
     expect(
       readSystemRowView({
@@ -57,6 +81,16 @@ describe('readSystemRowView', () => {
     ).toMatchObject({ kind: 'monitor' });
   });
 
+  it('reads a compaction as a compaction, ahead of its info level', () => {
+    expect(
+      readSystemRowView({
+        severity: 'info',
+        message: 'Conversation compacted.',
+        compaction: { preTokens: 120000, postTokens: 8000, trigger: 'auto' },
+      }),
+    ).toMatchObject({ kind: 'compaction', message: 'Conversation compacted.' });
+  });
+
   it('reads text the CLI wrote as a CLI note, whatever its severity', () => {
     expect(
       readSystemRowView({
@@ -65,6 +99,15 @@ describe('readSystemRowView', () => {
         message: 'Compacting the notes',
       }),
     ).toEqual({ kind: 'cli-note', message: 'Compacting the notes' });
+  });
+
+  it('reads a daemon info notice as an info note', () => {
+    expect(
+      readSystemRowView({
+        severity: 'info',
+        message: 'A script call finished',
+      }),
+    ).toEqual({ kind: 'info-note', message: 'A script call finished' });
   });
 
   it('reads a daemon info notice that names its kind as a quiet system line', () => {
@@ -117,6 +160,12 @@ describe('readSystemRowView', () => {
     });
   });
 
+  it('reads a row with no severity as a failure advisory', () => {
+    expect(
+      readSystemRowView({ message: 'The daemon could not save a row' }),
+    ).toEqual({ kind: 'failure', message: 'The daemon could not save a row' });
+  });
+
   it('reads a late script result that opened a turn as a divider naming its tools', () => {
     const row = {
       severity: 'info',
@@ -132,5 +181,16 @@ describe('readSystemRowView', () => {
       tools: ['call_agent'],
     });
     expect(isPlainNoteRow({ kind: 'system', payload: row })).toBe(true);
+  });
+
+  it('keeps a late script result that only joined a turn a plain note', () => {
+    expect(
+      readSystemRowView({
+        severity: 'info',
+        message: 'geniro.call_agent finished',
+        woke: false,
+        lateResult: true,
+      }),
+    ).toEqual({ kind: 'info-note', message: 'geniro.call_agent finished' });
   });
 });

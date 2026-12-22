@@ -33,7 +33,6 @@ import {
   writeLastError,
 } from './previous-stop';
 
-const KIB = 1024;
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const BOOTED_AT = Date.UTC(2026, 10, 24, 10, 21, 47);
@@ -450,7 +449,7 @@ describe('readPreviousStop', () => {
     );
   }
 
-  it.each(['quit', 'restart'] as const)(
+  it.each(['quit', 'self-update', 'restart'] as const)(
     'gives no detail after a %s, and still removes the records it left',
     (cause) => {
       leave(DAEMON_STOP_CAUSE_NAME, `${cause}\n`);
@@ -465,7 +464,7 @@ describe('readPreviousStop', () => {
     },
   );
 
-  it.each(['quit', 'self-update'] as const)(
+  it.each(['quit', 'self-update', 'restart'] as const)(
     'names a %s that Geniro had to finish with SIGKILL, keeping the cause',
     (cause) => {
       leave(DAEMON_STOP_CAUSE_NAME, `${cause}\n`);

@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type DaemonHandle, DEFAULT_SETTINGS } from '../../shared/contracts';
+import { type DaemonHandle } from '../../shared/contracts';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { DEV_TEAM_VERSIONS } from '../__fixtures__/team-versions';
 import { afterPopstate } from '../__tests__/after-popstate';
@@ -37,7 +37,6 @@ import type * as memberRowModule from '../components/member-row';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { starterTeam, type TeamLaunch } from '../onboarding/first-launch';
-import { RemoteChannelDeniedError } from '../remote/install-remote-bridge';
 import { LIVE_REFRESH_DEBOUNCE_MS } from '../use-live-daemon-read';
 import type * as teamPageModule from './team-page';
 import { Teams } from './Teams';
@@ -777,28 +776,6 @@ async function pickMemberAction(name: string, label: string): Promise<void> {
   });
 }
 
-/** Open the first instruction block, unless it is open. */
-async function openBlock(): Promise<void> {
-  if (container.querySelector('[aria-label="Shut block"]') !== null) {
-    return;
-  }
-  const collapsed = container.querySelector<HTMLButtonElement>(
-    '[data-slot="block-card"] button',
-  );
-  if (collapsed === null) {
-    throw new Error('no block to open');
-  }
-  await act(async () => {
-    collapsed.click();
-  });
-}
-
-/** The count beside the Stages title, or null when it draws none. */
-const stagesCount = (): string | null =>
-  container.querySelector(
-    '[data-slot="settings-group"][aria-label="Stages"] > header > span.tabular-nums',
-  )?.textContent ?? null;
-
 /** Presses the first stage row, which opens the stages editor on that stage. */
 async function openFirstStage(): Promise<void> {
   const row = container.querySelector<HTMLButtonElement>(
@@ -977,7 +954,6 @@ describe('Teams — the projects that run it', () => {
 
     expect(openProject).toHaveBeenCalledWith('p1', 'team');
   });
-
 });
 
 describe('Teams — the Change with chat control', () => {
@@ -1072,7 +1048,6 @@ describe('Teams — the Change with chat control', () => {
     expect(shown('change-chat-failed')).toBeNull();
     expect(shown('change-chat-setup')).not.toBeNull();
   });
-
 });
 
 /**
@@ -1201,6 +1176,31 @@ describe('Teams — reloading after the agent edits the file', () => {
     await wait(0);
 
     expect(sent).toBe(true);
+  });
+
+  it('shows in the open sheet the instructions an agent turn rewrote', async () => {
+    await openBuilder();
+    await selectMember('Lead');
+    await startTurn();
+    const { team } = (await getTeam({ slug: 'dev-team' })) as { team: Team };
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: {
+        ...team,
+        members: team.members.map((member) =>
+          member.id === 'lead'
+            ? { ...member, instructions: 'Written by the agent.' }
+            : member,
+        ),
+      },
+    }));
+
+    await endTurn();
+
+    expect(
+      container.querySelector<HTMLTextAreaElement>('#member-instructions')
+        ?.value,
+    ).toBe('Written by the agent.');
   });
 
   it('replaces the editor with what the agent wrote, and says so', async () => {
@@ -1420,6 +1420,30 @@ describe('Teams — an answer that arrives after the builder moved on', () => {
     await wait(900);
     expect(savedRequests().map((r) => r.slug)).toEqual(['alpha', 'beta']);
   });
+
+  it('drops a late re-read after the agent turn once the builder left that team', async () => {
+    client = fakeClient();
+    const reread = deferred<{ slug: string; team: Team }>();
+    await paint(true);
+    await press('Open Alpha');
+    await startTurn();
+    getTeam.mockImplementationOnce(async () => reread.promise);
+
+    await endTurn();
+    await backToTeams();
+    await press('Open Beta');
+    await act(async () => {
+      reread.resolve({
+        slug: 'alpha',
+        team: teamOf({
+          name: 'Alpha',
+          members: [{ ...LEAD }, { ...LEAD, id: 'a-qa', name: 'QA' }],
+        }),
+      });
+    });
+
+    expect(memberNames()).toEqual(['Lead']);
+  });
 });
 
 describe('Teams — the members', () => {
@@ -1534,6 +1558,45 @@ describe('Teams — the members', () => {
     });
   });
 
+  it('keeps the text typed just before another member is opened, on the member it was typed for', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-name'), 'Tester');
+
+    await selectMember('Lead');
+    expect(memberNames()).toEqual(['Lead', 'Tester']);
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members.map((member) => member.name)).toEqual([
+      'Lead',
+      'Tester',
+    ]);
+  });
+
+  it('keeps the text typed just before the sheet is closed', async () => {
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-character'), 'Terse.');
+
+    const close = container.querySelector<HTMLButtonElement>(
+      '[data-slot="member-sheet"] button[aria-label="Close"]',
+    );
+    expect(close).not.toBeNull();
+    await act(async () => {
+      close!.click();
+    });
+    expect(container.querySelector('[data-slot="member-sheet"]')).toBeNull();
+    await backToTeams();
+    await wait(0);
+
+    expect(inBuilder()).toBe(false);
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      character: 'Terse.',
+    });
+  });
 });
 
 describe('Teams — text typed just before a write or a read-back', () => {
@@ -1569,6 +1632,32 @@ describe('Teams — text typed just before a write or a read-back', () => {
       id: 'qa',
       role: 'Tests changes.',
     });
+  });
+
+  it('writes the text typed just before a version restore, ahead of the restore', async () => {
+    readTeamVersions.mockImplementation(async () => DEV_TEAM_VERSIONS);
+    restoreTeamVersion.mockReset().mockImplementation(async () => ({
+      slug: 'dev-team',
+      version: '5d06e8b741aa90c3',
+      hash: 'restored-1',
+      backup: '.backups/dev-team.2026-10-27T10-00-00.yaml',
+    }));
+    await openBuilder();
+    await selectMember('QA');
+    await type(container.querySelector('#member-role'), 'Tests changes.');
+
+    await menuRow('Versions…');
+    await press('Show version 5d06e8b7');
+    await press('Restore #1');
+    await act(async () => confirmInDialog('Restore').click());
+
+    expect(lastSaved().members[1]).toMatchObject({
+      id: 'qa',
+      role: 'Tests changes.',
+    });
+    expect(saveTeam.mock.invocationCallOrder[0]).toBeLessThan(
+      restoreTeamVersion.mock.invocationCallOrder[0]!,
+    );
   });
 
   it('counts the text typed while the agent worked as an edit the agent’s change replaced', async () => {
@@ -2162,23 +2251,6 @@ describe('Teams — commit marking and a member’s commit address', () => {
     }));
   }
 
-  function appMarking(
-    mode: 'off' | 'coauthor' | 'author',
-    addressTemplate = '{member}.{team}@agents.geniro.invalid',
-  ): void {
-    window.geniro = createPreloadStub({
-      getSettings: () =>
-        Promise.resolve({
-          ...DEFAULT_SETTINGS,
-          commitAttribution: {
-            ...DEFAULT_SETTINGS.commitAttribution,
-            mode,
-            addressTemplate,
-          },
-        }),
-    });
-  }
-
   const marking = (label: string): HTMLButtonElement => {
     const option = [
       ...container.querySelectorAll<HTMLButtonElement>(
@@ -2600,12 +2672,6 @@ describe('Teams — a member’s always-on instruction size', () => {
 });
 
 describe('Teams — the builder header', () => {
-  /** Every row the overflow menu is showing, by its label. */
-  const menuRows = (): string[] =>
-    [...container.querySelectorAll('[role="option"]')].map(
-      (row) => row.textContent?.trim() ?? '',
-    );
-
   it('sets up an analysis of the team’s runs over the last 7 days when it has none, then opens its chat', async () => {
     await openBuilder();
 
@@ -2826,6 +2892,26 @@ describe('Teams — the knowledge question of a delete', () => {
     expect(document.body.textContent).toContain('Its 2 knowledge documents:');
   });
 
+  it('holds the library’s Delete until the count answered', async () => {
+    let answer: (counts: typeof countOfDev) => void = () => undefined;
+    knowledgeCounts.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    listTeams.mockImplementation(async () => [summary('dev-team', 'Dev Team')]);
+    await paint(true);
+    await press('Actions for Dev Team');
+    await press('Delete team');
+
+    expect(deleteConfirm().disabled).toBe(true);
+    await act(async () => {
+      answer(countOfDev);
+    });
+
+    expect(deleteConfirm().disabled).toBe(false);
+  });
+
   it('says the count of the team’s documents failed, and deletes on Global', async () => {
     knowledgeCounts.mockRejectedValue(
       new Error('daemon GET /v1/knowledge/counts failed (500): boom'),
@@ -2844,6 +2930,36 @@ describe('Teams — the knowledge question of a delete', () => {
     });
   });
 
+  it('deletes with the knowledge fate picked', async () => {
+    knowledgeCounts.mockResolvedValue(countOfDev);
+    await openDeleteFromBuilder();
+
+    expect(document.body.textContent).toContain('Its 2 knowledge documents:');
+    await press('Delete them too');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      memories: 'forget',
+      knowledge: 'delete',
+    });
+  });
+
+  it('takes the choice back to Move them to Global when the dialog opens again', async () => {
+    knowledgeCounts.mockResolvedValue(countOfDev);
+    await openDeleteFromBuilder();
+    await press('Delete them too');
+    await press('Cancel');
+    await press('Team actions');
+    await press('Delete team');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      memories: 'forget',
+      knowledge: 'global',
+    });
+  });
 });
 
 describe('Teams — the knowledge question of a delete from the library', () => {
@@ -2871,6 +2987,24 @@ describe('Teams — the knowledge question of a delete from the library', () => 
       slug: 'dev-team',
       memories: 'forget',
       knowledge: 'delete',
+    });
+  });
+
+  it('takes the library choice back to Move them to Global when reopened', async () => {
+    knowledgeCounts.mockResolvedValue(countOfDev);
+    await paint(true);
+    await press('Actions for Dev Team');
+    await press('Delete team');
+    await press('Delete them too');
+    await press('Cancel');
+    await press('Actions for Dev Team');
+    await press('Delete team');
+    await press('Delete');
+
+    expect(deleteTeam).toHaveBeenCalledWith({
+      slug: 'dev-team',
+      memories: 'forget',
+      knowledge: 'global',
     });
   });
 });
@@ -3134,6 +3268,22 @@ describe('Teams — a save over a file changed outside the builder', () => {
       'loaded-1',
       'saved-1',
     ]);
+  });
+
+  it('quotes the version the post-turn re-read found', async () => {
+    await openBuilder();
+    await startTurn();
+    getTeam.mockImplementation(async ({ slug }: { slug: string }) => ({
+      slug,
+      team: EMPTY,
+      hash: 'reread-2',
+    }));
+
+    await edit();
+    await endTurn();
+    await wait(900);
+
+    expect(savedRequests().at(-1)!.saveTeamDto.baseHash).toBe('reread-2');
   });
 });
 
@@ -3534,7 +3684,6 @@ describe('Teams — a member’s model from its row, and its sheet in one scroll
     expect(sheetText).toContain('· Sonnet');
     expect(sheetText).not.toContain('· sonnet');
   });
-
 });
 
 describe('the Mac’s file dialogs on a paired phone', () => {
@@ -3601,5 +3750,4 @@ describe('the Mac’s file dialogs on a paired phone', () => {
     expect(row.textContent).toContain('On your Mac');
     expect(pickTeamExport).not.toHaveBeenCalled();
   });
-
 });

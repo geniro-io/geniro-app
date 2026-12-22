@@ -253,4 +253,3 @@ describe('TeamCard — delete held', () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 });
-

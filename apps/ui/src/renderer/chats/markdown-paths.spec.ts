@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   localPathOf,
-  namesPicture,
   PICTURE_EXTENSIONS,
   pictureBarePaths,
   wrapSpacedPaths,

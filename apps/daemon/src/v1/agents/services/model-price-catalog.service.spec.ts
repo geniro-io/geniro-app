@@ -240,6 +240,16 @@ describe('ModelPriceCatalog', () => {
       (): Promise<never> => Promise.reject(new Error('ENOTFOUND models.dev')),
     ],
     [
+      'the host answers an error status',
+      () =>
+        Promise.resolve({
+          ok: false,
+          status: 503,
+          text: () => Promise.resolve('down'),
+        }),
+    ],
+    ['the reply is not JSON', answering('<html>outage</html>').fetch],
+    [
       'the reply prices nothing this daemon reads',
       answering({ openai: { models: {} } }).fetch,
     ],

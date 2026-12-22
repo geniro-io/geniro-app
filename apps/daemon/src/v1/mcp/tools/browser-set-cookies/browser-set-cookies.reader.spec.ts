@@ -48,6 +48,7 @@ describe('readBrowserSetCookies', () => {
     {},
     { cookies: [] },
     { cookies: [{ value: 'v', url: 'https://a.dev' }] },
+    { cookies: [{ name: 'sid', url: 'https://a.dev' }] },
     { cookies: [{ name: 'sid', value: 5, url: 'https://a.dev' }] },
     { cookies: [{ name: 'sid', value: 'v' }] },
     {
@@ -63,6 +64,11 @@ describe('readBrowserSetCookies', () => {
     {
       cookies: [
         { name: 'sid', value: 'v', url: 'https://a.dev', expires: Infinity },
+      ],
+    },
+    {
+      cookies: [
+        { name: 'sid', value: 'v', url: 'https://a.dev', expires: Number.NaN },
       ],
     },
   ])('refuses %j as malformed', (args) => {

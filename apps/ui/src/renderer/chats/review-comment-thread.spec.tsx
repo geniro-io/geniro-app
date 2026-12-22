@@ -3,11 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  isBusyButton,
-  isHeldButton,
-  unsettled,
-} from '../__tests__/busy-button';
+import { isBusyButton, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { ReviewCommentEditor } from './review-comment-thread';
 

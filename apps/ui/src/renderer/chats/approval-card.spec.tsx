@@ -13,11 +13,7 @@ import {
   verdictOf,
 } from '../__tests__/receipt';
 import { CardLayoutProvider } from '../components/transcript-card';
-import {
-  ApprovalCard,
-  imagesAttachedNote,
-  pickedLabelsOf,
-} from './approval-card';
+import { ApprovalCard, pickedLabelsOf } from './approval-card';
 import { ThreadContextReaderContext } from './thread-question-context';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 
@@ -95,12 +91,6 @@ const answerControlsOf = (el: HTMLElement): HTMLButtonElement[] => [
   ),
 ];
 
-/** The labels of the option buttons drawn pressed, in drawing order. */
-const pressedLabelsOf = (el: HTMLElement): string[] =>
-  [
-    ...el.querySelectorAll<HTMLButtonElement>('button[aria-pressed="true"]'),
-  ].map((button) => button.textContent ?? '');
-
 const toggleOf = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[data-slot="question-card-toggle"]')!;
 
@@ -112,10 +102,6 @@ const click = (node: HTMLElement): void => {
 
 const scrollBoxOf = (preview: Element): HTMLElement =>
   preview.querySelector<HTMLElement>('.overflow-y-auto')!;
-
-const PICTURE_DATA_URL = 'data:image/png;base64,iVBORw0KGgo=';
-const PICTURE_LIFTS_BOUND = 'has-[[data-slot=markdown-image]]:max-h-none';
-const PICTURE_SELECTOR = ':has([data-slot="markdown-image"])';
 
 describe('ApprovalCard', () => {
   it('renders the tool + input and fires the verdict callback while pending', () => {
@@ -373,7 +359,6 @@ describe('ApprovalCard', () => {
     options: [],
   };
 
-  const SECRET_HINT = 'Masked — this answer is not saved in the chat.';
   const SECRET_ANSWER_NOTE = 'answers are not saved when a question is secret';
 
   it('says a settled secret answer was not saved, rather than showing it', () => {
@@ -682,6 +667,23 @@ describe('ApprovalCard', () => {
     expect(el.textContent).toContain('Agent wants to run a tool');
   });
 
+  it('a question-shaped INPUT with no card on the row renders the plain approval body', () => {
+    // The card is stamped only on the asking CLI's own question tool — the
+    // name the daemon's answer-fold gate keys on — so a row without one must
+    // never collect an answer the daemon would refuse to deliver, however
+    // much its raw input looks like a question.
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        input={QUESTION_INPUT}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).toContain('Agent wants to run a tool');
+    expect(el.textContent).not.toContain('Agent asks');
+  });
+
   const MULTI_QUESTION_INPUT = {
     questions: [
       {
@@ -920,6 +922,55 @@ describe('ApprovalCard', () => {
     expect(onRespond).toHaveBeenCalledWith(true, 'a.ts, c.ts');
   });
 
+  it('an option label that eats the whole budget leaves no room to type', () => {
+    // The answer-on-click path is the ONE submit path with no gate in front of
+    // it: `canSubmit` guards Enter and the Submit button, but a click sends
+    // outright. So the field must reserve room for the widest label — and when
+    // that label already spends the budget, the honest reservation is zero,
+    // not one. A floor of 1 let label + ", " + 1 char exceed the wire limit.
+    const onRespond = vi.fn();
+    const huge = 'x'.repeat(MAX_ANSWER_LENGTH - 1);
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [{ question: 'Pick', options: [{ label: huge }] }],
+        })}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    expect(answerFieldOf(el).maxLength).toBe(0);
+    click(buttonNamed(el, huge));
+    const [, answer] = onRespond.mock.calls[0]! as [boolean, string];
+    expect(answer.length).toBeLessThanOrEqual(MAX_ANSWER_LENGTH);
+  });
+
+  it('a truthy-but-not-true multiSelect is NOT multi-select (twin parser rule)', () => {
+    // Mirrored with claude-question.utils.ts: `=== true`, never Boolean(). A string
+    // would make one twin offer multi-pick while the other offers one.
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            {
+              question: 'Which color?',
+              options: [{ label: 'Red' }],
+              multiSelect: 'yes',
+            },
+          ],
+        })}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    expect(el.textContent).not.toContain('Pick as many as apply.');
+    click(buttonNamed(el, 'Red'));
+    expect(onRespond).toHaveBeenCalledWith(true, 'Red');
+  });
+
   it('a pick moves to the next unanswered question by itself', () => {
     // The reported bug was "Submit is dead". It was not: Submit correctly waits
     // for every tab, but nothing told the user the other tabs existed, so a
@@ -1014,6 +1065,102 @@ describe('ApprovalCard', () => {
     expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
       false,
     );
+  });
+
+  it('says so when the answer is too long, instead of greying Submit out in silence', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(MULTI_QUESTION_INPUT)}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    // maxLength bounds TYPING, not a programmatic set — and the daemon drops an
+    // oversized verdict on the floor, so the card must refuse it out loud.
+    typeInto(answerFieldOf(el), 'x'.repeat(MAX_ANSWER_LENGTH));
+    click(tabsOf(el)[1]!);
+    typeInto(answerFieldOf(el), 'y'.repeat(MAX_ANSWER_LENGTH));
+    expect(el.textContent).toContain('is the most the agent can receive');
+    expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
+      true,
+    );
+  });
+
+  it('a long agent-written QUESTION cannot eat the budget its answer needs', () => {
+    // The question text is agent-written and unbounded, and it prefixes the
+    // answer in the submission. Uncapped, a wordy question pushed the blob past
+    // the wire limit before the user typed anything — killing Submit with a
+    // message blaming an answer that was not the cause.
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            { question: 'q'.repeat(20_000), header: 'A', options: [] },
+            { question: 'r'.repeat(20_000), header: 'B', options: [] },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).not.toContain('is the most the agent can receive');
+    const budget = answerFieldOf(el).maxLength;
+    typeInto(answerFieldOf(el), 'x'.repeat(budget));
+    click(tabsOf(el)[1]!);
+    typeInto(answerFieldOf(el), 'y'.repeat(budget));
+    expect(buttonNamed(el, 'Submit answers').hasAttribute('disabled')).toBe(
+      false,
+    );
+  });
+
+  it('labels a long question’s answer with its first 79 characters and an ellipsis (twin parser rule)', () => {
+    // The daemon finds each answer by this exact label (`answersByQuestion`),
+    // so a different cut here would strand a secret question's own value.
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            { question: `${'q'.repeat(90)}?`, header: 'A', options: [] },
+            { question: 'Why?', header: 'B', options: [] },
+          ],
+        })}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    typeInto(answerFieldOf(el), 'first');
+    click(tabsOf(el)[1]!);
+    typeInto(answerFieldOf(el), 'second');
+    click(buttonNamed(el, 'Submit answers'));
+    expect(onRespond).toHaveBeenCalledWith(
+      true,
+      `${'q'.repeat(79)}…: first\nWhy?: second`,
+    );
+  });
+
+  it('drops an oversized header, falling back to the question position (twin parser rule)', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow({
+          questions: [
+            { question: 'a', header: 'h'.repeat(65), options: [] },
+            { question: 'b', header: 'h'.repeat(64), options: [] },
+          ],
+        })}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    // 65 > MAX_QUESTION_HEADER_LENGTH → dropped; 64 is at the inclusive bound.
+    expect(tabsOf(el).map((t) => t.textContent)).toEqual([
+      'Question 1',
+      'h'.repeat(64),
+    ]);
   });
 
   it('a settled multi-question card lists every question and offers no controls', () => {
@@ -1137,6 +1284,33 @@ describe('ApprovalCard — a screenshot pasted into the answer', () => {
     expect(images).toEqual([{ mediaType: 'image/png', data: PNG_BASE64 }]);
   });
 
+  it('reserves the image note out of the typing budget', async () => {
+    // The note ("1 image attached — sent as the next message") is appended to
+    // the answer on BOTH submit paths, and the answer-on-click path has no
+    // Submit button to disable — so if the note were not charged here, a
+    // full-length typed answer plus a paste would put the verdict past the wire
+    // limit and the daemon would drop it with nothing said on the card.
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(oneQuestion)}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    const before = answerFieldOf(el).maxLength;
+
+    await pasteImage(el);
+
+    const after = answerFieldOf(el).maxLength;
+    expect(after).toBeLessThan(before);
+    // Exactly the note's length, not merely "smaller" — a vaguer assertion
+    // would pass on any unrelated shrinkage.
+    expect(before - after).toBe(
+      '\n(1 image attached — sent as the next message)'.length,
+    );
+  });
+
   it('a picture does NOT unlock Submit on a multi-question card', async () => {
     // One image cannot say which tab it belongs to, so it clears the empty-tab
     // gate for a LONE question only. Drop the `questions.length === 1` half of
@@ -1225,8 +1399,36 @@ describe('ApprovalCard — a screenshot belongs to the TAB it was pasted into', 
     }
   }
 
-  const thumbnails = (el: HTMLElement): number =>
-    el.querySelectorAll('[data-slot="staged-attachment"]').length;
+  it('announces it on the LINE of the question it answers', async () => {
+    // The submission is one labelled line per question, and this is what makes
+    // the picture legible to the model: an image note appended once at the end
+    // of the whole card says a screenshot is coming and nothing about which of
+    // three questions it is about.
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(threeQuestions)}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+
+    typeInto(answerFieldOf(el), 'from the Dock');
+    click(tabsOf(el)[1]!);
+    await pasteImage(el);
+    click(tabsOf(el)[2]!);
+    typeInto(answerFieldOf(el), 'once');
+
+    click(buttonNamed(el, 'Submit answers'));
+
+    const [, answer] = onRespond.mock.calls[0]!;
+    const lines = String(answer).split('\n');
+    expect(lines[0]).toBe('How was it launched?: from the Dock');
+    expect(lines[1]).toBe('What did you click?: ');
+    expect(lines[2]).toContain('1 image attached');
+    expect(lines[3]).toBe('Does it repeat?: once');
+  });
 
   it('counts an image-only tab as ANSWERED', async () => {
     // It could not before: the empty-tab gate had a carve-out for a LONE
@@ -1296,6 +1498,27 @@ describe('ApprovalCard — Enter moves to the next question', () => {
     expect(onRespond).not.toHaveBeenCalled();
   });
 
+  it('moves ON from an empty tab rather than submitting it blank', () => {
+    // The verdict is one-shot, so the dangerous reading of "Enter submits" is
+    // an Enter pressed on a tab the user has not filled in. `nextTab` is the
+    // next EMPTY tab and never the current one, so there is always somewhere to
+    // go while anything is unanswered — Submit stays the only way to finish.
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="AskUserQuestion"
+        {...cardRow(twoQuestions)}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+
+    pressEnter(answerFieldOf(el));
+
+    expect(onRespond).not.toHaveBeenCalled();
+    expect(tabsOf(el)[1]!.getAttribute('aria-selected')).toBe('true');
+  });
+
   it('says beside Apply what a proposed change’s Apply saved', () => {
     const el = render(
       <ApprovalCard
@@ -1329,6 +1552,29 @@ describe('ApprovalCard — Enter moves to the next question', () => {
     expect(verdictOf(el).textContent).toContain(
       'Not saved — the project has been deleted',
     );
+  });
+
+  it('shows an old propose_patch approval as a plain tool request, with no diff', () => {
+    // A row written before the tool was removed still reaches this card. It
+    // must render the generic body, not a change nobody can apply from here.
+    const el = render(
+      <ApprovalCard
+        toolName="propose_patch"
+        input={{
+          file_path: 'a.ts',
+          old_string: 'const t = 30;',
+          new_string: 'const t = 60;',
+        }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.querySelector('[data-slot="row-text"]')?.textContent).toBe(
+      'Agent wants to run a tool',
+    );
+    expect(el.querySelector('[data-slot="diff"]')).toBeNull();
+    expect(el.querySelector('[data-slot="unified-diff"]')).toBeNull();
+    expect(el.textContent).toContain('const t = 60;');
   });
 });
 
@@ -1513,6 +1759,26 @@ describe('ApprovalCard — hazardous-character warning', () => {
     expect(el.querySelector('[role="switch"]')).toBeNull();
   });
 
+  it('warns above a rendered DIFF too, not only above raw JSON', () => {
+    // The banner sits OUTSIDE the diff/pre ternary, so a hazard hiding in an
+    // Edit's `new_string` must gate exactly as one in a plain tool call does.
+    const el = render(
+      <ApprovalCard
+        toolName="Edit"
+        input={{
+          file_path: '/proj/a.txt',
+          old_string: 'before',
+          new_string: `after${RIGHT_TO_LEFT_OVERRIDE}`,
+        }}
+        verdict={null}
+        onRespond={vi.fn()}
+      />,
+    );
+    expect(el.textContent).toContain('U+202E');
+    expect(el.querySelector('[data-slot="diff"]')).not.toBeNull();
+    expect(buttonNamed(el, 'Approve').disabled).toBe(true);
+  });
+
   it('resets the acknowledgement when the same card starts describing different content', () => {
     // A user who ticked once must not arrive pre-ticked for a different,
     // genuinely dangerous input — exercised here as a prop update on the SAME
@@ -1674,8 +1940,7 @@ describe('ApprovalCard — hazardous-character warning', () => {
       click(buttonNamed(el, 'Red'));
       expect(onRespond).not.toHaveBeenCalled();
     });
-
- });
+  });
 });
 
 describe('pickedLabelsOf', () => {
@@ -1848,6 +2113,45 @@ describe("ApprovalCard — the agent's remembering options", () => {
     // One-shot, like Approve: the card freezes until the verdict round-trips.
     expect(el.textContent).toContain('Sending…');
     expect(buttonNamed(el, 'Approve')).toBeUndefined();
+  });
+
+  it('keeps Approve a one-time answer that names no option', () => {
+    const onRespond = vi.fn();
+    const el = render(
+      <ApprovalCard
+        toolName="Bash"
+        input={{ command: 'npm test' }}
+        options={[SESSION]}
+        verdict={null}
+        onRespond={onRespond}
+      />,
+    );
+    click(buttonNamed(el, 'Approve'));
+    expect(onRespond).toHaveBeenLastCalledWith(true);
+  });
+
+  it('drops an option it cannot read rather than drawing a guessed one', () => {
+    const el = render(
+      <ApprovalCard
+        toolName="Bash"
+        input={{ command: 'npm test' }}
+        options={[
+          { ...SESSION, scope: 'forever' },
+          { ...SESSION, id: '' },
+          { ...SESSION, allow: 'yes' },
+          { ...SESSION, label: '   ' },
+          'junk',
+          { ...SESSION, id: 'always', label: 'Always allow', scope: 'always' },
+        ]}
+        verdict={null}
+        onRespond={() => {}}
+      />,
+    );
+    expect(
+      [...el.querySelectorAll('button')]
+        .filter((button) => button.textContent !== 'Show raw')
+        .map((button) => button.textContent),
+    ).toEqual(['Approve', 'Always allow', 'Deny']);
   });
 
   it('gates an allowing option on the hazard tick exactly as Approve', () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Play, ShieldAlert } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,6 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import {
   TimelineEventRow,
   type TimelineEventRowProps,
-  type TimelineTone,
 } from './timeline-event-row';
 
 (
@@ -102,4 +101,3 @@ describe('TimelineEventRow — activation', () => {
     expect(el.querySelector('button')).toBeNull();
   });
 });
-

@@ -5,19 +5,16 @@ import {
   cacheWriteShare,
   dayRangeTitle,
   durationAxisTicks,
-  formatCount,
-  formatCountAxis,
   formatDayLabel,
   formatDayTitle,
   formatDuration,
   formatLineCount,
   formatPercent,
   formatPeriodDates,
-  formatRate,
   formatTurns,
   formatUsdAxis,
 } from './stats-format';
-import { periodRange, STATS_PERIODS } from './use-stats';
+import { periodRange } from './use-stats';
 
 describe('formatLineCount', () => {
   it('signs a count by the direction it was measured in, grouped like every count', () => {
@@ -243,4 +240,3 @@ describe('formatPeriodDates', () => {
     );
   });
 });
-

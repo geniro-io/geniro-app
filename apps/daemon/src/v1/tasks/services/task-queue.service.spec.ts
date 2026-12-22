@@ -36,7 +36,6 @@ import type { Team } from '../../teams/teams.types';
 import { teamSnapshotOf } from '../../teams/utils/team-snapshot';
 import { TaskDao } from '../dao/task.dao';
 import { Task } from '../entity/task.entity';
-import { RUN_TARGET_PROBLEM_REASON } from '../utils/run-target';
 import {
   attachedThreadAsksReason,
   missingTeamReason,
@@ -287,6 +286,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
     it.each([
       ['exactly', PREPARE_FAILURE_RETRY_MS],
+      ['a second past', PREPARE_FAILURE_RETRY_MS + 1_000],
     ])(
       'is handed out again %s the backoff, so a failure that healed does not park it',
       async (_, ago) => {
@@ -362,6 +362,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
   it.each([
     ['crash', 'the daemon crashed'],
+    ['unknown', 'the daemon stopped unexpectedly'],
   ] as const)(
     'holds a card a %s cut off, and says why on the board',
     async (cause, clause) => {
@@ -532,6 +533,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
 
     it.each([
       ['chat', null],
+      ['team', 'dev-team'],
     ] as const)(
       'is neither handed out nor blocked from an in_progress intake, for a finished %s run',
       async (_kind, teamId) => {
@@ -547,7 +549,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
       },
     );
 
-    it.each(['todo'] as const)(
+    it.each(['todo', 'backlog'] as const)(
       'is still handed out from a %s intake, as it always was',
       async (intake) => {
         await arm({ autopilotIntakeStatus: intake });
@@ -627,6 +629,7 @@ describe('TaskQueueService (in-memory sqlite)', () => {
   });
 
   it.each<[string, Team]>([
+    ['runs every member on auto', DEV_TEAM_TEAM],
     [
       'has a member that asks',
       teamOf([member('coder', { approval: 'ask' })], { name: 'Dev Team' }),

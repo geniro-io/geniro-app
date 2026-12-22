@@ -172,6 +172,12 @@ describe('readContextUsageReply', () => {
     ).toBeNull();
   });
 
+  it('ignores every line that is not a control response', () => {
+    expect(readContextUsageReply({ type: 'assistant' }, 'req-1')).toBeNull();
+    expect(readContextUsageReply('not an object', 'req-1')).toBeNull();
+    expect(readContextUsageReply(null, 'req-1')).toBeNull();
+  });
+
   it('reads a refusal as no answer', () => {
     const refused = {
       type: 'control_response',

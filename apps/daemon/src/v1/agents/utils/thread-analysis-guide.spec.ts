@@ -2,17 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import { reportRecommendationsInstructions } from '../../mcp/tools/report-recommendations/report-recommendations.instructions';
 import {
-  HOST_CHART_TOOL,
-  HOST_MEMORY_FORGET_TOOL,
-  HOST_MEMORY_SAVE_TOOL,
-  HOST_METRICS_TOOL,
-  HOST_PROJECT_INSTRUCTIONS_TOOL,
-  HOST_PROPOSE_TEAM_TOOL,
-  HOST_RECOMMENDATION_MARKS_TOOL,
   HOST_RECOMMENDATIONS_TOOL,
   HOST_TEAM_CHANGE_TOOL,
   INSTRUCTION_FINDINGS,
-  MAX_RECOMMENDATIONS_PER_TARGET,
 } from '../chat.types';
 import {
   builderChatAnalysisGuide,
@@ -128,7 +120,6 @@ describe('teamAnalysisGuide', () => {
     expect(systemAnalysisGuide(true)).not.toContain(review);
     expect(threadAnalysisGuide('chat', null, true)).not.toContain(review);
   });
-
 });
 
 describe('teamAnalysisBrief', () => {
@@ -183,16 +174,9 @@ describe('analysis guides, the apply and the outcome', () => {
       expect(guide).not.toContain('dryRun');
     }
   });
-
 });
 
 describe('the cost decomposition of a team and a system analysis', () => {
-  const DECOMPOSITION = 'total cost = comparable units of work × cost per unit';
-  const guides = [
-    ['team', teamAnalysisGuide(null, true)],
-    ['system', systemAnalysisGuide(true)],
-  ] as const;
-
   it('leaves the guide of an ordinary thread analysis as it was', () => {
     for (const guide of [
       threadAnalysisGuide('chat', null, true),
@@ -202,6 +186,4 @@ describe('the cost decomposition of a team and a system analysis', () => {
       expect(guide).not.toContain('observed avoidable step');
     }
   });
-
 });
-

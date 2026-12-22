@@ -6,7 +6,6 @@ import {
   shortenPath,
   stripLineNumbers,
   titleNamesPath,
-  titleSays,
   toolInputBody,
   toolLocationsBody,
   toolResultBody,
@@ -57,6 +56,14 @@ describe('toolInputBody', () => {
       newText: 'x = 1\n',
       caption: '/proj/thing.py',
     });
+  });
+
+  it('dispatches on SHAPE, so a differently-named shell tool still works', () => {
+    // cursor-agent names its tools differently; keying on the name alone would
+    // silently drop every one of them back to raw JSON.
+    expect(
+      toolInputBody('run_terminal_cmd', { command: 'ls -la' }),
+    ).toMatchObject({ kind: 'code', code: 'ls -la', language: 'bash' });
   });
 
   it('falls back to highlighted JSON for a tool it does not recognize', () => {
@@ -176,6 +183,17 @@ describe('toolResultBody', () => {
         caption: '/w/a.txt · 2 more files changed, not shown',
       });
     });
+
+    it('falls back to JSON for a diffs field that is not renderable', () => {
+      // Defensive: the shape is read off an untyped payload, so a drifted one
+      // must degrade to the old rendering rather than an empty diff panel.
+      expect(
+        toolResultBody(null, { diffs: [{ path: '/w/a.txt' }] }),
+      ).toMatchObject({ kind: 'code', language: 'json' });
+      expect(toolResultBody(null, { diffs: 'nope' })).toMatchObject({
+        kind: 'code',
+      });
+    });
   });
 });
 
@@ -260,7 +278,6 @@ describe('mcpToolParts', () => {
       gateway: false,
     });
   });
-
 });
 
 describe('titleNamesPath and titleSays', () => {

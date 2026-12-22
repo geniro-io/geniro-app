@@ -3,12 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import { mountIntoDocument } from '../../__tests__/mount-into-document';
 import { NOT_MEASURED } from '../stats-format';
-import {
-  categoryToken,
-  ChartTooltip,
-  SERIES,
-  SINGLE_SERIES,
-} from './chart-theme';
+import { ChartTooltip } from './chart-theme';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -51,4 +46,3 @@ describe('ChartTooltip', () => {
     expect(el.textContent).not.toContain(NOT_MEASURED);
   });
 });
-

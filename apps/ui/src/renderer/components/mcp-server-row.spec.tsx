@@ -41,13 +41,6 @@ function renderRow(props: Partial<McpServerRowProps> = {}): HTMLElement {
   return container.querySelector<HTMLElement>('[data-slot="row"]')!;
 }
 
-function cellsOf(row: HTMLElement): string[] {
-  const line = row.firstElementChild!;
-  return [...line.children].map(
-    (cell) => cell.getAttribute('data-slot') ?? cell.tagName.toLowerCase(),
-  );
-}
-
 describe('McpServerRow', () => {
   it.each(['regular', 'compact'] as const)(
     'says on a phone the state it shows in its own column on a desktop (%s)',

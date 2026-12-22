@@ -524,7 +524,6 @@ describe('a manager-chat row the board no longer stands behind', () => {
   });
 });
 
-
 describe('every manager-chat row keeps what the user did with its own event', () => {
   type Act = 'reply' | 'dismiss' | 'archive' | 'nothing';
   const RUN = 'r-chain';

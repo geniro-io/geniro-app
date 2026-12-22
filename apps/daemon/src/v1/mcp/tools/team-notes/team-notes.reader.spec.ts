@@ -65,7 +65,10 @@ describe('readTeamNotes', () => {
 
   it.each([
     ['a kind', { kind: 'fact' }],
+    ['an author', { author: 'Engineer' }],
+    ['a subject', { subject: 'pr:971' }],
     ['since, even 0', { since: 0 }],
+    ['before', { before: 90 }],
     ['include_superseded, even false', { include_superseded: false }],
   ])('reads with %s as a filtered read, not unread-only', (_name, args) => {
     expect(readTeamNotes(args)).toMatchObject({ unreadOnly: false });

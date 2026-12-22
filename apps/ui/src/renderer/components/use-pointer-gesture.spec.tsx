@@ -169,7 +169,6 @@ describe('usePointerGesture — following and ending', () => {
 
     expect(end).toHaveBeenCalledTimes(1);
   });
-
 });
 
 describe('usePointerGesture — the threshold and the capture', () => {

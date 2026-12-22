@@ -15,7 +15,6 @@ import { UsageActivityDao } from '../../v1/stats/dao/usage-activity.dao';
 import { UsageActivity } from '../../v1/stats/entity/usage-activity.entity';
 import { UsageEvent } from '../../v1/stats/entity/usage-event.entity';
 import { Task } from '../../v1/tasks/entity/task.entity';
-import { TeamStoreService } from '../../v1/teams/services/team-store.service';
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import { README_RELEASE_RUN_ID } from './readme-scenario';
 import {
@@ -29,15 +28,6 @@ const README_PREFIX = fixtureId('stand-readme-');
 const WEB_PROJECT = fixtureId('stand-board-project-readme-acme-web');
 
 const SUB_AGENTS_TITLE = 'Sub-agents — tracking lost';
-
-const CHATS: Record<string, string> = {
-  'Add rate limiting to the public API': 'acme-api',
-  'Why does the payment webhook flake?': 'acme-api',
-  'Release dashboard for v2.4': 'acme-web',
-  'Security review of the checkout flow': 'acme-web',
-  'Pick a store for the offline cache': 'acme-web',
-  'Track the renderer bundle size': 'acme-web',
-};
 
 describe('the readme scenario', () => {
   let orm: Awaited<ReturnType<typeof standFixtureDb>>['orm'];

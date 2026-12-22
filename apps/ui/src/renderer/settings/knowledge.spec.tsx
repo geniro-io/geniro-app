@@ -53,14 +53,6 @@ async function render(
   await settle();
 }
 
-function countsApis(counts: { active: number; waiting: number }): DaemonApis {
-  return {
-    knowledge: {
-      knowledgeCounts: vi.fn().mockResolvedValue({ ...counts, places: [] }),
-    },
-  } as unknown as DaemonApis;
-}
-
 async function press(target: HTMLElement): Promise<void> {
   await act(async () => {
     target.click();
@@ -166,4 +158,3 @@ describe('Knowledge settings — documents', () => {
     expect(onOpenKnowledge).toHaveBeenCalledTimes(1);
   });
 });
-

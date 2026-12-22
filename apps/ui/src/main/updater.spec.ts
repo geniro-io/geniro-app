@@ -177,6 +177,23 @@ describe('fetchLatestRelease', () => {
     expect(lookup.ok && lookup.published).toBe('1.5.0');
   });
 
+  it('ignores a draft or pre-release when naming the newest published tag', async () => {
+    // The published version must not report something the app would refuse to
+    // install anyway — a nightly pre-release would otherwise make every stable
+    // install permanently "behind".
+    mockFetch(() =>
+      feedResponse([
+        release('v2.0.0', macAssets('2.0.0'), { prerelease: true }),
+        release('v1.9.0', macAssets('1.9.0'), { draft: true }),
+        release('v1.4.0', macAssets('1.4.0')),
+      ]),
+    );
+
+    const lookup = await fetchLatestRelease(STABLE);
+
+    expect(lookup.ok && lookup.published).toBe('1.4.0');
+  });
+
   it('sends a User-Agent (GitHub rejects the API without one)', async () => {
     let sentHeaders: Record<string, string> | undefined;
     vi.stubGlobal(
@@ -233,6 +250,33 @@ describe('fetchLatestRelease', () => {
     });
   });
 
+  it('maps an unreadable tag to a structured error', async () => {
+    mockFetch(() =>
+      feedResponse([{ tag_name: 42, assets: [asset('Geniro-x-mac.zip')] }]),
+    );
+
+    const lookup = await fetchLatestRelease(STABLE);
+
+    // A release whose version cannot be parsed is one this app cannot compare
+    // against its own, so it is not a candidate however many assets it has.
+    expect(lookup).toEqual({
+      ok: false,
+      error: 'no published release carries a macOS archive',
+    });
+  });
+
+  it('maps a feed that is not a list to a structured error', async () => {
+    // The shape `/releases/latest` returns, in case the endpoint is ever
+    // changed back by hand: a single object is not something to iterate.
+    mockFetch(() => feedResponse({ tag_name: 'v1.4.0', assets: [] }));
+
+    const lookup = await fetchLatestRelease(STABLE);
+
+    expect(lookup).toEqual({
+      ok: false,
+      error: 'could not read the release feed',
+    });
+  });
 });
 
 describe('fetchLatestRelease once the API refuses for its request limit', () => {
@@ -485,5 +529,17 @@ describe('fetchLatestRelease — channels', () => {
 
     expect(lookup.ok && lookup.release?.version).toBe('1.449.0-beta.2');
     expect(lookup.ok && lookup.heldBeta).toBeNull();
+  });
+
+  it('applies plain semver for an app on a stable version, without reading release.json', async () => {
+    const fn = mockFeed([stable('1.449.1'), stable('1.449.0')]);
+
+    const lookup = await fetchLatestRelease({
+      channel: 'stable',
+      current: '1.449.0',
+    });
+
+    expect(lookup.ok && lookup.release?.version).toBe('1.449.1');
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });

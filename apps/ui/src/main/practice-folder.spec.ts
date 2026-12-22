@@ -131,6 +131,18 @@ describe('the practice folder', () => {
     expect((await stat(resolvedDir)).isDirectory()).toBe(true);
   });
 
+  it('names the folder both as spelled under userData and as resolved on disk', async () => {
+    expect(await practiceFolderNames(userData)).toEqual([
+      practiceFolderPath(userData),
+    ]);
+    await createPracticeFolder(userData);
+
+    expect(await practiceFolderNames(userData)).toEqual([
+      practiceFolderPath(userData),
+      resolvedDir,
+    ]);
+  });
+
   it('keeps the folder when it cannot learn which threads work in it', async () => {
     await createPracticeFolder(userData);
 

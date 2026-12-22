@@ -107,20 +107,6 @@ let dataListeners: ((event: TerminalDataEvent) => void)[];
 let exitListeners: ((event: TerminalExitEvent) => void)[];
 let api: GeniroApi;
 
-/** jsdom measures every box 0×0; this gives them all a size for one call. */
-function withBoxSize(width: number, height: number, run: () => void): void {
-  Object.defineProperties(HTMLElement.prototype, {
-    clientWidth: { configurable: true, get: () => width },
-    clientHeight: { configurable: true, get: () => height },
-  });
-  try {
-    run();
-  } finally {
-    delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
-    delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
-  }
-}
-
 beforeEach(() => {
   // Captured rather than stubbed empty: the refit is what a test drives.
   xterm.resizeCallbacks.length = 0;
@@ -208,6 +194,14 @@ describe('TerminalView', () => {
 
     expect(api.terminalCreate).toHaveBeenCalledWith(
       expect.objectContaining({ cwd: '/work/app', cols: 80, rows: 24 }),
+    );
+  });
+
+  it('asks for the home folder by naming none', async () => {
+    await mount([{ cwd: null }]);
+
+    expect(vi.mocked(api.terminalCreate).mock.calls[0]![0]).not.toHaveProperty(
+      'cwd',
     );
   });
 

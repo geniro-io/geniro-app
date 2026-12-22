@@ -92,7 +92,6 @@ describe('Stepper', () => {
       press(spin(el), 'ArrowDown');
       expect(onChange).toHaveBeenLastCalledWith(2);
     });
-
   });
 
   it('is inert and out of the tab order when disabled', () => {
@@ -105,4 +104,3 @@ describe('Stepper', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 });
-

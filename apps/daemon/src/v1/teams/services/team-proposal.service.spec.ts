@@ -2154,6 +2154,12 @@ describe('TeamProposalService', () => {
         { recommendationIds: ['W-3'] },
       ],
       [
+        'a repo id, which no team card carries',
+        'NOT_ON_THIS_CARD',
+        () => undefined,
+        { recommendationIds: ['R-1'] },
+      ],
+      [
         'a project id on a card with no project half',
         'NOT_ON_THIS_CARD',
         () => undefined,

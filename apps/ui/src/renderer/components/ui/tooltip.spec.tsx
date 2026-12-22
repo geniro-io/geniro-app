@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../../__tests__/mount-into-document';
-import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { placeTooltip, TOOLTIP_OPEN_DELAY_MS, TooltipLayer } from './tooltip';
 
 (
@@ -143,7 +142,6 @@ describe('TooltipLayer', () => {
       'claude -p --output-format stream-json',
     );
   });
-
 });
 
 describe('placeTooltip', () => {
@@ -169,5 +167,4 @@ describe('placeTooltip', () => {
     expect(placed.top + 29).toBeLessThanOrEqual(600 - 8);
     expect(placed.arrow).toBeNull();
   });
-
 });

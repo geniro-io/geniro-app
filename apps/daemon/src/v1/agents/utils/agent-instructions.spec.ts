@@ -68,11 +68,7 @@ import {
   type TurnInstructionParts,
   turnInstructionParts,
 } from './agent-instructions';
-import {
-  HOST_MCP_SERVER_NAME,
-  MAX_HOST_OPTION_DESCRIPTION_LENGTH,
-  MAX_HOST_QUESTION_TEXT_LENGTH,
-} from './host-question';
+import { HOST_MCP_SERVER_NAME } from './host-question';
 
 /** The block an adapter hands its CLI — the one seam every delivery path calls. */
 function composedBy(
@@ -871,7 +867,6 @@ describe('the composed block — instruction blocks', () => {
       }),
     ).toBe('GLOBAL\n\nBLOCK\n\nROLE\n\nCALLS');
   });
-
 });
 
 describe('the composed block — team instructions', () => {
@@ -889,7 +884,6 @@ describe('the composed block — team instructions', () => {
       }),
     ).toBe('GLOBAL\n\nTEAM\n\nROLE\n\nCALLS');
   });
-
 });
 
 describe('turnInstructionParts', () => {

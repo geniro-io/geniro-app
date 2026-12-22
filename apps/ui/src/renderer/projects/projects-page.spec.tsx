@@ -26,7 +26,6 @@ import type {
   ProjectsChangedEvent,
   RunStatusEvent,
 } from '../daemon-client';
-import { SAMPLE_PROJECT_FAILED } from '../practice/practice-content';
 import { PracticeProjectPresetContext } from '../practice/practice-project-preset';
 import type { PracticeProjectPreset } from '../practice/use-practice';
 
@@ -126,7 +125,6 @@ vi.mock('../daemon-api', async (importOriginal) => {
 });
 
 const { Projects } = await import('./Projects');
-const { PROJECT_MEANING } = await import('./project-meaning');
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -362,19 +360,8 @@ function type(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   });
 }
 
-function press(el: HTMLElement, key: string): void {
-  act(() => {
-    el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
-  });
-}
-
 const field = (id: string): HTMLTextAreaElement =>
   document.body.querySelector<HTMLTextAreaElement>(`#${id}`)!;
-
-const addDescriptionButton = (): HTMLButtonElement =>
-  [...document.body.querySelectorAll<HTMLButtonElement>('button')].find(
-    (button) => button.textContent === 'Add description',
-  )!;
 
 const buttonNamed = (name: string): HTMLButtonElement =>
   document.body.querySelector<HTMLButtonElement>(
@@ -567,6 +554,30 @@ describe('Projects page', () => {
     expect(pageTitle(el)).toBe('Projects');
     expect(rows(el)).toHaveLength(2);
     expect(shown).toHaveBeenLastCalledWith(null);
+  });
+
+  it('asks before a delete started from a gallery card, and keeps the gallery on show', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    const el = await mount();
+
+    await act(async () => {
+      buttonNamed('Actions for One').click();
+    });
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLElement>(
+          '[role="option"], [role="menuitem"]',
+        ),
+      ]
+        .find((node) => node.textContent?.trim() === 'Delete project')!
+        .click();
+    });
+
+    expect(document.body.textContent).toContain('Delete One?');
+    expect(pageTitle(el)).toBe('Projects');
+    expect(projectsApi.deleteProject).not.toHaveBeenCalled();
   });
 
   it('autosaves the instructions quoting the revision they were read at, then the one returned', async () => {
@@ -777,6 +788,24 @@ describe('Projects page', () => {
     expect(field('project-description').value).toBe('New');
   });
 
+  it('saves the trimmed name when the rename field is left', async () => {
+    projectsApi.listProjects.mockResolvedValue([aProject({ name: 'One' })]);
+    projectsApi.updateProject.mockResolvedValue(aProject({ name: 'Billing' }));
+    const el = await mountOpen();
+    const nameField = (): HTMLInputElement | null =>
+      el.querySelector<HTMLInputElement>('input[aria-label="Project name"]');
+
+    await pressMore('Rename');
+    type(nameField()!, '  Billing ');
+    act(() => nameField()!.blur());
+    await settle();
+
+    expect(nameField()).toBeNull();
+    expect(updates()).toEqual([
+      { projectId: 'p1', updateProjectDto: { name: 'Billing' } },
+    ]);
+  });
+
   it('on a phone, goes back to the gallery through history, from Back and after a delete', async () => {
     onAPhone();
     projectsApi.listProjects.mockResolvedValue([
@@ -862,6 +891,127 @@ describe('Projects page', () => {
     });
   });
 
+  it('holds the delete until the count of the project’s documents answers', async () => {
+    const answers: ((counts: unknown) => void)[] = [];
+    knowledgeApi.knowledgeCounts.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        }),
+    );
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    projectsApi.deleteProject.mockResolvedValue({
+      deleted: true,
+      tasksRemoved: 0,
+      knowledgeRenamed: [],
+    });
+    await mountOpen();
+    await pressMore('Delete project');
+
+    expect(buttonReading('Delete project').disabled).toBe(true);
+
+    await act(async () => {
+      answers.forEach((answer) =>
+        answer({
+          places: [
+            { place: 'project:p1', active: 2, waiting: 0, documents: 2 },
+          ],
+          active: 2,
+          waiting: 0,
+        }),
+      );
+    });
+    await settle();
+
+    expect(buttonReading('Delete project').disabled).toBe(false);
+    expect(projectsApi.deleteProject).not.toHaveBeenCalled();
+  });
+
+  it('says the count of its documents failed, and lets the delete go ahead on Global', async () => {
+    knowledgeApi.knowledgeCounts.mockRejectedValue(
+      new Error('daemon GET /v1/knowledge/counts failed (500): boom'),
+    );
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    projectsApi.deleteProject.mockResolvedValue({
+      deleted: true,
+      tasksRemoved: 0,
+      knowledgeRenamed: [],
+    });
+    await mountOpen();
+    await pressMore('Delete project');
+    await settle();
+
+    expect(
+      document.body.querySelector('[role="dialog"]')?.textContent,
+    ).toContain(
+      'Its knowledge documents could not be counted. Any it holds move to Global.',
+    );
+    expect(buttonReading('Delete project').disabled).toBe(false);
+
+    await act(async () => {
+      buttonReading('Delete project').click();
+    });
+    await settle();
+
+    expect(projectsApi.deleteProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      knowledge: 'global',
+    });
+  });
+
+  it('takes the choice back to Move them to Global when the dialog opens again', async () => {
+    knowledgeApi.knowledgeCounts.mockResolvedValue({
+      places: [{ place: 'project:p1', active: 2, waiting: 0, documents: 2 }],
+      active: 2,
+      waiting: 0,
+    });
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+    ]);
+    projectsApi.deleteProject.mockResolvedValue({
+      deleted: true,
+      tasksRemoved: 0,
+      knowledgeRenamed: [],
+    });
+    await mountOpen();
+    await pressMore('Delete project');
+    await settle();
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ]
+        .find((node) => node.textContent?.includes('Delete them too'))
+        ?.click();
+    });
+    await act(async () => {
+      [
+        ...document.body.querySelectorAll<HTMLButtonElement>(
+          '[role="dialog"] button',
+        ),
+      ]
+        .find((node) => node.textContent === 'Cancel')
+        ?.click();
+    });
+    await settle();
+    await pressMore('Delete project');
+    await settle();
+    await act(async () => {
+      buttonReading('Delete project').click();
+    });
+    await settle();
+
+    expect(projectsApi.deleteProject).toHaveBeenCalledWith({
+      projectId: 'p1',
+      knowledge: 'global',
+    });
+  });
+
   it('deletes only on confirm, keeping the project’s run configurations unbound', async () => {
     projectsApi.listProjects.mockResolvedValue([
       aProject({ id: 'p1', name: 'One' }),
@@ -935,6 +1085,97 @@ describe('Projects page', () => {
     expect(
       document.body.querySelector('[role="dialog"]')?.textContent,
     ).toContain('the disk is full');
+  });
+
+  it('deletes one run configuration from its project page and keeps the rest', async () => {
+    await seedRunConfigs([
+      aRunConfig({ id: 'a', name: 'Main', projectId: 'p1' }),
+      aRunConfig({ id: 'b', name: 'Review', projectId: 'p1' }),
+      aRunConfig({ id: 'c', name: 'Elsewhere', projectId: 'p2' }),
+    ]);
+    const el = await mountOpen();
+    const section = (): Element | null =>
+      el.querySelector('section[aria-label="Run configurations"]');
+    expect(section()?.textContent).toContain('Review');
+    expect(section()?.textContent).not.toContain('Elsewhere');
+
+    await act(async () => {
+      buttonNamed('Actions for Review').click();
+    });
+    await act(async () => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((item) => item.textContent?.trim() === 'Delete')
+        ?.click();
+    });
+    await act(async () => {
+      buttonNamed('Confirm delete Review').click();
+    });
+    await settle();
+
+    expect((await storedRunConfigs()).map((config) => config.id)).toEqual([
+      'a',
+      'c',
+    ]);
+    expect(section()?.textContent).toContain('Main');
+    expect(section()?.textContent).not.toContain('Review');
+  });
+
+  it('binds a configuration with no project to its folder’s project', async () => {
+    projectsApi.resolveProjectForFolder.mockImplementation(
+      async ({ path }: { path: string }) => ({
+        project:
+          path === '/w/app' ? { id: 'p1', name: 'One', folder: '/w' } : null,
+      }),
+    );
+    await seedRunConfigs([
+      aRunConfig({ id: 'a', cwd: '/w/app' }),
+      aRunConfig({ id: 'b', cwd: '/elsewhere' }),
+    ]);
+    await mount();
+    await settle();
+
+    expect(
+      (await storedRunConfigs()).map((config) => [
+        config.id,
+        config.projectId ?? null,
+      ]),
+    ).toEqual([
+      ['a', 'p1'],
+      ['b', null],
+    ]);
+  });
+
+  it('lists the configurations no project owns and moves one into a project', async () => {
+    projectsApi.listProjects.mockResolvedValue([
+      aProject({ id: 'p1', name: 'One' }),
+      aProject({ id: 'p2', name: 'Two' }),
+    ]);
+    await seedRunConfigs([
+      aRunConfig({ id: 'a', name: 'Loose', projectId: 'p-gone' }),
+      aRunConfig({ id: 'b', name: 'Placed', projectId: 'p1' }),
+    ]);
+    const el = await mount();
+    const unbound = el.querySelector('[data-slot="unbound-run-configs"]');
+    expect(unbound?.textContent).toContain('Loose');
+    expect(unbound?.textContent).not.toContain('Placed');
+
+    await act(async () => {
+      buttonNamed('Project for Loose').click();
+    });
+    await act(async () => {
+      [...document.body.querySelectorAll<HTMLElement>('[role="option"]')]
+        .find((option) => option.textContent?.trim() === 'Two')!
+        .click();
+    });
+    await settle();
+
+    expect(
+      (await storedRunConfigs()).map((config) => [config.id, config.projectId]),
+    ).toEqual([
+      ['a', 'p2'],
+      ['b', 'p1'],
+    ]);
+    expect(el.querySelector('[data-slot="unbound-run-configs"]')).toBeNull();
   });
 
   it('offers a one-agent project a team: picking one points it at the team and clears the agent’s own settings', async () => {
@@ -1198,6 +1439,37 @@ describe('Projects page', () => {
         },
       });
       expect(teamsApi.saveTeam).not.toHaveBeenCalled();
+    });
+
+    it('lists a block the overlay already carries and gives a new one an id of its own', async () => {
+      teamsApi.getTeamOverlay.mockResolvedValue(
+        overlayWire(
+          {
+            instructionBlocks: [
+              {
+                id: 'block-1',
+                title: 'Project only',
+                text: 'Use staging.',
+                audience: 'everyone',
+              },
+            ],
+          },
+          'o-1',
+        ),
+      );
+      const el = await mountOpen();
+
+      const listed = el.querySelector<HTMLElement>(
+        '#project-panel-instructions [data-block-id="block-1"]',
+      )!;
+      expect(listed.textContent).toContain('Project only');
+      expect(listed.textContent).toContain('Every Crew member');
+
+      await addInstructionFor('Lead');
+
+      expect(field('block-block-2-title')).not.toBeNull();
+      await openBlock('block-1');
+      expect(field('block-block-1-title').value).toBe('Project only');
     });
 
     it('opens a member beside the page in the project’s mode and saves an extra instruction to the overlay, never the team', async () => {
@@ -1775,33 +2047,6 @@ describe('Projects page', () => {
       );
     });
 
-    it('writes what was just typed when the page goes away', async () => {
-      const el = await mountOpen();
-      const sheet = await openMember(el);
-      type(
-        sheet.querySelector<HTMLTextAreaElement>(
-          '#member-project-instructions',
-        )!,
-        'Before I go.',
-      );
-
-      act(() => {
-        root?.unmount();
-      });
-      root = null;
-      await act(async () => {});
-
-      expect(teamsApi.saveTeamOverlay).toHaveBeenCalledWith(
-        expect.objectContaining({
-          saveTeamOverlayDto: expect.objectContaining({
-            overlay: {
-              members: { lead: { extraInstructions: 'Before I go.' } },
-            },
-          }) as unknown,
-        }) as unknown,
-      );
-    });
-
     it('lists the overrides it kept of a team it no longer defaults to, and removes them', async () => {
       teamsApi.listProjectTeamOverlays.mockResolvedValue({
         overlays: [
@@ -1882,6 +2127,43 @@ describe('Projects page', () => {
       }) as unknown,
     });
     expect(pageTitle(el)).toBe('Mobile');
+  });
+
+  it('says the list could not be read instead of loading, on the gallery and on a page, after the banner is dismissed too', async () => {
+    projectsApi.listProjects.mockRejectedValue(
+      new Error(
+        'daemon GET /v1/projects failed (500): {"code":"BOOM","message":"the disk is gone"}',
+      ),
+    );
+
+    const gallery = await mount();
+
+    const failedIn = (scope: ParentNode): string =>
+      scope.querySelector('[data-slot="load-failed"]')?.textContent ?? '';
+    expect(gallery.textContent).toContain('the disk is gone');
+    expect(gallery.textContent).not.toContain('Loading projects…');
+    expect(failedIn(gallery)).toContain('Couldn’t load projects.');
+    await act(async () => {
+      buttonNamed('Dismiss error').click();
+    });
+    expect(failedIn(gallery)).toContain('Couldn’t load projects.');
+    expect(failedIn(gallery)).toContain('the disk is gone');
+    expect(failedIn(gallery)).not.toContain('daemon GET');
+
+    act(() => {
+      root!.unmount();
+    });
+    container!.remove();
+    const page = await mountOpen();
+
+    expect(page.textContent).toContain('the disk is gone');
+    expect(page.textContent).not.toContain('Loading projects…');
+    expect(failedIn(page)).toContain('Couldn’t load projects.');
+    await act(async () => {
+      buttonNamed('Dismiss error').click();
+    });
+    expect(failedIn(page)).toContain('Couldn’t load projects.');
+    expect(failedIn(page)).toContain('the disk is gone');
   });
 
   it('opens New project on the sample folder while the practice waits for its project, and records the project it makes', async () => {

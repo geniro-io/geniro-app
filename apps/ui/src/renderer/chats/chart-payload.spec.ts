@@ -48,6 +48,14 @@ describe('readChart', () => {
     expect(readChart(item(payload))).toBeNull();
   });
 
+  it('keeps a chart with no title — the card supplies its own heading', () => {
+    expect(readChart(item({ ...CHART, title: undefined }))?.title).toBeNull();
+  });
+
+  it('falls back to a line for a kind it does not know', () => {
+    expect(readChart(item({ ...CHART, kind: 'sunburst' }))?.kind).toBe('line');
+  });
+
   it('RE-ALIGNS a short series rather than pairing it with the wrong labels', () => {
     // This reader also runs over rows written by older builds, whose alignment
     // was whatever that build's rules were — so the guarantee is re-established
@@ -56,6 +64,28 @@ describe('readChart', () => {
       item({ ...CHART, series: [{ name: 'unit', values: [12.1] }] }),
     );
     expect(read?.series[0]?.values).toEqual([12.1, null, null]);
+  });
+
+  it('cuts a series longer than the labels', () => {
+    const read = readChart(
+      item({ ...CHART, series: [{ name: 'unit', values: [1, 2, 3, 4, 5] }] }),
+    );
+    expect(read?.series[0]?.values).toEqual([1, 2, 3]);
+  });
+
+  it('BLANKS an unreadable label instead of removing it', () => {
+    // Removing one would shift every later point a place left and silently
+    // re-attribute the measurements — a wrong chart that still looks right.
+    const read = readChart(item({ ...CHART, labels: ['a1b2', 7, 'e5f6'] }));
+    expect(read?.labels).toEqual(['a1b2', '', 'e5f6']);
+    expect(read?.series[0]?.values).toEqual([12.1, null, 11.9]);
+  });
+
+  it('reads a non-finite stored number as a gap', () => {
+    const read = readChart(
+      item({ ...CHART, series: [{ name: 'unit', values: [1, 'nope', 3] }] }),
+    );
+    expect(read?.series[0]?.values).toEqual([1, null, 3]);
   });
 
   it('keeps a real zero, which is a measurement and not a gap', () => {

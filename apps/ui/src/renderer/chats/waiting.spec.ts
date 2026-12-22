@@ -5,7 +5,6 @@ import {
   nextWaiting,
   owedCount,
   owedRunIds,
-  rankByUrgency,
   waitCounts,
   type WaitReading,
   waitReadings,
@@ -216,7 +215,6 @@ describe('owedCount', () => {
   it('counts every wait on the user and leaves working and seen threads out', () => {
     expect(owedCount(mixed())).toBe(3);
   });
-
 });
 
 describe('a thread the user owes something to', () => {
@@ -237,7 +235,6 @@ describe('a thread the user owes something to', () => {
     expect(owesUser({ status: 'running', unseen: true })).toBe(false);
     expect(owesUser({ status: 'held', unseen: true })).toBe(false);
   });
-
 });
 
 describe('owedRunIds', () => {

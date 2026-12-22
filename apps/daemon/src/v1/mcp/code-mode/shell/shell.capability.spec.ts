@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
-import { ProcessRegistry } from '../../../agents/services/process-registry';
-import { backgroundsWork, ShellCapability } from './shell.capability';
+import { backgroundsWork } from './shell.capability';
 
 describe('backgroundsWork', () => {
   it('reads a lone &, nohup, setsid and disown as sending work to the background', () => {
@@ -44,4 +42,3 @@ describe('backgroundsWork', () => {
     }
   });
 });
-

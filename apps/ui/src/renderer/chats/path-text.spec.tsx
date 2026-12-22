@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PathText } from './path-text';
-import { ToolBodyView } from './tool-body-view';
 
 vi.mock('../components/text-width', () => ({
   textWidth: (text: string) => text.length * 10,
@@ -60,5 +59,4 @@ describe('PathText', () => {
 
     expect(drawn()?.textContent).toBe(path);
   });
-
 });

@@ -863,6 +863,11 @@ describe('GrokAdapter config', () => {
     expect(config.approval.modes).toEqual(['auto', 'ask', 'autoReview']);
   });
 
+  it('keeps no storage in userData and declares GROK_HOME as the config dir (documented shape)', () => {
+    expect(config.userData).toBeUndefined();
+    expect(config.configDir.envVar).toBe('GROK_HOME');
+  });
+
   it('keeps off exactly what Grok Build documents no source for, each with its reason (documented shape)', () => {
     expect(config.questionToolName).toBeNull();
     expect(config.hostQuestionToolReason).toBe(GROK_QUESTION_TOOL_REASON);
@@ -1055,6 +1060,13 @@ describe('GrokAdapter session key', () => {
   it('gives an auto turn its own process, apart from an ask turn on the same input (documented shape)', () => {
     const adapter = new Exposed();
     expect(adapter.keyOf({ ...BASE, approvalMode: 'auto' })).not.toBe(
+      adapter.keyOf({ ...BASE, approvalMode: 'ask' }),
+    );
+  });
+
+  it('gives an autoReview turn its own process, apart from an ask turn on the same input (documented shape)', () => {
+    const adapter = new Exposed();
+    expect(adapter.keyOf({ ...BASE, approvalMode: 'autoReview' })).not.toBe(
       adapter.keyOf({ ...BASE, approvalMode: 'ask' }),
     );
   });

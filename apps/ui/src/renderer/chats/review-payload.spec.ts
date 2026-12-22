@@ -23,6 +23,19 @@ describe('readReviewPayload', () => {
     ).toEqual({ note: 'Hi', comments: [COMMENT] });
   });
 
+  it('reads a whole-file comment with no lines', () => {
+    const file = {
+      ...COMMENT,
+      side: 'file',
+      startLine: null,
+      endLine: null,
+      quote: '',
+    };
+    expect(
+      readReviewPayload({ review: { note: null, comments: [file] } })?.comments,
+    ).toEqual([file]);
+  });
+
   it('is null for an ordinary message', () => {
     expect(readReviewPayload({ text: 'hello' })).toBeNull();
   });

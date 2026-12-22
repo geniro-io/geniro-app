@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { LessonTarget } from '../lessons.types';
-import {
-  type LessonForCheck,
-  lessonsCheckBrief,
-  lessonsCheckGuide,
-  targetText,
-} from './lessons-check-guide';
+import { type LessonForCheck, lessonsCheckBrief } from './lessons-check-guide';
 
 const LESSON: LessonForCheck = {
   id: 'lp-1',
@@ -48,4 +42,3 @@ describe('lessonsCheckBrief', () => {
     );
   });
 });
-

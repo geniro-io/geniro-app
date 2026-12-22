@@ -43,5 +43,4 @@ describe('trackLineOf', () => {
       }),
     ).toBe('Shown in 3 runs · read 2 · helped 1 · not useful 0');
   });
-
 });

@@ -486,6 +486,22 @@ describe('CommandCenterService.board', () => {
       expect(second?.finishKey).toBe(first?.finishKey);
     });
 
+    it('changes when the thread finishes again with a new outcome', async () => {
+      await db.seedTask('finished', 'done');
+      const [once] = await service.cardsOf(
+        null,
+        [finishedRun('finished', MOVED_AT, outcomeOf(1, 'Shipped'))],
+        now,
+      );
+      const [again] = await service.cardsOf(
+        null,
+        [finishedRun('finished', MOVED_AT, outcomeOf(2, 'Shipped again'))],
+        now,
+      );
+
+      expect(again?.finishKey).not.toBe(once?.finishKey);
+    });
+
     it("carries the user's reply written after the outcome, and names a new finish by it", async () => {
       await db.seedTask('finished', 'done');
       const run = finishedRun('finished', MOVED_AT, outcomeOf(3, 'Restored'));

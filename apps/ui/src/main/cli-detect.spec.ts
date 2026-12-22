@@ -1145,10 +1145,26 @@ describe('account over JSON-RPC (codex)', () => {
     }
   });
 
+  it('keeps the sign-in reading when the reply names no address', async () => {
+    stubCodex(SIGNED_IN, { result: { account: { type: 'apiKey' } } });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
   it('keeps the sign-in reading when codex answers account/read with an error', async () => {
     stubCodex(SIGNED_IN, {
       error: { code: -32601, message: 'method not found' },
     });
+
+    const codex = await detectCodex(settingsWith({}));
+
+    expect(codex?.account).toEqual(SIGN_IN_READING);
+  });
+
+  it('keeps the sign-in reading when the reply is not JSON and the CLI exits', async () => {
+    stubCodex(SIGNED_IN, { raw: 'codex: unexpected output' });
 
     const codex = await detectCodex(settingsWith({}));
 
@@ -1612,6 +1628,22 @@ describe('a saved login the Keychain did not give', () => {
     } finally {
       Object.defineProperty(process, 'platform', platform);
     }
+  });
+
+  it('runs security from PATH with every stream discarded and a killing deadline', async () => {
+    mocks.spawn.mockImplementation(() => exitingChild(36));
+
+    await expect(runSecurity(['find-generic-password'])).resolves.toBe(36);
+
+    expect(mocks.spawn).toHaveBeenCalledWith(
+      'security',
+      ['find-generic-password'],
+      expect.objectContaining({
+        stdio: 'ignore',
+        timeout: 5000,
+        killSignal: 'SIGKILL',
+      }),
+    );
   });
 
   it('tells a child killed at the deadline from one that never started', async () => {

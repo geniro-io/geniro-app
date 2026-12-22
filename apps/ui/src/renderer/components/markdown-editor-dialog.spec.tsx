@@ -119,6 +119,21 @@ describe('MarkdownEditorDialog', () => {
     expect(editor().value).toBe('original');
   });
 
+  it('reopens on a value changed elsewhere while it was closed', () => {
+    render({ value: 'original' });
+    render({ open: false, value: 'original' });
+    render({ open: true, value: 'edited inline' });
+    expect(editor().value).toBe('edited inline');
+  });
+
+  it('keeps the text being edited when the value changes elsewhere while open', () => {
+    render({ value: 'original' });
+    type(editor(), 'mid-edit');
+
+    render({ value: 'changed in another window' });
+    expect(editor().value).toBe('mid-edit');
+  });
+
   it('refuses to Save a draft past maxLength and says by how much', () => {
     const onSave = vi.fn();
     render({ value: 'ok', maxLength: 5, onSave });

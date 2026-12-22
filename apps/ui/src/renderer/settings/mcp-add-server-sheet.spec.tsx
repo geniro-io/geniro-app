@@ -4,18 +4,13 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import {
-  aDiscoveredSource,
-  aRegistryServer,
-} from '../__fixtures__/mcp-registry';
+import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { AgentIdentityContext } from '../agent-identity';
 import { McpAddServerSheet } from './mcp-add-server-sheet';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-const MATCH_WAIT_MS = 450;
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;

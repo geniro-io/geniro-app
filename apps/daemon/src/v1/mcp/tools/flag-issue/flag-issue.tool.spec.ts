@@ -17,8 +17,6 @@ import {
   type FlagRaiser,
 } from '../../../agents/services/flag.broker';
 import { agentFlagWire } from '../../../agents/utils/agent-flags';
-import { GENIRO_UI_PREAMBLE } from '../../../agents/utils/agent-instructions';
-import { FLAG_ISSUE_MOMENTS } from '../../../agents/utils/host-flag-issue';
 import {
   clearSecrets,
   registerSecret,

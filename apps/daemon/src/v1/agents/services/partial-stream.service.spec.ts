@@ -637,6 +637,15 @@ describe('PartialStreamService — a settled turn stops claiming to be live', ()
     service.cost(RUN, OWNER, null, 0.5);
     expect(last().spentEstimatedCostUsd).toBeNull();
   });
+
+  it('withdraws the live spend with the tail a finalizer takes', () => {
+    service.cost(RUN, OWNER, null, 0.5);
+    service.append(RUN, OWNER, null, 'half');
+
+    service.takeTail(RUN, OWNER, null);
+
+    expect(last().spentCostUsd).toBeNull();
+  });
 });
 
 describe('PartialStreamService — how long a stretch thought, for its row', () => {
@@ -927,6 +936,14 @@ describe('PartialStreamService — the window survives a daemon restart', () => 
     ]);
   });
 
+  it('does NOT persist a fallback model’s window under the announced one', () => {
+    // The in-memory cache already refuses this; the durable one must refuse it
+    // too, or the poisoning that used to last one process would last forever.
+    service.useModel(RUN, OWNER, AGENT, 'big-model');
+    service.rememberWindow(RUN, OWNER, 200_000, 'a-smaller-fallback-model');
+
+    expect(windowStore.writes).toEqual([]);
+  });
 });
 
 describe('PartialStreamService — knownWindow, asked before a turn exists', () => {
@@ -1082,9 +1099,34 @@ describe('PartialStreamService — a CLI that DISCLOSES what it is thinking', ()
     expect(last().thinkingStretch).toBeNull();
   });
 
+  it('announces the empty state when the turn ends mid-thought', () => {
+    // Deleting the state locally says nothing on the wire, so the client would
+    // keep a thinking bubble whose clock ticked on under a settled chat.
+    service.reasoning(
+      RUN,
+      OWNER,
+      null,
+      'still going when the user pressed Stop',
+    );
+    published.length = 0;
+
+    service.clearRun(RUN);
+
+    expect(last().thinkingText).toBeNull();
+    expect(last().thinkingStretch).toBeNull();
+  });
 });
 
 describe('the owner key — this side of the twin', () => {
+  // TWIN PARSER: `apps/ui/src/renderer/chats/live-text.ts` re-implements all
+  // three of these. This is the AUTHORITATIVE side — the daemon composes the
+  // key the `agent_delta` event is published under — and it had no test of its
+  // own while the mirror had five, so a drift here would misattribute every
+  // live-plane owner with nothing failing to compile.
+  it('composes a member’s own turn as the bare member id', () => {
+    expect(partialOwnerKey('reviewer', null)).toBe('reviewer');
+  });
+
   it('composes a CALL thread with the separator', () => {
     expect(partialOwnerKey('reviewer', 'call-1')).toBe('reviewer::call-1');
   });

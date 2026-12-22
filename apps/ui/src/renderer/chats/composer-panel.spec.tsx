@@ -5,7 +5,6 @@ import type { Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { contrast, rgbOf, THEMES } from '../__tests__/theme-contrast';
 import { POINTER_GRACE_MS } from '../components/use-pointer-grace';
 import { ComposerPanel, type PanelPane } from './composer-panel';
 
@@ -512,4 +511,3 @@ describe('ComposerPanel — a phone level that closes on a pick', () => {
     }
   });
 });
-

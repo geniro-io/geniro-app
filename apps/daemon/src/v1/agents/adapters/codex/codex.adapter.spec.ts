@@ -2404,7 +2404,7 @@ describe('CodexAdapter.sessionResumable', () => {
     ).resolves.toBe('unsaved');
   });
 
-  it.each(['', answered({ thread: null })])(
+  it.each(['', '{bad}\n', answered({ thread: null })])(
     'resumes as before when codex gives no reading: %j',
     async (stdout) => {
       const { groupSpawnFn } = oneshotSpawn(stdout);
@@ -2483,7 +2483,9 @@ describe('CodexAdapter.recoverSubagent', () => {
 
   it.each([
     '',
+    '{bad}\n',
     '{"id":1,"result":{}}\n{"id":2,"error":{"code":-32600,"message":"unavailable"}}\n',
+    answered({ thread: null }),
   ])('leaves unavailable or malformed reads unknown: %j', async (stdout) => {
     const server = oneshotSpawn(stdout);
     const adapter = adapterWith({ groupSpawnFn: server.groupSpawnFn });
@@ -2508,6 +2510,8 @@ describe('CodexAdapter.recoverSubagent', () => {
     { childSessionId: 'not-a-uuid' },
     { sessionId: '../escape' },
     { launchedAtMs: Number.NaN },
+    { launchedAtMs: Number.POSITIVE_INFINITY },
+    { launchedAtMs: -1 },
   ])('does not spawn for an invalid reference: %j', async (invalid) => {
     const server = oneshotSpawn(answered(result));
     const adapter = adapterWith({ groupSpawnFn: server.groupSpawnFn });
@@ -2611,4 +2615,3 @@ describe('CodexAdapter sub-agent recovery references', () => {
     );
   });
 });
-

@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   answerValueOf,
-  clip,
   DEEPER,
-  formatScriptDuration,
   MASKED_VALUE,
   maskSecrets,
-  RESPONSE_PREVIEW_CHARS,
   responsePreview,
   summarizeCall,
   summarizeScript,
@@ -157,6 +154,14 @@ describe('summarizeCall', () => {
     expect(told.refs).toContainEqual(
       expect.objectContaining({ kind: 'pr', label: 'PR #9764' }),
     );
+  });
+
+  it('names an unknown tool by its name and masks its arguments', () => {
+    const told = summarizeCall(
+      call('list_monitors', { token: 'abc', all: true }),
+    );
+    expect(told.phrase).toBe('Called list monitors');
+    expect(told.args).toBe(`token: ${MASKED_VALUE} · all: true`);
   });
 
   it('reads no answer from a call that failed', () => {
@@ -349,7 +354,6 @@ describe('summarizeScript', () => {
     expect(summary.title).toBe('Read file: app.ts and 1 more');
     expect(summary.kind).toBe('read');
   });
-
 });
 
 describe('summarizeCall — a phrase for each tool the card knows', () => {
@@ -396,7 +400,6 @@ describe('summarizeCall — a phrase for each tool the card knows', () => {
     expect(told.kind).toBe(kind);
     expect(told.phrase).toBe(phrase);
   });
-
 });
 
 describe('summarizeCall — the file edits a code-mode script makes', () => {
@@ -499,5 +502,4 @@ describe('summarizeCall — the file edits a code-mode script makes', () => {
       note: null,
     });
   });
-
 });

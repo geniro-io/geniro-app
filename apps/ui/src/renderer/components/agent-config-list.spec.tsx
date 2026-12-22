@@ -8,24 +8,12 @@ import type {
   CliKind,
   CliUpdateState,
 } from '../../shared/contracts';
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { AgentIdentityContext } from '../agent-identity';
-import {
-  AgentConfigList,
-  cliUpdateRow,
-  leadingVersion,
-  statusFor,
-} from './agent-config-list';
+import { AgentConfigList, cliUpdateRow, statusFor } from './agent-config-list';
 import type * as fieldModule from './field';
 import { createLiveValue } from './live-value';
-import type { StatusTone } from './status-dot';
-import {
-  PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
-} from './ui/touch-reach';
 
 const renders = vi.hoisted(() => ({ field: 0 }));
 
@@ -66,10 +54,6 @@ function det(
 }
 
 const bothFound: CliDetection[] = [det('claude'), det('cursor-agent')];
-const noneFound: CliDetection[] = [
-  det('claude', { found: false, path: null, version: null }),
-  det('cursor-agent', { found: false, path: null, version: null }),
-];
 
 describe('statusFor', () => {
   // The rule is generic over the FIELD, not the CLI name: any found agent whose
@@ -95,7 +79,6 @@ describe('statusFor', () => {
     }
   });
 });
-
 
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
@@ -422,7 +405,6 @@ describe('AgentConfigList — the account control matches the reported state', (
   });
 });
 
-
 describe('cliUpdateRow', () => {
   const nothingKnown: CliUpdateState = {
     available: null,
@@ -655,7 +637,6 @@ describe('AgentConfigList — the update dot', () => {
   });
 });
 
-
 describe('AgentConfigList — the install band', () => {
   const baseProps = {
     clis: [
@@ -848,4 +829,3 @@ describe('AgentConfigList — the version on a phone', () => {
     expect(phone?.textContent).toBe('2.1.332');
   });
 });
-

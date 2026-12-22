@@ -3,12 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  ThreadActionButton,
-  ThreadFoot,
-  ThreadHead,
-  type ThreadIdentity,
-} from './thread-head';
+import { ThreadActionButton, ThreadFoot } from './thread-head';
 import { CardLayoutProvider } from './transcript-card';
 
 (
@@ -28,46 +23,6 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
 });
-
-const IDENTITY: ThreadIdentity = {
-  title: 'Billing fixes',
-  face: {
-    kind: 'member',
-    name: 'Senior Engineer',
-    avatar: null,
-    colorKey: 'senior',
-  },
-  pullRequest: null,
-  status: { attention: 'done', text: 'finished' },
-  agentLabel: 'claude',
-  isTeam: false,
-  boardCard: null,
-  project: 'PriceField',
-  projectColor: 'orange',
-};
-
-function headOf(compact?: boolean): HTMLElement {
-  act(() =>
-    root.render(
-      <ThreadHead identity={IDENTITY} slot="thread-head" compact={compact} />,
-    ),
-  );
-  const head = container.querySelector<HTMLElement>(
-    '[data-slot="thread-head-head"]',
-  );
-  if (head === null) {
-    throw new Error('the head rendered nothing');
-  }
-  return head;
-}
-
-function partOf(head: HTMLElement, slot: string): HTMLElement {
-  const part = head.querySelector<HTMLElement>(`[data-slot="${slot}"]`);
-  if (part === null) {
-    throw new Error(`no ${slot}`);
-  }
-  return part;
-}
 
 describe('ThreadActionButton', () => {
   function pressOf(
@@ -178,5 +133,4 @@ describe('ThreadActionButton', () => {
     expect(block.className).toContain('w-full');
     expect(block.querySelector('[data-slot="press-icon"]')).not.toBeNull();
   });
-
 });

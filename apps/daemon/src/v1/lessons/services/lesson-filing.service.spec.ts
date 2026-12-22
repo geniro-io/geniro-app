@@ -463,6 +463,7 @@ describe('LessonFilingService.file', () => {
   it.each([
     ['title', { title: 'a'.repeat(121) }],
     ['rule', { rule: 'a'.repeat(301) }],
+    ['why', { why: 'a'.repeat(301) }],
   ])('refuses a %s over its limit', async (_, override) => {
     const fixture = build();
 
@@ -477,6 +478,16 @@ describe('LessonFilingService.file', () => {
       'title',
       { title: 'a'.repeat(134) },
       'title is 134 characters, 14 over the 120 limit',
+    ],
+    [
+      'rule',
+      { rule: 'a'.repeat(305) },
+      'rule is 305 characters, 5 over the 300 limit',
+    ],
+    [
+      'why',
+      { why: 'a'.repeat(302) },
+      'why is 302 characters, 2 over the 300 limit',
     ],
   ])(
     'names the length of a long %s and how far it is over',

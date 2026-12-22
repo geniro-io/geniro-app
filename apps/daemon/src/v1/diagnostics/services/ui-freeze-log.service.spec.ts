@@ -17,7 +17,6 @@ import { DEBUG_LOG_DIR_NAME } from '../utils/debug-sink';
 import { clearSecrets, registerSecret } from '../utils/redact';
 import type { DebugLogService } from './debug-log.service';
 import {
-  summaryOf,
   UI_FREEZE_LOG_MAX_BYTES,
   UI_FREEZE_LOG_NAME,
   UI_FREEZES_PER_MINUTE,

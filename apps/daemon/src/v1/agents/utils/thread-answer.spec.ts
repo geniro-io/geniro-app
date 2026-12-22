@@ -163,7 +163,13 @@ describe('foldThreadTail', () => {
 
   it.each([
     'Bash',
+    'Edit',
     'mcp__geniro__call_agent',
+    'mcp__geniro__show_chart',
+    'mcp__geniro__get_task',
+    'mcp__geniro__list_tasks',
+    'mcp__geniro__memory_search',
+    'mcp__geniro__memory_read',
     'mcp__geniro__team_notes',
     'mcp__geniro__list_monitors',
   ])(
@@ -302,6 +308,7 @@ describe('wakeKindOf', () => {
     [{ severity: 'info', message: 'Compacted', woke: false }, null],
     [{ monitors: [] }, null],
     ['not an object', null],
+    [null, null],
   ])('reads %j as %s', (payload, kind) => {
     expect(wakeKindOf('system', payload)).toBe(kind);
   });

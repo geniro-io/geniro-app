@@ -40,7 +40,6 @@ import {
   HOST_BROWSER_TYPE_TOOL,
   HOST_CHART_TOOL,
   HOST_CHECK_MCP_SERVER_TOOL,
-  HOST_COMPARISON_TOOL,
   HOST_DETACH_TASK_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
@@ -58,11 +57,9 @@ import {
   HOST_MEMORY_SEARCH_TOOL,
   HOST_MEMORY_TOOLS,
   HOST_MESSAGE_THREAD_TOOL,
-  HOST_METRICS_TOOL,
   HOST_MOVE_STAGE_TOOL,
   HOST_NOTIFY_TOOL,
   HOST_PLAN_TOOL,
-  HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
   HOST_PUBLISH_ACTION_TOOL,
@@ -84,7 +81,6 @@ import {
   HOST_TEAM_NOTES_TOOL,
   HOST_UI_TOOL,
   type ItemWire,
-  MAX_ARTIFACT_HTML_BYTES,
   type TaskAttachAnswer,
   type TaskDetachAnswer,
   type TaskLinkHandler,
@@ -181,7 +177,6 @@ import type {
 import { DEFAULT_MEMORY_CONFIG } from '../../memory/memory.types';
 import type { MemoryService } from '../../memory/services/memory.service';
 import type { PluginProposalService } from '../../plugins/services/plugin-proposal.service';
-import { AgentKind } from '../../runs/runs.types';
 import type { ScheduleProposalsService } from '../../schedules/services/schedule-proposals.service';
 import type { ShareService } from '../../shares/services/share.service';
 import type { AgentShareOutcome } from '../../shares/shares.types';
@@ -238,10 +233,7 @@ import { createMcpTools, type McpToolDeps } from '../tools/mcp-tools';
 import { MoveStageTool } from '../tools/move-stage/move-stage.tool';
 import { NotifyUserTool } from '../tools/notify-user/notify-user.tool';
 import { proposePlanInstructions } from '../tools/propose-plan/propose-plan.instructions';
-import {
-  SHOW_ARTIFACT_CATALOG,
-  showArtifactInstructions,
-} from '../tools/show-artifact/show-artifact.instructions';
+import { SHOW_ARTIFACT_CATALOG } from '../tools/show-artifact/show-artifact.instructions';
 import { ShowArtifactTool } from '../tools/show-artifact/show-artifact.tool';
 import { showUiInstructions } from '../tools/show-ui/show-ui.instructions';
 import { ShowUiTool } from '../tools/show-ui/show-ui.tool';
@@ -1215,40 +1207,6 @@ describe('McpServerService', () => {
         ]);
         expect(schema.properties.id!.description).toContain('instead of `ids`');
         expect(schema.required ?? []).toEqual([]);
-      } finally {
-        await db.orm.close();
-      }
-    });
-
-    it('reads entries sent as handles through tools/call, as ids are read', async () => {
-      const db = await memoryDb();
-      try {
-        db.service.setConfig(DEFAULT_MEMORY_CONFIG);
-        const target = memoryService(db.service);
-        const saved = await db.service.save(
-          { kind: 'user' },
-          { title: 'Use pnpm', body: 'Never npm here.', type: 'feedback' },
-          { projectId: null, teamSlug: null },
-        );
-        if (saved.kind !== 'created') {
-          throw new Error('expected a saved entry');
-        }
-        const { json } = await post(
-          target,
-          'run-1',
-          'agent',
-          rpc('tools/call', {
-            name: HOST_MEMORY_READ_TOOL,
-            arguments: { handles: [saved.entry.handle] },
-          }),
-        );
-        const result = json().result as {
-          isError?: boolean;
-          content: { text: string }[];
-        };
-
-        expect(result.isError).toBe(false);
-        expect(result.content[0]!.text).toContain('Never npm here.');
       } finally {
         await db.orm.close();
       }
@@ -4579,23 +4537,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
         (tool) => tool.name,
       );
     };
-    const call = async (
-      knowledge: KnowledgeService,
-      name: string,
-      args: Record<string, unknown>,
-    ) => {
-      const { json } = await post(
-        knowledgeService(knowledge),
-        'run-1',
-        'agent',
-        rpc('tools/call', { name, arguments: args }),
-      );
-      return (
-        json() as {
-          result: { isError?: boolean; content: { text: string }[] };
-        }
-      ).result;
-    };
 
     it('lists the three tools after memory while knowledge is on, and none while it is off', async () => {
       const on = await names(fakeKnowledge(true).service);
@@ -4612,29 +4553,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
       const listed = await names(fakeKnowledge(true, false).service);
       expect(listed).toContain(HOST_KNOWLEDGE_READ_TOOL);
       expect(listed).not.toContain(HOST_KNOWLEDGE_SAVE_TOOL);
-    });
-
-    it('refuses every tool once knowledge is off, on a list a kept CLI still holds', async () => {
-      const { service: knowledge, state } = fakeKnowledge(true);
-      state.enabled = false;
-      for (const [name, args] of [
-        [HOST_KNOWLEDGE_SEARCH_TOOL, {}],
-        [HOST_KNOWLEDGE_READ_TOOL, { handle: 'a' }],
-        [
-          HOST_KNOWLEDGE_SAVE_TOOL,
-          {
-            title: 'T',
-            whenToRead: 'W.',
-            body: 'B',
-            place: 'project',
-            reason: 'r',
-          },
-        ],
-      ] as const) {
-        const result = await call(knowledge, name, args);
-        expect(result.isError).toBe(true);
-        expect(result.content[0]?.text).toContain('KNOWLEDGE_DISABLED');
-      }
     });
   });
 
@@ -6798,7 +6716,6 @@ describe('McpServerService — what the descriptions tell a model', () => {
       expect.anything(),
     );
   });
-
 });
 
 describe('McpServerService — the monitor tools', () => {

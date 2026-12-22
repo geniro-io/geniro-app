@@ -314,7 +314,6 @@ describe('useCallClockMs', () => {
     });
     expect(view.shown()).toBe(14_000);
   });
-
 });
 
 describe('useCallClocksWallMs', () => {

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   AGENT_FLAG_INSTRUCTION_CATEGORIES,
   AgentFlagInstructionSourceSchema,
-  AUTO_FLAG_REFUSAL_STREAK,
 } from '../chat.types';
 import { flagsFirstSection } from './flags-first';
 

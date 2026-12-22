@@ -44,12 +44,6 @@ const thumbnail = (): HTMLButtonElement | null =>
 const viewer = (): HTMLImageElement | null =>
   document.body.querySelector('[data-slot="image-viewer-image"]');
 
-/** A zoom control by its accessible name — portalled with the viewer. */
-const control = (label: string): HTMLButtonElement | null =>
-  document.body.querySelector(
-    `[data-slot="image-viewer-controls"] [aria-label="${label}"]`,
-  );
-
 function press(el: HTMLElement): void {
   act(() => {
     el.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -174,7 +168,6 @@ describe('an image the user can open', () => {
 
     expect(viewer()!.classList.contains('image-viewer-picture')).toBe(true);
   });
-
 });
 
 describe('an image opened straight from the transcript', () => {

@@ -218,4 +218,3 @@ describe('inboxActionsOf on a phone — Reply, the two ways in, the rest behind 
     });
   });
 });
-

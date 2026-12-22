@@ -9,7 +9,6 @@ import {
 import {
   BILLING_OVERLAY,
   MOVE_TO_PROJECT_PROPOSAL,
-  OVERLAY_ONLY_PROPOSAL,
   RECORDED_NEW_PROPOSAL,
   RECORDED_REPLACE_PROPOSAL,
   REPLACE_TO_AUTO_PROPOSAL,
@@ -144,6 +143,14 @@ describe('readTeamProposal', () => {
     expect(proposal.diff?.identical).toBe(false);
     expect(parsed(RECORDED_REPLACE_PROPOSAL).overlay).toBeNull();
     expect(parsed(RECORDED_NEW_PROPOSAL).overlay).toBeNull();
+  });
+
+  it('reads an overlay file that did not exist as a null base hash', () => {
+    const proposal = parsed({
+      ...(REPLACE_WITH_OVERLAY_PROPOSAL as object),
+      overlay: { ...(BILLING_OVERLAY as object), baseHash: null },
+    });
+    expect(proposal.overlay?.baseHash).toBeNull();
   });
 
   it.each([
@@ -600,6 +607,22 @@ describe('diffRows', () => {
     ]);
   });
 
+  it('reads a card raised before removed entries and team fields were quoted: ids and names with nothing quoted', () => {
+    const proposal = parsed({
+      ...(STAGES_PROPOSAL as { diff: object }),
+      diff: {
+        ...(STAGES_PROPOSAL as { diff: object }).diff,
+        teamFields: ['mode'],
+        removedStages: ['ship'],
+      },
+    });
+    const rows = diffRows(proposal.diff!, proposal.team);
+    expect(rows.find((row) => row.key === 'team:mode')?.detail).toBeNull();
+    expect(rows.find((row) => row.key === 'removed-stage:ship')?.entry).toEqual(
+      [],
+    );
+  });
+
   it('flags a block row as nothing to auto, even when its id is a member that runs unasked', () => {
     const proposal = parsed(REPLACE_TO_AUTO_PROPOSAL);
     const rows = diffRows(
@@ -740,6 +763,22 @@ describe('teamFromLegacyGraph', () => {
     ]);
   });
 
+  it('keeps the active-turn cap', () => {
+    expect(
+      teamFromLegacyGraph({ ...LEGACY_GRAPH, maxActiveTurns: 3 })!
+        .maxActiveTurns,
+    ).toBe(3);
+  });
+
+  it('ignores a trigger edge that is not a data edge', () => {
+    expect(
+      teamFromLegacyGraph({
+        ...LEGACY_GRAPH,
+        edges: [{ from: 'start', to: 'qa', kind: 'call' }],
+      })!.triggers,
+    ).toEqual([{ kind: 'first-message', member: 'manager' }]);
+  });
+
   it('makes each instruction node a block addressed to the agents its edges reached, everyone when all', () => {
     expect(team.instructionBlocks).toEqual([
       {
@@ -823,6 +862,16 @@ describe('a card raised while teams were node graphs', () => {
       removedStages: [],
       changedStages: [],
     });
+  });
+
+  it('rejects a diff whose node list is not a list of ids', () => {
+    const legacy = LEGACY_REPLACE_PROPOSAL as { diff: object };
+    expect(
+      readTeamProposal({
+        ...legacy,
+        diff: { ...legacy.diff, addedNodes: 'tester' },
+      }),
+    ).toBeNull();
   });
 
   it('reads an instruction node as a block addressed to the agents it reached', () => {
@@ -919,6 +968,20 @@ describe('run_team cards', () => {
     expect(
       readTeamProposal({ ...start, lead: { ...start.lead, profile: 7 } }),
     ).toBeNull();
+  });
+
+  it('reads a profile the daemon states as the default one as null, apart from a card that states none', () => {
+    const start = RUN_START_PROPOSAL as { lead: object };
+    const proposal = readTeamProposal({
+      ...start,
+      lead: { ...start.lead, profile: null },
+    });
+    if (proposal === null || proposal.mode !== 'run-start') {
+      throw new Error('expected a start card');
+    }
+    expect(proposal.lead.profile).toBeNull();
+    expect(proposal.lead).toHaveProperty('profile');
+    expect(proposal.members[0]?.member).not.toHaveProperty('profile');
   });
 
   it('reads the profile of an updated agent as a name, null for the default one, absent for a card without it, and refuses one that is no name', () => {

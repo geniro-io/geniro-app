@@ -95,6 +95,15 @@ describe('contextMenuTemplate', () => {
     expect(contextMenuTemplate(params({ linkURL: 'not a url' }))).toEqual([]);
   });
 
+  it("does not offer Copy Link for an anchor into the frame's own document", () => {
+    // A `#section` link resolves to the artifact route, serving key and all.
+    expect(
+      contextMenuTemplate(
+        params({ linkURL: `${ARTIFACT_URL}#step-3`, frameURL: ARTIFACT_URL }),
+      ),
+    ).toEqual([]);
+  });
+
   it('offers Copy for a selection in read-only content', () => {
     expect(
       contextMenuTemplate(params({ selectionText: 'some transcript text' })),

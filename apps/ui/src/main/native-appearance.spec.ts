@@ -17,7 +17,6 @@ import {
  * paints.
  */
 const DARK_GROUND = themeWindowBackground('dark');
-const LIGHT_GROUND = themeWindowBackground('light');
 
 /**
  * The stub emits `updated` on every `themeSource` ASSIGNMENT, because the real
@@ -142,5 +141,4 @@ describe('watchSystemAppearance', () => {
 
     expect(entries).toBe(1);
   });
-
 });

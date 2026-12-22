@@ -86,4 +86,3 @@ describe('SaveGroupCard', () => {
     expect(groups.update).not.toHaveBeenCalled();
   });
 });
-

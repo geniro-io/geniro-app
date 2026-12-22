@@ -47,6 +47,7 @@ describe('readBrowserOpen', () => {
       ownCookies: { label: 'x', cookies: [{ name: 'sid', value: 'v' }] },
     },
     { url: 'https://a.dev', extra: true },
+    { url: 'https://a.dev', name: '' },
     { url: 'https://a.dev', name: 'x'.repeat(61) },
     { url: 'https://a.dev', color: 'magenta' },
   ])('refuses %j as malformed', (args) => {

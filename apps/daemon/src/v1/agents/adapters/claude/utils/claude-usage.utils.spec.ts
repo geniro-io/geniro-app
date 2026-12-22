@@ -939,6 +939,7 @@ describe('ClaudeSessionCostLedger — the resume seed waits for the new process'
 
   it.each([
     ['finds no line', () => null],
+    ['finds no transcript', () => undefined],
     [
       'fails',
       () => {

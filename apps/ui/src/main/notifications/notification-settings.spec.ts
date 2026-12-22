@@ -18,6 +18,20 @@ describe('openNotificationSettings', () => {
     );
   });
 
+  it('takes no destination from its caller', async () => {
+    // The security half, and the reason this is a function rather than a value
+    // handed to `shell.openExternal` at the call site: `openExternal` on
+    // caller-supplied input is the Electron checklist's #14, and the renderer's
+    // channel carries no argument. A renderer that could name an
+    // `x-apple.systempreferences:` target could aim the user at any pane on the
+    // machine.
+    const open = vi.fn(async () => undefined);
+    await openNotificationSettings(open);
+
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(NOTIFICATION_SETTINGS_URL);
+  });
+
   it('propagates a refusal rather than reporting a pane it never opened', async () => {
     // `shell.openExternal` rejects when the scheme has no handler. Swallowing
     // that would leave the button indistinguishable from one that worked.

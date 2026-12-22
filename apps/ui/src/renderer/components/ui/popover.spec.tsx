@@ -4,11 +4,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { stubCssZoom } from '../../__tests__/stub-css-zoom';
 import { stubFocusVisible } from '../../__tests__/stub-focus-visible';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { Dialog } from './dialog';
-import { Menu } from './menu';
 import { Popover, POPOVER_PANEL_SELECTOR } from './popover';
 
 /**
@@ -60,29 +58,6 @@ function stubPanelBox(size: { height: number; width: number }): () => void {
         bottom: size.height,
         right: size.width,
         ...size,
-      } as DOMRect;
-    }
-    return real.call(this);
-  };
-  return () => {
-    Element.prototype.getBoundingClientRect = real;
-  };
-}
-
-/** A panel whose box is what its cap leaves, as a browser lays it out. */
-function stubCappedPanelBox(natural: number): () => void {
-  const real = Element.prototype.getBoundingClientRect;
-  Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
-    if (this.getAttribute?.('role') === 'dialog') {
-      const cap = Number.parseFloat((this as HTMLElement).style.maxHeight);
-      const height = Number.isNaN(cap) ? natural : Math.min(natural, cap);
-      return {
-        top: 0,
-        left: 0,
-        bottom: height,
-        right: 260,
-        height,
-        width: 260,
       } as DOMRect;
     }
     return real.call(this);
@@ -476,15 +451,6 @@ describe('Popover — focus into the panel', () => {
     });
   };
 
-  /** A mouse click or a tap on the control, which Chrome still reports as focus-visible after a key put focus there. */
-  const pressOn = (name: string): void => {
-    const target = button(name);
-    act(() => {
-      target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-      target.click();
-    });
-  };
-
   const press = (key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
     const event = new KeyboardEvent('keydown', {
       key,
@@ -525,7 +491,6 @@ describe('Popover — focus into the panel', () => {
       expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
       expect(press('Enter', { repeat: true }).defaultPrevented).toBe(true);
     });
-
   });
 });
 
@@ -644,4 +609,3 @@ describe('Popover — focus the user moved elsewhere is left alone', () => {
     expect(document.activeElement).toBe(other);
   });
 });
-

@@ -19,16 +19,6 @@ const FILTERS: QuickFilter<Filter>[] = [
   { id: 'done', label: 'Done' },
 ];
 
-function buttonNamed(el: ParentNode, label: string): HTMLButtonElement {
-  const button = [...el.querySelectorAll<HTMLButtonElement>('button')].find(
-    (candidate) => candidate.textContent?.startsWith(label),
-  );
-  if (button === undefined) {
-    throw new Error(`no filter named ${label}`);
-  }
-  return button;
-}
-
 describe('QuickFilters', () => {
   it('marks only the selected filter as pressed', () => {
     const el = render(
@@ -45,5 +35,4 @@ describe('QuickFilters', () => {
     );
     expect(pressed).toEqual(['Working2']);
   });
-
 });

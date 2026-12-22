@@ -3,12 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import {
-  assessment,
-  PLANNER,
-  REVIEWER,
-} from '../__fixtures__/member-performance';
+import { assessment, REVIEWER } from '../__fixtures__/member-performance';
 import { AgentIdentityContext } from '../agent-identity';
 import type {
   AgentIdentityCapability,
@@ -323,5 +318,4 @@ describe('MemberPerformance — reliability, changes and judges', () => {
       delta: '+11%',
     });
   });
-
 });

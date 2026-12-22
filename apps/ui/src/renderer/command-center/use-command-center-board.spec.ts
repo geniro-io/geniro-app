@@ -14,7 +14,6 @@ import type {
 } from '../daemon-client';
 import { rosterPullRequestGroupsOf } from './shelf-roster';
 import {
-  ANSWERED_MARK_MS,
   BOARD_CHANGES_GATHER_MS,
   type CommandCenterBoardState,
   useCommandCenterBoard,
@@ -156,6 +155,17 @@ describe('useCommandCenterBoard', () => {
     expect(readCommandCenterBoard.mock.calls).toEqual([[{}]]);
   });
 
+  it('reads the whole board from a daemon that came back, whose socket announces no reconnect', async () => {
+    const before = fakes();
+    const after = fakes();
+
+    await render({ apis: before.apis, client: before.client, active: true });
+    await render({ apis: after.apis, client: after.client, active: true });
+
+    expect(before.readCommandCenterBoard.mock.calls).toEqual([[{}]]);
+    expect(after.readCommandCenterBoard.mock.calls).toEqual([[{}]]);
+  });
+
   it('re-reads only the named cards while shown', async () => {
     const { apis, client, readCommandCenterBoard, announce } = fakes();
 
@@ -229,6 +239,15 @@ describe('useCommandCenterBoard — a thread the user just answered', () => {
     expect(cardOf().run.awaiting).toBeNull();
     expect(cardOf().column).toBe('working');
     expect(readCommandCenterBoard).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the daemon state again when the daemon refuses the answer', async () => {
+    const { ack } = await answeredBoard();
+
+    await ack('expired');
+
+    expect(cardOf().run.awaiting).toBe('question');
+    expect(cardOf().column).toBe('waiting');
   });
 
   it('keeps the answer over a read the daemon answered before applying it, and gives way to a read after', async () => {
@@ -485,4 +504,3 @@ describe('useCommandCenterBoard — a failed read', () => {
     expect(seen!.error).toBeNull();
   });
 });
-

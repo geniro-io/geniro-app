@@ -9,11 +9,7 @@ import type {
   ConfigProfile,
 } from '../../shared/contracts';
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
-import { isBusyButton } from '../__tests__/busy-button';
-import {
-  memoryRowActions,
-  pressMemoryRowAction,
-} from '../__tests__/memory-row-menu';
+import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { runtime } from '../__tests__/remote-runtime';
 import { AgentIdentityContext } from '../agent-identity';
@@ -261,6 +257,25 @@ describe('ConfigProfileList', () => {
     expect(input.value).toBe('Work');
   });
 
+  it('stamps a new configuration with the CARD it was added from, never a fixed CLI', async () => {
+    // The list is rendered on every agent card whose CLI can take a config
+    // directory, so a codex card's own "Add configuration" must not silently
+    // hand back a claude profile — which is what a hardcoded stamp would do.
+    const { el, changes } = render(
+      [],
+      async () => '/Users/x/.codex-lab',
+      'codex',
+    );
+
+    await act(async () => {
+      [...el.querySelectorAll('button')]
+        .find((b) => b.textContent?.includes('Add configuration'))!
+        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    });
+
+    expect(changes[0]![0]!.agent).toBe('codex');
+  });
+
   it('refuses a SECOND entry for a directory already in the list', async () => {
     // The directory is the identity: two names for one account leaves nothing
     // able to say which of them a run is using.
@@ -386,6 +401,18 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signOuts).toEqual(['/Users/x/.claude-home']);
   });
 
+  it('signs in AGAIN to the account of the row that was pressed, from its menu', async () => {
+    const { el, signIns, signOuts } = renderAuth(two(), {
+      logins: {
+        '/Users/x/.claude-work': true,
+        '/Users/x/.claude-home': true,
+      },
+    });
+    await pressMemoryRowAction(rowAt(el, 1), 'Sign in again');
+    expect(signIns).toEqual(['/Users/x/.claude-home']);
+    expect(signOuts).toEqual([]);
+  });
+
   it('moves a signed-out row’s state under its name on a phone', () => {
     const { el } = renderAuth(two(), {
       logins: { '/Users/x/.claude-home': false },
@@ -461,6 +488,15 @@ describe('ConfigProfileList — signing a configuration in and out', () => {
     expect(signOuts).toEqual([]);
   });
 
+  it('holds Sign in again too while any sign-in owns the card', async () => {
+    const { el, signIns } = renderAuth(two(), {
+      signingIn: null,
+      busy: true,
+      logins: { '/Users/x/.claude-work': true },
+    });
+    await pressMemoryRowAction(rowAt(el, 0), 'Sign in again');
+    expect(signIns).toEqual([]);
+  });
 });
 
 describe('defaultName', () => {

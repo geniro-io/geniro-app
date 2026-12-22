@@ -93,6 +93,19 @@ describe('readTaskAnnouncement', () => {
     });
   });
 
+  it('reads an unrecognised mode as a PATCH — the direction that fails safely', () => {
+    // A patch mistaken for a snapshot deletes every task it did not name,
+    // turning a list of seven into the two that just moved. The other way round
+    // leaves one stale row.
+    const announcement = readTaskAnnouncement(
+      taskItem({
+        mode: 'whole-list-honest',
+        tasks: [row('1', 'x', 'pending')],
+      }),
+    );
+    expect(announcement?.mode).toBe('patch');
+  });
+
   it('drops a row with no id and keeps the rest', () => {
     const announcement = readTaskAnnouncement(
       taskItem(snapshot([{ title: 'nameless' }, row('2', 'real', 'pending')])),
@@ -102,6 +115,17 @@ describe('readTaskAnnouncement', () => {
     ]);
   });
 
+  it('reads an unknown status as unknown rather than as pending', () => {
+    const announcement = readTaskAnnouncement(
+      taskItem(patch([row('1', null, 'deferred')])),
+    );
+    expect(announcement?.tasks[0]?.status).toBeNull();
+  });
+
+  it('refuses a payload that is not an announcement', () => {
+    expect(readTaskAnnouncement(taskItem({ mode: 'patch' }))).toBeNull();
+    expect(readTaskAnnouncement(taskItem(null))).toBeNull();
+  });
 });
 
 describe('foldTaskList', () => {
@@ -160,6 +184,16 @@ describe('foldTaskList', () => {
       ]),
     );
     expect(list).toEqual([row('1', 'One', 'pending')]);
+  });
+
+  it('keeps the status when a patch only RENAMES the task', () => {
+    const list = foldTaskList(
+      read([
+        patch([row('1', 'One', 'completed')]),
+        patch([{ ...row('1', 'Renamed', null), keepsStatus: true }]),
+      ]),
+    );
+    expect(list).toEqual([row('1', 'Renamed', 'completed')]);
   });
 });
 

@@ -90,7 +90,6 @@ describe('the code hint and a failed reason', () => {
       ).toBeTruthy();
     },
   );
-
 });
 
 describe('CliLoginProgress', () => {
@@ -293,7 +292,6 @@ describe('CliLoginProgress', () => {
     expect(container.textContent).toContain('OAuth failed');
     expect(container.querySelector('[data-slot="spinner"]')).toBeNull();
   });
-
 });
 
 describe('CliLoginProgress — typing the sign-in code redraws the field, not the card', () => {

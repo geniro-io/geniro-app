@@ -364,6 +364,15 @@ describe('TaskFilesService (in-memory sqlite)', () => {
       expect(existsSync(stored!.path)).toBe(true);
     });
 
+    it('leaves a user’s own file where it is', async () => {
+      const path = write('bundle.zip');
+      const card = await withUploads.attach(taskId, path);
+
+      await withUploads.detach(taskId, card.attachments[0]!.id);
+
+      expect(existsSync(path)).toBe(true);
+    });
+
     it('never deletes a user’s file a `..` path only appears to put under the card', async () => {
       const mine = write('mine.txt');
       mkdirSync(join(uploadsRoot, taskId), { recursive: true });

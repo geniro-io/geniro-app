@@ -46,16 +46,6 @@ function advance(ms: number): void {
   });
 }
 
-function hover(target: HTMLElement, entering: boolean): void {
-  act(() => {
-    target.dispatchEvent(
-      new MouseEvent(entering ? 'mouseover' : 'mouseout', {
-        bubbles: true,
-      }),
-    );
-  });
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
   container = document.createElement('div');
@@ -122,7 +112,6 @@ describe('ActionNotice', () => {
     expect(skip).toHaveBeenCalledTimes(1);
   });
 });
-
 
 const LEFT_THE_PAGE_MS = 200;
 let notices: NoticeApi;

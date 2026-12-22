@@ -13,18 +13,6 @@ import {
 import { aTask } from './__tests__/fixtures';
 import { TaskCard, VISIBLE_LABELS } from './task-card';
 
-/** cursor's own short name, for the one test that names a working agent's CLI. */
-const CURSOR_IDENTITY: AgentIdentityCapability = {
-  agent: 'cursor-agent',
-  displayName: 'Cursor',
-  shortName: 'Cursor',
-  summary: '',
-  details: [],
-  icon: 'terminal',
-  callerEscalatesQuestions: false,
-  lightModel: null,
-};
-
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,7 +90,6 @@ describe('TaskCard', () => {
     expect(el.textContent).toContain(labels[0]);
     expect(el.textContent).not.toContain(labels[VISIBLE_LABELS]);
   });
-
 });
 
 describe('the richer card', () => {
@@ -274,6 +261,13 @@ describe('TaskCard — the state mark', () => {
 
     expect(el.querySelector('[data-slot="attention-bar"]')).not.toBeNull();
     expect(el.textContent).toContain('Question for you');
+  });
+
+  it('shows a failed card in the destructive tone, with its word', () => {
+    const el = card({ status: 'failed' });
+
+    expect(el.className).toContain('bg-destructive-soft');
+    expect(el.textContent).toContain('Failed');
   });
 
   it('says a card with a report is ready for review', () => {
@@ -511,7 +505,6 @@ describe('TaskCard — its run’s stage line', () => {
     expect(line(el)?.textContent).toContain('2/4');
     expect(el.getAttribute('aria-label')).toContain('stage 2 of 4: Review');
   });
-
 });
 
 describe('TaskCard — cards it is blocked by', () => {

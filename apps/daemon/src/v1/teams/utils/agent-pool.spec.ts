@@ -13,13 +13,10 @@ import {
   poolAttempts,
   poolHandOffNotice,
   poolHandOffPrompt,
-  poolMemberLabel,
   poolMemberNode,
   poolMoveNotice,
   poolSize,
-  poolSwitchNotice,
   preferredAttemptOrder,
-  preferredMemberSkipNote,
   standingsForRequest,
 } from './agent-pool';
 

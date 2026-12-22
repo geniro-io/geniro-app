@@ -184,7 +184,7 @@ describe('the model codex reports for a turn', () => {
     expect(notices(events)).toHaveLength(1);
   });
 
-  it.each(['default', undefined])(
+  it.each(['default', 'codex-mini-latest', undefined])(
     'does not guess how alias %s resolves',
     (requested) => {
       const { session, events } = conversation(requested, 'gpt-5.5');
@@ -309,7 +309,7 @@ describe("the user's own codex PermissionRequest hooks", () => {
   const configOf = (frame: { params: unknown } | undefined) =>
     (frame?.params as { config?: unknown } | undefined)?.config;
 
-  it.each(['ask', 'auto'] as const)(
+  it.each(['ask', 'acceptEdits', 'plan', 'auto'] as const)(
     'are switched off on a thread opened in %s, so no approval waits on a blocking hook first',
     (approvalMode) => {
       const { session, frames, sent } = conversationIn({ approvalMode });
@@ -518,6 +518,7 @@ describe('a skill invoked as /name', () => {
   it.each([
     ['an absolute path', '/etc/hosts — what is this file?'],
     ['a command later in the message', 'please run /proj-probe'],
+    ['ordinary words', 'Hello'],
   ])('asks no skills/list for %s and sends one plain turn', (_case, prompt) => {
     const { methods, turnInput } = opened(prompt);
     expect(methods()).toEqual(['thread/start', 'turn/start']);
@@ -526,7 +527,7 @@ describe('a skill invoked as /name', () => {
     ]);
   });
 
-  it.each(['/compact do it thoroughly', '  /COMPACT  now please'])(
+  it.each(['/compact do it thoroughly', '/Compact', '  /COMPACT  now please'])(
     'never looks up a skill for the reserved name in %j, so a skill named compact cannot take it',
     (prompt) => {
       const { methods, turnInput } = opened(prompt);

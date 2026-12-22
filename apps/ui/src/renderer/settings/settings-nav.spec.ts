@@ -6,8 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { createLiveValue } from '../components/live-value';
 import { MEMORY_SETTINGS } from './catalog/memory';
-import { settingPath, SettingsNav } from './settings-nav';
-import { SETTINGS_NAV, SETTINGS_SECTIONS } from './settings-sections';
+import { SettingsNav } from './settings-nav';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

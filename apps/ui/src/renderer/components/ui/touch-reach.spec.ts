@@ -1,16 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  PHONE_TEXT_REACH_CLASS,
-  PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_LIST_CLASS,
-  PHONE_TOUCH_REACH_ROW_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
-  PHONE_TOUCH_REACH_TIGHT_CLASS,
-  PHONE_TOUCH_ROW_CLASS,
-  PHONE_TOUCH_TILE_CLASS,
-  TOUCH_REACH_CLASS,
-} from './touch-reach';
+import { PHONE_TOUCH_REACH_CLASS, TOUCH_REACH_CLASS } from './touch-reach';
 
 describe('the phone press-target helpers', () => {
   it('lays a 40px invisible box under the control, centred, and only below sm', () => {

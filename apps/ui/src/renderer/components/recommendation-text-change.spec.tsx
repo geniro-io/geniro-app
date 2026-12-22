@@ -10,8 +10,6 @@ import {
   ContradictionOptions,
   type MeasureTextChange,
   placeLabel,
-  SizeCaption,
-  TextEdits,
 } from './recommendation-text-change';
 
 (

@@ -181,6 +181,21 @@ describe('chatToMarkdown', () => {
     expect(out).toMatch(/\| claude \| 2 \| ≈\$0\.52 \|/);
   });
 
+  it('gives EVERY kind a section, including the ones with no prose form', () => {
+    // The milestone's own criterion, and the reason the fallback exists: a
+    // serializer that quietly dropped what it did not recognise produces a
+    // document that reads as complete while missing whole turns. Driven off the
+    // generated vocabulary rather than a list written here, so a kind added to
+    // the daemon joins this assertion on the next `generate:api`.
+    const kinds = Object.values(ItemKind);
+    const out = chatToMarkdown(doc(kinds.map((kind) => row(kind, { a: 1 }))));
+
+    for (const kind of kinds) {
+      expect(out).toContain(`#### ${kind} ·`);
+    }
+    expect(kinds.length).toBeGreaterThan(25);
+  });
+
   it('exports a turn the shutdown cut off for its continuation as interrupted, not cancelled', () => {
     const out = chatToMarkdown(
       teamDoc([
@@ -461,6 +476,19 @@ describe('chatToMarkdown', () => {
     );
     expect(spend).toContain('| engineer | 1 |');
     expect(spend).not.toMatch(/\| (agent|run|claude) \|/);
+  });
+
+  it('opens a fence longer than any backtick run inside it', () => {
+    // The one real escaping problem: agent output routinely CONTAINS fenced
+    // code, so a fixed three-backtick fence is closed by the content's own and
+    // everything after it lands outside the block — silently, mid-document.
+    const out = chatToMarkdown(
+      doc([row('tool_result', { result: '```js\nconst x = 1;\n```' })]),
+    );
+
+    expect(out).toContain('````');
+    // The inner fence survives as content rather than ending the block.
+    expect(out).toContain('```js\nconst x = 1;\n```');
   });
 
   it('never SUBSTITUTES characters in the text it exports', () => {

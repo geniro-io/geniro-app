@@ -242,6 +242,20 @@ describe('ThreadStartConductor', () => {
     expect(starts).toHaveLength(1);
   });
 
+  it('reads the approved list every five seconds while it runs, and stops with stop()', async () => {
+    const { fetchMock } = daemon([]);
+    vi.stubGlobal('fetch', fetchMock);
+    const conductor = new ThreadStartConductor(deps({ intervalMs: undefined }));
+
+    conductor.start();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    conductor.stop();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   // The worktree is a prepare failure's, so the daemon is told the card could
   // not be started and clears the request, instead of the manager waiting on a
   // start that will never come.
@@ -445,6 +459,26 @@ describe('ThreadStartConductor', () => {
     expect(starts[0]?.body).not.toHaveProperty('cwd');
     expect(starts[0]?.body).not.toHaveProperty('startSha');
     expect(starts[0]?.body).not.toHaveProperty('startDirty');
+  });
+
+  it('reports a thread the daemon refuses for good, with the reason', async () => {
+    const { fetchMock, failures, refuseWith } = daemon([thread('s1')]);
+    refuseWith.set('/v1/command-center/starts/s1/runs', {
+      status: 400,
+      body: JSON.stringify({
+        code: 'NO_AGENT',
+        description: 'No agent is configured for this project',
+      }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await new ThreadStartConductor(deps()).tick();
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.taskId).toBe('s1');
+    expect(String(failures[0]?.reason)).toContain(
+      'No agent is configured for this project',
+    );
   });
 
   it('leaves a thread start the daemon fails with a server error for the next tick', async () => {

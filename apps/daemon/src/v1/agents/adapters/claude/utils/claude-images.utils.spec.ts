@@ -48,6 +48,11 @@ describe('buildImageBlocks', () => {
     ]);
   });
 
+  it('is empty for a turn with no images', () => {
+    expect(buildImageBlocks()).toEqual([]);
+    expect(buildImageBlocks([])).toEqual([]);
+  });
+
   it('throws rather than silently dropping an unreadable image', () => {
     // The pin for the deliberate non-defensive choice: skipping the file would
     // leave the agent answering confidently about a screenshot it never got.

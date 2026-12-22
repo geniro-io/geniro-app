@@ -41,6 +41,13 @@ describe('targetPatch', () => {
     });
   });
 
+  it('CLEARS the agent when a team is chosen', () => {
+    expect(targetPatch('team:dev-team')).toEqual({
+      agentKind: null,
+      teamSlug: 'dev-team',
+    });
+  });
+
   it('clears both for the reset, which is what hands a card back to its project', () => {
     expect(targetPatch(null)).toEqual({ agentKind: null, teamSlug: null });
   });
@@ -64,7 +71,6 @@ describe('targetLabel', () => {
       'Cursor',
     );
   });
-
 });
 
 /**

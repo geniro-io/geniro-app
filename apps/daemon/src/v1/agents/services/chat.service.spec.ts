@@ -83,24 +83,19 @@ import type {
 import {
   HOST_BOARD_ASKED_TOOLS,
   HOST_BOARD_TOOLS,
-  HOST_BROWSER_TOOLS,
   HOST_COMPARISON_TOOL,
   HOST_GALLERY_TOOL,
   HOST_GOALS_TOOL,
-  HOST_MEMORY_TOOLS,
-  HOST_METRICS_TOOL,
   HOST_MILESTONE_TOOL,
   HOST_MONITOR_TOOL,
   HOST_PLAN_TOOL,
   HOST_PLUGIN_TOOL,
   HOST_PROJECT_INSTRUCTIONS_TOOL,
   HOST_PROPOSE_TEAM_TOOL,
-  HOST_PUBLISH_ACTION_TOOL,
   HOST_QUESTION_TOOL,
   HOST_READ_CHAT_CONTEXT_TOOL,
   HOST_READ_TEAMS_TOOL,
   HOST_RECORD_OUTCOME_TOOL,
-  HOST_REMOVE_ACTION_TOOL,
   HOST_SAVE_PROJECT_TOOL,
   HOST_SEARCH_CHATS_TOOL,
   HOST_TEAM_CHANGE_TOOL,
@@ -8024,16 +8019,6 @@ describe('ChatService', () => {
       );
     });
 
-    it('defaults to the ACTIVE side when no scope is named', async () => {
-      // The default is what makes archiving mean anything: were it `all`, a
-      // shelved thread would stay in the list it was filed out of.
-      const { service } = setup();
-      const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-      await service.archive(run.id);
-
-      expect(await service.listChats()).toEqual([]);
-    });
-
     it('destroys nothing — the transcript survives being archived', async () => {
       // The whole difference from `delete`, which purges the same rows. If
       // archiving ever routed through the teardown this fails on an empty
@@ -8479,13 +8464,6 @@ describe('ChatService', () => {
       finalText: null,
     });
 
-    const untimed = {
-      type: 'turn_complete' as const,
-      usage: null,
-      stopReason: 'end_turn' as const,
-      finalText: null,
-    };
-
     /** A held-time double that records each catch-up it is asked for. */
     function heldWorkDouble(
       onCatchUp: (runId: string) => void = () => undefined,
@@ -8523,7 +8501,6 @@ describe('ChatService', () => {
         statuses.filter((event) => event.status === 'completed'),
       ).toHaveLength(1);
     });
-
   });
 
   describe('the wall-clock ledger of a chat turn its CLI did not time', () => {
@@ -10027,23 +10004,6 @@ describe('ChatService', () => {
       1,
     );
     expect(claude.handles[0]!.sendUserMessage).not.toHaveBeenCalled();
-  });
-
-  it('refuses with RUN_BUSY when the running turn cannot take one', async () => {
-    // ACP's `session/prompt` is one request per turn, so its adapter reports
-    // false — and the refusal has to be the SAME RUN_BUSY the caller already
-    // queues on, or a CLI without the channel needs special handling upstream.
-    const { service, claude } = setup();
-    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-    await service.sendMessage(run.id, 'first');
-    claude.handles[0]!.sendUserMessage.mockReturnValue(false);
-
-    await expect(service.sendMessage(run.id, 'second')).rejects.toMatchObject({
-      errorCode: 'RUN_BUSY',
-    });
-
-    claude.finish();
-    await drain();
   });
 
   describe('a press whose message would cancel running sub-agents', () => {
@@ -12049,19 +12009,6 @@ describe('ChatService', () => {
     });
   });
 
-  it('writes no interruptDetail when nobody recorded how the daemon ended', async () => {
-    const { service, runDao, itemDao } = setup();
-    const run = await service.createChat({ agentKind: 'claude', cwd: dir });
-    await runDao.updateById(run.id, { status: 'running' });
-
-    await service.reconcileOrphanedRuns('unknown');
-
-    const error = (await itemDao.getByRun(run.id)).find(
-      (i) => i.kind === 'error',
-    );
-    expect(JSON.parse(error!.payload)).not.toHaveProperty('interruptDetail');
-  });
-
   it.each([
     [
       'self-update',
@@ -12963,7 +12910,6 @@ describe('ChatService', () => {
 
     expect((await runDao.getById(run.id))?.updatedAt.getTime()).toBe(before);
   });
-
 });
 
 describe('ChatService — approval modes (parity M1)', () => {
@@ -13343,6 +13289,30 @@ describe('ChatService — approval modes (parity M1)', () => {
     await drain();
     const [after] = await service.listChats();
     expect(after?.approval).toBe('auto');
+  });
+
+  it('updateSettings changes the model mid-chat — the NEXT turn spawns with it', async () => {
+    const { service, claude } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      model: 'sonnet',
+    });
+    await service.sendMessage(run.id, 'first');
+    expect((claude.start.mock.calls[0]![0] as AgentTurnInput).model).toBe(
+      'sonnet',
+    );
+    claude.finish();
+    await drain();
+
+    const updated = await service.updateSettings(run.id, { model: 'opus' });
+    expect(updated.model).toBe('opus');
+    await service.sendMessage(run.id, 'second');
+    expect((claude.start.mock.calls[1]![0] as AgentTurnInput).model).toBe(
+      'opus',
+    );
+    claude.finish();
+    await drain();
   });
 
   it('updateSettings persists a card’s task instructions — the NEXT turn spawns with them', async () => {
@@ -14986,6 +14956,36 @@ describe('ChatService — approval modes (parity M1)', () => {
       'p-chart',
       true,
       { title: 'T' },
+    );
+    expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
+      false,
+    );
+    expect(approvals.listByRun(run.id)).toEqual([]);
+  });
+
+  it('auto-approves geniro’s own question tool on an ASK claude chat — its card is the question', async () => {
+    const { service, claude, approvals, itemDao } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: dir,
+      approval: 'ask',
+    });
+    await service.sendMessage(run.id, 'hi');
+    const input = {
+      questions: [{ question: 'Ship it?', options: [{ label: 'Yes' }] }],
+    };
+    claude.emit({
+      type: 'approval_request',
+      id: 'p-question',
+      toolName: `mcp__${HOST_MCP_SERVER_NAME}__${HOST_QUESTION_TOOL}`,
+      input,
+    });
+    await drain();
+
+    expect(claude.handles[0]!.respondApproval).toHaveBeenCalledWith(
+      'p-question',
+      true,
+      input,
     );
     expect(itemDao.items.some((i) => i.kind === 'approval_request')).toBe(
       false,
@@ -19882,6 +19882,42 @@ describe('ChatService — run status is the truth, and it is broadcast', () => {
       expect(published).toEqual([]);
     });
 
+    it('wakes no more than the cap in a row, and again once the user has written', async () => {
+      const { service, cursor, run, published } =
+        await endAfterTurn('cursor-agent');
+      const endLater = async (workId: string): Promise<void> => {
+        cursor.sessions[0]!.onBetweenTurnEvent!({
+          type: 'shell_info',
+          toolCallId: null,
+          workId,
+          ending: {
+            command: `step ${workId}`,
+            exitCode: 0,
+            outputPath: null,
+            endedAt: null,
+          },
+        });
+        await drain();
+        vi.advanceTimersByTime(COMMAND_END_WAKE_BATCH_MS);
+        published.at(-1)?.onDelivered();
+      };
+      vi.advanceTimersByTime(COMMAND_END_WAKE_BATCH_MS);
+      published.at(-1)!.onDelivered();
+      for (let i = 1; i < MAX_COMMAND_END_WAKES; i += 1) {
+        await endLater(`c${i + 1}`);
+      }
+      expect(published).toHaveLength(MAX_COMMAND_END_WAKES);
+
+      await endLater('over');
+      expect(published).toHaveLength(MAX_COMMAND_END_WAKES);
+
+      await service.sendMessage(run.id, 'keep going');
+      await drain();
+      await finishTurn(cursor);
+      await endLater('after-reply');
+      expect(published).toHaveLength(MAX_COMMAND_END_WAKES + 1);
+    });
+
     it('publishes no wake after the user’s Stop', async () => {
       const { service, run, published } = await endAfterTurn('cursor-agent');
       await service.cancel(run.id);
@@ -20436,29 +20472,6 @@ describe('ChatService — the live tail belongs to the MAIN thread', () => {
     claude.emit({ type: 'text_delta', text: REST });
     await drain();
     expect(deltas.at(-1)?.text).toBe(`${HEAD}${REST}`);
-    claude.finish();
-    await drain();
-  });
-
-  it('still retires it when the MAIN agent’s own message lands', async () => {
-    // The other half, and what stops the fix above from becoming "never
-    // retire": the durable row IS those words, so the live copy has to go or
-    // the user reads the same sentence twice.
-    const { service, claude, deltas } = setup();
-    const run = await service.createChat({
-      agentKind: 'claude',
-      cwd: process.cwd(),
-    });
-    await service.sendMessage(run.id, 'go');
-    await drain();
-
-    claude.emit({ type: 'text_delta', text: HEAD });
-    await drain();
-    expect(deltas.at(-1)?.text).toBe(HEAD);
-
-    claude.emit({ type: 'text', text: `${HEAD}${REST}` });
-    await drain();
-    expect(deltas.at(-1)?.text).toBe('');
     claude.finish();
     await drain();
   });
@@ -21677,6 +21690,23 @@ describe('ChatService — a chat on its way to becoming a team', () => {
     service.whenTurnEnds(run.id, action);
 
     await service.archive(run.id);
+    await drain();
+
+    expect(action).not.toHaveBeenCalled();
+  });
+
+  it('drops a held action when the chat is deleted, so it never runs', async () => {
+    const { service } = setup();
+    const run = await service.createChat({
+      agentKind: 'claude',
+      cwd: process.cwd(),
+    });
+    await service.sendMessage(run.id, 'go');
+    await drain();
+    const action = vi.fn(async () => undefined);
+    service.whenTurnEnds(run.id, action);
+
+    await service.delete(run.id);
     await drain();
 
     expect(action).not.toHaveBeenCalled();

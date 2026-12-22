@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -9,21 +9,10 @@ import {
   isThemePreference,
   resolveThemePreference,
   THEME_PREFERENCES,
-  themeAppearance,
-  themePreferenceLabel,
   THEMES,
-  themeWindowBackground,
 } from './themes';
 
 const THEMES_DIR = join(__dirname, '../renderer/styles/themes');
-
-function windowToken(id: string): string | undefined {
-  const css = readFileSync(join(THEMES_DIR, `${id}.css`), 'utf8').replace(
-    /\/\*[\s\S]*?\*\//g,
-    '',
-  );
-  return /--window:\s*([^;]+);/.exec(css)?.[1]?.trim();
-}
 
 describe('theme manifest', () => {
   it('names one theme per CSS file, and no more', () => {

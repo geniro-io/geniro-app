@@ -10,12 +10,30 @@ const announce = (patch: Partial<RunStatusEvent> = {}): RunStatusEvent => ({
 });
 
 describe('runStatusRowFields', () => {
+  it('asserts nothing for an announce that carries none of its fields', () => {
+    expect(runStatusRowFields(announce())).toEqual({});
+  });
+
   it('keeps the row status on a null status, and sets it otherwise', () => {
     expect(runStatusRowFields(announce({ status: null }))).not.toHaveProperty(
       'status',
     );
     expect(runStatusRowFields(announce({ status: 'completed' }))).toEqual({
       status: 'completed',
+      holdingFor: 0,
+      holdingUnit: null,
+    });
+  });
+
+  it('clears awaiting on null, and leaves it alone when absent', () => {
+    expect(runStatusRowFields(announce())).not.toHaveProperty('awaiting');
+    expect(runStatusRowFields(announce({ awaiting: null }))).toEqual({
+      awaiting: null,
+    });
+  });
+
+  it('writes a zero holding count, which says the hold is over', () => {
+    expect(runStatusRowFields(announce({ holdingFor: 0 }))).toEqual({
       holdingFor: 0,
       holdingUnit: null,
     });

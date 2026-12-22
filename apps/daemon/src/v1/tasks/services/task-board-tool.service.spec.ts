@@ -278,8 +278,6 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   const UPDATE_USAGE =
     'INVALID_ARGS: call update_task({task: "<card key or id>", <only the fields to change>}) — task may be left out for the card this conversation works.';
-  const GET_USAGE =
-    'INVALID_ARGS: call get_task({task: "<card key or id>"}) — or get_task({}) for the card this conversation works.';
 
   const arm = async () => {
     const row = await projectDao.getById(project.id, em);
@@ -857,7 +855,9 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it.each<[string, Record<string, unknown>]>([
     ['key', { key: 'gen-1' }],
+    ['task_id', { task_id: 'GEN-1' }],
     ['id', { id: 'GEN-1' }],
+    ['taskId', { taskId: 'GEN-1' }],
   ])('reads a card named by its %s as its task', async (_name, ref) => {
     await call('create_task', { project: 'GEN', title: 'x' });
 
@@ -869,6 +869,8 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
 
   it.each<[string, Record<string, unknown>]>([
     ['task_id', { task_id: 'GEN-1' }],
+    ['id', { id: 'GEN-1' }],
+    ['taskId', { taskId: 'GEN-1' }],
   ])('changes a card named by its %s', async (_name, ref) => {
     await call('create_task', { project: 'GEN', title: 'old' });
 
@@ -1892,7 +1894,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
     const unknownBlockerRefusal =
       "TASK_BLOCKED_BY_INVALID: blockedBy refused: there is no card GEN-99 on this project's board. Nothing was saved.";
 
-    it.each([[['GEN-99']]])(
+    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
       'refuses an unknown blocker on create_task with the REST refusal and creates nothing (%j)',
       async (blockedBy) => {
         const a = await tasks.create({ projectId: project.id, title: 'a' });
@@ -1910,7 +1912,7 @@ describe('TaskBoardToolService (in-memory sqlite)', () => {
       },
     );
 
-    it.each([[['GEN-1', 'GEN-99']]])(
+    it.each([[['GEN-99']], [['GEN-1', 'GEN-99']]])(
       'refuses an unknown blocker on update_task with the REST refusal and saves nothing (%j)',
       async (blockedBy) => {
         await tasks.create({ projectId: project.id, title: 'a' });

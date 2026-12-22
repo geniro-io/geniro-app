@@ -4,20 +4,12 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import type { RunStatusKind } from '../chats/run-status';
 import {
   ThreadArchiveContext,
   type ThreadArchiveOf,
 } from '../components/thread-archive';
-import type { ThreadAttention } from '../components/thread-labels';
 import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
-import {
-  INACTIVE_CARD_CLASS,
-  ThreadCard,
-  threadCardHeight,
-  type ThreadCardProps,
-  type ThreadCardStatus,
-} from './thread-card';
+import { ThreadCard, type ThreadCardProps } from './thread-card';
 
 const NOW = Date.parse('2026-11-17T12:00:00Z');
 
@@ -174,9 +166,6 @@ describe('ThreadCard — the head', () => {
 });
 
 describe('ThreadCard — content', () => {
-  const FAILED_TINT =
-    'bg-[image:linear-gradient(var(--destructive-soft),var(--destructive-soft))]';
-
   it('stretches Answer to a 40px phone press box without growing it', () => {
     const answer = render({
       attention: 'question',
@@ -218,7 +207,6 @@ describe('ThreadCard — content', () => {
     expect(chip.textContent).toContain('merged');
   });
 });
-
 
 describe('ThreadCard — labels', () => {
   it('shows the board card it works as a label, and none for a thread without one', () => {
@@ -285,4 +273,3 @@ describe('ThreadCard — archive', () => {
     ).not.toBeNull();
   });
 });
-

@@ -62,6 +62,13 @@ describe('readClaudeAccount', () => {
       }),
     ).toEqual({ email: 'sergey@example.com', organization: null, plan: 'Pro' });
   });
+
+  it('answers null for a reply that names no account', () => {
+    expect(read({ loggedIn: true, authMethod: 'claude.ai' })).toBeNull();
+    expect(
+      readClaudeAccount({ stdout: 'not json', stderr: '', exitCode: 0 }),
+    ).toBeNull();
+  });
 });
 
 describe('readUserInfoAccount', () => {
@@ -100,6 +107,16 @@ describe('readUserInfoAccount', () => {
       }),
     ).toEqual({ email: 'grace@team.dev', organization: null, plan: null });
   });
+
+  it('answers null when the reply has no userInfo', () => {
+    expect(
+      readUserInfoAccount({
+        stdout: JSON.stringify({ isAuthenticated: true }),
+        stderr: '',
+        exitCode: 0,
+      }),
+    ).toBeNull();
+  });
 });
 
 describe('readCodexAccount', () => {
@@ -112,6 +129,12 @@ describe('readCodexAccount', () => {
       organization: null,
       plan,
     });
+  });
+
+  it('answers null for wording it does not know', () => {
+    expect(
+      readCodexAccount({ stdout: '', stderr: 'Not logged in\n', exitCode: 1 }),
+    ).toBeNull();
   });
 });
 

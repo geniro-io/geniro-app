@@ -3,7 +3,7 @@ import { act } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../../__tests__/mount-into-document';
-import { Select, type SelectGroup } from './select';
+import { Select } from './select';
 
 const narrow = vi.hoisted(() => ({ phone: false }));
 vi.mock('../use-narrow-viewport', () => ({

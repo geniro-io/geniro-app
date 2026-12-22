@@ -127,6 +127,32 @@ describe('a browser tool row', () => {
     expect(openPane).toHaveBeenCalledWith('t3');
   });
 
+  it('counts the cookies set and never shows a value or the typed text', () => {
+    draw(
+      pair(
+        'browser_set_cookies',
+        {
+          cookies: [
+            { name: 'a', value: '‹cookie›', domain: 'acme.dev' },
+            { name: 'b', value: '‹cookie›', domain: 'acme.dev' },
+            { name: 'c', value: '‹cookie›', domain: 'acme.dev' },
+          ],
+        },
+        { text: 'Set.' },
+      ),
+    );
+    expect(line()).toContain('Set 3 cookies (‹cookie› values hidden)');
+
+    draw(
+      pair(
+        'browser_type',
+        { tab: 't1', ref: 'e7', text: 'hunter2' },
+        { text: 'ok' },
+      ),
+    );
+    expect(line()).not.toContain('hunter2');
+  });
+
   it('says a call waits for the user’s approval instead of claiming it opened', () => {
     draw(
       pair(

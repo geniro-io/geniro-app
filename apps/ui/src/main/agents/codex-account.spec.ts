@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { StdioRpc } from './agent-descriptor';
-import { CODEX_DESCRIPTOR } from './codex';
 import { CODEX_ACCOUNT_PROBE, codexAccountOf } from './codex-account';
 
 describe('codexAccountOf', () => {

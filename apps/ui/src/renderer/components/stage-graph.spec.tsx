@@ -195,8 +195,7 @@ describe('StageGraph', () => {
       expect(pill('b').getAttribute('aria-label')).toBe('Implementation');
       expect(titleOf(pill('b'))).toBe('Implementation');
     });
-
- });
+  });
 
   it('traces a pointed-at pill’s lines, dims the rest, and clears on leaving', async () => {
     await paint(<StageGraph stages={FORK} />);
@@ -306,6 +305,5 @@ describe('StageGraph', () => {
         ['Docs, skipped', 'skipped'],
       ]);
     });
-
- });
+  });
 });

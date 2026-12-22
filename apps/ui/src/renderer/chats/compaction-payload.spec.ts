@@ -246,4 +246,10 @@ describe('discardsContextReading', () => {
       ),
     ).toBe(false);
   });
+
+  it('reads only system rows, whatever payload another kind carries', () => {
+    expect(
+      discardsContextReading(row('message', { conversationReplaced: true })),
+    ).toBe(false);
+  });
 });

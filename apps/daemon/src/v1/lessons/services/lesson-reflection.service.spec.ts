@@ -605,6 +605,19 @@ describe('LessonReflectionService.start', () => {
     );
   });
 
+  it('keeps the thread’s config folder only for the agent that wrote it', async () => {
+    const same = build({ source: { configDir: '/profiles/work' } });
+    const other = build({ source: { configDir: '/profiles/work' } });
+
+    await same.service.start('src', {});
+    await other.service.start('src', { agentKind: 'codex' });
+
+    expect(same.chats.createChat.mock.calls[0]![0]).toMatchObject({
+      configDir: '/profiles/work',
+    });
+    expect(other.chats.createChat.mock.calls[0]![0].configDir).toBeUndefined();
+  });
+
   it('runs in the thread’s own folder when it still exists', async () => {
     const fixture = build({ source: { cwd: folder } });
 
@@ -1065,7 +1078,7 @@ describe('LessonReflectionService: a reflection that ends without filing', () =>
     fixture.service.onModuleDestroy();
   });
 
-  it.each(['reflected', 'checking', 'queued'])(
+  it.each(['reflected', 'checking', 'empty', 'failed', 'queued'])(
     'leaves a stretch that is already %s alone',
     async (status) => {
       const fixture = build({

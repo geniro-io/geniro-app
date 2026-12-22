@@ -150,6 +150,21 @@ describe('PluginFileDialog', () => {
     expect(onSaved).toHaveBeenCalledWith(SAVED);
   });
 
+  it('shows why an invalid file was refused and keeps the typed text', async () => {
+    const api = apiWith(async () => {
+      throw refusal(400, 'PLUGIN_INVALID', '/command: Required');
+    });
+    const onSaved = vi.fn();
+    await open(api, { onSaved });
+
+    type('name: no command');
+    await press('Save');
+
+    expect(document.body.textContent).toContain('/command: Required');
+    expect(field().value).toBe('name: no command');
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
   it('says the file moved on disk and reloads it on request, asking before the edits are replaced', async () => {
     const api = apiWith(async () => {
       throw refusal(409, 'PLUGIN_CHANGED', 'changed');

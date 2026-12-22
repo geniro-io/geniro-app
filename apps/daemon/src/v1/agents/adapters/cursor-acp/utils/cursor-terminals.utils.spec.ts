@@ -93,8 +93,10 @@ describe('parseCursorTerminalHeader', () => {
   it.each([
     ['a file with no header', 'just output\n'],
     ['a header that never closes', '---\npid: 1\n'],
+    ['a pid that is no number', terminalFile({ pid: 'abc' })],
     ['a pid of zero', terminalFile({ pid: '0' })],
     ['a command that is not quoted', terminalFile({ command: 'sleep 5' })],
+    ['a command that is not a string', terminalFile({ command: '5' })],
     ['no status', terminalFile({ status: '' })],
   ])('refuses %s', (_name, text) => {
     expect(parseCursorTerminalHeader(text)).toBeNull();
@@ -113,6 +115,7 @@ describe('parseCursorTerminalFooter', () => {
   it.each([
     ['output with no footer', 'just output\n'],
     ['a footer with no exit code', 'x\n---\nelapsed_ms: 5\n---\n'],
+    ['an exit code that is no number', 'x\n---\nexit_code: soon\n---\n'],
   ])('reads %s as unknown', (_name, text) => {
     expect(parseCursorTerminalFooter(text).exitCode).toBeNull();
   });

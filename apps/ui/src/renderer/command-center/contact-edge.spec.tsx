@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
-import type { EdgeProps } from '@xyflow/react';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CONTACT_LIT_MS,
-  ContactEdge,
   ContactEdgeLine,
   type ContactEdgeLineProps,
-  type ContactFlowEdge,
   type ContactPulse,
   edgeStateOf,
   PULSE_TRAVEL_MS,
@@ -154,4 +151,3 @@ describe('ContactEdgeLine travelling dot', () => {
     expect(dots()).toHaveLength(0);
   });
 });
-

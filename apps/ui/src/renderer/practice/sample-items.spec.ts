@@ -348,6 +348,20 @@ describe('startPractice', () => {
 });
 
 describe('planRemoval', () => {
+  it('lists only the recorded threads', async () => {
+    const f = fakes([
+      runDto({ id: 'a', title: 'Fix the login bug', cwd: FOLDER }),
+      runDto({ id: 'real', title: 'My real work', cwd: '/work' }),
+    ]);
+
+    const plan = await planRemoval(
+      f.deps,
+      practiceWith({ runIds: ['a'], folder: FOLDER }),
+    );
+
+    expect(plan.threads).toEqual([{ id: 'a', title: 'Fix the login bug' }]);
+  });
+
   it('lists no recorded thread that works outside the sample folder, and treats it as real', async () => {
     const f = fakes(
       [
@@ -371,6 +385,14 @@ describe('planRemoval', () => {
     expect(plan.groups).toEqual([
       { id: 'g1', name: 'Practice', keptForRealThreads: true },
     ]);
+  });
+
+  it('lists no thread when the practice recorded no folder', async () => {
+    const f = fakes([runDto({ id: 'a', cwd: FOLDER })]);
+
+    const plan = await planRemoval(f.deps, practiceWith({ runIds: ['a'] }));
+
+    expect(plan.threads).toEqual([]);
   });
 
   it('keeps a recorded group that holds a thread the practice did not create', async () => {
@@ -635,6 +657,31 @@ describe('removeSampleItems', () => {
     expect(f.removeFolder).toHaveBeenCalledTimes(1);
     expect(next.outcome).toBe('removed');
     expect(next.sample).toEqual(EMPTY_PRACTICE_SAMPLE);
+  });
+
+  it('leaves a folder that real threads use', async () => {
+    const f = fakes();
+
+    await removeSampleItems(
+      f.deps,
+      practice,
+      {
+        overlays: [],
+        team: null,
+        threads: [],
+        groups: [],
+        project: null,
+        configs: [],
+        folder: {
+          path: FOLDER,
+          keptForRealThreads: true,
+          keptForRealProject: false,
+        },
+      },
+      f.forget,
+    );
+
+    expect(f.removeFolder).not.toHaveBeenCalled();
   });
 
   it('deletes the configurations, then the project, then the threads, then the folder', async () => {
@@ -1016,6 +1063,17 @@ describe('planRemoval of the sample team and overlays', () => {
     expect(plan.team).toBeNull();
   });
 
+  it('reads no overlays of a project that is not the practice’s own', async () => {
+    const f = fakes([], [], [projectDto({ id: 'mine', teamSlug: 'crew' })]);
+
+    const plan = await planRemoval(
+      f.deps,
+      practiceWith({ folder: FOLDER, projectId: null }),
+    );
+
+    expect(f.teams.listProjectTeamOverlays).not.toHaveBeenCalled();
+    expect(plan.overlays).toEqual([]);
+  });
 });
 
 describe('removeSampleItems with the sample team', () => {
@@ -1234,4 +1292,42 @@ describe('a removal step by step', () => {
     expect((failure as RemovalStepError).message).toBe(FOLDER_NOT_REMOVED);
   });
 
+  it('lists no step for an item that stays', () => {
+    expect(removalSteps(full)).toEqual([
+      'configs',
+      'overlays',
+      'project',
+      'team',
+      'threads',
+      'groups',
+      'folder',
+    ]);
+    expect(
+      removalSteps({
+        ...full,
+        project: null,
+        team: { ...full.team!, keptForOtherProjects: true },
+        groups: [{ id: 'g1', name: 'Billing', keptForRealThreads: true }],
+        folder: {
+          path: FOLDER,
+          keptForRealThreads: true,
+          keptForRealProject: false,
+        },
+      }),
+    ).toEqual(['threads']);
+  });
+
+  it('names only the blocks whose items changed', () => {
+    expect(changedBlocks(full, full)).toEqual([]);
+    expect(
+      changedBlocks(full, {
+        ...full,
+        team: { ...full.team!, keptForOtherProjects: true },
+      }),
+    ).toEqual(['team']);
+    expect(changedBlocks(full, { ...full, configs: [], threads: [] })).toEqual([
+      'project',
+      'threads',
+    ]);
+  });
 });

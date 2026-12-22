@@ -9,7 +9,6 @@ import {
 } from '../__tests__/mount-into-document';
 import { AgentIdentityContext } from '../agent-identity';
 import type * as buttonModule from '../components/ui/button';
-import { PHONE_TOUCH_REACH_TIGHT_CLASS } from '../components/ui/touch-reach';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { CHAT_AGENT_KEY } from './agent-activity';
 import { agentStanding } from './agent-standing';
@@ -488,8 +487,7 @@ describe('ChatHeader', () => {
         expect(heading.classList.contains('visible')).toBe(true);
       },
     );
-
- });
+  });
 
   it('says what a thread waiting on the user waits for, and only then', () => {
     const el = render(
@@ -713,7 +711,6 @@ describe('ChatHeader', () => {
       'Thread identity: Cursor',
     );
   });
-
 });
 
 describe('ChatHeader — the members as faces', () => {
@@ -1082,7 +1079,6 @@ describe('ChatHeader — how long this thread WORKED', () => {
     );
     expect(settled.querySelector('[data-slot="thread-flag"]')).toBeNull();
   });
-
 });
 
 describe('ChatHeader — the worked total while a turn is in flight', () => {

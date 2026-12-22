@@ -25,6 +25,7 @@ describe('readBrowserSnapshot', () => {
     { tab: ' ' },
     { tab: 't1', ref: 'e1' },
     { tab: 't1', interactive: 'yes' },
+    { tab: 't1', text: 1 },
   ])('refuses %j as malformed', (args) => {
     expect(readBrowserSnapshot(args)).toMatchObject({ ok: false });
   });

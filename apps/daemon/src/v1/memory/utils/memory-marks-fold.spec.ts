@@ -114,5 +114,4 @@ describe('marksForgetReason', () => {
       '2 threads marked it not useful: “Thread t1” — wrong flag; “Thread t2” — stale path',
     );
   });
-
 });

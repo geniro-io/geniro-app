@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
-  MANAGER_NOT_STARTED,
   type ManagerRunReading,
   ManagerStateChip,
   type ManagerStatus,
@@ -101,4 +100,3 @@ describe('ManagerStateChip', () => {
     ).toContain('text-info');
   });
 });
-

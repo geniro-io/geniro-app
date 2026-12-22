@@ -3,7 +3,6 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { installLoopResizeObserver } from '../__tests__/loop-resize-observer';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { pinWholeSecond } from '../__tests__/whole-second';
 import { AgentIdentityContext } from '../agent-identity';
@@ -808,15 +807,6 @@ describe('CallBlock', () => {
 
       expect(stateWords()).toBe('Waiting on 3 sub-agents');
     });
-
-    function showRow(rows: ChatItem[]): void {
-      const block = groupTranscript(rows)[0];
-      if (block?.type !== 'call-block') {
-        throw new Error('expected a call block');
-      }
-      act(() => root.render(<CallBlock block={block} nodes={NODES} />));
-    }
-
   });
 
   /** The one call block `rows` fold into. */
@@ -1139,7 +1129,6 @@ describe('CallBlock', () => {
 
       expect(block.heldOn).toBeUndefined();
     });
-
   });
 
   it('marks a call WAITING, not running, while its callee has ended its turn on a monitor, until the monitor wakes it', () => {
@@ -1953,7 +1942,6 @@ describe('CallBlock', () => {
       });
       expect(worked()?.textContent).toBe('20s');
     });
-
   });
 
   describe('the callee’s context ring', () => {
@@ -2429,8 +2417,6 @@ describe('a call’s figures in the team activity header', () => {
     );
   }
 
-  const rowFiguresOf = (row: Element): Element | null =>
-    row.querySelector('[data-slot="call-header-figures"]');
   const totals = (): Element | null =>
     container.querySelector(
       '[data-slot="block-header"] [data-slot="block-figures"] [data-slot="call-totals"]',
@@ -2577,7 +2563,6 @@ describe('a call’s figures in the team activity header', () => {
       container.querySelector('[data-slot="call-figures-cost"]')?.textContent,
     ).toBe('$0.92');
   });
-
 });
 
 describe('the model a call’s callee runs on', () => {

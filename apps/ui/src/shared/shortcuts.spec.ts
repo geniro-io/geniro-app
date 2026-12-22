@@ -1,14 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  acceleratorOf,
   chordIndex,
   formatChord,
   matchesShortcut,
-  MENU_COMMANDS,
   SHORTCUT_IDS,
-  shortcutKeys,
-  shortcutOf,
   SHORTCUTS,
 } from './shortcuts';
 
@@ -34,7 +30,6 @@ describe('the shortcut table', () => {
     );
     expect(new Set(chords).size).toBe(chords.length);
   });
-
 });
 
 describe('matchesShortcut', () => {

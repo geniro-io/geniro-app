@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { COMPOSING_WORDS, THINKING_WORDS, WORKING_WORDS } from './live-words';
-import { STANDING_ACTIVITY } from './run-status';
 
 describe('the live vocabularies', () => {
   it('holds enough words to be worth rotating, with no repeats', () => {

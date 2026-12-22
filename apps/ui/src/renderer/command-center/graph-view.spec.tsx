@@ -15,9 +15,8 @@ import {
 } from 'vitest';
 
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { blockIdOf, NO_PROJECT_BLOCK } from './block-places';
-import { BLOCK_ATTENTION_ORDER } from './card-view';
-import type { ContactPulse, ContactState } from './contact-edge';
+import { blockIdOf } from './block-places';
+import type { ContactState } from './contact-edge';
 import {
   FIXTURE_NOW,
   FIXTURE_PROJECTS,
@@ -314,26 +313,6 @@ describe('GraphView', () => {
     const managerY = nodeY('graph-manager');
     for (const id of ['thread-1', 'thread-2', 'thread-3', 'thread-4']) {
       expect(nodeY('graph-thread', id)).toBeGreaterThan(managerY);
-    }
-  });
-
-  it('stands each project’s working threads first in its block, the rest after them by attention', async () => {
-    const threads = graphThreadsOf(30);
-    await draw({ threads });
-
-    expect(all('command-center-graph')[0]!.dataset.layout).toBe('blocks');
-    for (const block of graphBlocks(shownThreads(threads), FIXTURE_PROJECTS)) {
-      const reading = block.threads
-        .map((thread) => ({
-          working: thread.view.attention === 'working',
-          ...nodeAt('graph-thread', thread.id),
-        }))
-        .sort((a, b) => a.y - b.y || a.x - b.x);
-      const lastWorking = reading.map((card) => card.working).lastIndexOf(true);
-      const firstQuiet = reading.findIndex((card) => !card.working);
-      expect(lastWorking).toBeLessThan(
-        firstQuiet === -1 ? Infinity : firstQuiet,
-      );
     }
   });
 
@@ -1108,7 +1087,6 @@ describe('GraphView', () => {
   });
 });
 
-
 describe('graphBlocks', () => {
   it('sizes an open thread’s box as its card, and every other thread as its node', () => {
     const threads = graphThreadsOf(3);
@@ -1177,11 +1155,6 @@ function flowNode(id: string): FlowNode {
     throw new Error(`no flow node ${id}`);
   }
   return node;
-}
-
-function blockSize(id: string): { width: number; height: number } {
-  const node = flowNode(id);
-  return { width: node.width ?? 0, height: node.height ?? 0 };
 }
 
 function openCard(

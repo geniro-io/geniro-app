@@ -5,10 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 import { rowTextHoldsBleedOf } from '../__tests__/row-text-focus';
 import {
-  CardAge,
   CardCaptionProvider,
   CardLayoutProvider,
-  EVENT_ROW_PEEK_PANEL_CLASS,
   EVENT_ROW_PEEK_TRIGGER_CLASS,
   EventRow,
   TranscriptCard,
@@ -20,22 +18,6 @@ import {
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
-
-function footerOf(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  act(() => root.render(node));
-  const footer = container.querySelector<HTMLElement>(
-    '[data-slot="transcript-card-footer"]',
-  );
-  if (footer === null) {
-    throw new Error('no footer drawn');
-  }
-  act(() => root.unmount());
-  container.remove();
-  return footer;
-}
 
 describe('TranscriptCardFooter', () => {
   it('docked, draws its footer at the card’s end outside the body, so it sticks to the card and not to a body that starts below the header', () => {
@@ -69,7 +51,6 @@ describe('TranscriptCardFooter', () => {
     act(() => root.unmount());
     container.remove();
   });
-
 });
 
 describe('TranscriptCardHeader', () => {
@@ -154,22 +135,6 @@ describe('CardCaptionProvider', () => {
   });
 });
 
-function bodyOf(node: React.ReactNode): HTMLElement {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  const root = createRoot(container);
-  act(() => root.render(node));
-  const body = container.querySelector<HTMLElement>(
-    '[data-slot="transcript-card-body"]',
-  );
-  if (body === null) {
-    throw new Error('no body drawn');
-  }
-  act(() => root.unmount());
-  container.remove();
-  return body;
-}
-
 describe('TranscriptCard attention bar', () => {
   function barsOf(node: React.ReactNode): number {
     const container = document.createElement('div');
@@ -234,4 +199,3 @@ describe('EventRow peek', () => {
     expect(rowTextHoldsBleedOf(rowText, press)).toBe(true);
   });
 });
-

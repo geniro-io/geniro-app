@@ -53,19 +53,8 @@ function picker(over: Partial<ProjectDto> = {}): HTMLDivElement {
   return container;
 }
 
-const marks = (el: HTMLElement): string[] =>
-  [...el.querySelectorAll('[role="img"]')].map(
-    (node) => node.getAttribute('aria-label') ?? '',
-  );
-
 const trigger = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[data-menu-trigger]')!;
-
-/** Marks on the closed TRIGGER — a `Select`'s menu panel is not this. */
-const triggerMarks = (el: HTMLElement): string[] =>
-  [...trigger(el).querySelectorAll('[role="img"]')].map(
-    (node) => node.getAttribute('aria-label') ?? '',
-  );
 
 /**
  * Marks in the LIST rows. `Menu` renders nothing at all while closed (see

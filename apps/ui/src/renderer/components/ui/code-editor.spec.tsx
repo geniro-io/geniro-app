@@ -73,5 +73,4 @@ describe('CodeEditor', () => {
     expect(layer.querySelector('.token.boolean')?.textContent).toBe('true');
     expect(layer.textContent).toBe('{"enabled": true}');
   });
-
 });

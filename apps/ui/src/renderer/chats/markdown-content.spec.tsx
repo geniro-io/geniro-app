@@ -101,7 +101,6 @@ describe('MarkdownContent code', () => {
     const el = render(<MarkdownContent content={'```ts\nconst a = 1;\n```'} />);
     expect(el.querySelectorAll('pre pre')).toHaveLength(0);
   });
-
 });
 
 describe('MarkdownContent — nothing overflows the transcript sideways', () => {
@@ -158,7 +157,6 @@ describe('MarkdownContent tables', () => {
     expect(wrapper?.className).toContain('overflow-x-auto');
     expect(wrapper?.className).toContain('scroll-x-visible');
   });
-
 });
 
 describe('MarkdownContent — a table whose header row is blank', () => {
@@ -206,7 +204,6 @@ describe('MarkdownContent — a table whose header row is blank', () => {
       el.querySelectorAll('thead [data-slot="markdown-image-loading"]'),
     ).toHaveLength(1);
   });
-
 });
 
 describe('alignClass — the align-PROP fallback', () => {
@@ -314,7 +311,6 @@ describe('MarkdownContent — an image sits on a line of its own', () => {
     expect(box.previousSibling?.textContent).toBe(' text');
     expect(box.nextSibling?.textContent).toBe('more');
   });
-
 });
 
 describe('MarkdownContent — a link to a local path shows it in Finder', () => {

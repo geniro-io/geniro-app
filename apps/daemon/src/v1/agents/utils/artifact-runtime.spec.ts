@@ -1765,6 +1765,11 @@ describe('the page runtime', () => {
           { ctrlKey: true },
         ],
         [
+          'Cmd+Enter',
+          '<dialog><form method="dialog"><input id="name"></form></dialog>',
+          { metaKey: true },
+        ],
+        [
           'Enter that ends a composition',
           '<dialog><form method="dialog"><input id="name"></form></dialog>',
           { isComposing: true },

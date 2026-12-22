@@ -5,17 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { stubThreadContextReader } from '../__fixtures__/thread-context-reader';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { openFold, pressFold } from '../__tests__/receipt';
-import {
-  bareThreadIdentity,
-  type ThreadIdentity,
-} from '../components/thread-head';
 import { CardLayoutProvider } from '../components/transcript-card';
 import type { DaemonApis } from '../daemon-api';
 import type { RunStatusEvent } from '../daemon-client';
 import { ApprovalCard } from './approval-card';
 import { THREAD_QUESTION_CARD } from './geniro-tool';
-import { PROPOSE_PLAN } from './plan-card';
 import {
   deliverRelayedImages,
   readThreadQuestionRelay,
@@ -26,7 +20,6 @@ import { ThreadContextReaderContext } from './thread-question-context';
 import {
   type ThreadDestinations,
   ThreadDestinationsContext,
-  ThreadIdentityContext,
   ThreadOpenContext,
 } from './thread-title';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
@@ -62,15 +55,6 @@ const RELAYED_QUESTION = {
   ],
 };
 
-const RELAYED_PLAN = {
-  ...RELAYED_PERMISSION,
-  toolName: PROPOSE_PLAN,
-  input: {
-    title: 'Make the queue test deterministic',
-    steps: [{ title: 'Reproduce it' }],
-  },
-};
-
 const DESTINATIONS: ThreadDestinations = {
   openChat: vi.fn(),
   popOut: vi.fn(),
@@ -93,12 +77,6 @@ const button = (label: string): HTMLButtonElement | undefined =>
   [...container.querySelectorAll('button')].find(
     (candidate) => candidate.textContent === label,
   );
-
-const askedLines = (): HTMLElement[] => [
-  ...container.querySelectorAll<HTMLElement>(
-    '[data-slot="thread-question-asked"]',
-  ),
-];
 
 function renderCard(
   input: unknown,
@@ -444,7 +422,6 @@ describe('a thread question relayed into the manager chat', () => {
     ).toBeTruthy();
   });
 
-
   it('draws no Open chat and no messages where the view can neither open the thread nor read it', () => {
     renderCard(RELAYED_QUESTION);
     expect(
@@ -588,6 +565,14 @@ describe('a thread question relayed into the manager chat', () => {
     expect(onRespond).toHaveBeenCalledWith(true, 'Redis');
   });
 
+  it('draws an answerable permission card when the relay cannot be read', () => {
+    const onRespond = renderCard({});
+    expect(
+      container.querySelector('[data-slot="thread-question-card"]'),
+    ).toBeNull();
+    act(() => button('Deny')!.click());
+    expect(onRespond).toHaveBeenCalledWith(false);
+  });
 });
 
 describe('the presses into the thread of a relayed question', () => {
@@ -648,7 +633,6 @@ describe('the presses into the thread of a relayed question', () => {
     pressSlot('thread-question-open-chat');
     expect(open).toHaveBeenCalledExactlyOnceWith('thread-1');
   });
-
 });
 
 describe('a relayed question once settled', () => {
@@ -788,6 +772,18 @@ describe('a relayed question once settled', () => {
     expect(card().dataset.folded).toBe('true');
     expect(toggle().getAttribute('aria-expanded')).toBe('false');
     expect(button('Open chat')).toBeUndefined();
+  });
+
+  it('still says when the answer did not reach the thread while folded', () => {
+    renderOpenable({
+      verdict: true,
+      answer: 'Redis',
+      outcome: 'not-delivered',
+    });
+    expect(card().dataset.folded).toBe('true');
+    expect(container.textContent).toContain(
+      'Not delivered — the thread no longer waited on this.',
+    );
   });
 
   it('remembers the press in the manager chat across a remount, as a thread chat does', () => {

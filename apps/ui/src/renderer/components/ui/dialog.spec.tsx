@@ -7,7 +7,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { afterPopstate } from '../../__tests__/after-popstate';
 import { stubTopLayer } from '../../__tests__/stub-top-layer';
 import { shareCoveredConnection } from '../alert-strip';
-import { watchHardwareKeyboard } from '../hardware-keyboard';
 import { closeOverlays, overlaysHoldInput } from '../overlay-closers';
 import { usePhoneBackEntry } from '../use-phone-back-entry';
 import { Dialog, DOUBLE_TAP_MS } from './dialog';
@@ -228,7 +227,6 @@ describe('Dialog focus management', () => {
     renderInApp(false);
     expect(document.activeElement).toBe(container.querySelector('main'));
   });
-
 });
 
 /**
@@ -275,7 +273,6 @@ describe('Dialog — the key that opened it, still held', () => {
 
     expect(press('Enter', { repeat: true }).defaultPrevented).toBe(false);
   });
-
 });
 
 describe('Dialog — Escape', () => {
@@ -329,7 +326,6 @@ describe('Dialog — Escape', () => {
     expect(inner).toHaveBeenCalledTimes(1);
     expect(outer).not.toHaveBeenCalled();
   });
-
 });
 
 /**
@@ -497,7 +493,6 @@ describe('Dialog — pickers inside the scrolling body', () => {
     )!;
     expect(panel.style.position).toBe('fixed');
   });
-
 });
 
 /**
@@ -601,7 +596,6 @@ describe('Dialog — full screen', () => {
     expect(closeInner).toHaveBeenCalledTimes(1);
     expect(closeOuter).not.toHaveBeenCalled();
   });
-
 });
 
 describe('Dialog — the phone tab bar', () => {
@@ -658,6 +652,42 @@ describe('Dialog — the phone tab bar', () => {
     }
   });
 
+  it.each([
+    ['a full-screen dialog', true],
+    ['a card', false],
+  ])(
+    'stands over the part of the window the keyboard leaves visible while it is up: %s',
+    (_name, fullScreen) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn((query: string) => ({
+          matches: query === '(pointer: coarse)',
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        })),
+      );
+      try {
+        renderPhoneDialog({ fullScreen });
+        act(() => {
+          container
+            .querySelector<HTMLTextAreaElement>('[data-slot="composer"]')!
+            .focus();
+        });
+
+        expect(overlayOf().classList).toContain(
+          'max-sm:top-[var(--visible-viewport-top,0px)]',
+        );
+        expect(overlayOf().classList).toContain(
+          'max-sm:h-[var(--visible-viewport-height,100%)]',
+        );
+        expect(overlayOf().classList).toContain('inset-0');
+        expect(overlayOf().hasAttribute('data-visible-viewport')).toBe(true);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
   it('closes a dismissible dialog when a tab is pressed', () => {
     const onClose = vi.fn();
     renderPhoneDialog({ onClose });
@@ -681,10 +711,6 @@ describe('Dialog — first focus on a touch screen', () => {
       );
     });
   }
-  const focusedLabel = (): string | null =>
-    document.activeElement?.getAttribute('aria-label') ??
-    document.activeElement?.textContent ??
-    null;
 
   it('takes focus on the card rather than raising the keyboard for its first field', () => {
     vi.stubGlobal(
@@ -705,7 +731,6 @@ describe('Dialog — first focus on a touch screen', () => {
       vi.unstubAllGlobals();
     }
   });
-
 });
 
 describe('Dialog — what a tab press would lose', () => {
@@ -876,4 +901,3 @@ describe('Dialog — focus once the lost daemon is back', () => {
     }
   });
 });
-

@@ -15,7 +15,6 @@ import {
 } from './artifact-share';
 import type { PublishedArtifact } from './published-artifact';
 import {
-  type ArtifactSharing,
   latestShowArtifactResultSeq,
   useArtifactSharing,
 } from './use-artifact-sharing';
@@ -286,6 +285,25 @@ describe('ArtifactShareButton', () => {
     expect(fake.calls.revokeShare).toHaveBeenCalledWith({ shareId: 'share-1' });
     expect(button('Create link')).toBeTruthy();
   });
+
+  it('says a failed revoke may have left the link working', async () => {
+    const fake = fakeApi([share()]);
+    fake.calls.revokeShare.mockImplementation(() =>
+      Promise.resolve({
+        status: 'revoke-failed',
+        detail: 'network unreachable',
+      } as never),
+    );
+    await render(fake.api);
+    await press(trigger()!);
+
+    await press(button('Revoke'));
+    await press(confirmInDialog('Revoke'));
+
+    expect(document.body.textContent).toContain(
+      'The link could not be removed: network unreachable. It may still work',
+    );
+  });
 });
 
 describe('a share panel closed and opened again', () => {
@@ -382,7 +400,6 @@ describe('a share panel closed and opened again', () => {
     expect(linkField()?.value).toBe(URL_WITH_KEY);
     expect(fake.calls.shareArtifact).toHaveBeenCalledTimes(1);
   });
-
 });
 
 describe('a share waiting on sign-in', () => {

@@ -137,16 +137,6 @@ async function settle(): Promise<void> {
   }
 }
 
-const marked = (): HTMLElement[] =>
-  [
-    ...document.querySelectorAll<HTMLElement>(
-      '[data-slot="call-conversation-dialog"] [data-jump-key]',
-    ),
-  ].filter((el) => el.className.includes('bg-accent/60'));
-
-const seqOfMark = (el: HTMLElement): string | undefined =>
-  el.dataset.callSeq ?? el.dataset.rowSeq ?? el.dataset.transcriptSeq;
-
 const nestedCardOpen = (): boolean | null => {
   const toggle = document.querySelector(
     '[data-role="call-block"][data-call-block="i25"] [data-slot="work-row-toggle"]',
@@ -272,4 +262,3 @@ describe('CallConversationDialog of a call the user stopped', () => {
     },
   );
 });
-

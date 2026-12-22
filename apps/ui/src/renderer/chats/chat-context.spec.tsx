@@ -73,7 +73,6 @@ describe('chatContextFigures', () => {
       },
     );
   });
-
 });
 
 describe('chatContextAwaitingReading', () => {

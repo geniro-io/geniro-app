@@ -29,7 +29,6 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 afterEach(() => {
   runtime.remote = false;
@@ -65,7 +64,7 @@ function open(over: Partial<React.ComponentProps<typeof NewTaskDialog>> = {}): {
   onCreate: ReturnType<typeof vi.fn<CreateHandler>>;
 } {
   const onCreate = vi.fn<CreateHandler>();
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   act(() => {
     root!.render(
       <NewTaskDialog
@@ -92,14 +91,6 @@ const typeTitle = (text: string): void => {
     setter?.call(title, text);
     title.dispatchEvent(new Event('input', { bubbles: true }));
   });
-};
-
-/** One property row, found the way a reader finds it: by the name beside it. */
-const row = (name: string): HTMLElement => {
-  const label = [
-    ...document.body.querySelectorAll('[data-slot="new-task"] span'),
-  ].find((node) => node.textContent === name);
-  return label?.parentElement as HTMLElement;
 };
 
 /** Opens a chip's own panel: the chip is the trigger, found by its name. */
@@ -199,7 +190,7 @@ describe('the properties a draft carries', () => {
         );
       });
     };
-    ({ root, container } = openRoot());
+    ({ root } = openRoot());
     draw('a');
     await act(async () => {
       await Promise.resolve();
@@ -310,6 +301,41 @@ describe('the properties a draft carries', () => {
       (document.body.querySelector('#new-task-title') as HTMLInputElement)
         .value,
     ).toBe('');
+  });
+
+  it('keeps the draft when Escape closes the expanded description editor', () => {
+    // The ⤢ editor is a dialog opened OVER this one. One Escape closing both
+    // would throw the whole draft away on backing out of the big editor.
+    const onClose = vi.fn();
+    open({ onClose });
+    typeTitle('Half a thought');
+
+    const expand = document.body.querySelector(
+      'button[aria-label="Expand Description"]',
+    ) as HTMLButtonElement;
+    act(() => {
+      expand.click();
+    });
+    const dialogs = (): number =>
+      document.body.querySelectorAll('[role="dialog"]').length;
+    expect(dialogs()).toBe(2);
+
+    act(() => {
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+
+    expect(dialogs()).toBe(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(
+      (document.body.querySelector('#new-task-title') as HTMLInputElement)
+        .value,
+    ).toBe('Half a thought');
   });
 
   it('abandons a label on Escape without closing the dialog', () => {
@@ -479,7 +505,7 @@ describe('what a draft stages for the card it becomes', () => {
         );
       });
     };
-    ({ root, container } = openRoot());
+    ({ root } = openRoot());
     render(true);
 
     openChip('Attach');

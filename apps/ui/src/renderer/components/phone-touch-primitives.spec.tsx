@@ -3,16 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { SectionToggle } from '../chats/section-toggle';
-import { ClampedText } from './clamped-text';
-import { TEXT_ACTION_CLASS } from './read-only-text';
 import { ShowAllButton } from './show-all';
 import { TabStrip } from './tab-strip';
 import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import {
-  PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
-} from './ui/touch-reach';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -21,7 +15,6 @@ import {
 const render = mountIntoDocument();
 const names = (el: Element | null): string[] =>
   (el as HTMLElement).className.split(/\s+/);
-const REACH = PHONE_TOUCH_REACH_CLASS.split(' ');
 const TALL = PHONE_TOUCH_REACH_TALL_CLASS.split(' ');
 
 afterEach(() => {

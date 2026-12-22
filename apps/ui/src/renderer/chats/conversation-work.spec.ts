@@ -5,7 +5,6 @@ import type { AgentThread } from './agent-activity';
 import {
   conversationWorkByCall,
   conversationWorkOf,
-  NO_CONVERSATION_WORK,
 } from './conversation-work';
 import type { ShellRun } from './shell-activity';
 import type { AgentTaskRow } from './task-payload';

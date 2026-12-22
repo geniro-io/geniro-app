@@ -10,14 +10,9 @@ import type {
   CliUpdates,
 } from '../../shared/contracts';
 import {
-  DETECTION_MAX_AGE_MS,
-  SIGN_INS_ONLY_MAX_AGE_MS,
-} from '../teams/use-sign-in-health';
-import {
   type CliAttention,
   countCliSignInsNeeded,
   countCliUpdatesWaiting,
-  signInsNeededText,
   useCliAttention,
 } from './use-cli-attention';
 

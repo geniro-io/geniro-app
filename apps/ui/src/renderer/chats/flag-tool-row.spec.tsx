@@ -225,6 +225,13 @@ describe('the source of an instruction flag', () => {
     expect(line()).not.toContain('Your instruction file');
   });
 
+  it('reads an instruction flag from a call that predates the field as unknown', () => {
+    draw(pair(INSTRUCTION_INPUT, { text: RECORDED_TEXT }));
+    expect(line()).toBe(
+      'Flagged a problem · user disagreed · Instructions, source unknown · The team rule asked for a fresh confirmation F-8d60c7',
+    );
+  });
+
   it('keeps the source on a refused flag', () => {
     draw(
       pair(

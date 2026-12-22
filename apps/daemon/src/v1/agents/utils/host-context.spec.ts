@@ -95,6 +95,7 @@ describe('SessionContextDelivery', () => {
   it.each<[string, Partial<AgentTurnInput>]>([
     ['a slash command', { prompt: '/compact' }],
     ['an internal probe', { internalProbe: true }],
+    ['the command-list probe', { commandListProbe: true }],
     ['a prompt-less resume', { resumeOnly: true }],
     ['a prompt-cache warm-up', { promptCacheWarmup: true }],
     ['an empty prompt', { prompt: '  ' }],

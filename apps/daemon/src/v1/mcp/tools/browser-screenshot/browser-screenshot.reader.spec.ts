@@ -30,8 +30,10 @@ describe('readBrowserScreenshot', () => {
   it.each([
     {},
     { tab: 't1', fullPage: 'yes' },
+    { tab: 't1', view: 'true' },
     { tab: 't1', width: 100 },
     { tab: 't1', width: 1440.5 },
+    { tab: 't1', height: 99_999 },
   ])('refuses %j as malformed', (args) => {
     expect(readBrowserScreenshot(args)).toMatchObject({ ok: false });
   });

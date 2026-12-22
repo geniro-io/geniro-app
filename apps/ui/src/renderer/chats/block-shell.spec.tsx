@@ -4,19 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  BlockPendingLine,
   BlockRequest,
-  BlockResult,
   BlockShell,
-  BlockStateMark,
-  type BlockStatus,
   BlockToolFooter,
-  RUN_STATUS_OF,
-  SectionLabel,
-  WORK_ROW_BODY_CLASS,
   WorkRow,
 } from './block-shell';
-import { RunStatusGlyph } from './thread-row-parts';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -116,7 +108,6 @@ describe('BlockShell', () => {
     expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
     expect(container.textContent).toContain('inner thread');
   });
-
 });
 
 describe('the clamped panel', () => {
@@ -430,5 +421,4 @@ describe('BlockShell figures', () => {
     expect(lineBreak).not.toBeNull();
     expect(lineBreak?.className).toContain('compact:basis-full');
   });
-
 });

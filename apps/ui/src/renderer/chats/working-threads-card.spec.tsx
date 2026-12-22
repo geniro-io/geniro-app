@@ -4,7 +4,6 @@ import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { createLiveValue } from '../components/live-value';
 import {
   bareThreadIdentity,
   type ThreadIdentity,
@@ -13,7 +12,6 @@ import {
   WORKING_THREADS_CEILING,
   type WorkingThread,
   WorkingThreadsCard,
-  WorkingThreadsCorner,
 } from './working-threads-card';
 
 (
@@ -64,14 +62,6 @@ function render(
         size={options.size}
       />,
     );
-  });
-  return container;
-}
-
-function renderCorner(threads: readonly WorkingThread[]): HTMLElement {
-  ({ root, container } = openRoot());
-  act(() => {
-    root.render(<WorkingThreadsCorner threads={createLiveValue(threads)} />);
   });
   return container;
 }

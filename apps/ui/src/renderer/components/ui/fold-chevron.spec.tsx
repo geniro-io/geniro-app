@@ -35,5 +35,4 @@ describe('FoldChevron', () => {
     expect(chevron(el).dataset.state).toBe('open');
     expect(chevron(el).getAttribute('class')).toContain('rotate-90');
   });
-
 });

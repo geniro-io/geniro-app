@@ -17,7 +17,6 @@ import { createPreloadStub } from '../__fixtures__/preload-stub';
 import { afterPopstate } from '../__tests__/after-popstate';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type * as buttonModule from '../components/ui/button';
-import { PHONE_TOUCH_REACH_TALL_CLASS } from '../components/ui/touch-reach';
 import { ChangesReviewDialog } from './changes-review-dialog';
 import { fitName, splitName } from './review-tree-row';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
@@ -206,30 +205,6 @@ const FILE_BINARY = change({
     'index 5555555..6666666 100644',
     'Binary files a/img/logo.png and b/img/logo.png differ',
   ].join('\n'),
-});
-
-const FILE_CUT_SHORT = change({
-  path: 'src/long.ts',
-  diff: [
-    'diff --git a/src/long.ts b/src/long.ts',
-    'index 7777777..8888888 100644',
-    '--- a/src/long.ts',
-    '+++ b/src/long.ts',
-    '@@ -1,2 +1,2 @@',
-    '-const x = 1;',
-    '+const x = 2;',
-    ' const y = 2;',
-    '',
-    '… 3 more lines — open the file to read the rest.',
-  ].join('\n'),
-  added: 1,
-  removed: 1,
-});
-
-const FILE_UNTRACKED = change({
-  path: 'notes/todo.md',
-  status: 'untracked',
-  diff: null,
 });
 
 function comment(over: Partial<ReviewComment> = {}): ReviewComment {
@@ -421,14 +396,6 @@ function editor(): HTMLTextAreaElement {
     throw new Error('no review comment editor');
   }
   return field;
-}
-
-function moreLinesControls(): HTMLElement[] {
-  return [...document.querySelectorAll<HTMLElement>('button')].filter(
-    (el) =>
-      /more lines/.test(el.textContent ?? '') ||
-      /more lines/.test(el.getAttribute('aria-label') ?? ''),
-  );
 }
 
 async function press(
@@ -654,7 +621,6 @@ describe('ChangesReviewDialog — pull requests read from their host', () => {
     });
     expect(document.body.textContent).toContain('1 of 2 viewed');
   });
-
 });
 
 describe('ChangesReviewDialog — what a file’s diff shows', () => {
@@ -672,7 +638,6 @@ describe('ChangesReviewDialog — what a file’s diff shows', () => {
 
     expect(text()).toMatch(/binary/i);
   });
-
 });
 
 describe('ChangesReviewDialog — Viewed', () => {
@@ -760,6 +725,16 @@ describe('ChangesReviewDialog — line comments', () => {
     });
   });
 
+  it('Edit, then Add to review, changes the body of a draft', async () => {
+    const ctl = review({ comments: [comment()] });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    await press(must('Edit'));
+    await typeInto(editor(), 'Changed body');
+    await press(must('Add to review'));
+
+    expect(ctl.edit).toHaveBeenCalledWith('c1', 'Changed body');
+  });
 });
 
 describe('ChangesReviewDialog — Send review', () => {
@@ -813,6 +788,27 @@ describe('ChangesReviewDialog — Send review', () => {
     expect(sendHeader().disabled).toBe(true);
   });
 
+  it('closes the panel on Escape and keeps the screen and its note', async () => {
+    const onClose = vi.fn();
+    const ctl = review({ comments: [comment()] });
+    await mount(screen({ changes: [FILE_A], review: ctl, onClose }));
+    await press(sendHeader());
+    const note = document.querySelector<HTMLTextAreaElement>(
+      'textarea[aria-label="Review note"]',
+    )!;
+    await typeInto(note, 'Half written');
+
+    await keyDown(note, { key: 'Escape' });
+
+    expect(document.querySelector('[data-slot="finish-review"]')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await press(sendHeader());
+    expect(
+      document.querySelector<HTMLTextAreaElement>(
+        'textarea[aria-label="Review note"]',
+      )!.value,
+    ).toBe('Half written');
+  });
 });
 
 describe('ChangesReviewDialog — the agent’s answers', () => {
@@ -859,7 +855,6 @@ describe('ChangesReviewDialog — the agent’s answers', () => {
     expect(text()).not.toContain('Extract this into a function.');
     expect(control('Open')).not.toBeNull();
   });
-
 });
 
 describe('ChangesReviewDialog — more lines', () => {
@@ -889,7 +884,6 @@ describe('ChangesReviewDialog — more lines', () => {
     expect(text()).toContain('const hidden7 = 0;');
     expect(leaf('7')).toBe(true);
   });
-
 });
 
 describe('ChangesReviewDialog — a phone-width screen', () => {
@@ -982,6 +976,29 @@ describe('ChangesReviewDialog — the thread’s other work folders', () => {
     expect(text()).toContain('cw-1256-padding');
     expect(text()).toContain('a worktree this chat’s agents worked in');
     expect(text()).toContain('0 of 2 viewed');
+  });
+
+  it('still lists a worktree when the thread’s own folder could not be read, and says why', async () => {
+    await mount(
+      screen({
+        changes: [],
+        unavailableReason: 'The commit this chat started at is no longer here.',
+        elsewhere: [
+          {
+            folder: WORKTREE,
+            changes: [elsewhereFile],
+            upstreamBase: null,
+            baseSha: null,
+          },
+        ],
+      }),
+    );
+
+    expect(text()).toContain(
+      'The commit this chat started at is no longer here.',
+    );
+    expect(text()).toContain('src/a.ts');
+    expect(text()).not.toContain('Nothing has changed in this folder');
   });
 
   it('makes a comment in a worktree’s file in that worktree’s folder', async () => {
@@ -1079,6 +1096,17 @@ describe('ChangesReviewDialog — comments outside the diff', () => {
     expect(text()).not.toContain('Outdated');
   });
 
+  it('lists a draft on a file that is no longer changed, where it can still be deleted', async () => {
+    const ctl = review({
+      comments: [comment({ path: 'src/gone.ts', body: 'On a vanished file' })],
+    });
+    await mount(screen({ changes: [FILE_A], review: ctl }));
+
+    expect(text()).toContain('No longer changed');
+    expect(text()).toContain('On a vanished file');
+    await press(must('Delete'));
+    expect(ctl.remove).toHaveBeenCalledWith('c1');
+  });
 });
 
 describe('ChangesReviewDialog — hidden characters', () => {
@@ -1123,6 +1151,35 @@ describe('ChangesReviewDialog — hidden characters', () => {
     expect(text()).not.toMatch(/[\u200B\u202E]/);
     expect(text()).toContain('Hidden characters here');
     expect(text()).not.toContain('Outdated');
+  });
+
+  it('shows them in lines read around a hunk and in an outdated comment’s quote', async () => {
+    const readFileLines = vi.fn(
+      async (request: ReadFileLinesRequest): Promise<FileLines> => ({
+        lines: Array.from({ length: request.to - request.from + 1 }, (_, i) =>
+          request.from + i === 7 ? 'x\u202Ey' : 'plain',
+        ),
+        total: 40,
+        unavailableReason: null,
+      }),
+    );
+    await mount(
+      screen({
+        changes: [FILE_A],
+        readFileLines,
+        review: review({
+          comments: [
+            sent({ quote: 'gone\u200Bline', body: 'On code that went' }),
+          ],
+        }),
+      }),
+    );
+
+    await press(must('Show 19 more lines above'));
+
+    expect(text()).toContain('x<U+202E>y');
+    expect(text()).toContain('gone<U+200B>line');
+    expect(text()).not.toMatch(/[\u200B\u202E]/);
   });
 });
 
@@ -1372,7 +1429,6 @@ describe('ChangesReviewDialog — the tree of pull requests and folders', () => 
       await scroll();
       expect(current()).toEqual([expect.stringContaining('a.ts')]);
     });
-
   });
 
   it('walks the tree with the arrow keys, folds with Left, unfolds with Right and opens a file with Enter', async () => {
@@ -1710,7 +1766,6 @@ describe('splitName', () => {
       '.ts',
     ]);
   });
-
 });
 
 describe('fitName', () => {
@@ -1789,8 +1844,6 @@ describe('ChangesReviewDialog — a comment’s actions above the keyboard', () 
 });
 
 describe('ChangesReviewDialog — the commits of each group', () => {
-  const WORKTREE = '/repo/.claude/worktrees/cw-1256-padding';
-  const WORKTREE_BASE = 'c'.repeat(40);
   const COMMIT: CommitEntry = {
     sha: 'e'.repeat(40),
     authorName: 'Ada Lovelace',

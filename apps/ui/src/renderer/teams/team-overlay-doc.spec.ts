@@ -366,7 +366,6 @@ describe('withoutBlankBlocks', () => {
       instructionBlocks: [FILLED],
     });
   });
-
 });
 
 describe('withoutChanges', () => {

@@ -1,6 +1,6 @@
 import type { EventEmitter } from 'node:events';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type BrowserStateEvent, IPC } from '../../shared/contracts';
 import { AgentOp } from './browser-agent-op';
@@ -214,7 +214,6 @@ vi.mock('./browser-sessions', async (importOriginal) => ({
 
 import { BrowserWindow, WebContentsView } from 'electron';
 
-import { setHeadless } from '../headless';
 import {
   BrowserService,
   type BrowserTab,

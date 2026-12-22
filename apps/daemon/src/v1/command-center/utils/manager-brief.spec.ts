@@ -2,8 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   HOST_ARCHIVE_THREADS_TOOL,
-  HOST_RESTORE_THREADS_TOOL,
-  HOST_START_THREAD_TOOL,
   HOST_TELL_THREADS_TOOL,
 } from '../../agents/chat.types';
 import { composeManagerBrief, type RosterBriefLine } from './manager-brief';

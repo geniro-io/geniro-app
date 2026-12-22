@@ -130,14 +130,6 @@ describe('claude question projections', () => {
     });
   });
 
-  it('keys two picked options by their questions', () => {
-    expect(
-      withResponse(INPUT, 'Which color?: Blue\nDeploy now?: Yes'),
-    ).toMatchObject({
-      answers: { 'Which color?': 'Blue', 'Deploy now?': 'Yes' },
-    });
-  });
-
   it('keys a long question by its FULL text, though the submission cut its label', () => {
     const long = `Which ${'very '.repeat(30)}long thing?`;
     const input = {

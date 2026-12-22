@@ -113,7 +113,6 @@ describe('stillRunningLines', () => {
     expect(stillRunningLines(RUNNING_TEAM, null)).toEqual(['The run']);
     expect(stillRunningLines(RUNNING_TEAM, [])).toEqual(['The run']);
   });
-
 });
 
 describe('archiveProcessesOf', () => {
@@ -214,7 +213,6 @@ describe('archiveDialogCopy', () => {
       confirmLabel: 'Stop run & archive',
     });
   });
-
 });
 
 let container: HTMLDivElement;
@@ -533,6 +531,16 @@ describe('useArchiveThread', () => {
     await press('Leave run-1');
 
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
+  });
+
+  it('closes on Cancel without archiving', async () => {
+    const { archive } = renderFlow();
+    await openDialog();
+
+    await press('Cancel');
+
+    expect(archive).not.toHaveBeenCalled();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
   });
 });
 
@@ -1184,5 +1192,4 @@ describe('useArchiveThread — linked board cards', () => {
     expect(document.body.querySelector('[role="dialog"]')).not.toBeNull();
     expect(readTask).toHaveBeenCalledTimes(2);
   });
-
 });

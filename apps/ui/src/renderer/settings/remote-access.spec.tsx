@@ -1,17 +1,11 @@
 // @vitest-environment jsdom
 import * as QRCode from 'qrcode';
-import { act, StrictMode } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type RemoteAccessState, TUNNEL_OFF } from '../../shared/remote';
 import { createPreloadStub } from '../__fixtures__/preload-stub';
-import { isBusyButton, unsettled } from '../__tests__/busy-button';
-import { expectGroupHelp } from '../__tests__/group-help';
-import {
-  REMOTE_ACCESS_SETTINGS,
-  REMOTE_ACCESS_STATE_LINE,
-} from './catalog/remote-access';
 import {
   REMOTE_ACCESS_POLL_MS,
   REMOTE_ACCESS_POLL_WINDOW_MS,
@@ -139,6 +133,16 @@ describe('RemoteAccess', () => {
     await act(async () => undefined);
 
     expect(container.querySelector('#settings-remote-access')).not.toBeNull();
+  });
+
+  it('explains an on-but-not-listening state with the daemon-given reason', async () => {
+    geniro.getRemoteAccess.mockResolvedValue(NOT_LISTENING);
+    await mount();
+    expect(container.textContent).toContain(
+      'Port 47616 is already in use and no fallback was free.',
+    );
+    // Still nothing to copy or scan — there is no link to show.
+    expect(container.textContent).not.toContain('Pairing code');
   });
 
   it('shows both links, the QR for the primary one, the code and its devices once listening', async () => {
@@ -630,4 +634,3 @@ describe('RemoteAccess — staying current without a press', () => {
     expect(container.textContent).not.toContain('482 917');
   });
 });
-

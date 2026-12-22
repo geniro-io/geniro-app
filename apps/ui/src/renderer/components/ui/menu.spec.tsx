@@ -219,6 +219,19 @@ describe('Menu', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it('stays open for a click inside the panel', () => {
+    const onClose = vi.fn();
+    const el = open(BRANCHES, { onClose });
+
+    act(() => {
+      el.querySelector('[role="listbox"]')!.dispatchEvent(
+        new MouseEvent('mousedown', { bubbles: true }),
+      );
+    });
+
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('closes when focus enters a frame outside the panel', () => {
     const onClose = vi.fn();
     open(BRANCHES, { onClose });
@@ -259,7 +272,6 @@ describe('Menu', () => {
     // on row 0 from the moment the panel opens.
     expect(rows(el)[0]!.className).toContain('bg-accent');
   });
-
 });
 
 describe('Menu — the second level', () => {
@@ -543,7 +555,6 @@ describe('Menu — fitting the window', () => {
     expect(panel(el).className).not.toContain('bottom-full');
     expect(panel(el).style.maxHeight).toBe('');
   });
-
 });
 
 describe('Menu — escaping a clipping container', () => {
@@ -951,7 +962,6 @@ describe('Menu — escaping a clipping container', () => {
         stub.restore();
       }
     });
-
   });
 
   describe('in the top layer', () => {
@@ -993,7 +1003,6 @@ describe('Menu — escaping a clipping container', () => {
       expect(topLayer.shown).toHaveLength(2);
       expect(topLayer.shown.at(-1)).toBe(floating);
     });
-
   });
 });
 
@@ -1066,72 +1075,8 @@ describe('Menu — a submenu beside the panel it came from', () => {
     return { current: el };
   }
 
-  /** A row inside a popover's panel spanning left…right — the composer's popover. */
-  function rowInPopover(
-    left: number,
-    right: number,
-  ): React.RefObject<HTMLElement | null> {
-    const wrapper = document.createElement('div');
-    wrapper.setAttribute('data-slot', 'popover-panel');
-    wrapper.getBoundingClientRect = () =>
-      ({
-        top: 100,
-        bottom: 400,
-        left,
-        right,
-        width: right - left,
-        height: 300,
-      }) as DOMRect;
-    const row = document.createElement('button');
-    row.getBoundingClientRect = () =>
-      ({
-        top: 150,
-        bottom: 190,
-        left: left + 20,
-        right: right - 20,
-        width: right - left - 40,
-        height: 40,
-      }) as DOMRect;
-    wrapper.appendChild(row);
-    document.body.appendChild(wrapper);
-    wrappers.push(wrapper);
-    return { current: row };
-  }
-
-  const sideMenu = (
-    ref: React.RefObject<HTMLElement | null>,
-    groups: MenuGroup[],
-  ) => (
-    <Menu
-      open
-      anchor="viewport"
-      triggerRef={ref}
-      side="right"
-      groups={groups}
-      onSelect={() => {}}
-      onClose={() => {}}
-    />
-  );
-
   const leftOf = (panel: HTMLElement): number =>
     Number.parseFloat(panel.style.left);
-
-  /** Axis opens its level; Inner, in that level, opens the third. Level 1 sits at 700–900. */
-  function openNested(): HTMLElement {
-    const el = render(
-      <Menu
-        open
-        anchor="viewport"
-        triggerRef={anchorAt({ top: 100, bottom: 140, left: 700, right: 800 })}
-        side="bottom"
-        groups={NESTED}
-        onSelect={() => {}}
-        onClose={() => {}}
-      />,
-    );
-    clickRow(el, 'Axis');
-    return el;
-  }
 
   const clickRow = (el: HTMLElement, label: string): void => {
     const row = rows(el).find(
@@ -1242,7 +1187,6 @@ describe('Menu — a submenu beside the panel it came from', () => {
       expect(leftOf(second!)).toBe(leftOf(first!));
     });
   });
-
 });
 
 describe('Menu — a dialog opened above it', () => {
@@ -1431,7 +1375,6 @@ describe('Menu — stayOpenOnPick', () => {
     expect(onClose).not.toHaveBeenCalled();
     expect(labels(el)).toContain('low');
   });
-
 });
 
 describe('Menu — giving focus back', () => {
@@ -1488,7 +1431,6 @@ describe('Menu — giving focus back', () => {
     expect(rows(el)).toHaveLength(0);
     expect(document.activeElement).toBe(trigger(el));
   });
-
 });
 
 describe('Menu — a panel that would not land at its trigger', () => {
@@ -1579,5 +1521,4 @@ describe('Menu — a panel that would not land at its trigger', () => {
     expect(panelOf(el).style.position).toBe('fixed');
     expect(panelOf(el).style.top).toBe('210px');
   });
-
 });

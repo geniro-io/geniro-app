@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { BoardColumn, BoardColumnSkeleton } from './board-column';
+import { BoardColumn } from './board-column';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -107,4 +107,3 @@ describe('BoardColumn — loading more', () => {
     expect(onLoadMore).toHaveBeenCalledTimes(1);
   });
 });
-

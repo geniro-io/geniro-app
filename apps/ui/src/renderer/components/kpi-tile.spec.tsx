@@ -4,7 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import { KpiStrip, KpiTile } from './kpi-tile';
+import { KpiTile } from './kpi-tile';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -67,6 +67,4 @@ describe('KpiTile hero', () => {
     expect(el.querySelector('[data-slot="kpi-sub"]')).toBeNull();
     expect(el.querySelector('[data-slot="kpi-sparkline"]')).toBeNull();
   });
-
 });
-

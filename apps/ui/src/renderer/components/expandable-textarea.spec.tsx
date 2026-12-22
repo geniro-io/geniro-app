@@ -105,6 +105,13 @@ function button(label: string): HTMLButtonElement {
 }
 
 describe('ExpandableTextarea', () => {
+  it('edits inline like a plain textarea, reporting the text (not the event)', () => {
+    const onChange = vi.fn();
+    render(onChange);
+    type(inlineField(), 'edited inline');
+    expect(onChange).toHaveBeenCalledWith('edited inline');
+  });
+
   it('carries the current text into the popup', () => {
     render(vi.fn(), 'You are the Reviewer.');
     click(expandButton());

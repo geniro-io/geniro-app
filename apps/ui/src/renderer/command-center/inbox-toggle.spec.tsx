@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ATTENTION_CHIP_CLASS } from '../components/attention-chip';
 import { InboxToggle, type InboxToggleProps } from './inbox-toggle';
 
 (

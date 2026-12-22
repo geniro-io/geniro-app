@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type AccountLogin,
   AccountSignIns,
-  awaitsSignIn,
   FIRST_READING_WAIT_MS,
 } from './account-sign-ins.service';
 
@@ -248,4 +247,3 @@ describe('AccountSignIns', () => {
     signIns.onModuleDestroy();
   });
 });
-

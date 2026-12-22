@@ -251,7 +251,6 @@ describe('WorkingRow', () => {
     expect(held.textContent).toContain('Waiting on 2 sub-agents');
     expect(held.textContent).not.toContain('Waiting for agents');
   });
-
 });
 
 describe('both live rows wear the LIVE row chrome, with a loader', () => {

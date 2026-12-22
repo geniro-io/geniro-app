@@ -98,4 +98,17 @@ describe('useLatestCallback', () => {
     render(latest, 0, useLatestCallback);
     expect(kept()).toBe(latest);
   });
+
+  it("lets an earlier render's scope be collected, which useCallback keeps", async () => {
+    mount();
+    expect(await collected(renderPastFirstPayload(plain))).toBe(true);
+    act(() => root?.unmount());
+    mount();
+    expect(await collected(renderPastFirstPayload(useCallback))).toBe(false);
+    act(() => root?.unmount());
+    mount();
+    expect(await collected(renderPastFirstPayload(useLatestCallback))).toBe(
+      true,
+    );
+  });
 });

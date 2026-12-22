@@ -407,6 +407,7 @@ describe('TasksService (in-memory sqlite)', () => {
 
   it.each([
     ['another run', 'run-next'],
+    ['no run', null],
   ] as const)(
     'forgets the attach marks when the card is pointed at %s',
     async (_label, runId) => {
@@ -505,6 +506,15 @@ describe('TasksService (in-memory sqlite)', () => {
     await service.finishWhenFree({ ...task, runId: 'run-s' });
     await service.recheckFinish('run-s');
     expect(changes).toEqual([]);
+  });
+
+  it('marks nothing finished on a move anywhere but Done, however its run ended', async () => {
+    const task = await cardWithRun('in_review', 'completed');
+    changes.length = 0;
+
+    await service.moveStatus(task.id, { from: 'in_review', to: 'todo' });
+
+    expect(changes).toEqual([{ taskId: task.id, projectId, status: 'todo' }]);
   });
 
   it('answers which cards are finished — a card no longer there counting as one', async () => {
@@ -761,6 +771,16 @@ describe('TasksService (in-memory sqlite)', () => {
     const task = await service.create({ projectId, title: 'ordinary' });
 
     expect(task.folder).toBeNull();
+  });
+
+  it('takes a folder of its own, canonicalized like every stored path', async () => {
+    const task = await service.create({
+      projectId,
+      title: 'elsewhere',
+      folder: worktree,
+    });
+
+    expect(task.folder).toBe(worktree);
   });
 
   it('refuses a task folder that is not a directory on disk', async () => {

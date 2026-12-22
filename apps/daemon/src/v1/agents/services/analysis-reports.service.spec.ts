@@ -655,6 +655,78 @@ describe('checkItems — external items', () => {
   });
 });
 
+describe('AnalysisReportsService — project items', () => {
+  it('refuses a P- item for a project outside the analysed runs', async () => {
+    const written: unknown[] = [];
+    const service = new AnalysisReportsService(
+      { fork: () => ({}) } as unknown as EntityManager,
+      {
+        getById: (id: string) =>
+          Promise.resolve({ id, teamId: null, projectId: 'p-billing' } as Run),
+      } as unknown as RunDao,
+      {
+        existingSeqs: (_runId: string, seqs: number[]) =>
+          Promise.resolve(new Set(seqs)),
+      } as unknown as ItemDao,
+      {
+        read: () =>
+          Promise.resolve({
+            fold: { lanes: [] },
+            timeline: folded('source').timeline,
+          }),
+      } as unknown as ThreadTimelineService,
+      { enabled: true } as MemoryService,
+      READER_WITHOUT_FAILURES,
+      {
+        projectOfRun: (run: Pick<Run, 'projectId'>) =>
+          Promise.resolve(run.projectId ? { id: run.projectId } : null),
+      } as unknown as ProjectScopeService,
+    );
+    const analysis = service.sinkFor(
+      {
+        analysisRunId: 'analysis',
+        sourceRunId: 'source',
+        snapshotSeq: 9,
+        sourceWorking: false,
+      },
+      (kind, payload) => {
+        written.push({ kind, payload });
+        return Promise.resolve({ seq: 20 } as ItemWire);
+      },
+    );
+
+    expect(
+      await reportOf(analysis)(
+        {
+          whole: {
+            hotspots: [],
+            items: [
+              {
+                ...PROSE,
+                id: 'P-1',
+                target: 'project',
+                kind: 'update',
+                location: 'p-shop',
+                impact: {
+                  ...ITEM.impact,
+                  costSavedUsd: null,
+                  outcome: 'fewer retries',
+                },
+              },
+            ],
+          },
+        },
+        null,
+        null,
+      ),
+    ).toMatchObject({
+      status: 'refused',
+      reason: expect.stringContaining('(p-billing)'),
+    });
+    expect(written).toEqual([]);
+  });
+});
+
 function folded(runId: string): FoldedRun {
   return {
     runId,
@@ -1879,7 +1951,7 @@ describe('AnalysisReportsService — a refusal names the limit of the field it i
     );
   });
 
-  it.each([0.8, 80])(
+  it.each([0.8, 80, 0, 6])(
     'answers a confidence of %s with the scale it takes, not a percentage',
     async (confidence) => {
       const { report, written } = teamReporter();
@@ -2561,7 +2633,7 @@ describe('checkItems — the review of the team text', () => {
     expect(check(contradiction())).toEqual([]);
   });
 
-  it.each(['verbose', 'language'] as const)(
+  it.each(['verbose', 'stale', 'audience', 'language'] as const)(
     'takes a %s finding naming one place, and refuses it naming none',
     (kind) => {
       const one = [{ path: 'members/a/role', quote: 'x' }];
@@ -2590,6 +2662,7 @@ describe('checkItems — the review of the team text', () => {
   it.each([
     ['minutes', { minutesSaved: 3, costSavedUsd: null }],
     ['dollars', { minutesSaved: 0, costSavedUsd: 0.2 }],
+    ['added cost', { minutesSaved: -2, costSavedUsd: null }],
   ])('refuses %s claimed with no run cited', (_case, impact) => {
     expect(check(finding({ impact: { ...free, ...impact } }))).toEqual([
       expect.stringContaining('no run is cited'),

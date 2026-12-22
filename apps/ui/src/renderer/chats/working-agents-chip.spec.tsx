@@ -459,7 +459,6 @@ describe('WorkingAgentsChip', () => {
     ).toBe('QA');
     expect(dotOf(el)).not.toBeNull();
   });
-
 });
 
 describe('the chip’s ring follows the called members’ work, as the header reads it', () => {

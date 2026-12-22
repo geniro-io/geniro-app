@@ -4,7 +4,6 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  CHECK_FOOTER,
   LESSON_BROKEN_AGAIN,
   LESSON_CORRECTION,
   LESSON_KNOWLEDGE_PROCEDURE,
@@ -26,7 +25,6 @@ import { formatUsd } from '../chats/agent-activity';
 import { formatDuration } from '../stats/stats-format';
 import {
   type LessonOutcomeView,
-  LessonRow,
   LessonsCard,
   type LessonsCardProps,
 } from './lessons-card';
@@ -148,6 +146,22 @@ describe('LessonsCard — a lesson with no decision yet', () => {
     });
   });
 
+  it('sends the edited title and rule when Save follows an Edit', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const el = await render({ lessons: [LESSON_CORRECTION], onSave });
+
+    await press(buttonNamed(el, 'Edit'));
+    typeInto(
+      el.querySelector<HTMLInputElement>('input[aria-label="Lesson title"]')!,
+      'Use pnpm for tests',
+    );
+    await press(primaryButton(el));
+
+    expect(onSave).toHaveBeenCalledWith(
+      LESSON_CORRECTION.id,
+      expect.objectContaining({ title: 'Use pnpm for tests' }),
+    );
+  });
 });
 
 describe('LessonsCard — a lesson saved to memory', () => {
@@ -344,6 +358,42 @@ describe('LessonsCard — the target a waiting lesson goes to', () => {
     expect(shownText(el)).toContain('Knowledge · new document');
   });
 
+  it('distinguishes the same document handle in the project and the team', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const readDocuments = vi.fn(async () => PROJECT_DOCUMENTS);
+    const el = await render({
+      lessons: [LESSON_KNOWLEDGE_PROCEDURE],
+      places: { ...PROJECT_PLACES, teamSlug: 'builders' },
+      readDocuments,
+      onSave,
+    });
+    await act(async () => {
+      targetTrigger(el).dispatchEvent(
+        new Event('pointerdown', { bubbles: true }),
+      );
+    });
+    expect(readDocuments).toHaveBeenCalledWith('builders', 'team');
+    await press(targetTrigger(el));
+    await press(optionNamed('Team · k-release'));
+    await press(primaryButton(el));
+    expect(onSave).toHaveBeenCalledWith(LESSON_KNOWLEDGE_PROCEDURE.id, {
+      target: { kind: 'knowledge', place: 'team', handle: 'k-release' },
+    });
+  });
+  it('saves an exception for one member only in the project', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const el = await render({
+      lessons: [LESSON_MEMBER_RULE],
+      places: { ...PROJECT_PLACES, teamSlug: 'builders', overlay: true },
+      onSave,
+    });
+    await press(targetTrigger(el));
+    await press(optionNamed('This project · Reviewer'));
+    await press(primaryButton(el));
+    expect(onSave).toHaveBeenCalledWith(LESSON_MEMBER_RULE.id, {
+      target: { kind: 'overlay_instructions', memberId: 'member-reviewer' },
+    });
+  });
   it('lists a project document in the picker, and saves the lesson to it', async () => {
     const onSave = vi.fn(async () => undefined);
     const el = await render({
@@ -565,6 +615,28 @@ describe('LessonsCard — a refines or broken-again lesson in memory', () => {
     });
   });
 
+  it('drops the vouch and its line when the target changes after a refusal', async () => {
+    const onSave = vi.fn(async () => undefined);
+    const onUpdateRule = vi
+      .fn<NonNullable<LessonsCardProps['onUpdateRule']>>()
+      .mockRejectedValueOnce(new NearDuplicateError(['m1106']));
+    const el = await render({
+      lessons: [LESSON_REFINES],
+      onSave,
+      onUpdateRule,
+    });
+
+    await press(buttonNamed(el, 'Update m12'));
+    await press(targetTrigger(el));
+    await press(optionNamed('Memory · project'));
+
+    expect(shownText(el)).not.toContain('Similar entries exist');
+    await press(primaryButton(el));
+    expect(onSave).toHaveBeenCalledWith(LESSON_REFINES.id, {
+      target: { kind: 'memory', scope: 'project', type: 'feedback' },
+    });
+  });
+
   it('drops the vouch when the rule is edited after a refusal', async () => {
     const onUpdateRule = vi
       .fn<NonNullable<LessonsCardProps['onUpdateRule']>>()
@@ -690,24 +762,4 @@ describe('LessonsCard — a press still on its way', () => {
     await act(async () => pending.settle(undefined));
     expect(isBusyButton(undo)).toBe(false);
   });
-
-  const renderRow = async (
-    onSave: () => Promise<void>,
-  ): Promise<HTMLDivElement> => {
-    ({ root, container } = openRoot());
-    await act(async () => {
-      root!.render(
-        <LessonRow
-          layout="row"
-          lesson={LESSON_CORRECTION}
-          places={PROJECT_PLACES}
-          moveUp={null}
-          onSave={onSave}
-          onReject={vi.fn(async () => undefined)}
-        />,
-      );
-    });
-    return container;
-  };
-
 });

@@ -14,8 +14,6 @@ import { CARD_Z, CORNER_Z } from './layers';
 import type { CardSize } from './open-cards';
 import {
   type CanvasCard,
-  CARD_HEAD_HEIGHT,
-  clampCard,
   largestCard,
   PhoneThreadCard,
   resizeCard,
@@ -177,18 +175,6 @@ function pointer(
   });
 }
 
-function lostCapture(target: Element): void {
-  act(() => {
-    target.dispatchEvent(new Event('lostpointercapture', { bubbles: true }));
-  });
-}
-
-function windowBlurs(): void {
-  act(() => {
-    window.dispatchEvent(new Event('blur'));
-  });
-}
-
 function handleOf(edge: 's' | 'e' | 'se'): HTMLElement {
   return container.querySelector<HTMLElement>(
     `[data-slot="thread-canvas-card-resize"][data-edge="${edge}"]`,
@@ -309,7 +295,6 @@ describe('ThreadCardLayer — the cards over the canvas', () => {
   });
 });
 
-
 describe('PhoneThreadCard — the open thread on a phone', () => {
   function drawPhone(
     over: {
@@ -421,7 +406,6 @@ describe('ThreadCardLayer — following the flow’s pan and zoom', () => {
   });
 });
 
-
 describe('ThreadCardLayer — the flash', () => {
   it('flashes only the card it is given, and replays it for a new seq', () => {
     drawLayer({
@@ -507,7 +491,6 @@ describe('ThreadCardLayer — dragging a card by its head', () => {
     expect(onMove).toHaveBeenNthCalledWith(1, 'a', { x: 125, y: 55 }, false);
   });
 });
-
 
 describe('ThreadCardLayer — a resize or drag ends when its release is lost', () => {
   it('ends a corner resize on a move with no button held, committing the last size followed once', () => {

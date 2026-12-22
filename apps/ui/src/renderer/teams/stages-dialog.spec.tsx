@@ -167,13 +167,6 @@ function pickRowMenuItem(rowIndex: number, label: string): void {
   click(option ?? null);
 }
 
-function previewState(): string | null | undefined {
-  return document
-    .querySelector('[data-slot="stage-preview"]')
-    ?.closest('[data-slot="expand"]')
-    ?.getAttribute('data-state');
-}
-
 function lastSaved(): TeamStage[] {
   return onSave.mock.calls.at(-1)![0] as TeamStage[];
 }
@@ -431,6 +424,16 @@ describe('StagesDialog', () => {
     render([{ id: 'a', title: 'A', goal: '' }]);
     expect(errorAlert()).toBeNull();
     expect(fieldIssues('error')).toEqual([]);
+  });
+
+  it('writes how to work from the expandable field', () => {
+    render(LINE);
+    expect(
+      document.querySelector('button[aria-label="Expand How to work"]'),
+    ).not.toBeNull();
+    type(field('How to work'), ' Find it ');
+    click(doneButton());
+    expect(lastSaved()[0]!.howToWork).toBe('Find it');
   });
 
   it('keeps the stored next as ids and tells apart stages that share a title', () => {

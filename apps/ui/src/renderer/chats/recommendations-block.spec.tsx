@@ -205,7 +205,6 @@ describe('RecommendationsBlock — Keep as report', () => {
     expect(el.textContent).toContain('You kept it as a report');
     expect(button(el, 'Keep as report')).toBeUndefined();
   });
-
 });
 describe('RecommendationsBlock: a contradiction', () => {
   const entry: RecommendationsEntry = {
@@ -261,5 +260,4 @@ describe('RecommendationsBlock: a contradiction', () => {
     expect(radio(again, 'b').checked).toBe(true);
     expect(radio(again, 'b').disabled).toBe(true);
   });
-
 });

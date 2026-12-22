@@ -3,8 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { openTurnWorkedMs } from '../chats/turn-duration';
-import { useSecondClock, useSecondNow } from './use-second-tick';
+import { useSecondClock } from './use-second-tick';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -21,11 +20,6 @@ function mount(node: React.ReactNode): HTMLElement {
   roots.push({ root, host });
   act(() => root.render(node));
   return host;
-}
-
-function rerender(host: HTMLElement, node: React.ReactNode): void {
-  const entry = roots.find((each) => each.host === host);
-  act(() => entry?.root.render(node));
 }
 
 function passMs(ms: number): void {

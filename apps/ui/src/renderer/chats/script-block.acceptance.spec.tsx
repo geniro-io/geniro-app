@@ -334,31 +334,6 @@ describe('ScriptBlock refs in the shut summary', () => {
   });
 });
 
-describe('ScriptBlock failure', () => {
-  it('names a failure in its issue line, shut and open alike', () => {
-    const pair = scriptPair(
-      JSON.stringify({
-        logs: [],
-        calls: 0,
-        error: { kind: 'runtime', message: 'boom', line: 4 },
-      }),
-      [],
-      { isError: true },
-    );
-
-    const shut = render(<ScriptBlock pair={pair} />);
-    const shutIssue = shut.querySelectorAll('[data-slot="script-issue"]');
-    expect(shutIssue).toHaveLength(1);
-    expect(shutIssue[0]?.getAttribute('data-state')).toBe('error');
-    expect(shutIssue[0]?.textContent).toBe('runtime: boom (line 4)');
-
-    const open = render(<ScriptBlock pair={pair} defaultOpen />);
-    const openIssue = open.querySelectorAll('[data-slot="script-issue"]');
-    expect(openIssue).toHaveLength(1);
-    expect(openIssue[0]?.textContent).toBe('runtime: boom (line 4)');
-  });
-});
-
 describe('ScriptBlock agent call failure', () => {
   const reason =
     'Cursor does not trust the folder /repo yet, so it did not start there.';

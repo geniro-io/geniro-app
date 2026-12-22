@@ -15,8 +15,6 @@ import type { TeamVersionsService } from '../services/team-versions.service';
 import type { ToolCallLogRetentionService } from '../services/tool-call-log-retention.service';
 import type { ToolUsageService } from '../services/tool-usage.service';
 import type {
-  TeamFiguresWire,
-  TeamStatsWire,
   TeamVersionRestoredWire,
   TeamVersionsWire,
   UsageStatsWire,

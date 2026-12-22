@@ -49,14 +49,6 @@ const RETRY_PLAN: PublishedArtifact = {
   key: 'a'.repeat(64),
 };
 
-const NOTES_PLAN: PublishedArtifact = {
-  artifactId: 'notes-plan',
-  version: 1,
-  title: 'Notes plan',
-  summary: null,
-  key: 'b'.repeat(64),
-};
-
 let root: Root;
 let container: HTMLDivElement;
 let anchor: HTMLButtonElement;

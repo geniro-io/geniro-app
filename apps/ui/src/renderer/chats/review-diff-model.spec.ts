@@ -8,7 +8,6 @@ import {
   type DiffHunk,
   pairedWordSpans,
   parseFileDiff,
-  quoteMatches,
   withoutHiddenText,
 } from './review-diff-model';
 
@@ -182,6 +181,15 @@ describe('parseFileDiff', () => {
       truncatedLines: null,
     });
   });
+
+  it('reads no diff as nothing', () => {
+    expect(parseFileDiff(null)).toEqual({
+      hunks: [],
+      notes: [],
+      binary: false,
+      truncatedLines: null,
+    });
+  });
 });
 
 describe('pairedWordSpans', () => {
@@ -334,5 +342,19 @@ describe('withoutHiddenText', () => {
     expect(withoutHiddenText('a\u200B\u202Eb\tc 👩\u200D💻')).toBe(
       'ab\tc 👩\u200D💻',
     );
+  });
+
+  it('is the twin of the daemon’s own rule', () => {
+    const daemon = readFileSync(
+      join(__dirname, '../../../../daemon/src/v1/agents/utils/hidden-text.ts'),
+      'utf8',
+    );
+    const mine = readFileSync(join(__dirname, 'review-diff-model.ts'), 'utf8');
+    for (const name of ['HIDDEN_TEXT', 'EMOJI_JOINER', 'EMOJI_PRESENTATION']) {
+      const pattern = new RegExp(`const ${name} =\\s*(/.*/[a-z]*);`);
+      const theirs = pattern.exec(daemon)?.[1];
+      expect(theirs).toBeDefined();
+      expect(pattern.exec(mine)?.[1]).toBe(theirs);
+    }
   });
 });

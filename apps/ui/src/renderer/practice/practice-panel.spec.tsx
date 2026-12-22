@@ -367,4 +367,3 @@ describe('the finale', () => {
     ).toContain('Geniro basics');
   });
 });
-

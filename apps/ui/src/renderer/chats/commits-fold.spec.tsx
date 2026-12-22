@@ -248,6 +248,15 @@ describe('CommitsFold — a folder', () => {
     ).toBe('Signed');
   });
 
+  it('marks a bad signature as such', async () => {
+    listCommits.mockResolvedValue(list([{ ...BY_ENGINEER, signature: 'bad' }]));
+    await mount();
+    await open();
+
+    expect(
+      rows()[0]!.querySelector('[data-slot="commit-signature"]')?.textContent,
+    ).toBe('Bad signature');
+  });
 });
 
 describe('CommitsFold — the member filter', () => {

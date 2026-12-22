@@ -69,6 +69,15 @@ describe('InlineRenameInput', () => {
     expect(onCommit).toHaveBeenCalledWith('dev server');
   });
 
+  it('saves on leaving the field', async () => {
+    const { field, onCommit } = await mount();
+
+    act(() => type(field, 'dev server'));
+    act(() => field.blur());
+
+    expect(onCommit).toHaveBeenCalledWith('dev server');
+  });
+
   it('abandons the draft on Escape', async () => {
     const { field, onCommit, onCancel } = await mount();
 

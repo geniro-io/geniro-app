@@ -25,13 +25,6 @@ function capabilitiesApi(
   return { getCapabilities } as unknown as DaemonApis['capabilities'];
 }
 
-function caps(): CapabilitiesDto {
-  return {
-    configDirs: [{ agent: 'claude', unavailableReason: null }],
-    approvals: [{ agent: 'claude', modes: ['ask', 'auto'], probe: null }],
-  } as unknown as CapabilitiesDto;
-}
-
 let latest: RunConfigVocabulary | null = null;
 
 function Probe({

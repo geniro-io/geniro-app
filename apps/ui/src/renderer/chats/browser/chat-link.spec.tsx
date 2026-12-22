@@ -8,12 +8,10 @@ import { createPreloadStub } from '../../__fixtures__/preload-stub';
 import { Popover } from '../../components/ui/popover';
 import { localPathOfHref } from '../file-link';
 import { ThreadUiMemoryContext, writeThreadFlag } from '../thread-ui-memory';
-import { OPEN_PATH_GAP_MS } from '../use-show-in-finder';
 import { BrowserGrid } from './browser-grid';
 import {
   BrowserPaneContext,
   type BrowserPaneControls,
-  useBrowserPane,
 } from './browser-pane-context';
 import { BROWSER_PANE_OPEN_KEY } from './browser-pane-store';
 import { ChatLink, PATH_LINK_NOTICE_MS } from './chat-link';
@@ -222,7 +220,6 @@ describe('ChatLink — the right-click menu', () => {
       ),
     ).toEqual([]);
   });
-
 });
 
 describe('ChatLink — a link to a Geniro screen', () => {
@@ -445,18 +442,13 @@ describe('localPathOfHref', () => {
     expect(localPathOfHref('file:///Users/me/a.md')).toBeNull();
     expect(localPathOfHref(undefined)).toBeNull();
   });
+
+  it('reads no path past the length main accepts', () => {
+    expect(localPathOfHref(`/${'a'.repeat(1024)}`)).toBeNull();
+  });
 });
 
 describe('BrowserGrid — the pane the links read', () => {
-  function Probe({
-    seen,
-  }: {
-    seen: (pane: BrowserPaneControls | null) => void;
-  }) {
-    seen(useBrowserPane());
-    return null;
-  }
-
   it('opens a plain click in the chat browser only while its pane is open', async () => {
     const openTab = vi.fn(() => Promise.resolve('t1'));
     window.geniro = createPreloadStub({ browserOpenTab: openTab });

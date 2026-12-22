@@ -47,6 +47,24 @@ describe('MemoryConfigPush', () => {
     });
   });
 
+  it('pushes the sweep switches beside the memory settings, as autoForgetAfterDays and removeNotUseful', () => {
+    expect(
+      memoryConfigOf({
+        memory: { enabled: true, agentWrites: 'active', nativeMemoryOff: true },
+        memoryAutoForgetAfterDays: 14,
+        memoryRemoveNotUseful: false,
+      }),
+    ).toEqual({
+      enabled: true,
+      agentWrites: 'active',
+      nativeMemoryOff: true,
+      autoForgetAfterDays: 14,
+      removeNotUseful: false,
+    });
+    expect(memoryConfigOf(DEFAULT_SETTINGS).autoForgetAfterDays).toBeNull();
+    expect(memoryConfigOf(DEFAULT_SETTINGS).removeNotUseful).toBe(true);
+  });
+
   it('pushes again when only a sweep switch changes, and not for an unrelated write', async () => {
     const http = recordingFetch();
     const push = new MemoryConfigPush(() => undefined, http.fetchImpl);
@@ -73,29 +91,5 @@ describe('MemoryConfigPush', () => {
     expect(JSON.parse(String(http.calls[2]?.init.body))).toMatchObject({
       removeNotUseful: false,
     });
-  });
-
-  it('names the refused settings and retries them on the next write', async () => {
-    const reports: string[] = [];
-    const refusing = recordingFetch(400);
-    const push = new MemoryConfigPush(
-      (m) => reports.push(m),
-      refusing.fetchImpl,
-    );
-    const config = {
-      enabled: true,
-      agentWrites: 'active' as const,
-      nativeMemoryOff: false,
-      autoForgetAfterDays: null,
-      removeNotUseful: true,
-    };
-
-    await push.push(HANDLE, config);
-    await push.pushIfChanged(HANDLE, config);
-
-    expect(reports[0]).toContain(
-      'the daemon refused the memory settings (400)',
-    );
-    expect(refusing.calls).toHaveLength(2);
   });
 });

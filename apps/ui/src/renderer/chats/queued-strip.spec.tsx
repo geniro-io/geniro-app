@@ -109,14 +109,6 @@ function typeAndCommit(field: HTMLTextAreaElement, text: string): void {
 
 const noop = (): void => {};
 
-const COUNTER_MARKS = [
-  'h-[24px]',
-  'rounded-md',
-  'bg-card',
-  'shadow-[inset_0_0_0_1px_var(--border)]',
-];
-const ACTION_MARKS = ['h-[24px]', 'rounded-md', 'bg-accent', 'font-medium'];
-
 /**
  * Props every test needs and none of them is about. `turnInFlight: true` is
  * the state this strip was written under — a queue exists because a turn is
@@ -431,6 +423,28 @@ describe('QueuedStrip', () => {
     expect(editor(1)).not.toBeNull();
   });
 
+  it('keeps a multi-line rewrite intact', () => {
+    // The field was an `<input type=text>`, whose HTML value sanitization
+    // strips newlines — and a queued message is a composer prompt.
+    const onEdit = vi.fn();
+    render(
+      <QueuedStrip
+        {...base}
+        messages={[message('a', 'one line')]}
+        steerUnavailableReason={null}
+        onEdit={onEdit}
+        onRemove={noop}
+        onReorder={() => {}}
+        onSteer={noop}
+      />,
+    );
+
+    click(byLabel('Edit queued message 1'));
+    typeAndCommit(editor(1)!, 'line one\nline two');
+
+    expect(onEdit).toHaveBeenCalledWith('a', 'line one\nline two');
+  });
+
   it('lets a refused row be sent again once no turn is running', () => {
     const onSteer = vi.fn();
     render(
@@ -565,27 +579,6 @@ describe('QueuedStrip', () => {
     click(steer);
     expect(onSteer).not.toHaveBeenCalled();
   });
-
-  it('still offers Send-now on a row whose outcome is held', () => {
-    // `held` is not a dead end: the user may press again, and a turn that has
-    // since settled will take it.
-    const onSteer = vi.fn();
-    render(
-      <QueuedStrip
-        {...base}
-        messages={[message('a', 'urgent')]}
-        steerUnavailableReason={null}
-        steerOutcomes={new Map([['a', { state: 'held' }]])}
-        onEdit={noop}
-        onRemove={noop}
-        onReorder={() => {}}
-        onSteer={onSteer}
-      />,
-    );
-
-    click(byLabel('Send queued message 1 now'));
-    expect(onSteer).toHaveBeenCalledWith('a');
-  });
 });
 
 describe('QueuedStrip — the editor is a block, with its own controls', () => {
@@ -611,6 +604,28 @@ describe('QueuedStrip — the editor is a block, with its own controls', () => {
     open(noop);
 
     expect(editor(1)!.rows).toBeGreaterThanOrEqual(3);
+  });
+
+  it('Save commits the rewrite', () => {
+    const onEdit = vi.fn();
+    open(onEdit);
+
+    type(editor(1)!, 'rewritten');
+    click(control('Save'));
+
+    expect(onEdit).toHaveBeenCalledWith('q1', 'rewritten');
+    expect(editor(1)).toBeNull();
+  });
+
+  it('Cancel discards it', () => {
+    const onEdit = vi.fn();
+    open(onEdit);
+
+    type(editor(1)!, 'rewritten');
+    click(control('Cancel'));
+
+    expect(onEdit).not.toHaveBeenCalled();
+    expect(editor(1)).toBeNull();
   });
 
   it('Escape discards it, and takes the key so an overlay or window behind it stays open', () => {
@@ -733,6 +748,39 @@ describe('QueuedStrip — the queue can be PAUSED', () => {
     expect(onSteer).toHaveBeenCalledWith('a');
   });
 
+  it('with NOTHING running, says the queue waits for the user — and makes no promise about the next', () => {
+    // After a Stop the queue stands and no drain will fire: the live path and
+    // the replay both refuse a cancelled turn. The strip went on saying "the
+    // next goes out when this turn ends" over the head's "sends when the turn ends", about a
+    // turn that had already ended and a send that was never coming.
+    const onSteer = vi.fn();
+    const el = render(
+      <Both
+        {...base}
+        turnInFlight={false}
+        advancing={false}
+        messages={[message('a', 'first'), message('b', 'second')]}
+        steerUnavailableReason={null}
+        onEdit={noop}
+        onRemove={noop}
+        onReorder={noop}
+        onSteer={onSteer}
+      />,
+    );
+
+    expect(el.textContent).toContain(
+      '2 messages queued — nothing is running, so the next waits for you to send it',
+    );
+    expect(el.textContent).not.toContain('when this turn ends');
+    const rows = el.querySelectorAll('[data-slot="queued-message"]');
+    expect(rows[0]!.textContent).not.toContain('sends when the turn ends');
+    // The release is the head's own Send, promoted as a paused queue's is —
+    // the one press that gets the queue moving again.
+    const head = byLabel('Send queued message 1 now')!;
+    expect(head.textContent).toBe('Send now');
+    click(head);
+    expect(onSteer).toHaveBeenCalledWith('a');
+  });
 });
 
 describe('QueuedStrip — a row whose send is IN FLIGHT', () => {

@@ -101,7 +101,6 @@ describe('a queued row’s own state at phone width', () => {
       expect(word.className.split(' ')).toContain('max-sm:hidden');
     },
   );
-
 });
 
 describe('the Edit and Remove of a row being sent', () => {

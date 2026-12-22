@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ArchivedThreadBadge,
-  ArchiveThreadButton,
   ArchiveThreadIcon,
   ThreadArchiveContext,
   type ThreadArchiveOf,

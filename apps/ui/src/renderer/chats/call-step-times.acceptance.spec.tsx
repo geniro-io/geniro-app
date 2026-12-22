@@ -90,7 +90,6 @@ afterEach(() => {
 const openRoot = mountRoots();
 
 let deliver: (item: ChatItem) => void = () => undefined;
-let reconnect: () => void = () => undefined;
 
 /** The card opened as the app draws it, its steps answered by the daemon. */
 async function openCard(
@@ -119,10 +118,7 @@ async function openCard(
         deliver = listener;
         return () => undefined;
       },
-      onReconnect: (listener) => {
-        reconnect = listener;
-        return () => undefined;
-      },
+      onReconnect: () => () => undefined,
     },
     openConversation: () => undefined,
   };

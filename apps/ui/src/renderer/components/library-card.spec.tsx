@@ -60,5 +60,4 @@ describe('LibraryCard', () => {
     expect(aside?.className).not.toContain('shrink-0');
     expect(aside?.previousElementSibling?.className).toContain('shrink-0');
   });
-
 });

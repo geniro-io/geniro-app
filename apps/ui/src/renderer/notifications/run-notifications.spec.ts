@@ -170,7 +170,6 @@ describe('diffRunNotifications', () => {
       ),
     ).toHaveLength(1);
   });
-
 });
 
 describe('notificationBody', () => {

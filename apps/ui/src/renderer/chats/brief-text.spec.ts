@@ -91,7 +91,6 @@ describe('plainPreview — the sidebar row', () => {
       plainPreview('Here is the icon: ![the app icon](apps/ui/icon.png) done'),
     ).toBe('Here is the icon: the app icon done');
   });
-
 });
 
 describe('plainPreview — links an agent writes to files and pull requests', () => {

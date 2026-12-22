@@ -3,10 +3,9 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 
-import { type GitInfo, PROFILE_COLORS } from '../../shared/contracts';
+import { type GitInfo } from '../../shared/contracts';
 import { aProject } from '../__fixtures__/projects';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { PALETTE_DOT_CLASS } from '../components/ui/palette';
 import type * as remoteRemoteSessionModule from '../remote/remote-session';
 import { WherePill, type WhereProject } from './where-pill';
 

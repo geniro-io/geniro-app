@@ -77,6 +77,53 @@ describe('parseLiveText', () => {
     });
   });
 
+  it('reads the part of the live spend geniro priced itself', () => {
+    expect(
+      parseLiveText({
+        runId: 'run-1',
+        memberId: null,
+        text: '',
+        spentCostUsd: 0.5,
+        spentEstimatedCostUsd: 0.5,
+      })?.spentEstimatedCostUsd,
+    ).toBe(0.5);
+    expect(
+      parseLiveText({
+        runId: 'run-1',
+        memberId: null,
+        text: '',
+        spentCostUsd: 0.5,
+      }),
+    ).not.toHaveProperty('spentEstimatedCostUsd');
+  });
+
+  it('reads the reasoning TEXT a CLI that discloses its thinking sends', () => {
+    expect(
+      parseLiveText({
+        runId: 'run-1',
+        memberId: null,
+        text: '',
+        thinkingText: 'listing the primes',
+        thinkingStretch: 1,
+      })?.thinkingText,
+    ).toBe('listing the primes');
+  });
+
+  it('reads an EMPTY reasoning text as none at all', () => {
+    // '' and "this CLI redacts its thinking" are the same reading — neither has
+    // anything to show — and letting the empty string through would draw a
+    // reasoning bubble with no words in it.
+    expect(
+      parseLiveText({
+        runId: 'run-1',
+        memberId: null,
+        text: '',
+        thinkingText: '',
+        thinkingStretch: 1,
+      })?.thinkingText,
+    ).toBeNull();
+  });
+
   it('rejects a ZERO or negative number as "not reported"', () => {
     // A window of 0 is not a window: consumers read it as `?? DEFAULT`, which
     // passes 0 straight through into ContextMeter's divide. `agent-activity.ts`
@@ -187,8 +234,21 @@ describe('applyLiveText', () => {
 });
 
 describe('the owner-key twin', () => {
+  it('composes a node’s own turn as the bare node id', () => {
+    expect(partialOwnerKey('reviewer', null)).toBe('reviewer');
+  });
+
   it('composes a CALL thread with the separator the daemon publishes under', () => {
     expect(partialOwnerKey('reviewer', 'call-1')).toBe('reviewer::call-1');
+  });
+
+  it('keeps a node id that itself contains the separator whole', () => {
+    // Splits at the FIRST separator, so a call id may contain one and a node id
+    // may not. This pins THIS side only — a renderer assertion cannot see the
+    // daemon's decomposer; `partial-stream.service.spec.ts` pins that one.
+    expect(
+      ownerOfKey(partialOwnerKey('reviewer', `a${OWNER_KEY_SEPARATOR}b`)),
+    ).toBe('reviewer');
   });
 
   it('gives two calls of one node two entries', () => {
@@ -267,7 +327,6 @@ describe('formatLiveSpend', () => {
       }),
     ).toBe('↑60k ↓340');
   });
-
 });
 
 describe('parseLiveText — a tool call being written', () => {
@@ -292,6 +351,18 @@ describe('parseLiveText — a tool call being written', () => {
     expect(
       parseLiveText({ runId: 'run-1', text: '', composingBytes: 0 }),
     ).toMatchObject({ composingBytes: 0 });
+  });
+
+  it('reads an empty or absent tool as nothing being composed', () => {
+    // The NAME is the whole point of the field — it decides whether the wait is
+    // worth a placeholder — so a blank one says nothing a reader could act on.
+    expect(
+      parseLiveText({ runId: 'run-1', text: '', composingTool: '' }),
+    ).toMatchObject({ composingTool: null });
+    expect(parseLiveText({ runId: 'run-1', text: '' })).toMatchObject({
+      composingTool: null,
+      composingBytes: null,
+    });
   });
 });
 
@@ -366,6 +437,15 @@ describe('delegates on the live plane', () => {
         estimatedCostUsd: null,
       },
     });
+  });
+
+  it('leaves the delegates out of the parse when the owner has none', () => {
+    expect(parseLiveText({ runId: 'run-1', text: '' })).not.toHaveProperty(
+      'delegates',
+    );
+    expect(
+      parseLiveText({ runId: 'run-1', text: '', delegates: {} }),
+    ).not.toHaveProperty('delegates');
   });
 
   it('replaces the owner’s whole set on every event, not only the delegates it names', () => {

@@ -19,7 +19,6 @@ import {
   transcriptEntryKey,
 } from './transcript-groups';
 import type { TranscriptNodeMeta } from './transcript-item';
-import { REASONING_TEXT_CLASS } from './turn-block';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

@@ -131,17 +131,6 @@ async function afterReread(): Promise<void> {
   await settle();
 }
 
-const worktreeHold = (
-  retryInMs: number,
-): ProjectQueueDto['blocked'][number] => ({
-  id: 't-1',
-  title: 'Held',
-  identifier: null,
-  reason: 'its worktree could not be prepared',
-  kind: 'worktree',
-  retryInMs,
-});
-
 async function mount(ids: string[]): Promise<HTMLDivElement> {
   ({ root, container } = openRoot());
   await act(async () => {
@@ -149,20 +138,6 @@ async function mount(ids: string[]): Promise<HTMLDivElement> {
   });
   await settle();
   return container;
-}
-
-async function show(ids: string[]): Promise<void> {
-  await act(async () => {
-    root!.render(<Figures ids={ids} />);
-  });
-  await settle();
-}
-
-async function elapse(ms: number): Promise<void> {
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(ms);
-  });
-  await settle();
 }
 
 describe('useProjectQueues', () => {

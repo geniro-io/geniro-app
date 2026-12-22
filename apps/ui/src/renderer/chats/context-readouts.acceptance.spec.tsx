@@ -70,24 +70,6 @@ const claude = metricsOf({
   servers: [],
 });
 
-const codex = metricsOf({
-  categories: [],
-  totalTokens: 120_400,
-  maxTokens: 258_400,
-  model: 'gpt-5.5',
-  autoCompactAtTokens: 232_500,
-  autoCompactEnabled: true,
-  memoryFiles: [],
-  servers: [],
-  lastRequest: {
-    inputTokens: 1_200,
-    cachedInputTokens: 118_000,
-    cacheWriteInputTokens: 0,
-    outputTokens: 1_200,
-    reasoningOutputTokens: 300,
-  },
-});
-
 const cursor = metricsOf({
   categories: [
     { name: 'Conversation', tokens: 88_100, deferred: false, reserve: false },

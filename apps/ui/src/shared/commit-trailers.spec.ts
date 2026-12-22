@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { commitMarksOf, memberOfCommit, personOf } from './commit-trailers';
+import { commitMarksOf, memberOfCommit } from './commit-trailers';
 
 const TONY = {
   memberId: 'engineer',

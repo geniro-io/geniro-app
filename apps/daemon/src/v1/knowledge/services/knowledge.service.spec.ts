@@ -13,7 +13,6 @@ import {
   DEFAULT_KNOWLEDGE_CONFIG,
   KNOWLEDGE_INDEX_MAX_BYTES,
   KNOWLEDGE_REVISIONS_KEPT,
-  KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgeActor,
   type KnowledgeChangedEvent,
@@ -864,6 +863,7 @@ describe('KnowledgeService', () => {
 
     it.each([
       ['title', 'the title must not be empty'],
+      ['whenToRead', 'when to read must not be empty'],
       ['body', 'the text must not be empty'],
     ])(
       'refuses a person’s %s that is nothing but hidden characters as empty',

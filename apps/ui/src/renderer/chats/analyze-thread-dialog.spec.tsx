@@ -30,7 +30,6 @@ vi.mock('../remote/remote-session', async (importOriginal) =>
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
@@ -85,7 +84,7 @@ async function render(
   analyzeThread: ReturnType<typeof vi.fn>,
   onStarted = vi.fn(),
 ): Promise<{ show: (next: RunDto | null) => Promise<void> }> {
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   const draw = (shown: RunDto | null): React.JSX.Element => (
     <AnalyzeThreadDialog
       subject={shown === null ? null : { kind: 'thread', run: shown }}
@@ -496,7 +495,7 @@ describe('AnalyzeThreadDialog', () => {
         .fn()
         .mockResolvedValue({ inPeriod: 12, analysed: 12, maxRuns: 100 }),
     ): Promise<{ rerender: () => Promise<void> }> {
-      ({ root, container } = openRoot());
+      ({ root } = openRoot());
       const api = {
         analyzeTeam,
         checkTeamAnalysisJudge,

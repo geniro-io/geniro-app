@@ -112,12 +112,6 @@ function mount(node: React.ReactNode): void {
   });
 }
 
-function rerender(node: React.ReactNode): void {
-  act(() => {
-    root!.render(node);
-  });
-}
-
 function typeInto(
   field: HTMLInputElement | HTMLTextAreaElement,
   text: string,
@@ -154,12 +148,6 @@ const part1: TaskBlocker = {
   status: 'todo',
 };
 const docs: TaskBlocker = { id: 'c', number: 3, title: 'docs', status: 'todo' };
-const unrelated: TaskBlocker = {
-  id: 'd',
-  number: 4,
-  title: 'xyz',
-  status: 'todo',
-};
 
 const instructionRow = (
   over: Partial<LabelInstructionDto> = {},
@@ -358,5 +346,4 @@ describe('typing redraws the field, not the editor around it', () => {
       }),
     );
   });
-
 });

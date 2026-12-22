@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { PILL_HEIGHT, stageEdgeKey } from './stage-graph';
 import {
-  arrowHeadPath,
   layoutStageGraph,
   type Point,
-  roundedPath,
   type StageGraphGeometry,
   type StageLink,
 } from './stage-graph-layout';
@@ -133,4 +131,3 @@ describe('layoutStageGraph', () => {
     });
   });
 });
-

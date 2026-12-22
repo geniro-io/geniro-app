@@ -14,5 +14,4 @@ describe('cn', () => {
     );
     expect(cn('text-kpi', 'text-[12px]')).toBe('text-[12px]');
   });
-
 });

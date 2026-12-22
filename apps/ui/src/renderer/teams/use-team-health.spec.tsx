@@ -157,7 +157,6 @@ describe('useTeamHealth', () => {
     await flush(10_000);
     expect(read).toHaveBeenCalledTimes(1);
   });
-
 });
 
 describe('useLibraryHealth', () => {

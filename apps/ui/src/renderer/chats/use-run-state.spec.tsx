@@ -542,5 +542,4 @@ describe('useRunState', () => {
     expect(h.loaded()).toBe(true);
     expect(h.state().calls).toEqual([]);
   });
-
 });

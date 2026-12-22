@@ -174,7 +174,6 @@ describe('isProjectSource', () => {
       ),
     ).toBe(false);
   });
-
 });
 
 describe('foundForProject', () => {

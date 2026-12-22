@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { RunSettledContext } from './live-row';
-import { TaskListCard, TaskRows, TaskScrollRows } from './task-list';
+import { TaskListCard, TaskScrollRows } from './task-list';
 import type { AgentTaskRow } from './task-payload';
 import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { TaskListEntry } from './transcript-groups';

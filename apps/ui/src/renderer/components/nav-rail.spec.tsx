@@ -3,7 +3,6 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import { RAIL_WIDTH } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
 import { type AppView, NavRail } from './nav-rail';
 

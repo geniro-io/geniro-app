@@ -46,7 +46,6 @@ import { KnowledgeRevision } from '../../v1/knowledge/entity/knowledge-revision.
 import { LessonProposal } from '../../v1/lessons/entity/lesson-proposal.entity';
 import { Memory } from '../../v1/memory/entity/memory.entity';
 import { Project } from '../../v1/projects/entity/project.entity';
-import { PROJECT_FAILURE_BREAKER_THRESHOLD } from '../../v1/projects/projects.types';
 import { ProjectRootsService } from '../../v1/projects/services/project-roots.service';
 import { Item } from '../../v1/runs/entity/item.entity';
 import { NodeState } from '../../v1/runs/entity/node-state.entity';
@@ -80,7 +79,6 @@ import {
 import { standFixtureDb } from './__tests__/stand-fixture-db';
 import {
   ANSWERED_CARDS_RUN_ID,
-  ANSWERED_CARDS_TITLE,
   answeredCardItems,
 } from './stand-answered-cards';
 import {
@@ -1854,15 +1852,6 @@ describe('StandScenariosSeeder', () => {
   });
 
   describe('command-center', () => {
-    const ATLAS = `${PREFIX}board-project-command-atlas`;
-    const QUESTION = `${PREFIX}cc-question`;
-    const CRAWLER = `${PREFIX}board-crawler`;
-    const FLAKY = `${PREFIX}cc-flaky`;
-    const MIGRATE = `${PREFIX}cc-migrate`;
-    const COMPARE = `${PREFIX}cc-compare`;
-    const AUDIT = `${PREFIX}cc-audit`;
-    const RELEASE = `${PREFIX}cc-release-notes`;
-
     it('makes the demo thread await the manager reply under a live reply credit', async () => {
       await seed(['command-center']);
       const rows = await db.em

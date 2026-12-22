@@ -127,5 +127,4 @@ describe('ShellRows', () => {
     const dialog = document.querySelector('[role="dialog"][aria-modal="true"]');
     expect(dialog?.textContent).toContain(reason);
   });
-
 });

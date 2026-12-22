@@ -3,10 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Field } from './field';
 import { HelpHint } from './help-hint';
-import { SettingsGroup } from './settings-group';
-import { SettingsPanel, SettingsPanelRow } from './settings-panel';
 import { PHONE_TOUCH_REACH_TIGHT_CLASS } from './ui/touch-reach';
 
 (

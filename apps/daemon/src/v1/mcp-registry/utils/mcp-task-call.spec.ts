@@ -46,6 +46,7 @@ const call = { name: 'report', arguments: {} };
 
 describe('mcpTaskPollInterval', () => {
   it.each([
+    ['the interval the task asks for', 400, 400],
     ['a second when the task names none', undefined, 1_000],
     ['a quarter second at least', 0, 250],
     ['half a minute at most', 1e9, 30_000],

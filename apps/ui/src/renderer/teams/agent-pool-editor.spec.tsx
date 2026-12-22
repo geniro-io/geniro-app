@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ComponentProps, useState } from 'react';
+import { act, type ComponentProps } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -7,7 +7,6 @@ import { aRegistryServer } from '../__fixtures__/mcp-registry';
 import { withVocabulary } from '../__tests__/agent-vocabulary-api';
 import {
   findSettingRow,
-  modelChip,
   openModelChip,
   pageOptionTexts,
   press as pressNode,
@@ -41,7 +40,6 @@ vi.mock('../remote/remote-session', async (importOriginal) => ({
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
@@ -152,7 +150,7 @@ function renderEditor(
   extra: Partial<EditorProps> = {},
 ): ReturnType<typeof vi.fn> {
   const onChange = vi.fn();
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   act(() => {
     root?.render(
       <Editor

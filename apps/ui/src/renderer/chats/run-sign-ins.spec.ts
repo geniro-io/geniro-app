@@ -66,6 +66,15 @@ describe('rowLoginOf', () => {
     expect(login('/cfg/work/')).toBe('needed');
     expect(login('/cfg/home')).toBe('working');
   });
+
+  it('keeps offering the sign-in while nobody knows whether the account works', () => {
+    expect(rowLoginOf(needed, { agent: 'codex', configDir: null })).toBe(
+      'needed',
+    );
+    expect(rowLoginOf(null, { agent: 'claude', configDir: null })).toBe(
+      'needed',
+    );
+  });
 });
 
 describe('runAccountsOf', () => {

@@ -13,7 +13,7 @@ const ended = (over: Partial<AcpEndedDelegate> = {}): AcpEndedDelegate => ({
 });
 
 describe('cursorDelegateWakePrompt', () => {
-  it.each([true])(
+  it.each([false, true])(
     'keeps tracking loss distinct from finished work in a mixed batch: %s',
     (mixed) => {
       const lost = ended({

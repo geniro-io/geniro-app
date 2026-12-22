@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { ProposalOutcome, TeamProposal } from '../../../teams/teams.types';
+import type { ProposalOutcome } from '../../../teams/teams.types';
 import {
   readRunTeamChangeArgs,
   readRunTeamStartArgs,
@@ -258,5 +258,4 @@ describe('runTeamResultText', () => {
       'Not proposed — TOO_MANY_MEMBERS: a team takes at most 12 agents. No card was shown.',
     );
   });
-
 });

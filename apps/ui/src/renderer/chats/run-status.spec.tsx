@@ -3,15 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   activityAfterAnnounce,
   displayRunStatus,
-  heldActivityOf,
   heldAfterAnnounce,
-  heldWaitPhrase,
   isSettledRunStatus,
-  isWorkingRunStatus,
   RUN_STATUS_META,
   runRowStatus,
   type RunStatusKind,
-  scriptWaitPhrase,
   threadRowPhrase,
   threadStatusPhrase,
   threadWaitsOf,
@@ -622,6 +618,13 @@ describe('heldAfterAnnounce', () => {
     ).toEqual({ open: 2, unit: 'subagent' });
   });
 
+  it('reads a count with no unit as a hold on nothing named', () => {
+    expect(heldAfterAnnounce({ status: null, holdingFor: 1 })).toEqual({
+      open: 1,
+      unit: null,
+    });
+  });
+
   it('drops the unit with a zero count, since nothing is held', () => {
     expect(
       heldAfterAnnounce({
@@ -638,6 +641,9 @@ describe('heldAfterAnnounce', () => {
     }
   });
 
+  it('asserts nothing about a hold from a running status with no count', () => {
+    expect(heldAfterAnnounce({ status: 'running' })).toBeUndefined();
+  });
 });
 
 describe('threadRowPhrase', () => {

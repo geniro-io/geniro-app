@@ -8,7 +8,7 @@ import { NewChatButton } from '../chats/new-chat-button';
 import { ExpandableTextarea } from './expandable-textarea';
 import { QuickFilters } from './quick-filters';
 import { RowActionsMenu } from './row-actions-menu';
-import { ThreadActionButton, ThreadHeadIcon } from './thread-head';
+import { ThreadHeadIcon } from './thread-head';
 import {
   PHONE_TOUCH_BAR_CLASS,
   PHONE_TOUCH_REACH_CLASS,

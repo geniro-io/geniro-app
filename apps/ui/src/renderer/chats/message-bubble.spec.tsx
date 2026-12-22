@@ -93,5 +93,4 @@ describe('MessageBubble', () => {
       container?.remove();
     }
   });
-
 });

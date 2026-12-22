@@ -3,25 +3,17 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  RECORDED_NEW_PROPOSAL as LEGACY_NEW_PROPOSAL,
-  REPLACE_TO_AUTO_PROPOSAL as LEGACY_REPLACE_TO_AUTO_PROPOSAL,
-} from '../__fixtures__/team-proposals';
 import { mountRoots } from '../__tests__/mount-into-document';
-import { openFold, pressFold, verdictOf } from '../__tests__/receipt';
+import { openFold, verdictOf } from '../__tests__/receipt';
 import {
   type AvatarCropUploader,
   AvatarPicturesProvider,
 } from '../components/avatar-images';
 import {
-  BIG_TEAM_CHANGE,
   BIG_TEAM_PROPOSAL,
   BILLING_OVERLAY,
   MOVE_TO_PROJECT_PROPOSAL,
-  NEW_PICTURED_ON_PROFILE_PROPOSAL,
-  NEW_PICTURED_PROPOSAL,
   OVERLAY_ONLY_PROPOSAL,
-  PICTURE_AND_PROFILE_PROPOSAL,
   PICTURE_PROPOSAL,
   PROPOSED_PICTURE_ID,
   RECORDED_NEW_PROPOSAL,
@@ -35,7 +27,6 @@ import {
 import { ApprovalCard } from './approval-card';
 import { PROPOSE_TEAM, RUN_TEAM } from './geniro-tool';
 import { QueuedMessagesContext } from './queued-messages-context';
-import { formatClockTime } from './relative-time';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -137,33 +128,12 @@ const openMember = (el: HTMLElement, id: string): void => {
   }
 };
 
-const chipKeys = (el: HTMLElement): string[] =>
-  [
-    ...el.querySelectorAll<HTMLButtonElement>(
-      '[data-slot="team-change-chips"] button[data-change]',
-    ),
-  ].map((chip) => chip.dataset.change!);
-
-const chipOf = (el: HTMLElement, key: string): HTMLButtonElement | null =>
-  el.querySelector<HTMLButtonElement>(
-    '[data-slot="team-change-chips"] button[data-change="' + key + '"]',
-  );
-
 const changeRow = (el: HTMLElement, key: string): HTMLElement =>
   el.querySelector<HTMLElement>(
     'li[data-slot="team-change-entry"][data-change="' + key + '"]',
   )!;
 
-const blockRow = (el: HTMLElement, id: string): HTMLElement =>
-  el.querySelector<HTMLElement>('li[data-block="' + id + '"]')!;
-
-const foldOf = (el: HTMLElement, section: string): HTMLButtonElement | null =>
-  el.querySelector<HTMLButtonElement>(
-    '[data-slot="' + section + '"] button[data-slot="show-all"]',
-  );
-
 describe('a card that sets a picture', () => {
-  const SAVED_ID = `${'d'.repeat(64)}.png`;
   const load = vi.fn(async (id: string) => `data:image/jpeg;base64,${id}`);
   const uploadCrop = vi.fn<AvatarCropUploader>();
   const onRespond = vi.fn();
@@ -185,10 +155,6 @@ describe('a card that sets a picture', () => {
   };
   const approve = (el: HTMLElement): HTMLButtonElement =>
     buttonNamed(el, 'Approve')!;
-  const portraitSrc = (el: HTMLElement): string | null | undefined =>
-    el
-      .querySelector('[data-slot="team-proposed-portrait"] img')
-      ?.getAttribute('src');
 
   beforeEach(() => {
     load.mockClear();
@@ -278,6 +244,26 @@ describe('a card that sets a picture', () => {
 });
 
 describe('TeamProposalCard', () => {
+  it('draws the team card for a row recorded before the rename as propose_workflow', () => {
+    const { team, diff, ...rest } = REPLACE_TO_AUTO_PROPOSAL as {
+      team: unknown;
+      diff: { teamFields: unknown };
+    } & Record<string, unknown>;
+    const { teamFields, ...ownDiff } = diff;
+    const el = render(
+      card({
+        toolName: 'propose_workflow',
+        input: {
+          ...rest,
+          workflow: team,
+          diff: { ...ownDiff, workflowFields: teamFields },
+        },
+      }),
+    );
+
+    expect(proposalCard(el)).not.toBeNull();
+  });
+
   it('names the CLI profile of a new team’s members and of their pools, and none for the default one', () => {
     const base = RECORDED_NEW_PROPOSAL as {
       team: { members: Record<string, unknown>[] };
@@ -811,8 +797,7 @@ describe('TeamProposalCard', () => {
       expect(el.textContent).not.toContain('Sending…');
       expect(verdictOf(el).textContent).toContain('Saved as “review-pair”');
     });
-
- });
+  });
 });
 
 describe('run_team cards', () => {

@@ -4,12 +4,7 @@ import type { Root } from 'react-dom/client';
 import { describe, expect, it } from 'vitest';
 
 import { mountRoots } from '../__tests__/mount-into-document';
-import {
-  formatMemory,
-  formatShare,
-  ProcessFigureCells,
-  ShareStack,
-} from './process-figures';
+import { formatMemory, formatShare, ShareStack } from './process-figures';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

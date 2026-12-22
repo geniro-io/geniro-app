@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { withSynonymProperties } from '../../../utils/tool-arg-synonyms';
 import type { McpListContext, McpTool, McpToolListing } from '../mcp.types';
-import { apiIndex, describeFunction, offeredFunctions } from './api-catalog';
-import { SCRIPT_RESULT_FORMAT } from './script-result';
+import { apiIndex, offeredFunctions } from './api-catalog';
 
 const context: McpListContext = {
   runId: 'run-1',

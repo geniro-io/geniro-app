@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { stubFocusVisible } from '../__tests__/stub-focus-visible';
 import { HoverPopover } from './hover-popover';
 import { POPOVER_PANEL_SELECTOR } from './ui/popover';
 
@@ -63,13 +62,6 @@ function hoverIn(slot: string): void {
   });
 }
 
-function hoverOut(slot: string): void {
-  act(() => {
-    wrapper(slot).dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
-    vi.advanceTimersByTime(5_000);
-  });
-}
-
 describe('HoverPopover — a panel pinned by a press', () => {
   it('opens a hover panel when nothing is pinned', () => {
     hoverIn('first');
@@ -101,5 +93,4 @@ describe('HoverPopover — a panel pinned by a press', () => {
 
     expect(openPanels()).toEqual(['Second panel']);
   });
-
 });

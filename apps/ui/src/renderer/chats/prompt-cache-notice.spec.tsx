@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useSecondNow } from '../components/use-second-tick';
 import { PromptCacheNotice } from './prompt-cache-notice';
 
 const NOW = Date.parse('2026-10-09T10:00:00.000Z');

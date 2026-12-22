@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 
 import type { AgentTurnInput } from '../adapters/adapter.types';
 import {
-  deferredMcpChangeNote,
   endedCommandsNote,
   isSlashCommand,
   stoppedCommandsNote,

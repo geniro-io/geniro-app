@@ -72,7 +72,6 @@ describe('ChartCard', () => {
       [...many.querySelectorAll('li')].map((li) => li.textContent),
     ).toEqual(['unit', 'integration']);
   });
-
 });
 
 describe('ChartCard plot', () => {
@@ -182,9 +181,6 @@ describe('ChartCard plot box', () => {
     (globalThis as { ResizeObserver?: unknown }).ResizeObserver = realObserver;
     report = null;
   });
-
-  const plotBox = (card: HTMLElement): HTMLElement =>
-    card.querySelector<HTMLElement>('[style*="height: 140px"]')!;
 
   it('draws the plot at the width the box is measured at, and follows it when the card narrows', () => {
     const card = draw(chart({ kind: 'bar' }));

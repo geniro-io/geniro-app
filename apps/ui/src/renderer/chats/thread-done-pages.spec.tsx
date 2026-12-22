@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import { stubResizeObserver } from '../__tests__/stub-resize-observer';
-import { CardLayoutProvider } from '../components/transcript-card';
 import { ThreadDonePages } from './thread-done-pages';
 import {
   ThreadContextReaderContext,

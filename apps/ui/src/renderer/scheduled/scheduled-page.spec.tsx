@@ -25,7 +25,7 @@ import { MorePage } from '../components/more-page';
 import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useScheduleNotifications } from '../notifications/use-schedule-notifications';
-import { attentionCount, formatWhen } from './schedule-model';
+import { attentionCount } from './schedule-model';
 import { Scheduled } from './Scheduled';
 import { useSchedules } from './use-schedules';
 
@@ -384,6 +384,26 @@ describe('the Scheduled list', () => {
     });
   });
 
+  it('marks a row whose last run failed', async () => {
+    api.listSchedules.mockResolvedValue({
+      schedules: [
+        aSchedule({
+          lastRun: {
+            fireId: 'f1',
+            runId: 'run-1',
+            state: ScheduleFireState.Failed,
+            at: '2026-03-02T09:00:00.000Z',
+          },
+        }),
+      ],
+    });
+    const el = await mount();
+    const row = rowNamed(el, 'Dependency check');
+
+    expect(row.textContent).toContain('Last run failed');
+    expect(row.textContent).toContain('Failed');
+  });
+
   it('counts the schedules that need attention', () => {
     expect(
       attentionCount([
@@ -499,7 +519,6 @@ describe('Run now and Pause', () => {
       updateScheduleDto: { enabled: false },
     });
   });
-
 });
 
 describe('Run now while a run is at work', () => {
@@ -610,7 +629,6 @@ describe('Run now while a run is at work', () => {
     expect(markOf(held!)).toBe('Running');
     expect(markOf(earlier!)).toBe('Completed');
   });
-
 });
 
 describe('the editor', () => {

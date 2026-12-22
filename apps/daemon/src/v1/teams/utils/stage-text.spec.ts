@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import type { StageProgress } from '../../agents/chat.types';
 import { member } from '../__tests__/team-builders';
 import type { TeamStage } from '../teams.types';
-import { foldStages } from './stage-fold';
-import { moveReply, stageMapPrompt } from './stage-text';
+import { stageMapPrompt } from './stage-text';
 
 const MEMBERS = [
   member('ada', { name: 'Ada' }),
@@ -32,18 +30,6 @@ const STAGES: TeamStage[] = [
   { id: 'ship', title: 'Ship', goal: 'shipped' },
 ];
 
-function onBuild(summary = 'planned it'): StageProgress {
-  return foldStages(STAGES, [
-    {
-      action: 'complete',
-      stageId: 'plan',
-      text: summary,
-      by: { kind: 'agent', nodeId: 'ada' },
-      at: '2026-11-01T10:00:00.000Z',
-    },
-  ]);
-}
-
 describe('stageMapPrompt', () => {
   it('names each stage’s responsible members, marking none as a lead', () => {
     const map = stageMapPrompt(STAGES, MEMBERS);
@@ -52,4 +38,3 @@ describe('stageMapPrompt', () => {
     expect(map).not.toContain("each stage's lead owns it end to end");
   });
 });
-

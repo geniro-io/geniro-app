@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import type { TeamMember } from '../teams.types';
 import {
   cliSettingsChanged,
-  memberSettingsNotice,
   poolMemberPicked,
   readMemberAccount,
   sessionMoveOf,

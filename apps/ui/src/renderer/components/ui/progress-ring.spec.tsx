@@ -22,5 +22,4 @@ describe('ProgressRing', () => {
     const full = render(<ProgressRing fraction={1} label="full" />);
     expect(arcLength(half)).toBeCloseTo(arcLength(full) / 2);
   });
-
 });

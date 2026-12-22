@@ -19,5 +19,4 @@ describe('what the reader saw, measured once the scroll settles', () => {
     vi.advanceTimersByTime(1);
     expect(measure).toHaveBeenCalledTimes(1);
   });
-
 });

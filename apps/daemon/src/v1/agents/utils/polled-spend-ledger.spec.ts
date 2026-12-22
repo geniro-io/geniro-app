@@ -217,6 +217,16 @@ describe('readPolledSpendLedger', () => {
     expect(older).not.toHaveProperty('accounts');
   });
 
+  it('reads an entry whose accounts are not a list of directories as never priced', () => {
+    for (const accounts of ['"/a"', '[]', '[1]']) {
+      expect(
+        readPolledSpendLedger(
+          `{"conv":{"settled":{},"settledThroughMs":1,"open":{},"accounts":${accounts}}}`,
+        ).size,
+      ).toBe(0);
+    }
+  });
+
   it('writes null for an empty ledger', () => {
     expect(writePolledSpendLedger(new Map())).toBeNull();
   });

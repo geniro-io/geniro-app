@@ -3,12 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  needSetupLabel,
-  ProblemBanner,
-  type TeamProblem,
-  WarningPill,
-} from './warning-pill';
+import { ProblemBanner, type TeamProblem, WarningPill } from './warning-pill';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }

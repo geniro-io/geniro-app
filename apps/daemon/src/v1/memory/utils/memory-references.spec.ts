@@ -8,12 +8,12 @@ import {
 } from './memory-references';
 
 describe('statesRule', () => {
-  it.each([
-    ['You must not push to main.'],
-    ['Нельзя коммитить секреты.'],
-  ])('reads a limit in %j', (body) => {
-    expect(statesRule('Rule', body)).toBe(true);
-  });
+  it.each([['You must not push to main.'], ['Нельзя коммитить секреты.']])(
+    'reads a limit in %j',
+    (body) => {
+      expect(statesRule('Rule', body)).toBe(true);
+    },
+  );
 
   it('reads a limit in the title too', () => {
     expect(statesRule('Never restart colima', 'Shared daemon.')).toBe(true);

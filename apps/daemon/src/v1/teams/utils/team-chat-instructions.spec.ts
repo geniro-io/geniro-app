@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  BUILDER_CHAT_ANALYSED_RUNS,
-  HOST_ANALYZED_THREAD_TOOL,
-  HOST_PROPOSE_TEAM_TOOL,
-  HOST_READ_TEAMS_TOOL,
-  HOST_RECOMMENDATIONS_TOOL,
-  HOST_TEAM_CHANGE_TOOL,
-} from '../../agents/chat.types';
-import { ApprovalModeSchema } from '../teams.types';
+import { HOST_PROPOSE_TEAM_TOOL } from '../../agents/chat.types';
 import { composeTeamChatInstructions } from './team-chat-instructions';
 
 const LIBRARY = '/Users/x/Library/Application Support/Geniro/teams';

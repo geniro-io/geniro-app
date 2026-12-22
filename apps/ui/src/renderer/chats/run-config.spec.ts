@@ -168,6 +168,18 @@ describe('applyRunConfig', () => {
     expect(applied?.cwd).toBe('/Users/dev/geniro-app');
   });
 
+  it('flags a team so the caller does not write the per-CLI choices', () => {
+    // The flag is the whole guard against a real data loss: `agentKind` is
+    // `claude` for a team, and the composer's model/effort setters PERSIST,
+    // so writing the nulls below through them deletes the user's own remembered
+    // claude model. A CLI configuration that merely names no model is the
+    // opposite case and must stay writable.
+    expect(applyRunConfig(config({ target: 'team:ship-it' }))?.isTeam).toBe(
+      true,
+    );
+    expect(applyRunConfig(config({ target: 'claude' }))?.isTeam).toBe(false);
+  });
+
   it('carries projectId for a chat and a team, and reads an entry saved before it as none', () => {
     expect(applyRunConfig(config({ projectId: 'p-billing' }))?.projectId).toBe(
       'p-billing',

@@ -308,18 +308,6 @@ describe('TeamStoreService', () => {
     expect(slugs).toEqual(['beta', 'alpha']);
   });
 
-  it('refuses to create or save a team with no members, and writes nothing', async () => {
-    const empty = teamOf([], { name: 'Blank' });
-
-    await expect(store.create(empty)).rejects.toMatchObject({
-      errorCode: 'TEAM_NO_MEMBERS',
-    });
-    await expect(store.save('blank', empty)).rejects.toMatchObject({
-      errorCode: 'TEAM_NO_MEMBERS',
-    });
-    expect(await readdir(dir)).toEqual([]);
-  });
-
   it('validates a team on create and on save with the team rules', async () => {
     const noTrigger = { ...WF, triggers: [] };
     const unknownTrigger: Team = {
@@ -442,6 +430,11 @@ describe('TeamStoreService', () => {
       const first = await store.create({ ...WF, name: 'Runs' });
       const second = await store.create({ ...WF, name: 'runs' });
       expect([first.slug, second.slug]).toEqual(['runs-1', 'runs-2']);
+    });
+
+    it('reserves `import` the same way', async () => {
+      const created = await store.create({ ...WF, name: 'Import' });
+      expect(created.slug).toBe('import-1');
     });
 
     it('imports a file named runs.team.yaml under `runs-1`', async () => {

@@ -157,6 +157,21 @@ describe('buildArtifactFile', () => {
     }
   });
 
+  it('states the SAME layer order the daemon’s page runtime does', () => {
+    // A twin: the saved file's block comes first, so its order statement is
+    // the one the document gets, and a different one would re-rank the kit
+    // against Tailwind in the file alone.
+    const source = readFileSync(
+      join(
+        __dirname,
+        '../../../../daemon/src/v1/agents/utils/artifact-runtime.ts',
+      ),
+      'utf8',
+    );
+    const daemon = /ARTIFACT_LAYER_ORDER\s*=\s*'([^']+)'/.exec(source)?.[1];
+    expect(daemon).toBe(ARTIFACT_LAYER_ORDER);
+  });
+
   it('puts the block in the head AHEAD of the page’s own styles, so they win', async () => {
     // It is a BASE: a page that sets its own background or its own
     // `--geniro-*` values must keep them, and between two rules of one
@@ -224,6 +239,33 @@ describe('buildArtifactFile', () => {
     ).toBeTruthy();
   });
 
+  it('declares the UTF-8 it is written in, first', async () => {
+    // A browser looks for the charset only in the first bytes of a file, and
+    // the blocks above push the page's own declaration further in. Main writes
+    // the file as UTF-8 whatever the page claimed, so that is what is declared
+    // — once, since a second, older declaration would contradict it.
+    const file = await buildArtifactFile(
+      'http://127.0.0.1:1/x',
+      serves(
+        '<html><head><title>t</title><meta charset="windows-1251"></head><body>Привет</body></html>',
+      ),
+    );
+
+    const head = parse(file).head;
+    expect(head.firstElementChild?.getAttribute('charset')).toBe('utf-8');
+    expect(head.querySelectorAll('meta[charset]')).toHaveLength(1);
+    expect(file).toContain('Привет');
+  });
+
+  it('is a standards-mode document', async () => {
+    const file = await buildArtifactFile(
+      'http://127.0.0.1:1/x',
+      serves('<p>a bare fragment</p>'),
+    );
+
+    expect(file.startsWith('<!DOCTYPE html>')).toBe(true);
+  });
+
   it('PREPENDS the block to a document with no head at all', async () => {
     // An agent may write a bare fragment. A custom property has to be declared
     // for `var()` to resolve it, so the block cannot simply be dropped.
@@ -235,6 +277,18 @@ describe('buildArtifactFile', () => {
     expect(file.indexOf('data-geniro="theme"')).toBeLessThan(
       file.indexOf('<p>a bare fragment</p>'),
     );
+  });
+
+  it('keeps the agent’s own markup and script text as written', async () => {
+    // Re-serialized rather than spliced, so the promise is the CONTENT: a
+    // script's text is never escaped or re-encoded on its way through.
+    const script = "if (a < b && c > d) { el.innerHTML = '<b>&amp;</b>'; }";
+    const page = `<html><head><title>t</title></head><body><p class="k">exactly this</p><script>${script}</script></body></html>`;
+
+    const file = await buildArtifactFile('http://127.0.0.1:1/x', serves(page));
+
+    expect(file).toContain('<p class="k">exactly this</p>');
+    expect(file).toContain(`<script>${script}</script>`);
   });
 
   it('throws rather than saving a refusal as though it were the page', async () => {

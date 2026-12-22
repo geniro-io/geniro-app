@@ -38,6 +38,14 @@ describe('POST /v1/teams/runs/:runId/actions/:seq/press|dismiss', () => {
       ['run-w', 4, 'c2', 'desktop'],
     ]);
   });
+
+  it('records a dismissal through the gateway as remote', async () => {
+    const { controller, actions } = actionController();
+
+    await controller.dismissAction('run-w', 4, { 'x-geniro-via': 'remote' });
+
+    expect(actions.dismiss).toHaveBeenCalledWith('run-w', 4, 'remote');
+  });
 });
 
 describe('PUT /v1/teams/runs/:runId/members/:memberId/pool-member', () => {

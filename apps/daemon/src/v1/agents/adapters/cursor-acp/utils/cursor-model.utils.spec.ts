@@ -90,6 +90,25 @@ describe('cursorModelSelection', () => {
     ]);
   });
 
+  it('carries a window with no model, for a run on the CLI default', () => {
+    // The ordinary case for a chat left on "default model": the seeded profile
+    // still has a current model, and its `context` option is set on that.
+    expect(cursorModelSelection(null, null, '1m')).toEqual({
+      model: null,
+      parameters: [{ id: 'context', value: '1m' }],
+    });
+  });
+
+  it('adds nothing when the turn names no window', () => {
+    expect(cursorModelSelection('claude-opus-5', null, null)).toEqual({
+      model: 'claude-opus-5',
+      parameters: [],
+    });
+    expect(cursorModelSelection('claude-opus-5', null, '  ')).toEqual({
+      model: 'claude-opus-5',
+      parameters: [],
+    });
+  });
 });
 
 describe('cursorModelSelection — the other model parameters', () => {

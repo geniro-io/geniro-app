@@ -87,7 +87,6 @@ describe('inScope with an activity window', () => {
       expect(inScope(active('b', outside), scope, window)).toBe(false);
     },
   );
-
 });
 
 describe('olderPageQuery', () => {

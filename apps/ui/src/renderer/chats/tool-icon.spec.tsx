@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { TOOL_OPERATION_META, toolRowAccent } from './tool-icon';
-import type { ToolOperation } from './tool-kind';
+import { toolRowAccent } from './tool-icon';
 
 /**
  * The ROW stripe, a different question from the glyph: the glyph says WHICH
@@ -16,5 +15,4 @@ describe('toolRowAccent', () => {
       toolRowAccent({ name: 'Read' }),
     );
   });
-
 });

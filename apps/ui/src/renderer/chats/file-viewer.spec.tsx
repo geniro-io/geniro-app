@@ -124,6 +124,19 @@ describe('FileViewerDialog — text', () => {
     expect(lines[0]?.lastElementChild?.textContent).toBe('# Report');
   });
 
+  it('draws an HTML file as its source, never as a page', async () => {
+    await open('/repo/page.html', () =>
+      Promise.resolve(
+        answer({
+          path: '/repo/page.html',
+          text: '<script>window.ran = true</script>\n',
+        }),
+      ),
+    );
+
+    expect(slot('file-source')?.textContent).toContain('<script>');
+    expect(document.querySelector('script')).toBeNull();
+  });
 });
 
 describe('FileViewerDialog — what is not shown at once', () => {
@@ -359,6 +372,18 @@ describe('FileViewerDialog — what is never shown, and pictures the image route
     }
   });
 
+  it('marks hidden and bidi characters in the source', async () => {
+    await open('/repo/check.ts', () =>
+      Promise.resolve(
+        answer({ path: '/repo/check.ts', text: 'const ok = "\u202Eevil";\n' }),
+      ),
+    );
+
+    expect(
+      slot('file-source')?.querySelector('[data-hidden-char]')?.textContent,
+    ).toBe('<U+202E>');
+    expect(slot('file-source')?.textContent).not.toContain('\u202E');
+  });
 });
 
 describe('FileViewerDialog — actions by client', () => {

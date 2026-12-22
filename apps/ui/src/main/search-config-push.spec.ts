@@ -44,6 +44,19 @@ describe('searchConfigOf', () => {
     ).toBe(false);
   });
 
+  it('is off while the switch is off, even with a model ready', () => {
+    expect(
+      searchConfigOf({
+        switchOn: false,
+        sources: ALL_SOURCES,
+        chatWindowDays: null,
+        model: MODEL,
+        pendingModel: null,
+        onBattery: false,
+      }).enabled,
+    ).toBe(false);
+  });
+
   it('is on when the switch is on and a model is ready, and sends each model as id, revision, dir and dim', () => {
     const pending: ReadyModel = {
       ...MODEL,

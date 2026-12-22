@@ -99,6 +99,13 @@ describe('useAutosave', () => {
     expect(state()).toBe('idle');
   });
 
+  it('stays silent before a team is open (no baseline snapshot)', async () => {
+    const save = vi.fn().mockResolvedValue(true);
+    render({ save, savedSnapshot: null });
+    await tick();
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it('writes nothing while disabled — a delete must not be undone by a queued save', async () => {
     const save = vi.fn().mockResolvedValue(true);
     render({ save, enabled: false });

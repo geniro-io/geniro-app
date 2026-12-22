@@ -225,6 +225,47 @@ describe('StatsService — what the threads did (in-memory sqlite)', () => {
       });
     });
 
+    it('adds nothing for a fall back, and flags a day and the period partial when a measurement was a lower bound', async () => {
+      await activityDao.insertLineSnapshot({
+        runId: 'run-c',
+        lineKey: null,
+        occurredAt: day(10, 9),
+        linesAdded: 30,
+        linesRemoved: 0,
+        partial: true,
+      });
+      await activityDao.insertLineSnapshot({
+        runId: 'run-c',
+        lineKey: null,
+        occurredAt: day(11, 9),
+        linesAdded: 20,
+        linesRemoved: 0,
+        partial: false,
+      });
+      await activityDao.insertLineSnapshot({
+        runId: 'run-c',
+        lineKey: null,
+        occurredAt: day(11, 15),
+        linesAdded: 36,
+        linesRemoved: 0,
+        partial: false,
+      });
+
+      const stats = await service.usage(range(10, 12).from, range(10, 12).to);
+
+      // 30, then nothing for the fall back to 20, then 6 past the highest total, 30.
+      expect(stats.activity).toMatchObject({
+        linesAdded: 36,
+        linesPartial: true,
+      });
+      const byDate = new Map(stats.days.map((row) => [row.date, row.activity]));
+      expect(byDate.get('2026-08-10')).toMatchObject({ linesPartial: true });
+      expect(byDate.get('2026-08-11')).toMatchObject({
+        linesAdded: 6,
+        linesPartial: false,
+      });
+    });
+
     it('counts a thread created before the ledger’s first recorded turn, in the default range', async () => {
       // A thread is recorded when it is created, which can be before its first turn. With
       // no lower bound given, the range starts at the ledger's earliest row of either kind.

@@ -13,13 +13,11 @@ import {
   ATTENTION_CHIP_CLASS,
   ATTENTION_CHIP_HOVER_CLASS,
 } from '../components/attention-chip';
-import { pushEscapeLayer } from '../components/ui/escape-layers';
 import type * as componentsUiSelectModule from '../components/ui/select';
 import type * as daemonApiModule from '../daemon-api';
 import type { DaemonClient, RunStatusEvent } from '../daemon-client';
 import { CommandCenter } from './CommandCenter';
 import type { GraphViewProps } from './graph-view';
-import { CORNER_Z } from './layers';
 import { ThreadCard } from './thread-card';
 import type { ThreadCardChatProps } from './thread-card-chat';
 import type * as useOpenRequestsModule from './use-open-requests';
@@ -506,7 +504,6 @@ describe('CommandCenter — showing a thread on the canvas', () => {
   });
 });
 
-
 describe('CommandCenter — a thread opened from the manager’s window', () => {
   const managerWindow = (): HTMLElement =>
     container.querySelector<HTMLElement>('[data-slot="command-center-chat"]')!;
@@ -702,12 +699,6 @@ describe('CommandCenter — a thread opened from the manager’s window', () => 
     ).toBeNull();
   });
 
-  function outsideButton(): HTMLButtonElement {
-    const button = document.createElement('button');
-    document.body.appendChild(button);
-    outsideButtons.push(button);
-    return button;
-  }
   const outsideButtons: HTMLButtonElement[] = [];
   afterEach(() => {
     for (const button of outsideButtons.splice(0)) {
@@ -935,24 +926,12 @@ describe('CommandCenter — where an Inbox card takes its thread', () => {
   ): Promise<void> => {
     clickOn(card.querySelector(`[data-slot="${cardSlot}-new-popup"]`));
   };
-  const twWindowOf = (runId: string): HTMLElement | null =>
-    container.querySelector<HTMLElement>(
-      '[data-slot="command-center-thread-window"][aria-label="Thread ' +
-        runId +
-        '"]',
-    );
   const twTitles = (): (string | null)[] =>
     [
       ...container.querySelectorAll<HTMLElement>(
         '[data-slot="command-center-thread-window"]',
       ),
     ].map((window) => window.getAttribute('aria-label'));
-  const twZ = (runId: string): number =>
-    Number(
-      twWindowOf(runId)!.closest<HTMLElement>(
-        '[data-slot="command-center-thread-window-bounds"]',
-      )!.style.zIndex,
-    );
 
   beforeEach(() => {
     fakes.board = boardOf([
@@ -1236,7 +1215,6 @@ describe('CommandCenter — the Inbox in the manager chat’s head on a phone', 
     expect(answer.mock.calls[0]![0]).toMatchObject({ runId: 'run-a' });
   });
 });
-
 
 describe('CommandCenter — the places nodes were moved to', () => {
   it('hands the graph the places this device keeps, and forgets those of threads that left the board', async () => {
@@ -1836,7 +1814,6 @@ describe('CommandCenter — the count of unresolved notifications on the chat bu
     );
   });
 });
-
 
 describe('CommandCenter — its notices and the phone’s Command tab', () => {
   const chatBounds = (): HTMLElement =>

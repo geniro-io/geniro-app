@@ -1329,6 +1329,7 @@ describe('AgentSessionRegistry — a finished card’s close', () => {
 describe('AgentSessionRegistry — telling that a run went unused', () => {
   it.each([
     ['a chat or card run', 'run-1'],
+    ['a team member', nodeSessionKey('run-1', 'qa')],
     ['a team callee conversation', callSessionKey('run-1', 'call-1')],
   ])(
     'tells the run once %s closed for going unused has exited',
@@ -1833,6 +1834,7 @@ describe('AgentSessionRegistry.subagentRecoveryBlocked', () => {
   it.each([
     ['the run’s own session', 'run-1'],
     ['only a call session of the same run', callSessionKey('run-1', 'call-1')],
+    ['only a node session of the same run', nodeSessionKey('run-1', 'manager')],
   ])('is true when %s is running that delegate’s command', (_where, key) => {
     const { registry } = blockedSession(key);
 

@@ -39,6 +39,15 @@ describe('readBrowserScreenshot', () => {
     });
   });
 
+  it('has no path while the call is still running', () => {
+    expect(readBrowserScreenshot(pair({ tab: 't1' }, null))).toEqual({
+      tab: 't1',
+      path: null,
+      note: null,
+      failed: false,
+    });
+  });
+
   it('carries a refusal as the note, with no path', () => {
     const read = readBrowserScreenshot(
       pair(

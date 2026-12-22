@@ -480,7 +480,6 @@ describe('ActionCard', () => {
     expect(status(container)).toBeNull();
     expect(container.querySelector('[data-slot="action-chip"]')).toBeNull();
   });
-
   it('gives the card button a 44px press target on a touch screen and lets a long label truncate', () => {
     const container = render(entry(5), { actions: [live(5)] });
 

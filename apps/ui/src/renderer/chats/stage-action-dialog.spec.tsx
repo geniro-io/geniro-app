@@ -3,12 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  isBusyButton,
-  isHeldButton,
-  isHeldClose,
-  unsettled,
-} from '../__tests__/busy-button';
+import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   MoveTeamRunStageDto,
@@ -26,7 +21,6 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
@@ -81,7 +75,7 @@ function mount({
   rerender: (progress: StageProgress) => void;
   show: (request: StageActionRequest | null) => void;
 } {
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   let shown = request;
   const drawFor = (
     next: StageProgress,
@@ -340,5 +334,4 @@ describe('StageActionDialog', () => {
     );
     expect(el.querySelector('[role="dialog"]')).not.toBeNull();
   });
-
 });

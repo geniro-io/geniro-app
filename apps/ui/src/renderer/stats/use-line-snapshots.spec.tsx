@@ -342,6 +342,38 @@ describe('useLineSnapshots', () => {
     ]);
   });
 
+  it('posts nothing when even the replacement baseline cannot be measured from', async () => {
+    getChangesTotals.mockResolvedValue({ baseUnreachable: true });
+    await mount([THREAD]);
+
+    await turnEnds('run-a');
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(resolveLineBaseline).toHaveBeenCalledTimes(2);
+    expect(recordLineSnapshot).not.toHaveBeenCalled();
+  });
+
+  it('posts one total for a repository whose threads work in different folders of it', async () => {
+    // Both folders read the same repository root, so the second read is the same series
+    // and an unchanged total is not posted again.
+    getChangesTotals.mockResolvedValue({
+      linesAdded: 9,
+      linesRemoved: 1,
+      partial: false,
+    });
+    await mount([THREAD, { id: 'run-b', cwd: '/work/lib' }]);
+
+    await turnEnds('run-a');
+    await elapse(MEASURE_DEBOUNCE_MS);
+    await turnEnds('run-b');
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(getChangesTotals).toHaveBeenCalledTimes(2);
+    expect(postedBodies()).toEqual([
+      expect.objectContaining({ runId: 'run-a', root: REPO }),
+    ]);
+  });
+
   it('asks the folder’s other threads for a baseline when the newest cannot set one', async () => {
     // A thread with no start commit cannot set a baseline. Its turn ending last must not
     // leave the other thread's work unposted until that thread's next turn.
@@ -392,6 +424,19 @@ describe('useLineSnapshots', () => {
     });
     await elapse(MEASURE_DEBOUNCE_MS);
     expect(recordLineSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts nothing when the totals cannot be read, never a zero', async () => {
+    // Null is "could not be measured" — the commit is gone, the folder moved.
+    // Posting it as zero would say the thread changed nothing.
+    getChangesTotals.mockResolvedValue(null);
+    await mount([THREAD]);
+
+    await turnEnds('run-a');
+    await elapse(MEASURE_DEBOUNCE_MS);
+
+    expect(getChangesTotals).toHaveBeenCalledTimes(1);
+    expect(recordLineSnapshot).not.toHaveBeenCalled();
   });
 
   it('measures nothing from a remote device, where the Mac’s own window does', async () => {

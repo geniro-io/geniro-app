@@ -72,11 +72,6 @@ describe('DiffView', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  const signsOf = (): string =>
-    [...container.querySelectorAll('[data-slot="diff"] > div')]
-      .map((row) => row.textContent?.[0])
-      .join('');
-
   it('starts capped again when the texts change after Show all', () => {
     const created = (length: number): string =>
       Array.from({ length }, (_, index) => `line ${index}`).join('\n');
@@ -91,7 +86,6 @@ describe('DiffView', () => {
       DIFF_ROW_LIMIT,
     );
   });
-
 });
 
 describe('diffRows', () => {
@@ -176,6 +170,21 @@ describe('editDiffOf', () => {
     });
   });
 
+  it('reads a project-instructions card, and one for a project with none yet as additions', () => {
+    expect(
+      editDiffOf('save_project_instructions', {
+        old_string: 'Use pnpm.',
+        new_string: 'Use pnpm. Run pnpm test:unit.',
+      }),
+    ).toEqual({
+      oldText: 'Use pnpm.',
+      newText: 'Use pnpm. Run pnpm test:unit.',
+    });
+    expect(
+      editDiffOf('save_project_instructions', { new_string: 'Use pnpm.' }),
+    ).toEqual({ oldText: null, newText: 'Use pnpm.' });
+  });
+
   it('KEEPS refusing an Edit with no old_string — that is a malformed call', () => {
     // The optional-old_string arm belongs to the proposal alone. Letting Edit
     // through it would draw a malformed edit as a confident file creation.
@@ -210,7 +219,6 @@ describe('DiffView — changed words, row limit and line counts', () => {
     );
     expect(container.querySelectorAll('[data-changed]')).toHaveLength(0);
   });
-
 });
 
 describe('diffLineCounts', () => {

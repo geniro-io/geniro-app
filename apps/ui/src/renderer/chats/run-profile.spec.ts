@@ -21,7 +21,6 @@ describe('effectiveConfigDir', () => {
       }),
     ).toBe('/profiles/personal');
   });
-
 });
 
 describe('accountConfigDir', () => {
@@ -46,5 +45,4 @@ describe('accountConfigDir', () => {
       accountConfigDir({ configDir: '/profiles/personal', configDirPin: null }),
     ).toBe('/profiles/personal');
   });
-
 });

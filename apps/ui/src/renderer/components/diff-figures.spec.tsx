@@ -63,5 +63,4 @@ describe('DiffFigures', () => {
     expect(added?.textContent).toBe('');
     expect(removed?.textContent).toBe('−4');
   });
-
 });

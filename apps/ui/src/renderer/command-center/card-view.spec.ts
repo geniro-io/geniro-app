@@ -15,7 +15,6 @@ import {
   isWorkingThread,
   MANAGER_TITLE,
   orderByAttention,
-  sameStringMap,
   sameThreadIdentities,
   statusTextOf,
   threadCardViewOf,
@@ -126,7 +125,6 @@ describe('attentionOf', () => {
     );
   });
 });
-
 
 describe('ATTENTION_ORDER', () => {
   it('gives a monitor or a command no band of its own: both wait under Working', () => {
@@ -301,7 +299,6 @@ describe('threadCardViewOf — a run live in the working column', () => {
     expect(viewOf({ monitorsOpen: 2 }).statusText).toBe('On 2 monitors');
   });
 });
-
 
 describe('threadCardViewOf — a flag standing', () => {
   const FLAG = {
@@ -629,5 +626,3 @@ describe('sameThreadIdentities', () => {
     ).toBe(false);
   });
 });
-
-

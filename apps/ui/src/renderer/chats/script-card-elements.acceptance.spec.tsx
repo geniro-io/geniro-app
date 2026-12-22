@@ -593,28 +593,6 @@ describe('C8 — a stage change with no scriptCallId draws in the flow after the
   });
 });
 
-/** A script of twelve calls, its first a milestone: the eight-row cut and the Show N more of C5. */
-function twelveCallScript(id: string): ChatItem[] {
-  const names = [
-    'milestone',
-    ...Array.from({ length: 11 }, () => 'list_tasks'),
-  ];
-  const items: ChatItem[] = [executeCall(id, names)];
-  items.push(
-    innerCall(id, id + '#1', 'milestone', { kind: 'progress', text: 'Start' }),
-    milestoneRow(id + '#1', 'Start'),
-    innerResult(id, id + '#1', '{"ok":true}'),
-  );
-  for (let n = 2; n <= 12; n += 1) {
-    items.push(
-      innerCall(id, id + '#' + n, 'list_tasks', {}),
-      innerResult(id, id + '#' + n, '[]'),
-    );
-  }
-  items.push(executeResult(id, 12));
-  return items;
-}
-
 describe('C4-memory — a card keeps its fold and its Show N more in its own thread', () => {
   it('stays folded when its thread is drawn again, and another thread still draws it open', () => {
     const items = [

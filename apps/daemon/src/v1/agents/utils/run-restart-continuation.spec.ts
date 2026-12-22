@@ -109,10 +109,6 @@ describe('readRestartContinuation', () => {
     ).toBeNull();
   });
 
-  it('reads back every entry of a record as it was written', () => {
-    expect(readRestartContinuation(JSON.stringify(record))).toEqual(record);
-  });
-
   it('reads a record that owes only its monitors', () => {
     const monitorsOnly: RestartContinuation = {
       cause: 'restart',

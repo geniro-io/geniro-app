@@ -34,7 +34,6 @@ vi.mock('./task-property-chips', async (importOriginal) => {
 
 import { mountRoots } from '../__tests__/mount-into-document';
 import { aTask } from './__tests__/fixtures';
-import { NewTaskDialog } from './new-task-dialog';
 import { TaskDetail } from './task-detail';
 
 (

@@ -190,11 +190,6 @@ async function type(
   });
 }
 
-const menuLabels = (): (string | null)[] =>
-  [...document.querySelectorAll('[role="menuitem"], [role="option"]')].map(
-    (item) => item.textContent,
-  );
-
 async function pressTab(el: ParentNode, name: string): Promise<void> {
   const found = [...el.querySelectorAll<HTMLElement>('[role="tab"]')].find(
     (tab) => tab.textContent?.startsWith(name),
@@ -291,11 +286,6 @@ afterEach(() => {
 });
 
 const openRoot = mountRoots();
-
-const counts = (el: HTMLElement): string[] =>
-  [...el.querySelectorAll('[data-slot="quick-filters"] button')].map(
-    (filter) => filter.textContent ?? '',
-  );
 
 describe('Knowledge — the list', () => {
   it('keeps the active list when the read of the new documents waiting fails', async () => {
@@ -570,10 +560,32 @@ describe('Knowledge — the ways in', () => {
     ).not.toBeNull();
     expect(pane(el).textContent).toContain('Proposed change');
   });
-
 });
 
 describe('Knowledge — review on the document', () => {
+  it('draws a new document raw, with its own bar and no tabs', async () => {
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ status: 'proposed', rev: 0, pending: 1 }),
+    );
+    knowledgeApi.listKnowledgeRevisions.mockResolvedValue({
+      revisions: [
+        aKnowledgeRevision({ baseRev: 0, diff: '', body: '<!-- keep -->' }),
+      ],
+    });
+    knowledgeApi.readKnowledgeRevision.mockResolvedValue(
+      aKnowledgeRevision({ baseRev: 0, diff: '', body: '<!-- keep -->' }),
+    );
+    const el = await mount({ request: { documentId: 'd1' } });
+
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-review-bar"]')?.textContent,
+    ).toContain('claude proposes a new document');
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-raw"]')?.textContent,
+    ).toBe('<!-- keep -->');
+    expect(pane(el).querySelector('[role="tab"]')).toBeNull();
+  });
+
   it('asks before approving, then approves and shows the document with its notice', async () => {
     proposeChange();
     knowledgeApi.approveKnowledgeRevision.mockResolvedValue({
@@ -646,6 +658,19 @@ describe('Knowledge — review on the document', () => {
     expect(() => button(pane(el), 'Approve')).toThrow();
   });
 
+  it('draws the whole text, not a diff, for a never-reviewed document with a waiting change', async () => {
+    proposeChange();
+    knowledgeApi.readKnowledge.mockResolvedValue(
+      aKnowledgeDocument({ pending: 1, approvedAt: null }),
+    );
+    const el = await mount({ request: { documentId: 'd1' } });
+
+    expect(pane(el).textContent).toContain('approves its whole text');
+    expect(pane(el).querySelector('[data-slot="unified-diff"]')).toBeNull();
+    expect(
+      pane(el).querySelector('[data-slot="knowledge-raw"]')?.textContent,
+    ).toBe('Tag only after CI is green and the changelog is read.');
+  });
 });
 
 describe('Knowledge — the History tab', () => {
@@ -797,6 +822,26 @@ describe('Knowledge — editing in the pane', () => {
     expect(knowledgeApi.readKnowledge).toHaveBeenCalledWith({ id: 'd2' });
   });
 
+  it('asks before a row replaces a new document after its first key', async () => {
+    const el = await mount();
+    await press(el, 'New document');
+    await type(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!,
+      'x',
+    );
+    knowledgeApi.readKnowledge.mockClear();
+    await openRow(el);
+
+    expect(dialog().textContent).toContain(
+      'Your edits to this document are lost.',
+    );
+    expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
+    await press(dialog(), 'Cancel');
+    expect(
+      pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')
+        ?.value,
+    ).toBe('x');
+  });
 });
 
 describe('Knowledge — a new document', () => {

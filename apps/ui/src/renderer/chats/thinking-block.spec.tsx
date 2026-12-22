@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRoots } from '../__tests__/mount-into-document';
 import {
   reasoningHeadings,
-  THINKING_MAX_HEIGHT_PX,
   ThinkingDisclosure,
   ThinkingScroller,
 } from './thinking-block';

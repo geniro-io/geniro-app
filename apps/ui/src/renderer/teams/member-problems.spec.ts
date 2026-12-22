@@ -95,7 +95,6 @@ describe('memberProblemsOf', () => {
       ['The github server did not connect', 'github'],
     ]);
   });
-
 });
 
 describe('memberStatusOf', () => {

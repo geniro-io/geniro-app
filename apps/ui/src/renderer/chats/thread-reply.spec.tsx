@@ -127,6 +127,16 @@ describe('Reply on a finished thread card', () => {
     expect(slot('thread-event-reply-box')).toBeNull();
   });
 
+  it('keeps the typed text as the thread draft on this device', () => {
+    act(() => root.render(card(fakeSender())));
+    openReply();
+    type('Which cache?');
+
+    expect(readReplyDraft('r-otter')).toBe('Which cache?');
+    expect(localStorage.getItem(DRAFTS_KEY)).toContain('Which cache?');
+    expect(readReplyDraft('r-other')).toBe('');
+  });
+
   it('shows the box open with the draft when the card is mounted again', () => {
     act(() => root.render(card(fakeSender())));
     openReply();
@@ -309,6 +319,24 @@ describe('Reply on a finished thread card', () => {
 
       pending.resolve();
       await flush();
+
+      expect(readReplyDraft('r-otter')).toBe('AB');
+      expect(field()?.value).toBe('AB');
+    });
+
+    it('keeps text typed while the send was on its way after the card is gone', async () => {
+      const pending = deferred();
+      const sender = fakeSender(() => pending.promise);
+      act(() => root.render(card(sender)));
+      openReply();
+      type('A');
+      key({ key: 'Enter' });
+      type('AB');
+
+      unmountCard();
+      pending.resolve();
+      await flush();
+      act(() => root.render(card(sender)));
 
       expect(readReplyDraft('r-otter')).toBe('AB');
       expect(field()?.value).toBe('AB');

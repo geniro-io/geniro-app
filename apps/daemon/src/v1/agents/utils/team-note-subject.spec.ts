@@ -37,7 +37,10 @@ describe('the subject forms the catalog shows', () => {
 describe('readTeamNoteSubject', () => {
   it.each([
     ['971', 'pr:acme/web#971'],
+    ['#971', 'pr:acme/web#971'],
+    ['pr:971', 'pr:acme/web#971'],
     ['PR #971', 'pr:acme/web#971'],
+    ['pull request 971', 'pr:acme/web#971'],
     ['pr:44', 'pr:44'],
     ['pr:acme/api#12', 'pr:acme/api#12'],
     ['acme/api#12', 'pr:acme/api#12'],
@@ -48,6 +51,7 @@ describe('readTeamNoteSubject', () => {
     ],
     ['pr:gitlab.example.com/shop/web!42', 'pr:gitlab.example.com/shop/web!42'],
     ['shop-4', 'ticket:SHOP-4'],
+    ['ticket:SHOP-4', 'ticket:SHOP-4'],
     ['Stand: checkout  fix', 'stand:checkout fix'],
     ['file:docs/Api.md', 'file:docs/Api.md'],
     ['https://example.com/report', 'page:https://example.com/report'],

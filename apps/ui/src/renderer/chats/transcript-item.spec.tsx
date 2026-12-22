@@ -30,8 +30,6 @@ import { RunOutcomesContext } from './run-outcome';
 import { signInResolverFor } from './sign-in-resolver';
 import { RunStagesContext } from './stage-change-row';
 import { StoppedBillsContext, stoppedBillsOf } from './stopped-bill';
-import { TeamNoteOpenContext } from './team-note-row';
-import { ThreadUiMemoryContext } from './thread-ui-memory';
 import {
   cardBackedRequestIds,
   CardBackedRequestsContext,
@@ -1334,6 +1332,12 @@ describe('cardBackedRequestIds', () => {
     ];
     expect([...cardBackedRequestIds(items)]).toEqual(['req-1']);
   });
+
+  it('ignores a request whose payload carries no id', () => {
+    expect([...cardBackedRequestIds([item('approval_request', {})])]).toEqual(
+      [],
+    );
+  });
 });
 
 describe('unanswerable — the daemon says a card is dead', () => {
@@ -1574,7 +1578,6 @@ describe('turn_complete — how long the turn worked', () => {
       'Interrupted \u00b7 $20.00',
     );
   });
-
 });
 
 describe('TranscriptItem — a message sent into a running turn', () => {
@@ -1774,6 +1777,12 @@ describe('errorRecovery — which cure an error row offers', () => {
     expect(errorRecovery('service-refusal', needed, retry)).toBeUndefined();
   });
 
+  it('offers retry for a failure with no recognised cure', () => {
+    expect(errorRecovery(null, needed, retry)).toMatchObject({
+      label: 'Retry',
+      onClick: retry,
+    });
+  });
 });
 
 describe('TranscriptItem — a card being WRITTEN', () => {
@@ -1982,17 +1991,6 @@ describe('TranscriptItem — team notes', () => {
     expect(text).toContain('replaces an earlier note');
     expect(text).not.toMatch(/note \d/);
     expect(text).toContain('Orders are paged by cursor.');
-  });
-
-  const teamNoteItem = (): ChatItem => ({
-    ...item('team_note', {
-      kind: 'pitfall',
-      text: 'npm ci fails here, see [the guide](https://example.com/guide).',
-      supersedes: null,
-      nodeId: 'orch',
-      conversationId: null,
-    }),
-    seq: 42,
   });
 
   it('draws nothing for a team_note row whose payload is not a note', () => {
@@ -2532,6 +2530,27 @@ describe('TranscriptItem — agent interaction rows draw event cards', () => {
     expect(card?.textContent).toContain('Epilogue');
     expect(card?.textContent).toContain('All green.');
     expect(container.querySelector('[data-role="note"]')).toBeNull();
+  });
+
+  it('draws a failed call’s told row as a Failed card', () => {
+    render(
+      <TranscriptItem
+        item={item('system', {
+          severity: 'info',
+          message:
+            'Told this agent that Epilogue finished call-2 while it was working.',
+          toldWorking: {
+            callId: 'call-2',
+            callee: 'Epilogue',
+            calleeNodeId: 'epilogue',
+            reason: 'finished',
+            status: 'failed',
+          },
+        })}
+        nodes={NODES}
+      />,
+    );
+    expect(cards()[0]?.getAttribute('data-kind')).toBe('failed');
   });
 
   it('recognises a told row recorded before the structured keys by its sentence', () => {

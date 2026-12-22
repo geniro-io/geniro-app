@@ -562,8 +562,8 @@ describe('the Worktree row', () => {
 
   it.each<[boolean | null, boolean, string]>([
     [null, true, 'Create'],
-    [null, false, 'current checkout'],
-    [false, true, 'current checkout'],
+    [null, false, 'Don’t create'],
+    [false, true, 'Don’t create'],
     [true, false, 'Create'],
   ])(
     'with the card at %s and the project at %s reads %s',

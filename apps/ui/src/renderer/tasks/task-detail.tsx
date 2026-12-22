@@ -382,7 +382,7 @@ export function TaskDetail({
           ? 'An agent is working this task.'
           : cannotStart === null
             ? null
-            : `Autopilot: ${cannotStart}.`;
+            : `${cannotStart.charAt(0).toUpperCase()}${cannotStart.slice(1)}.`;
   const workplace =
     attached || task.workplace === null ? null : WORKPLACE_META[task.workplace];
   const runSource = runConfigSource(task, projectTarget);

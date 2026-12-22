@@ -324,7 +324,7 @@ export class TaskRunsService implements OnModuleInit {
       checkout.root,
       task.runId,
     );
-    const anyway = `and this task works there too, with no worktree of its own. ${capitalized(runTaskStep(task))} to start it anyway`;
+    const anyway = `and the task has no worktree of its own. ${capitalized(runTaskStep(task))} to start it anyway`;
     if (others.length > 0) {
       throw new ConflictException(
         'TASK_CHECKOUT_BUSY',

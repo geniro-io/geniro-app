@@ -46,7 +46,7 @@ import {
   TEAM_APPROVAL_TEXT,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
-import { getsWorktree } from './workplace';
+import { getsWorktree, WORKPLACE_META } from './workplace';
 
 /**
  * A card's properties, drawn the SAME way wherever a card is being written.
@@ -249,7 +249,7 @@ export interface ProjectDefaults {
 const WORKTREE_WORDS = {
   project: 'Project default',
   create: 'Create',
-  skip: 'Don’t create — current checkout',
+  skip: 'Don’t create',
 } as const;
 
 function worktreeChoice(value: boolean | null): keyof typeof WORKTREE_WORDS {
@@ -793,7 +793,11 @@ export function TaskRunConfigRows({
                   hint: WORKTREE_WORDS[worktreeChoice(project.createWorktree)],
                 },
                 { value: 'create', label: WORKTREE_WORDS.create },
-                { value: 'skip', label: WORKTREE_WORDS.skip },
+                {
+                  value: 'skip',
+                  label: WORKTREE_WORDS.skip,
+                  hint: WORKPLACE_META.checkout.label,
+                },
               ],
             },
           ]}

@@ -93,7 +93,7 @@ export function checkoutBusyReason(
   threads: readonly WorkingThread[],
   step: string,
 ): string {
-  return `${workingThreadsText(threads)} — the autopilot starts this task once that is done, or ${step} to start it anyway`;
+  return `${workingThreadsText(threads)} — the autopilot starts it once that is done, or ${step} to start it anyway`;
 }
 
 /** Why a card is held over what is uncommitted in the checkout it works in. */

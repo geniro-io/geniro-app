@@ -66,7 +66,7 @@ export function CheckoutNotes({
                 {changedFiles === null
                   ? 'Git could not say whether this folder has uncommitted changes. '
                   : `${changedFiles} ${changedFiles === 1 ? 'file has' : 'files have'} uncommitted changes. `}
-                The agent is told not to revert, stash or commit them.
+                The agent is told not to revert, stash or commit those changes.
               </p>
             )}
           </div>
@@ -75,9 +75,9 @@ export function CheckoutNotes({
       {place.repository && (place.mainBranch || branch === null) ? (
         <NoteBox
           data-slot="checkout-main-branch"
-          className="flex items-start gap-[10px] text-[12px] leading-5">
+          className="flex items-start gap-[10px] rounded-lg px-[12px] py-[10px] text-[12px] leading-5">
           <span className="flex h-5 shrink-0 items-center">
-            <GitBranch className="size-[14px]" aria-hidden />
+            <GitBranch className="size-[16px]" aria-hidden />
           </span>
           <p className="min-w-0 [overflow-wrap:anywhere]">
             {branch === null

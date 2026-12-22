@@ -106,7 +106,7 @@ export class TaskWorkplaceService {
 export function workingThreadsText(threads: readonly WorkingThread[]): string {
   const [first] = threads;
   if (first === undefined) {
-    return 'nothing works in its folder';
+    return 'nothing is working in this task’s folder';
   }
   const name =
     first.title === null || first.title.trim() === ''
@@ -114,6 +114,6 @@ export function workingThreadsText(threads: readonly WorkingThread[]): string {
       : `"${first.title}"`;
   const others = threads.length - 1;
   return others === 0
-    ? `${name} works in its folder`
-    : `${name} and ${others} more ${others === 1 ? 'thread' : 'threads'} work in its folder`;
+    ? `${name} is working in this task’s folder`
+    : `${name} and ${others} more ${others === 1 ? 'thread' : 'threads'} are working in this task’s folder`;
 }

@@ -57,7 +57,8 @@ const card = (
 
 describe('TaskCard', () => {
   it('shows in full what a card waits for, on a phone too, when its folder is not free', () => {
-    const reason = '"Fix login" works in its folder — the autopilot waits';
+    const reason =
+      '"Fix login" is working in this task’s folder — the autopilot starts it once that is done';
     const el = card({}, { cannotStart: reason, waitsForFolder: true });
 
     expect(el.querySelector('[data-slot="task-card-waits"]')?.textContent).toBe(

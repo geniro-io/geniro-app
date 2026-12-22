@@ -52,8 +52,8 @@
     "@packages/metrics": "workspace:*"
   },
   "scripts": {
-    "lint:fix": "pnpm run lint --fix",
-    "lint": "pnpm eslint src",
+    "lint:fix": "pnpm oxlint --no-ignore=vcs --fix src; pnpm eslint src --fix && pnpm oxlint --no-ignore=vcs src",
+    "lint": "pnpm oxlint --no-ignore=vcs src && pnpm eslint src",
     "build": "swc src -d dist --config-file ../../.swcrc --strip-leading-paths --ignore '**/*.spec.ts'",
     "prebuild": "rm -rf ./dist || true",
     "check-types": "tsc --noEmit -p tsconfig.json",

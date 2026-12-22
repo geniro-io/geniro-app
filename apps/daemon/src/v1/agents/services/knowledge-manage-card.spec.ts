@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   knowledgeWorld,
+  OTHER_TEAM,
   PROJECT_A,
   PROJECT_B,
   SHARED_TEAM,
@@ -60,7 +61,7 @@ describe('KnowledgeManageCard', () => {
     knowledge = world.knowledge;
     knowledge.useTeamTexts({
       nameOf: async (slug) => (slug === SHARED_TEAM ? 'Crew' : null),
-      referencesTo: async () => [],
+      referencesTo: async () => ({ sources: [], unread: [] }),
     });
     knowledge.useInstructionTexts(() => '');
     card = new KnowledgeManageCard(knowledge, new ResourceCardService());
@@ -206,7 +207,7 @@ describe('KnowledgeManageCard', () => {
     expect(await write(shown)).toEqual({
       status: 'not-saved',
       reason:
-        'drifting changed since the card was shown (now rev 2); nothing was written — read it again',
+        'KNOWLEDGE_CHANGED: drifting or what this step does changed since the card was shown; nothing was written — find it again and ask again',
     });
     expect((await knowledge.get(made.id))?.place).toBe('global');
   });
@@ -399,7 +400,9 @@ describe('KnowledgeManageCard', () => {
     });
     expect(hidden).toMatchObject({ ok: false, code: 'HANDLE_TAKEN' });
     expect(hidden.ok ? '' : hidden.message).not.toContain('guide-2');
-    expect(hidden.ok ? '' : hidden.message).toContain('cannot be used in');
+    expect(hidden.ok ? '' : hidden.message).toContain(
+      `cannot be used in ${IN_B};`,
+    );
 
     await create('guide', IN_A, 'Alpha guide.');
     const seen = await card.prepare({
@@ -409,7 +412,167 @@ describe('KnowledgeManageCard', () => {
       scope: TEAM_IN_A,
     });
     expect(seen).toMatchObject({ ok: false, code: 'HANDLE_TAKEN' });
-    expect(seen.ok ? '' : seen.message).toContain('is taken in team Crew');
+    expect(seen.ok ? '' : seen.message).toMatch(
+      /is taken in team `crew`.*guide-2/,
+    );
+  });
+
+  it('never names a project’s own text of a team when the chat works in the project but not in that team', async () => {
+    await create('guide', IN_A);
+    knowledge.useTeamTexts({
+      nameOf: async () => null,
+      referencesTo: async ([handle = '']) => ({
+        sources: [
+          {
+            kind: 'overlay',
+            label: 'Night shift in p-alpha',
+            id: OTHER_TEAM,
+            audience: { projectId: PROJECT_A, teamSlug: OTHER_TEAM },
+            handle,
+          },
+        ],
+        unread: ['some teams’ texts, which could not be read'],
+      }),
+    });
+    const renaming = {
+      action: 'rename' as const,
+      documents: [{ handle: 'guide' }],
+      handle: 'handbook',
+    };
+
+    const outside = await prepared({
+      ...renaming,
+      scope: { projectId: PROJECT_A, teamSlug: null },
+    });
+    expect(shownText(outside)).not.toContain('Night shift');
+    expect(outside.input.consequences).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ label: 'Elsewhere' }),
+        {
+          kind: 'none',
+          label: 'Not checked',
+          detail: '— some teams’ texts, which could not be read',
+        },
+      ]),
+    );
+
+    const inside = await prepared({
+      ...renaming,
+      scope: { projectId: PROJECT_A, teamSlug: OTHER_TEAM },
+    });
+    expect(shownText(inside)).toContain('Night shift in p-alpha');
+  });
+
+  it('pins the state its rows were built from: a reference written while the card was prepared is refused at the press, not taken in unseen', async () => {
+    const made = await create('raced', 'global');
+    let citing: Promise<unknown> | null = null;
+    knowledge.useTeamTexts({
+      nameOf: async () => null,
+      referencesTo: async () => {
+        citing ??= create('late-notes', IN_B, 'Read raced first.');
+        await new Promise((resolve) => {
+          setTimeout(resolve, 25);
+        });
+        return { sources: [], unread: [] };
+      },
+    });
+
+    const shown = await prepared({
+      documents: [{ handle: 'raced' }],
+      to: TEAM,
+    });
+    await citing;
+
+    expect(shownText(shown)).not.toContain('Elsewhere');
+    expect(await write(shown)).toMatchObject({
+      status: 'not-saved',
+      reason: expect.stringMatching(/^KNOWLEDGE_CHANGED: /),
+    });
+    expect((await knowledge.get(made.id))?.place).toBe('global');
+  });
+
+  it('writes nothing when the user stops agents changing knowledge while the press waits its turn behind another write', async () => {
+    const made = await create('queued', 'global');
+    const shown = await prepared({
+      action: 'archive',
+      documents: [{ handle: 'queued' }],
+    });
+    const ahead = create('ahead', 'global');
+
+    const pressed = write(shown);
+    knowledge.setConfig({ enabled: true, agentWrites: 'off' });
+
+    expect(await pressed).toMatchObject({
+      status: 'not-saved',
+      reason: expect.stringContaining('no longer lets agents change knowledge'),
+    });
+    await ahead;
+    expect((await knowledge.get(made.id))?.status).toBe('active');
+  });
+
+  it('answers a press on a document that has gone where the chat cannot see it with the name the card showed, never the new one or its place', async () => {
+    const made = await create('leaving', 'global');
+    const shown = await prepared({
+      action: 'archive',
+      documents: [{ handle: 'leaving' }],
+      scope: { projectId: PROJECT_A, teamSlug: null },
+    });
+    await knowledge.manage({
+      action: 'move',
+      documents: [{ id: made.id }],
+      to: IN_B,
+      handle: 'beta-secret-name',
+    });
+
+    const answer = await write(shown);
+
+    expect(answer).toMatchObject({
+      status: 'not-saved',
+      reason: expect.stringContaining('leaving'),
+    });
+    expect(JSON.stringify(answer)).not.toContain('beta');
+    expect((await knowledge.get(made.id))?.status).toBe('active');
+  });
+
+  it('names a place the chat cannot see only by the key the agent gave, in the answer of a taken move', async () => {
+    await create('sent-away', 'global');
+    const shown = await prepared({
+      documents: [{ handle: 'sent-away' }],
+      to: IN_B,
+      scope: { projectId: PROJECT_A, teamSlug: null },
+    });
+
+    expect(await write(shown)).toEqual({
+      status: 'saved',
+      note: `- sent-away in Global (global) → sent-away in ${IN_B}, rev 1, active.`,
+    });
+  });
+
+  it('claims no new reader of an archived document it moves, only who reads it once restored', async () => {
+    const made = await create('shelved', IN_A, 'First.');
+    await knowledge.edit(made.id, {
+      rev: 1,
+      title: made.title,
+      whenToRead: made.whenToRead,
+      body: 'Second.',
+    });
+    await knowledge.setStatus(made.id, 'archived');
+
+    const shown = await prepared({
+      documents: [{ handle: 'shelved', archived: true }],
+      to: 'global',
+    });
+
+    expect(shown.input.notices).toBeUndefined();
+    expect(shown.input.consequences).toEqual([
+      {
+        kind: 'none',
+        label: 'Nobody reads it now',
+        detail:
+          '— it is archived; once restored it is read by every chat, with its 1 earlier version',
+      },
+      expect.objectContaining({ kind: 'kept', label: 'The same document' }),
+    ]);
   });
 
   it('tells the user that a move to a wider place lets the new readers read its earlier versions too', async () => {

@@ -10154,10 +10154,10 @@ export interface KnowledgeReference {
     id: string;
     /**
      * 
-     * @type {string}
+     * @type {Array<string>}
      * @memberof KnowledgeReference
      */
-    readers: string;
+    readers: Array<string>;
     /**
      * 
      * @type {string}

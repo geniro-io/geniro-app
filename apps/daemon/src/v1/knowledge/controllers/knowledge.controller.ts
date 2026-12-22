@@ -9,7 +9,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { NotFoundException } from '@packages/common';
 import { ZodResponse } from 'nestjs-zod';
 
@@ -131,6 +131,7 @@ export class KnowledgeController {
   @Post('revisions/:revisionId/approve')
   @HttpCode(200)
   @ApiOperation({ operationId: 'approveKnowledgeRevision' })
+  @ApiBody({ type: ApproveKnowledgeRevisionDto, required: false })
   @ZodResponse({ status: 200, type: KnowledgeDocumentDetailDto })
   async approve(
     @Param('revisionId') revisionId: string,

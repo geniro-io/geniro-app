@@ -154,9 +154,14 @@ export function knowledgeFence(): string {
   return `knowledge-document-${randomBytes(6).toString('hex')}`;
 }
 
+/** How a result marks which document it speaks of, whatever takes its handle later. */
+export function knowledgeIdMark(id: string): string {
+  return `#${id.slice(0, 8)}`;
+}
+
 /**
- * One line naming a document: handle, revision, level, size, title and when to
- * read it.
+ * One line naming a document: handle, revision, level, size, its mark, title
+ * and when to read it.
  *
  * TWIN PARSER: `knowledgeToolDocsOf` in `apps/ui/src/renderer/chats/knowledge-tool-row.tsx`
  * reads this text for the transcript row; reword it there too.
@@ -164,6 +169,7 @@ export function knowledgeFence(): string {
 export function knowledgeHitLine(
   hit: Pick<
     KnowledgeHit,
+    | 'id'
     | 'handle'
     | 'rev'
     | 'level'
@@ -175,7 +181,7 @@ export function knowledgeHitLine(
 ): string {
   const size = kilobytes(hit.bodyBytes);
   const reviewed = hit.reviewed ? '' : ', unreviewed';
-  return `- ${hit.handle} (rev ${hit.rev}, ${hit.level}, ${size}${reviewed}) — ${hit.title}. When: ${hit.whenToRead}`;
+  return `- ${hit.handle} (rev ${hit.rev}, ${hit.level}, ${size}${reviewed}, ${knowledgeIdMark(hit.id)}) — ${hit.title}. When: ${hit.whenToRead}`;
 }
 
 /**

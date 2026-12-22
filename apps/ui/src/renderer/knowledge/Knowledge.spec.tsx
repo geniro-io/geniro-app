@@ -1745,6 +1745,52 @@ describe('Knowledge — moving a document from its form', () => {
     );
   });
 
+  it('says the text a save replaces becomes readable to the new readers, from the first key and only while it differs', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+    const history = () =>
+      pane(el).querySelector('[data-slot="knowledge-move-history"]')
+        ?.textContent;
+    const title = pane(el).querySelector<HTMLInputElement>(
+      'input[id$="-title"]',
+    )!;
+    const stored = title.value;
+    expect(history()).toBeUndefined();
+
+    await type(title, 'Release list');
+    expect(history()).toBe(
+      'Its history moves with it: they can read the text this save replaces too.',
+    );
+
+    await type(title, stored);
+    expect(history()).toBeUndefined();
+  });
+
+  it('claims no new reader of an archived document, only who reads it once restored', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({
+        document: aKnowledgeHead({ status: 'archived' }),
+        earlierVersions: 2,
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    const preview = pane(el).querySelector(
+      '[data-slot="knowledge-move-preview"]',
+    );
+    expect(preview?.textContent).toContain(
+      'Nobody reads it now: it is archived. Once restored it is read by every chat, its 2 earlier versions included.',
+    );
+    expect(preview?.textContent).not.toContain('Gains access');
+    expect(preview?.textContent).not.toContain('they can read');
+  });
+
   it('offers the free handle when the new place holds the same one, and moves under it', async () => {
     knowledgeApi.previewKnowledgeMove.mockImplementation(
       async ({ handle }: { handle: string }) =>

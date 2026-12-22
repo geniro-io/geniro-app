@@ -30,7 +30,7 @@ describe('knowledge tools on archived, earlier and moved documents', () => {
     knowledge.useInstructionTexts(() => '');
     knowledge.useTeamTexts({
       nameOf: async () => null,
-      referencesTo: async () => [],
+      referencesTo: async () => ({ sources: [], unread: [] }),
     });
   };
   const call = async (

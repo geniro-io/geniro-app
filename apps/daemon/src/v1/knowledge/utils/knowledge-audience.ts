@@ -71,6 +71,13 @@ export function readerContexts(placeKeys: Iterable<string>): RunPlace[] {
   );
 }
 
+/** The places a chat must be in, every one of them, to read a text its `audience` reads; none for every chat. */
+export function conditionsOf(audience: RunPlace | null): string[] {
+  return audience === null
+    ? []
+    : placeKeysOf(audience).filter((key) => key !== GLOBAL_PLACE_KEY);
+}
+
 /** Whether a chat reads a text its `audience` reads; null is every chat. */
 export function readsText(
   context: RunPlace,

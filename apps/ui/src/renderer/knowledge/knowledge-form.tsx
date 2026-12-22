@@ -97,10 +97,12 @@ function MovePreviewField({
   places,
   state,
   recheck,
+  draft,
 }: {
   place: LiveValue<string>;
   handle: LiveValue<string>;
-  from: { place: string; handle: string };
+  from: KnowledgeMoveFrom;
+  draft: LiveValue<KnowledgeFormValue>;
   check: KnowledgeMoveCheck;
   places: readonly KnowledgePlace[];
   state: LiveValue<KnowledgeMoveState>;
@@ -110,6 +112,9 @@ function MovePreviewField({
   const named = useLiveValue(handle).trim();
   const round = useLiveValue(recheck);
   const shown = useLiveValue(state);
+  const rewrites = useLiveValueFact(draft, (value) =>
+    rewritesText(value, from),
+  );
   const changed =
     named.length > 0 && (to !== from.place || named !== from.handle);
 
@@ -176,6 +181,7 @@ function MovePreviewField({
       <KnowledgeMovePreview
         preview={shown.preview}
         places={places}
+        rewrites={rewrites}
         onUseHandle={(free) => handle.set(free)}
       />
     </div>
@@ -188,6 +194,21 @@ export interface KnowledgeFormValue {
   handle: string;
   body: string;
   place: string;
+}
+
+/** The document as stored, as a move and its text are compared with it. */
+export type KnowledgeMoveFrom = KnowledgeFormValue;
+
+/** Whether saving `value` would replace the stored text, and so leave it in the history. */
+export function rewritesText(
+  value: KnowledgeFormValue,
+  saved: KnowledgeMoveFrom,
+): boolean {
+  return (
+    value.title !== saved.title ||
+    value.whenToRead !== saved.whenToRead ||
+    value.body !== saved.body
+  );
 }
 
 export interface KnowledgeFieldErrors {
@@ -343,12 +364,12 @@ export function KnowledgeForm({
   onEdit: () => void;
   onSubmit: () => void;
   /**
-   * An existing document's move: its place and handle as stored, the check a
+   * An existing document's move: the document as stored, the check a
    * new place or handle goes through before the save, and where that check
    * stands. Absent for a new document.
    */
   move?: {
-    saved: { place: string; handle: string };
+    saved: KnowledgeMoveFrom;
     check: KnowledgeMoveCheck;
     state: LiveValue<KnowledgeMoveState>;
     recheck: LiveValue<number>;
@@ -483,6 +504,7 @@ export function KnowledgeForm({
           place={fields.place}
           handle={fields.handle}
           from={move.saved}
+          draft={draft}
           check={move.check}
           places={places}
           state={move.state}

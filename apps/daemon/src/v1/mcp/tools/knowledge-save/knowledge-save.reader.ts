@@ -15,6 +15,7 @@ import {
 } from '../../../knowledge/knowledge.types';
 import { knowledgePlaceWords } from '../../../knowledge/utils/knowledge-text';
 import type { ToolArgs } from '../../mcp.types';
+import { knowledgeIdMark } from '../knowledge-mcp-tool';
 import { readToolArgs } from '../tool-args';
 
 const LONGEST_TEXT = KNOWLEDGE_BODY_MAX_BYTES * 4;
@@ -179,17 +180,21 @@ export function knowledgeSaveResultText(
   const filed = outcome.kind === 'applied' || outcome.kind === 'proposed';
   const where = elsewhere && filed ? savedWhere(outcome) : '';
   const alike = filed ? sameTitleLines(outcome.sameTitle ?? []) : '';
+  const mark =
+    'document' in outcome
+      ? `\nDocument ${knowledgeIdMark(outcome.document.id)}.`
+      : '';
   switch (outcome.kind) {
     case 'applied':
-      return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.${where}${alike}`;
+      return `Saved \`${outcome.document.handle}\` at rev ${outcome.document.rev}. Agents read it now, marked unreviewed.${mark}${where}${alike}`;
     case 'proposed':
-      return `Proposed ${outcome.created ? `a new document \`${outcome.document.handle}\`` : `a change to \`${outcome.document.handle}\``}: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.${where}${alike}`;
+      return `Proposed ${outcome.created ? `a new document \`${outcome.document.handle}\`` : `a change to \`${outcome.document.handle}\``}: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.${mark}${where}${alike}`;
     case 'existing':
       return outcome.document.status === 'proposed'
-        ? `Already proposed: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.`
-        : `Already saved: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text. Nothing new was written; use that handle.`;
+        ? `Already proposed: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text and waits for the user's review on the Knowledge page. Nothing new was written. Until they approve it no agent can read or change it: name it in no instruction yet, and tell the user it waits for them.${mark}`
+        : `Already saved: \`${outcome.document.handle}\` (rev ${outcome.document.rev}, ${knowledgePlaceWords(outcome.document.place)}) holds this text. Nothing new was written; use that handle.${mark}`;
     case 'pending':
-      return `Already proposed: the same change to \`${outcome.document.handle}\` waits for the user's review. Nothing new was written.`;
+      return `Already proposed: the same change to \`${outcome.document.handle}\` waits for the user's review. Nothing new was written.${mark}`;
     case 'duplicate':
       return `Not saved: \`${outcome.document.handle}\` in ${knowledgePlaceWords(outcome.document.place)} (rev ${outcome.document.rev}) already holds this text, and the readers you named see it. To add what differs for them, save only the difference and name \`${outcome.document.handle}\` in it.`;
     case 'moveInstead':

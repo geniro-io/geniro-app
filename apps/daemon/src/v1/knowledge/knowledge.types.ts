@@ -367,6 +367,7 @@ export type KnowledgeRead =
 
 /** One hit an agent reads: never a body. */
 export interface KnowledgeHit {
+  id: string;
   handle: string;
   title: string;
   whenToRead: string;
@@ -428,10 +429,13 @@ export type KnowledgeRevisionDetail = z.infer<
   typeof KnowledgeRevisionDetailSchema
 >;
 
-/** Approving a change; `place` confirms it for where the document stands now, after a move. */
-export const KnowledgeApproveSchema = z.object({
-  place: KnowledgePlaceKeySchema.optional(),
-});
+/**
+ * Approving a change; `place` confirms it for where the document stands now,
+ * after a move. A request with no body approves it where it was proposed.
+ */
+export const KnowledgeApproveSchema = z
+  .object({ place: KnowledgePlaceKeySchema.optional() })
+  .default({});
 export type KnowledgeApproveInput = z.infer<typeof KnowledgeApproveSchema>;
 
 /** Restoring an old version writes it as a new one, at the `rev` read. */
@@ -541,8 +545,11 @@ export const KnowledgeReferenceSchema = z
     kind: z.enum(KNOWLEDGE_REFERENCE_KINDS),
     label: z.string(),
     id: z.string(),
-    /** The readers of the referring text, as a place key; `global` for every chat. */
-    readers: z.string(),
+    /**
+     * The place keys a chat must be in to read the referring text, every one
+     * of them (a team's overlay: its project and its team); empty for every chat.
+     */
+    readers: z.array(z.string()),
     effect: z.enum(KNOWLEDGE_REFERENCE_EFFECTS),
     /** Whether every chat that reads the text is affected, or only some. */
     reach: z.enum(['some', 'all']),
@@ -651,7 +658,36 @@ export interface KnowledgeManageInput {
   archiveFirst?: true;
   /** `move` or `rename` of one document by the user: its new text, written in the same step. */
   text?: KnowledgeText;
+  /** A press on an agent's card: taken only while the user lets agents change knowledge. */
+  byAgent?: true;
 }
+
+/** A document an agent names by handle in the places its call reaches. */
+export interface KnowledgeNamedDocument {
+  handle: string;
+  status: 'active' | 'archived';
+  /** The rev the agent read it at. */
+  rev?: number;
+}
+
+/**
+ * What a step on named documents would do, or the first document that is not
+ * there (`missing`) or has moved past the rev the agent read (`stale`).
+ */
+export type KnowledgeNamedPlan =
+  | {
+      kind: 'plan';
+      steps: {
+        head: KnowledgeHead;
+        changes: boolean;
+        /** A move's or a rename's; null for any other step. */
+        preview: KnowledgeMovePreview | null;
+        consent: string;
+      }[];
+    }
+  | { kind: 'missing'; handle: string; status: 'active' | 'archived' }
+  | { kind: 'stale'; handle: string; rev: number }
+  | KnowledgeRefusal;
 
 /** What a write stores, whoever writes it. */
 export interface KnowledgeText {
@@ -684,7 +720,8 @@ export interface KnowledgeManageArgs {
  */
 export interface KnowledgeTeamTexts {
   nameOf(slug: string): Promise<string | null>;
-  referencesTo(handle: string): Promise<KnowledgeReferenceSource[]>;
+  /** The library's texts naming any of `handles`, and in general words what could not be read. */
+  referencesTo(handles: readonly string[]): Promise<KnowledgeReferenceTexts>;
 }
 
 /**
@@ -765,6 +802,7 @@ export interface KnowledgeTextDatabase {
     document_id: string;
     rev: number | null;
     status: KnowledgeRevisionStatus;
+    place_key: string | null;
     created_at: number;
   };
   knowledge_fts: {

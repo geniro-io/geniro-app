@@ -18,7 +18,7 @@ export const GLOBAL_PLACE = 'global';
 
 /** Of a run's rows for one handle, nearest first: a live one before an archived one. */
 export function currentOf(
-  documents: KnowledgeHead[],
+  documents: readonly KnowledgeHead[],
 ): KnowledgeHead | undefined {
   return documents.find((row) => row.status !== 'archived') ?? documents[0];
 }

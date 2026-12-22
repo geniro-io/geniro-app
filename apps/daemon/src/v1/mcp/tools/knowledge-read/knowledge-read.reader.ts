@@ -163,6 +163,7 @@ export function knowledgeReadResultText(
     return `The document \`${document.handle}\` changed: it is at rev ${document.rev} now, you were reading rev ${rev}. Read again from offset 0.`;
   }
   const line = knowledgeHitLine({
+    id: document.id,
     handle: document.handle,
     rev: document.rev,
     level: levelOfKey(document.place),
@@ -195,6 +196,7 @@ export function knowledgeReadResultText(
 
 function hitOf(document: KnowledgeHead): string {
   return knowledgeHitLine({
+    id: document.id,
     handle: document.handle,
     rev: document.rev,
     level: levelOfKey(document.placeKey),

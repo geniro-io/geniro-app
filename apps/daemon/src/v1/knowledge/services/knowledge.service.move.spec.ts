@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   knowledgeWorld,
@@ -6,11 +6,17 @@ import {
   PROJECT_B,
   SHARED_TEAM,
 } from '../__tests__/knowledge-world';
+import type { KnowledgeDocumentDao } from '../dao/knowledge-document.dao';
+import type { KnowledgeRevisionDao } from '../dao/knowledge-revision.dao';
+import { KnowledgeAddress } from '../entity/knowledge-address.entity';
+import { KnowledgeRevision } from '../entity/knowledge-revision.entity';
 import type {
   KnowledgeActor,
   KnowledgeChangedEvent,
+  KnowledgeManageInput,
   KnowledgeManageOutcome,
   KnowledgeMovePreview,
+  KnowledgeNamedPlan,
   KnowledgeRefusal,
 } from '../knowledge.types';
 import type { KnowledgeService } from './knowledge.service';
@@ -91,7 +97,7 @@ describe('KnowledgeService — moving a document in place', () => {
     knowledge.useInstructionTexts(() => '');
     knowledge.useTeamTexts({
       nameOf: async () => null,
-      referencesTo: async () => [],
+      referencesTo: async () => ({ sources: [], unread: [] }),
     });
   });
 
@@ -388,18 +394,18 @@ describe('KnowledgeService — moving a document in place', () => {
     );
     knowledge.useTeamTexts({
       nameOf: async (slug) => (slug === SHARED_TEAM ? 'Crew' : null),
-      referencesTo: async (handle) =>
-        handle === 'deploy-guide'
-          ? [
-              {
-                kind: 'team',
-                label: 'Crew',
-                id: SHARED_TEAM,
-                audience: { projectId: null, teamSlug: SHARED_TEAM },
-                handle,
-              },
-            ]
-          : [],
+      referencesTo: async (handles) => ({
+        sources: handles
+          .filter((handle) => handle === 'deploy-guide')
+          .map((handle) => ({
+            kind: 'team' as const,
+            label: 'Crew',
+            id: SHARED_TEAM,
+            audience: { projectId: null, teamSlug: SHARED_TEAM },
+            handle,
+          })),
+        unread: [],
+      }),
     });
 
     const toTeam = await knowledge.movePreview(moving.id, { to: TEAM });
@@ -418,7 +424,7 @@ describe('KnowledgeService — moving a document in place', () => {
         {
           kind: 'document',
           id: citing.id,
-          readers: IN_B,
+          readers: [IN_B],
           effect: 'loses',
           reach: 'some',
         },
@@ -483,7 +489,7 @@ describe('KnowledgeService — moving a document in place', () => {
         kind: 'document',
         label: citing.title,
         id: citing.id,
-        readers: 'global',
+        readers: [],
         effect: 'loses',
         reach: 'some',
       },
@@ -509,7 +515,7 @@ describe('KnowledgeService — moving a document in place', () => {
     );
     expect(renamed.references).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ effect: 'captures', readers: IN_B }),
+        expect.objectContaining({ effect: 'captures', readers: [IN_B] }),
       ]),
     );
     expect(renamed.hides).toEqual(['global']);
@@ -526,7 +532,7 @@ describe('KnowledgeService — moving a document in place', () => {
     expect(named.references).toEqual([
       expect.objectContaining({
         kind: 'instructions',
-        readers: 'global',
+        readers: [],
         effect: 'loses',
         reach: 'some',
       }),
@@ -777,20 +783,21 @@ describe('KnowledgeService — moving a document in place', () => {
     it('brings back an earlier version as the newest one, pinned to the state the card showed', async () => {
       const made = await create('restorable', 'global', 'Old way.');
       await edited(made.id, 1, 'New way.');
-      const check = await knowledge.checkManage({
-        action: 'restore_version',
-        documents: [{ id: made.id, rev: 2 }],
-        version: 1,
-      });
-      if ('code' in check) {
-        throw new Error(check.reason);
+      const plan = await knowledge.planNamed(
+        CHAT_IN_A,
+        [{ handle: 'restorable', status: 'active', rev: 2 }],
+        { action: 'restore_version', version: 1 },
+      );
+      if (plan.kind !== 'plan') {
+        throw new Error(JSON.stringify(plan));
       }
-      expect(check.changes).toEqual([true]);
+      const [step] = plan.steps;
+      expect(step?.changes).toBe(true);
 
       const restored = done(
         await knowledge.manage({
           action: 'restore_version',
-          documents: [{ id: made.id, rev: 2, consent: check.consents[0] }],
+          documents: [{ id: made.id, rev: 2, consent: step?.consent }],
           version: 1,
         }),
       );
@@ -846,6 +853,433 @@ describe('KnowledgeService — moving a document in place', () => {
         }),
       );
       expect(await knowledge.movedTo(TEAM_IN_A, 'old-name')).toBeNull();
+    });
+
+    /** A change an agent proposed on `handle` in project A, waiting on review. */
+    const proposed = async (handle: string, body = 'Internal steps.') => {
+      const made = await create(handle, IN_A, body);
+      knowledge.setConfig({ enabled: true, agentWrites: 'review' });
+      await knowledge.save(
+        AGENT,
+        {
+          handle,
+          rev: 1,
+          edits: [{ find: 'steps', replace: 'secret steps' }],
+          reason: 'r',
+        },
+        CHAT_IN_A,
+      );
+      const pending = (await knowledge.revisions(made.id)).revisions.find(
+        (revision) => revision.status === 'pending',
+      );
+      if (pending === undefined) {
+        throw new Error('no pending change');
+      }
+      return { made, revisionId: pending.id };
+    };
+    /** The row as a build before places were recorded on a change wrote it. */
+    const asStoredBefore = (revisionId: string) =>
+      world.orm.em
+        .fork()
+        .nativeUpdate(
+          KnowledgeRevision,
+          { id: revisionId },
+          { placeKey: null },
+        );
+    const moveTo = async (id: string, to: string, handle?: string) =>
+      done(
+        await knowledge.manage({
+          action: 'move',
+          documents: [{ id }],
+          to,
+          ...(handle === undefined ? {} : { handle }),
+        }),
+      );
+
+    it('holds a change stored before places were recorded, once its document moves, until it is approved for the new place', async () => {
+      const { made, revisionId } = await proposed('from-an-old-build');
+      await asStoredBefore(revisionId);
+      expect((await knowledge.revision(revisionId))?.movedFrom).toBeNull();
+
+      await moveTo(made.id, 'global');
+
+      expect(await knowledge.revision(revisionId)).toMatchObject({
+        stale: false,
+        movedFrom: IN_A,
+      });
+      expect(await knowledge.approve(revisionId)).toMatchObject({
+        code: 'PROPOSAL_MOVED',
+      });
+      expect(await knowledge.get(made.id)).toMatchObject({
+        rev: 1,
+        body: 'Internal steps.',
+      });
+      expect(await knowledge.approve(revisionId, 'global')).toMatchObject({
+        kind: 'applied',
+        document: { rev: 2, body: 'Internal secret steps.' },
+      });
+    });
+
+    it('holds such a change too when its project is removed and the document goes to Global', async () => {
+      const { made, revisionId } = await proposed('from-an-old-project');
+      await asStoredBefore(revisionId);
+
+      await world.orm.em
+        .fork()
+        .transactional((tx) =>
+          knowledge.settleRemovedProject(PROJECT_A, 'global', tx),
+        );
+
+      expect((await knowledge.get(made.id))?.place).toBe('global');
+      expect(await knowledge.approve(revisionId)).toMatchObject({
+        code: 'PROPOSAL_MOVED',
+      });
+    });
+
+    it('refuses an approval for a place the document has left, though it is back where it was proposed', async () => {
+      const { made, revisionId } = await proposed('there-and-back');
+      await moveTo(made.id, IN_B);
+      await moveTo(made.id, IN_A);
+
+      expect(await knowledge.approve(revisionId, IN_B)).toMatchObject({
+        kind: 'refused',
+        code: 'PROPOSAL_MOVED',
+      });
+      expect((await knowledge.get(made.id))?.rev).toBe(1);
+      expect(await knowledge.approve(revisionId, IN_A)).toMatchObject({
+        kind: 'applied',
+      });
+    });
+
+    it('names no earlier document of an address whose last one went where the caller cannot see', async () => {
+      const first = await create('shared-address', IN_A, 'First.');
+      await moveTo(first.id, TEAM, 'first-now');
+      expect((await knowledge.movedTo(TEAM_IN_A, 'shared-address'))?.id).toBe(
+        first.id,
+      );
+
+      const second = await create('shared-address', IN_A, 'Second.');
+      await moveTo(second.id, IN_B, 'second-now');
+
+      expect(await knowledge.movedTo(TEAM_IN_A, 'shared-address')).toBeNull();
+    });
+
+    it('takes the nearest place an address stood in, and one owner of two left at the same moment, whatever their order', async () => {
+      const own = await create('address', IN_A, 'Own.');
+      const wide = await create('address', 'global', 'Wide.');
+      await moveTo(own.id, IN_A, 'own-now');
+      await moveTo(wide.id, 'global', 'wide-now');
+      expect((await knowledge.movedTo(CHAT_IN_A, 'address'))?.id).toBe(own.id);
+      expect((await knowledge.movedTo(CHAT_IN_B, 'address'))?.id).toBe(wide.id);
+
+      const at = new Date('2026-12-01T00:00:00.000Z');
+      for (const [handle, order] of [
+        ['tied-up', [own, wide]],
+        ['tied-down', [wide, own]],
+      ] as const) {
+        const em = world.orm.em.fork();
+        for (const document of order) {
+          const left = new KnowledgeAddress();
+          left.id = document === own ? `b-${handle}` : `a-${handle}`;
+          left.documentId = document.id;
+          left.placeKey = 'global';
+          left.handle = handle;
+          left.createdAt = at;
+          em.persist(left);
+        }
+        await em.flush();
+        expect((await knowledge.movedTo(CHAT_IN_A, handle))?.id).toBe(own.id);
+      }
+    });
+  });
+
+  describe('one state for what is shown, consented to and read', () => {
+    const parts = () =>
+      knowledge as unknown as {
+        documents: KnowledgeDocumentDao;
+        revisionRows: KnowledgeRevisionDao;
+      };
+    const planOf = (plan: KnowledgeNamedPlan) => {
+      if (plan.kind !== 'plan') {
+        throw new Error(`expected a plan, got ${JSON.stringify(plan)}`);
+      }
+      return plan.steps;
+    };
+    const active = (...handles: string[]) =>
+      handles.map((handle) => ({ handle, status: 'active' as const }));
+    const pinned = (
+      steps: ReturnType<typeof planOf>,
+    ): KnowledgeManageInput['documents'] =>
+      steps.map(({ head, consent }) => ({
+        id: head.id,
+        rev: head.rev,
+        consent,
+      }));
+
+    it('judges documents moved together by where all of them end: one naming another loses nothing', async () => {
+      await create('runbook', 'global');
+      await create('index', 'global', 'Start with runbook.');
+
+      const steps = planOf(
+        await knowledge.planNamed(TEAM_IN_A, active('runbook', 'index'), {
+          action: 'move',
+          to: TEAM,
+        }),
+      );
+
+      expect(steps.map(({ preview }) => preview?.references)).toEqual([[], []]);
+      const alone = planOf(
+        await knowledge.planNamed(TEAM_IN_A, active('runbook'), {
+          action: 'move',
+          to: TEAM,
+        }),
+      );
+      expect(alone[0]?.preview?.references).toHaveLength(1);
+      done(
+        await knowledge.manage({
+          action: 'move',
+          documents: pinned(steps),
+          to: TEAM,
+        }),
+      );
+    });
+
+    it('still says, for documents moved together, what a document left behind loses', async () => {
+      await create('runbook', 'global');
+      await create('index', 'global', 'Start with runbook.');
+      await create('welcome', 'global', 'Read runbook first.');
+
+      const steps = planOf(
+        await knowledge.planNamed(TEAM_IN_A, active('runbook', 'index'), {
+          action: 'move',
+          to: TEAM,
+        }),
+      );
+
+      expect(steps.map(({ preview }) => preview?.references)).toEqual([
+        [
+          expect.objectContaining({
+            kind: 'document',
+            effect: 'loses',
+            label: expect.stringContaining('welcome'),
+          }),
+        ],
+        [],
+      ]);
+    });
+
+    it('plans a step in its turn behind a write already under way, never on the state before it', async () => {
+      const made = await create('queued', IN_A);
+      const moving = knowledge.manage({
+        action: 'move',
+        documents: [{ id: made.id }],
+        to: 'global',
+      });
+
+      const [step] = planOf(
+        await knowledge.planNamed(CHAT_IN_A, active('queued'), {
+          action: 'archive',
+        }),
+      );
+
+      done(await moving);
+      expect(step?.head.placeKey).toBe('global');
+    });
+
+    it('refuses a move once a reference would find another document than the one it was shown to find, though the words are the same', async () => {
+      const moving = await create('checklist', TEAM);
+      const winner = await create('checklist', 'global', 'The Global one.');
+      await create('crew-intro', TEAM, 'Follow checklist.');
+      const shown = previewOf(
+        await knowledge.movePreview(moving.id, { to: IN_A }),
+      );
+      done(
+        await knowledge.manage({
+          action: 'delete',
+          documents: [{ id: winner.id }],
+          archiveFirst: true,
+        }),
+      );
+      await create('checklist', 'global', 'A replacement.');
+      const { consent, document, ...words } = shown;
+      const again = previewOf(
+        await knowledge.movePreview(moving.id, { to: IN_A }),
+      );
+      expect(again).toMatchObject(words);
+      expect(document.id).toBe(moving.id);
+
+      expect(
+        await knowledge.manage({
+          action: 'move',
+          documents: [{ id: moving.id, rev: 1, consent }],
+          to: IN_A,
+        }),
+      ).toMatchObject({ kind: 'refused', code: 'KNOWLEDGE_CHANGED' });
+    });
+
+    it('says an archived document hides and is hidden by nothing', async () => {
+      const made = await create('shelved', IN_A);
+      await create('shelved', 'global', 'The Global one.');
+      await knowledge.setStatus(made.id, 'archived');
+
+      expect(
+        previewOf(await knowledge.movePreview(made.id, { to: TEAM })),
+      ).toMatchObject({ shadowedBy: [], hides: [], references: [] });
+    });
+
+    it.each([
+      ['a document and its text', () => knowledge.read(CHAT_IN_A, 'contested')],
+      [
+        'an earlier version',
+        () => knowledge.versionOf(CHAT_IN_A, 'contested', 1, 'active'),
+      ],
+      [
+        'its history',
+        () => knowledge.historyOf(CHAT_IN_A, 'contested', 'active'),
+      ],
+    ])(
+      'reads %s whole before a move that takes it out of the caller’s sight, never after',
+      async (_, read) => {
+        const made = await create('contested', IN_A);
+        const order: string[] = [];
+        const { documents } = parts();
+        const heads = documents.heads.bind(documents);
+        let moving: Promise<unknown> = Promise.resolve();
+        vi.spyOn(documents, 'heads').mockImplementationOnce(async (...args) => {
+          const found = await heads(...args);
+          moving = knowledge
+            .manage({
+              action: 'move',
+              documents: [{ id: made.id }],
+              to: IN_B,
+            })
+            .then(() => order.push('moved'));
+          await new Promise((resolve) => {
+            setTimeout(resolve, 25);
+          });
+          return found;
+        });
+
+        const answer = await read();
+        order.push('read');
+        await moving;
+
+        expect(order).toEqual(['read', 'moved']);
+        expect(JSON.stringify(answer)).toContain(IN_A);
+        expect(JSON.stringify(answer)).not.toContain(IN_B);
+        expect((await knowledge.get(made.id))?.place).toBe(IN_B);
+      },
+    );
+
+    it('finds an archived document by its title and when-to-read line, never by its closed text or its meaning', async () => {
+      const made = await create('shelf', 'global', 'Mentions zanzibar once.');
+      expect((await knowledge.search(NOWHERE, 'zanzibar')).total).toBe(1);
+      await knowledge.setStatus(made.id, 'archived');
+      const archived = async (query: string) =>
+        (await knowledge.search(NOWHERE, query, 10, 'archived')).hits.map(
+          (hit) => hit.handle,
+        );
+
+      expect(await archived('zanzibar')).toEqual([]);
+      expect(await archived('zanzibar shelf')).toEqual(['shelf']);
+      expect(await archived('release')).toEqual(['shelf']);
+
+      const scoreDocuments = vi.fn(async () => [{ sourceId: made.id }]);
+      Object.assign(knowledge, {
+        embeddings: { enabled: true, scoreDocuments },
+      });
+      expect(await archived('zanzibar')).toEqual([]);
+      expect(scoreDocuments).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'moved and rewritten together',
+        (id: string) =>
+          knowledge.manage({
+            action: 'move',
+            documents: [{ id, rev: 2 }],
+            to: TEAM,
+            text: {
+              title: 'Rewritten',
+              whenToRead: 'Always.',
+              body: 'Rewritten.',
+            },
+          }),
+      ],
+      [
+        'brought back to an earlier version',
+        (id: string) =>
+          knowledge.manage({
+            action: 'restore_version',
+            documents: [{ id, rev: 2 }],
+            version: 1,
+          }),
+      ],
+      [
+        'edited',
+        (id: string) =>
+          knowledge.edit(id, {
+            rev: 2,
+            title: 'Rewritten',
+            whenToRead: 'Always.',
+            body: 'Rewritten.',
+          }),
+      ],
+    ])(
+      'leaves a document as it was, and announces nothing, when a write of it fails after its rows were written: %s',
+      async (_, write) => {
+        const made = await create('fragile', 'global', 'First.');
+        await knowledge.edit(made.id, {
+          rev: 1,
+          title: made.title,
+          whenToRead: made.whenToRead,
+          body: 'Second.',
+        });
+        const before = await knowledge.get(made.id);
+        const history = await knowledge.revisions(made.id);
+        const seenEvents = watchEvents();
+        vi.spyOn(parts().revisionRows, 'trim').mockRejectedValueOnce(
+          new Error('disk full'),
+        );
+
+        await expect(write(made.id)).rejects.toThrow('disk full');
+
+        expect(await knowledge.get(made.id)).toEqual(before);
+        expect(await knowledge.revisions(made.id)).toEqual(history);
+        expect(
+          await world.orm.em.fork().count(KnowledgeAddress, {
+            documentId: made.id,
+          }),
+        ).toBe(0);
+        expect(seenEvents).toEqual([]);
+        expect((await write(made.id)).kind).toMatch(/done|applied/);
+      },
+    );
+
+    it('says the check is incomplete when the scan for a handle was cut, archived matches counted', async () => {
+      const kept = await create('cited', 'global');
+      const shelved = await create('old-notes', 'global', 'See cited.');
+      await create('notes', 'global', 'Also see cited.');
+      await knowledge.setStatus(shelved.id, 'archived');
+      const { documents } = parts();
+
+      const scanned = await documents.matchingTexts(
+        '"cited"',
+        3,
+        world.orm.em.fork(),
+      );
+      expect(scanned.texts).toHaveLength(2);
+      expect(scanned.cut).toBe(true);
+      expect(
+        (await documents.matchingTexts('"cited"', 4, world.orm.em.fork())).cut,
+      ).toBe(false);
+
+      vi.spyOn(documents, 'matchingTexts').mockResolvedValue(scanned);
+      expect(
+        previewOf(await knowledge.movePreview(kept.id, { to: TEAM }))
+          .incomplete,
+      ).toEqual(['documents past the first 1000 that mention cited']);
     });
   });
 });

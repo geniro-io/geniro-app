@@ -39,7 +39,7 @@ function referenceWords(
 ): string {
   const where =
     reference.kind === 'document'
-      ? `Document “${reference.label}” in ${placeLabel(reference.readers, places)}`
+      ? `Document “${reference.label}” in ${placeLabel(reference.readers[0] ?? GLOBAL_PLACE, places)}`
       : reference.kind === 'project'
         ? `Project ${reference.label}’s instructions`
         : reference.kind === 'instructions'
@@ -54,6 +54,22 @@ function referenceWords(
     case 'captures':
       return `${where} finds this document instead of the one it named${some}`;
   }
+}
+
+/** The versions new readers can read beside the text itself, or null when there are none. */
+function historyWords(earlier: number, rewrites: boolean): string | null {
+  const kept =
+    earlier === 0
+      ? null
+      : earlier === 1
+        ? 'its earlier version'
+        : `its ${earlier} earlier versions`;
+  if (!rewrites) {
+    return kept;
+  }
+  return kept === null
+    ? 'the text this save replaces'
+    : `${kept} and the text this save replaces`;
 }
 
 function Line({
@@ -86,14 +102,18 @@ function Line({
  * gains and loses the document, a handle the new place already holds, the
  * documents of the same handle on either side, and every reference that
  * would stop finding it. The same preview an agent's card is built from.
+ * With `rewrites` the save replaces the text too, and the text it replaces
+ * joins the versions the new readers can read.
  */
 export function KnowledgeMovePreview({
   preview,
   places,
+  rewrites,
   onUseHandle,
 }: {
   preview: KnowledgeMovePreviewDto;
   places: readonly KnowledgePlace[];
+  rewrites: boolean;
   onUseHandle: (handle: string) => void;
 }): React.JSX.Element | null {
   if (preview.unchanged) {
@@ -101,6 +121,8 @@ export function KnowledgeMovePreview({
   }
   const moving = preview.from !== preview.to;
   const icon = 'size-[14px]';
+  const archived = preview.document.status === 'archived';
+  const older = historyWords(preview.earlierVersions, rewrites);
   return (
     <div
       data-slot="knowledge-move-preview"
@@ -127,33 +149,41 @@ export function KnowledgeMovePreview({
           </span>
         </Line>
       )}
-      {preview.gains.map((audience) => (
-        <Line
-          key={`gain-${audience.place}`}
-          icon={<UserPlus className={icon} />}
-          tone="attention">
-          Gains access: {audienceWords(audience, places)}
+      {archived ? (
+        <Line icon={<Info className={icon} />} tone="muted">
+          <span data-slot="knowledge-move-archived">
+            Nobody reads it now: it is archived. Once restored it is read by{' '}
+            {audienceWords({ place: preview.to, except: null }, places)}
+            {older === null ? '' : `, ${older} included`}.
+          </span>
         </Line>
-      ))}
-      {preview.gains.length === 0 || preview.earlierVersions === 0 ? null : (
+      ) : (
+        preview.gains.map((audience) => (
+          <Line
+            key={`gain-${audience.place}`}
+            icon={<UserPlus className={icon} />}
+            tone="attention">
+            Gains access: {audienceWords(audience, places)}
+          </Line>
+        ))
+      )}
+      {archived || preview.gains.length === 0 || older === null ? null : (
         <Line icon={<History className={icon} />} tone="attention">
           <span data-slot="knowledge-move-history">
-            Its history moves with it: they can read its{' '}
-            {preview.earlierVersions === 1
-              ? 'earlier version'
-              : `${preview.earlierVersions} earlier versions`}{' '}
-            too.
+            Its history moves with it: they can read {older} too.
           </span>
         </Line>
       )}
-      {preview.loses.map((audience) => (
-        <Line
-          key={`lose-${audience.place}`}
-          icon={<UserMinus className={icon} />}
-          tone="muted">
-          Loses access: {audienceWords(audience, places)}
-        </Line>
-      ))}
+      {archived
+        ? null
+        : preview.loses.map((audience) => (
+            <Line
+              key={`lose-${audience.place}`}
+              icon={<UserMinus className={icon} />}
+              tone="muted">
+              Loses access: {audienceWords(audience, places)}
+            </Line>
+          ))}
       {preview.shadowedBy.map((place) => (
         <Line
           key={`shadow-${place}`}

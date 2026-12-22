@@ -111,6 +111,8 @@ type KnowledgeFresh = KnowledgeHead | 'gone';
 /** One document a call named, read off its line of the result or off its arguments. */
 export interface KnowledgeDocLine {
   handle: string;
+  /** How the document's id starts, as the result marked it; absent where the result does not say. */
+  mark?: string;
   title: string | null;
   whenToRead: string | null;
   level: KnowledgePlaceLevel | null;
@@ -175,9 +177,13 @@ type KnowledgeToolKind = (
 
 type SaveEntry = Extract<KnowledgeToolEntry, { tool: 'knowledge_save' }>;
 
-/** One document line: `- <handle> (rev <n>, <level>, <x.y> KB[, unreviewed]) — <title>. When: <when>`. */
+/**
+ * One document line: `- <handle> (rev <n>, <level>, <x.y> KB[, unreviewed][, #<mark>]) — <title>. When: <when>`.
+ * A row stored before results marked their documents has no mark.
+ */
 const DOCUMENT_LINE =
-  /^- (?<handle>\S+) \(rev \d+, (?<level>project|team|global), [\d.]+ KB(?<unreviewed>, unreviewed)?\) — (?<title>.+?)\. When: (?<when>.*)$/;
+  /^- (?<handle>\S+) \(rev \d+, (?<level>project|team|global), [\d.]+ KB(?<unreviewed>, unreviewed)?(?:, #(?<mark>[0-9a-f]{8}))?\) — (?<title>.+?)\. When: (?<when>.*)$/;
+const SAVED_MARK = /^Document #([0-9a-f]{8})\.$/m;
 const SEARCH_TOTAL =
   /^(?:Knowledge documents this run sees — (?:Showing \d+ of (\d+)|(\d+) documents?)\.|Archived knowledge documents this run reaches — (?:showing \d+ of (\d+)|(\d+));)/;
 const SEARCH_NONE =
@@ -213,10 +219,18 @@ export function knowledgeToolDocsOf(text: string | null): KnowledgeDocLine[] {
     if (groups === undefined) {
       return [];
     }
-    const { handle = '', level, unreviewed, title = '', when = '' } = groups;
+    const {
+      handle = '',
+      level,
+      unreviewed,
+      mark,
+      title = '',
+      when = '',
+    } = groups;
     return [
       {
         handle,
+        mark,
         title,
         whenToRead: when === '' ? null : when,
         level: PLACE_LEVELS.find((candidate) => candidate === level) ?? null,
@@ -300,9 +314,9 @@ function readEntry(
       tool: 'knowledge_read',
       handle,
       rev: version,
-      documents: [
-        { handle, title: null, whenToRead: null, level: null, reviewed: null },
-      ],
+      documents: knowledgeToolDocsOf(
+        history ? text : headerOf(text ?? ''),
+      ).slice(0, 1),
       changed: false,
       failure: null,
       history,
@@ -442,7 +456,16 @@ function saveEntry(
     note: reading.note,
     documents:
       filed && handle !== null
-        ? [{ handle, title, whenToRead, level: null, reviewed: null }]
+        ? [
+            {
+              handle,
+              mark: SAVED_MARK.exec(text ?? '')?.[1],
+              title,
+              whenToRead,
+              level: null,
+              reviewed: null,
+            },
+          ]
         : [],
   };
 }
@@ -662,7 +685,9 @@ function Detail({
       return (
         <>
           <span className="min-w-0 truncate text-foreground">
-            {entry.documents[0]?.title ?? entry.handle}
+            {(entry.history || entry.version !== null
+              ? null
+              : entry.documents[0]?.title) ?? entry.handle}
           </span>
           {entry.movedFrom === null ? null : (
             <>
@@ -714,9 +739,33 @@ function Detail({
   }
 }
 
+/** How much of a document's id a result's mark is. */
+const MARK_LENGTH = 8;
+
+/**
+ * The document a line named, among those its handle finds now: the one its
+ * mark names and no other, since another document may have taken the handle.
+ * A line with no mark is read by its handle and level.
+ */
+function namedBy(
+  doc: KnowledgeDocLine,
+  heads: readonly KnowledgeHead[],
+): KnowledgeHead | null {
+  const { mark, level } = doc;
+  if (mark !== undefined) {
+    return heads.find((head) => head.id.startsWith(mark)) ?? null;
+  }
+  return (
+    (level === null
+      ? currentOf(heads)
+      : heads.find((head) => levelOfPlace(head.place) === level)) ?? null
+  );
+}
+
 function lineOfHead(head: KnowledgeHead): KnowledgeDocLine {
   return {
     handle: head.handle,
+    mark: head.id.slice(0, MARK_LENGTH),
     title: head.title,
     whenToRead: head.whenToRead,
     level: levelOfPlace(head.place),
@@ -805,6 +854,7 @@ function KnowledgePeekPanel({
               <Button
                 type="button"
                 variant="link"
+                disabled={head === null && doc.mark !== undefined}
                 onClick={() => {
                   close();
                   openKnowledge(
@@ -886,14 +936,7 @@ export function KnowledgeToolRow({
         loadKnowledge({ handle: doc.handle, ...elsewhere }).then(
           (heads) =>
             setFresh((current) =>
-              new Map(current).set(
-                doc.handle,
-                (doc.level === null
-                  ? currentOf(heads)
-                  : heads.find(
-                      (head) => levelOfPlace(head.place) === doc.level,
-                    )) ?? 'gone',
-              ),
+              new Map(current).set(doc.handle, namedBy(doc, heads) ?? 'gone'),
             ),
           () => undefined,
         );

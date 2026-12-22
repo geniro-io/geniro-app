@@ -45,6 +45,7 @@ import {
   type KnowledgeFormValue,
   type KnowledgeMoveState,
   moveSendable,
+  rewritesText,
 } from './knowledge-form';
 import { KnowledgeList } from './knowledge-list';
 import { approvalOf, ReviewActions } from './knowledge-review-bar';
@@ -424,10 +425,7 @@ export function Knowledge({
     const handle = value.handle.trim();
     const refiled =
       value.place !== document.place || handle !== document.handle;
-    const rewritten =
-      value.title !== document.title ||
-      value.whenToRead !== document.whenToRead ||
-      value.body !== document.body;
+    const rewritten = rewritesText(value, document);
     const sendable = refiled
       ? moveSendable(moveState.get(), value.place, handle)
       : null;
@@ -675,7 +673,7 @@ export function Knowledge({
                 isNew || document === null
                   ? undefined
                   : {
-                      saved: { place: document.place, handle: document.handle },
+                      saved: document,
                       check: checkMove,
                       state: moveState,
                       recheck,

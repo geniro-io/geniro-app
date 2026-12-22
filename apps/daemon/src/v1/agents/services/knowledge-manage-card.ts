@@ -1,4 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
+import { z } from 'zod';
 
 import {
   KNOWLEDGE_MANAGE_ACTIONS,
@@ -9,6 +10,7 @@ import {
   type KnowledgeManageInput,
   type KnowledgeManageOutcome,
   type KnowledgeMovePreview,
+  type KnowledgeNamedPlan,
   type KnowledgeReference,
 } from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
@@ -30,6 +32,24 @@ import {
   ResourceCardService,
 } from './resource-card.service';
 
+/** A card's plan as it is stored: written by `prepare`, read back at the press. */
+const KnowledgeCardPlanSchema = z.object({
+  action: z.enum(KNOWLEDGE_MANAGE_ACTIONS),
+  documents: z.array(
+    z.object({
+      id: z.string(),
+      rev: z.number(),
+      consent: z.string(),
+      named: z.string(),
+    }),
+  ),
+  reach: z.array(z.string()),
+  to: z.string().optional(),
+  handle: z.string().optional(),
+  version: z.number().optional(),
+  archiveFirst: z.literal(true).optional(),
+});
+
 const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
   move: 'Move',
   rename: 'Rename',
@@ -42,6 +62,24 @@ const PRIMARY: Readonly<Record<KnowledgeManageAction, string>> = {
 };
 
 type Label = (key: string) => Promise<string>;
+
+/** A step as its card pins it, without the documents. */
+type KnowledgeCardStep = Omit<KnowledgeManageInput, 'documents'>;
+
+/** One document of a card, with the handle the card showed it under. */
+interface KnowledgeCardPin {
+  id: string;
+  rev: number;
+  consent: string;
+  named: string;
+}
+
+/** What a press reads back off its card; `reach` is the places the chat saw. */
+interface KnowledgeCardPress {
+  step: KnowledgeCardStep;
+  pins: KnowledgeCardPin[];
+  reach: string[];
+}
 
 function plural(count: number, noun: string): string {
   return count === 1 ? `1 ${noun}` : `${count} ${noun}s`;
@@ -59,7 +97,10 @@ function notSaved(reason: string): HostResourceOutcome {
  * left at "elsewhere"; the user's own Knowledge page shows it whole. The press
  * writes through `KnowledgeService.manage`, the operation the Knowledge page
  * uses, with every document pinned at the rev and the consent the card
- * showed, and only while the user still lets agents change knowledge.
+ * showed, and only while the user still lets agents change knowledge. What
+ * the press answers names a document as the card did and a place outside the
+ * chat's reach by its key alone: a document may have gone since where the
+ * chat cannot see it.
  */
 @Injectable()
 export class KnowledgeManageCard
@@ -87,114 +128,80 @@ export class KnowledgeManageCard
     if (scope === undefined) {
       return refusal('NOT_FOUND', 'the call reached no knowledge place');
     }
-    const heads: KnowledgeHead[] = [];
-    for (const document of args.documents) {
-      const status =
-        args.action === 'restore' || document.archived === true
-          ? 'archived'
-          : 'active';
-      const head = await this.knowledge.reachable(
-        scope,
-        document.handle,
-        status,
-      );
-      if (head === null) {
-        return refusal(
-          'NOT_FOUND',
-          status === 'archived'
-            ? `no archived document ${document.handle} this chat can see — find it with ${HOST_KNOWLEDGE_SEARCH_TOOL} with status "archived"`
-            : `no active document ${document.handle} this chat can see — find it with ${HOST_KNOWLEDGE_SEARCH_TOOL}, or pass archived: true for an archived one`,
-        );
-      }
-      if (document.rev !== undefined && document.rev !== head.rev) {
-        return refusal(
-          'KNOWLEDGE_STALE',
-          `${head.handle} is at rev ${head.rev} now, not ${document.rev} — read it again before acting on it`,
-        );
-      }
-      heads.push(head);
-    }
-    const seen = new Set(placeKeysOf(scope));
-    const previews = new Map<string, KnowledgeMovePreview>();
-    if (args.action === 'move' || args.action === 'rename') {
-      const to = args.action === 'move' ? args.to : undefined;
-      for (const head of heads) {
-        const preview = await this.knowledge.movePreview(head.id, {
-          to: to ?? head.placeKey,
-          ...(args.handle === undefined ? {} : { handle: args.handle }),
-        });
-        if ('code' in preview) {
-          return refusal(preview.code, preview.reason);
-        }
-        if (preview.conflict !== null) {
-          return refusal(
-            'HANDLE_TAKEN',
-            seen.has(preview.to)
-              ? `${preview.conflict.handle} is taken in ${await this.knowledge.placeLabel(preview.to)}; nothing was overwritten — give this document another handle there, such as ${preview.conflict.suggested}`
-              : `${preview.conflict.handle} cannot be used in ${await this.knowledge.placeLabel(preview.to)}; nothing was overwritten — ask the user which handle to give it there`,
-          );
-        }
-        previews.set(head.id, preview);
-      }
-    }
-    const step: KnowledgeManageInput = {
+    const step: KnowledgeCardStep = {
       action: args.action,
-      documents: heads.map((head) => ({ id: head.id, rev: head.rev })),
       ...(args.to === undefined ? {} : { to: args.to }),
       ...(args.handle === undefined ? {} : { handle: args.handle }),
       ...(args.version === undefined ? {} : { version: args.version }),
       ...(args.action === 'delete' ? { archiveFirst: true as const } : {}),
     };
-    const checked = await this.knowledge.checkManage(step);
-    if ('code' in checked) {
-      return refusal(checked.code, checked.reason);
-    }
-    const acting = heads.flatMap((head, index) =>
-      checked.changes[index]
-        ? [{ head, consent: checked.consents[index] ?? '' }]
-        : [],
+    const plan = await this.knowledge.planNamed(
+      scope,
+      args.documents.map(({ handle, rev, archived }) => ({
+        handle: handle.trim(),
+        status:
+          args.action === 'restore' || archived === true
+            ? 'archived'
+            : 'active',
+        ...(rev === undefined ? {} : { rev }),
+      })),
+      step,
     );
+    const reach = placeKeysOf(scope);
+    const seen = new Set(reach);
+    if (plan.kind !== 'plan') {
+      return refusalOf(plan, step, seen);
+    }
+    const acting = plan.steps.filter(({ changes }) => changes);
     if (acting.length === 0) {
       return refusal(
         'NOTHING_TO_DO',
-        `${heads.map((head) => head.handle).join(', ')} already ${heads.length === 1 ? 'stands' : 'stand'} as asked; nothing changed`,
+        `${plan.steps.map(({ head }) => head.handle).join(', ')} already ${plan.steps.length === 1 ? 'stands' : 'stand'} as asked; nothing changed`,
       );
     }
+    const pins: KnowledgeCardPin[] = acting.map(({ head, consent }) => ({
+      id: head.id,
+      rev: head.rev,
+      consent,
+      named: head.handle,
+    }));
     return {
       ok: true,
       card: {
         toolName: HOST_KNOWLEDGE_MANAGE_TOOL,
-        plan: {
-          ...step,
-          documents: acting.map(({ head, consent }) => ({
-            id: head.id,
-            rev: head.rev,
-            consent,
-          })),
-        },
+        plan: { ...step, documents: pins, reach },
         input: await this.cardOf(
           args,
           acting.map(({ head }) => head),
-          previews,
+          new Map(
+            acting.flatMap(({ head, preview }) =>
+              preview === null ? [] : [[head.id, preview]],
+            ),
+          ),
           seen,
-          heads.length - acting.length,
+          plan.steps.length - acting.length,
         ),
       },
     };
   }
 
   async write(plan: Record<string, unknown>): Promise<HostResourceOutcome> {
-    if (!this.knowledge.enabled || !this.knowledge.agentsMayWrite) {
-      return notSaved(
-        'the user no longer lets agents change knowledge, so this card no longer applies; nothing was written',
-      );
-    }
-    const step = readPlan(plan);
-    if (step === null) {
+    const pressed = readPlan(plan);
+    if (pressed === null) {
       return notSaved('the card no longer reads as a knowledge step');
     }
-    return outcomeOf(await this.knowledge.manage(step), step, (key) =>
-      this.knowledge.placeLabel(key),
+    const { step, pins, reach } = pressed;
+    return outcomeOf(
+      await this.knowledge.manage({
+        ...step,
+        documents: pins.map(({ id, rev, consent }) => ({ id, rev, consent })),
+        byAgent: true,
+      }),
+      pressed,
+      async (key) =>
+        reach.includes(key)
+          ? `${await this.knowledge.placeLabel(key)} (${key})`
+          : key,
     );
   }
 
@@ -251,6 +258,18 @@ export class KnowledgeManageCard
             continue;
           }
           const owner = single ? '' : `${head.handle}: `;
+          if (head.status === 'archived') {
+            const history =
+              preview.earlierVersions === 0
+                ? ''
+                : `, with its ${plural(preview.earlierVersions, 'earlier version')}`;
+            add({
+              kind: 'none',
+              label: `${owner}Nobody reads it now`,
+              detail: `— it is archived; once restored it is read by ${await audienceWords({ place: preview.to, except: null }, label)}${history}`,
+            });
+            continue;
+          }
           for (const audience of preview.gains) {
             const who = await audienceWords(audience, label);
             add({
@@ -485,16 +504,47 @@ function refusal(code: string, message: string): ResourceCardPrepared {
   return { ok: false, code, message };
 }
 
-/** Whether the calling chat reads the text a reference sits in. */
+/**
+ * Why no card was shown, in what the calling chat may see: a handle taken
+ * where it cannot look is refused with neither a free one nor that place's
+ * name.
+ */
+function refusalOf(
+  plan: Exclude<KnowledgeNamedPlan, { kind: 'plan' }>,
+  step: KnowledgeCardStep,
+  seen: ReadonlySet<string>,
+): ResourceCardPrepared {
+  switch (plan.kind) {
+    case 'missing':
+      return refusal(
+        'NOT_FOUND',
+        plan.status === 'archived'
+          ? `no archived document ${plan.handle} this chat can see — find it with ${HOST_KNOWLEDGE_SEARCH_TOOL} with status "archived"`
+          : `no active document ${plan.handle} this chat can see — find it with ${HOST_KNOWLEDGE_SEARCH_TOOL}, or pass archived: true for an archived one`,
+      );
+    case 'stale':
+      return refusal(
+        'KNOWLEDGE_STALE',
+        `${plan.handle} is at rev ${plan.rev} now, not the one you read — read it again before acting on it`,
+      );
+    case 'refused':
+      return plan.code === 'HANDLE_TAKEN' &&
+        step.to !== undefined &&
+        !seen.has(step.to)
+        ? refusal(
+            'HANDLE_TAKEN',
+            `that handle cannot be used in ${step.to}; nothing was overwritten — ask the user which handle to give it there`,
+          )
+        : refusal(plan.code, plan.reason);
+  }
+}
+
+/** Whether the calling chat reads the text a reference sits in: it stands in every place that text asks for. */
 function readableBy(
   reference: KnowledgeReference,
   seen: ReadonlySet<string>,
 ): boolean {
-  return (
-    reference.kind === 'instructions' ||
-    reference.readers === GLOBAL_PLACE_KEY ||
-    seen.has(reference.readers)
-  );
+  return reference.readers.every((key) => seen.has(key));
 }
 
 async function audienceWords(
@@ -537,50 +587,31 @@ function effectWords(reference: KnowledgeReference): string {
   }
 }
 
-function readPlan(plan: Record<string, unknown>): KnowledgeManageInput | null {
-  const action = plan.action;
-  const documents = plan.documents;
-  if (
-    typeof action !== 'string' ||
-    !(KNOWLEDGE_MANAGE_ACTIONS as readonly string[]).includes(action) ||
-    !Array.isArray(documents)
-  ) {
+function readPlan(plan: Record<string, unknown>): KnowledgeCardPress | null {
+  const read = KnowledgeCardPlanSchema.safeParse(plan);
+  if (!read.success) {
     return null;
   }
-  const pins: { id: string; rev: number; consent: string }[] = [];
-  for (const entry of documents as unknown[]) {
-    const pin = entry as { id?: unknown; rev?: unknown; consent?: unknown };
-    if (
-      typeof pin.id !== 'string' ||
-      typeof pin.rev !== 'number' ||
-      typeof pin.consent !== 'string'
-    ) {
-      return null;
-    }
-    pins.push({ id: pin.id, rev: pin.rev, consent: pin.consent });
-  }
-  return {
-    action: action as KnowledgeManageAction,
-    documents: pins,
-    ...(typeof plan.to === 'string' ? { to: plan.to } : {}),
-    ...(typeof plan.handle === 'string' ? { handle: plan.handle } : {}),
-    ...(typeof plan.version === 'number' ? { version: plan.version } : {}),
-    ...(plan.archiveFirst === true ? { archiveFirst: true as const } : {}),
-  };
+  const { documents, reach, ...step } = read.data;
+  return { step, pins: documents, reach };
 }
 
+/** What a press came to; `where` words a place as the calling chat may read it. */
 async function outcomeOf(
   outcome: KnowledgeManageOutcome,
-  step: KnowledgeManageInput,
-  label: Label,
+  { step, pins }: KnowledgeCardPress,
+  where: Label,
 ): Promise<HostResourceOutcome> {
   switch (outcome.kind) {
     case 'refused':
-      return notSaved(`${outcome.code}: ${outcome.reason}`);
+      if (outcome.code === 'KNOWLEDGE_READ_ONLY') {
+        return notSaved(
+          'the user no longer lets agents change knowledge, so this card no longer applies; nothing was written',
+        );
+      }
+      return movedOn(pins);
     case 'stale':
-      return notSaved(
-        `${outcome.document.handle} changed since the card was shown (now rev ${outcome.document.rev}); nothing was written — read it again`,
-      );
+      return movedOn(pins);
     case 'unchanged': {
       const lines = outcome.documents.map(
         (head) => `- ${head.handle} already stood as asked (rev ${head.rev}).`,
@@ -600,18 +631,25 @@ async function outcomeOf(
       for (const { head, from, fromHandle } of outcome.documents) {
         if (outcome.deleted) {
           lines.push(
-            `- ${fromHandle} in ${await label(from)} (${from}), rev ${head.rev}: deleted for good.`,
+            `- ${fromHandle} in ${await where(from)}, rev ${head.rev}: deleted for good.`,
           );
           continue;
         }
-        const now = `${head.handle} in ${await label(head.place)} (${head.place}), rev ${head.rev}, ${head.status}${head.approvedAt === null ? ', search only' : ''}`;
+        const now = `${head.handle} in ${await where(head.place)}, rev ${head.rev}, ${head.status}${head.approvedAt === null ? ', search only' : ''}`;
         lines.push(
           step.action === 'move' || step.action === 'rename'
-            ? `- ${fromHandle} in ${await label(from)} (${from}) → ${now}.`
+            ? `- ${fromHandle} in ${await where(from)} → ${now}.`
             : `- ${now}.`,
         );
       }
       return { status: 'saved', note: lines.join('\n') };
     }
   }
+}
+
+/** A press whose card no longer holds: said of the documents as the card named them, never of what they are now. */
+function movedOn(pins: readonly KnowledgeCardPin[]): HostResourceOutcome {
+  return notSaved(
+    `KNOWLEDGE_CHANGED: ${pins.map(({ named }) => named).join(', ')} or what this step does changed since the card was shown; nothing was written — find it again and ask again`,
+  );
 }

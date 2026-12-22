@@ -7,6 +7,7 @@ import {
 } from './knowledge-save.reader';
 
 const DOC = {
+  id: '5c6d7e8f-0000-4000-8000-000000000001',
   handle: 'guide',
   rev: 3,
 } as KnowledgeDocumentDto;
@@ -56,7 +57,7 @@ describe('knowledgeSaveResultText', () => {
         created: false,
       }),
     ).toBe(
-      "Proposed a change to `guide`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.",
+      "Proposed a change to `guide`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.\nDocument #5c6d7e8f.",
     );
   });
 

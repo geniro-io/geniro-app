@@ -12,7 +12,7 @@ import {
 } from './knowledge-read.reader';
 
 const DOC: KnowledgeDocumentDto = {
-  id: 'd1',
+  id: '5c6d7e8f-0000-4000-8000-000000000001',
   handle: 'release-checklist',
   place: 'project:p1',
   projectId: 'p1',
@@ -88,7 +88,7 @@ describe('knowledgeReadResultText', () => {
       ),
     ).toContain('written or approved by the user for all of their work');
     expect(text).toContain(
-      '- release-checklist (rev 7, project, 2.0 KB) — Release checklist. When: Cutting a release.',
+      '- release-checklist (rev 7, project, 2.0 KB, #5c6d7e8f) — Release checklist. When: Cutting a release.',
     );
     expect(text.endsWith('Tag after CI.')).toBe(true);
   });
@@ -101,7 +101,7 @@ describe('knowledgeReadResultText', () => {
     );
     expect(text).toContain('not reviewed by the user');
     expect(text).toContain('<fence>\nTag after CI.\n</fence>');
-    expect(text).toContain('unreviewed)');
+    expect(text).toContain('unreviewed, #5c6d7e8f)');
     expect(text).not.toContain('written or approved by the user');
   });
 
@@ -206,7 +206,7 @@ describe('earlier versions and the archive', () => {
 
     expect(text.split('\n')).toEqual([
       'Versions kept of `release-checklist` (active, rev 7 now), newest first:',
-      '- release-checklist (rev 7, project, 2.0 KB) — Release checklist. When: Cutting a release.',
+      '- release-checklist (rev 7, project, 2.0 KB, #5c6d7e8f) — Release checklist. When: Cutting a release.',
       '- rev 7, applied, 2026-12-01 09:30 by claude: Release checklist — Tag after CI',
       'Read one with version; bring one back with knowledge_manage action restore_version, which the user confirms on a card.',
     ]);

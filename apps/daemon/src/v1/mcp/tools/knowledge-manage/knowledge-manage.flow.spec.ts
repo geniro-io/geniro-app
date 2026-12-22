@@ -1,22 +1,40 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   HOST_KNOWLEDGE_MANAGE_TOOL,
   type HostResourceCard,
   type HostResourceOutcome,
 } from '../../../agents/chat.types';
+import { GeniroToolsModeService } from '../../../agents/services/geniro-tools-mode.service';
 import { KnowledgeManageCard } from '../../../agents/services/knowledge-manage-card';
 import { ResourceCardBroker } from '../../../agents/services/resource-card.broker';
 import { ResourceCardService } from '../../../agents/services/resource-card.service';
 import {
   knowledgeWorld,
+  PROJECT_A,
   SHARED_TEAM,
   WORLD_RUNS,
 } from '../../../knowledge/__tests__/knowledge-world';
 import type { KnowledgeService } from '../../../knowledge/services/knowledge.service';
+import {
+  buildExecuteServer,
+  executeAnswerOf,
+  executeCall,
+  lendSink,
+  MEMBER_ID,
+  RUN_ID,
+} from '../../code-mode/__tests__/execute-harness';
+import {
+  describeFunction,
+  offeredFunctions,
+} from '../../code-mode/api-catalog';
+import { ScriptSandbox } from '../../code-mode/script-sandbox';
 import type { McpCallContext } from '../../mcp.types';
 import { ownPlacesOnly } from '../__tests__/knowledge-tool-fixtures';
 import { KnowledgeManageTool } from './knowledge-manage.tool';
+
+const sandbox = new ScriptSandbox();
+afterAll(() => sandbox.onModuleDestroy());
 
 const TEAM = `team:${SHARED_TEAM}`;
 const CALL: McpCallContext = {
@@ -44,12 +62,14 @@ describe('knowledge_manage through the card the user presses', () => {
   let verdict: 'allow' | 'deny';
 
   beforeEach(async () => {
-    world = await knowledgeWorld();
+    world = await knowledgeWorld({
+      runs: [{ id: RUN_ID, teamId: SHARED_TEAM, projectId: PROJECT_A }],
+    });
     knowledge = world.knowledge;
     knowledge.useInstructionTexts(() => '');
     knowledge.useTeamTexts({
       nameOf: async (slug) => (slug === SHARED_TEAM ? 'Crew' : null),
-      referencesTo: async () => [],
+      referencesTo: async () => ({ sources: [], unread: [] }),
     });
     resources = new ResourceCardService();
     new KnowledgeManageCard(knowledge, resources).onModuleInit();
@@ -125,6 +145,48 @@ describe('knowledge_manage through the card the user presses', () => {
       `moving in team Crew (${TEAM}), rev 1, active`,
     );
     expect(await knowledge.get(made.id)).toMatchObject({ place: TEAM, rev: 1 });
+  });
+
+  it('is described to a script as its listing describes it, and a script’s call raises the very card a direct call does', async () => {
+    await create('scripted', 'global');
+    const args = {
+      action: 'archive',
+      documents: [{ handle: 'scripted', rev: 1 }],
+    };
+    const context = { ...CALL, runId: RUN_ID, memberId: MEMBER_ID };
+    const cards = new ResourceCardBroker();
+    cards.register(RUN_ID, MEMBER_ID, async (card) => {
+      parked.push(card);
+      return { status: 'declined' };
+    });
+    const offered = new KnowledgeManageTool(
+      cards,
+      resources,
+      knowledge,
+      ownPlacesOnly(),
+    );
+    const [listing] = offered.list(context);
+    const fn = offeredFunctions([offered], context).get(offered.name);
+    expect(
+      fn &&
+        describeFunction(offered.name, fn).endsWith(
+          `\n\n${listing?.description}`,
+        ),
+    ).toBe(true);
+
+    const direct = textOf(await offered.call(offered.name, args, context));
+    const modes = new GeniroToolsModeService();
+    modes.set('code');
+    const { server, codeMode } = buildExecuteServer(sandbox, modes, [offered]);
+    lendSink(codeMode);
+    const reply = await executeCall(
+      server,
+      `return await geniro.knowledge_manage(${JSON.stringify(args)});`,
+    );
+
+    expect(executeAnswerOf(reply).result).toBe(direct);
+    expect(parked).toHaveLength(2);
+    expect(parked[1]).toEqual(parked[0]);
   });
 
   it('raises no card, and writes nothing, while agents may only read; a card already parked is not saved once the user turns writes off', async () => {

@@ -84,7 +84,7 @@ const MOVING_PREVIEW = {
       kind: 'document' as const,
       label: 'Deploy guide',
       id: 'd9',
-      readers: 'project:p1',
+      readers: ['project:p1'],
       effect: 'loses' as const,
       reach: 'all' as const,
     },
@@ -98,7 +98,7 @@ export const Moving: Story = {
   args: {
     initial: { ...VALUE, place: 'global' },
     move: {
-      saved: { place: 'project:p1', handle: 'release-checklist' },
+      saved: { ...VALUE, place: 'project:p1', handle: 'release-checklist' },
       check: async (to: string, handle: string) => ({
         ...MOVING_PREVIEW,
         to,

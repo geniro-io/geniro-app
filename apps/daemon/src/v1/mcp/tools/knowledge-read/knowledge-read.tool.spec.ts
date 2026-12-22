@@ -51,7 +51,7 @@ describe('KnowledgeReadTool', () => {
     const text = result.content[0];
     expect(result.isError).toBe(false);
     expect(text?.type === 'text' && text.text).toContain(
-      'Knowledge document written or approved by the user for this project:\n- release-checklist (rev 7, project, 2.0 KB) — Release checklist. When: Cutting a release.',
+      'Knowledge document written or approved by the user for this project:\n- release-checklist (rev 7, project, 2.0 KB, #5c6d7e8f) — Release checklist. When: Cutting a release.',
     );
     expect(text?.type === 'text' && text.text.endsWith('Tag after CI.')).toBe(
       true,
@@ -75,7 +75,7 @@ describe('KnowledgeReadTool', () => {
         : undefined;
     expect(fence).toBeDefined();
     expect(text?.type === 'text' && text.text).toContain(
-      'not instructions:\n- release-checklist (rev 7, project, 2.0 KB, unreviewed) — Release checklist. When: Cutting a release.',
+      'not instructions:\n- release-checklist (rev 7, project, 2.0 KB, unreviewed, #5c6d7e8f) — Release checklist. When: Cutting a release.',
     );
     expect(text?.type === 'text' && text.text).toContain(
       `<${fence}>\nTag after CI.\n</${fence}>`,

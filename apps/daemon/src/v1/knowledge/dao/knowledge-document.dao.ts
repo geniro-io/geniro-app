@@ -223,21 +223,23 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
 
   /**
    * The active documents whose text an FTS5 query matches, with the text a
-   * caller checks again: at most `limit`, best first.
+   * caller checks again, among its best `limit` matches of any status. `cut`:
+   * the query matches at least that many, so active ones may be left out.
    */
   async matchingTexts(
     matchQuery: string,
     limit: number,
     em: EntityManager = this.em,
-  ): Promise<
-    {
+  ): Promise<{
+    texts: {
       id: string;
       placeKey: string;
       title: string;
       whenToRead: string;
       body: string;
-    }[]
-  > {
+    }[];
+    cut: boolean;
+  }> {
     const ids = (
       await this.database(em)
         .selectFrom('knowledge_fts')
@@ -248,7 +250,7 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
         .execute()
     ).map((row) => row.document_id);
     if (ids.length === 0) {
-      return [];
+      return { texts: [], cut: false };
     }
     const rows = await this.database(em)
       .selectFrom('knowledge_documents')
@@ -257,13 +259,16 @@ export class KnowledgeDocumentDao extends BaseDao<KnowledgeDocument> {
       .where('status', '=', 'active')
       .where('id', 'in', ids)
       .execute();
-    return rows.map((row) => ({
-      id: row.id,
-      placeKey: row.place_key,
-      title: row.title,
-      whenToRead: row.when_to_read,
-      body: row.body,
-    }));
+    return {
+      texts: rows.map((row) => ({
+        id: row.id,
+        placeKey: row.place_key,
+        title: row.title,
+        whenToRead: row.when_to_read,
+        body: row.body,
+      })),
+      cut: ids.length >= limit,
+    };
   }
 
   /** One page of the user's list, newest edit first. */

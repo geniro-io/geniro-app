@@ -37,13 +37,13 @@ const GUIDE = {
 };
 
 const PLACE_REFUSAL =
-  'INVALID_DOCUMENT: say who reads it — place: "project" (whoever works in this run\'s project), "team" (this run\'s team in every project) or "global" (every agent everywhere). A document\'s place does not change later.';
+  'INVALID_DOCUMENT: say who reads it — place: "project" (whoever works in this run\'s project), "team" (this run\'s team in every project) or "global" (every agent everywhere). Moving it later takes the user\'s approval.';
 
 const PLACE_REFUSAL_NO_TEAM =
-  'INVALID_DOCUMENT: say who reads it — place: "project" (whoever works in this run\'s project) or "global" (every agent everywhere). A document\'s place does not change later.';
+  'INVALID_DOCUMENT: say who reads it — place: "project" (whoever works in this run\'s project) or "global" (every agent everywhere). Moving it later takes the user\'s approval.';
 
 const PLACE_REFUSAL_GLOBAL_ONLY =
-  'INVALID_DOCUMENT: say who reads it — place: "global" (every agent everywhere). A document\'s place does not change later.';
+  'INVALID_DOCUMENT: say who reads it — place: "global" (every agent everywhere). Moving it later takes the user\'s approval.';
 
 const sandbox = new ScriptSandbox();
 afterAll(() => sandbox.onModuleDestroy());
@@ -100,7 +100,7 @@ async function world(agentWrites: KnowledgeConfig['agentWrites'] = 'direct') {
     const answer = await tool.call(name, args, context);
     const [content] = answer.content;
     return {
-      text: content?.type === 'text' ? content.text : '',
+      text: unmarked(content?.type === 'text' ? content.text : ''),
       isError: answer.isError === true,
     };
   };
@@ -126,7 +126,11 @@ async function world(agentWrites: KnowledgeConfig['agentWrites'] = 'direct') {
         return { text: error.message, isError: true };
       }`,
     );
-    return executeAnswerOf(reply).result as { text: string; isError: boolean };
+    const answer = executeAnswerOf(reply).result as {
+      text: string;
+      isError: boolean;
+    };
+    return { ...answer, text: unmarked(answer.text) };
   };
 
   const places = async () =>
@@ -138,6 +142,11 @@ async function world(agentWrites: KnowledgeConfig['agentWrites'] = 'direct') {
     ]);
 
   return { ...built, call, script, places };
+}
+
+/** A result without its line marking which document it speaks of, whose id is new on every run. */
+function unmarked(text: string): string {
+  return text.replace(/\nDocument #[0-9a-f]{8}\./, '');
 }
 
 describe('knowledge filed by who reads it, one team serving two projects', () => {
@@ -238,7 +247,7 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       kind: 'refused',
       code: 'INVALID_DOCUMENT',
       reason:
-        'say who reads it — place: "project" (whoever works in project `p-beta`) or "global" (every agent everywhere). A document\'s place does not change later.',
+        'say who reads it — place: "project" (whoever works in project `p-beta`) or "global" (every agent everywhere). Moving it later takes the user\'s approval.',
     });
     expect(await places()).toEqual([]);
 

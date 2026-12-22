@@ -7,7 +7,10 @@ import { NotFoundException } from '@packages/common';
 import type { ChangeChatSummary, RunWire } from '../../agents/chat.types';
 import { ChatService } from '../../agents/services/chat.service';
 import { ThreadAnalysisService } from '../../agents/services/thread-analysis.service';
-import type { KnowledgeReferenceSource } from '../../knowledge/knowledge.types';
+import type {
+  KnowledgeReferenceSource,
+  KnowledgeReferenceTexts,
+} from '../../knowledge/knowledge.types';
 import { KnowledgeService } from '../../knowledge/services/knowledge.service';
 import { mentionsHandle } from '../../knowledge/utils/knowledge-audience';
 import type { TeamMemoryFate } from '../../memory/memory.types';
@@ -73,47 +76,61 @@ export class TeamChatService implements OnModuleInit {
     this.knowledge.useTeamLookup((slug) => this.store.has(slug));
     this.knowledge.useTeamTexts({
       nameOf: (slug) => this.store.nameOf(slug),
-      referencesTo: (handle) => this.knowledgeReferences(handle),
+      referencesTo: (handles) => this.knowledgeReferences(handles),
     });
   }
 
   /**
-   * The library teams and their project overlays whose text names a
-   * knowledge `handle`, each with the runs that read it. A file that cannot
-   * be read names nothing.
+   * The library teams and their project overlays whose text names one of the
+   * knowledge `handles`, each with the runs that read it. A file that cannot
+   * be read is said only as "some": whoever hears it may not see that team.
    */
   private async knowledgeReferences(
-    handle: string,
-  ): Promise<KnowledgeReferenceSource[]> {
-    const found: KnowledgeReferenceSource[] = [];
-    for (const summary of await this.store.list()) {
-      const wire = await this.store.get(summary.slug).catch(() => null);
-      const name = wire?.team.name ?? summary.slug;
-      if (wire !== null && mentionsHandle(JSON.stringify(wire.team), handle)) {
-        found.push({
-          kind: 'team',
-          label: name,
-          id: summary.slug,
-          audience: { projectId: null, teamSlug: summary.slug },
-          handle,
-        });
-      }
+    handles: readonly string[],
+  ): Promise<KnowledgeReferenceTexts> {
+    const sources: KnowledgeReferenceSource[] = [];
+    let missed = false;
+    const unreadable = () => {
+      missed = true;
+      return null;
+    };
+    for (const slug of await this.store.slugs()) {
+      const wire = await this.store.get(slug).catch(unreadable);
       const overlays = await this.overlays
-        .overlaySources(summary.slug)
-        .catch(() => []);
-      for (const overlay of overlays) {
-        if (overlay.source !== null && mentionsHandle(overlay.source, handle)) {
-          found.push({
-            kind: 'overlay',
-            label: `${name} in ${overlay.projectName}`,
-            id: summary.slug,
-            audience: { projectId: overlay.projectId, teamSlug: summary.slug },
+        .overlaySources(slug)
+        .catch(unreadable);
+      const name = wire?.team.name ?? slug;
+      const text = wire === null ? '' : JSON.stringify(wire.team);
+      if (overlays?.some((overlay) => overlay.source === null)) {
+        missed = true;
+      }
+      for (const handle of handles) {
+        if (mentionsHandle(text, handle)) {
+          sources.push({
+            kind: 'team',
+            label: name,
+            id: slug,
+            audience: { projectId: null, teamSlug: slug },
             handle,
           });
         }
+        for (const overlay of overlays ?? []) {
+          if (mentionsHandle(overlay.source ?? '', handle)) {
+            sources.push({
+              kind: 'overlay',
+              label: `${name} in ${overlay.projectName}`,
+              id: slug,
+              audience: { projectId: overlay.projectId, teamSlug: slug },
+              handle,
+            });
+          }
+        }
       }
     }
-    return found;
+    return {
+      sources,
+      unread: missed ? ['some teams’ texts, which could not be read'] : [],
+    };
   }
 
   /**

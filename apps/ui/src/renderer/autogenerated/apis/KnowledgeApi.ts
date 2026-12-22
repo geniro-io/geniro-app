@@ -36,7 +36,7 @@ import type {
 
 export interface KnowledgeApiApproveKnowledgeRevisionRequest {
     revisionId: string;
-    approveKnowledgeRevisionDto: ApproveKnowledgeRevisionDto;
+    approveKnowledgeRevisionDto?: ApproveKnowledgeRevisionDto;
 }
 
 export interface KnowledgeApiArchiveKnowledgeRequest {
@@ -138,13 +138,6 @@ export class KnowledgeApi extends runtime.BaseAPI {
             throw new runtime.RequiredError(
                 'revisionId',
                 'Required parameter "revisionId" was null or undefined when calling approveKnowledgeRevision().'
-            );
-        }
-
-        if (requestParameters['approveKnowledgeRevisionDto'] == null) {
-            throw new runtime.RequiredError(
-                'approveKnowledgeRevisionDto',
-                'Required parameter "approveKnowledgeRevisionDto" was null or undefined when calling approveKnowledgeRevision().'
             );
         }
 

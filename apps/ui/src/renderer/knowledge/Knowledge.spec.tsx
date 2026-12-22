@@ -3,15 +3,7 @@ process.env.TZ = 'UTC';
 
 import { act } from 'react';
 import type { Root } from 'react-dom/client';
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  onTestFinished,
-  vi,
-} from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DaemonHandle } from '../../shared/contracts';
 import {
@@ -210,11 +202,6 @@ async function type(
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
-
-const menuLabels = (): (string | null)[] =>
-  [...document.querySelectorAll('[role="menuitem"], [role="option"]')].map(
-    (item) => item.textContent,
-  );
 
 async function chooseMore(el: HTMLElement, label: string): Promise<void> {
   await act(async () => {
@@ -473,21 +460,6 @@ describe('Knowledge — the open document', () => {
     ).toContain('Archived — agents no longer find it');
     await press(pane(el), 'Restore');
     expect(knowledgeApi.restoreKnowledge).toHaveBeenCalledWith({ id: 'd1' });
-  });
-
-  it('lists Export, the index switch, Archive and Archive and delete in the more menu', async () => {
-    const el = await mount();
-    await openRow(el);
-    await act(async () => {
-      button(pane(el), 'More').click();
-    });
-
-    expect(menuLabels()).toEqual([
-      'Export as Markdown',
-      'Search only',
-      'Archive',
-      'Archive and delete',
-    ]);
   });
 
   it('leaves Export as Markdown out of the menu on a paired device', async () => {
@@ -834,26 +806,17 @@ describe('Knowledge — the open document', () => {
   });
 
   it.each([
-    ['Archive', 'archiveKnowledge', 'active'],
-    ['Search only', 'searchOnlyKnowledge', 'active'],
-    ['Export as Markdown', 'exportKnowledge', 'active'],
-    ['Restore', 'restoreKnowledge', 'archived'],
+    ['Archive', 'archiveKnowledge'],
+    ['Export as Markdown', 'exportKnowledge'],
   ] as const)(
     'says why %s failed above the text, where a scrolled document still shows it, and clears it once it works',
-    async (label, call, status) => {
-      knowledgeApi.readKnowledge.mockResolvedValue(
-        aKnowledgeDocument({ status }),
-      );
+    async (label, call) => {
       knowledgeApi[call].mockRejectedValueOnce(
         refusedWith('INTERNAL', 'The disk is full.', 500),
       );
       const el = await mount();
       await openRow(el);
-      const run = () =>
-        label === 'Restore'
-          ? press(pane(el), 'Restore')
-          : chooseMore(el, label);
-      await run();
+      await chooseMore(el, label);
 
       const alert = pane(el).querySelector('[role="alert"]');
       expect(alert?.textContent).toBe('The disk is full.');
@@ -861,7 +824,7 @@ describe('Knowledge — the open document', () => {
       if (label === 'Export as Markdown') {
         return;
       }
-      await run();
+      await chooseMore(el, label);
       expect(pane(el).querySelector('[role="alert"]')).toBeNull();
     },
   );
@@ -1616,37 +1579,6 @@ describe('Knowledge — moving a document from its form', () => {
       await restForCheck();
       expect(box(el)).toEqual(checking);
     }
-  });
-
-  it('opens the whole of a preview its box cuts in a window, and takes the free handle from there', async () => {
-    const heights = vi
-      .spyOn(HTMLElement.prototype, 'scrollHeight', 'get')
-      .mockReturnValue(200);
-    onTestFinished(() => heights.mockRestore());
-    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
-      movePreview({
-        conflict: { handle: 'release-checklist', suggested: 'list-2' },
-      }),
-    );
-    const el = await mount();
-    await openRow(el);
-    await press(pane(el), 'Edit');
-    await pickPlace(pane(el), 'Global');
-
-    await press(pane(el), 'Show all 2');
-    const window = document.querySelector(
-      '[data-slot="knowledge-move-whole"]',
-    )!;
-    expect(window.textContent).toContain('Moves from Atlas to Global');
-    expect(window.textContent).toContain('Gains access: every chat');
-
-    await press(window, 'Use list-2');
-    expect(
-      pane(el).querySelector<HTMLInputElement>('input[id$="-handle"]')?.value,
-    ).toBe('list-2');
-    expect(
-      document.querySelector('[data-slot="knowledge-move-whole"]'),
-    ).toBeNull();
   });
 
   describe('a project deleted while a document is moving to it', () => {

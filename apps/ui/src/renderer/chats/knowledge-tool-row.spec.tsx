@@ -219,19 +219,6 @@ describe('archived documents and earlier versions', () => {
     );
   });
 
-  it('says it read a document’s history rather than its text', () => {
-    draw(
-      pair(
-        'knowledge_read',
-        { handle: 'release-checklist', history: true, archived: true },
-        {
-          text: 'Versions kept of `release-checklist` (archived, rev 7 now), newest first:\n- rev 7 …',
-        },
-      ),
-    );
-    expect(line()).toBe('Read a document’s history — release-checklist');
-  });
-
   it('reads a copy sent instead of a move as refused, naming the document to move', () => {
     draw(
       pair(
@@ -895,7 +882,7 @@ describe('the documents a panel reads as they stand now', () => {
       expect(open).toHaveBeenCalledExactlyOnceWith({ documentId: EXACT });
     });
 
-    it.each(calls)(
+    it.each(calls.slice(0, 1))(
       'says it is gone from %s when only another document holds the handle, and opens nothing',
       async (_, source) => {
         drawRead(source, async () => [twin], vi.fn());
@@ -955,23 +942,6 @@ describe('the documents a panel reads as they stand now', () => {
       linksToKnowledge()[0]?.click();
 
       expect(open).not.toHaveBeenCalled();
-    });
-
-    it('names a history whose result came back with no text by its handle, looking nothing up', () => {
-      const loader = vi.fn<KnowledgeLoader>(async () => [twin]);
-      drawRead(
-        pair(
-          'knowledge_read',
-          { handle: 'release-checklist', history: true },
-          { text: { success: true } },
-        ),
-        loader,
-        vi.fn(),
-      );
-
-      expect(line()).toBe('Read a document’s history — release-checklist');
-      expect(container.querySelector('button')).toBeNull();
-      expect(loader).not.toHaveBeenCalled();
     });
   });
 

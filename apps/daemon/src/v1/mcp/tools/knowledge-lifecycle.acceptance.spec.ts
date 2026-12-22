@@ -106,7 +106,7 @@ describe('knowledge tools on archived, earlier and moved documents', () => {
     }
   });
 
-  it("lists only a document's applied versions in its history, never a change waiting on review", async () => {
+  it("lists only a document's applied versions in its history, never a change waiting on review, and reads one by its number", async () => {
     await start('review');
     const made = await create('reviewed', 'global', 'Live steps.');
     const proposed = await call(WORLD_RUNS.chatInA, 'knowledge_save', {
@@ -125,6 +125,14 @@ describe('knowledge tools on archived, earlier and moved documents', () => {
 
     expect(history.text).toContain('- rev 1, applied');
     expect(history.text).not.toContain('pending');
+    expect(
+      (
+        await call(WORLD_RUNS.chatInA, 'knowledge_read', {
+          handle: 'reviewed',
+          version: 1,
+        })
+      ).text,
+    ).toContain('Live steps.');
   });
 
   it('refuses bringing a version back through knowledge_save and names the card step instead', async () => {

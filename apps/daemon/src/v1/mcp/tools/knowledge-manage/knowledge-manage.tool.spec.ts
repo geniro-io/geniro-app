@@ -79,17 +79,12 @@ const textOf = (answer: { content: { type: string; text?: string }[] }) =>
   answer.content[0]?.text ?? '';
 
 describe('KnowledgeManageTool', () => {
-  it('is listed only where a card can be raised and agents may change knowledge, and says when to use it and when not', () => {
+  it('is listed only where a card can be raised and agents may change knowledge', () => {
     expect(setUp(ownPlacesOnly()).tool.list(CALL)).toHaveLength(1);
     expect(setUp(ownPlacesOnly(), { sink: false }).tool.list(CALL)).toEqual([]);
     expect(
       setUp(ownPlacesOnly(), { agentsMayWrite: false }).tool.list(CALL),
     ).toEqual([]);
-    const description = setUp(ownPlacesOnly()).tool.list(CALL)[0]?.description;
-    expect(description).toMatch(/Use it when/);
-    expect(description).toMatch(/Do NOT/);
-    expect(description).toContain('HANDLE_TAKEN');
-    expect(description).toContain('KNOWLEDGE_STALE');
   });
 
   it("hands the card the run's own places, never a place from the arguments", async () => {

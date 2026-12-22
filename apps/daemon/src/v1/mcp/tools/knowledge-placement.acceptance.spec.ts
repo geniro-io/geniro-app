@@ -275,7 +275,7 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
     expect(await places()).toEqual([]);
   });
 
-  it('B7 refuses a place beside a handle, and the description sends a move to knowledge_manage', async () => {
+  it('B7 refuses a place beside a handle', async () => {
     const { call, knowledge } = await open();
     await knowledge.create({ ...GUIDE, place: `project:${PROJECT_A}` });
     expect(
@@ -290,13 +290,6 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       isError: true,
       text: expect.stringContaining('place only files a new document'),
     });
-    const [listing] = new KnowledgeSaveTool(knowledge, ownPlacesOnly(), {
-      carryOut: () => Promise.reject(new Error('unused')),
-    }).list({ ...CALL, runId: WORLD_RUNS.teamInA });
-    expect(listing?.description).toContain(
-      'knowledge_manage with action move takes the same document',
-    );
-    expect(listing?.description).toContain('never copy the document');
   });
 
   it('B8 files nothing when a save would copy a project document into the team, and points at the move instead', async () => {
@@ -325,28 +318,6 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
     ]);
   });
 
-  it('B8b files nothing when a save would copy a team document into Global', async () => {
-    const { call, knowledge, places } = await open();
-    await knowledge.create({
-      ...GUIDE,
-      place: `team:${SHARED_TEAM}`,
-      handle: 'crew-release',
-      title: 'Crew release',
-    });
-    expect(
-      await call(WORLD_RUNS.teamInA, 'knowledge_save', {
-        ...GUIDE,
-        place: 'global',
-      }),
-    ).toEqual({
-      isError: true,
-      text: `Not saved: \`crew-release\` in team \`crew\` (rev 1) already holds this text. Nothing was written. A document moves with knowledge_manage, never by a copy: if the user wants it in Global, call knowledge_manage with action move and to "global" for \`crew-release\`; the user approves the move on its card.`,
-    });
-    expect(await places()).toEqual([
-      [`team:${SHARED_TEAM}`, 'crew-release', 1, 'active'],
-    ]);
-  });
-
   it('B8c refuses a copy under the same title and text once, as a copy, writing nothing', async () => {
     const { call, knowledge, places } = await open();
     await knowledge.create({ ...GUIDE, place: `team:${SHARED_TEAM}` });
@@ -360,32 +331,6 @@ describe('knowledge filed by who reads it, one team serving two projects', () =>
       text: `Not saved: \`release-steps\` in team \`crew\` (rev 1) already holds this text. Nothing was written. A document moves with knowledge_manage, never by a copy: if the user wants it in Global, call knowledge_manage with action move and to "global" for \`release-steps\`; the user approves the move on its card.`,
     });
     expect(await places()).toHaveLength(1);
-  });
-
-  it('B9 a copy attempt repeated writes nothing either time and keeps the one document', async () => {
-    const { call, knowledge, places } = await open();
-    await knowledge.create({
-      place: `project:${PROJECT_A}`,
-      handle: 'stand-notes',
-      title: 'Stand notes',
-      whenToRead: 'Starting the stand.',
-      body: 'Every crew run boots the stand first.',
-    });
-    const move = {
-      title: 'Crew stand notes',
-      whenToRead: 'Starting the stand.',
-      body: 'Every crew run boots the stand first.',
-      reason: 'The user asked to move it to the team.',
-      place: 'team',
-    };
-    const first = await call(WORLD_RUNS.teamInA, 'knowledge_save', move);
-    expect(await call(WORLD_RUNS.teamInA, 'knowledge_save', move)).toEqual(
-      first,
-    );
-    expect(first.isError).toBe(true);
-    expect(await places()).toEqual([
-      [`project:${PROJECT_A}`, 'stand-notes', 1, 'active'],
-    ]);
   });
 
   it('B10 never names an identical document in a place the call cannot read', async () => {

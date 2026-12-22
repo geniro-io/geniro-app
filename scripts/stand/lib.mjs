@@ -171,11 +171,20 @@ export function readAllStandStates() {
   }
 }
 
-/** A recorded stand is alive while its parent pid still runs electron-vite. */
+/**
+ * A recorded stand is alive while its parent pid is still the process the boot
+ * started (its recorded start time), or, for a record without one, still runs
+ * electron-vite from its worktree.
+ */
 export function isStandAlive(state, table) {
   const parent = table.get(state?.pids?.parent);
+  if (parent === undefined) {
+    return false;
+  }
+  if (state.pids.parentStarted) {
+    return parent.started === state.pids.parentStarted;
+  }
   return (
-    parent !== undefined &&
     parent.command.includes('electron-vite') &&
     parent.command.includes(state.worktree)
   );
@@ -253,15 +262,20 @@ export function readProfileSettings(profile) {
 
 /**
  * What a boot writes over the profile's `settings.json`: onboarding done, LAN
- * off, and the one-time popups after onboarding — the Geniro guide and the
+ * off unless `remoteAccess`, and the one-time popups after onboarding — the Geniro guide and the
  * offer to move the Mac's own CLI MCP servers, which lists their real names —
  * already shown, and no real agent CLI (`standCliPaths`) unless `realAgents`.
  */
-export function standSettings(settings, profile, realAgents = false) {
+export function standSettings(
+  settings,
+  profile,
+  realAgents = false,
+  remoteAccess = false,
+) {
   return {
     ...settings,
     onboardingComplete: true,
-    remoteAccessEnabled: false,
+    remoteAccessEnabled: remoteAccess,
     featureGuideShown: true,
     mcpMigrationOffered: true,
     cliPaths: standCliPaths(settings.cliPaths, profile, realAgents),
@@ -272,17 +286,24 @@ export function standSettings(settings, profile, realAgents = false) {
  * A boot's write to the profile: `standSettings` over its `settings.json`, and,
  * unless `realAgents`, the stubs those settings pin.
  */
-export function writeStandProfileSettings(profile, realAgents = false) {
+export function writeStandProfileSettings(
+  profile,
+  realAgents = false,
+  remoteAccess = false,
+) {
   writeFileSync(
     join(profile, 'settings.json'),
-    `${JSON.stringify(standSettings(readProfileSettings(profile), profile, realAgents), null, 2)}\n`,
+    `${JSON.stringify(standSettings(readProfileSettings(profile), profile, realAgents, remoteAccess), null, 2)}\n`,
   );
   if (!realAgents) {
     writeStandAgentsOff(profile);
   }
 }
 
-const STAND_DENIED_CLAUDE_MCP_SERVERS = ['claude-artifacts', 'claude-in-chrome'];
+const STAND_DENIED_CLAUDE_MCP_SERVERS = [
+  'claude-artifacts',
+  'claude-in-chrome',
+];
 
 const STAND_LOGIN_PATHS = [
   ['Library', 'Keychains'],
@@ -511,6 +532,9 @@ export function parseBootArgs(args) {
       'no-build': { type: 'boolean', default: false },
       'no-stand-mode': { type: 'boolean', default: false },
       'real-agents': { type: 'boolean', default: false },
+      built: { type: 'boolean', default: false },
+      app: { type: 'string' },
+      'remote-access': { type: 'boolean', default: false },
       headed: { type: 'boolean', default: false },
       'working-agent': { type: 'string', default: 'claude' },
       help: { type: 'boolean' },
@@ -673,7 +697,11 @@ const PROTECTED_PATH =
 const PROTECTED_PROGRAM =
   /(^|\/)(claude|cursor-agent|grok|codex|colima|lima|limactl|docker|qemu-system-[\w-]+|com\.docker\.[\w.-]+)( |$)|\/claude\/versions\/|\/claude-code\/|\/@openai\/codex\/|\/cursor-agent\/|Geniro\.app\/|\/\.colima\/|\/\.lima\//;
 
-export function protectedReason(proc, { uid, keep }) {
+/**
+ * `bundle` is the app bundle a stand launched itself (`boot.mjs --app`): its own
+ * processes are not taken for an installed Geniro.app; every other rule holds.
+ */
+export function protectedReason(proc, { uid, keep, bundle }) {
   if (proc.pid <= 1) {
     return 'system process';
   }
@@ -683,10 +711,11 @@ export function protectedReason(proc, { uid, keep }) {
   if (proc.uid !== uid) {
     return 'owned by another user';
   }
-  if (PROTECTED_PATH.test(proc.command)) {
+  const ours = Boolean(bundle) && proc.command.startsWith(`${bundle}/`);
+  if (!ours && PROTECTED_PATH.test(proc.command)) {
     return 'system or installed application';
   }
-  if (PROTECTED_PROGRAM.test(proc.command)) {
+  if (!ours && PROTECTED_PROGRAM.test(proc.command)) {
     return 'agent CLI, Geniro.app or container runtime';
   }
   return null;
@@ -716,9 +745,9 @@ function protectedAncestor(table, pid, options) {
 export function buildKillList(
   table,
   candidates,
-  { uid, keep, trustRoots = false },
+  { uid, keep, trustRoots = false, bundle },
 ) {
-  const options = { uid, keep };
+  const options = { uid, keep, bundle };
   const kill = [];
   const kept = [];
   const seen = new Set();
@@ -856,9 +885,11 @@ export function withStandMode(base, standMode) {
   return env;
 }
 
+export const STAND_LAUNCH_ENV = 'GENIRO_STAND_LAUNCH';
+
 export function standUiEnv(
   base,
-  { profile, daemonPort, headless, standMode = true },
+  { profile, daemonPort, headless, standMode = true, launchId },
 ) {
   const env = withStandMode(
     {
@@ -871,6 +902,11 @@ export function standUiEnv(
     },
     standMode,
   );
+  if (launchId) {
+    env[STAND_LAUNCH_ENV] = launchId;
+  } else {
+    delete env[STAND_LAUNCH_ENV];
+  }
   delete env.XDG_CONFIG_HOME;
   if (headless) {
     env.GENIRO_UI_HEADLESS = '1';
@@ -1102,7 +1138,8 @@ export const CLICK_SETTLE_READS = 40;
 export const isRendererTarget = (target) =>
   target.type === 'page' &&
   (target.url.startsWith('http://localhost:') ||
-    target.url.startsWith('http://127.0.0.1:'));
+    target.url.startsWith('http://127.0.0.1:') ||
+    /^file:\/\/.*\/renderer\/index\.html(?:[?#]|$)/.test(target.url));
 
 export async function pageTargets(port) {
   let response;
@@ -1259,23 +1296,14 @@ export const PHONE_HEIGHT = 844;
 export const PHONE_SCALE = 3;
 
 /** The `cdp.mjs` chain that makes a page a phone: a headless window is never narrower than 500px, so the width is set over CDP on every connection. */
-export const phoneDrive = (port, width) =>
-  `node scripts/stand/cdp.mjs ${port} phone ${width}x${PHONE_HEIGHT} then`;
+export const phoneDrive = (launchId, width) =>
+  `node scripts/stand/cdp.mjs ${launchId} phone ${width}x${PHONE_HEIGHT} then`;
 export const PHONE_USER_AGENT =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
 
 /** The phone's CDP port: its slot's stand CDP port + 6, which no stand port uses. */
 export function phonePort(slot) {
   return slotPorts(slot).cdp + 6;
-}
-
-export function pickPhoneSlot(hasListener) {
-  for (let slot = 0; slot < SLOT_COUNT; slot++) {
-    if (!hasListener(phonePort(slot))) {
-      return slot;
-    }
-  }
-  return null;
 }
 
 export function parsePhoneWidth(value) {
@@ -1290,19 +1318,6 @@ export function parsePhoneWidth(value) {
     );
   }
   return width;
-}
-
-export function parsePhoneUrl(value) {
-  let url;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`--url must be an http(s) address, got "${value}"`);
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`--url must be an http(s) address, got "${value}"`);
-  }
-  return url.href;
 }
 
 export function phoneProfileDir(port, id) {
@@ -1495,12 +1510,4 @@ export function phoneProcessPids(table, record) {
         hasArgument(proc.command, profileArgument),
     )
     .map((proc) => proc.pid);
-}
-
-/** The target `cdp.mjs` drives: the app's own renderer, else the only page there is (a phone's). */
-export function defaultTarget(targets) {
-  return (
-    targets.find(isRendererTarget) ??
-    (targets.length === 1 ? targets[0] : undefined)
-  );
 }

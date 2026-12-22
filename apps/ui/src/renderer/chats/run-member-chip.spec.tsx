@@ -40,6 +40,8 @@ const LEAD: RunMemberSettingsTarget = {
     configDir: '/private/var/profiles/work',
   },
   profileName: 'Work',
+  next: null,
+  slot: null,
 };
 
 function offerOf(over: Partial<MemberSettingsOffer> = {}): MemberSettingsOffer {
@@ -104,6 +106,39 @@ describe('RunMemberChip', () => {
     expect(props().settings?.effort).toBe('high');
     expect(props().settings?.configDir).toBe('/var/profiles/work');
     expect(props().settings?.nextTurnOnly).toBe(true);
+  });
+
+  it('keeps the settings it runs on and names the pool member it moves to at its next turn', async () => {
+    const moving: RunMemberSettingsTarget = {
+      ...LEAD,
+      next: {
+        settings: {
+          agent: 'claude',
+          model: 'sonnet',
+          effort: 'low',
+          configDir: '/private/var/profiles/personal',
+        },
+        profileName: 'Personal',
+      },
+    };
+    await render(offerOf({ targetOf: () => moving }));
+
+    expect(props().settings?.model).toBe('opus');
+    expect(props().note).toBe('Next turn: Personal · sonnet · low');
+  });
+
+  it('names the pool slot it runs on when no switch is pending, so the line is always there', async () => {
+    await render(
+      offerOf({ targetOf: () => ({ ...LEAD, slot: { member: 2, size: 3 } }) }),
+    );
+
+    expect(props().note).toBe('Pool slot 2 of 3');
+  });
+
+  it('draws no line for a member with no pool', async () => {
+    await render(offerOf());
+
+    expect(props().note).toBeUndefined();
   });
 
   it('applies a model picked in the popover for this run at once, with the member’s other settings', async () => {

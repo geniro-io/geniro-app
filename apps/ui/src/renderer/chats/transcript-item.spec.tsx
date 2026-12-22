@@ -192,6 +192,8 @@ describe('TranscriptItem — a member’s failed turn in a team run', () => {
                     configDir: null,
                   },
                   profileName: null,
+                  next: null,
+                  slot: null,
                 }
               : null,
         })}>

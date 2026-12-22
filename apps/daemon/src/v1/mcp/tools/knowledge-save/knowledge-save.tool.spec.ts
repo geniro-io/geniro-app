@@ -74,7 +74,7 @@ describe('KnowledgeSaveTool', () => {
       content: [
         {
           type: 'text',
-          text: "Proposed a new document `release-checklist`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.",
+          text: "Proposed a new document `release-checklist`: it waits for the user's review on the Knowledge page. No agent sees it until they approve, and nothing has changed yet.\nDocument #5c6d7e8f.",
         },
       ],
       isError: false,

@@ -185,7 +185,7 @@ export function MemberRunsOn({
               onPatch({ autoCompactPercent: percent ?? undefined })
             }
             onBrowseConfigDir={onBrowseConfigDir}
-            showProfile="stacked"
+            showProfile
             allowCustom
             pending={pendingTexts}
           />

@@ -63,7 +63,7 @@ export function projectChat(): KnowledgeToolGates {
 
 export function headOf(over: Partial<KnowledgeHeadDto> = {}): KnowledgeHeadDto {
   return {
-    id: 'd1',
+    id: '5c6d7e8f-0000-4000-8000-000000000001',
     handle: 'release-checklist',
     place: 'project:p1',
     projectId: 'p1',

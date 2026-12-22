@@ -64,6 +64,7 @@ export function readHostResourceCard(value: unknown): HostResourceCard | null {
     toolName: record.toolName,
     plan,
     input: input as unknown as ResourceCardInput,
+    ...(typeof record.told === 'string' ? { told: record.told } : {}),
   };
 }
 
@@ -121,9 +122,9 @@ export function resourceVerdict(outcome: HostResourceOutcome): {
 /** What the agent is told about its card. */
 export function hostResourceResultText(
   outcome: HostResourceOutcome,
-  card: Pick<HostResourceCard, 'input'>,
+  card: Pick<HostResourceCard, 'input' | 'told'>,
 ): string {
-  const what = card.input.summary;
+  const what = card.told ?? card.input.summary;
   switch (outcome.status) {
     case 'saved':
       return [

@@ -130,6 +130,7 @@ export function KnowledgeDocumentView({
   apis,
   document,
   placeName,
+  nameOf,
   revisions,
   revision,
   threadTitle,
@@ -143,6 +144,7 @@ export function KnowledgeDocumentView({
   apis: DaemonApis;
   document: KnowledgeDocumentDetailDto;
   placeName: string;
+  nameOf: (key: string) => string;
   revisions: readonly KnowledgeRevisionHead[];
   /** The pending proposal, when there is one. */
   revision: KnowledgeRevisionDetailDto | null;
@@ -259,6 +261,7 @@ export function KnowledgeDocumentView({
           revision={revision}
           threadTitle={threadTitle}
           placeName={placeName}
+          nameOf={nameOf}
           phone={phone}
           onApprove={onApprove}
           onReject={onReject}

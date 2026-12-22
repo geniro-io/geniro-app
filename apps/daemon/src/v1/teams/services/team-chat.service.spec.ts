@@ -1,6 +1,6 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { NotFoundException } from '@packages/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,6 +49,7 @@ describe('TeamChatService', () => {
   let knowledge: {
     settleDeletedTeam: ReturnType<typeof vi.fn>;
     useTeamLookup: ReturnType<typeof vi.fn>;
+    useTeamTexts: ReturnType<typeof vi.fn>;
   };
   let memory: {
     enabled: boolean;
@@ -85,6 +86,7 @@ describe('TeamChatService', () => {
         renamed: [],
       })),
       useTeamLookup: vi.fn(),
+      useTeamTexts: vi.fn(),
     };
     overlays = new TeamOverlayStoreService({ teamsDir: dir });
     const projects = {
@@ -437,5 +439,50 @@ describe('TeamChatService', () => {
     expect(chats.deleteTeamChats).not.toHaveBeenCalled();
     expect(analyses.deleteTeamAnalyses).not.toHaveBeenCalled();
     expect(memory.settleDeletedTeam).not.toHaveBeenCalled();
+  });
+
+  it('tells the knowledge store which library teams name a handle, by their name and the runs that read them', async () => {
+    service.onModuleInit();
+    const { slug } = await store.create({
+      ...WF,
+      members: WF.members.map((one) => ({
+        ...one,
+        instructions: 'Read release-guide before shipping.',
+      })),
+    });
+    const source = knowledge.useTeamTexts.mock.calls[0]![0] as {
+      referencesTo(handles: string[]): Promise<{
+        sources: unknown[];
+        unread: string[];
+      }>;
+      nameOf(slug: string): Promise<string | null>;
+    };
+
+    expect(await source.nameOf(slug)).toBe('Dev Team');
+    expect(await source.referencesTo(['release-guide', 'release'])).toEqual({
+      sources: [
+        {
+          kind: 'team',
+          label: 'Dev Team',
+          id: slug,
+          audience: { projectId: null, teamSlug: slug },
+          handle: 'release-guide',
+        },
+      ],
+      unread: [],
+    });
+
+    const broken = join(store.directory, 'broken.team.yaml');
+    const overlay = join(store.directory, 'overlays', slug, 'p1.overlay.yaml');
+    await mkdir(dirname(overlay), { recursive: true });
+    for (const path of [broken, overlay]) {
+      await writeFile(path, 'members: [');
+      const partly = await source.referencesTo(['release-guide']);
+      expect(partly.sources, path).toHaveLength(1);
+      expect(partly.unread, path).toEqual([
+        'some teams’ texts, which could not be read',
+      ]);
+      await rm(path);
+    }
   });
 });

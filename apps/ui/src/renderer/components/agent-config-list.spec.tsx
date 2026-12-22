@@ -11,6 +11,10 @@ import type {
 import { isBusyButton } from '../__tests__/busy-button';
 import { pressMemoryRowAction } from '../__tests__/memory-row-menu';
 import { mountRoots } from '../__tests__/mount-into-document';
+import {
+  countCliSignInsNeeded,
+  signInsNeededText,
+} from '../settings/use-cli-attention';
 import { AgentConfigList, cliUpdateRow, statusFor } from './agent-config-list';
 import type * as fieldModule from './field';
 import { createLiveValue } from './live-value';
@@ -827,5 +831,49 @@ describe('AgentConfigList — the version on a phone', () => {
     const phone = full!.querySelector<HTMLElement>('.max-sm\\:inline');
     expect(desktop?.textContent).toBe('2.1.332 (Claude Code)');
     expect(phone?.textContent).toBe('2.1.332');
+  });
+});
+
+describe('AgentConfigList — an account needing sign-in shows on its agent row', () => {
+  const claude = det('claude', {
+    loggedIn: true,
+    profileLogins: { '/Users/x/.claude-work': false },
+  });
+  const rowState = (
+    updates: Partial<React.ComponentProps<typeof AgentConfigList>> = {},
+  ): string | null =>
+    render(
+      <AgentConfigList
+        clis={[claude]}
+        open={{}}
+        onToggle={vi.fn()}
+        binaryPaths={createLiveValue({})}
+        onBinaryPathChange={vi.fn()}
+        onBrowse={vi.fn()}
+        agentConfigurations={{ claude: null }}
+        {...updates}
+      />,
+    ).querySelector('[data-slot="agent-state"]')!.textContent;
+
+  it('says what the Settings badge counts, for a signed-out configuration, instead of Ready', () => {
+    expect(rowState()).toBe(signInsNeededText(countCliSignInsNeeded([claude])));
+  });
+
+  it('says a failed update rather than the sign-in count', () => {
+    expect(
+      rowState({
+        onUpdate: vi.fn(),
+        updateResults: {
+          claude: {
+            kind: 'claude',
+            ok: false,
+            previousVersion: '1.2.3',
+            version: '1.2.3',
+            output: null,
+            reason: null,
+          },
+        },
+      }),
+    ).toBe('Update failed');
   });
 });

@@ -937,6 +937,8 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
   const openedRunIdRef = useRef<string | null>(null);
   /** The run whose kept window is on screen because reading past it failed; a replay finishes its open. */
   const failedOpenRef = useRef<string | null>(null);
+  /** The open run whose open failed with no kept window to show; a Retry or a reconnect opens it again. */
+  const firstOpenFailedRef = useRef<string | null>(null);
   /** The run opened from its kept window rather than the daemon's newest page; null for a full open. */
   const [restoredRunId, setRestoredRunId] = useState<string | null>(null);
   const [openedRunId, setOpenedRunId] = useState<string | null>(null);
@@ -1490,6 +1492,9 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
         return;
       }
       setReconnectNonce((n) => n + 1);
+      if (firstOpenFailedRef.current === activeRunIdRef.current) {
+        void activateRun(activeRunIdRef.current);
+      }
     },
     onReplayStart: (runId) => {
       // A thread still being opened is settled by its open.
@@ -2953,6 +2958,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
       lastSeqRef.current = -1;
       const finishOpen = startWindow(cached?.cursor ?? null);
       failedOpenRef.current = null;
+      firstOpenFailedRef.current = null;
       sawTerminalRef.current = false;
       sawLiveTerminalRef.current = false;
       liveTurnEndedRef.current = false;
@@ -3072,6 +3078,7 @@ export function useChatRun(scope: ChatRunScope): ChatRunState {
             failedOpenRef.current = runId;
             setCatchUp({ runId, phase: 'failed' });
           } else {
+            firstOpenFailedRef.current = runId;
             setError(
               stripFailureOf(err, {
                 action: 'open this chat',

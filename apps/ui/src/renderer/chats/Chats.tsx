@@ -7120,6 +7120,10 @@ export function Chats({
       imagesReadRunId !== activeRunId);
   const threadOpening =
     loadingHistory || (activeRunId !== drawnRunId && awaitingFirstReads);
+  const openUnfinished =
+    activeRunId !== null &&
+    openedRunId !== activeRunId &&
+    restoredRunId !== activeRunId;
   useEffect(() => {
     if (loadingHistory) {
       setDrawnRunId(null);
@@ -8950,7 +8954,7 @@ export function Chats({
     items,
     transcriptEntries,
     hasOlder,
-    threadOpening,
+    threadOpening: threadOpening || openUnfinished,
     active,
     awayFromTail,
     catchUp,
@@ -13019,6 +13023,20 @@ export function Chats({
         Retry
       </Button>
     ) : null;
+  const retryOpen =
+    shownError?.source === 'history' &&
+    openUnfinished &&
+    activeRunId !== null ? (
+      <Button
+        type="button"
+        variant="link"
+        size="sm"
+        data-slot="open-retry"
+        className="h-4 p-0 text-xs"
+        onClick={() => handleActivateRun(activeRunId)}>
+        Retry
+      </Button>
+    ) : null;
   const composerAlert =
     shownError === null ? null : (
       <ErrorBanner
@@ -13040,7 +13058,7 @@ export function Chats({
               Delete this run
             </Button>
           ) : (
-            retrySend
+            (retryOpen ?? retrySend)
           )
         }
         onDismiss={dismissError}

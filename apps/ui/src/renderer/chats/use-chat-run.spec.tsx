@@ -3788,6 +3788,34 @@ describe('useChatRun — opening a thread whose first unread row is above its ne
   });
 });
 
+describe('useChatRun — a first open that failed on the rows around the read position', () => {
+  it('opens there once the connection returns, never on the newest page as if read', async () => {
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const rows = range(0, 39).map((seq) => msg('r1', seq, 'assistant', 'row'));
+    chatApi.listRunItems.mockImplementation((args: ReadArgs) =>
+      args.beforeSeq === undefined
+        ? Promise.resolve(readRows(rows, args))
+        : Promise.reject(new Error('offline')),
+    );
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, lastReadRootSeq: 20 },
+      run2,
+    ]);
+    const harness = await mount(client, 10);
+    await open(harness, 'r1');
+    expect(seqs(harness)).toEqual([]);
+
+    serveRows(rows);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(seqs(harness)).toEqual(range(16, 25));
+    expect(harness.state().error).toBeNull();
+  });
+});
+
 describe('useChatRun — anchors', () => {
   // The live-ask batch is a timer; drive it rather than wait it out.
   beforeEach(() => {

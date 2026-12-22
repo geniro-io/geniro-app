@@ -2348,10 +2348,12 @@ export function Chats({
   // The same for reading FORWARD, which only a window from the middle of the
   // conversation can do — at the tail, newer rows arrive live.
   /** The page below lands under a reader who stays where they are, though they stood at the end of what was loaded. */
+  const pageBelowLandsRef = useRef(false);
   const readOn = useLatestCallback(
     (): Promise<boolean> =>
       loadNewer(() => {
         followingRef.current = false;
+        pageBelowLandsRef.current = true;
       }),
     [loadNewer],
   );
@@ -8925,6 +8927,14 @@ export function Chats({
   useEffect(() => {
     setAwayFromSeq(aboveTail ? newestSeqRef.current : null);
   }, [aboveTail]);
+  // Latest counts what arrived while the reader was above the end, which rows
+  // they paged in below themselves did not.
+  useLayoutEffect(() => {
+    if (pageBelowLandsRef.current) {
+      pageBelowLandsRef.current = false;
+      setAwayFromSeq((from) => (from === null ? null : newestSeq));
+    }
+  }, [newestSeq]);
   const arrivedBelowCount = useMemo(
     () =>
       awayFromSeq === null
@@ -9228,6 +9238,7 @@ export function Chats({
     const scroller = transcriptEndRef.current?.parentElement;
     if (
       !scroller ||
+      threadOpening ||
       !awayFromTail ||
       activeRunId === null ||
       fillNewerInFlightRef.current ||
@@ -9249,7 +9260,14 @@ export function Chats({
         fillNewerInFlightRef.current = false;
         setFillNewerTick((tick) => tick + 1);
       });
-  }, [transcriptEntries, awayFromTail, activeRunId, readOn, fillNewerTick]);
+  }, [
+    transcriptEntries,
+    threadOpening,
+    awayFromTail,
+    activeRunId,
+    readOn,
+    fillNewerTick,
+  ]);
   /**
    * The dynamic workflows this run launched — the SAME reading the transcript's
    * cards are built from, handed to the shelf above the composer and to the

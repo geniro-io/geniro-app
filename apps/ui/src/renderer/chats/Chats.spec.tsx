@@ -3029,6 +3029,7 @@ describe('Chats transcript auto-scroll', () => {
     await settleReading();
 
     expect(transcript.textContent).toContain(nextPage);
+    expect(jumpControl(container)?.textContent).not.toMatch(/\d/);
     expect(Element.prototype.scrollTo).not.toHaveBeenCalled();
     expect(rowAfterLine(container)).toContain(`row ${SMALL_PAGE + 1}.`);
   });

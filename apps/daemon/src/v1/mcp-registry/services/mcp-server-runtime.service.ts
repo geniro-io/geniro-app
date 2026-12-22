@@ -103,6 +103,10 @@ const SECRETS_CACHE_MS = 30_000;
 const KEYCHAIN_NOT_ANSWERING =
   'macOS isn’t giving Geniro the keys saved for this server, so Geniro can’t use it. Restarting your Mac usually fixes this';
 
+/** Added to a failure other servers shared; a turn's note keeps only the clause before the dash. */
+const NETWORK_HINT =
+  ' — other servers gave no answer either, so check this Mac’s internet connection';
+
 interface StoredSecrets {
   bundle: McpSecretBundle | null;
   /** The Keychain failed to answer, so whether it holds anything is unknown. */
@@ -288,7 +292,9 @@ export class McpServerRuntime implements OnModuleInit, OnModuleDestroy {
     }
     return this.state(
       current === null ? 'not_checked' : current.ok ? 'ready' : 'failed',
-      current?.error ?? null,
+      current?.ok === false && !remembered && this.pool.networkLooksDown(id)
+        ? `${current.error}${NETWORK_HINT}`
+        : (current?.error ?? null),
       [],
       current,
       inventory,

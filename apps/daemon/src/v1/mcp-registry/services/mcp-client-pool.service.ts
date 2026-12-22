@@ -23,8 +23,10 @@ import {
   answeredError,
   authRefusal,
   connectionProblem,
+  mayBeNetwork,
 } from '../utils/connection-problem';
 import { cancelOpenMcpTasks, mcpTasksExtension } from '../utils/mcp-task-call';
+import { npxFromCache } from '../utils/npx-from-cache';
 import {
   type McpServerCommand,
   McpServerProcesses,
@@ -61,6 +63,12 @@ export interface McpConnectionOutcome {
 
 const CONNECT_TIMEOUT_MS = 30_000;
 
+/** How long an npx server may stay silent before the copy npm already has is started beside it: a healthy start takes about 4 s on a loaded Mac. */
+const NPX_CACHE_AFTER_MS = 6_000;
+
+/** Failures this close together are taken for one moment of the network. */
+const SAME_MOMENT_MS = 60_000;
+
 /** How long a client opened only to read lists stays open: a CLI asks its start lists within one window. */
 export const LIST_LINGER_MS = 10_000;
 
@@ -78,7 +86,8 @@ export class McpConnectTimeoutError extends Error {
 interface Entry {
   id: string;
   client: Promise<Client>;
-  child: ChildProcess | null;
+  /** A command server's process; two only while an npx one is started from npm's cache beside itself. */
+  children: ChildProcess[];
   users: number;
   /** Set by the first use that is not a list read; until then the entry is closed after `listLingerMs`. */
   held: boolean;
@@ -117,10 +126,13 @@ export class McpClientPool implements OnApplicationShutdown {
   /** Connects a fresh use took over while they were under way: out of `entries`, still open for the uses waiting on them. */
   private readonly retired = new Set<Entry>();
   private readonly outcomes = new Map<string, McpConnectionOutcome>();
+  /** The host each remote server was last reached at, or tried. */
+  private readonly hosts = new Map<string, string>();
   private readonly listeners = new Set<(id: string) => void>();
   private readonly generations = new Map<string, number>();
   /** The whole connect's deadline, the older transport's fallback included. */
   connectTimeoutMs = CONNECT_TIMEOUT_MS;
+  npxCacheAfterMs = NPX_CACHE_AFTER_MS;
   listLingerMs = LIST_LINGER_MS;
 
   constructor(
@@ -186,6 +198,30 @@ export class McpClientPool implements OnApplicationShutdown {
     return this.outcomes.get(id);
   }
 
+  /**
+   * Whether a remote server's last failure looks like this Mac's network
+   * rather than the server: another host failed the same way in the same
+   * moment, and none answered in it.
+   */
+  networkLooksDown(id: string): boolean {
+    const own = this.outcomes.get(id);
+    const host = this.hosts.get(id);
+    if (own === undefined || host === undefined || !mayBeNetwork(own.error)) {
+      return false;
+    }
+    const others = [...this.outcomes].flatMap(([other, outcome]) => {
+      const at = this.hosts.get(other);
+      const apart = Math.abs(Date.parse(outcome.at) - Date.parse(own.at));
+      return at !== undefined && at !== host && apart < SAME_MOMENT_MS
+        ? [outcome]
+        : [];
+    });
+    return (
+      others.some((outcome) => mayBeNetwork(outcome.error)) &&
+      !others.some((outcome) => outcome.ok)
+    );
+  }
+
   /** Whether a client of this launch is open now. */
   isOpen(launch: McpServerLaunch): boolean {
     return this.entries.has(launch.key);
@@ -249,7 +285,7 @@ export class McpClientPool implements OnApplicationShutdown {
     this.generations.set(launch.key, generation);
     const pending: Omit<Entry, 'client'> = {
       id: launch.id,
-      child: null,
+      children: [],
       users: 0,
       held: false,
       idle: null,
@@ -274,13 +310,15 @@ export class McpClientPool implements OnApplicationShutdown {
    */
   private async connect(
     launch: McpServerLaunch,
-    entry: Pick<Entry, 'child'>,
+    entry: Pick<Entry, 'children'>,
   ): Promise<Client> {
     const opened: Client[] = [];
+    const expired = new AbortController();
     const ms = this.connectTimeoutMs;
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
+        expired.abort();
         for (const client of opened) {
           void client.close().catch(() => undefined);
         }
@@ -290,7 +328,7 @@ export class McpClientPool implements OnApplicationShutdown {
     });
     try {
       return await Promise.race([
-        this.connectEach(launch, entry, opened, ms),
+        this.connectEach(launch, entry, opened, ms, expired.signal),
         deadline,
       ]);
     } finally {
@@ -300,9 +338,10 @@ export class McpClientPool implements OnApplicationShutdown {
 
   private async connectEach(
     launch: McpServerLaunch,
-    entry: Pick<Entry, 'child'>,
+    entry: Pick<Entry, 'children'>,
     opened: Client[],
     ms: number,
+    expired: AbortSignal,
   ): Promise<Client> {
     const options = { timeout: ms };
     const newClient = (era: VersionNegotiationMode): Client => {
@@ -311,13 +350,20 @@ export class McpClientPool implements OnApplicationShutdown {
       return client;
     };
     if (launch.command !== undefined) {
-      // The SDK probes a stdio server on a sibling process it spawns itself;
-      // a command server's one process is ours to start, register and stop.
-      const client = newClient('legacy');
-      const child = this.processes.start(launch.command);
-      entry.child = child;
-      await client.connect(new ChildStdioTransport(child), options);
-      return client;
+      return this.connectCommand(
+        launch.command,
+        entry,
+        async (command) => {
+          // The SDK probes a stdio server on a sibling process it spawns
+          // itself; a command server's process is ours to start and stop.
+          const client = newClient('legacy');
+          const child = this.processes.start(command);
+          entry.children.push(child);
+          await client.connect(new ChildStdioTransport(child), options);
+          return { client, child };
+        },
+        expired,
+      );
     }
     const remote = launch.remote;
     if (remote === undefined) {
@@ -357,6 +403,40 @@ export class McpClientPool implements OnApplicationShutdown {
     return client;
   }
 
+  /**
+   * Start a command server. One npm resolves that stays silent is started a
+   * second time from npm's cache, and the first of the two to answer is kept:
+   * a registry out of reach never costs the turn a server already downloaded.
+   */
+  private async connectCommand(
+    command: McpServerCommand,
+    entry: Pick<Entry, 'children'>,
+    start: (
+      command: McpServerCommand,
+    ) => Promise<{ client: Client; child: ChildProcess }>,
+    expired: AbortSignal,
+  ): Promise<Client> {
+    const first = start(command);
+    const cached = npxFromCache(command);
+    if (cached === null || (await settledWithin(first, this.npxCacheAfterMs))) {
+      return (await first).client;
+    }
+    expired.throwIfAborted();
+    this.logger.warn(
+      `MCP server ${command.id}: no answer in ${this.npxCacheAfterMs / 1000} s, so it is also started from npm's cache`,
+    );
+    const { client, child } = await Promise.any([first, start(cached)]).catch(
+      () => first,
+    );
+    for (const other of entry.children) {
+      if (other !== child) {
+        this.processes.stop(other);
+      }
+    }
+    entry.children = [child];
+    return client;
+  }
+
   private newClient(era: VersionNegotiationMode): Client {
     return new Client(
       { name: 'geniro', version: this.runtime.version },
@@ -392,8 +472,8 @@ export class McpClientPool implements OnApplicationShutdown {
       })
       .catch(() => undefined)
       .finally(() => {
-        if (entry.child !== null) {
-          this.processes.stop(entry.child);
+        for (const child of entry.children) {
+          this.processes.stop(child);
         }
       });
   }
@@ -424,6 +504,9 @@ export class McpClientPool implements OnApplicationShutdown {
   ): void {
     const id = launch.id;
     const previous = this.outcomes.get(id);
+    if (launch.remote !== undefined) {
+      this.hosts.set(id, placeOfLaunch(launch));
+    }
     this.outcomes.set(id, {
       revision: launch.revision,
       definition: launch.definition,
@@ -449,6 +532,28 @@ export class McpClientPool implements OnApplicationShutdown {
     for (const listener of this.listeners) {
       listener(id);
     }
+  }
+}
+
+/** Whether a promise settles, either way, within `ms`. */
+async function settledWithin(
+  promise: Promise<unknown>,
+  ms: number,
+): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<false>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => true,
+      ),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

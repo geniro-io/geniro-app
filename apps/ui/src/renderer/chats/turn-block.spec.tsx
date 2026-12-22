@@ -1096,6 +1096,7 @@ describe('TurnBlock — the New messages line inside a half-read turn', () => {
               inside: true,
               from: newFrom,
             },
+            flat: false,
             spaces: [],
           }}>
           {entries.map((entry, index) => (

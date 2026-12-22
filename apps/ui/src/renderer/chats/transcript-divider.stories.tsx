@@ -61,6 +61,16 @@ export const NewMessages: Story = {
   ),
 };
 
+export const NewMessagesWithoutRoom: Story = {
+  render: () => (
+    <div className="flex flex-col gap-2.5">
+      <Block>Read on the phone</Block>
+      <NewMessagesDivider />
+      <Block>Not read yet</Block>
+    </div>
+  ),
+};
+
 export const NewMessagesOnPhone: Story = {
   decorators: [
     (story) => <div className="w-[360px] rounded-md border p-2">{story()}</div>,

@@ -6,6 +6,8 @@ export const NEW_MESSAGES_DIVIDER_SLOT = 'new-messages-divider';
 
 export const NEW_MESSAGES_SPACE_SLOT = 'new-messages-space';
 
+export const NEW_MESSAGES_FLAT_SLOT = 'new-messages-flat';
+
 /** Over the entry `key` names or, when that block began before `from`, between its own rows. */
 export interface NewMessagesPlace {
   key: string;
@@ -19,10 +21,16 @@ export interface NewMessagesPlace {
  */
 export interface NewMessagesMarks {
   line: NewMessagesPlace | null;
+  /** The line came between rows already on screen, so it takes no room of its own. */
+  flat: boolean;
   spaces: readonly NewMessagesPlace[];
 }
 
-export const NO_NEW_MESSAGES: NewMessagesMarks = { line: null, spaces: [] };
+export const NO_NEW_MESSAGES: NewMessagesMarks = {
+  line: null,
+  flat: false,
+  spaces: [],
+};
 
 export const NewMessagesContext =
   createContext<NewMessagesMarks>(NO_NEW_MESSAGES);
@@ -37,22 +45,38 @@ const FOOTPRINT = 'h-[calc(44px-0.625rem)] shrink-0';
  * 44px: a whole number of device pixels, which the scroll can pay back to the
  * pixel when the line appears or goes above the view. The list is a flex column
  * whose items give way by default, so the line must not.
+ *
+ * With no `from` it has no room of its own: it is drawn over the list's gap and
+ * gives that gap back, so the rows around it stand where they stood without it.
  */
 export function NewMessagesDivider({
   from,
 }: {
-  from: number;
+  from?: number;
 }): React.JSX.Element {
-  return (
+  const line = (
     <TranscriptDivider
       tone="info"
-      className={FOOTPRINT}
+      className={
+        from === undefined
+          ? 'absolute inset-x-0 -top-[0.3125rem] -translate-y-1/2'
+          : FOOTPRINT
+      }
       data-slot={NEW_MESSAGES_DIVIDER_SLOT}
       data-new-from={from}
       role="separator"
       aria-label="New messages">
       New messages
     </TranscriptDivider>
+  );
+  return from === undefined ? (
+    <div
+      data-slot={NEW_MESSAGES_FLAT_SLOT}
+      className="pointer-events-none relative -mb-2.5 h-0 shrink-0">
+      {line}
+    </div>
+  ) : (
+    line
   );
 }
 
@@ -64,10 +88,14 @@ export function NewMessagesMark({
   marks: NewMessagesMarks;
   holds: (place: NewMessagesPlace) => boolean;
 }): React.JSX.Element | null {
-  if (marks.line !== null && holds(marks.line)) {
-    return <NewMessagesDivider from={marks.line.from} />;
-  }
   const space = marks.spaces.find(holds);
+  if (marks.line !== null && holds(marks.line)) {
+    return (
+      <NewMessagesDivider
+        from={space?.from ?? (marks.flat ? undefined : marks.line.from)}
+      />
+    );
+  }
   return space === undefined ? null : (
     <div
       aria-hidden

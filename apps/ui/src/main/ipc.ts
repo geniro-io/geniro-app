@@ -154,6 +154,7 @@ import {
   updateSettingsIfHeld,
 } from './settings';
 import { showInFinder } from './show-in-finder';
+import { readStandLaunch } from './stand-launch';
 import { type RunStartDeps, startCardPress } from './task-run-start';
 import type { TerminalSessions } from './terminal-sessions';
 import { openUpdateLog } from './update-log';
@@ -391,6 +392,7 @@ export function registerIpc(
       },
       isPackaged: app.isPackaged,
       appVersion: app.getVersion(),
+      standLaunch: readStandLaunch(process.env),
     };
   });
 

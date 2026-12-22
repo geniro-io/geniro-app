@@ -29,9 +29,7 @@ import {
   listenerPids,
   missingKeychainFlags,
   pageTargets,
-  parsePhoneUrl,
   parsePhoneWidth,
-  parseSlot,
   pause,
   phoneChromeArgs,
   phoneLogPath,
@@ -40,23 +38,34 @@ import {
   phonePort,
   phoneProfileDir,
   phoneStatePath,
-  pickPhoneSlot,
   readPhoneRecords,
   readProcessTable,
   sameProcess,
   scrubbedEnv,
   signalList,
 } from './lib.mjs';
+import {
+  LaunchRefused,
+  REFUSED_EXIT_CODE,
+  newLaunchId,
+  parseLaunchId,
+  proofTarget,
+  readOwner,
+  updateLaunchRecord,
+  verifyLaunch,
+  writeLaunchRecord,
+} from './launch.mjs';
 
-const USAGE = `usage: node scripts/stand/phone.mjs start [options]
+const USAGE = `usage: node scripts/stand/phone.mjs start --launch <stand launch id> [options]
        node scripts/stand/phone.mjs stop <pid> [--dry-run]
   start  a headless Chrome for Testing on a one-off profile under ${PHONES_ROOT}, started with
-         --use-mock-keychain --password-store=basic so macOS never asks for the login Keychain;
-         prints one JSON line (pid, cdp port, profile, drive). A headless window is never narrower than 500px, so
-         the phone's width and touch come over CDP on each connection: start every cdp.mjs call with the JSON's drive
-    --url <url>    open this page, e.g. the pairing address http://<LAN IP>:<gateway port>/
+         --use-mock-keychain --password-store=basic so macOS never asks for the login Keychain, opened on the
+         gateway of the stand that launch names (booted with --built or --app and --remote-access, and checked
+         as cdp.mjs checks it before anything is read from it); prints one JSON line (launchId, pid, cdp port,
+         profile, drive). A headless window is never narrower than 500px, so the phone's width and touch come over
+         CDP on each connection: start every cdp.mjs call with the JSON's drive, which names the phone's launchId
+    --launch <id>  the stand's launchId from boot.mjs; the phone's CDP port is its slot's CDP port + 6
     --width <px>   the width drive emulates, ${PHONE_WIDTH.min}-${PHONE_WIDTH.max} (default ${PHONE_WIDTH.default}; 390 and 360 are the checks)
-    --slot k       port slot 0-9: the CDP port is the stand's slot CDP port + 6 (default: the lowest free one)
     --timeout <s>  how long to wait for the browser (default 30)
   stop   only a phone this helper started and recorded: the pid, its start time, its profile and its port
          must still match, or nothing is signalled; then its profile is removed`;
@@ -145,32 +154,67 @@ async function terminate(record, { kill, kept }, { log = () => {} } = {}) {
     rmSync(record.profile, { recursive: true, force: true });
     rmSync(phoneLogPath(record.profile), { force: true });
     rmSync(phoneStatePath(record.port), { force: true });
+    if (record.launchId) {
+      updateLaunchRecord(record.launchId, {
+        status: 'stopped',
+        stoppedAt: new Date().toISOString(),
+      });
+    }
   }
   return { kill, kept, survivors, portBusy };
+}
+
+/** The stand a phone is for, checked as cdp.mjs checks it, and the address of its gateway. */
+async function standGateway(launch) {
+  if (launch === undefined) {
+    throw new Error(
+      `--launch is required: the stand's launchId from boot.mjs\n${USAGE}`,
+    );
+  }
+  const id = parseLaunchId(launch);
+  if (!id.startsWith('stand-')) {
+    throw new LaunchRefused(`${id} is not a stand's launch id`);
+  }
+  const { record, targets } = await verifyLaunch(id);
+  if (record.mode === 'dev') {
+    throw new Error(
+      `stand ${id} runs the vite dev server, whose gateway answers the phone page 403: boot it with --built (or --app) and --remote-access`,
+    );
+  }
+  const target = proofTarget(record, targets);
+  const session = await cdpSession(target);
+  try {
+    await verifyLaunch(id, { session, targetId: target.id });
+    const access = await session.evaluate('window.geniro.getRemoteAccess()');
+    if (!access?.listening || !access.port) {
+      throw new Error(
+        `stand ${id}'s gateway is not listening (${access?.unavailableReason ?? 'remote access is off'}): boot it with --remote-access`,
+      );
+    }
+    return { stand: record, url: `http://127.0.0.1:${access.port}/` };
+  } finally {
+    session.close();
+  }
 }
 
 async function start(args) {
   const { values } = parseArgs({
     args,
     options: {
-      url: { type: 'string' },
+      launch: { type: 'string' },
       width: { type: 'string', default: String(PHONE_WIDTH.default) },
-      slot: { type: 'string' },
       timeout: { type: 'string', default: '30' },
     },
   });
   const width = parsePhoneWidth(values.width);
-  const url = values.url === undefined ? null : parsePhoneUrl(values.url);
   const timeoutMs = Number(values.timeout) * 1000;
   if (!(timeoutMs > 0)) {
     throw new Error(
       `--timeout must be a number of seconds, got "${values.timeout}"`,
     );
   }
-  const slot = parseSlot(values.slot) ?? pickPhoneSlot(hasListener);
-  if (slot === null) {
-    throw new Error('every slot has a phone on its port');
-  }
+  const { stand, url } = await standGateway(values.launch);
+  const slot = stand.slot;
   const port = phonePort(slot);
   if (hasListener(port)) {
     throw new Error(`port ${port} (slot ${slot}) is already in use`);
@@ -193,7 +237,19 @@ async function start(args) {
   closeSync(logFd);
   child.unref();
   const pid = child.pid;
+  const launchId = newLaunchId('phone');
+  writeLaunchRecord({
+    launchId,
+    kind: 'phone',
+    status: 'starting',
+    stand: stand.launchId,
+    profile,
+    ports: { cdp: port, gateway: Number(new URL(url).port) },
+    createdAt: new Date().toISOString(),
+  });
   const record = {
+    launchId,
+    stand: stand.launchId,
     pid,
     port,
     slot,
@@ -216,10 +272,25 @@ async function start(args) {
     record.started = proc.started;
     mkdirSync(PHONES_ROOT, { recursive: true });
     writeFileSync(phoneStatePath(port), `${JSON.stringify(record, null, 2)}\n`);
-    const navigation = url ? await navigate(port, url) : null;
+    const owner = await readOwner(port);
+    if (!owner || owner.pid !== pid || owner.started !== proc.started) {
+      throw new Error(
+        `port ${port} is not held by the browser this helper started`,
+      );
+    }
+    const navigation = await navigate(port, url);
+    updateLaunchRecord(launchId, {
+      status: 'up',
+      owner,
+      upAt: new Date().toISOString(),
+    });
+    await verifyLaunch(launchId);
     console.log(
       JSON.stringify({
         ok: true,
+        launchId,
+        stand: stand.launchId,
+        url,
         pid,
         cdp: port,
         slot,
@@ -227,7 +298,7 @@ async function start(args) {
         chrome,
         width,
         height: PHONE_HEIGHT,
-        drive: phoneDrive(port, width),
+        drive: phoneDrive(launchId, width),
         scale: PHONE_SCALE,
         keychain: 'mock',
         command: proc.command,
@@ -238,6 +309,11 @@ async function start(args) {
       }),
     );
   } catch (error) {
+    updateLaunchRecord(launchId, {
+      status: 'failed',
+      error: error instanceof Error ? error.message : String(error),
+      failedAt: new Date().toISOString(),
+    });
     let tail = '';
     try {
       tail = readFileSync(phoneLogPath(profile), 'utf8').slice(-400);
@@ -257,7 +333,7 @@ async function start(args) {
         error.message = `${error.message}; cleanup refused: ${cleanupError.message}`;
       }
     }
-    error.details = tail ? { log: tail } : undefined;
+    error.details = { launchId, ...(tail ? { log: tail } : {}) };
     throw error;
   }
 }
@@ -339,6 +415,7 @@ async function main() {
 }
 
 main().catch((error) => {
+  const refused = error instanceof LaunchRefused;
   if (process.argv[2] === 'start') {
     console.log(
       JSON.stringify({
@@ -347,9 +424,9 @@ main().catch((error) => {
         ...(error?.details ?? {}),
       }),
     );
-    process.exitCode = 1;
+    process.exitCode = refused ? REFUSED_EXIT_CODE : 1;
     return;
   }
   console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 2;
+  process.exitCode = refused ? REFUSED_EXIT_CODE : 2;
 });

@@ -14,12 +14,10 @@ import {
   cdpListenerToClose,
   checkPhoneStop,
   chromeForTestingPaths,
-  defaultTarget,
   findChromeForTesting,
   hasArgument,
   isPhoneProfile,
   missingKeychainFlags,
-  parsePhoneUrl,
   parsePhoneWidth,
   parsePsTable,
   phoneChromeArgs,
@@ -27,7 +25,6 @@ import {
   phoneProcessPids,
   phonePort,
   phoneProfileDir,
-  pickPhoneSlot,
   slotPorts,
 } from '../lib.mjs';
 
@@ -76,8 +73,8 @@ describe('the phone browser command line', () => {
   it('leaves the width to CDP, since a headless window is never narrower than 500px', () => {
     assert.ok(!chromeArgs().some((arg) => arg.startsWith('--window-size')));
     assert.equal(
-      phoneDrive(9379, 360),
-      `node scripts/stand/cdp.mjs 9379 phone 360x${PHONE_HEIGHT} then`,
+      phoneDrive('phone-0123456789abcdef', 360),
+      `node scripts/stand/cdp.mjs phone-0123456789abcdef phone 360x${PHONE_HEIGHT} then`,
     );
   });
 });
@@ -122,18 +119,6 @@ describe('phone ports', () => {
       assert.equal(standPorts.has(phonePort(slot)), false, String(slot));
     }
   });
-
-  it('picks the lowest slot whose phone port is free, and null when none is', () => {
-    const busy = new Set([phonePort(0), phonePort(1)]);
-    assert.equal(
-      pickPhoneSlot((port) => busy.has(port)),
-      2,
-    );
-    assert.equal(
-      pickPhoneSlot(() => true),
-      null,
-    );
-  });
 });
 
 describe('phone options', () => {
@@ -142,21 +127,6 @@ describe('phone options', () => {
     assert.equal(parsePhoneWidth('360'), 360);
     for (const bad of ['200', '1200', '390.5', 'wide', '']) {
       assert.throws(() => parsePhoneWidth(bad), /--width/, bad);
-    }
-  });
-
-  it('opens only http and https pages', () => {
-    assert.equal(
-      parsePhoneUrl('http://192.168.1.20:52380/'),
-      'http://192.168.1.20:52380/',
-    );
-    for (const bad of [
-      'file:///etc/hosts',
-      'javascript:alert(1)',
-      'nope',
-      '',
-    ]) {
-      assert.throws(() => parsePhoneUrl(bad), /--url/, bad);
     }
   });
 });
@@ -434,26 +404,5 @@ describe('whole arguments', () => {
     assert.equal(hasArgument('a --x=/p/sub b', '--x=/p'), false);
     assert.equal(hasArgument('a b--x=/p', '--x=/p'), false);
     assert.equal(hasArgument('tail -f /p.log', '--x=/p'), false);
-  });
-});
-
-describe('the default CDP target', () => {
-  const app = { type: 'page', url: 'http://localhost:5173/' };
-  const lan = { type: 'page', url: 'http://192.168.1.20:52380/' };
-
-  it('is the renderer of the app when there is one', () => {
-    assert.equal(defaultTarget([lan, app]), app);
-  });
-
-  it('is the only page when none is the renderer, which is how a phone shows its pairing page', () => {
-    assert.equal(defaultTarget([lan]), lan);
-  });
-
-  it('is none when several pages and no renderer leave it unclear', () => {
-    assert.equal(
-      defaultTarget([lan, { ...lan, url: 'http://10.0.0.2:80/' }]),
-      undefined,
-    );
-    assert.equal(defaultTarget([]), undefined);
   });
 });

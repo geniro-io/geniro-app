@@ -68,6 +68,7 @@ async function mount({
         daemon: DAEMON,
         isPackaged,
         appVersion: current,
+        standLaunch: null,
       }),
     getSettings: () =>
       Promise.resolve({
@@ -188,6 +189,7 @@ describe('useWhatsNew', () => {
           daemon: DAEMON,
           isPackaged: true,
           appVersion: '1.3.0',
+          standLaunch: null,
         }),
       updateSettings: (patch) => {
         writes.push(patch);

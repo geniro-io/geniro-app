@@ -2402,6 +2402,8 @@ export interface GeniroApi {
     isPackaged: boolean;
     /** The version this process runs, whatever an update has staged on disk. */
     appVersion: string;
+    /** The launch id a stand script gave this app (`main/stand-launch.ts`); null in a user's app. */
+    standLaunch: string | null;
   }>;
   /** Daemon connection handle (host + port + token) for opening an authed WS. */
   getDaemonHandle(): Promise<DaemonHandle | null>;

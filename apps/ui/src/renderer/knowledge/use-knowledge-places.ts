@@ -54,3 +54,32 @@ export function useKnowledgePlaces(
   }, [projects, teams]);
   return { places, loaded: projects !== null && teams !== null };
 }
+
+/**
+ * `places` by name, the one a form holds always among them: once it is gone
+ * it keeps the name it was last seen under, never its id.
+ */
+export function usePlaceNames(
+  places: readonly KnowledgePlace[],
+  held: string,
+): readonly KnowledgePlace[] {
+  const known = places.find((place) => place.key === held);
+  const [last, setLast] = useState(known);
+  if (known !== undefined && known !== last) {
+    setLast(known);
+  }
+  return useMemo(() => {
+    if (known !== undefined) {
+      return places;
+    }
+    const gone: KnowledgePlace =
+      last?.key === held
+        ? { ...last, label: `${last.label} (deleted)` }
+        : {
+            key: held,
+            label: 'Unavailable place',
+            kind: held.startsWith('team:') ? 'team' : 'project',
+          };
+    return [...places, gone];
+  }, [places, known, last, held]);
+}

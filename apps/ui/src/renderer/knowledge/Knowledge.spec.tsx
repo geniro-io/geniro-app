@@ -102,6 +102,7 @@ const PROPOSAL_STALE = new Error(
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 let changed: ((event: unknown) => void)[] = [];
+let projectsChanged: ((event: { textsOnly: boolean }) => void)[] = [];
 
 const client = {
   onKnowledgeChanged: (listener: (event: unknown) => void) => {
@@ -111,7 +112,12 @@ const client = {
     };
   },
   onReconnect: () => () => undefined,
-  onProjectsChanged: () => () => undefined,
+  onProjectsChanged: (listener: (event: { textsOnly: boolean }) => void) => {
+    projectsChanged.push(listener);
+    return () => {
+      projectsChanged = projectsChanged.filter((held) => held !== listener);
+    };
+  },
 } as unknown as DaemonClient;
 
 async function settle(): Promise<void> {
@@ -270,6 +276,7 @@ function proposeChange(over = {}): void {
 
 beforeEach(() => {
   changed = [];
+  projectsChanged = [];
   window.geniro = createPreloadStub();
   Object.values(knowledgeApi).forEach((mock) => mock.mockReset());
   chatsApi.listChats.mockReset().mockResolvedValue([]);
@@ -1526,6 +1533,11 @@ async function submitByKey(el: HTMLElement): Promise<void> {
   await settle();
 }
 
+const linesOf = (el: HTMLElement): (string | null)[] =>
+  [
+    ...pane(el).querySelector('[data-slot="knowledge-move-lines"]')!.children,
+  ].map((line) => line.textContent);
+
 const headSave = (el: HTMLElement): HTMLButtonElement =>
   button(pane(el), 'Save');
 
@@ -1581,9 +1593,7 @@ describe('Knowledge — moving a document from its form', () => {
     expect(preview?.textContent).toContain(
       'Gains access: every chat, apart from those of Atlas',
     );
-    expect(
-      pane(el).querySelector('[data-slot="knowledge-move-history"]'),
-    ).toBeNull();
+    expect(preview?.textContent).not.toContain('earlier');
 
     await press(pane(el), 'Save');
 
@@ -1815,34 +1825,85 @@ describe('Knowledge — moving a document from its form', () => {
     ).toBeNull();
   });
 
-  it('checks again when the project it was going to is gone', async () => {
-    knowledgeApi.previewKnowledgeMove
-      .mockResolvedValueOnce(movePreview())
-      .mockRejectedValue(
-        new Error(
-          'daemon GET /v1/knowledge/d1/move-preview failed (400): {"code":"NO_PROJECT","message":"no project p2"}',
-        ),
-      );
-    knowledgeApi.moveKnowledge.mockRejectedValue(
-      new Error(
-        'daemon POST /v1/knowledge/d1/move failed (400): {"code":"NO_PROJECT","message":"no project p2"}',
-      ),
+  describe('a project deleted while a document is moving to it', () => {
+    const NO_PROJECT = new Error(
+      'daemon GET /v1/knowledge/d1/move-preview failed (400): {"code":"NO_PROJECT","message":"no project p2"}',
     );
-    const el = await mount();
-    await openRow(el);
-    await press(pane(el), 'Edit');
-    await pickPlace(pane(el), 'Global');
-    await press(pane(el), 'Save');
-    await restForCheck();
+    const placeField = (el: HTMLElement): HTMLButtonElement =>
+      formOf(el).querySelector<HTMLButtonElement>(
+        '[data-menu-trigger][aria-label="Place"]',
+      )!;
+    const placeError = (el: HTMLElement): string | null | undefined =>
+      document.getElementById(placeField(el).getAttribute('aria-describedby')!)
+        ?.textContent;
+    const handleField = (el: HTMLElement): HTMLInputElement =>
+      formOf(el).querySelector<HTMLInputElement>('input[id$="-handle"]')!;
 
-    expect(pane(el).textContent).toContain(
-      'This changed meanwhile: look again, then save.',
-    );
-    expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
-    expect(pane(el).textContent).toContain(
-      'That place no longer exists. Pick another one.',
-    );
-    expect(pane(el).textContent).not.toContain('no project p2');
+    async function moveToBorealis(): Promise<HTMLDivElement> {
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ id: 'p1', name: 'Atlas' }),
+        aProject({ id: 'p2', name: 'Borealis' }),
+      ]);
+      knowledgeApi.previewKnowledgeMove.mockResolvedValueOnce(
+        movePreview({ to: 'project:p2' }),
+      );
+      const el = await mount();
+      await openRow(el);
+      await press(pane(el), 'Edit');
+      await pickPlace(formOf(el), 'Borealis');
+      expect(headSave(el).disabled).toBe(false);
+      knowledgeApi.previewKnowledgeMove.mockRejectedValue(NO_PROJECT);
+      return el;
+    }
+
+    it('keeps its name in the Place field and the head, never its id, and checks again by itself', async () => {
+      const el = await moveToBorealis();
+
+      projectsApi.listProjects.mockResolvedValue([
+        aProject({ id: 'p1', name: 'Atlas' }),
+      ]);
+      await act(async () => {
+        projectsChanged.forEach((listener) => listener({ textsOnly: false }));
+      });
+      await settle();
+      expect(pane(el).textContent).not.toContain('p2');
+      await restForCheck();
+
+      expect(placeField(el).textContent).toBe('Borealis (deleted)');
+      expect(
+        pane(el).querySelector('[data-slot="knowledge-place"]')?.textContent,
+      ).toBe('Borealis (deleted)');
+      expect(placeField(el).getAttribute('aria-invalid')).toBe('true');
+      expect(placeError(el)).toBe('This place is gone: pick another.');
+      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
+      expect(headSave(el).disabled).toBe(true);
+      expect(pane(el).textContent).not.toContain('p2');
+
+      knowledgeApi.previewKnowledgeMove.mockResolvedValue(movePreview());
+      await pickPlace(formOf(el), 'Global');
+      expect(placeError(el)).toBe('');
+      expect(placeField(el).getAttribute('aria-invalid')).toBe('false');
+      expect(headSave(el).disabled).toBe(false);
+    });
+
+    it('puts a refused save on the Place field, not on the handle, and checks again', async () => {
+      const el = await moveToBorealis();
+      knowledgeApi.moveKnowledge.mockRejectedValue(NO_PROJECT);
+
+      await press(pane(el), 'Save');
+      expect(placeError(el)).toBe('This place is gone: pick another.');
+      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
+      await restForCheck();
+
+      expect(knowledgeApi.previewKnowledgeMove).toHaveBeenCalledTimes(2);
+      expect(placeError(el)).toBe('This place is gone: pick another.');
+      expect(pane(el).textContent).toContain(
+        'The chosen place no longer exists.',
+      );
+      expect(pane(el).textContent).not.toContain('no project p2');
+      await submitByKey(el);
+      expect(handleField(el).getAttribute('aria-invalid')).toBe('false');
+    });
   });
 
   it('checks again when the daemon says what the move changes is different now', async () => {
@@ -1875,12 +1936,77 @@ describe('Knowledge — moving a document from its form', () => {
     await press(pane(el), 'Edit');
     await pickPlace(pane(el), 'Global');
 
+    expect(linesOf(el)).toEqual([
+      'Gains access, 2 earlier versions included: every chat, apart from those of Atlas',
+    ]);
+    await press(pane(el), 'Show all 2');
     expect(
-      pane(el).querySelector('[data-slot="knowledge-move-history"]')
+      document.querySelector('[data-slot="knowledge-move-history"]')
         ?.textContent,
     ).toBe(
       'Its history moves with it: they can read its 2 earlier versions too.',
     );
+  });
+
+  it('says who gains and who loses it in the box itself, each in at most half of it, and what else Show all holds', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({
+        earlierVersions: 1,
+        gains: [
+          { places: ['project:p1'], except: [] },
+          { places: ['team:delivery'], except: [] },
+        ],
+        loses: [{ places: [], except: ['project:p1'] }],
+        references: ['one', 'two'].map((id) => ({
+          kind: 'document',
+          label: `Guide ${id}`,
+          id,
+          readers: [],
+          effect: 'loses',
+          reach: 'all',
+        })),
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(headSave(el).disabled).toBe(false);
+    expect(linesOf(el).slice(0, 2)).toEqual([
+      'Gains access, 1 earlier version included: chats of Atlas; chats of Delivery',
+      'Loses access: every chat, apart from those of Atlas',
+    ]);
+    const held = [
+      ...pane(el).querySelectorAll('[data-slot="knowledge-move-held"]'),
+    ];
+    expect(held).toHaveLength(2);
+    for (const line of held) {
+      expect(line.className).toContain('line-clamp-1 max-sm:line-clamp-2');
+    }
+
+    await press(pane(el), 'Show all 6, with 2 references');
+    const whole = document.querySelector('[data-slot="knowledge-move-whole"]')!;
+    expect(whole.textContent).toContain('Gains access: chats of Delivery');
+    expect(whole.textContent).toContain('Document “Guide two” in Global');
+  });
+
+  it('says who loses it when nobody gains it', async () => {
+    knowledgeApi.previewKnowledgeMove.mockResolvedValue(
+      movePreview({
+        gains: [],
+        loses: [{ places: [], except: ['project:p1'] }],
+        earlierVersions: 2,
+      }),
+    );
+    const el = await mount();
+    await openRow(el);
+    await press(pane(el), 'Edit');
+    await pickPlace(pane(el), 'Global');
+
+    expect(linesOf(el)).toEqual([
+      'Loses access: every chat, apart from those of Atlas',
+    ]);
   });
 
   it('says the text a save replaces becomes readable to the new readers, from the first key and only while it differs', async () => {
@@ -1889,22 +2015,21 @@ describe('Knowledge — moving a document from its form', () => {
     await openRow(el);
     await press(pane(el), 'Edit');
     await pickPlace(pane(el), 'Global');
-    const history = () =>
-      pane(el).querySelector('[data-slot="knowledge-move-history"]')
-        ?.textContent;
+    const gains = () => linesOf(el)[0];
     const title = pane(el).querySelector<HTMLInputElement>(
       'input[id$="-title"]',
     )!;
     const stored = title.value;
-    expect(history()).toBeUndefined();
+    const plain = 'Gains access: every chat, apart from those of Atlas';
+    expect(gains()).toBe(plain);
 
     await type(title, 'Release list');
-    expect(history()).toBe(
-      'Its history moves with it: they can read the text this save replaces too.',
+    expect(gains()).toBe(
+      'Gains access, 1 earlier version included: every chat, apart from those of Atlas',
     );
 
     await type(title, stored);
-    expect(history()).toBeUndefined();
+    expect(gains()).toBe(plain);
   });
 
   it('claims no new reader of an archived document, only who reads it once restored', async () => {

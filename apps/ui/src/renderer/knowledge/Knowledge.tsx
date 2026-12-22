@@ -45,6 +45,8 @@ import {
   type KnowledgeFormValue,
   type KnowledgeMoveState,
   moveSendable,
+  PLACE_GONE,
+  placeIsGone,
   rewritesText,
 } from './knowledge-form';
 import { KnowledgeList } from './knowledge-list';
@@ -55,7 +57,7 @@ import {
   useKnowledgeList,
   useKnowledgeTotals,
 } from './use-knowledge';
-import { useKnowledgePlaces } from './use-knowledge-places';
+import { useKnowledgePlaces, usePlaceNames } from './use-knowledge-places';
 import { useProposalThread } from './use-proposal-thread';
 
 const COLUMN = 'pr-[14px] pl-[20px] max-sm:pr-[10px] max-sm:pl-[18px]';
@@ -229,6 +231,11 @@ export function Knowledge({
   const hasUnsavedEdits = (): boolean =>
     mode !== 'read' && !sameForm(form.get(), startForm.current);
   const formPlace = useLiveValueFact(form, (value) => value.place);
+  const formPlaces = usePlaceNames(places, formPlace);
+  const placeGone = useLiveValueFact(
+    moveState,
+    (state) => state?.phase === 'failed' && state.gone,
+  );
 
   const openRow = useLatestCallback(
     (head: { id: string }) => {
@@ -363,15 +370,14 @@ export function Knowledge({
     const code = daemonErrorCode(err);
     if (code === 'HANDLE_TAKEN') {
       setFormErrors({
-        handle: `This handle is taken in ${placeLabel(form.get().place, places)}.`,
+        handle: `This handle is taken in ${placeLabel(form.get().place, formPlaces)}.`,
       });
     } else if (code === 'KNOWLEDGE_STALE') {
       setStale(true);
-    } else if (
-      code === 'KNOWLEDGE_CHANGED' ||
-      code === 'NO_PROJECT' ||
-      code === 'NO_TEAM'
-    ) {
+    } else if (placeIsGone(err)) {
+      setFormErrors({ place: PLACE_GONE });
+      recheck.set(recheck.get() + 1);
+    } else if (code === 'KNOWLEDGE_CHANGED') {
       setFormErrors({
         handle: 'This changed meanwhile: look again, then save.',
       });
@@ -433,7 +439,7 @@ export function Knowledge({
       ? moveSendable(moveState.get(), value.place, handle)
       : null;
     if (sendable !== null && 'held' in sendable) {
-      setFormErrors({ handle: sendable.held });
+      setFormErrors(sendable.held);
       return;
     }
     setBusy(true);
@@ -647,9 +653,9 @@ export function Knowledge({
       <>
         <KnowledgeEditHead
           title={isNew ? 'New document' : (document?.title ?? '')}
-          place={placeOf(formPlace)}
+          place={formPlaces.find((row) => row.key === formPlace)}
           placeKey={formPlace}
-          placeName={nameOf(formPlace)}
+          placeName={placeLabel(formPlace, formPlaces)}
           phone={phone}
           stale={stale}
           busy={busy}
@@ -668,8 +674,13 @@ export function Knowledge({
               formId={formId}
               draft={form}
               places={places}
+              names={formPlaces}
               isNew={isNew}
-              errors={formErrors}
+              errors={
+                placeGone && !isNew
+                  ? { ...formErrors, place: PLACE_GONE }
+                  : formErrors
+              }
               onEdit={() => setFormErrors(clearErrors)}
               onSubmit={() => void (isNew ? create() : save())}
               move={

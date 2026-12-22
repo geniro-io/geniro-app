@@ -26,6 +26,7 @@ import {
   KNOWLEDGE_TITLE_MAX_CHARS,
   KNOWLEDGE_WHEN_MAX_CHARS,
   type KnowledgePlace,
+  placeLabel,
 } from './knowledge-text';
 
 /** How long typing a handle rests before the move is checked again. */
@@ -49,40 +50,47 @@ export type KnowledgeMoveState =
       handle: string;
     } & (
       | { phase: 'checking' }
-      | { phase: 'failed'; reason: string }
+      | { phase: 'failed'; reason: string; gone: boolean }
       | { phase: 'ready'; preview: KnowledgeMovePreviewDto }
     ))
   | null;
 
-/** Why the check failed: a place deleted meanwhile is said in words, never by its id. */
-function checkFailureReason(err: unknown): string {
+/** What the Place field says once the place it names was deleted. */
+export const PLACE_GONE = 'This place is gone: pick another.';
+
+/** Whether the daemon refused because the place itself no longer exists. */
+export function placeIsGone(err: unknown): boolean {
   const code = daemonErrorCode(err);
-  return code === 'NO_PROJECT' || code === 'NO_TEAM'
-    ? 'That place no longer exists. Pick another one.'
-    : describeDaemonError(err);
+  return code === 'NO_PROJECT' || code === 'NO_TEAM';
 }
+
+const WAIT_FOR_CHECK = 'Wait for the check of what this move changes.';
 
 /**
  * Whether Save may send the move the fields ask for: the preview it was
- * shown when it may, else why not.
+ * shown when it may, else why not and the field that is about.
  */
 export function moveSendable(
   state: KnowledgeMoveState,
   to: string,
   handle: string,
-): { preview: KnowledgeMovePreviewDto } | { held: string } {
+): { preview: KnowledgeMovePreviewDto } | { held: KnowledgeFieldErrors } {
   if (state === null || state.to !== to || state.handle !== handle) {
-    return { held: 'Wait for the check of what this move changes.' };
+    return { held: { handle: WAIT_FOR_CHECK } };
   }
   switch (state.phase) {
     case 'checking':
-      return { held: 'Wait for the check of what this move changes.' };
+      return { held: { handle: WAIT_FOR_CHECK } };
     case 'failed':
-      return { held: 'Check what this move changes again before saving.' };
+      return {
+        held: state.gone
+          ? { place: PLACE_GONE }
+          : { handle: 'Check what this move changes again before saving.' },
+      };
     case 'ready':
       return state.preview.conflict === null
         ? { preview: state.preview }
-        : { held: 'Pick a handle the new place does not hold.' };
+        : { held: { handle: 'Pick a handle the new place does not hold.' } };
   }
 }
 
@@ -96,7 +104,8 @@ export function moveHeld(state: KnowledgeMoveState): boolean {
 
 /**
  * What saving would change once the place or the handle differs from the
- * document's own, checked again as either changes or `recheck` moves on.
+ * document's own, checked again as either changes, once the place is no
+ * longer `offered`, or as `recheck` moves on.
  * Drawn by itself, so typing a handle redraws only this; where the check
  * stands is `state`, which Save reads.
  */
@@ -106,6 +115,7 @@ function MovePreviewField({
   from,
   check,
   places,
+  offered,
   state,
   recheck,
   draft,
@@ -116,6 +126,7 @@ function MovePreviewField({
   draft: LiveValue<KnowledgeFormValue>;
   check: KnowledgeMoveCheck;
   places: readonly KnowledgePlace[];
+  offered: boolean;
   state: LiveValue<KnowledgeMoveState>;
   recheck: LiveValue<number>;
 }): React.JSX.Element | null {
@@ -149,7 +160,9 @@ function MovePreviewField({
               to,
               handle: named,
               phase: 'failed',
-              reason: checkFailureReason(err),
+              ...(placeIsGone(err)
+                ? { gone: true, reason: 'The chosen place no longer exists.' }
+                : { gone: false, reason: describeDaemonError(err) }),
             });
           }
         });
@@ -158,7 +171,7 @@ function MovePreviewField({
       current = false;
       clearTimeout(timer);
     };
-  }, [changed, check, to, named, round, state]);
+  }, [changed, check, to, named, offered, round, state]);
 
   if (shown === null) {
     return null;
@@ -211,6 +224,7 @@ export function rewritesText(
 export interface KnowledgeFieldErrors {
   title?: string;
   whenToRead?: string;
+  place?: string;
   handle?: string;
   body?: string;
 }
@@ -260,6 +274,7 @@ function FormField({
   hint,
   htmlFor,
   error,
+  errorId,
   className,
   children,
 }: {
@@ -267,6 +282,8 @@ function FormField({
   hint?: React.ReactNode;
   htmlFor?: string;
   error?: string;
+  /** Names the error line for a control that points at it. */
+  errorId?: string;
   className?: string;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -281,7 +298,7 @@ function FormField({
         )}
       </div>
       {children}
-      <FieldError>{error}</FieldError>
+      <FieldError id={errorId}>{error}</FieldError>
     </div>
   );
 }
@@ -344,6 +361,7 @@ export function KnowledgeForm({
   formId,
   draft,
   places,
+  names = places,
   isNew,
   errors,
   onEdit,
@@ -354,6 +372,8 @@ export function KnowledgeForm({
   /** The fields, held by the screen as a store: typing redraws the field typed in, not the form. */
   draft: LiveValue<KnowledgeFormValue>;
   places: readonly KnowledgePlace[];
+  /** The same with the draft's place always among them, a deleted one by its last name (`usePlaceNames`). */
+  names?: readonly KnowledgePlace[];
   isNew: boolean;
   /** What the daemon refused, on the field it belongs to. */
   errors: KnowledgeFieldErrors;
@@ -430,6 +450,8 @@ export function KnowledgeForm({
         <FormField
           label="Place"
           htmlFor={`${id}-place`}
+          error={shown.place}
+          errorId={`${id}-place-error`}
           className="order-2 max-sm:order-3">
           <Select
             id={`${id}-place`}
@@ -437,6 +459,9 @@ export function KnowledgeForm({
             groups={placeGroups(places)}
             side="bottom"
             value={place}
+            placeholder={placeLabel(place, names)}
+            aria-invalid={shown.place !== undefined}
+            aria-describedby={`${id}-place-error`}
             onValueChange={(next) => {
               fields.place.set(next);
               edited();
@@ -503,7 +528,8 @@ export function KnowledgeForm({
           from={move.saved}
           draft={draft}
           check={move.check}
-          places={places}
+          places={names}
+          offered={places.some(({ key }) => key === place)}
           state={move.state}
           recheck={move.recheck}
         />

@@ -87,14 +87,27 @@ function historyWords(earlier: number, rewrites: boolean): string | null {
     : `${kept} and the text this save replaces`;
 }
 
-/** One line of a move's consequences, in whole 20px lines, so the box never cuts one through. */
+/** How many versions a save leaves for the new readers, as the box's own line says it. */
+function versionsIncluded(count: number): string {
+  return count === 0
+    ? ''
+    : `, ${count} earlier ${count === 1 ? 'version' : 'versions'} included`;
+}
+
+/**
+ * One line of a move's consequences, in whole 20px lines, so the box never
+ * cuts one through. A `held` one takes at most half the box and ends in an
+ * ellipsis, so who gains and who loses both always show.
+ */
 function Line({
   icon,
   tone,
+  held = false,
   children,
 }: {
   icon: LucideIcon;
   tone: 'muted' | 'attention';
+  held?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
   const Icon = icon;
@@ -107,23 +120,35 @@ function Line({
           tone === 'attention' ? 'text-attention' : 'text-muted-foreground',
         )}
       />
-      <span className="min-w-0 break-words text-foreground">{children}</span>
+      <span
+        data-slot={held ? HELD_SLOT : undefined}
+        className={cn(
+          'min-w-0 break-words text-foreground',
+          held && 'line-clamp-1 max-sm:line-clamp-2',
+        )}>
+        {children}
+      </span>
     </div>
   );
 }
+
+const HELD_SLOT = 'knowledge-move-held';
 
 /**
  * The box a changed place or handle is checked in, above the text: one head
  * line and a fixed number of lines under it, the same height while the check
  * runs, once it answered and when it failed, so the text below never moves on
  * its own. A line that does not fit whole wraps out of sight, never cut
- * mid-sentence, and is read in a window, on Show all.
+ * mid-sentence, and is read in a window, on Show all. `brief` is what the box
+ * draws in place of the window's lines, when they differ.
  */
 function MoveCheckBox({
   slot,
   head,
   aside,
   action,
+  brief,
+  hidden,
   children,
 }: {
   slot: string;
@@ -131,19 +156,38 @@ function MoveCheckBox({
   /** The head's muted end, left out on a phone. */
   aside?: string;
   action?: React.ReactNode;
+  brief?: React.ReactNode;
+  /** What Show all opens beside the lines in the box, left out on a phone. */
+  hidden?: string;
   children?: React.ReactNode;
 }): React.JSX.Element {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [cut, setCut] = useState(false);
   const [whole, setWhole] = useState(false);
   const lineCount = Children.toArray(children).length;
-  useLayoutEffect(
-    () =>
-      bodyRef.current === null
-        ? undefined
-        : watchClampedBody(bodyRef.current, setCut),
-    [children],
-  );
+  const drawn = brief ?? children;
+  const shortened = Children.toArray(drawn).length < lineCount;
+  useLayoutEffect(() => {
+    const body = bodyRef.current;
+    if (body === null) {
+      return;
+    }
+    const cutParts = new Set<Element>();
+    const stops = [
+      body,
+      ...body.querySelectorAll<HTMLElement>(`[data-slot="${HELD_SLOT}"]`),
+    ].map((part) =>
+      watchClampedBody(part, (partCut) => {
+        if (partCut) {
+          cutParts.add(part);
+        } else {
+          cutParts.delete(part);
+        }
+        setCut(cutParts.size > 0);
+      }),
+    );
+    return () => stops.forEach((stop) => stop());
+  }, [drawn]);
   return (
     <div
       data-slot={slot}
@@ -159,12 +203,15 @@ function MoveCheckBox({
           )}
         </RowText>
         {action}
-        {cut ? (
+        {cut || shortened ? (
           <button
             type="button"
             className={cn(TEXT_ACTION_CLASS, 'shrink-0 self-center')}
             onClick={() => setWhole(true)}>
             {lineCount > 1 ? `Show all ${lineCount}` : 'Show all'}
+            {hidden === undefined ? null : (
+              <span className="max-sm:hidden">, with {hidden}</span>
+            )}
           </button>
         ) : null}
       </Row>
@@ -172,7 +219,7 @@ function MoveCheckBox({
         ref={bodyRef}
         data-slot="knowledge-move-lines"
         className="flex h-[40px] flex-col flex-wrap content-start overflow-hidden *:w-full max-sm:h-[80px]">
-        {children}
+        {drawn}
       </div>
       <Dialog
         open={whole}
@@ -262,6 +309,64 @@ export function KnowledgeMovePreview({
   }
   const archived = preview.document.status === 'archived';
   const older = historyWords(preview.earlierVersions, rewrites);
+  const gains = archived ? [] : preview.gains;
+  const { loses, references } = preview;
+  const words = (audiences: readonly KnowledgeAudience[]) =>
+    audiences.map((audience) => audienceWords(audience, places)).join('; ');
+  const first = [
+    preview.conflict === null ? null : (
+      <Line key="conflict" icon={TriangleAlert} tone="attention">
+        <span data-slot="knowledge-move-conflict">
+          {preview.conflict.handle} is taken in {placeLabel(preview.to, places)}
+          ; nothing there is overwritten.{' '}
+          <button
+            type="button"
+            className={cn(TEXT_ACTION_CLASS, 'inline')}
+            onClick={() => onUseHandle(preview.conflict?.suggested ?? '')}>
+            Use {preview.conflict.suggested}
+          </button>
+        </span>
+      </Line>
+    ),
+    archived && preview.gains.length > 0 ? (
+      <Line key="archived" icon={Info} tone="muted">
+        <span data-slot="knowledge-move-archived">
+          Nobody reads it now: it is archived. Once restored it is read by{' '}
+          {words(preview.gains)}
+          {older === null ? '' : `, ${older} included`}.
+        </span>
+      </Line>
+    ) : null,
+  ];
+  const others = [
+    ...preview.shadowedBy.map((place) => (
+      <Line key={`shadow-${place}`} icon={TriangleAlert} tone="muted">
+        {placeLabel(place, places)} has its own {preview.handle}, which its
+        chats keep reading
+      </Line>
+    )),
+    ...preview.hides.map((place) => (
+      <Line key={`hide-${place}`} icon={TriangleAlert} tone="muted">
+        Hides the {preview.handle} of {placeLabel(place, places)} from these
+        chats
+      </Line>
+    )),
+    ...references.map((reference) => (
+      <Line
+        key={`ref-${reference.kind}-${reference.id}-${reference.effect}`}
+        icon={Link2Off}
+        tone="attention">
+        {referenceWords(reference, places)}
+      </Line>
+    )),
+    preview.incomplete.length === 0 ? null : (
+      <Line key="incomplete" icon={Info} tone="muted">
+        <span data-slot="knowledge-move-incomplete">
+          Not checked: {preview.incomplete.join('; ')}.
+        </span>
+      </Line>
+    ),
+  ];
   return (
     <MoveCheckBox
       slot="knowledge-move-preview"
@@ -270,50 +375,46 @@ export function KnowledgeMovePreview({
           ? `Renames to ${preview.handle}`
           : `Moves from ${placeLabel(preview.from, places)} to ${placeLabel(preview.to, places)}`
       }
-      aside="— the same document, its history kept, no copy made.">
-      {preview.conflict === null ? null : (
-        <Line icon={TriangleAlert} tone="attention">
-          <span data-slot="knowledge-move-conflict">
-            {preview.conflict.handle} is taken in{' '}
-            {placeLabel(preview.to, places)}; nothing there is overwritten.{' '}
-            <button
-              type="button"
-              className={cn(TEXT_ACTION_CLASS, 'inline')}
-              onClick={() => onUseHandle(preview.conflict?.suggested ?? '')}>
-              Use {preview.conflict.suggested}
-            </button>
-          </span>
+      aside="— the same document, its history kept, no copy made."
+      hidden={
+        references.length === 0
+          ? undefined
+          : `${references.length} ${references.length === 1 ? 'reference' : 'references'}`
+      }
+      brief={[
+        ...first,
+        gains.length === 0 ? null : (
+          <Line key="gains" icon={UserPlus} tone="attention" held>
+            Gains access
+            {versionsIncluded(
+              preview.earlierVersions + (rewrites ? 1 : 0),
+            )}: {words(gains)}
+          </Line>
+        ),
+        loses.length === 0 ? null : (
+          <Line key="loses" icon={UserMinus} tone="muted" held>
+            Loses access: {words(loses)}
+          </Line>
+        ),
+        ...others,
+      ]}>
+      {first}
+      {gains.map((audience) => (
+        <Line
+          key={`gain-${JSON.stringify(audience)}`}
+          icon={UserPlus}
+          tone="attention">
+          Gains access: {audienceWords(audience, places)}
         </Line>
-      )}
-      {archived && preview.gains.length > 0 ? (
-        <Line icon={Info} tone="muted">
-          <span data-slot="knowledge-move-archived">
-            Nobody reads it now: it is archived. Once restored it is read by{' '}
-            {preview.gains
-              .map((audience) => audienceWords(audience, places))
-              .join('; ')}
-            {older === null ? '' : `, ${older} included`}.
-          </span>
-        </Line>
-      ) : null}
-      {archived
-        ? null
-        : preview.gains.map((audience) => (
-            <Line
-              key={`gain-${JSON.stringify(audience)}`}
-              icon={UserPlus}
-              tone="attention">
-              Gains access: {audienceWords(audience, places)}
-            </Line>
-          ))}
-      {archived || preview.gains.length === 0 || older === null ? null : (
+      ))}
+      {gains.length === 0 || older === null ? null : (
         <Line icon={History} tone="attention">
           <span data-slot="knowledge-move-history">
             Its history moves with it: they can read {older} too.
           </span>
         </Line>
       )}
-      {preview.loses.map((audience) => (
+      {loses.map((audience) => (
         <Line
           key={`lose-${JSON.stringify(audience)}`}
           icon={UserMinus}
@@ -321,33 +422,7 @@ export function KnowledgeMovePreview({
           Loses access: {audienceWords(audience, places)}
         </Line>
       ))}
-      {preview.shadowedBy.map((place) => (
-        <Line key={`shadow-${place}`} icon={TriangleAlert} tone="muted">
-          {placeLabel(place, places)} has its own {preview.handle}, which its
-          chats keep reading
-        </Line>
-      ))}
-      {preview.hides.map((place) => (
-        <Line key={`hide-${place}`} icon={TriangleAlert} tone="muted">
-          Hides the {preview.handle} of {placeLabel(place, places)} from these
-          chats
-        </Line>
-      ))}
-      {preview.references.map((reference) => (
-        <Line
-          key={`ref-${reference.kind}-${reference.id}-${reference.effect}`}
-          icon={Link2Off}
-          tone="attention">
-          {referenceWords(reference, places)}
-        </Line>
-      ))}
-      {preview.incomplete.length === 0 ? null : (
-        <Line icon={Info} tone="muted">
-          <span data-slot="knowledge-move-incomplete">
-            Not checked: {preview.incomplete.join('; ')}.
-          </span>
-        </Line>
-      )}
+      {others}
     </MoveCheckBox>
   );
 }

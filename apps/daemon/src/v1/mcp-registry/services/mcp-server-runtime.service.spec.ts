@@ -10,6 +10,7 @@ import {
 } from '../../agents/__tests__/fake-keychain';
 import { tempDir } from '../../agents/__tests__/temp-dir';
 import type { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
+import { noteReason } from '../../agents/utils/mcp-gateway';
 import type { ProjectsService } from '../../projects/services/projects.service';
 import { startFakeOAuthServer } from '../__tests__/fake-oauth-server';
 import {
@@ -1207,5 +1208,31 @@ describe('McpServerRuntime across a relaunch', () => {
       status: 'not_checked',
       inventory: { tools: 3 },
     });
+  });
+});
+
+describe('McpServerRuntime — a failure other servers share', () => {
+  it('says to check the network in the row, and leaves the reason a turn is told as it was', async () => {
+    const h = harness();
+    const pool = pools.at(-1)!;
+    pool.connectTimeoutMs = 200;
+    for (const name of ['calendar', 'notes']) {
+      const silent = await startSilentServer();
+      silents.push(silent);
+      await putServer(h.store, null, name, {
+        kind: 'remote',
+        url: silent.url,
+        transport: 'streamable-http',
+      });
+    }
+
+    await h.runtime.check(null, 'calendar');
+    const alone = (await stateOf(h, null, 'calendar')).detail ?? '';
+    await h.runtime.check(null, 'notes');
+    const shared = (await stateOf(h, null, 'calendar')).detail ?? '';
+
+    expect(alone).not.toContain('check your network');
+    expect(shared).toBe(`${alone} — others failed too: check your network`);
+    expect(noteReason(shared)).toBe(noteReason(alone));
   });
 });

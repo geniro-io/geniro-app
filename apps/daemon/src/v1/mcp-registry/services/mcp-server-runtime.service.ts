@@ -104,8 +104,7 @@ const KEYCHAIN_NOT_ANSWERING =
   'macOS isn’t giving Geniro the keys saved for this server, so Geniro can’t use it. Restarting your Mac usually fixes this';
 
 /** Added to a failure other servers shared; a turn's note keeps only the clause before the dash. */
-const NETWORK_HINT =
-  ' — other servers gave no answer either, so check this Mac’s internet connection';
+const NETWORK_HINT = ' — others failed too: check your network';
 
 interface StoredSecrets {
   bundle: McpSecretBundle | null;

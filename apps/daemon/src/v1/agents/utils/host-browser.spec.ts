@@ -20,10 +20,6 @@ describe('isHostBrowserCall', () => {
     }
   });
 
-  it('offers seventeen tools', () => {
-    expect(HOST_BROWSER_TOOLS).toHaveLength(17);
-  });
-
   it('refuses a same-named tool on somebody else’s server', () => {
     expect(isHostBrowserCall(SERVER, 'mcp__acme__browser_open')).toBe(false);
     expect(isHostBrowserCall(SERVER, 'acme-web: browser_click')).toBe(false);

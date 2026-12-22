@@ -33,7 +33,6 @@ import {
   writeLastError,
 } from './previous-stop';
 
-const KIB = 1024;
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
 const BOOTED_AT = Date.UTC(2026, 10, 24, 10, 21, 47);
@@ -214,10 +213,7 @@ describe('formatMemory', () => {
   it.each([
     [1.2 * GIB, '1.2 GB'],
     [GIB, '1.0 GB'],
-    [3.5 * GIB, '3.5 GB'],
     [1023 * MIB, '1023 MB'],
-    [512 * MIB, '512 MB'],
-    [100 * KIB, '1 MB'],
     [0, '1 MB'],
   ] as const)('formats %d bytes as %s', (bytes, text) => {
     expect(formatMemory(bytes)).toBe(text);

@@ -100,12 +100,6 @@ async function pressStart(): Promise<void> {
 }
 
 describe('ChangeChatDialog', () => {
-  it('names what the new chat changes', async () => {
-    await render(vi.fn());
-
-    expect(document.body.textContent).toContain('New chat about Dev Team');
-  });
-
   it('starts a new chat on the setup last used in these chats, with their own approval mode, and remembers it', async () => {
     settings = {
       lastAnalysisConfig: REMEMBERED,

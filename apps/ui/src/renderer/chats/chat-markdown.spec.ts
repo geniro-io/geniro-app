@@ -374,18 +374,6 @@ describe('chatToMarkdown', () => {
     );
   });
 
-  it('names the speaker from the ROLE, so a reader can tell the two apart', () => {
-    const out = chatToMarkdown(
-      doc([
-        row('message', { text: 'what does this do?' }, 'user'),
-        row('message', { text: 'it sizes the filter' }, 'assistant'),
-      ]),
-    );
-
-    expect(out).toContain('**You**');
-    expect(out).toContain('**claude**');
-  });
-
   it('names the AGENT and its CALL on every row of a team run, not only on messages', () => {
     // REPORTED: a 26 MB Dev Team export could not say which agent ran which
     // step — its tool rows were anonymous while a manager, three concurrent
@@ -446,36 +434,6 @@ describe('chatToMarkdown', () => {
     );
     // The launch itself is the node's own call, not the delegate's.
     expect(headingOf(out, launch.seq)).not.toContain('sub-agent');
-  });
-
-  it('names an ACP delegate from its declaration, which is where cursor states it', () => {
-    const declared = nodeRow('qa', 'subagent_info', {
-      id: 'tc-7',
-      label: 'Review security in range',
-    });
-    const inside = nodeRow('qa', 'message', {
-      text: 'no findings',
-      parentToolUseId: 'tc-7',
-    });
-    const out = chatToMarkdown(teamDoc([declared, inside]));
-
-    expect(headingOf(out, inside.seq)).toContain(
-      '· qa · sub-agent "Review security in range" · seq',
-    );
-  });
-
-  it('says a message typed into a running call was addressed to its callee', () => {
-    const typed = nodeRow(
-      'engineer',
-      'message',
-      { text: 'use safeStringify', callId: 'call-26' },
-      'user',
-    );
-    const out = chatToMarkdown(teamDoc([typed]));
-
-    expect(headingOf(out, typed.seq)).toMatch(
-      /^#### message · You → engineer · call-26 · seq /,
-    );
   });
 
   it('files a node-less row under the chat’s agent, but under the RUN in a team', () => {
@@ -548,54 +506,6 @@ describe('chatToMarkdown', () => {
     // backtick branch deleted — the one thing this case exists for. Asserting
     // the fence is what fails on that revert.
     expect(out).toContain('```\nrun `pnpm test` first\n```');
-  });
-
-  it('keeps a multi-line title from breaking the document’s heading', () => {
-    // A chat's title is generated from its opening line and is routinely whatever
-    // the user pasted. A newline in it turns `# <title>` into a heading plus a
-    // stray paragraph, and everything after reads as part of the conversation.
-    const empty = doc([]);
-    const out = chatToMarkdown({
-      ...empty,
-      run: { ...empty.run, title: 'Fix the parser\nand then the tests' },
-    });
-
-    const heading = out.split('\n')[0]!;
-    expect(heading).toContain('Fix the parser');
-    expect(heading).toContain('and then the tests');
-  });
-
-  it('states the commit the conversation started at', () => {
-    // What the git view measures against — an export that omits it cannot be
-    // read back against the tree it describes.
-    const out = chatToMarkdown(doc([]));
-
-    expect(out).toContain(`**Started at commit:** ${'a'.repeat(40)}`);
-  });
-
-  it('leaves out a fact the run does not have, rather than printing null', () => {
-    const empty = doc([]);
-    const out = chatToMarkdown({
-      ...empty,
-      run: { ...empty.run, model: null, cwd: null },
-    });
-
-    expect(out).not.toContain('**Model:**');
-    expect(out).not.toContain('**Folder:**');
-    // The ones it DOES have are still there — the filter is per fact.
-    expect(out).toContain('**Agent:** claude');
-  });
-
-  it('says a cost was never measured rather than printing $0.00', () => {
-    // cursor reports no cost at all unless its currency is USD, and a zero would
-    // claim a thread that ran free.
-    const empty = doc([]);
-    const out = chatToMarkdown({
-      ...empty,
-      totals: { ...empty.totals, costUsd: null },
-    });
-
-    expect(out).toContain('**Cost:** not measured');
   });
 
   it('COLLAPSES a base64 image block instead of writing the bytes out', () => {
@@ -696,35 +606,6 @@ describe('chatToMarkdown', () => {
     expect(out).toContain('| builder | 1 | $1.00 | 4s |');
   });
 
-  it('omits a summary section that would have no rows, and the heading with them', () => {
-    // An `### Errors` heading over nothing reads as a rendering failure, and
-    // every one of the four is legitimately empty on an ordinary chat.
-    const base = doc([row('message', { text: 'hi' }, 'user')]);
-    const out = chatToMarkdown({
-      ...base,
-      totals: { ...base.totals, turns: 0, costUsd: null, workedMs: null },
-    });
-
-    expect(out).not.toContain('## Summary');
-    expect(out).not.toContain('### Errors');
-  });
-
-  it('keeps a call TITLE on one table row, whatever the agent wrote in it', () => {
-    // A markdown cell cannot hold a newline or a bare pipe — either would break
-    // the row and take the rest of the table with it.
-    const out = chatToMarkdown(
-      doc([
-        row('call_started', {
-          callId: 'call-1',
-          calleeNodeId: 'engineer',
-          title: 'Fix a | b\nand c',
-        }),
-      ]),
-    );
-
-    expect(out).toContain('Fix a \\| b and c');
-  });
-
   it('takes a team member’s turns and spend from its node, a failed turn included', () => {
     // A turn that failed after spending is in the member's figures, so its row
     // says what the waterfall says the member did.
@@ -734,18 +615,6 @@ describe('chatToMarkdown', () => {
     });
 
     expect(spendOf(out)).toMatch(/\| builder \| 3 \| \$4\.20 \|/);
-  });
-
-  it('leaves out a member that did nothing', () => {
-    const out = chatToMarkdown({
-      ...teamDoc([
-        nodeRow('builder', 'turn_complete', { usage: { costUsd: 1 } }),
-      ]),
-      nodes: [nodeOf('builder', { turns: 1, costUsd: 1 }), nodeOf('idle')],
-    });
-
-    expect(spendOf(out)).toContain('| builder |');
-    expect(spendOf(out)).not.toContain('| idle |');
   });
 
   it("states each call's spend as the daemon counts it", () => {

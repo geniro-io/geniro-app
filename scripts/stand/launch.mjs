@@ -12,6 +12,7 @@ import {
   listenerPids,
   pageTargets,
   parsePsTable,
+  runProbe,
 } from './lib.mjs';
 
 export const LAUNCHES_ROOT = join(STANDS_ROOT, 'launches');
@@ -217,10 +218,11 @@ export function launchRoots(table, record) {
 }
 
 /**
- * What a boot that failed may still have running: the parent it spawned, and
- * every process that started after its record was made, runs from its
- * worktree (or its app bundle) and either listens on its slot's ports or holds
- * its profile's database — a daemon its app started before dying, orphaned.
+ * What a boot that failed may still have running: the parent it spawned, while
+ * that still runs, and every process that started after its record was made,
+ * runs from its worktree (or its app bundle) and either listens on its slot's
+ * ports or holds its profile's database — a daemon its app started before
+ * dying, orphaned.
  */
 export function launchLeftovers({
   table,
@@ -239,8 +241,8 @@ export function launchLeftovers({
     );
   };
   const roots = new Set([...listeners, ...holders].filter((pid) => ours(pid)));
-  const parent = table.get(parentPid);
-  if (parent && startedSince(parent.started, since)) {
+  // No start-time check: Linux's ps can date a new process a second early.
+  if (table.has(parentPid)) {
     roots.add(parentPid);
   }
   return [...roots];
@@ -248,7 +250,7 @@ export function launchLeftovers({
 
 export function fileHolderPids(path) {
   try {
-    return execFileSync('lsof', ['-t', '--', path], {
+    return runProbe('lsof', ['-t', '--', path], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore'],
     })

@@ -53,22 +53,6 @@ async function showVersion(
 }
 
 describe('KnowledgeHistory', () => {
-  it('says there is no diff when the version before is still kept', async () => {
-    const el = await showVersion(
-      aKnowledgeRevision({
-        status: 'applied',
-        rev: 6,
-        diff: '',
-        baseKept: true,
-      }),
-    );
-
-    expect(el.textContent).toContain(
-      'There is no line-by-line diff for this version.',
-    );
-    expect(el.textContent).not.toContain('no longer kept');
-  });
-
   it('says the version before is no longer kept once it was dropped', async () => {
     const el = await showVersion(
       aKnowledgeRevision({

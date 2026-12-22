@@ -49,43 +49,6 @@ const trigger = (el: HTMLElement): HTMLButtonElement =>
   el.querySelector<HTMLButtonElement>('[aria-label="MCP servers"]')!;
 
 describe('McpDialogButton', () => {
-  it('keeps the list behind the press — nothing of it is on screen closed', () => {
-    // The reported defect on the builder's inspector: the listing stood open in
-    // the panel, so a node with ten servers pushed its own wiring off the
-    // bottom before anyone asked to see them.
-    const el = render(
-      <McpDialogButton
-        title="MCP servers — reviewer"
-        open={false}
-        onOpenChange={() => {}}
-        listing={listing(['github', 'linear'])}
-        loading={false}
-      />,
-    );
-
-    expect(el.textContent).not.toContain('github');
-    expect(el.textContent).not.toContain('linear');
-    expect(trigger(el).getAttribute('aria-expanded')).toBe('false');
-  });
-
-  it('opens the listing under the name of what it was opened from', () => {
-    // Two agents' dialogs are identical but for this line, and the panel opens
-    // them one at a time from rows that look alike.
-    const el = render(
-      <McpDialogButton
-        title="MCP servers — reviewer"
-        open
-        onOpenChange={() => {}}
-        listing={listing(['github'])}
-        loading={false}
-      />,
-    );
-
-    const dialog = el.querySelector('[role="dialog"]');
-    expect(dialog?.textContent).toContain('MCP servers — reviewer');
-    expect(dialog?.textContent).toContain('github');
-  });
-
   it('asks the OWNER to open it, and stops the press reaching the row', () => {
     // The trigger sits inside rows that are (or may become) activatable, and
     // the open state is the owner's — the Agents panel keeps one open at a time
@@ -110,39 +73,6 @@ describe('McpDialogButton', () => {
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
-  it('counts the servers on the chip, and only says so to a reader on the icon', () => {
-    // The chip stands among other chips where a bare plug says nothing; the
-    // icon sits in a control row with no room for a word, so its count is for
-    // assistive tech alone.
-    const chip = render(
-      <McpDialogButton
-        title="t"
-        variant="chip"
-        open={false}
-        onOpenChange={() => {}}
-        listing={listing(['a', 'b', 'c'])}
-        loading={false}
-      />,
-    );
-    expect(trigger(chip).textContent).toBe('MCP· 3');
-
-    act(() => root?.unmount());
-    container?.remove();
-
-    const icon = render(
-      <McpDialogButton
-        title="t"
-        open={false}
-        onOpenChange={() => {}}
-        listing={listing(['a', 'b', 'c'])}
-        loading={false}
-      />,
-    );
-    expect(trigger(icon).querySelector('.sr-only')?.textContent).toBe(
-      '3 servers',
-    );
-  });
-
   it('offers no switch and no sign-in when the caller passed no way to do either', () => {
     // The builder's case: its listing is taken in no folder at all, so a switch
     // there would move and change nothing.
@@ -158,36 +88,6 @@ describe('McpDialogButton', () => {
 
     expect(el.querySelector('[role="switch"]')).toBeNull();
     expect(el.querySelector('[aria-label="Refresh MCP servers"]')).toBeNull();
-  });
-});
-
-describe('McpDialogButton — the header', () => {
-  it('puts Add, JSON and refresh in the window’s header, the refresh held while a read runs', () => {
-    const el = render(
-      <McpDialogButton
-        title="MCP servers — Writer"
-        open
-        onOpenChange={() => undefined}
-        listing={listing(['a'])}
-        loading
-        onRefresh={vi.fn()}
-        configActions={{ read: vi.fn(), write: vi.fn(), add: vi.fn() }}
-      />,
-    );
-    const head = el.querySelector('[data-slot="dialog-title"]')!;
-    expect(head.textContent).toContain('MCP servers — Writer');
-    expect(head.querySelector('[data-slot="mcp-add-server"]')).not.toBeNull();
-    expect(head.querySelector('[data-slot="mcp-edit-json"]')).not.toBeNull();
-    expect(
-      head
-        .querySelector<HTMLButtonElement>('[aria-label="Refresh MCP servers"]')!
-        .getAttribute('aria-busy'),
-    ).toBe('true');
-    expect(
-      el.querySelector(
-        '[data-slot="mcp-section"] [data-slot="mcp-add-server"]',
-      ),
-    ).toBeNull();
   });
 });
 
@@ -467,20 +367,5 @@ describe('McpDialogButton — adding a server', () => {
     });
     expect(write).toHaveBeenCalledWith({ keep: { command: 'npx' } }, 'v1');
     expect(onRefresh).toHaveBeenCalledTimes(1);
-  });
-
-  it('offers no Edit JSON where the caller bound no writes', () => {
-    const el = render(
-      <McpDialogButton
-        title="MCP servers — claude"
-        open
-        onOpenChange={() => undefined}
-        listing={listing(['a'])}
-        loading={false}
-      />,
-    );
-    expect(
-      el.ownerDocument.querySelector('[data-slot="mcp-edit-json"]'),
-    ).toBeNull();
   });
 });

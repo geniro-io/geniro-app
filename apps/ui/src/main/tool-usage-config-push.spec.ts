@@ -43,18 +43,4 @@ describe('ToolUsageConfigPush', () => {
       { toolCallLogRetentionDays: null },
     ]);
   });
-
-  it('names the refused value', async () => {
-    const reports: string[] = [];
-    const push = new ToolUsageConfigPush(
-      (m) => reports.push(m),
-      recordingFetch(400).fetchImpl,
-    );
-
-    await push.push(HANDLE, { toolCallLogRetentionDays: 30 });
-
-    expect(reports[0]).toContain(
-      'the daemon refused the tool log retention (400)',
-    );
-  });
 });

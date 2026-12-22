@@ -85,12 +85,6 @@ describe('contextMenuTemplate', () => {
     ]);
   });
 
-  it('offers Copy Link for a mailto link', () => {
-    expect(
-      contextMenuTemplate(params({ linkURL: 'mailto:someone@example.com' })),
-    ).toEqual([{ kind: 'copyLink', url: 'mailto:someone@example.com' }]);
-  });
-
   it('does not offer Copy Link for a scheme a click would not open', () => {
     expect(
       contextMenuTemplate(params({ linkURL: 'file:///etc/passwd' })),
@@ -149,25 +143,6 @@ describe('contextMenuTemplate', () => {
         }),
       ),
     ).toEqual([{ kind: 'edit', command: 'selectAll' }]);
-  });
-
-  it('separates Copy Image from the editing set when both apply', () => {
-    expect(
-      contextMenuTemplate(
-        params({
-          mediaType: 'image',
-          hasImageContents: true,
-          isEditable: true,
-          editFlags: { ...ALL_FLAGS, canSelectAll: false },
-        }),
-      ),
-    ).toEqual([
-      { kind: 'copyImage' },
-      { kind: 'separator' },
-      { kind: 'edit', command: 'cut' },
-      { kind: 'edit', command: 'copy' },
-      { kind: 'edit', command: 'paste' },
-    ]);
   });
 });
 

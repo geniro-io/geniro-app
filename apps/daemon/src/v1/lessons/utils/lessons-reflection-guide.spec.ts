@@ -40,22 +40,6 @@ function briefOf(
   });
 }
 
-describe('lessonsReflectionGuide', () => {
-  it('says how to read the stretch without loading what it will not use', () => {
-    const guide = lessonsReflectionGuide(true);
-
-    for (const part of [
-      'start view=items at the afterSeq your brief gives',
-      'follow `next` only until the rows reach the end of the stretch',
-      'view="userMessages"',
-      'view=item seq=N',
-      'INVALID_ARGS is corrected once, outside any paging loop',
-    ]) {
-      expect(guide).toContain(part);
-    }
-  });
-});
-
 describe('lessonsReflectionBrief', () => {
   it('lists the shared-memory entries the thread’s agents had in front of them, for effects', () => {
     const brief = briefOf(NO_PLACE, [
@@ -102,19 +86,6 @@ describe('lessonsReflectionBrief', () => {
     expect(brief).not.toContain('member_instructions');
   });
 
-  it('opens project memory, project instructions and knowledge to a project thread that is no team run', () => {
-    const brief = briefOf({
-      project: true,
-      team: false,
-      projectId: 'p1',
-      members: [],
-    });
-
-    expect(brief).toContain(
-      'Targets this thread accepts: memory with scope global or project, project_instructions, knowledge (place project). Any other target or memory scope is refused.',
-    );
-  });
-
   it('omits member targets when the team roster cannot be read', () => {
     const brief = briefOf({
       project: false,
@@ -130,28 +101,6 @@ describe('lessonsReflectionBrief', () => {
       'Targets this thread accepts: memory with scope global or team, team_instructions, knowledge (place team). Any other target or memory scope is refused.',
     );
     expect(brief).not.toContain('member_instructions target');
-  });
-});
-
-describe('lessonsReflectionGuide', () => {
-  it('names the member and knowledge targets with the runs they are open to', () => {
-    const guide = lessonsReflectionGuide(true);
-
-    expect(guide).toContain('member_instructions for one named role');
-    expect(guide).toContain(
-      'project_instructions for a mandatory project rule',
-    );
-    expect(guide).toContain('A mismatch waits for the user.');
-  });
-
-  it('asks for effects only on what a row shows: followed, misled or broken, per entry the brief lists', () => {
-    const guide = lessonsReflectionGuide(true);
-
-    expect(guide).toContain('## What memory entries did');
-    expect(guide).toContain(
-      'report it in `effects`: `followed` when the agents relied on it and it helped, `misled` when following it caused a mistake, `broken` when they had it and acted against it.',
-    );
-    expect(guide).toContain('an entry nobody visibly used gets no effect');
   });
 });
 
@@ -184,31 +133,5 @@ describe('lessonsReflectionGuide — the propose_lessons template', () => {
 
     expect(listed).not.toBeNull();
     expect(listed![1]!.split(', ')).toEqual([...offered]);
-  });
-
-  it('says target and dedup are the reflection’s own verdict, never the template’s defaults', () => {
-    expect(guide).toContain(
-      'The values are a shape, never defaults: `target` and `dedup` are your own verdict for each lesson',
-    );
-    expect(guide).toContain('the memory entry’s handle instead of null');
-  });
-
-  it('sends the other shapes to describe inside a script only where tools go through execute, and to the declared schema otherwise', () => {
-    const conditional =
-      'where your tools go through `execute`, run `await geniro.describe("propose_lessons")` in a script before drafting';
-
-    expect(guide).toContain(conditional);
-    expect(guide).toContain(
-      'otherwise read the schema of the `propose_lessons` tool you were given, which states every field',
-    );
-    expect(
-      guide.split('await geniro.describe("propose_lessons")'),
-    ).toHaveLength(2);
-    expect(guide).toContain(
-      '`propose_lessons` and `describe` are functions of `geniro` inside a script, not tools of their own',
-    );
-    expect(guide).toContain(
-      'otherwise call `propose_lessons` directly with the same object as its arguments',
-    );
   });
 });

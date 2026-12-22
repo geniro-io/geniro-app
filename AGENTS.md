@@ -53,7 +53,7 @@ geniro-app is a local-first macOS desktop app for composing and running teams of
 - Agents are driven headlessly through their CLIs only: `claude -p`, `cursor-agent acp` (ACP), `grok agent --no-leader stdio` (ACP) and `codex app-server` (its own JSON-RPC). No SDKs, no LangGraph, no Python.
 - Every fact about one CLI lives in its own adapter: `v1/agents/adapters/<cli>/` in the daemon, `main/agents/<cli>.ts` in Electron main. The renderer reads per-agent facts from `GET /v1/capabilities` and never spells an agent's name.
 
-Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3, React 19 + Tailwind v4 (electron-vite), pnpm 11 + Turbo, swc, Vitest, ESLint + Prettier.
+Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3, React 19 + Tailwind v4 (electron-vite), pnpm 11 + Turbo, swc, Vitest, ESLint + oxlint + Prettier.
 
 ---
 
@@ -81,11 +81,15 @@ pnpm storybook          # component catalog (dev only, never packaged)
 ```bash
 pnpm build              # turbo: swc → dist/ (packages, daemon); electron-vite → out/ (UI)
 pnpm check-types        # tsc --noEmit per workspace; the only type-check, swc does none
-pnpm lint               # eslint, no fixes
-pnpm lint:fix           # eslint + prettier auto-fix
+pnpm lint               # oxlint, then eslint; no fixes
+pnpm lint:fix           # oxlint auto-fix, eslint + prettier auto-fix, then oxlint again to check
 ```
 
 - One root `.swcrc` emits CommonJS with decorator metadata; entities and Nest DI depend on it. `@packages/*` resolve to TypeScript source through the root tsconfig paths.
+- Two linters, no rule in both. oxlint (`.oxlintrc.json`) runs the rules that need types on TypeScript's Go port, without a Node heap; ESLint (`eslint.config.mjs`) runs everything else and Prettier, and never builds a program. A new type-aware rule goes to `.oxlintrc.json`: in ESLint it fails for want of type information, and turning `projectService` back on costs about 4 GB on the daemon.
+- Silence an oxlint rule with `// oxlint-disable-next-line typescript/<rule> -- <why>` and an ESLint rule with `eslint-disable-next-line`; each linter ignores the other's comments and warns about its own unused ones.
+- `oxlint` runs with `--no-ignore=vcs`: by default it skips what `.gitignore` names, and ESLint does not.
+- `oxlint` and `oxlint-tsgolint` are exact pins, moved together; `oxlint`'s peer range names the oldest `oxlint-tsgolint` it takes.
 
 ### Testing
 
@@ -100,7 +104,7 @@ pnpm test:cov                                    # coverage, vendored packages o
 ```
 
 - `apps/ui/turbo.json` drops `^build` from the UI's tasks, so a daemon or package edit replays them from turbo's cache. That is sound only while the UI imports no workspace package, which eslint enforces; a change that needs such an import restores `^build` there and lifts the rule.
-- Every file outside a workspace's `src/` that one of its tasks reads must be listed in that task's `inputs` (root, `apps/ui` and `apps/daemon` `turbo.json`), or a stale cached result passes. `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
+- Every file outside a workspace's `src/` that one of its tasks reads, the oxlint, ESLint, Prettier and Vitest configs included, must be listed in that task's `inputs` (root, `apps/ui` and `apps/daemon` `turbo.json`), or a stale cached result passes. `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
 
 ### A local stand (macOS)
 
@@ -185,13 +189,16 @@ pnpm commit             # conventional commit via commitizen
 ## Testing conventions
 
 - Vitest, transformed by swc (`vitest.base.ts`); tests run from source.
-- `@geniro/daemon`, `@packages/mikroorm` and `@geniro/ui` run their suites under Electron's Node (`ELECTRON_RUN_AS_NODE`), the runtime the code ships on; run `pnpm rebuild:native` first.
-- Unit tests are co-located `*.spec.{ts,tsx}`.
+- `@geniro/daemon`, `@packages/mikroorm` and `@geniro/ui` run their suites under Electron's Node (`ELECTRON_RUN_AS_NODE`), the runtime the code ships on — the UI suite for its Node APIs; run `pnpm rebuild:native` first (_Daily development_).
+- Unit tests are co-located `*.spec.{ts,tsx}`. Run them through the package scripts, never `vitest` directly.
 - Every run has a temp directory of its own, removed when it ends (`vitest.tmpdir.ts`), so what a spec leaves in `tmpdir()` never reaches the system one.
 - Specs are type-checked: `check-types` uses `tsconfig.json`, which includes specs and `__tests__/`. Never narrow it to the spec-excluding `tsconfig.build.json`.
 - React component tests put `// @vitest-environment jsdom` on line 1. Wrap module-scope spies used in a `vi.mock` factory in `vi.hoisted(() => ({ … }))`.
 - Never skip on a missing env or service; a missing prerequisite fails loudly.
 - No flaky tests: fix nondeterminism at the source, never retry around it. Surface any pre-existing failure you meet and propose a fix.
+- Which tests to write (`.claude/rules/testing.md`): one whose absence would let a real failure reach a user in a main flow (desktop or paired phone), lose data, open access, or break a migration, the release or a process boundary, with no other test catching it; one test per behaviour at the lowest level that shows it; a regression test for a fixed bug that meets this bar.
+- Which not to write: secondary UI details (menu placement, focus, labels, hover, ordering, tones), pins of copy, class names or markup (unless a rule names them as a contract), pins of prompt and tool-description wording (a marker or format another process parses stays pinned), mock-only assertions, the same behaviour again in a page or acceptance spec, implementation details, and true duplicates. A case with its own branch, or an input that once broke, is not a duplicate.
+- Deleting a test (`.claude/rules/testing.md`): one below that bar may go though nothing else covers it; one that meets the bar goes only when a named remaining test covers the same behaviour.
 - No false pins (`.claude/rules/testing.md`).
 
 ---

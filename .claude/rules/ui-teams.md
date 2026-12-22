@@ -29,6 +29,7 @@ paths:
 - `team-validate.ts`, `member-validate.ts` and `stage-validate.ts` are twins of the daemon's refusals. While one stands, autosave holds, because one refused field would stop every later save. A warning never holds a save.
 - Fields that reach argv, and a stage's text, refuse NUL only: the same schema reads saved YAML.
 - The member sheet uses the composer's own chips, one scroll and no tabs (user decision). An unset model or effort is a real answer: there is no "adopt". Switching the CLI starts from that CLI's defaults and clears the MCP lists. Approval modes come from `approvals[]` without `plan`.
+- The sheet's and the row's model chips name a profile only when it is not the CLI's default (`showProfile`): beside the model on one line, on a phone on a second line under it. The tooltip always names it.
 - A member's MCP switches (`mcpDisabled`, `mcpRegistryDisabled`, `mcpAllowed`) are member fields and write nothing the CLI keeps. A project's own servers can be picked only on the project's page (user decision).
 - Agent pools are capped at the twin `MAX_AGENT_POOL_EXTRA_MEMBERS`.
 - Stages are edited in `stages-dialog.tsx`; `components/stage-graph.tsx` is the chat surfaces' only.

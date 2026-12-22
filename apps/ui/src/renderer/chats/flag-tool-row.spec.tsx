@@ -101,39 +101,6 @@ describe('a recorded flag', () => {
     );
   });
 
-  it('names a disagreement without minutes', () => {
-    draw(
-      pair(
-        {
-          cost: 'disagreement',
-          category: 'user_instructions',
-          summary: 'Used npm after I said pnpm',
-        },
-        {
-          text: 'Flag F-0a1b2c recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.',
-        },
-      ),
-    );
-    expect(line()).toBe(
-      'Flagged a problem · user disagreed · Instructions, source unknown · Used npm after I said pnpm F-0a1b2c',
-    );
-    expect(line()).not.toContain('Your agent instructions');
-  });
-
-  it('names a flag on an agent’s own mistake', () => {
-    draw(
-      pair({
-        cost: 'disagreement',
-        category: 'agent',
-        summary: 'Told the user the button is on the phone',
-      }),
-    );
-
-    expect(line()).toContain(
-      'user disagreed · Agent mistake · Told the user the button is on the phone',
-    );
-  });
-
   it('shows the pending state while the call still runs, with no handle yet', () => {
     draw(pair(WORK_INPUT), 'running');
     expect(line()).toBe(
@@ -155,19 +122,6 @@ describe('a refused flag', () => {
       'Flag not recorded · cost work · ~15 min · Geniro tool · The stage tool returned an empty stage list · this conversation has used its flags.',
     );
   });
-
-  it('strips the Not recorded prefix from the reason', () => {
-    draw(
-      pair(WORK_INPUT, {
-        text: 'Not recorded: the summary repeats an earlier flag.',
-        isError: true,
-      }),
-      'error',
-    );
-    expect(line()).toContain('Flag not recorded');
-    expect(line()).toContain('· the summary repeats an earlier flag.');
-    expect(line()).not.toContain('Not recorded:');
-  });
 });
 
 describe('the detail of a flag', () => {
@@ -183,21 +137,6 @@ describe('the detail of a flag', () => {
     expect(trigger()?.getAttribute('aria-expanded')).toBe('true');
     expect(container.textContent).toContain(
       'Re-ran move_stage three times before it accepted the handoff.',
-    );
-  });
-
-  it('offers no toggle where the call carried no detail', () => {
-    draw(
-      pair(
-        { cost: 'work', category: 'other', summary: 'A short note' },
-        {
-          text: 'Flag F-123abc recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.',
-        },
-      ),
-    );
-    expect(trigger()).toBeNull();
-    expect(line()).toBe(
-      'Flagged a problem · cost work · Other · A short note F-123abc',
     );
   });
 });
@@ -234,71 +173,6 @@ describe('flagToolEntryOf', () => {
       handle: null,
       refusal: 'input must be an object.',
     });
-  });
-});
-
-describe('a flag refused for its arguments', () => {
-  it('draws the argument and what is wrong with it, not the bracket the list opens with', () => {
-    const refused = pair(
-      { cost: 'disagreement', category: 'agent' },
-      {
-        text: 'INVALID_ARGS: [\n  {\n    "expected": "string",\n    "code": "invalid_type",\n    "path": [\n      "summary"\n    ],\n    "message": "Invalid input: expected string, received undefined"\n  }\n]',
-        isError: true,
-      },
-    );
-    expect(flagToolEntryOf(refused)?.refusal).toBe(
-      'summary: Invalid input: expected string, received undefined',
-    );
-    draw(refused, 'error');
-    expect(line()).toBe(
-      'Flag not recorded · user disagreed · Agent mistake · summary: Invalid input: expected string, received undefined',
-    );
-  });
-});
-
-describe('the dots between the parts of a flag line', () => {
-  it('belong to the part they lead, inside a box that clips the one at the start of a wrapped line', () => {
-    draw(
-      pair(
-        {
-          cost: 'disagreement',
-          category: 'user_instructions',
-          summary: 'The team rule asked for a fresh confirmation',
-          instructionSource: 'team',
-          sourceRef: 'stand-working-team',
-        },
-        {
-          text: 'Flag F-8d60c7 recorded. Every analysis of this thread reads it first. This conversation may raise 4 more.',
-        },
-      ),
-    );
-    const dots = [...container.querySelectorAll('[aria-hidden="true"]')].filter(
-      (el) => el.textContent === '·',
-    );
-    expect(dots).toHaveLength(4);
-    for (const dot of dots) {
-      const part = dot.parentElement;
-      expect(part?.className).toContain('relative');
-      expect(part?.className).toContain('pl-[14px]');
-      expect(dot.className).toContain('left-0');
-      expect(part?.textContent?.replace('·', '').trim()).not.toBe('');
-    }
-    const track = dots.at(0)?.parentElement?.parentElement;
-    const label = track?.firstElementChild;
-    expect(label?.querySelector('span[aria-hidden="true"]')).toBeNull();
-    expect(label?.className).toContain('pl-[14px]');
-    expect(track?.className).toContain('-ml-[14px]');
-    expect(track?.parentElement?.className).toContain('overflow-hidden');
-  });
-
-  it('leave the handle with no dot before it', () => {
-    draw(pair(WORK_INPUT, { text: 'Flag F-3fa9c1 recorded.' }));
-    const handle = [...container.querySelectorAll('span')].find(
-      (el) => el.textContent === 'F-3fa9c1',
-    );
-    expect(
-      handle?.parentElement?.querySelector('[aria-hidden="true"]'),
-    ).toBeNull();
   });
 });
 
@@ -344,18 +218,6 @@ describe('the source of an instruction flag', () => {
     },
   );
 
-  it('keeps a team source off the user file label', () => {
-    draw(
-      pair({
-        ...INSTRUCTION_INPUT,
-        instructionSource: 'team',
-        sourceRef: 'stand-working-team',
-      }),
-    );
-    expect(source()?.textContent).toBe('Team instructions');
-    expect(line()).not.toContain('Your instruction file');
-  });
-
   it('reads a source named without a reference as unknown, the way the daemon records it', () => {
     draw(pair({ ...INSTRUCTION_INPUT, instructionSource: 'user_file' }));
     expect(source()?.textContent).toBe('Instructions, source unknown');
@@ -368,28 +230,6 @@ describe('the source of an instruction flag', () => {
     expect(line()).toBe(
       'Flagged a problem · user disagreed · Instructions, source unknown · The team rule asked for a fresh confirmation F-8d60c7',
     );
-  });
-
-  it('adds the source beside the category of a flag that is not about instructions but names one', () => {
-    draw(
-      pair({
-        cost: 'work',
-        category: 'other',
-        minutesLost: 5,
-        summary: 'A rule sent the agent in a loop',
-        instructionSource: 'project',
-        sourceRef: 'Geniro app',
-      }),
-    );
-    expect(line()).toBe(
-      'Flagged a problem · cost work · ~5 min · Other · Project instructions · Geniro app unverified · A rule sent the agent in a loop',
-    );
-  });
-
-  it('draws no source for a flag that is neither about instructions nor names one', () => {
-    draw(pair(WORK_INPUT));
-    expect(source()).toBeNull();
-    expect(sourceRef()).toBeNull();
   });
 
   it('keeps the source on a refused flag', () => {

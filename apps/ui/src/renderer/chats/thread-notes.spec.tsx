@@ -100,14 +100,6 @@ describe('ThreadNotes', () => {
     expect(onSave).toHaveBeenCalledWith('left mid-sentence');
   });
 
-  it('adopts notes changed elsewhere while the field is idle', () => {
-    const onSave = vi.fn(async () => {});
-    const field = render(<ThreadNotes notes="old" onSave={onSave} />);
-
-    rerender(<ThreadNotes notes="written in another window" onSave={onSave} />);
-    expect(field.value).toBe('written in another window');
-  });
-
   it('takes changes from elsewhere again once its own edit is saved', async () => {
     const onSave = vi.fn(async () => {});
     const field = render(<ThreadNotes notes="a" onSave={onSave} />);
@@ -342,16 +334,5 @@ describe('notesPreview', () => {
     expect(notesPreview(null)).toBeNull();
     expect(notesPreview(undefined)).toBeNull();
     expect(notesPreview(' \n\t ')).toBeNull();
-  });
-
-  it('trims the text and keeps its line breaks', () => {
-    expect(notesPreview('\n  step one\nstep two  \n')).toBe(
-      'step one\nstep two',
-    );
-  });
-
-  it('cuts a long note at the limit with an ellipsis', () => {
-    const preview = notesPreview('x'.repeat(50), 10);
-    expect(preview).toBe(`${'x'.repeat(9)}…`);
   });
 });

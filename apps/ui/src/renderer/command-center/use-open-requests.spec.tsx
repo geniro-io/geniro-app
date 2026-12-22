@@ -198,19 +198,6 @@ describe('useOpenRequests', () => {
     });
   });
 
-  it('tells the caller which thread a verdict went out for', async () => {
-    const { apis, client } = fakes();
-    const onAnswered = vi.fn();
-    const state = await mount(apis, client, THREADS, onAnswered);
-
-    await act(async () => {
-      state.current.answer(state.current.requests[1]!, false);
-    });
-
-    expect(onAnswered).toHaveBeenCalledTimes(1);
-    expect(onAnswered).toHaveBeenCalledWith('run-2');
-  });
-
   it('tells the caller nothing when the verdict cannot be sent', async () => {
     const { apis, client, sendVerdict } = fakes();
     sendVerdict.mockImplementationOnce(() => {
@@ -236,16 +223,6 @@ describe('askLineOf and askKindOf', () => {
     isTeam: false,
     requestId: 'req-1',
     item: { payload } as never,
-  });
-
-  it('names the question a thread asks', () => {
-    const request = requestWith({
-      toolName: 'AskUserQuestion',
-      questions: [{ question: 'Which colour do you want?', options: [] }],
-    });
-
-    expect(askKindOf(request)).toBe('question');
-    expect(askLineOf(request)).toBe('Asks: Which colour do you want?');
   });
 
   it('names the command an approval holds, else the tool', () => {

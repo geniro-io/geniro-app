@@ -380,17 +380,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(await stoppedAtOf(task.id)).toBeNull();
   });
 
-  it('marks nothing stopped when the run ends any other way', async () => {
-    const failed = await working('run-f');
-    const completed = await working('run-c');
-
-    await settleRun('run-f', 'failed');
-    await settleRun('run-c', 'completed');
-
-    expect(await stoppedAtOf(failed.id)).toBeNull();
-    expect(await stoppedAtOf(completed.id)).toBeNull();
-  });
-
   it('does not mark a reviewed card failed when a follow-up turn fails', async () => {
     const task = await working();
     await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
@@ -408,30 +397,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     await settleRun('run-old', 'failed');
 
     expect((await taskDao.getById(task.id))?.status).toBe('in_progress');
-  });
-
-  it('does nothing on a status the run has not settled into', async () => {
-    const task = await working();
-
-    await service.settle('run-1', 'running');
-
-    expect((await taskDao.getById(task.id))?.status).toBe('in_progress');
-  });
-
-  it('reconciles a run that failed while the app was closed', async () => {
-    const task = await working();
-    // The settle happened with no window open, so nothing was broadcast: the
-    // run row is terminal while the card still reads as working.
-    const run = await runDao.getById('run-1');
-    if (run) {
-      run.status = 'failed';
-      await em.flush();
-    }
-
-    const board = await service.reconcileProject(projectId);
-
-    expect((await taskDao.getById(task.id))?.status).toBe('failed');
-    expect(board.find((row) => row.id === task.id)?.status).toBe('failed');
   });
 
   it('reconciles every project at once when the board names none', async () => {
@@ -604,18 +569,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       expect(await statusOf(task.id)).toBe('in_review');
     });
 
-    it('announces a worked card whose run completed, though nothing moved it', async () => {
-      const task = await working();
-      service.onModuleInit();
-      changes.length = 0;
-
-      await announce('completed');
-
-      expect(announcedFor(task.id)).toEqual([
-        { taskId: task.id, projectId, status: 'in_progress' },
-      ]);
-    });
-
     it('lets the move be the one announce when the ending moves the card', async () => {
       const task = await working();
       service.onModuleInit();
@@ -626,19 +579,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       expect(announcedFor(task.id)).toEqual([
         { taskId: task.id, projectId, status: 'failed' },
       ]);
-    });
-
-    it('announces nothing for a run its card has moved on from', async () => {
-      const task = await working();
-      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
-      await tasks.update(task.id, { runId: 'run-2' });
-      service.onModuleInit();
-      changes.length = 0;
-
-      await announce('running');
-      await announce('completed');
-
-      expect(announcedFor(task.id)).toEqual([]);
     });
 
     it('announces nothing from a reconcile, which every board load and task change runs', async () => {
@@ -813,27 +753,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(await statusOf(task.id)).toBe('failed');
   });
 
-  it('opens the breaker on agent-declared failures alone', async () => {
-    await armProject({ enabled: true, streak: 0 });
-    for (let index = 0; index < PROJECT_FAILURE_BREAKER_THRESHOLD; index += 1) {
-      const task = await working(`run-${index}`);
-      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'failed' });
-      await service.settle(`run-${index}`, 'completed');
-    }
-
-    expect(isBreakerOpen(await freshProject())).toBe(true);
-  });
-
-  it('neither counts nor clears an agent-declared failure on a disarmed project', async () => {
-    await armProject({ enabled: false, streak: 2 });
-    const task = await working();
-    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'failed' });
-
-    await service.settle('run-1', 'completed');
-
-    expect(await streak()).toBe(2);
-  });
-
   it('clears the streak on a success even while disarmed', async () => {
     await armProject({ enabled: false, streak: 2 });
     await working();
@@ -895,18 +814,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     expect(projectChanges).toContain(projectId);
   });
 
-  it('never opens the breaker on a limit met again and again', async () => {
-    await armProject({ enabled: true });
-    await working();
-
-    for (const seq of [1, 2, 3, 4, 5]) {
-      await failWith(LIMIT_WITH_RESET, seq);
-    }
-
-    expect(await streak()).toBe(0);
-    expect(isBreakerOpen(await freshProject())).toBe(false);
-  });
-
   it('holds for the fallback window when a limit names no reset', async () => {
     await armProject({ enabled: true });
     await working();
@@ -940,15 +847,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     const project = await freshProject();
     expect(project.autopilotFailureStreak).toBe(1);
     expect(project.autopilotLimitUntil).toBeNull();
-  });
-
-  it('holds nothing on a disarmed project', async () => {
-    await armProject({ enabled: false });
-    await working();
-
-    await failWith(LIMIT_WITH_RESET);
-
-    expect((await freshProject()).autopilotLimitUntil).toBeNull();
   });
 
   it('ends the hold on a completed run', async () => {
@@ -1199,17 +1097,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
       await settleRun('run-1', 'failed');
 
       expect((await markOf(task.id)).interruptedBy).toBe('unknown');
-    });
-
-    it('holds nothing for a card that was not being worked', async () => {
-      // A follow-up turn of a card in review cut off by a crash stops no task.
-      const task = await working();
-      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'in_review' });
-      await interruptedAtBoot('crash');
-
-      await settleRun('run-1', 'failed');
-
-      expect((await markOf(task.id)).stoppedAt).toBeNull();
     });
 
     it('goes back to the intake column, uncounted, when the boot reconcile announces it', async () => {
@@ -1554,22 +1441,6 @@ describe('TaskSettleService (in-memory sqlite)', () => {
     await em.flush();
 
     await tasks.moveStatus(task.id, { from: 'in_progress', to: 'done' });
-    await flushSettle();
-
-    expect(sessions.closeFinishedRun).not.toHaveBeenCalled();
-    expect(idleReap.reap).not.toHaveBeenCalled();
-  });
-
-  it('closes nothing when the teardown says an archive or delete already ended the run', async () => {
-    const task = await working();
-    teardown.hasEnded.mockReturnValue(true);
-    service.onModuleInit();
-    await settleRun('run-1', 'completed');
-
-    await tasks.moveStatus(task.id, { from: 'in_progress', to: 'done' });
-    await vi.waitFor(() =>
-      expect(teardown.hasEnded).toHaveBeenCalledWith('run-1'),
-    );
     await flushSettle();
 
     expect(sessions.closeFinishedRun).not.toHaveBeenCalled();

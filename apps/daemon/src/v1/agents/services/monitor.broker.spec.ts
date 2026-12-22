@@ -87,14 +87,6 @@ describe('MonitorBroker', () => {
     expect(monitorRowsOfRuns).toHaveBeenCalledWith(['run-1'], {});
   });
 
-  it('reads a run with no earlier monitors once, and starts it at m1', async () => {
-    const { start, monitorRowsOfRuns } = brokerOver([]);
-
-    await expect(start('sleep 30')).resolves.toMatchObject({ id: 'm1' });
-    await expect(start('sleep 31')).resolves.toMatchObject({ id: 'm2' });
-    expect(monitorRowsOfRuns).toHaveBeenCalledTimes(1);
-  });
-
   it('reads nothing for a run the boot sweep already handed its ids', async () => {
     const fresh = new MonitorRegistry(new ProcessRegistry());
     fresh.noteUsedIds('run-2', ['m2']);

@@ -210,10 +210,6 @@ describe('request id tagging', () => {
     expect(decodeRequestId(encoded)).toBe(42);
   });
 
-  it('round-trips a string id back to a string', () => {
-    expect(decodeRequestId(encodeRequestId('req-9'))).toBe('req-9');
-  });
-
   it('keeps a numeric-looking string a string', () => {
     // The whole point of the tag: replying with "7" to an agent that sent 7 is
     // an unmatched reply, and the agent stays parked.

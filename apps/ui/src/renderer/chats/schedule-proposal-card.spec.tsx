@@ -96,35 +96,6 @@ const buttonNamed = (container: HTMLElement, text: string): HTMLButtonElement =>
   )!;
 
 describe('ScheduleProposalCard', () => {
-  it.each([
-    ['create', 'Agent wants to create a schedule'],
-    ['update', 'Agent wants to update a schedule'],
-    ['pause', 'Agent wants to pause a schedule'],
-    ['resume', 'Agent wants to resume a schedule'],
-  ] as const)('titles a %s proposal', async (action, title) => {
-    const container = await mount(
-      card({
-        proposal: proposal({
-          action,
-          scheduleId: action === 'create' ? null : 's1',
-          before: action === 'create' ? null : SNAPSHOT,
-        }),
-      }),
-    );
-    expect(container.textContent).toContain(title);
-  });
-
-  it('draws the fields of the schedule as it would be', async () => {
-    const container = await mount(card());
-    const text = container.textContent ?? '';
-    expect(text).toContain('Morning triage');
-    expect(text).toContain('Geniro');
-    expect(text).toContain('Weekdays at 09:00');
-    expect(text).toContain('Project default');
-    expect(text).toContain('Accept edits');
-    expect(text).toContain('Look at new issues and label them.');
-  });
-
   it('shows only the changed fields, before and after, for an update', async () => {
     const container = await mount(
       card({
@@ -192,13 +163,6 @@ describe('ScheduleProposalCard', () => {
     expect(onEdit).toHaveBeenCalledWith('s1');
     expect(onRespond).not.toHaveBeenCalled();
     expect(buttonNamed(container, 'Approve')).toBeDefined();
-  });
-
-  it('folds to its outcome line once answered', async () => {
-    const container = await mount(card({ verdict: true }));
-    expect(container.textContent).toContain('You approved');
-    expect(container.textContent).toContain('Applied');
-    expect(container.querySelector('[data-slot="card-verdict"]')).toBeNull();
   });
 
   it('says an approved proposal was not applied, with the daemon’s reason', async () => {

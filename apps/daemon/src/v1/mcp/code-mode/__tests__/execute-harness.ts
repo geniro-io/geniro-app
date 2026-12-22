@@ -81,6 +81,7 @@ export const FAKE_TOOLS: BaseMcpTool[] = [
       },
     ],
     isError: false,
+    noteThenJson: true,
   })),
   new FakeTool('update_task', 'Changes one task on the board.', (args) => ({
     content: [{ type: 'text', text: JSON.stringify({ updated: args.id }) }],

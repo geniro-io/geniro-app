@@ -85,7 +85,7 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 <!-- prettier-ignore -->
 | Task | Open first | Read |
 | --- | --- | --- |
-| Writing a test | the file's own spec | `testing.md` |
+| Writing or deleting a test | the file's own spec | `testing.md` |
 | Cached checks, `full-check` timing | `turbo.json`, `apps/ui/turbo.json`, `scripts/__tests__/turbo-inputs.test.mjs` | `AGENTS.md` → Testing, `scripts/perf/README.md` |
 | A changelog fragment, a release note, a release | `changelog/unreleased/`, `scripts/release/` | `changelog.md` |
 | Packaging, signing, the DMG | `scripts/build-mac.mjs` | `packaging-config.md` |

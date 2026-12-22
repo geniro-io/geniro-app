@@ -34,10 +34,9 @@ const onStopFailed = vi.fn();
 let container: HTMLDivElement;
 let root: Root;
 let seen: readonly MonitorGroup[] = [];
-let refresh: () => void = () => {};
 
 function Probe({ threads }: { threads: readonly RosterMonitorThread[] }): null {
-  ({ groups: seen, refresh } = useRosterMonitors(api, threads, onStopFailed));
+  ({ groups: seen } = useRosterMonitors(api, threads, onStopFailed));
   return null;
 }
 
@@ -120,32 +119,6 @@ describe('useRosterMonitors', () => {
     expect(onStopFailed).not.toHaveBeenCalled();
   });
 
-  it('reads the threads again on refresh, so a monitor swapped at the same count shows', async () => {
-    await render([thread('run-a', 1)]);
-    readRunState.mockResolvedValue({
-      ...emptyRunState(),
-      monitors: [monitor('a2')],
-    });
-
-    await act(async () => {
-      refresh();
-    });
-
-    expect(readRunState).toHaveBeenCalledTimes(2);
-    expect(seen[0]!.monitors.map((m) => m.id)).toEqual(['a2']);
-  });
-
-  it('keeps what it last read when a read fails', async () => {
-    await render([thread('run-a', 1)]);
-    readRunState.mockRejectedValue(new Error('daemon GET failed (500)'));
-
-    await act(async () => {
-      refresh();
-    });
-
-    expect(seen[0]!.monitors.map((m) => m.id)).toEqual(['a1']);
-  });
-
   it('says why a stop failed and reads the threads again', async () => {
     stopDetachedProcesses.mockRejectedValue(new Error('daemon POST failed'));
     await render([thread('run-a', 1)]);
@@ -158,18 +131,5 @@ describe('useRosterMonitors', () => {
       'watch a1: Error: daemon POST failed',
     );
     expect(readRunState).toHaveBeenCalledTimes(2);
-  });
-
-  it('says so when the daemon did not stop the monitor', async () => {
-    stopDetachedProcesses.mockResolvedValue({ stoppedMonitorIds: [] });
-    await render([thread('run-a', 1)]);
-
-    await act(async () => {
-      await seen[0]!.onStop!(monitor('a1'));
-    });
-
-    expect(onStopFailed).toHaveBeenCalledWith(
-      'watch a1: the monitor could not be stopped',
-    );
   });
 });

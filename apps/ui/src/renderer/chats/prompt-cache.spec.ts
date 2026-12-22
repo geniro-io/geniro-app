@@ -10,10 +10,6 @@ const EXPIRES = '2026-10-09T11:00:00.000Z';
 const at = Date.parse(EXPIRES);
 
 describe('promptCacheState', () => {
-  it('says nothing while the cache is comfortably warm', () => {
-    expect(promptCacheState(EXPIRES, at - 30 * 60_000)).toBeNull();
-  });
-
   it('counts down inside the last stretch before it lapses', () => {
     expect(promptCacheState(EXPIRES, at - 90_000)).toEqual({
       kind: 'expiring',

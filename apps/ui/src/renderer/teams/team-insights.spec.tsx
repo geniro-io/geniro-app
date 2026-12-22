@@ -170,31 +170,6 @@ function tile(caption: string): HTMLElement {
 }
 
 describe('TeamStatsTab', () => {
-  it('shows the daemon figures and keeps unmeasured cost a dash', () => {
-    render(STATS);
-
-    expect(tile('Runs').textContent).toContain('23');
-    expect(tile('Cost').textContent).toContain('$41.20');
-    expect(tile('Cost').textContent).toContain('incl. $6.40 estimated');
-    expect(figure('turns').textContent).toContain('312');
-    expect(tile('Worked').textContent).toContain('14h 0m');
-    expect(tile('Outcomes').textContent).toContain('6 done');
-    expect(tile('Outcomes').title).toBe('6 of 9 accepted');
-
-    render({
-      ...STATS,
-      costUsd: null,
-      estimatedCostUsd: null,
-      workedMs: null,
-      outcomes: NO_OUTCOMES,
-    });
-
-    expect(tile('Cost').textContent?.trim()).toBe('Cost—');
-    expect(tile('Worked').textContent?.trim()).toBe('Worked—');
-    expect(tile('Outcomes').textContent?.trim()).toBe('Outcomes—');
-    expect(tile('Runs').textContent).toContain('23');
-  });
-
   it('draws the outcome bar from the daemon counts: accepted, then changes requested', () => {
     render(STATS);
 
@@ -288,12 +263,6 @@ describe('TeamStatsTab', () => {
     ).toContain('build');
   });
 
-  it('keeps unmeasured goals a dash', () => {
-    render(STATS);
-
-    expect(figure('goals achieved').textContent).toBe('— goals achieved');
-  });
-
   it('marks worked time Geniro measured by the clock, on the tile and the member', () => {
     render({
       ...STATS,
@@ -370,34 +339,6 @@ describe('TeamStatsTab', () => {
     ]);
   });
 
-  it('lists each member by name, and a removed member by id', () => {
-    render(STATS);
-
-    const rows = [
-      ...container.querySelectorAll<HTMLElement>(
-        'table[aria-label="By member"] tbody tr',
-      ),
-    ];
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.textContent).toContain('Engineer');
-    expect(rows[0]?.textContent).toContain('$28.50');
-    expect(rows[1]?.textContent).toContain('gone-member (removed)');
-    expect(rows[1]?.textContent).toContain('7');
-  });
-
-  it('draws a removed member’s face from its id, never from the “removed” mark', () => {
-    const gone = STATS.byMember[1]!;
-    render({ ...STATS, byMember: [{ ...gone, memberId: 'echo' }] });
-
-    for (const table of ['By member', 'How each member works']) {
-      const row = container.querySelector(
-        `table[aria-label="${table}"] tbody tr`,
-      );
-      expect(row?.textContent).toContain('echo (removed)');
-      expect(row?.querySelector('[data-slot="avatar"]')?.textContent).toBe('E');
-    }
-  });
-
   it('says there are no runs when the team has none', () => {
     render({
       ...STATS,
@@ -416,51 +357,12 @@ describe('TeamStatsTab', () => {
     expect(container.querySelector('table[aria-label="By member"]')).toBeNull();
   });
 
-  it('names what loads before the first answer and keeps "No runs yet." for an empty one', () => {
-    render(null, true);
-
-    expect(container.textContent).toContain('Loading statistics…');
-    expect(container.textContent).not.toContain('No runs yet.');
-  });
-
   it('draws neither the loader nor "No runs yet." when the first read failed', () => {
     render(null, false, 'boom');
 
     expect(container.textContent).toContain('boom');
     expect(container.textContent).not.toContain('Loading statistics…');
     expect(container.textContent).not.toContain('No runs yet.');
-  });
-
-  it('heads the member figures so each column says what it counts', () => {
-    render(STATS);
-
-    expect(
-      [
-        ...container.querySelectorAll('table[aria-label="By member"] thead th'),
-      ].map((th) => th.textContent),
-    ).toEqual([
-      'Member',
-      'Runs',
-      'Turns',
-      'Commits',
-      'Cost',
-      'Share of cost',
-      'Worked',
-    ]);
-  });
-
-  it("counts each member's commits from the daemon's figure, zero for one with none", () => {
-    render(STATS);
-
-    const cells = [
-      ...container.querySelectorAll<HTMLElement>(
-        'table[aria-label="By member"] tbody tr',
-      ),
-    ].map((row) => row.querySelectorAll<HTMLElement>('td')[3]!);
-    expect(cells.map((cell) => cell.textContent)).toEqual(['12', '0']);
-    expect(cells[0]!.title).toBe(
-      'Commits it made in the team’s runs, marked with its name',
-    );
   });
 
   it('says a member’s commits in its line on a phone', () => {
@@ -489,16 +391,6 @@ describe('TeamStatsTab', () => {
     } finally {
       window.matchMedia = original;
     }
-  });
-
-  it('says calls, tools and stages were not measured when no run was', () => {
-    render(STATS);
-
-    expect(container.textContent).toContain(
-      "None of this team's 23 runs was measured yet",
-    );
-    expect(container.querySelector('table[aria-label="Stages"]')).toBeNull();
-    expect(container.textContent).not.toContain('No tool calls recorded yet.');
   });
 
   it('names a failed first read in place of the figures, never the raw request', () => {

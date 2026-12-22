@@ -123,6 +123,8 @@ const tail = (path, lines = 25) => {
   }
 };
 
+const interrupted = new AbortController();
+
 function fail(message, details = {}) {
   const error = new Error(message);
   error.details = details;
@@ -209,6 +211,7 @@ export function prepareProfile(worktree, slot, values) {
 
 async function waitFor(label, deadline, probe, parentPid, log) {
   while (Date.now() < deadline) {
+    interrupted.signal.throwIfAborted();
     const value = await probe();
     if (value) {
       return value;
@@ -625,7 +628,7 @@ const LEFTOVER_QUIET_ROUNDS = 5;
  * Done once nothing is found for a few seconds in a row.
  */
 export async function stopWhatWeStarted({
-  parentPid,
+  parent,
   ports,
   bundle,
   profile,
@@ -636,9 +639,11 @@ export async function stopWhatWeStarted({
   let quiet = 0;
   while (Date.now() < deadline && quiet < LEFTOVER_QUIET_ROUNDS) {
     const table = readProcessTable();
+    // Node has not reaped a child with neither set, so its pid is still ours.
+    const running = parent.exitCode === null && parent.signalCode === null;
     const roots = launchLeftovers({
       table,
-      parentPid,
+      parentPid: running ? parent.pid : undefined,
       listeners: [ports.daemon, ports.cdp].flatMap((port) =>
         listenerPids(port),
       ),
@@ -786,6 +791,12 @@ async function main() {
     ports: { daemon: ports.daemon, cdp: ports.cdp },
     createdAt,
   });
+  // The app is detached, so a signal to this script alone would leave it holding the slot's ports.
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.on(signal, () =>
+      interrupted.abort(new Error(`interrupted by ${signal}`)),
+    );
+  }
   if (values['real-agents']) {
     rememberLoginProfile(worktree, profile);
     linkStandLogins(profile);
@@ -989,6 +1000,7 @@ async function main() {
       drive: `node scripts/stand/cdp.mjs ${launchId}`,
       startedAt: new Date().toISOString(),
     };
+    interrupted.signal.throwIfAborted();
     updateLaunchRecord(launchId, {
       status: 'up',
       owner,
@@ -1005,7 +1017,7 @@ async function main() {
   } catch (error) {
     try {
       await stopWhatWeStarted({
-        parentPid,
+        parent: child,
         ports,
         bundle,
         profile,

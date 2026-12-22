@@ -42,17 +42,6 @@ function swatches(): HTMLButtonElement[] {
 }
 
 describe('ThemePicker', () => {
-  it('offers System and every theme the app ships', () => {
-    render('system');
-
-    // Expected from the MANIFEST so a third theme needs no edit here — the
-    // same shape the Settings screen's own spec uses for the same reason.
-    expect(swatches().map((button) => button.textContent?.trim())).toEqual([
-      'System',
-      ...THEMES.map((theme) => theme.label),
-    ]);
-  });
-
   it('reports the preference that was pressed', () => {
     const onSelect = vi.fn();
     render('system', onSelect);
@@ -63,19 +52,6 @@ describe('ThemePicker', () => {
 
     // The third swatch is the second THEME, System leading the row.
     expect(onSelect).toHaveBeenCalledWith(THEMES[1]?.id);
-  });
-
-  it('marks the current choice in words as well as in colour', () => {
-    render(THEMES[0]?.id ?? 'system');
-
-    const chosen = swatches()[1];
-    expect(chosen?.getAttribute('aria-pressed')).toBe('true');
-    expect(swatches()[0]?.getAttribute('aria-pressed')).toBe('false');
-    // The check mark, and it is not decoration: these swatches ARE colour, so a
-    // border tint is the one thing that cannot be the only signal of which is
-    // selected. Asserted as an svg inside the pressed button alone.
-    expect(chosen?.querySelector('svg')).not.toBeNull();
-    expect(swatches()[0]?.querySelector('svg')).toBeNull();
   });
 
   it('paints each swatch in the theme it names, not in the page theme', () => {

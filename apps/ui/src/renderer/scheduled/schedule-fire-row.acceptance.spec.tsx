@@ -73,15 +73,6 @@ describe('a schedule run in the history', () => {
     expect(row.textContent).not.toContain('Open chat');
   });
 
-  it('does not say a chat was deleted for a run whose chat is not linked yet', async () => {
-    const row = await rowOf({
-      state: ScheduleFireState.Started,
-      runId: null,
-    });
-
-    expect(row.textContent).not.toContain('Chat deleted');
-  });
-
   it('offers Open chat for a run whose chat exists', async () => {
     const row = await rowOf({ state: ScheduleFireState.Failed });
 

@@ -884,7 +884,7 @@ export class CodeModeService {
           error: { kind: 'tool', message: text, callId: rowId },
         };
       }
-      const { value, note } = readScriptResult(text);
+      const { value, note } = readScriptResult(text, result?.noteThenJson);
       if (note !== null) {
         script.log('log', `geniro.${name}: ${note}`);
       }

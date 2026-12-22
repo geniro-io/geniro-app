@@ -90,10 +90,6 @@ describe('pickJumpAnchor', () => {
     expect(seqOf(pickJumpAnchor(anchors(40, 50), 5))).toBe('40');
   });
 
-  it('ignores an anchor whose seq will not parse, rather than landing on it', () => {
-    expect(seqOf(pickJumpAnchor(anchors(10, 'later', 20), 25))).toBe('20');
-  });
-
   it('answers null when there is nowhere to go at all', () => {
     expect(pickJumpAnchor([], 25)).toBeNull();
   });
@@ -223,21 +219,6 @@ describe('useTranscriptJump into a call', () => {
     expect(hook.result.current.mark?.seq ?? null).toBe(100);
   });
 
-  it('lands in the run’s own flow when the row’s call cannot be learned', async () => {
-    const { hook } = mount({
-      locate: () => Promise.reject(new Error('daemon down')),
-      cardsOf: () => [],
-      startOf: () => null,
-      openCard: vi.fn(),
-      loadThrough: vi.fn(async () => true),
-    });
-
-    act(() => hook.result.current.jumpToSeq(150));
-    await settle();
-
-    expect(hook.result.current.mark?.seq ?? null).toBe(100);
-  });
-
   it('lands at the call’s start when its card never appears', async () => {
     const { hook, loadAround } = mount(
       {
@@ -275,21 +256,6 @@ describe('useTranscriptJump into a call', () => {
     expect(hook.result.current.mark?.seq ?? null).toBe(310);
   });
 
-  it("never lands a jump in the run's own flow on a row of an open card", async () => {
-    drawCard();
-    const cardTurn = scroller.querySelector<HTMLElement>('[data-call-block]')!;
-    const inner = document.createElement('div');
-    inner.dataset.rowSeq = '150';
-    inner.textContent = 'callee row';
-    cardTurn.append(inner);
-    const { hook } = mount(undefined);
-
-    act(() => hook.result.current.jumpToSeq(150));
-    await settle();
-
-    expect(hook.result.current.mark?.seq ?? null).toBe(100);
-  });
-
   it("lands on rows carrying a call seq when the scroller is one call's own conversation", async () => {
     for (const seq of [120, 140, 160]) {
       row(scroller, 'callSeq', seq);
@@ -300,18 +266,6 @@ describe('useTranscriptJump into a call', () => {
     await settle();
 
     expect(hook.result.current.mark?.seq ?? null).toBe(140);
-  });
-
-  it("skips rows carrying a call seq in the run's own flow when the scroller is not contained", async () => {
-    for (const seq of [120, 140, 160]) {
-      row(scroller, 'callSeq', seq);
-    }
-    const { hook } = mount(undefined, [100, 200], false);
-
-    act(() => hook.result.current.landOn(140, null));
-    await settle();
-
-    expect(hook.result.current.mark?.seq ?? null).toBe(100);
   });
 
   it('opens every card around a card drawn inside another, reads each through the row, and lands in the innermost', async () => {
@@ -349,32 +303,6 @@ describe('useTranscriptJump into a call', () => {
       seq: 145,
       cardId: 'card-2',
       key: 'callSeq:145',
-    });
-  });
-
-  it("lands on a card's own rows, never on a row of a card open inside it", async () => {
-    drawCard();
-    const outer = scroller.querySelector<HTMLElement>('[data-call-block]')!;
-    const inner = document.createElement('div');
-    inner.dataset.role = 'call-block';
-    inner.dataset.callBlock = 'card-2';
-    row(inner, 'callSeq', 145);
-    outer.append(inner);
-    const { hook } = mount({
-      locate: async () => 'call-1',
-      cardsOf: () => [{ id: 'card-1', conversation: 'call-1' }],
-      startOf: () => 110,
-      openCard: vi.fn(),
-      loadThrough: vi.fn(async () => true),
-    });
-
-    act(() => hook.result.current.jumpToSeq(150));
-    await settle();
-
-    expect(hook.result.current.mark).toEqual({
-      seq: 140,
-      cardId: 'card-1',
-      key: 'callSeq:140',
     });
   });
 

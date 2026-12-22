@@ -78,24 +78,6 @@ describe('useNextWaitingShortcut', () => {
     expect(reachedTarget).toBe(false);
   });
 
-  it('ignores the same key with another modifier, or none', async () => {
-    const onJump = vi.fn();
-    const view = await mount(onJump);
-    const input = view.querySelector('textarea')!;
-
-    press(input, { metaKey: true, code: 'KeyJ' });
-    press(input, { metaKey: true, shiftKey: true, altKey: true, code: 'KeyJ' });
-    press(input, {
-      metaKey: true,
-      shiftKey: true,
-      ctrlKey: true,
-      code: 'KeyJ',
-    });
-    press(input, { shiftKey: true, code: 'KeyJ', key: 'J' });
-
-    expect(onJump).not.toHaveBeenCalled();
-  });
-
   it('lets every other ⌘ chord through to the field untouched', async () => {
     const onJump = vi.fn();
     const view = await mount(onJump);

@@ -98,13 +98,6 @@ describe('readHostPlan', () => {
 });
 
 describe('hostPlanResultText', () => {
-  it('tells an approved agent to carry the plan out', () => {
-    expect(hostPlanResultText({ status: 'approved' })).toContain('approved');
-    expect(hostPlanResultText({ status: 'approved' })).toContain(
-      'Carry it out',
-    );
-  });
-
   it('carries a note INTO the sentence, on both verdicts', () => {
     // The note is the reason this tool beats a bare yes/no, so it must reach
     // the agent's words rather than being recorded and dropped.

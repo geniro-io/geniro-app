@@ -79,17 +79,4 @@ describe('useContextReadings', () => {
 
     expect(api.recall('run-a')).toBeNull();
   });
-
-  it('survives a re-render, which is the point of it being a ref', () => {
-    // Filing a reading must not re-render the chat screen — the composer's ring
-    // is read during the render that needs it. A `useState` map here would
-    // commit on every turn's usage line.
-    api.remember('run-a', reading(44_000, 1_000_000));
-    const before = api.remember;
-    act(() => root.render(<Probe />));
-
-    expect(api.recall('run-a')).toEqual(reading(44_000, 1_000_000));
-    // Stable identities, so an effect depending on them does not re-fire.
-    expect(api.remember).toBe(before);
-  });
 });

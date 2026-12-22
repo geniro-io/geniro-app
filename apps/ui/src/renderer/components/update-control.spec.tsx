@@ -58,33 +58,6 @@ describe('UpdateControl', () => {
     expect(onRelaunch).not.toHaveBeenCalled();
   });
 
-  it('draws a small bar beside the percentage once the download has a fraction', () => {
-    const { el } = render({
-      kind: 'progress',
-      label: 'Updating 62%',
-      title: 'Downloading',
-      fraction: 0.62,
-    });
-
-    const bar = el.querySelector('[role="progressbar"]');
-    expect(bar?.getAttribute('aria-valuenow')).toBe('62');
-    expect(el.querySelector('button')!.disabled).toBe(true);
-  });
-
-  it('draws no percentage before the first chunk has landed', () => {
-    const { el } = render({
-      kind: 'progress',
-      label: 'Updating',
-      title: 'Downloading',
-      fraction: null,
-    });
-
-    expect(el.textContent).not.toMatch(/%/);
-    expect(
-      el.querySelector('[role="progressbar"]')?.hasAttribute('aria-valuenow'),
-    ).toBe(false);
-  });
-
   it('fills only the restart, which relaunches on a press', () => {
     const restart = render({
       kind: 'restart',

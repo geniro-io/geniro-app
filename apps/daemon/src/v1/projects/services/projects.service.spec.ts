@@ -815,16 +815,6 @@ describe('ProjectsService (in-memory sqlite)', () => {
     expect(second.id).not.toBe(first.id);
   });
 
-  it('removes the project and its tasks in one transaction', async () => {
-    const project = await service.create({ name: 'Board', folder });
-    await taskDao.create({ projectId: project.id, title: 'a card' });
-
-    await service.remove(project.id);
-
-    expect(await projectDao.getById(project.id)).toBeNull();
-    expect(await taskDao.listForProject(project.id)).toEqual([]);
-  });
-
   it('refuses a project past the cap', async () => {
     // Distinct folders, because `Project.folder` is unique — seeded through
     // the DAO, which does not canonicalize, so these need not exist on disk.

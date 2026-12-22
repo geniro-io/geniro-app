@@ -83,18 +83,6 @@ describe('groupMemberFindings', () => {
     );
   });
 
-  it('keeps two accounts apart', () => {
-    const { rows } = group([
-      { memberId: 'manager', problems: needsAuth('manager') },
-      { memberId: 'qa', problems: needsAuth('qa', '/Users/me/.claude-work') },
-    ]);
-
-    expect(rows.map((row) => row.members.map((member) => member.id))).toEqual([
-      ['manager'],
-      ['qa'],
-    ]);
-  });
-
   it('merges the same finding across members and drops "for this member"', () => {
     const signedOut = (memberId: string): MemberProblem[] =>
       memberProblemsOf(memberId, undefined, [

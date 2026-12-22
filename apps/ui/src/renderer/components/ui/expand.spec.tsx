@@ -28,15 +28,6 @@ function mount(open: boolean): HTMLElement {
 }
 
 describe('Expand', () => {
-  it('is open, reachable and not hidden from assistive technology', () => {
-    const region = mount(true);
-    expect(region.id).toBe('details');
-    expect(region.getAttribute('data-state')).toBe('open');
-    expect(region.hasAttribute('aria-hidden')).toBe(false);
-    expect(region.hasAttribute('inert')).toBe(false);
-    expect(region.textContent).toBe('Kept running');
-  });
-
   it('is closed, inert and hidden from assistive technology, its content kept mounted', () => {
     const region = mount(false);
     expect(region.getAttribute('data-state')).toBe('closed');

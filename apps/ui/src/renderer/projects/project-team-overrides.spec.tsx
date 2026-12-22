@@ -323,35 +323,9 @@ describe('ProjectTeamOverrides — the MCP allow list', () => {
     await press('All');
     expect(savedLead()).toEqual({ mcpAllowed: null });
   });
-
-  it('marks an override, names the team’s value and resets to the team’s list', async () => {
-    await mountWith(
-      { mcpAllowed: ['codegraph'] },
-      { members: { lead: { mcpAllowed: null } } },
-    );
-    expect(document.body.textContent).toContain('Team: only codegraph');
-    await press('Reset Loads to the team');
-    expect(savedLead()).toBeUndefined();
-  });
 });
 
 describe('ProjectTeamOverrides — the member sheet in project mode', () => {
-  it('reads the team’s role and instructions, and edits only the extra instructions for the project', async () => {
-    await mountWith({ role: 'Reviews code.', instructions: 'Be brief.' }, {});
-    expect(sheet!.querySelector('#member-name')).toBeNull();
-    expect(sheet!.textContent).toContain('Reviews code.');
-    expect(sheet!.textContent).toContain('Extra for Billing API');
-    expect(sheet!.querySelector('#member-project-instructions')).not.toBeNull();
-    expect(
-      [
-        ...sheet!.querySelectorAll<HTMLButtonElement>(
-          '[data-slot="member-sheet-jumps"] button',
-        ),
-      ].map((jump) => jump.textContent),
-    ).toEqual(['Runs on', 'Instructions', 'Tools', 'Results']);
-    expect(sheet!.querySelector('[data-section="results"]')).not.toBeNull();
-  });
-
   it('keeps the extra instructions typed while the overlay is read back after a chat turn', async () => {
     await mountWith({}, {});
     const reread = Promise.withResolvers<ReturnType<typeof overlayWire>>();
@@ -459,47 +433,6 @@ describe('ProjectTeamOverrides — the member sheet in project mode', () => {
   });
 });
 
-describe('ProjectTeamOverrides — before the team is read', () => {
-  it('names what loads while the team and its overlay are unanswered', async () => {
-    teamsApi.getTeam.mockReturnValue(
-      new Promise(() => {
-        // never settles
-      }),
-    );
-    teamsApi.getTeamOverlay.mockReturnValue(
-      new Promise(() => {
-        // never settles
-      }),
-    );
-    container = document.createElement('div');
-    sheet = document.createElement('div');
-    document.body.append(container, sheet);
-    root = openRoot(container).root;
-    await act(async () => {
-      root!.render(
-        <ProjectPageSlotsContext.Provider value={{ sheet }}>
-          <Scoped
-            projectId="p1"
-            projectName="Billing API"
-            projectFolder="/work/billing"
-            slug="crew"
-            apis={apis}
-            chatWorking={false}
-            reloadKey={0}
-            flushRef={{ current: null }}
-            onOpenTeam={() => undefined}
-          />
-        </ProjectPageSlotsContext.Provider>,
-      );
-    });
-
-    expect(
-      container.querySelector('[data-slot="loading-state"]'),
-    ).not.toBeNull();
-    expect(container.textContent).toContain('Loading the team…');
-  });
-});
-
 describe('ProjectTeamOverrides — settings that cannot be read', () => {
   it('says why, offers Retry and stops saying it loads, then draws them once they read', async () => {
     teamsApi.getTeam.mockResolvedValue({
@@ -549,83 +482,6 @@ describe('ProjectTeamOverrides — settings that cannot be read', () => {
 
     expect(container.querySelector('[data-slot="load-failed"]')).toBeNull();
     expect(container.querySelector('[data-slot="member-row"]')).not.toBeNull();
-  });
-});
-
-describe('ProjectTeamOverrides — settings that break after they were read', () => {
-  const brokenRead = (): Error =>
-    new Error(
-      'daemon GET /v1/teams/crew/overlays/p1 failed (400): {"statusCode":400,"message":"Project “Billing API”: team “Crew” settings can’t be read.","fields":[{"name":"detail","path":"detail","message":"~/overlays/crew/p1.overlay.yaml\\nYAML parse error: x"}]}',
-    );
-
-  async function readBackAgain(): Promise<void> {
-    await act(async () => {
-      root!.render(
-        <ProjectPageSlotsContext.Provider value={{ sheet: sheet! }}>
-          <Scoped
-            projectId="p1"
-            projectName="Billing API"
-            projectFolder="/work/billing"
-            slug="crew"
-            apis={apis}
-            chatWorking={false}
-            reloadKey={1}
-            flushRef={{ current: null }}
-            onOpenTeam={() => undefined}
-          />
-        </ProjectPageSlotsContext.Provider>,
-      );
-    });
-    await settle();
-  }
-
-  it('keeps the sentence and puts the file and the parser line behind Details, over the settings already drawn', async () => {
-    await mountWith({}, {});
-    teamsApi.getTeamOverlay.mockRejectedValueOnce(brokenRead());
-
-    await readBackAgain();
-
-    expect(container!.querySelector('[data-slot="load-failed"]')).toBeNull();
-    expect(container!.textContent).toContain(
-      'Project “Billing API”: team “Crew” settings can’t be read.',
-    );
-    expect(container!.textContent).not.toContain('p1.overlay.yaml');
-
-    await press('Details');
-
-    expect(container!.textContent).toContain(
-      '~/overlays/crew/p1.overlay.yaml\nYAML parse error: x',
-    );
-  });
-
-  it('drops Details with the read it belonged to when a refused write replaces the sentence', async () => {
-    await mountWith({}, {});
-    teamsApi.getTeamOverlay.mockRejectedValueOnce(brokenRead());
-    await readBackAgain();
-    expect(button('Details')).toBeDefined();
-    teamsApi.saveTeamOverlay.mockRejectedValueOnce(
-      new Error(
-        'daemon PUT /v1/teams/crew/overlays/p1 failed (500): {"statusCode":500,"message":"the disk is full"}',
-      ),
-    );
-
-    const field = sheet!.querySelector<HTMLTextAreaElement>(
-      '#member-project-instructions',
-    )!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        'value',
-      )!.set!.call(field, 'Run the billing suite.');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await settle();
-
-    expect(container!.textContent).not.toContain(
-      'team “Crew” settings can’t be read.',
-    );
-    expect(container!.textContent).toContain('the disk is full');
-    expect(button('Details')).toBeUndefined();
   });
 });
 

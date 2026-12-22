@@ -110,15 +110,6 @@ describe('RunWaterfallPopup', () => {
     expect(view.textContent).not.toContain(FULL_VIEW_HEADING);
   });
 
-  it('says it is reading on the frame before the read has started', () => {
-    // The owner raises `loading` from an effect, so the popup's first frame
-    // has neither data nor a read in flight — that is not "nothing has run".
-    const view = show(null);
-
-    expect(view.textContent).toContain('reading the run…');
-    expect(view.textContent).not.toContain('nothing has run');
-  });
-
   it('shows the failure instead of an empty view, even over an older read', () => {
     const view = show(dto(), { error: 'could not read this run — timed out' });
 

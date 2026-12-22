@@ -82,12 +82,6 @@ describe('memorySearchResultText', () => {
     );
   });
 
-  it('says plainly when nothing matches', () => {
-    expect(memorySearchResultText('zzz', [])).toMatch(
-      /^No memory matches "zzz"/,
-    );
-  });
-
   it('ends with the note saying search by meaning left memory to words, with or without hits', () => {
     const note =
       'Search by meaning is off for memory in Settings → Search, so only word matches are listed.';

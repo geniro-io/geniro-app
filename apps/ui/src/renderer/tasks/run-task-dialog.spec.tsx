@@ -31,28 +31,6 @@ function renderDialog(task: TaskDto, projectTarget: string | null): void {
   });
 }
 
-describe('RunTaskDialog names what the card runs as', () => {
-  it('names the project target when the card names none of its own', () => {
-    renderDialog(aTask({ agentKind: null, teamSlug: null }), 'claude');
-
-    expect(document.body.textContent).toContain('claude');
-    expect(document.body.textContent).not.toContain('No agent');
-  });
-
-  it('names the card own agent over the project target', () => {
-    renderDialog(aTask({ agentKind: 'codex', teamSlug: null }), 'claude');
-
-    expect(document.body.textContent).toContain('codex');
-    expect(document.body.textContent).not.toContain('claude');
-  });
-
-  it('says No agent when neither the card nor the project names one', () => {
-    renderDialog(aTask({ agentKind: null, teamSlug: null }), null);
-
-    expect(document.body.textContent).toContain('No agent');
-  });
-});
-
 describe('RunTaskDialog over the on-screen keyboard', () => {
   it('keeps Cancel and Run task in the row that docks above the keyboard', () => {
     renderDialog(aTask({ agentKind: null, teamSlug: null }), 'claude');

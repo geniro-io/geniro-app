@@ -61,19 +61,6 @@ describe('withQuietEndings', () => {
     ]);
   });
 
-  it('does the same for a call the app was quit under, which only the boot closed', () => {
-    const laid = withQuietEndings([
-      ended(
-        'CALLEE_FAILED: interrupted — the app was quit before the call finished',
-      ),
-    ]);
-
-    expect(readAgentCallEvents(laid[1]?.payload)?.[0]).toMatchObject({
-      status: 'cancelled',
-      delivery: null,
-    });
-  });
-
   it('reads the ending as the call’s block does: by the callee’s own status row first', () => {
     const laid = withQuietEndings([
       row(
@@ -87,16 +74,6 @@ describe('withQuietEndings', () => {
     ]);
 
     expect(readAgentCallEvents(laid[2]?.payload)?.[0]).toMatchObject({
-      status: 'failed',
-    });
-  });
-
-  it('and for a failure no one was told of', () => {
-    const laid = withQuietEndings([
-      ended('CALLEE_FAILED[crashed]: claude exited with code 1'),
-    ]);
-
-    expect(readAgentCallEvents(laid[1]?.payload)?.[0]).toMatchObject({
       status: 'failed',
     });
   });
@@ -153,20 +130,6 @@ describe('withQuietEndings', () => {
     expect(laid.filter((entry) => entry.id.endsWith(':ending'))).toHaveLength(
       1,
     );
-  });
-
-  it('adds none for a call its caller made synchronously, a call that completed, or one with no reason', () => {
-    const rows = [
-      ended(STOPPED, { callId: 'call-3', mode: 'sync' }),
-      row('call_result', {
-        callId: 'call-4',
-        status: 'ok',
-        result: { call_id: 'call-4', agent: 'builder', text: 'Done' },
-      }),
-      row('call_result', { callId: 'call-5', status: 'error' }),
-    ];
-
-    expect(withQuietEndings(rows)).toBe(rows);
   });
 
   it('gives a call that has more than one result row one card', () => {

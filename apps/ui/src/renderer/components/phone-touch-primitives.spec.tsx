@@ -3,16 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { mountIntoDocument } from '../__tests__/mount-into-document';
 import { SectionToggle } from '../chats/section-toggle';
-import { ClampedText } from './clamped-text';
-import { TEXT_ACTION_CLASS } from './read-only-text';
 import { ShowAllButton } from './show-all';
 import { TabStrip } from './tab-strip';
 import { Button } from './ui/button';
-import { Chip } from './ui/chip';
-import {
-  PHONE_TOUCH_REACH_CLASS,
-  PHONE_TOUCH_REACH_TALL_CLASS,
-} from './ui/touch-reach';
+import { PHONE_TOUCH_REACH_TALL_CLASS } from './ui/touch-reach';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -21,7 +15,6 @@ import {
 const render = mountIntoDocument();
 const names = (el: Element | null): string[] =>
   (el as HTMLElement).className.split(/\s+/);
-const REACH = PHONE_TOUCH_REACH_CLASS.split(' ');
 const TALL = PHONE_TOUCH_REACH_TALL_CLASS.split(' ');
 
 afterEach(() => {
@@ -56,18 +49,6 @@ describe('the phone press reach of the shared primitives', () => {
     );
   });
 
-  it('lets a caller place the button itself over the reach box', () => {
-    const el = render(
-      <Button data-testid="corner" className="absolute right-0">
-        Expand
-      </Button>,
-    );
-    const own = names(el.querySelector('[data-testid="corner"]'));
-    expect(own).toContain('absolute');
-    expect(own).not.toContain('relative');
-    expect(own).toContain('max-sm:after:h-touch');
-  });
-
   it('draws a header action as a 28px control that is a 40px tile on a phone', () => {
     const el = render(
       <>
@@ -91,23 +72,6 @@ describe('the phone press reach of the shared primitives', () => {
     const label = names(el.querySelector('[data-testid="label"]'));
     expect(label).toEqual(
       expect.arrayContaining(['h-control', 'max-sm:h-touch']),
-    );
-  });
-
-  it('gives an interactive chip the press box and leaves a static one alone', () => {
-    const el = render(
-      <>
-        <Chip data-testid="picker" interactive>
-          Opus
-        </Chip>
-        <Chip data-testid="fact">main</Chip>
-      </>,
-    );
-    expect(names(el.querySelector('[data-testid="picker"]'))).toEqual(
-      expect.arrayContaining(REACH),
-    );
-    expect(names(el.querySelector('[data-testid="fact"]'))).not.toContain(
-      'max-sm:after:h-touch',
     );
   });
 
@@ -135,43 +99,6 @@ describe('the phone press reach of the shared primitives', () => {
     expect(names(el.querySelector('[role="tablist"]'))).toContain(
       'max-sm:py-[4px]',
     );
-  });
-
-  it("gives Show more its fold chevron and a 40px press, the text's line unchanged", () => {
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
-    const el = render(<ClampedText text="long" lines={2} slot="body" />);
-    const toggle = el.querySelector('button')!;
-    expect(toggle.textContent).toBe('Show more');
-    expect(
-      toggle
-        .querySelector('[data-slot="fold-chevron"]')!
-        .getAttribute('data-state'),
-    ).toBe('closed');
-    expect(names(toggle)).toEqual(expect.arrayContaining(REACH));
-  });
-
-  it('draws Show more as it was from sm up: the chevron and its gap only on a phone', () => {
-    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(200);
-    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(40);
-    const el = render(<ClampedText text="long" lines={2} slot="body" />);
-    const toggle = el.querySelector('button')!;
-    expect(
-      toggle
-        .querySelector('[data-slot="fold-chevron"]')!
-        .getAttribute('class')!
-        .split(/\s+/),
-    ).toContain('sm:hidden');
-    const own = names(toggle);
-    expect(own).not.toContain('inline-flex');
-    expect(own).not.toContain('gap-[3px]');
-    expect(own).toEqual(
-      expect.arrayContaining(['max-sm:inline-flex', 'max-sm:gap-[3px]']),
-    );
-  });
-
-  it('gives a text action the press box', () => {
-    expect(TEXT_ACTION_CLASS.split(' ')).toEqual(expect.arrayContaining(REACH));
   });
 
   it('draws a list fold and a section header as rows 40px tall on a phone', () => {

@@ -751,6 +751,12 @@ export type AgentErrorRecovery = 'cli-login' | 'service-refusal';
 export type AgentFailureClass =
   'rate_limited' | 'auth_expired' | 'daemon_restart' | 'crashed';
 
+/** Why a CLI refused to start a turn, for now — see the `error` event's `startRefused`. */
+export interface StartRefusal {
+  /** One whole sentence naming the cause, shown while the turn is started again. */
+  readonly cause: string;
+}
+
 /** How a turn failed, as much of it as the CLI's own message can say. */
 export interface AgentTurnFailure {
   readonly class: AgentFailureClass;
@@ -1331,6 +1337,13 @@ type AgentEventBody =
        * every terminal kind (`endsRunTurn` in `settled-status.ts`).
        */
       insideTurn?: boolean;
+      /**
+       * Set when the CLI refused to start this turn for a cause that passes by
+       * itself, before any prompt reached the model: starting the same turn
+       * again repeats nothing. `AgentSessionRegistry` does so a few times, and
+       * a failure still carrying it is never handed to another pool member.
+       */
+      startRefused?: StartRefusal;
     }
   | { type: 'session'; sessionId: string }
   | {

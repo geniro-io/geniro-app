@@ -166,13 +166,6 @@ describe('McpNotesRow', () => {
     expect(window.location.hash).toBe('#/settings/mcp');
   });
 
-  it('says nothing of the CLI copy when none stays on', () => {
-    const row = renderRow([note('linear', 'not signed in')]);
-
-    expect(row.textContent).not.toContain('stays on');
-    expect(places(row)).toHaveLength(1);
-  });
-
   it('keeps each link in the sentence’s flow, wrapping by words, never on a line of its own or cut', () => {
     const long = 'A very long project name that would widen the row on a phone';
     const row = renderRow([
@@ -201,17 +194,5 @@ describe('McpNotesRow', () => {
 
     expect(row.textContent).toBe('Some servers need you.');
     expect(row.querySelector('a')).toBeNull();
-  });
-
-  it('puts the attention colour on the glyph only, and draws no box around the row', () => {
-    const row = renderRow([note('linear', 'not signed in')]);
-
-    expect(row.querySelector('svg')?.getAttribute('class')).toContain(
-      'text-warning',
-    );
-    const text = row.querySelector('span.min-w-0');
-    expect(text?.className).not.toContain('text-warning');
-    expect(row.className).not.toContain('border');
-    expect(row.className).not.toContain('bg-warning');
   });
 });

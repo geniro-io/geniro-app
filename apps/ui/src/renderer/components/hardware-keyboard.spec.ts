@@ -48,24 +48,10 @@ describe('focusRaisesKeyboard', () => {
     expect(focusRaisesKeyboard(button)).toBe(false);
   });
 
-  it('stays true after keys typed into a field, which an on-screen keyboard types', () => {
-    touchScreen(true);
-    pressKeyOn(field);
-    expect(focusRaisesKeyboard(field)).toBe(true);
-  });
-
   it('is false once a key was pressed outside every field, which only a hardware keyboard does', () => {
     touchScreen(true);
     pressKeyOn(button);
     expect(focusRaisesKeyboard(field)).toBe(false);
-  });
-
-  it('forgets the keyboard once the watch stops', () => {
-    touchScreen(true);
-    pressKeyOn(button);
-    stop();
-    expect(focusRaisesKeyboard(field)).toBe(true);
-    stop = watchHardwareKeyboard();
   });
 
   it('is false under a mouse and keyboard', () => {

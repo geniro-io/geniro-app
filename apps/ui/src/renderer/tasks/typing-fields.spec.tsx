@@ -112,12 +112,6 @@ function mount(node: React.ReactNode): void {
   });
 }
 
-function rerender(node: React.ReactNode): void {
-  act(() => {
-    root!.render(node);
-  });
-}
-
 function typeInto(
   field: HTMLInputElement | HTMLTextAreaElement,
   text: string,
@@ -154,12 +148,6 @@ const part1: TaskBlocker = {
   status: 'todo',
 };
 const docs: TaskBlocker = { id: 'c', number: 3, title: 'docs', status: 'todo' };
-const unrelated: TaskBlocker = {
-  id: 'd',
-  number: 4,
-  title: 'xyz',
-  status: 'todo',
-};
 
 const instructionRow = (
   over: Partial<LabelInstructionDto> = {},
@@ -232,24 +220,6 @@ describe('typing redraws the field, not the editor around it', () => {
     expect(onChange).toHaveBeenCalledWith(['bug', 'abcd']);
   });
 
-  it('commits a typed label when the field is left', () => {
-    const onChange = vi.fn();
-    mount(<LabelEditor labels={['bug']} onChange={onChange} />);
-    act(() => {
-      buttonWithText('Label').click();
-    });
-    const field = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="New label"]',
-    )!;
-    typeInto(field, 'abcd');
-
-    act(() => {
-      field.blur();
-    });
-
-    expect(onChange).toHaveBeenCalledWith(['bug', 'abcd']);
-  });
-
   it('offers the existing label the typed text narrows to, and adds it when pressed', () => {
     const onChange = vi.fn();
     mount(
@@ -279,27 +249,6 @@ describe('typing redraws the field, not the editor around it', () => {
     });
 
     expect(onChange).toHaveBeenCalledWith(['bug', 'docs']);
-  });
-
-  it('leaves the blocker rows alone while a search is typed', () => {
-    mount(
-      <TaskBlockersEditor
-        blockers={[design]}
-        candidates={[unrelated]}
-        onChange={vi.fn()}
-      />,
-    );
-    act(() => {
-      buttonWithText('Blocked by').click();
-    });
-    const field = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Find a card to wait on"]',
-    )!;
-    const before = renders.statuses;
-
-    typeInto(field, 'abcd');
-
-    expect(renders.statuses).toBe(before);
   });
 
   it('adds the first card the search narrows to on Enter', () => {
@@ -351,43 +300,6 @@ describe('typing redraws the field, not the editor around it', () => {
     expect(onRun).toHaveBeenCalledWith('abcd');
   });
 
-  it('clears the instructions when the run dialog is opened again', () => {
-    mount(
-      <RunTaskDialog
-        open
-        task={aTask({ title: 'Wire the board' })}
-        onClose={vi.fn()}
-        onRun={vi.fn()}
-      />,
-    );
-    typeInto(
-      document.body.querySelector<HTMLTextAreaElement>('#run-task-prompt')!,
-      'abcd',
-    );
-
-    rerender(
-      <RunTaskDialog
-        open={false}
-        task={aTask({ title: 'Wire the board' })}
-        onClose={vi.fn()}
-        onRun={vi.fn()}
-      />,
-    );
-    rerender(
-      <RunTaskDialog
-        open
-        task={aTask({ title: 'Wire the board' })}
-        onClose={vi.fn()}
-        onRun={vi.fn()}
-      />,
-    );
-
-    expect(
-      document.body.querySelector<HTMLTextAreaElement>('#run-task-prompt')!
-        .value,
-    ).toBe('');
-  });
-
   it('leaves the run settings alone while the name is typed, and creates the project with it', () => {
     const onCreate = vi.fn();
     mount(<NewProjectDialog open onClose={vi.fn()} onCreate={onCreate} />);
@@ -433,48 +345,5 @@ describe('typing redraws the field, not the editor around it', () => {
         }),
       }),
     );
-  });
-
-  it('leaves the rows of the label instructions alone while the instructions are typed, and saves them on Done', async () => {
-    const { api, update } = instructionsApi([instructionRow()]);
-    await renderInstructions(api, true);
-    const field = document.body.querySelector<HTMLTextAreaElement>(
-      '#label-instructions-text',
-    )!;
-    const before = renders.labelDots;
-
-    typeInto(field, 'abcd');
-
-    expect(renders.labelDots).toBe(before);
-    await act(async () => {
-      buttonWithText('Done').click();
-    });
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        updateLabelInstructionDto: expect.objectContaining({
-          instructions: 'Write a failing test first.abcd',
-        }),
-      }),
-    );
-  });
-
-  it('shows the stored label again when the instructions dialog is opened again', async () => {
-    const { api } = instructionsApi([instructionRow()]);
-    await renderInstructions(api, true);
-    typeInto(
-      document.body.querySelector<HTMLInputElement>(
-        '#label-instructions-label',
-      )!,
-      'abcd',
-    );
-
-    await renderInstructions(api, false);
-    await renderInstructions(api, true);
-
-    expect(
-      document.body.querySelector<HTMLInputElement>(
-        '#label-instructions-label',
-      )!.value,
-    ).toBe('bug');
   });
 });

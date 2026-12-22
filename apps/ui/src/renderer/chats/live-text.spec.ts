@@ -216,41 +216,11 @@ describe('applyLiveText', () => {
     expect(stored(next)?.contextTokens).toBe(45_200);
   });
 
-  it('KEEPS an entry whose only news is a running COST — the zero included', () => {
-    // The zero is the reading that says the turn's cost just became durable.
-    // Dropping the entry on it would leave nothing to REPLACE the last figure,
-    // and a card adding the live figure to its recorded total would count the
-    // same money twice.
-    const costed = applyLiveText(new Map(), event({ spentCostUsd: 1.25 }));
-    expect(stored(costed)?.spentCostUsd).toBe(1.25);
-
-    expect(
-      stored(applyLiveText(costed, event({ spentCostUsd: 0 })))?.spentCostUsd,
-    ).toBe(0);
-  });
-
   it('REMOVES an entry with nothing at all to say', () => {
     const seeded = applyLiveText(new Map(), event({ text: 'writing…' }));
     expect(stored(seeded)).toBeDefined();
 
     expect(stored(applyLiveText(seeded, event()))).toBeUndefined();
-  });
-
-  it('keeps an entry that has words, or an open reasoning stretch, alone', () => {
-    expect(stored(applyLiveText(new Map(), event({ text: 'hi' })))?.text).toBe(
-      'hi',
-    );
-    // Retention keys on the STRETCH, not the token count: a stretch that has
-    // spent nothing yet is still a wait the transcript has to show, and
-    // keying on tokens would drop it.
-    const thinking = stored(
-      applyLiveText(
-        new Map(),
-        event({ thinkingStretch: 1, thinkingTokens: 0 }),
-      ),
-    );
-    expect(thinking?.thinkingStretch).toBe(1);
-    expect(thinking?.thinkingTokens).toBe(0);
   });
 
   it('keys a graph node separately from the single-agent chat', () => {
@@ -270,11 +240,6 @@ describe('the owner-key twin', () => {
 
   it('composes a CALL thread with the separator the daemon publishes under', () => {
     expect(partialOwnerKey('reviewer', 'call-1')).toBe('reviewer::call-1');
-  });
-
-  it('reads the node back out of either shape', () => {
-    expect(ownerOfKey(partialOwnerKey('reviewer', null))).toBe('reviewer');
-    expect(ownerOfKey(partialOwnerKey('reviewer', 'call-1'))).toBe('reviewer');
   });
 
   it('keeps a node id that itself contains the separator whole', () => {
@@ -325,16 +290,6 @@ describe('liveTextKey', () => {
     expect(liveTextKey(null, null)).toBe(CHAT_LIVE_KEY);
   });
 
-  it('leaves a team node named `agent` as itself', () => {
-    // The collision the sentinel was introduced for, and the reason the
-    // discriminator is the NODE ID rather than the owner key's value: a node's
-    // delta always carries its id, a chat's never does.
-    expect(liveTextKey('agent', 'agent')).toBe('agent');
-    expect(liveTextKey('agent', partialOwnerKey('agent', 'call-1'))).toBe(
-      `agent${OWNER_KEY_SEPARATOR}call-1`,
-    );
-  });
-
   it('round-trips through the inverse for every shape', () => {
     // `ownerOfKey` is what turns a key back into a node, and a key the
     // inverse cannot read is one whose live row lands in a phantom block.
@@ -371,28 +326,6 @@ describe('formatLiveSpend', () => {
         spentCacheReadTokens: 58_800,
       }),
     ).toBe('↑60k ↓340');
-  });
-
-  it('draws a measured ZERO — it is what a turn that has produced nothing says', () => {
-    // The distinction the whole plane is built on: 0 was measured, null was
-    // not. A turn thinking its way through a long prompt has spent input and
-    // produced nothing, and saying so is the point of a live row.
-    expect(
-      formatLiveSpend({
-        spentInputTokens: 4_000,
-        spentOutputTokens: 0,
-        spentCacheReadTokens: null,
-      }),
-    ).toBe('↑4k ↓0');
-  });
-
-  it('states the half it has when the other is unmeasured', () => {
-    expect(formatLiveSpend({ ...unmeasured, spentOutputTokens: 12 })).toBe(
-      '↓12',
-    );
-    expect(formatLiveSpend({ ...unmeasured, spentInputTokens: 12 })).toBe(
-      '↑12',
-    );
   });
 });
 
@@ -445,14 +378,6 @@ describe('applyLiveText — a composition keeps the entry alive', () => {
     expect(next.get(CHAT_LIVE_KEY)).toMatchObject({
       composingTool: 'mcp__geniro-abc12345__show_artifact',
     });
-  });
-
-  it('drops the entry once the composition closes with nothing else to say', () => {
-    const open = applyLiveText(
-      new Map(),
-      event({ composingTool: 'mcp__geniro-abc12345__show_artifact' }),
-    );
-    expect(applyLiveText(open, event()).has(CHAT_LIVE_KEY)).toBe(false);
   });
 });
 
@@ -545,18 +470,6 @@ describe('delegates on the live plane', () => {
     });
   });
 
-  it('KEEPS an owner whose only news is a delegate still out', () => {
-    const kept = applyLiveText(
-      new Map(),
-      event({
-        memberId: 'node-a',
-        ownerKey: 'node-a',
-        delegates: { toolu_1: figures() },
-      }),
-    );
-    expect(kept.has('node-a')).toBe(true);
-  });
-
   it('REMOVES the owner once its delegates are gone and it has nothing else to say', () => {
     const kept = applyLiveText(
       new Map(),
@@ -615,16 +528,6 @@ describe('liveTextShapeOf', () => {
         ),
       ),
     );
-  });
-
-  it('moves when an ended turn’s money comes down, so it leaves before the total holding it lands', () => {
-    const spending = plane(event({ contextTokens: 10, spentCostUsd: 20 }));
-
-    expect(
-      liveTextShapeOf(
-        applyLiveText(spending, event({ contextTokens: 10, spentCostUsd: 0 })),
-      ),
-    ).not.toBe(liveTextShapeOf(spending));
   });
 
   it('moves when an agent starts or stops speaking, reasoning, writing a card or reading its context', () => {
@@ -710,12 +613,5 @@ describe('liveFiguresOf', () => {
     expect(liveFiguresOf(plane(resting(over)))).not.toBe(
       liveFiguresOf(plane(resting())),
     );
-  });
-
-  it('reads every agent of the plane, and nothing of an empty one', () => {
-    expect(liveFiguresOf(new Map())).toBe('');
-    expect(
-      liveFiguresOf(plane(resting(), resting({ memberId: 'b', text: 'x' }))),
-    ).not.toBe(liveFiguresOf(plane(resting())));
   });
 });

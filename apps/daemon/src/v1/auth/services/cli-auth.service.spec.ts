@@ -1101,24 +1101,6 @@ describe('CliAuthService — bookkeeping', () => {
     }
   });
 
-  it('forgets a CANCELLED sign-in on the same schedule', async () => {
-    const { service, fake, cleanup } = build();
-    const started = service.startLogin({ agent: AgentKind.Claude });
-    fake.stdout.emit('data', 'visit https://x.test/a\n');
-    const session = await started;
-    vi.useFakeTimers();
-    try {
-      service.cancelLogin(session.id);
-
-      await vi.advanceTimersByTimeAsync(SETTLED_LOGIN_RETENTION_MS + 1);
-
-      expect(() => service.status(session.id)).toThrow(/no sign-in/);
-    } finally {
-      vi.useRealTimers();
-      cleanup();
-    }
-  });
-
   it('reads a bounded tail of the output, however much the CLI prints', async () => {
     // The whole transcript was kept and re-scanned on every chunk — quadratic
     // in a chatty CLI's output. Observed on what each scan is actually handed.

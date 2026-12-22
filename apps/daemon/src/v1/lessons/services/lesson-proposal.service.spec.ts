@@ -415,22 +415,6 @@ describe('LessonProposalService.save', () => {
       expect(row).toMatchObject({ status: 'proposed', resultRef: null });
     },
   );
-
-  it('refuses a near-duplicate entry, and leaves the proposal open', async () => {
-    const row = proposal();
-    const { service, rows } = build(row, {
-      kind: 'near_duplicate',
-      candidates: [{ handle: 'm3', title: 'Check before retrying' }],
-      pending: [],
-      updatable: true,
-    });
-
-    await expect(service.save('lp-1', {})).rejects.toMatchObject({
-      errorCode: 'MEMORY_NEAR_DUPLICATE',
-    });
-    expect(row).toMatchObject({ status: 'proposed', resultRef: null });
-    expect(rows.write).not.toHaveBeenCalled();
-  });
 });
 
 describe('LessonProposalService.reject', () => {

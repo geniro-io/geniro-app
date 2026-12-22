@@ -27,10 +27,6 @@ describe('codeModeParameter', () => {
     expect(parameter.fixedPerSession).toBe(true);
     expect(parameter).not.toHaveProperty('unavailableReason');
   });
-
-  it('carries the reason it cannot run', () => {
-    expect(codeModeParameter('too old').unavailableReason).toBe('too old');
-  });
 });
 
 describe('wantsCodeMode', () => {

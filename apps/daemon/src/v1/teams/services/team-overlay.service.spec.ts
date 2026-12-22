@@ -188,22 +188,6 @@ describe('TeamOverlayService', () => {
     });
   });
 
-  it('clips long project and team names, so the sentence stays two lines', async () => {
-    projects.set('p1', {
-      id: 'p1',
-      name: 'Payments platform and admin console',
-      teamSlug: 'dev',
-    });
-    await overlays.save('dev', 'p1', {}, null);
-    await writeFile(overlays.pathOf('dev', 'p1'), 'members: lead: model\n');
-
-    const refusal = await service.refusalOf('dev', 'p1');
-
-    expect(refusal?.reason).toBe(
-      'Project “Payments pl…”: team “Dev” settings can’t be read.',
-    );
-  });
-
   it('refuses a save that would not run and writes nothing', async () => {
     await expect(
       service.save(

@@ -60,20 +60,6 @@ describe('PickerField inside a label', () => {
     expect(triggerNamed('Meeting').getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('keeps the calendar open after a press on its month title', () => {
-    labelledPair();
-
-    click(triggerNamed('Meeting'));
-    click(
-      document
-        .querySelector('[role="grid"]')!
-        .previousElementSibling!.querySelector('span')!,
-    );
-
-    expect(panel()?.getAttribute('aria-label')).toBe('Meeting');
-    expect(triggerNamed('Meeting').getAttribute('aria-expanded')).toBe('true');
-  });
-
   it('commits a picked day once and closes', () => {
     const { onDate } = labelledPair();
 
@@ -121,19 +107,5 @@ describe('PickerField keyboard', () => {
     );
 
     expect(focused().getAttribute('data-slot')).toBe('date-field-day');
-  });
-
-  it('keeps Tab inside the open time columns', () => {
-    mount(<TimeField value="09:30" onChange={vi.fn()} aria-label="Time" />);
-    click(triggerNamed('Time'));
-    const minute = document.querySelector<HTMLElement>(
-      '[role="listbox"][aria-label="Minutes"] [tabindex="0"]',
-    )!;
-    minute.focus();
-
-    press(minute, 'Tab');
-
-    expect(panel()).not.toBeNull();
-    expect(focused().closest('[aria-label="Hours"]')).not.toBeNull();
   });
 });

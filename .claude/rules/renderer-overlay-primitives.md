@@ -27,7 +27,7 @@ paths:
 ## Closing and focus
 
 - A press inside a frame never reaches this document: a panel with its own outside-press listener also calls `closeOnFrameFocus`. A press inside a modal opened above a panel counts as inside it (`modal-above.ts`).
-- A popover leaves focus where it was and gives it back on close. `focusInside` moves focus in only when a key opened it, and only for a panel whose first control merely edits; one whose first control commits, destroys or navigates leaves focus on the trigger. A new panel states which it is.
+- A popover leaves focus where it was and gives it back on close. `focusInside` moves focus in only when a key opened it, and only for a panel whose first control merely edits; one whose first control commits, destroys or navigates leaves focus on the trigger. A new task's Labels menu takes focus only while no label is picked: with one, its first control is a chip's Remove. A new panel states which it is.
 - An overlay swallows the auto-repeat of the key that opened it (`swallowHeldKey`), so a held Enter never presses the control that took focus.
 - Escape closes only the top layer. A control whose Escape means "abandon this edit" calls `preventDefault()` + `stopPropagation()`, or it closes the dialog under it and loses the draft.
 - A dialog gives focus back to its opener, else to the app's content. "Focus on nothing" is always read through `focusOnNothing`, never `document.body` alone.

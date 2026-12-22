@@ -110,7 +110,7 @@ Mechanics: `plugins.md`.
 
 Mechanics: `mcp-registry.md`.
 
-- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer.
+- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer. One exception (user decision 2026-12-22): a remote server whose last connection got no answer is tried again by itself at most five times, with growing pauses over about nine minutes and only while its last outcome stays no answer (`utils/silent-server-retries.ts`).
 - Only a server whose file equals its approved copy connects.
 - Its own Keychain values go only to its own URL, never across a redirect to another origin (`redirectPolicy: 'same-origin'`). A command server runs from its approved command in the thread's folder (`McpServerProcesses`).
 - `McpOAuthService.askSignInOffer`: one GET of the server's protected-resource metadata, no redirect, only after a 401 on a Check or a turn's call, and on the Sign in press.

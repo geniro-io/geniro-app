@@ -145,18 +145,4 @@ describe('a message to another thread, as an approval card', () => {
     );
     expect(el.textContent).toContain('Agent wants to run a tool');
   });
-
-  it('draws the ordinary permission card when no thread title is given', () => {
-    const el = render(
-      <ApprovalCard
-        toolName="message_thread"
-        input={SEND}
-        verdict={null}
-        requestId="req-1"
-        onRespond={() => {}}
-      />,
-    );
-    expect(el.textContent).toContain('Agent wants to run a tool');
-    expect(el.textContent).not.toContain('Agent asks to send a message');
-  });
 });

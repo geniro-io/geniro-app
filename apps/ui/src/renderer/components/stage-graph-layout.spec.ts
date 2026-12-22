@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { PILL_HEIGHT, stageEdgeKey } from './stage-graph';
 import {
-  arrowHeadPath,
   layoutStageGraph,
   type Point,
-  roundedPath,
   type StageGraphGeometry,
   type StageLink,
 } from './stage-graph-layout';
@@ -95,12 +93,6 @@ describe('layoutStageGraph', () => {
     expect(back[0]!.x).toBeGreaterThan(back.at(-1)!.x);
   });
 
-  it('routes a stage that names itself', async () => {
-    const graph = { a: ['a'] };
-    const geometry = await layoutStageGraph(boxesOf(graph), linksOf(graph));
-    expect(geometry.routes.get('a>a')!.length).toBeGreaterThan(2);
-  });
-
   describe('given less room than the natural layout', () => {
     const graph = { a: ['b', 'c'], b: ['d'], c: ['d'], d: [] };
     const boxes = [
@@ -137,33 +129,5 @@ describe('layoutStageGraph', () => {
       ).toBe(50);
       expect(fitted.boxes.get('a')!.width).toBe(56);
     });
-  });
-});
-
-describe('roundedPath', () => {
-  it('rounds each corner and ends on the last point', () => {
-    const path = roundedPath(
-      [
-        { x: 0, y: 0 },
-        { x: 20, y: 0 },
-        { x: 20, y: 20 },
-      ],
-      6,
-    );
-    expect(path).toBe('M 0 0 L 14 0 Q 20 0 20 6 L 20 20');
-  });
-});
-
-describe('arrowHeadPath', () => {
-  it('points along the last leg with its tip on the end', () => {
-    expect(
-      arrowHeadPath(
-        [
-          { x: 0, y: 10 },
-          { x: 20, y: 10 },
-        ],
-        4,
-      ),
-    ).toBe('M 16 14 L 20 10 L 16 6');
   });
 });

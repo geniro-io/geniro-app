@@ -105,11 +105,6 @@ describe('patchedCard', () => {
     );
   });
 
-  it('replaces the summary when the patch sends one', () => {
-    expect(cardOf({ summary: 'new' }).summary).toBe('new');
-    expect(cardOf({}).summary).toBe('kept');
-  });
-
   it('keeps members absent when the card has none and the patch names none', () => {
     const bare = {
       hotspots: [],

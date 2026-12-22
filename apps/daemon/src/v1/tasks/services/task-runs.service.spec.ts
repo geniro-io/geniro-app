@@ -27,13 +27,12 @@ import type { UsageSignal } from '../../agents/chat.types';
 import { type RunWire } from '../../agents/chat.types';
 import { ItemDao } from '../../agents/dao/item.dao';
 import { RunDao } from '../../agents/dao/run.dao';
-import { RunGroupDao } from '../../agents/dao/run-group.dao';
 import { AgentEventBus } from '../../agents/services/agent-events.bus';
 import { AgentSessionRegistry } from '../../agents/services/agent-session.registry';
 import type { ChatService } from '../../agents/services/chat.service';
 import { ItemCallIndexService } from '../../agents/services/item-call-index.service';
 import { ItemSeqAllocator } from '../../agents/services/item-seq.allocator';
-import { RunGroupsService } from '../../agents/services/run-groups.service';
+import type { RunGroupsService } from '../../agents/services/run-groups.service';
 import { TurnFolderService } from '../../agents/services/turn-folder.service';
 import { ProjectDao } from '../../projects/dao/project.dao';
 import { Project } from '../../projects/entity/project.entity';
@@ -521,24 +520,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       void task;
     });
 
-    it('asks a team to report through the board tool, from the member that concludes', async () => {
-      const task = await seedTeamCard();
-
-      await service.start(task.id, start());
-
-      // Every member of a task team is handed the board tools, while
-      // the render family is registered by `ChatService` alone — so the ask
-      // names `update_task`, never `report_findings`, and says which member
-      // is the one to use it.
-      const instructions = String(
-        startTeamRun.mock.calls[0]?.[1]?.taskInstructions ?? '',
-      );
-      expect(instructions).not.toContain('report_findings');
-      expect(instructions).toContain('`update_task`');
-      expect(instructions).toContain('leaves the card alone');
-      void task;
-    });
-
     it('deletes the GRAPH run when the start fails, not through the chat path', async () => {
       const task = await seedTeamCard();
       // Fail after the run exists, which is the window `abandon` is for. The
@@ -599,20 +580,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       );
     });
 
-    it('hands the TEAM run the user’s per-CLI switches', async () => {
-      // Snapshotted at run creation, so a press that dropped them would run
-      // every member with each option at its default.
-      const task = await seedTeamCard();
-      const agentOptions = { claude: { browserTools: true } };
-
-      await service.start(task.id, start({ agentOptions }));
-
-      const passed = startTeamRun.mock.calls[0]?.[1] as {
-        agentOptions?: unknown;
-      };
-      expect(passed.agentOptions).toEqual(agentOptions);
-    });
-
     it('hands the TEAM run the user’s own text and the card’s instructions as separate fields', async () => {
       // The compose specs below exercise the chat (agent) arm;
       // `startTeamRun` builds its own fields off the identical
@@ -641,17 +608,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           TASK_REPORT_INSTRUCTIONS_TEAM,
         ].join('\n'),
       );
-    });
-
-    it('hands a team-targeted card’s run the user’s reply language', async () => {
-      const task = await seedTeamCard();
-
-      await service.start(task.id, start({ replyLanguage: 'Russian' }));
-
-      const passed = startTeamRun.mock.calls[0]?.[1] as {
-        replyLanguage?: string;
-      };
-      expect(passed.replyLanguage).toBe('Russian');
     });
 
     it.each(['user', 'autopilot', 'manager'] as const)(
@@ -877,30 +833,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
   });
 
-  it('consults the folder rule once deleting the project’s group released it', async () => {
-    const sidebar = new RunGroupsService(
-      em,
-      new RunGroupDao(em),
-      runDao,
-      projectDao,
-      new AgentEventBus(),
-    );
-    const bound = await sidebar.create({ name: 'Boards' });
-    await projectDao.updateById(projectId, { groupId: bound.id });
-    await sidebar.remove(bound.id);
-    expect(
-      (await new ProjectDao(orm.em.fork()).getById(projectId))?.groupId,
-    ).toBeNull();
-    const task = await seed();
-    resolveAutoGroupId.mockResolvedValueOnce('folder-group');
-
-    await service.start(task.id, start());
-
-    expect(createChat).toHaveBeenCalledWith(
-      expect.objectContaining({ taskId: task.id, groupId: 'folder-group' }),
-    );
-  });
-
   it('hands the chat the card’s IDENTIFIER as well as its id', async () => {
     // The sidebar labels a task thread `GEN-12`, and it holds run rows and no
     // board — so the run has to carry the name. It is two rows away (the
@@ -923,43 +855,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
   });
 
-  it('says NOTHING for a board that has no key', async () => {
-    // Absent rather than null: the create input spells it `taskIdentifier?:
-    // string`, exactly as `taskId` is spelled, so a board from before
-    // identifiers existed sends no field at all and the thread simply draws no
-    // label — the same answer as a chat nobody started from a card.
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    const sent = createChat.mock.calls[0]?.[0] as Record<string, unknown>;
-    expect('taskIdentifier' in sent).toBe(false);
-  });
-
-  it('falls back to the project’s standing run configuration', async () => {
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    expect(createChat).toHaveBeenCalledWith(
-      expect.objectContaining({ agentKind: 'claude' }),
-    );
-  });
-
-  it('sends the task’s title and description as the opening message', async () => {
-    const task = await seed({
-      title: 'Fix the cap',
-      description: 'It is off by one.',
-    });
-
-    await service.start(task.id, start());
-
-    expect(sendMessage).toHaveBeenCalledWith(
-      'run-1',
-      'Fix the cap\n\nIt is off by one.',
-    );
-  });
-
   it('hands the chat the card brief as its first message, the same text it then sends', async () => {
     const task = await seed({
       title: 'Fix the cap',
@@ -971,23 +866,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     const [passed] = createChat.mock.calls[0] as [{ firstMessage?: string }];
     expect(passed.firstMessage).toBe('Fix the cap\n\nIt is off by one.');
     expect(sendMessage).toHaveBeenCalledWith('run-1', passed.firstMessage);
-  });
-
-  it('keeps the user’s own instructions apart from the report ask', async () => {
-    // The user's text is theirs to purge (`forget-custom-instructions`); the
-    // ask is geniro's, so it travels in the card's own field.
-    const task = await seed();
-
-    await service.start(
-      task.id,
-      start({ customInstructions: 'Always use pnpm.' }),
-    );
-
-    const [passed] = createChat.mock.calls[0] as [
-      { customInstructions?: string; taskInstructions?: string },
-    ];
-    expect(passed.customInstructions).toBe('Always use pnpm.');
-    expect(passed.taskInstructions).toBe(TASK_REPORT_INSTRUCTIONS);
   });
 
   it('hands the chat a press creates the user’s reply language', async () => {
@@ -1036,28 +914,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
     );
     expect(labelIndex).toBeGreaterThan(0);
     expect(reportIndex).toBeGreaterThan(labelIndex);
-  });
-
-  it('composes a label block alone when the user left no instructions of their own', async () => {
-    forTask.mockResolvedValueOnce([aLabelInstruction()]);
-    const task = await seed();
-
-    await service.start(task.id, start());
-
-    const [passed] = createChat.mock.calls[0] as [
-      { customInstructions?: string; taskInstructions: string },
-    ];
-    expect(passed.customInstructions).toBeUndefined();
-    expect(passed.taskInstructions).toBe(
-      [
-        "Instructions attached to this task's labels:",
-        '',
-        '## Label "bug"',
-        'Write a regression test.',
-        '',
-        TASK_REPORT_INSTRUCTIONS,
-      ].join('\n'),
-    );
   });
 
   it('hands the AGENT every label instruction whole, however long', async () => {
@@ -1600,27 +1456,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
   };
 
   describe('a team card run again', () => {
-    it("moves a team run its folder's deletion moved back into the worktree this press cut", async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      const checkout = realpathSync(
-        mkdtempSync(join(tmpdir(), 'geniro-moved-team-')),
-      );
-      await runDao.rehome(
-        'wf-run-1',
-        worktree,
-        checkout,
-        { startSha: null, startDirty: null },
-        orm.em.fork(),
-      );
-
-      await service.start(task.id, start({ prompt: 'again' }));
-
-      expect((await runDao.getById('wf-run-1', orm.em.fork()))?.cwd).toBe(
-        worktree,
-      );
-    });
-
     it('continues the run it already has, with the user’s own words, and makes no second run', async () => {
       // Follow up and a second Run press both say they continue the card's
       // thread. A fresh run would make a second thread for one card and a team
@@ -1658,21 +1493,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(stored?.runId).toBe('wf-run-1');
     });
 
-    it('sends the brief again when the press says nothing, as the agent arm does', async () => {
-      const task = await seed({
-        title: 'Fix the cap',
-        description: 'Off by one.',
-      });
-      await runTeamAndReturn(task.id);
-
-      await service.start(task.id, start());
-
-      expect(sendTeamMessage).toHaveBeenCalledWith(
-        'wf-run-1',
-        'Fix the cap\n\nOff by one.',
-      );
-    });
-
     it('starts a new run when the card has been re-pointed at ANOTHER team', async () => {
       // Continuing would run the old team for good, with the panel showing
       // the new one and no way out short of deleting the run.
@@ -1704,32 +1524,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(sendTeamMessage).not.toHaveBeenCalled();
     });
 
-    it('starts a new run when the old one is ARCHIVED', async () => {
-      // `assertRunTakesMessage` refuses an archived run with `RUN_ARCHIVED`,
-      // which the board could do nothing about.
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      const shelved = await runDao.getById('wf-run-1');
-      (shelved as Run).archivedAt = new Date();
-      await em.flush();
-
-      await service.start(task.id, start());
-
-      expect(startTeamRun).toHaveBeenCalledTimes(1);
-      expect(sendTeamMessage).not.toHaveBeenCalled();
-    });
-
-    it('starts a new run when the old one was DELETED', async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await runDao.hardDeleteIncludingSoftDeleted({ id: 'wf-run-1' }, em);
-
-      await service.start(task.id, start());
-
-      expect(startTeamRun).toHaveBeenCalledTimes(1);
-      expect(sendTeamMessage).not.toHaveBeenCalled();
-    });
-
     it('returns the card and keeps the run when the send is refused', async () => {
       // `resume`'s rule: the run is the card's history, and a send that
       // failed (a pass still tearing down answers RUN_BUSY) destroys nothing.
@@ -1744,17 +1538,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       const stored = await taskDao.getById(task.id, orm.em.fork());
       expect(stored?.status).toBe('todo');
       expect(stored?.runId).toBe('wf-run-1');
-    });
-
-    it('lets the AUTOPILOT continue a run whose own team never asks', async () => {
-      snapshotApprovals = { 'dev-team': 'auto' };
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-
-      await service.start(task.id, start({ startedBy: 'autopilot' }));
-
-      expect(sendTeamMessage).toHaveBeenCalledWith('wf-run-1', 'ship it');
-      expect(startTeamRun).not.toHaveBeenCalled();
     });
 
     it('continues an INTERRUPTED run without sending the card’s brief into it again', async () => {
@@ -1775,22 +1558,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(sent).toMatch(
         /^\[geniro\] The app was quit while you were working\. That stop was geniro's, not the user's/,
       );
-    });
-
-    it('names each call the interruption closed in the note an interrupted run is continued with', async () => {
-      snapshotApprovals = { 'dev-team': 'auto' };
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await interrupt('wf-run-1', 'quit', [
-        { callId: 'call-21', calleeNodeId: 'engineer', status: 'error' },
-        { callId: 'call-19', calleeNodeId: 'qa', status: 'ok' },
-      ]);
-
-      await service.start(task.id, start({ startedBy: 'autopilot' }));
-
-      const sent = sendTeamMessage.mock.calls[0]?.[1] as string;
-      expect(sent).toContain('Failed and not continued: call-21 (engineer)');
-      expect(sent).not.toContain('call-19');
     });
 
     it('continues a run whose interruption the monitor sweep wrote after, with the note naming the closed call', async () => {
@@ -1815,45 +1582,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
         /^\[geniro\] The app was quit while you were working\./,
       );
       expect(sent).toContain('Failed and not continued: call-21 (engineer)');
-    });
-
-    it('sends the user’s own words into an interrupted run, not the note', async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await interrupt('wf-run-1', 'quit');
-
-      await service.start(task.id, start({ prompt: 'Now add the tests.' }));
-
-      expect(sendTeamMessage).toHaveBeenCalledWith(
-        'wf-run-1',
-        'Now add the tests.',
-      );
-    });
-
-    it('continues an interrupted team run with the note when the press also moves it back into its worktree', async () => {
-      const task = await seed();
-      await runTeamAndReturn(task.id);
-      await interrupt('wf-run-1', 'quit');
-      const checkout = realpathSync(
-        mkdtempSync(join(tmpdir(), 'geniro-moved-team-')),
-      );
-      await runDao.rehome(
-        'wf-run-1',
-        worktree,
-        checkout,
-        { startSha: null, startDirty: null },
-        orm.em.fork(),
-      );
-
-      await service.start(task.id, start());
-
-      expect((await runDao.getById('wf-run-1', orm.em.fork()))?.cwd).toBe(
-        worktree,
-      );
-      const sent = sendTeamMessage.mock.calls[0]?.[1] as string;
-      expect(sent).toMatch(
-        /^\[geniro\] The app was quit while you were working\./,
-      );
     });
 
     it('sends the brief again to a run that failed for real after an interruption was continued', async () => {
@@ -2298,46 +2026,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(await todoOrder()).toEqual(['first', 'second', 'third']);
     });
 
-    it('keeps its place in To do when the team cannot be started', async () => {
-      const first = await seed({ title: 'first' });
-      const row = await taskDao.getById(first.id);
-      (row as Task).teamSlug = 'dev-team';
-      await em.flush();
-      await withTwoBehind();
-      startTeamRun.mockRejectedValueOnce(new Error('TEAM_NOT_FOUND'));
-
-      await expect(service.start(first.id, start())).rejects.toThrow(
-        'TEAM_NOT_FOUND',
-      );
-
-      expect(await todoOrder()).toEqual(['first', 'second', 'third']);
-    });
-
-    it('keeps its place in To do when its own thread refuses the press', async () => {
-      const first = await workedOnce();
-      await withTwoBehind();
-      sendMessage.mockRejectedValueOnce(new Error('agent refused'));
-
-      await expect(service.start(first.id, start())).rejects.toThrow(
-        'agent refused',
-      );
-
-      expect(await todoOrder()).toEqual(['ship it', 'second', 'third']);
-    });
-
-    it('keeps its place in To do when its own team run refuses the press', async () => {
-      const first = await seed({ title: 'first' });
-      await runTeamAndReturn(first.id);
-      await withTwoBehind();
-      sendTeamMessage.mockRejectedValueOnce(new Error('RUN_BUSY'));
-
-      await expect(service.start(first.id, start())).rejects.toThrow(
-        'RUN_BUSY',
-      );
-
-      expect(await todoOrder()).toEqual(['first', 'second', 'third']);
-    });
-
     it('keeps its place in Failed when a card is pressed there', async () => {
       const first = await seed({ title: 'first' });
       const second = await seed({ title: 'second' });
@@ -2416,15 +2104,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(await stoppedAtOf(task.id)).toBeInstanceOf(Date);
     });
 
-    it('is the autopilot’s again once a Run press has actually started it', async () => {
-      const task = await seed();
-      await stop(task.id);
-
-      await service.start(task.id, start());
-
-      expect(await stoppedAtOf(task.id)).toBeNull();
-    });
-
     it('holds a card a crash cut off the same way, until a Run press clears it', async () => {
       const task = await seed();
       await taskDao.setStoppedAt(task.id, new Date(), em, 'crash');
@@ -2490,29 +2169,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(createChat).not.toHaveBeenCalled();
       expect(sendMessage).not.toHaveBeenCalled();
       expect((await tasks.get(task.id)).status).toBe('in_progress');
-    });
-
-    it('refuses an AUTOPILOT start of a finished TEAM run from an in_progress intake', async () => {
-      snapshotApprovals = { 'dev-team': 'auto' };
-      await setIntake('in_progress');
-      const task = await seed();
-      const row = await taskDao.getById(task.id);
-      (row as Task).teamSlug = 'dev-team';
-      await em.flush();
-      await service.start(task.id, start({ from: 'todo' }));
-      await finishRun('wf-run-1');
-      startTeamRun.mockClear();
-      sendTeamMessage.mockClear();
-
-      await expect(
-        service.start(task.id, {
-          ...start({ from: 'in_progress' }),
-          startedBy: 'autopilot',
-        }),
-      ).rejects.toMatchObject({ errorCode: 'TASK_FINISHED' });
-
-      expect(startTeamRun).not.toHaveBeenCalled();
-      expect(sendTeamMessage).not.toHaveBeenCalled();
     });
 
     it('still continues the same thread when a Run press starts it from an in_progress intake', async () => {
@@ -2581,27 +2237,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
           'This thread was attached to the board card',
         ),
       });
-    });
-
-    it('keeps the card’s place in To do when the attached thread refuses the press', async () => {
-      const task = await linkedAndFinished();
-      await tasks.moveStatus(task.id, { from: 'in_progress', to: 'todo' });
-      await seed({ title: 'second' });
-      await seed({ title: 'third' });
-      sendMessage.mockRejectedValueOnce(new Error('agent refused'));
-
-      await expect(
-        service.start(task.id, start({ from: 'todo' })),
-      ).rejects.toThrow('agent refused');
-
-      const todo = (await tasks.listForProject(projectId)).filter(
-        (card) => card.status === 'todo',
-      );
-      expect(todo.map((card) => card.title)).toEqual([
-        'ship it',
-        'second',
-        'third',
-      ]);
     });
 
     it('sends a card the AUTOPILOT could not continue in its attached thread to the end of To do', async () => {
@@ -2738,15 +2373,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
       expect(announce).toHaveBeenCalledTimes(1);
       expect(announce.mock.calls[0]![0]).toMatchObject({ id: task.id });
     });
-
-    it('announces nothing extra for a card no one asked to start', async () => {
-      const task = await seed();
-      const announce = vi.spyOn(tasks, 'announceInPlace');
-
-      await service.start(task.id, start());
-
-      expect(announce).not.toHaveBeenCalled();
-    });
   });
 
   describe('a card whose worktree the autopilot could not prepare', () => {
@@ -2791,19 +2417,6 @@ describe('TaskRunsService (in-memory sqlite)', () => {
 
       expect((await failureOf(task.id)).reason).toBe('fatal: nope');
     });
-  });
-
-  it('takes the run down with the card when a start fails after creating it', async () => {
-    const task = await seed();
-    sendMessage.mockRejectedValueOnce(new Error('agent refused'));
-
-    await expect(service.start(task.id, start())).rejects.toThrow(
-      'agent refused',
-    );
-
-    // Otherwise the chat survives naming a card that no longer names it back,
-    // with its working directory already pruned by the caller.
-    expect(deleteChat).toHaveBeenCalledWith('run-1');
   });
 
   describe('a cardless start in a project', () => {

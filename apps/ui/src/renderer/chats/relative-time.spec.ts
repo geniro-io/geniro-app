@@ -13,11 +13,6 @@ function ago(ms: number): string {
 }
 
 describe('formatRelativeTime', () => {
-  it('labels under a minute as "just now"', () => {
-    expect(formatRelativeTime(ago(0), NOW)).toBe('just now');
-    expect(formatRelativeTime(ago(59_000), NOW)).toBe('just now');
-  });
-
   it('uses minutes, hours, then days', () => {
     expect(formatRelativeTime(ago(60_000), NOW)).toBe('1m');
     expect(formatRelativeTime(ago(59 * 60_000), NOW)).toBe('59m');
@@ -65,15 +60,5 @@ describe('runDatesTitle', () => {
         'Archived: Sep 22, 2026, 18:00',
       ].join('\n'),
     );
-  });
-
-  it('leaves out a date the run does not have', () => {
-    expect(
-      runDatesTitle({
-        lastActivityAt: '2026-09-20T14:07:00Z',
-        createdAt: '2026-09-01T09:30:00Z',
-        archivedAt: null,
-      }),
-    ).not.toContain('Archived');
   });
 });

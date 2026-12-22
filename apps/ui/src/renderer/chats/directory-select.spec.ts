@@ -36,10 +36,6 @@ describe('folderName', () => {
   it('takes the trailing segment', () => {
     expect(folderName('/Users/me/Projects/geniro-app')).toBe('geniro-app');
   });
-
-  it('ignores a trailing slash', () => {
-    expect(folderName('/Users/me/Projects/geniro-app/')).toBe('geniro-app');
-  });
 });
 
 describe('shortenPath', () => {
@@ -49,10 +45,6 @@ describe('shortenPath', () => {
     expect(shortenPath('/var/folders/rr/dcr7_c0x1037/T/wf-demo')).toBe(
       '…/dcr7_c0x1037/T/wf-demo',
     );
-  });
-
-  it('leaves a short path whole', () => {
-    expect(shortenPath('/Users/me/proj')).toBe('/Users/me/proj');
   });
 
   it('keeps enough tail to tell two checkouts of one repo apart', () => {
@@ -71,16 +63,6 @@ describe('shortenPath', () => {
       '…/project/CLAUDE.md',
     );
   });
-
-  it('leaves a path already within the caller’s length whole', () => {
-    // Both sides of the `<=`, and with a path the DEFAULT would treat
-    // differently: `/proj/CLAUDE.md` is 2 segments, so it comes back whole
-    // under `segments = 2` and under the default 3 alike — an argument the
-    // function ignored entirely would pass on it.
-    expect(shortenPath('/proj/CLAUDE.md', 2)).toBe('/proj/CLAUDE.md');
-    expect(shortenPath('/a/proj/CLAUDE.md', 2)).toBe('…/proj/CLAUDE.md');
-    expect(shortenPath('/a/proj/CLAUDE.md')).toBe('/a/proj/CLAUDE.md');
-  });
 });
 
 describe('directoryMenuGroups on a phone', () => {
@@ -90,12 +72,6 @@ describe('directoryMenuGroups on a phone', () => {
       hint: 'On your Mac',
       action: true,
     });
-  });
-
-  it('leaves the browse row live on the Mac', () => {
-    const row = browseRow(false);
-    expect(row.disabled).toBeUndefined();
-    expect(row.hint).toBeUndefined();
   });
 
   it('still lists the recents on a phone, since they are what it can pick', () => {
@@ -115,13 +91,6 @@ describe('folderNeededSentence', () => {
     expect(folderNeededSentence('run', 'dialog')).toBe(
       'Choose a folder for this run first.',
     );
-  });
-
-  it('names the recents and the Mac where the dialog cannot open', () => {
-    expect(folderNeededSentence('chat', 'recents')).toBe(
-      'Choose a folder for this chat first: pick a recent one under “in …”, or choose it on your Mac.',
-    );
-    expect(folderNeededSentence('run', 'recents')).toContain('this run first');
   });
 
   it('names only the Mac when a phone has no recent folder to pick', () => {

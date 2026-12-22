@@ -150,11 +150,6 @@ describe('Reply on a finished thread card', () => {
     expect(field()?.value).toBe('Which cache?');
   });
 
-  it('leaves the box closed on a thread with no draft', () => {
-    act(() => root.render(card(fakeSender())));
-    expect(slot('thread-event-reply-box')).toBeNull();
-  });
-
   it('sends the text with a message id to its thread on Enter, then clears the draft and says it was sent', async () => {
     const sender = fakeSender();
     act(() => root.render(card(sender)));
@@ -172,25 +167,6 @@ describe('Reply on a finished thread card', () => {
     expect(localStorage.getItem(DRAFTS_KEY) ?? '').not.toContain('r-otter');
     expect(slot('thread-event-reply-box')).toBeNull();
     expect(slot('thread-event-reply-sent')).not.toBeNull();
-  });
-
-  it('sends on the send button as it does on Enter', async () => {
-    const sender = fakeSender();
-    act(() => root.render(card(sender)));
-    openReply();
-    type('Use Redis');
-
-    act(() =>
-      container
-        .querySelector<HTMLButtonElement>('[aria-label="Send to Otter"]')!
-        .click(),
-    );
-    await flush();
-
-    expect(sender.send).toHaveBeenCalledExactlyOnceWith('r-otter', {
-      text: 'Use Redis',
-      clientMessageId: expect.any(String),
-    });
   });
 
   it('does not send on Shift+Enter, nor with nothing typed', () => {

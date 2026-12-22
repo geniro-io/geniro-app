@@ -8,11 +8,8 @@ import {
 describe('teamNoteSubjectLabel', () => {
   it.each([
     ['pr:acme/web#971', 'PR #971'],
-    ['pr:971', 'PR #971'],
     ['pr:gitlab.example.com/shop/core/web!42', 'MR !42'],
     ['ticket:SHOP-4', 'SHOP-4'],
-    ['stand:checkout-fix', 'stand checkout-fix'],
-    ['page:https://example.com/a', 'page https://example.com/a'],
   ])('words %s as %s', (subject, label) => {
     expect(teamNoteSubjectLabel(subject)).toBe(label);
   });

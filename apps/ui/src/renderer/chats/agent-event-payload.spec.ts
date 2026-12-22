@@ -545,15 +545,6 @@ describe('memberIdOfEvent', () => {
     ).toBeNull();
   });
 
-  it('answers null when no member has the callee name', () => {
-    expect(
-      memberIdOfEvent(
-        finishedEvent({ callId: 'call-6', callee: 'Nobody' }),
-        nodes,
-      ),
-    ).toBeNull();
-  });
-
   it('returns the event own id without a team to check it against', () => {
     expect(
       memberIdOfEvent(

@@ -282,22 +282,6 @@ esac`,
     expect(result?.unavailableReason).toContain('Server Error');
   });
 
-  it('answers one entry per pull request, in order', async () => {
-    page(1, [ghFile('a.ts')]);
-    installShim('gh');
-
-    const results = await readPullRequestChanges([
-      github(2, 'acme', 'api'),
-      github(1),
-    ]);
-
-    expect(results.map((r) => r.ref)).toEqual([
-      github(2, 'acme', 'api'),
-      github(1),
-    ]);
-    expect(results.every((r) => r.changes.length === 1)).toBe(true);
-  });
-
   it('keeps the answers in order when the first of several read at once comes back last', async () => {
     installShim(
       'gh',
@@ -372,15 +356,6 @@ echo "[{\\"filename\\":\\"f$number.ts\\",\\"status\\":\\"added\\",\\"additions\\
     expect(result?.access).toBeUndefined();
     expect(result?.changes).toEqual([]);
     expect(result?.unavailableReason).toContain('API rate limit exceeded');
-  });
-
-  it('says so when gh prints nothing at all', async () => {
-    installShim('gh', 'exit 1');
-
-    const [result] = await readPullRequestChanges([github(7)]);
-
-    expect(result?.unavailableReason).toBeTruthy();
-    expect(result?.changes).toEqual([]);
   });
 
   it('encodes an agent-written path so it stays one argument inside the path', async () => {

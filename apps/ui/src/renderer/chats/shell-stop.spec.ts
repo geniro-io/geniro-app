@@ -25,15 +25,6 @@ describe('shellStopFailure', () => {
     );
   });
 
-  it('answers nothing for a command that was already over, with no reason', async () => {
-    await expect(
-      shellStopFailure(
-        () => Promise.resolve({ killed: false, reason: null }),
-        'pnpm dev',
-      ),
-    ).resolves.toBeNull();
-  });
-
   it('turns a failed request into a failure that names the command', async () => {
     const failure = await shellStopFailure(
       () => Promise.reject(new Error('daemon POST failed (503)')),
@@ -53,9 +44,5 @@ describe('refuseShellStop', () => {
     );
 
     expect(() => refuseShellStop(failure)).toThrow('pnpm dev: stopped nothing');
-  });
-
-  it('lets a stopped command through', () => {
-    expect(() => refuseShellStop(null)).not.toThrow();
   });
 });

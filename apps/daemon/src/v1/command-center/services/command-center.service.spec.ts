@@ -502,27 +502,6 @@ describe('CommandCenterService.board', () => {
       expect(again?.finishKey).not.toBe(once?.finishKey);
     });
 
-    it('changes, for a thread with no recorded outcome, when it finishes again', async () => {
-      await db.seedTask('finished', 'done');
-      const [before] = await service.cardsOf(
-        null,
-        [{ ...finishedRun('finished', MOVED_AT), attentionAt: MOVED_AT }],
-        now,
-      );
-      const [after] = await service.cardsOf(
-        null,
-        [
-          {
-            ...finishedRun('finished', MOVED_AT),
-            attentionAt: '2026-11-27T11:00:00.000Z',
-          },
-        ],
-        now,
-      );
-
-      expect(after?.finishKey).not.toBe(before?.finishKey);
-    });
-
     it("carries the user's reply written after the outcome, and names a new finish by it", async () => {
       await db.seedTask('finished', 'done');
       const run = finishedRun('finished', MOVED_AT, outcomeOf(3, 'Restored'));

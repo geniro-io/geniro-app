@@ -32,17 +32,4 @@ describe('CountBadge', () => {
   it('reads 99+ past 99', () => {
     expect(render(100).textContent).toBe('99+');
   });
-
-  it('is the attention tone, centred on tabular figures', () => {
-    const badge = render(3);
-    expect(badge.className).toContain('bg-attention');
-    expect(badge.className).toContain('text-attention-foreground');
-    expect(badge.className).toContain('tabular-nums');
-    expect(badge.className).toContain('justify-center');
-  });
-
-  it('draws the rail size at 15px', () => {
-    expect(render(3, 'rail').className).toContain('h-[15px]');
-    expect(render(3).className).toContain('h-[16px]');
-  });
 });

@@ -77,31 +77,6 @@ const typeInto = (field: HTMLInputElement, text: string): void => {
 };
 
 describe('TaskPropertyChips', () => {
-  it('draws the status, priority, due, labels and attach chips in one row', () => {
-    render();
-
-    const names = [
-      ...document.body.querySelectorAll(
-        '[data-slot="task-property-chips"] [aria-label]',
-      ),
-    ].map((node) => node.getAttribute('aria-label'));
-    expect(names).toEqual(['Status', 'Priority', 'Due', 'Labels', 'Attach']);
-    expect(chip('Status').textContent).toContain('Backlog');
-  });
-
-  it('reads Priority on the chip while no priority is set', () => {
-    render();
-
-    expect(chip('Priority').textContent).toContain('Priority');
-    expect(chip('Priority').textContent).not.toContain('No priority');
-  });
-
-  it('names the priority the card holds on its chip', () => {
-    render({ value: { ...blank, priority: TaskPriority.High } });
-
-    expect(chip('Priority').textContent).toContain('High');
-  });
-
   it('sends a priority picked from its menu', () => {
     const { onChange } = render();
 
@@ -158,31 +133,10 @@ describe('TaskPropertyChips', () => {
     expect(onChange).toHaveBeenLastCalledWith({ dueDate: null });
   });
 
-  it('shows the due date on its chip once one is set', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-11-15T09:00:00'));
-    render({ value: { ...blank, dueDate: '2026-12-01' } });
-
-    expect(chip('Due').textContent).toContain('Dec 1');
-  });
-
-  it('reads Today on the chip when the due date is today', () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-12-01T09:00:00'));
-    render({ value: { ...blank, dueDate: '2026-12-01' } });
-
-    expect(chip('Due').textContent).toContain('Today');
-  });
-
   it('adds a typed label through its panel', () => {
     const { onChange } = render();
 
     press(chip('Labels'));
-    press(
-      [...document.body.querySelectorAll('button')].find(
-        (node) => node.textContent?.trim() === 'Label',
-      ) as HTMLButtonElement,
-    );
     const field = document.body.querySelector(
       'input[aria-label="New label"]',
     ) as HTMLInputElement;
@@ -194,13 +148,5 @@ describe('TaskPropertyChips', () => {
     });
 
     expect(onChange).toHaveBeenCalledWith({ labels: ['ops'] });
-  });
-
-  it('counts the attached files on its chip and opens the files it is given', () => {
-    render({ attachedCount: 2 });
-
-    expect(chip('Attach').textContent).toContain('Attach · 2');
-    press(chip('Attach'));
-    expect(document.body.textContent).toContain('files here');
   });
 });

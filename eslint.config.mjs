@@ -19,14 +19,16 @@ const config = defineConfig([
   ]),
   { languageOptions: { globals: globals.node } },
   pluginJs.configs.recommended,
-  // Base TypeScript rules (non-type-aware).
+  // Base TypeScript rules. The type-aware ones run in oxlint (.oxlintrc.json).
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{ts,tsx}'],
     languageOptions: {
+      // tsconfig.json sets both. Without them consistent-type-imports turns the
+      // imports Nest injects into type imports, which breaks injection.
       parserOptions: {
-        projectService: true,
-        tsconfigRootDir: import.meta.dirname,
+        emitDecoratorMetadata: true,
+        experimentalDecorators: true,
       },
     },
   },
@@ -55,24 +57,6 @@ const config = defineConfig([
         { fixStyle: 'separate-type-imports' },
       ],
       '@typescript-eslint/no-confusing-non-null-assertion': 'error',
-      '@typescript-eslint/no-floating-promises': 'error',
-      '@typescript-eslint/no-misused-promises': 'error',
-      '@typescript-eslint/no-unnecessary-type-assertion': 'error',
-      '@typescript-eslint/no-unsafe-argument': 'error',
-      '@typescript-eslint/no-unsafe-call': 'error',
-      '@typescript-eslint/no-unsafe-return': 'error',
-      '@typescript-eslint/only-throw-error': 'error',
-      '@typescript-eslint/switch-exhaustiveness-check': [
-        'error',
-        {
-          allowDefaultCaseForExhaustiveSwitch: true,
-          considerDefaultExhaustiveForUnions: true,
-        },
-      ],
-      '@typescript-eslint/unbound-method': 'error',
-      '@typescript-eslint/use-unknown-in-catch-callback-variable': 'error',
-      '@typescript-eslint/no-unsafe-assignment': 'error',
-      '@typescript-eslint/no-unsafe-member-access': 'error',
       '@typescript-eslint/no-require-imports': 'error',
       '@typescript-eslint/no-unsafe-function-type': 'error',
       '@typescript-eslint/no-empty-object-type': 'off',
@@ -214,11 +198,6 @@ const config = defineConfig([
     rules: {
       // Tests frequently consume intentionally-untyped fixtures and API responses.
       '@typescript-eslint/no-explicit-any': 'off',
-      '@typescript-eslint/no-unsafe-argument': 'off',
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-      '@typescript-eslint/no-unsafe-member-access': 'off',
-      '@typescript-eslint/only-throw-error': 'off',
-      '@typescript-eslint/unbound-method': 'off',
     },
   },
 ]);

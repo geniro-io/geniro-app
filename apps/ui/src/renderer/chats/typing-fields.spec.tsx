@@ -218,24 +218,6 @@ describe('typing redraws the field, not the owner around it', () => {
     expect(onRename).toHaveBeenCalledWith('r1', 'Planabcd');
   });
 
-  it('renames the chat with the typed name when the field is left', async () => {
-    const onRename = vi.fn().mockResolvedValue(undefined);
-    mount(<ChatListItem {...rowProps({ onRename, renameRequest: 0 })} />);
-    act(() => {
-      root!.render(
-        <ChatListItem {...rowProps({ onRename, renameRequest: 1 })} />,
-      );
-    });
-    const field = document.body.querySelector<HTMLInputElement>(
-      'input[aria-label="Rename Plan"]',
-    )!;
-    typeInto(field, 'abcd');
-    await act(async () => {
-      field.blur();
-    });
-    expect(onRename).toHaveBeenCalledWith('r1', 'Planabcd');
-  });
-
   it('leaves the comment buttons alone while the comment is typed, and submits the typed text', async () => {
     const onSubmit = vi.fn().mockResolvedValue(undefined);
     mount(

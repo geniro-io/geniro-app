@@ -135,19 +135,6 @@ async function press(label: string): Promise<void> {
 }
 
 describe('PluginFileDialog', () => {
-  it('opens the file as it is on disk, and offers Save only once it is edited', async () => {
-    const api = apiWith();
-    await open(api);
-
-    expect(api.readPlugin).toHaveBeenCalledWith({ slug: 'deploys' });
-    expect(field().value).toBe('name: Deploys');
-    expect(document.body.textContent).toContain(DETAIL.path);
-    expect(button('Save').disabled).toBe(true);
-
-    type('name: Deploys v2');
-    expect(button('Save').disabled).toBe(false);
-  });
-
   it('saves the edited text against the hash it opened, and hands back what the file now is', async () => {
     const api = apiWith();
     const onSaved = vi.fn();

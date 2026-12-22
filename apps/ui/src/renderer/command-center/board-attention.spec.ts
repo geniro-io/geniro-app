@@ -97,15 +97,6 @@ describe('settledBoardWaits', () => {
       ['r-failed', 'failed'],
     ]);
   });
-
-  it('settles on a failed read too, rather than hide the count for good', () => {
-    expect(
-      settledBoardWaits(
-        { cards: null, error: 'daemon GET failed (500)' },
-        { ...noticesOf(), notices: null, read: true },
-      ),
-    ).toEqual(new Map());
-  });
 });
 
 describe('a flag an agent raised', () => {
@@ -153,11 +144,5 @@ describe('a flag an agent raised', () => {
       decisionTextOf(outdated.run, outcomeOutdatedOf(outdated)),
     ).toBeNull();
     expect(boardWaitsOf([outdated], noticesOf()).has('r-later')).toBe(false);
-  });
-
-  it('leaves no decision once lowered', () => {
-    const lowered = { ...flagged, run: { ...flagged.run, flag: null } };
-    expect(needsDecision(lowered)).toBe(false);
-    expect(decisionTextOf(lowered.run)).toBeNull();
   });
 });

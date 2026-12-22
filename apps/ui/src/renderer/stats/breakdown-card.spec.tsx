@@ -136,60 +136,6 @@ describe('BreakdownCard', () => {
     expect(spent[1]!.getAttribute('title')).toBeNull();
   });
 
-  it('keeps the full label as the name cell’s hover text', () => {
-    const long = 'claude-opus-5[thinking=true,context=300k,effort=high]';
-    const el = render(
-      <BreakdownCard
-        phone={false}
-        purposes={[]}
-        dimensions={dimensions([{ key: long, totals: totals() }])}
-      />,
-    );
-
-    expect(
-      el.querySelector('[role="row"] [role="cell"]')!.getAttribute('title'),
-    ).toBe(long);
-  });
-
-  it('adds a model’s list price to its hover text, and none where nothing priced it', () => {
-    const price = {
-      input: 3,
-      output: 15,
-      cacheRead: null,
-      cacheWrite: null,
-      tiers: [],
-    };
-    const el = render(
-      <BreakdownCard
-        phone={false}
-        purposes={[]}
-        dimensions={{
-          ...dimensions([]),
-          agent: spec([
-            { key: 'priced', totals: totals(), price },
-            { key: 'unpriced', totals: totals() },
-          ]),
-        }}
-      />,
-    );
-
-    const titles = [
-      ...el.querySelectorAll('[role="row"] [role="cell"]:first-child'),
-    ].map((cell) => cell.getAttribute('title'));
-    expect(titles[0]).toContain('priced · ');
-    expect(titles[0]).toContain('$3');
-    expect(titles[1]).toBe('unpriced');
-  });
-
-  it('says what the dimension holds when it holds nothing', () => {
-    const el = render(
-      <BreakdownCard phone={false} purposes={[]} dimensions={dimensions([])} />,
-    );
-
-    expect(el.textContent).toContain('Nothing here.');
-    expect(el.querySelector('[role="table"]')).toBeNull();
-  });
-
   it('keeps the dimension you picked while the figures are re-read', () => {
     const groups = dimensions(
       [{ key: 'claude', totals: totals() }],

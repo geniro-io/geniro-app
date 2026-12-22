@@ -48,6 +48,7 @@ import {
 import { readCommandsChanged } from './claude-commands.utils';
 import { claudePermissionOptions } from './claude-permission-options.utils';
 import { claudeCardQuestions } from './claude-question.utils';
+import { readClaudeStartRefusal } from './claude-start-refusal.utils';
 import {
   claudeTaskEventFromToolResult,
   claudeTaskEventFromToolUse,
@@ -1318,12 +1319,17 @@ function mapClaudeLine(
         // NOT — probed on 2.1.234, a failed line carries `"is_error":true`
         // beside `"subtype":"success"`, so the fallback below used to append
         // the word `success` to a failure sentence.
-        const code = asString(root.terminal_reason) ?? asString(root.subtype);
+        const refusal = readClaudeStartRefusal(root);
+        const code =
+          refusal?.code ??
+          asString(root.terminal_reason) ??
+          asString(root.subtype);
         const detail = errorDetail({
           code,
           httpStatus: asNumber(root.api_error_status),
           sessionId: asString(root.session_id),
           durationMs: asNumber(root.duration_ms),
+          cliMessage: refusal?.cliMessage,
         });
         // A turn the CLI ABORTED did not fail, and this CLI says so itself —
         // see {@link CLAUDE_ABORTED_TERMINAL_REASONS} for the two predicates
@@ -1344,6 +1350,7 @@ function mapClaudeLine(
           {
             type: 'error',
             message:
+              refusal?.message ??
               asString(root.result) ??
               asString(root.error) ??
               (aborted
@@ -1353,6 +1360,9 @@ function mapClaudeLine(
                   : `${CLAUDE_RUN_FAILED_MESSAGE} (${code})`),
             ...(detail ? { detail } : {}),
             ...(continuation ? { continuation: true } : {}),
+            ...(refusal?.startRefused
+              ? { startRefused: refusal.startRefused }
+              : {}),
             ...(describesNoWork(usage, null, null) ? {} : { usage }),
           },
         ];

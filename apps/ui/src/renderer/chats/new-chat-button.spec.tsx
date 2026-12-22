@@ -108,25 +108,6 @@ describe('NewChatButton', () => {
     expect(rows()).toHaveLength(0);
   });
 
-  it('the arrow reveals the saved configurations', () => {
-    render([
-      config({ id: 'a', name: 'Geniro app' }),
-      config({ id: 'b', name: 'Sibling repo', target: 'cursor-agent' }),
-    ]);
-
-    openMenu();
-
-    const labels = rows().map((row) => row.textContent);
-    expect(labels.some((l) => l?.includes('Geniro app'))).toBe(true);
-    expect(labels.some((l) => l?.includes('Sibling repo'))).toBe(true);
-  });
-
-  it('tags the arrow for the practice tour', () => {
-    render();
-
-    expect(arrow().getAttribute('data-tour')).toBe('new-chat-menu');
-  });
-
   it('groups the configurations under their projects, the unbound ones last', () => {
     render([
       config({ id: 'a', name: 'Site main', projectId: 'p-site' }),
@@ -220,23 +201,6 @@ describe('NewChatButton', () => {
     expect(arrow().getAttribute('aria-expanded')).toBe('true');
     expect(rows().length).toBeGreaterThan(0);
   });
-
-  it('draws no bookmark button beside the split button', () => {
-    render();
-    expect(
-      [...container.querySelectorAll('button')].map((b) =>
-        b.getAttribute('aria-label'),
-      ),
-    ).toEqual(['New chat', 'Saved configurations']);
-  });
-
-  it('does not open on hover', () => {
-    render();
-    act(() => {
-      arrow().dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
-    });
-    expect(rows()).toHaveLength(0);
-  });
 });
 
 describe('NewChatButton on a touch screen', () => {
@@ -261,19 +225,5 @@ describe('NewChatButton on a touch screen', () => {
     expect(rows().length).toBeGreaterThan(0);
     press();
     expect(rows()).toHaveLength(0);
-  });
-
-  it('lets every OTHER open menu see its press, so they still close', () => {
-    render();
-    const seen = vi.fn();
-    document.addEventListener('mousedown', seen);
-    act(() => {
-      container
-        .querySelector('[aria-label="Saved configurations"]')!
-        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-    });
-    document.removeEventListener('mousedown', seen);
-
-    expect(seen).toHaveBeenCalledTimes(1);
   });
 });

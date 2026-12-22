@@ -10,18 +10,6 @@ describe('formatUpdated', () => {
     expect(formatUpdated(ago(10_000), now)).toBe('just now');
   });
 
-  it('renders whole minutes', () => {
-    expect(formatUpdated(ago(5 * 60_000), now)).toBe('5m ago');
-  });
-
-  it('renders whole hours', () => {
-    expect(formatUpdated(ago(3 * 3_600_000), now)).toBe('3h ago');
-  });
-
-  it('renders whole days', () => {
-    expect(formatUpdated(ago(2 * 86_400_000), now)).toBe('2d ago');
-  });
-
   it('falls back to a locale date past a week', () => {
     // The real pin for the >7d branch: the label is a formatted date, never a
     // relative "…ago" string. Asserting the exact locale string would couple

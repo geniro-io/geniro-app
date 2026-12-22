@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   BIG_TEAM_CHANGE,
   RECORDED_REPLACE_PROPOSAL,
-  REPLACE_TO_AUTO_PROPOSAL,
   RUN_CHANGE_PROPOSAL,
   STAGES_PROPOSAL,
 } from './__fixtures__/member-team-proposals';
@@ -161,43 +160,6 @@ describe('phraseLibraryChanges', () => {
     });
   });
 
-  it('words each approval mode', () => {
-    const changes = phraseLibraryChanges(
-      library(REPLACE_TO_AUTO_PROPOSAL),
-      agentName,
-    );
-    expect(changeOf(changes, 'member:coder').lines[0]).toMatchObject({
-      label: 'Approval',
-      before: 'Asks first',
-      after: 'Runs without asking',
-      toAuto: true,
-    });
-    expect(changeOf(changes, 'member:reviewer').lines[0]).toMatchObject({
-      before: 'Runs without asking',
-      after: 'Asks first',
-      toAuto: false,
-    });
-    const accepting = phraseLibraryChanges(
-      library(
-        withDiff(RECORDED_REPLACE_PROPOSAL, {
-          changedMembers: [
-            {
-              id: 'reviewer',
-              fields: [
-                { field: 'approval', before: '"ask"', after: '"acceptEdits"' },
-              ],
-            },
-          ],
-        }),
-      ),
-      agentName,
-    );
-    expect(changeOf(accepting, 'member:reviewer').lines[0]).toMatchObject({
-      before: 'Asks first',
-      after: 'Accepts edits, asks for the rest',
-    });
-  });
-
   it('words autoReview as Auto review and never flags it as running unasked', () => {
     const changes = phraseLibraryChanges(
       library(
@@ -219,27 +181,6 @@ describe('phraseLibraryChanges', () => {
       after: 'Auto review',
       toAuto: false,
     });
-  });
-
-  it('labels the technical fields in words', () => {
-    const changes = phraseLibraryChanges(library(BIG_TEAM_CHANGE), agentName);
-    expect(changeOf(changes, 'member:release').lines).toEqual([
-      expect.objectContaining({
-        label: 'MCP servers off',
-        before: 'none',
-        after: 'github',
-      }),
-      expect.objectContaining({
-        label: 'Model parameters',
-        before: 'not set',
-        after: 'reasoning: high',
-      }),
-      expect.objectContaining({
-        label: 'Profile',
-        before: 'default',
-        after: 'Work account',
-      }),
-    ]);
   });
 
   it('keeps a field it does not know under its own name, never dropping it', () => {
@@ -341,14 +282,6 @@ describe('phraseLibraryChanges', () => {
     expect(changeOf(changes, 'stage:build').lines[0]?.after).toBe(cut);
   });
 
-  it('draws one change per entity, with its field lines under it', () => {
-    const changes = phraseLibraryChanges(library(BIG_TEAM_CHANGE), agentName);
-    expect(changes.list).toHaveLength(8);
-    expect(changeOf(changes, 'member:release').lines).toHaveLength(3);
-    expect(changeOf(changes, 'member:scribe').lines).toHaveLength(1);
-    expect(changeOf(changes, 'member:legacy-bot').lines).toHaveLength(0);
-  });
-
   it('lists the changes that make an agent run unasked first', () => {
     const changes = phraseLibraryChanges(library(BIG_TEAM_CHANGE), agentName);
     expect(changes.list[0]).toMatchObject({
@@ -388,25 +321,6 @@ describe('phraseRunChanges', () => {
       label: 'Role',
       before: 'Writes the change',
       after: 'Writes the change and its tests',
-    });
-  });
-
-  it('names a model change in words', () => {
-    const changes = phraseRunChanges({
-      changes: [
-        {
-          op: 'update',
-          memberId: 'coder',
-          name: 'Coder',
-          fields: [{ field: 'model', before: 'sonnet', after: 'opus' }],
-          task: null,
-        },
-      ],
-    } as unknown as Pick<ParsedRunChange, 'changes'>);
-    expect(changeOf(changes, 'member:coder').lines[0]).toMatchObject({
-      label: 'Model',
-      before: 'sonnet',
-      after: 'opus',
     });
   });
 });

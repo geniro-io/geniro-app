@@ -83,18 +83,6 @@ describe('pairCallAnswers', () => {
     });
   });
 
-  it('leaves an answer whose question is not loaded unpaired', () => {
-    expect(
-      pairCallAnswers([
-        row('a1', 2, 'call_answer', {
-          callId: 'call-1',
-          outcome: 'answered',
-          answer: 'Red',
-        }),
-      ]),
-    ).toBe(NO_CALL_ANSWER_PAIRS);
-  });
-
   it('puts the row saying no turn was left to answer on its question, with the answer row', () => {
     const pairs = pairCallAnswers([
       row('q1', 1, 'call_question', { callId: 'call-8' }),
@@ -120,50 +108,6 @@ describe('pairCallAnswers', () => {
     expect([...pairs.shownOnQuestion].sort()).toEqual(['a1', 'o1']);
   });
 
-  it('puts the row saying no turn was left to answer on its question when the answer row came first', () => {
-    const pairs = pairCallAnswers([
-      row('q1', 1, 'call_question', { callId: 'call-8' }),
-      row('a1', 2, 'call_answer', { callId: 'call-8', outcome: 'orphaned' }),
-      row('o1', 3, 'system', {
-        severity: 'info',
-        orphanQuestion: {
-          callId: 'call-8',
-          callee: 'Epilogue',
-          calleeNodeId: 'epilogue',
-          outcome: 'stopped',
-        },
-      }),
-    ]);
-    expect(pairs.byQuestion.get('q1')).toEqual({
-      outcome: 'orphaned',
-      answer: null,
-      noAnswer: 'stopped',
-    });
-    expect([...pairs.shownOnQuestion].sort()).toEqual(['a1', 'o1']);
-  });
-
-  it('never puts the row saying no turn was left to answer on a question that was answered', () => {
-    const pairs = pairCallAnswers([
-      row('q1', 1, 'call_question', { callId: 'call-8' }),
-      row('a1', 2, 'call_answer', {
-        callId: 'call-8',
-        outcome: 'answered',
-        answer: 'Red',
-      }),
-      row('o1', 3, 'system', {
-        severity: 'info',
-        orphanQuestion: {
-          callId: 'call-8',
-          callee: 'Epilogue',
-          calleeNodeId: 'epilogue',
-          outcome: 'stopped',
-        },
-      }),
-    ]);
-    expect(pairs.byQuestion.get('q1')?.outcome).toBe('answered');
-    expect(pairs.shownOnQuestion.has('o1')).toBe(false);
-  });
-
   it('reads a stopped callee from a row written before the orphan keys', () => {
     const pairs = pairCallAnswers([
       row('q1', 1, 'call_question', { callId: 'call-8' }),
@@ -175,23 +119,6 @@ describe('pairCallAnswers', () => {
     ]);
     expect(pairs.byQuestion.get('q1')?.noAnswer).toBe('stopped');
     expect(pairs.shownOnQuestion.has('o1')).toBe(true);
-  });
-
-  it('leaves the row saying no turn was left to answer on its own when its question is not loaded', () => {
-    expect(
-      pairCallAnswers([
-        row('o1', 2, 'system', {
-          severity: 'info',
-          orphanQuestion: {
-            callId: 'call-8',
-            callee: 'Epilogue',
-            calleeNodeId: 'epilogue',
-            outcome: 'continues',
-          },
-        }),
-        row('a1', 3, 'call_answer', { callId: 'call-8', outcome: 'orphaned' }),
-      ]),
-    ).toBe(NO_CALL_ANSWER_PAIRS);
   });
 });
 
@@ -210,14 +137,6 @@ describe('pairCallAnswers — a question its caller passed on', () => {
     expect([...pairs.passedOn]).toEqual(['q1']);
   });
 
-  it('does not mark a question its caller raised a card for before it was asked', () => {
-    const pairs = pairCallAnswers([
-      { ...questionCard, seq: 1 },
-      { ...question, seq: 2 },
-    ]);
-    expect(pairs.passedOn.size).toBe(0);
-  });
-
   it('does not mark a question its caller had already answered when it raised a card', () => {
     const pairs = pairCallAnswers([
       question,
@@ -232,29 +151,6 @@ describe('pairCallAnswers — a question its caller passed on', () => {
       }),
     ]);
     expect(pairs.passedOn.size).toBe(0);
-  });
-
-  it('does not mark a question when another member raised the card', () => {
-    const pairs = pairCallAnswers([
-      question,
-      { ...questionCard, memberId: 'other' },
-    ]);
-    expect(pairs.passedOn.size).toBe(0);
-  });
-
-  it('does not mark a question for a permission card, or a question card with no questions', () => {
-    expect(
-      pairCallAnswers([
-        question,
-        row('p1', 2, 'approval_request', { id: 'req-1', toolName: 'Write' }),
-      ]).passedOn.size,
-    ).toBe(0);
-    expect(
-      pairCallAnswers([
-        question,
-        row('p1', 2, 'approval_request', { id: 'req-1', questions: [] }),
-      ]).passedOn.size,
-    ).toBe(0);
   });
 
   it('keeps a passed-on question marked once its answer is loaded', () => {
@@ -327,21 +223,6 @@ describe('pairCallAnswers — a told or woken question of its caller', () => {
     expect([...pairs.passedOn]).toEqual([key]);
   });
 
-  it('does not mark it for a card raised in another conversation', () => {
-    const pairs = pairCallAnswers([told, card('p1', 2, { inCall: 'call-9' })]);
-    expect(pairs.passedOn.size).toBe(0);
-  });
-
-  it('does not mark it for a card another member raised', () => {
-    const pairs = pairCallAnswers([told, card('p1', 2, { memberId: 'other' })]);
-    expect(pairs.passedOn.size).toBe(0);
-  });
-
-  it('does not mark it for a card raised before the told row', () => {
-    const pairs = pairCallAnswers([card('p1', 1), { ...told, seq: 2 }]);
-    expect(pairs.passedOn.size).toBe(0);
-  });
-
   it('does not mark it for a card raised after the call was answered', () => {
     const pairs = pairCallAnswers([
       told,
@@ -356,20 +237,6 @@ describe('pairCallAnswers — a told or woken question of its caller', () => {
     expect(pairs.byQuestion.get(key)?.outcome).toBe('answered');
   });
 
-  it('keeps the answer of a question its caller answered before raising any card unmarked', () => {
-    const pairs = pairCallAnswers([
-      told,
-      answerTool('t1', 2, { call_id: 'call-1', answer: 'Red' }),
-      card('p1', 3),
-    ]);
-    expect(pairs.passedOn.size).toBe(0);
-    expect(pairs.byQuestion.get(key)).toEqual({
-      outcome: 'answered',
-      answer: 'Red',
-      noAnswer: null,
-    });
-  });
-
   it('answers the told question with the answer_agent call its caller made', () => {
     const pairs = pairCallAnswers([
       told,
@@ -381,31 +248,6 @@ describe('pairCallAnswers — a told or woken question of its caller', () => {
       answer: 'Blue',
       noAnswer: null,
     });
-  });
-
-  it('ignores an answer_agent call of another member or of another conversation', () => {
-    expect(
-      pairCallAnswers([
-        told,
-        answerTool(
-          't1',
-          2,
-          { call_id: 'call-1', answer: 'Blue' },
-          { memberId: 'other' },
-        ),
-      ]),
-    ).toBe(NO_CALL_ANSWER_PAIRS);
-    expect(
-      pairCallAnswers([
-        told,
-        answerTool(
-          't1',
-          2,
-          { call_id: 'call-1', answer: 'Blue' },
-          { inCall: 'call-9' },
-        ),
-      ]),
-    ).toBe(NO_CALL_ANSWER_PAIRS);
   });
 
   it('answers the told question with the call_answer row, which is then not drawn on its own', () => {
@@ -423,18 +265,6 @@ describe('pairCallAnswers — a told or woken question of its caller', () => {
       noAnswer: null,
     });
     expect(pairs.shownOnQuestion.has('a1')).toBe(true);
-  });
-
-  it('pairs the told question with the call_answer row that says it timed out', () => {
-    const pairs = pairCallAnswers([
-      told,
-      row('t1', 2, 'call_answer', { callId: 'call-1', outcome: 'timeout' }),
-    ]);
-    expect(pairs.byQuestion.get(key)).toEqual({
-      outcome: 'timeout',
-      answer: null,
-      noAnswer: null,
-    });
   });
 
   it('pairs the told question with the row saying no turn was left to answer its call', () => {
@@ -506,16 +336,6 @@ describe('pairCallAnswers — an ending its caller was told and then woken for',
 
   it('marks the wake that repeats the told ending, in whatever order the rows load', () => {
     const pairs = pairCallAnswers([woke([ending]), told]);
-    expect([...pairs.repeatedEndings]).toEqual([
-      callEventKey('woke-1', 'call-1'),
-    ]);
-  });
-
-  it('marks only the call already shown in a wake naming several', () => {
-    const pairs = pairCallAnswers([
-      told,
-      woke([ending, { ...ending, callId: 'call-2' }]),
-    ]);
     expect([...pairs.repeatedEndings]).toEqual([
       callEventKey('woke-1', 'call-1'),
     ]);

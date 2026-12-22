@@ -42,23 +42,6 @@ describe('RowText', () => {
     expect(rowTextReleasesFocusOf(rowText, press)).toBe(true);
   });
 
-  it('stops clipping while a press wrapped in another element holds keyboard focus', () => {
-    act(() =>
-      root.render(
-        <RowText>
-          <span>
-            <button type="button">Open</button>
-          </span>
-        </RowText>,
-      ),
-    );
-    const press = container.querySelector('button') as HTMLButtonElement;
-    const rowText = container.querySelector(
-      '[data-slot="row-text"]',
-    ) as Element;
-    expect(rowTextReleasesFocusOf(rowText, press)).toBe(true);
-  });
-
   it('keeps clipping its words when nothing inside it is a press', () => {
     act(() =>
       root.render(

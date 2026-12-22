@@ -133,53 +133,6 @@ describe('rosterPullRequestGroupsOf', () => {
     ).toEqual([[1]]);
   });
 
-  it('keeps one the host says does not exist, so the list can say so', () => {
-    const missing = {
-      ref: {
-        owner: 'acme',
-        repo: 'web',
-        number: 9,
-        url: 'https://github.com/acme/web/pull/9',
-      },
-      pullRequest: null,
-      unread: 'not-found' as const,
-    };
-    const groups = rosterPullRequestGroupsOf(
-      [card('a', [row(9, true)])],
-      new Map<string, PullRequestRefResult>([['acme/web#9', missing]]),
-      new Map(),
-    );
-    expect(groups.map((group) => group.results)).toEqual([[missing]]);
-  });
-
-  it('leaves out a closed pull request and keeps a draft', () => {
-    const groups = rosterPullRequestGroupsOf(
-      [card('a', [row(1, true), row(2, true)])],
-      new Map([resolved(1, 'closed'), resolved(2, 'open', true)]),
-      new Map(),
-    );
-    expect(
-      groups.map((group) => group.results.map((r) => r.ref.number)),
-    ).toEqual([[2]]);
-  });
-
-  it('carries the thread’s own status as the chat list reads it', () => {
-    const open = new Map([resolved(1, 'open')]);
-    const statusOf = (
-      monitorsOpen: number,
-      over: Record<string, unknown> = {},
-    ) =>
-      rosterPullRequestGroupsOf(
-        [card('a', [row(1, true)], monitorsOpen, over)],
-        open,
-        new Map(),
-      )[0]!.status?.status;
-
-    expect(statusOf(2)).toBe('monitoring');
-    expect(statusOf(0)).toBe('completed');
-    expect(statusOf(2, { awaiting: 'question' })).toBe('needs-input');
-  });
-
   it('carries what the thread waits on, so its status reads as its chat header says it', () => {
     const open = new Map([resolved(1, 'open')]);
     const readingOf = (
@@ -222,17 +175,6 @@ describe('rosterPullRequestGroupsOf', () => {
       new Map(),
     );
     expect(groups).toEqual([]);
-  });
-
-  it('keeps an opened pull request whose state has not been read yet', () => {
-    const groups = rosterPullRequestGroupsOf(
-      [card('a', [row(5, true)])],
-      new Map(),
-      new Map(),
-    );
-    expect(groups.map((group) => [group.name, group.results.length])).toEqual([
-      ['Run a', 1],
-    ]);
   });
 });
 

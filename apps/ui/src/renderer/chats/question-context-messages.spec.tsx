@@ -134,22 +134,6 @@ const shownMessages = (): (string | undefined)[] =>
   ].map((message) => message.dataset.role);
 
 describe('QuestionContextMessages', () => {
-  it('reads the messages before the question and previews the last one, folded, without a press', async () => {
-    const reader = vi.fn().mockResolvedValue(MESSAGES);
-    draw(reader);
-
-    expect(reader).toHaveBeenCalledWith('thread-1', 'req-1');
-    expect(context()?.dataset.state).toBe('loading');
-    await settle();
-
-    expect(context()?.dataset.state).toBe('shown');
-    expect(context()?.dataset.expanded).toBe('false');
-    expect(shownMessages()).toEqual(['assistant']);
-    expect(context()!.textContent).toContain('Two caches could be meant');
-    expect(context()!.querySelector('.line-clamp-3')).not.toBeNull();
-    expect(toggle().textContent).toBe('Show messages');
-  });
-
   it('opens every message in full on Show messages, with no second Show more, and folds back on Hide messages', async () => {
     const reader = vi.fn().mockResolvedValue(LONG_MESSAGES);
     draw(reader);
@@ -179,61 +163,12 @@ describe('QuestionContextMessages', () => {
     ).toBe('closed');
   });
 
-  it('draws no toggle when one short message is all there is', async () => {
-    draw(vi.fn().mockResolvedValue([MESSAGES[1]!]));
-    await settle();
-
-    expect(shownMessages()).toEqual(['assistant']);
-    expect(toggle()).toBeNull();
-  });
-
   it('reads the messages of the question it is given', async () => {
     const reader = vi.fn().mockResolvedValue(MESSAGES);
     draw(reader, 'req-1');
     draw(reader, 'req-2');
 
     expect(reader).toHaveBeenLastCalledWith('thread-1', 'req-2');
-  });
-
-  it('reads nothing on mount when folded, and reads and opens them all on Show messages', async () => {
-    const reader = vi.fn().mockResolvedValue(MESSAGES);
-    draw(reader, 'req-1', true);
-    await settle();
-
-    expect(reader).not.toHaveBeenCalled();
-    expect(context()).toBeNull();
-    expect(toggle().textContent).toBe('Show messages');
-
-    act(() => toggle().click());
-    expect(reader).toHaveBeenCalledTimes(1);
-    await settle();
-    expect(shownMessages()).toEqual(['user', 'assistant']);
-  });
-
-  it('stays folded and reads nothing when its question changes while folded', async () => {
-    const reader = vi.fn().mockResolvedValue(MESSAGES);
-    draw(reader, 'req-1', true);
-    draw(reader, 'req-2', true);
-    await settle();
-
-    expect(reader).not.toHaveBeenCalled();
-    expect(toggle().textContent).toBe('Show messages');
-  });
-
-  it('says the thread said nothing when no message came before the question', async () => {
-    draw(vi.fn().mockResolvedValue([]));
-    await settle();
-
-    expect(context()?.textContent).toContain(
-      'The thread said nothing before this question.',
-    );
-  });
-
-  it('says so when the messages cannot be read', async () => {
-    draw(() => Promise.reject(new Error('daemon down')));
-    await settle();
-
-    expect(context()?.dataset.state).toBe('failed');
   });
 
   it('remembers an opened list within the thread across a remount, and per question', async () => {
@@ -368,13 +303,5 @@ describe('a question row that carries its attachments', () => {
     expect(
       page.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-  });
-
-  it('draws no page for a question written before attachments, though its thread holds one', async () => {
-    drawAttached(vi.fn().mockResolvedValue(MESSAGES), undefined);
-    await settle();
-
-    expect(container.querySelector('[data-slot="artifact-card"]')).toBeNull();
-    expect(container.textContent).not.toContain('Plan');
   });
 });

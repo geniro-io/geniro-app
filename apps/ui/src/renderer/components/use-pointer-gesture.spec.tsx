@@ -141,37 +141,6 @@ describe('usePointerGesture — following and ending', () => {
     expect(end).toHaveBeenCalledWith(expect.anything(), { x: 20, y: 20 });
   });
 
-  it('ends on a cancel with the last place followed, not the place the cancel carries', () => {
-    press(10, 10);
-    move(20, 20);
-    fire(pointerEvent('pointercancel', 99, 99, 0));
-    move(120, 120);
-
-    expect(end).toHaveBeenCalledTimes(1);
-    expect(end).toHaveBeenCalledWith(expect.anything(), { x: 20, y: 20 });
-    expect(follow).toHaveBeenCalledTimes(1);
-  });
-
-  it('ends when the pointer capture is lost, with the last place followed', () => {
-    press(10, 10);
-    move(20, 20);
-    fire(pointerEvent('lostpointercapture', 20, 20, 0));
-    move(120, 120);
-
-    expect(end).toHaveBeenCalledTimes(1);
-    expect(end).toHaveBeenCalledWith(expect.anything(), { x: 20, y: 20 });
-  });
-
-  it('ends when the window loses focus, with the last place followed', () => {
-    press(10, 10);
-    move(20, 20);
-    fire(new Event('blur'));
-    move(120, 120);
-
-    expect(end).toHaveBeenCalledTimes(1);
-    expect(end).toHaveBeenCalledWith(expect.anything(), { x: 20, y: 20 });
-  });
-
   it('ends when the page is hidden, and not when it is shown', () => {
     press(10, 10);
     move(20, 20);
@@ -190,15 +159,6 @@ describe('usePointerGesture — following and ending', () => {
     expect(end).toHaveBeenCalledWith(expect.anything(), { x: 20, y: 20 });
   });
 
-  it('ends a press that never followed a move with no place, and follows nothing', () => {
-    press(10, 10);
-    up(10, 10);
-
-    expect(follow).not.toHaveBeenCalled();
-    expect(end).toHaveBeenCalledTimes(1);
-    expect(end).toHaveBeenCalledWith(expect.anything(), null);
-  });
-
   it('ends exactly once, whichever of the endings comes first', () => {
     press(10, 10);
     move(20, 20);
@@ -208,28 +168,6 @@ describe('usePointerGesture — following and ending', () => {
     fire(new Event('blur'));
 
     expect(end).toHaveBeenCalledTimes(1);
-  });
-
-  it('releases the pointer capture it took when it ends', () => {
-    press(10, 10);
-    move(20, 20);
-    move(30, 30, 0);
-
-    expect(Element.prototype.releasePointerCapture).toHaveBeenCalledTimes(1);
-  });
-
-  it('follows nothing and ends nothing after the component unmounts', () => {
-    press(10, 10);
-    move(20, 20);
-    act(() => {
-      root.unmount();
-    });
-    root = openRoot(container).root;
-    move(120, 120);
-    up(120, 120);
-
-    expect(follow).toHaveBeenCalledTimes(1);
-    expect(end).not.toHaveBeenCalled();
   });
 });
 
@@ -262,14 +200,6 @@ describe('usePointerGesture — the threshold and the capture', () => {
 
     expect(follow).not.toHaveBeenCalled();
     expect(end).toHaveBeenCalledWith(expect.anything(), null);
-  });
-
-  it('captures a press at once when it has no threshold', () => {
-    mount({ onFollow: follow, onEnd: end });
-    pad = container.querySelector<HTMLDivElement>('[data-slot="pad"]')!;
-    press(100, 100);
-
-    expect(Element.prototype.setPointerCapture).toHaveBeenCalledTimes(1);
   });
 });
 

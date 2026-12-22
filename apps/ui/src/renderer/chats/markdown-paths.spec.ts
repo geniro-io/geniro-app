@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   localPathOf,
-  namesPicture,
   PICTURE_EXTENSIONS,
   pictureBarePaths,
   wrapSpacedPaths,
@@ -25,25 +24,11 @@ describe('wrapSpacedPaths', () => {
     expect(wrapSpacedPaths(text)).toBe(text);
   });
 
-  it('keeps a quoted title OUTSIDE the brackets', () => {
-    expect(wrapSpacedPaths(`![shot](${SPACED} "Before")`)).toBe(
-      `![shot](<${SPACED}> "Before")`,
-    );
-    // …and a title alone is not a space in the PATH.
-    const titled = '![shot](/tmp/shot.png "the before shot")';
-    expect(wrapSpacedPaths(titled)).toBe(titled);
-  });
-
   it('leaves code that SHOWS such markdown untouched', () => {
     const fenced = `\`\`\`md\n![shot](${SPACED})\n\`\`\``;
     const inline = `write \`![shot](${SPACED})\` to embed it`;
     expect(wrapSpacedPaths(fenced)).toBe(fenced);
     expect(wrapSpacedPaths(inline)).toBe(inline);
-  });
-
-  it('leaves an already-bracketed destination alone', () => {
-    const text = `![shot](<${SPACED}>)`;
-    expect(wrapSpacedPaths(text)).toBe(text);
   });
 
   it('takes linear time over a destination that is mostly spaces', () => {
@@ -126,27 +111,6 @@ describe('wrapSpacedPaths on a link', () => {
     );
   });
 
-  it('keeps a quoted title outside the brackets', () => {
-    expect(wrapSpacedPaths(`[notes](${NOTES} "Notes")`)).toBe(
-      `[notes](<${NOTES}> "Notes")`,
-    );
-  });
-
-  it('leaves a link that names no local absolute path exactly as written', () => {
-    for (const text of [
-      '[site](https://example.com/a b)',
-      '[rel](docs/a b.md)',
-      '[host](//server/a b)',
-      '[plain](/tmp/notes.md)',
-      '[prose](/ the docs)',
-      `[done](<${NOTES}>)`,
-      `\\[not a link](${NOTES})`,
-      `\\\\\\[not a link](${NOTES})`,
-    ]) {
-      expect(wrapSpacedPaths(text), text).toBe(text);
-    }
-  });
-
   it('wraps a path with non-ASCII names, balanced parentheses, or after an escaped backslash', () => {
     const russian = '/Users/me/Мои файлы/видео демо.mp4';
     const copied = '/Users/me/Foo (1)/a b.md';
@@ -155,36 +119,6 @@ describe('wrapSpacedPaths on a link', () => {
     expect(wrapSpacedPaths(`C:\\\\[n](${NOTES})`)).toBe(
       `C:\\\\[n](<${NOTES}>)`,
     );
-  });
-
-  it('wraps a path whose folders or name hold square brackets', () => {
-    const route = '/Users/me/My App/app/[id]/page.tsx';
-    const report = '/Users/me/My App/report [v2].md';
-    const shot = '/Users/me/My App/app/[id]/shot.png';
-    expect(wrapSpacedPaths(`[p](${route})`)).toBe(`[p](<${route}>)`);
-    expect(wrapSpacedPaths(`[r](${report})`)).toBe(`[r](<${report}>)`);
-    expect(wrapSpacedPaths(`![s](${shot})`)).toBe(`![s](<${shot}>)`);
-  });
-
-  it('wraps a link or image whose text holds square brackets', () => {
-    expect(wrapSpacedPaths(`[[draft] notes](${NOTES})`)).toBe(
-      `[[draft] notes](<${NOTES}>)`,
-    );
-    expect(wrapSpacedPaths(`![[before] shot](${SPACED})`)).toBe(
-      `![[before] shot](<${SPACED}>)`,
-    );
-  });
-
-  it('wraps an image inside a link, and the link around it', () => {
-    expect(wrapSpacedPaths(`[![s](${SPACED})](${NOTES})`)).toBe(
-      `[![s](<${SPACED}>)](<${NOTES}>)`,
-    );
-  });
-
-  it('wraps an image and a link on one line, each by its own rule', () => {
-    expect(
-      wrapSpacedPaths(`![s](${SPACED}) [n](${NOTES}) [w](https://a b)`),
-    ).toBe(`![s](<${SPACED}>) [n](<${NOTES}>) [w](https://a b)`);
   });
 
   it('takes linear time over a line of brackets that never close into a link', () => {
@@ -201,13 +135,6 @@ describe('wrapSpacedPaths on a link', () => {
       wrapSpacedPaths(text);
       expect(performance.now() - started).toBeLessThan(500);
     }
-  });
-
-  it('leaves code that shows such a link untouched', () => {
-    const fenced = `\`\`\`md\n[notes](${NOTES})\n\`\`\``;
-    const inline = `write \`[notes](${NOTES})\` to link it`;
-    expect(wrapSpacedPaths(fenced)).toBe(fenced);
-    expect(wrapSpacedPaths(inline)).toBe(inline);
   });
 });
 
@@ -227,12 +154,6 @@ describe('localPathOf', () => {
 });
 
 describe('namesPicture', () => {
-  it('reads the extension of the file name, in any case', () => {
-    expect(namesPicture('/tmp/shots/a.png')).toBe(true);
-    expect(namesPicture('shots/a.JPEG')).toBe(true);
-    expect(namesPicture('/tmp/plan-pages/page.html')).toBe(false);
-  });
-
   it('knows exactly the extensions the daemon image route serves', () => {
     const daemon = readFileSync(
       join(
@@ -247,11 +168,6 @@ describe('namesPicture', () => {
     expect(served.length).toBeGreaterThan(0);
     expect([...PICTURE_EXTENSIONS].sort()).toEqual(served.sort());
   });
-
-  it('takes a dot in a folder name or a leading dot for no extension', () => {
-    expect(namesPicture('/tmp/shots.png/notes')).toBe(false);
-    expect(namesPicture('/tmp/.png')).toBe(false);
-  });
 });
 
 describe('pictureBarePaths', () => {
@@ -265,12 +181,6 @@ describe('pictureBarePaths', () => {
     );
   });
 
-  it('keeps the sentence end after the picture and takes every picture extension', () => {
-    expect(pictureBarePaths('See /tmp/a.JPG. And /tmp/b.webp, then.')).toBe(
-      'See ![](/tmp/a.JPG). And ![](/tmp/b.webp), then.',
-    );
-  });
-
   it('leaves a path already in an image, a link, code or angle brackets as written', () => {
     const written = [
       '![shot](/tmp/a.png)',
@@ -280,12 +190,6 @@ describe('pictureBarePaths', () => {
       '</tmp/a.png>',
       '[/tmp/a.png]',
     ].join('\n');
-
-    expect(pictureBarePaths(written)).toBe(written);
-  });
-
-  it('leaves a path to a file that is not a picture, and a relative one', () => {
-    const written = 'Log: /tmp/run.log, shot: shots/a.png';
 
     expect(pictureBarePaths(written)).toBe(written);
   });

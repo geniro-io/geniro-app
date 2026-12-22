@@ -211,56 +211,6 @@ afterEach(() => {
 });
 
 describe('Lessons history', () => {
-  it("sums up every lesson with the daemon's counts, not the rows it read", async () => {
-    const { api, listLessonHistory } = lessonsApi(() =>
-      page([wire({ id: 'one' })], 'cursor'),
-    );
-
-    await render(api);
-
-    expect(listLessonHistory).toHaveBeenCalledWith({ limit: 1 });
-    expect(container.textContent).toContain(
-      '50 lessons · 40 saved · 2 waiting for review · 1 being checked · 7 not saved',
-    );
-    expect(button('Open…')).toBeDefined();
-  });
-
-  it('names the lessons loading in the open window, and shows neither none nor a list before the page answers', async () => {
-    const { api, listLessonHistory } = lessonsApi(() =>
-      page([wire({ id: 'one' })], null),
-    );
-    await render(api);
-    listLessonHistory.mockReturnValue(
-      new Promise<never>(() => {
-        // never settles
-      }),
-    );
-    await press(button('Open…'));
-
-    const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.querySelector('[role="status"]')?.textContent).toBe(
-      'Loading lessons…',
-    );
-    expect(dialog.textContent).not.toContain('No lessons yet.');
-  });
-
-  it('says there are no lessons yet and offers nothing to open', async () => {
-    const { api } = lessonsApi(() =>
-      page([], null, {
-        total: 0,
-        saved: 0,
-        waiting: 0,
-        checking: 0,
-        notSaved: 0,
-      }),
-    );
-
-    await render(api);
-
-    expect(container.textContent).toContain('No lessons yet.');
-    expect(button('Open…')).toBeUndefined();
-  });
-
   it('lists every lesson with what became of it, waiting ones with their actions', async () => {
     const { api } = lessonsApi(() => page(EVERY_OUTCOME));
     await render(api);

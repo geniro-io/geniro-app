@@ -52,6 +52,6 @@ export class ReadCommandCenterTool extends BaseMcpTool {
     const answer = await this.ops.read(runId);
     return 'error' in answer
       ? this.text(answer.error, true)
-      : this.text(readCommandCenterResultText(answer));
+      : this.noteThenJson(readCommandCenterResultText(answer));
   }
 }

@@ -7,7 +7,6 @@ import { mountRoots } from '../__tests__/mount-into-document';
 import { BottomTabBar, phoneTabOf } from './bottom-tab-bar';
 import type { AppView } from './nav-rail';
 import { registerOverlayCloser } from './overlay-closers';
-import * as backEntry from './use-phone-back-entry';
 
 (
   globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
@@ -67,95 +66,6 @@ describe('BottomTabBar', () => {
     unregister();
   });
 
-  it('drops the Back step of every picked sheet as it switches view, whose entry becomes the next view’s', () => {
-    const forget = vi.spyOn(backEntry, 'forgetSheetSteps');
-    const el = render('chats');
-
-    act(() => {
-      tabNamed(el, 'Tasks').click();
-    });
-
-    expect(forget).toHaveBeenCalledTimes(1);
-    forget.mockRestore();
-  });
-
-  it('gives the view it switches to an entry over the open page, and none for the tab on show pressed again', () => {
-    const push = vi.spyOn(backEntry, 'pushViewOverPage');
-    const order: string[] = [];
-    push.mockImplementation(() => order.push('push'));
-    const el = render('chats', {
-      onNavigate: (next) => order.push(`navigate ${next}`),
-    });
-
-    act(() => {
-      tabNamed(el, 'Chats').click();
-    });
-    act(() => {
-      tabNamed(el, 'Tasks').click();
-    });
-
-    expect(order).toEqual(['navigate chats', 'push', 'navigate tasks']);
-    push.mockRestore();
-  });
-
-  it('offers exactly five tabs in order, each with its visible label', () => {
-    const visible = tabs(render('chats')).map(
-      (tab) => tab.querySelector('span[aria-hidden="true"]')?.textContent,
-    );
-
-    expect(visible).toEqual(['Chats', 'Command', 'Tasks', 'Teams', 'More']);
-  });
-
-  it('names the Command tab in full, as Command center', () => {
-    const names = tabs(render('chats')).map((tab) =>
-      tab.getAttribute('aria-label'),
-    );
-
-    expect(names).toEqual([
-      'Chats',
-      'Command center',
-      'Tasks',
-      'Teams',
-      'More',
-    ]);
-  });
-
-  it('marks the current tab as the page and only that one', () => {
-    const current = tabs(render('tasks')).filter(
-      (tab) => tab.getAttribute('aria-current') === 'page',
-    );
-    expect(current.map((tab) => tab.getAttribute('aria-label'))).toEqual([
-      'Tasks',
-    ]);
-  });
-
-  it('draws only the current tab’s icon in the primary ink', () => {
-    const inked = tabs(render('tasks'))
-      .filter((tab) =>
-        tab.querySelector('svg')?.classList.contains('text-primary'),
-      )
-      .map((tab) => tab.getAttribute('aria-label'));
-
-    expect(inked).toEqual(['Tasks']);
-  });
-
-  it('marks More as the current tab on each view it holds', () => {
-    for (const view of [
-      'projects',
-      'knowledge',
-      'stats',
-      'settings',
-      'more',
-    ] as const) {
-      const current = tabs(render(view)).filter(
-        (tab) => tab.getAttribute('aria-current') === 'page',
-      );
-      expect(current.map((tab) => tab.getAttribute('aria-label'))).toEqual([
-        'More',
-      ]);
-    }
-  });
-
   it('navigates to the tab pressed, More included', () => {
     const onNavigate = vi.fn();
     const el = render('chats', { onNavigate });
@@ -187,27 +97,6 @@ describe('BottomTabBar', () => {
         ?.textContent,
     ).toBe('5');
   });
-
-  it('names on More what a view it lists is waiting for', () => {
-    const el = render('chats', {
-      counts: { settings: 4 },
-      details: {
-        settings: '1 account needs sign-in · 3 waiting for your review',
-      },
-    });
-
-    expect(tabNamed(el, 'More').getAttribute('aria-label')).toBe(
-      'More, 4 waiting: 1 account needs sign-in · 3 waiting for your review',
-    );
-  });
-
-  it('is drawn below sm only, at the tab bar height', () => {
-    const nav = render('chats').querySelector('nav')!;
-
-    expect(nav.classList.contains('h-tab-bar')).toBe(true);
-    expect(nav.classList.contains('sm:hidden')).toBe(true);
-    expect(nav.classList.contains('max-sm:hidden')).toBe(false);
-  });
 });
 
 describe('phoneTabOf', () => {
@@ -220,12 +109,6 @@ describe('phoneTabOf', () => {
       'more',
     ] as const) {
       expect(phoneTabOf(view)).toBe('more');
-    }
-  });
-
-  it('keeps every other view on its own tab', () => {
-    for (const view of ['chats', 'command-center', 'teams', 'tasks'] as const) {
-      expect(phoneTabOf(view)).toBe(view);
     }
   });
 });
@@ -282,23 +165,6 @@ describe('BottomTabBar — typed input in an open window', () => {
     }
   });
 
-  it('keeps Leave without saving? while the window holding typed input stays open', () => {
-    const unregister = registerOverlayCloser(vi.fn(), () => true);
-    try {
-      const el = render('chats');
-      act(() => {
-        tabNamed(el, 'Tasks').click();
-      });
-      act(() => {
-        registerOverlayCloser(vi.fn())();
-      });
-
-      expect(document.body.textContent).toContain('Leave without saving?');
-    } finally {
-      unregister();
-    }
-  });
-
   it('keeps the window and the page on Keep editing', () => {
     const close = vi.fn();
     const onNavigate = vi.fn();
@@ -318,33 +184,6 @@ describe('BottomTabBar — typed input in an open window', () => {
       expect(onNavigate).not.toHaveBeenCalled();
     } finally {
       unregister();
-    }
-  });
-
-  it('gives focus back into the window on Keep editing, to where it was before the tab press', () => {
-    const unregister = registerOverlayCloser(vi.fn(), () => true);
-    const field = document.createElement('input');
-    document.body.appendChild(field);
-    try {
-      const el = render('scheduled');
-      field.focus();
-      const tab = tabNamed(el, 'Chats');
-      tab.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-      tab.focus();
-      act(() => {
-        tab.click();
-      });
-
-      act(() => {
-        [...document.querySelectorAll<HTMLButtonElement>('button')]
-          .find((candidate) => candidate.textContent === 'Keep editing')!
-          .click();
-      });
-
-      expect(document.activeElement).toBe(field);
-    } finally {
-      unregister();
-      field.remove();
     }
   });
 

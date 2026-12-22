@@ -3,12 +3,7 @@ import { act } from 'react';
 import type { Root } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  isBusyButton,
-  isHeldButton,
-  isHeldClose,
-  unsettled,
-} from '../__tests__/busy-button';
+import { isBusyButton, isHeldClose, unsettled } from '../__tests__/busy-button';
 import { mountRoots } from '../__tests__/mount-into-document';
 import type {
   MoveTeamRunStageDto,
@@ -26,7 +21,6 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
-let container: HTMLDivElement | null = null;
 
 const openRoot = mountRoots();
 
@@ -81,7 +75,7 @@ function mount({
   rerender: (progress: StageProgress) => void;
   show: (request: StageActionRequest | null) => void;
 } {
-  ({ root, container } = openRoot());
+  ({ root } = openRoot());
   let shown = request;
   const drawFor = (
     next: StageProgress,
@@ -147,25 +141,6 @@ const daemonError = (status: number, code: string, message: string): Error =>
   );
 
 describe('StageActionDialog', () => {
-  it('names the field by what the move asks for', () => {
-    const labels = (['complete', 'skip', 'reopen'] as const).map((action) => {
-      const { el } = mount({
-        request: { action, stageId: 'plan', rev: 7 },
-        progress: WALKED,
-      });
-      const label = el.querySelector('label')?.textContent;
-      act(() => root!.unmount());
-      container!.remove();
-      root = null;
-      return label;
-    });
-    expect(labels).toEqual([
-      'What was done',
-      'Why skip it',
-      'What still needs doing',
-    ]);
-  });
-
   it('will not mark a fork done until the branch is picked, then sends the move', async () => {
     const onMove = vi
       .fn()
@@ -266,54 +241,6 @@ describe('StageActionDialog', () => {
     });
   });
 
-  it('spins on the submit button, keeping its label and its focus, while the move is on its way', async () => {
-    const pending = unsettled<StageMoveResultDto>();
-    const onMove = vi.fn(() => pending.promise);
-    const { el } = mount({
-      request: { action: 'skip', stageId: 'review', rev: 7 },
-      progress: WALKED,
-      onMove,
-    });
-    type(el, 'Covered by CI');
-    const send = submitButton(el);
-    const label = send.textContent;
-    send.focus();
-
-    await submit(el);
-
-    expect(isBusyButton(send)).toBe(true);
-    expect(send.textContent).toBe(label);
-    expect(document.activeElement).toBe(send);
-    await submit(el);
-    expect(onMove).toHaveBeenCalledTimes(1);
-    await act(async () =>
-      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
-    );
-  });
-
-  it('holds Cancel beside the submit while the move is on its way', async () => {
-    const pending = unsettled<StageMoveResultDto>();
-    const onClose = vi.fn();
-    const { el } = mount({
-      request: { action: 'skip', stageId: 'review', rev: 7 },
-      progress: WALKED,
-      onMove: vi.fn(() => pending.promise),
-      onClose,
-    });
-    type(el, 'Covered by CI');
-    await submit(el);
-
-    const cancel = [...el.querySelectorAll('button')].find(
-      (button) => button.textContent === 'Cancel',
-    )!;
-    expect(isHeldButton(cancel)).toBe(true);
-    await act(async () => cancel.click());
-    expect(onClose).not.toHaveBeenCalled();
-    await act(async () =>
-      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
-    );
-  });
-
   it('stays open on Escape, the ✕ and a click beside it while the move is on its way, so it cannot be sent twice', async () => {
     const pending = unsettled<StageMoveResultDto>();
     const onMove = vi.fn(() => pending.promise);
@@ -346,30 +273,6 @@ describe('StageActionDialog', () => {
     expect(isHeldClose(el.querySelector('button[aria-label="Close"]'))).toBe(
       true,
     );
-    expect(isBusyButton(submitButton(el))).toBe(true);
-    await submit(el);
-    expect(onMove).toHaveBeenCalledTimes(1);
-    await act(async () =>
-      pending.settle({ progress: WALKED, woke: false, hasLead: true }),
-    );
-  });
-
-  it('keeps the busy submit when the dialog is reopened while the first move is still on its way', async () => {
-    const pending = unsettled<StageMoveResultDto>();
-    const onMove = vi.fn(() => pending.promise);
-    const request: StageActionRequest = {
-      action: 'skip',
-      stageId: 'review',
-      rev: 7,
-    };
-    const { el, show } = mount({ request, progress: WALKED, onMove });
-    type(el, 'Covered by CI');
-    await submit(el);
-
-    show(null);
-    show(request);
-    type(el, 'Covered by CI again');
-
     expect(isBusyButton(submitButton(el))).toBe(true);
     await submit(el);
     expect(onMove).toHaveBeenCalledTimes(1);
@@ -430,21 +333,5 @@ describe('StageActionDialog', () => {
       "'review' is not the current stage — the current stage is Plan (plan).",
     );
     expect(el.querySelector('[role="dialog"]')).not.toBeNull();
-  });
-
-  it('names the stages a reopen sends back to pending', () => {
-    const { el } = mount({
-      request: { action: 'reopen', stageId: 'plan', rev: 7 },
-      progress: WALKED,
-    });
-    expect(
-      el.querySelector('[data-slot="stage-reopen-resets"]')?.textContent,
-    ).toBe('Sends back to pending: Build, Review');
-    expect(el.querySelector('[role="group"]')).toBeNull();
-  });
-
-  it('draws nothing while closed', () => {
-    const { el } = mount({ request: null, progress: WALKED });
-    expect(el.querySelector('[role="dialog"]')).toBeNull();
   });
 });

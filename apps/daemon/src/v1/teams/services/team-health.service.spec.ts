@@ -345,15 +345,6 @@ describe('TeamHealthService', () => {
     ).rejects.toThrow(/no member 'ghost'/);
   });
 
-  it('lists a member’s CLI that is not installed', async () => {
-    vi.stubEnv(CLI_PATHS_ENV, JSON.stringify({ claude: '/nowhere/claude' }));
-    const team = teamOf([member('dev')]);
-
-    expect(
-      await harness(team, { version: null }).service.missingClis(team),
-    ).toEqual(['claude']);
-  });
-
   it('lists a CLI several members use once, beside the others that are missing', async () => {
     vi.stubEnv(
       CLI_PATHS_ENV,

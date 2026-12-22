@@ -50,8 +50,8 @@ request from your fork.
    pnpm full-check
    ```
 
-   `full-check` runs `lint:fix`, while CI runs `lint` without fixing, so commit
-   any fixes it made.
+   It checks without fixing anything. When lint fails, run `pnpm lint:fix` and
+   commit what it changed.
 
 5. Open the pull request against `develop` and describe what changed and why.
    Every merge into `develop` ships as a beta; `main` gets it with the next
@@ -66,9 +66,8 @@ it starts. A pull request is merged once CI passes and it has been reviewed.
 - **Commit messages and PR titles are [conventional](https://www.conventionalcommits.org/)**
   — `type(scope): subject`, e.g. `fix(ui): keep the composer focused after send`.
   A git hook checks commit messages, and `pnpm commit` will walk you through
-  one. Pull requests should be squash-merged, so the PR title becomes the
-  commit on `main` and decides the next release version; a merge commit makes
-  semantic-release read the branch's own commit messages instead.
+  one. Pull requests are squash-merged into `develop`, so the PR title becomes
+  the commit there and decides the next release version.
 - **Never commit with `--no-verify`.** The hooks are part of the checks.
 - **Tests** live next to the code as `*.spec.ts(x)`. A change in behaviour
   comes with a test that fails without it.

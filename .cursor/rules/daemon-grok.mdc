@@ -29,6 +29,6 @@ alwaysApply: false
 
 The recorded exception to "prove the effect first" (`agent-adapters.md`): no turn could run on the team's account. Re-check each item once an account can run a turn; a figure found wrong is fixed then.
 
-- From the docs, NOT confirmed: approval posture (`_meta.yoloMode`, `_meta.autoMode`), `reasoning_effort`, `/compact`, instructions through `_meta.rules`, `session/list` and `session/load`, tokens from `_meta.usage`, spend from `grok usage <session-id>`, plan limits from `grok usage --json`, sub-agent blocks from `spawn_subagent`, a background command's end waking grok's agent.
+- From the docs, NOT confirmed: approval posture (`_meta.yoloMode`, `_meta.autoMode`), `reasoning_effort`, `/compact`, instructions through `_meta.rules`, `session/list` and `session/load`, tokens from `_meta.usage`, spend from `grok usage <session-id>`, plan limits from `grok usage --json`, sub-agent blocks from `spawn_subagent`, a background command's end waking grok's agent, that a `/always-approve` inside a message is not run, that the other built-ins change no approval.
 - Not built, the docs describe no source: a sub-agent's inner steps, the context breakdown, grok's own question card, a window or auto-compaction control, a list price.
 - `autoReview` is a one-way door in team YAML: `ApprovalModeSchema` only widens, so no later release may remove it.

@@ -8,7 +8,7 @@ alwaysApply: false
 
 ## The transcript is a window
 
-- A chat opens on its newest page (`Settings.historyPageSize`, capped at `REMOTE_HISTORY_PAGE` through the gateway) and pages older through `beforeSeq`. Anything that describes the whole thread, a call or an agent is read from the daemon, never folded from loaded `items` nor bounded by a capped listing (`daemon-stats.md`): run state, spend, worked time, tool counts, timeline, artifacts, task lists, shells, delegates, node liveness. The turn in flight is added on top (`withLiveCost`, `openTurns`).
+- A chat opens on its newest page (`Settings.historyPageSize`, capped at `REMOTE_HISTORY_PAGE` through the gateway) and pages older through `beforeSeq`. Anything that describes the whole thread, a call or an agent comes from the daemon (`daemon-stats.md` → _Whole-history figures_): run state, spend, worked time, tool counts, timeline, artifacts, task lists, shells, delegates, node liveness. The turn in flight is added on top (`withLiveCost`, `openTurns`).
 - A window is cut back by reading the newest page again (`renewWindow` → `replaceWindow`, one commit), never by trimming rows on the client. A reader who scrolled up is never swapped under.
 - The replay reads from the gap (`gapAfterRef`), which survives a second drop and a failed read; only the newest replay applies. Rows read back together join through `ingestAll`, never `ingest` per row, which copies the list each time.
 - A window that may lack the newest rows says so, with Retry, only in the one floating pill shared with Latest (`jump-to-latest.tsx`), hung from a zero-height row so it never resizes the transcript.
@@ -23,7 +23,7 @@ alwaysApply: false
 - A row is new only if it came while the reader was away from THIS thread on screen. The mark is per device (`chats/read-marks.ts`), moved forward only, and past what another device read since (`newFromOf`). The reader's own message, a compaction's rows and rows that only record where a turn or member stands are never news (`isNewToReader`).
 - Only an OPENING lands on the `New messages` line. Coming back moves nothing: the reader is exactly where they were, and nothing scrolls the transcript while they are away (`shownRef`).
 - A reader whom any row that came meanwhile left above the tail no longer follows it (2026-12-20).
-- Whenever the line appears or goes, the text under the reader stays where it was (`chats/reading-anchor.ts`); the line is never a scroll target nor an anchor. A line that stands never moves while the reader is on the thread.
+- Whenever the line appears or goes, the text under the reader stays where it was (`chats/reading-anchor.ts`); the line is never a scroll target nor an anchor. A line that stands never moves while the reader is on the thread; it goes once they have scrolled past it to the end.
 - A landing holds the line in place while the opening's rows are still being read and laid out (`use-new-messages-line.ts`: bounded by data, never by a timer); the reader's own touch, wheel, press or key, a jump, or leaving lets it go at once. It stays armed through a failed or offline catch-up, so what a Retry reads still lands.
 
 ## A team run's window is its OWN flow
@@ -36,7 +36,7 @@ alwaysApply: false
 
 - Anchors are kept apart from `items`, laid in only where the transcript is folded, never drawn as rows. Whatever replaces them calls `forget`. Live rows ask through `use-live-anchor-asks.ts`.
 - Never rebuild a call heuristically from its later rows: it draws ghost cards. A call row whose card is not in the fold is drawn nowhere (`isUnplacedCallRow`); only `UNCLAIMABLE_KINDS` stay in the flow.
-- `useRunState` has one read out at a time and re-reads on a structural row or a status announce, never on an activity phrase. The daemon decides what has ENDED: what the read says is over at or before its `throughSeq` is over (`durable-transcript.ts`).
+- `useRunState` has one read out at a time and re-reads on a structural row or a status announce, never on an activity phrase. The daemon decides what has ENDED: a shell, delegate or call that began at or before the read's `throughSeq` and that the read says is over, is over (`durable-transcript.ts`); a later one is the window's to judge.
 - A late script result that only joined a running turn is never drawn; one that opened a turn is a thin divider (user decision 2026-12-18; `late-result-divider.tsx`), and it counts as the turn resuming.
 - A daemon `info` notice with a `caption` is one quiet line; text the CLI wrote is never captioned.
 

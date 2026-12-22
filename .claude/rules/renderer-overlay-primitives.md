@@ -27,8 +27,8 @@ paths:
 ## Closing and focus
 
 - A press inside a frame never reaches this document: a panel with its own outside-press listener also calls `closeOnFrameFocus`. A press inside a modal opened above a panel counts as inside it (`modal-above.ts`).
-- A popover leaves focus where it was and gives it back on close. `focusInside` moves focus in only when a key opened it, and only for a panel whose first control merely edits; one whose first control commits, destroys or navigates leaves focus on the trigger. A new task's Labels menu takes focus only while no label is picked: with one, its first control is a chip's Remove. A new panel states which it is.
-- An overlay swallows the auto-repeat of the key that opened it (`swallowHeldKey`), so a held Enter never presses the control that took focus.
+- A popover leaves focus where it was and gives it back on close. `focusInside` (off by default: a hover-opened panel never takes focus) moves focus in only when a key opened it: the opener matches `:focus-visible` and the last input was a key, not a press (`pointerWasLastInput`; a control keeps `:focus-visible` after Escape gives focus back, so a later click on it is no key). It never takes focus the user moved elsewhere before the panel mounted. It is only for a panel whose first control merely edits; one whose first control commits, destroys or navigates leaves focus on the trigger. A new task's Labels menu takes focus only while no label is picked: with one, its first control is a chip's Remove. A new panel states which it is.
+- An overlay swallows the auto-repeat of the key that opened it (`swallowHeldKey`) until that key is released or another is pressed, never at another key's release (a chord's Shift), so a held Enter never presses the control that took focus.
 - Escape closes only the top layer. A control whose Escape means "abandon this edit" calls `preventDefault()` + `stopPropagation()`, or it closes the dialog under it and loses the draft.
 - A dialog gives focus back to its opener, else to the app's content. "Focus on nothing" is always read through `focusOnNothing`, never `document.body` alone.
 - A dialog is named by its title, or by `label` where the title holds more than its name.
@@ -42,6 +42,7 @@ paths:
 
 - A full-screen or `viewer` dialog and a bottom sheet each hold a browser history entry while open (`usePhoneBackEntry`): Back closes the top one, every other way out pops the entry, and `onClose` runs once.
 - During a hold, `HELD_BACKS` spare entries absorb the platform's Back (`usePhoneBackHold`); they are stepped back when the hold ends, unless the address changed. Never push an entry after a Back with no press since: a browser's own Back skips it, so the next one leaves the app.
+- A confirm about the open thread (Archive, Delete, Send now that stops sub-agents) is withdrawn when Back or ‹ leaves that thread, unless its request is already on its way.
 - A pick that closes a sheet leaves its entry in place (`passWhenClosed`): popping it would race whatever the pick opens.
 - Check a change here with a browser-initiated Back (`chrome.tabs.goBack`), never `history.back()` alone.
 - With no press at all a Back leaves the app, and no history entry can prevent it.

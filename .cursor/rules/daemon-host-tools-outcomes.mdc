@@ -10,14 +10,14 @@ These tools write or read only the run's own records and decide nothing, so `rec
 
 ## `record_outcome`
 
-- A thread outcome is an append-only `thread_outcome` row, the newest kept in `Run.threadOutcome`. One that repeats the newest writes nothing unless the repeat is news (`repeatIsNews`). A later user message or turn closes its `needs_you`, so the agent records again when what was decided changes.
+- A thread outcome is an append-only `thread_outcome` row, the newest kept in `Run.threadOutcome`. One that repeats the newest writes nothing unless the repeat is news (`repeatIsNews`). The user's later message, or a later turn of the thread's own flow that brought news (`newsTurnAfter`, never a quiet one) with no outcome recorded since, closes its `needs_you`; nothing does while a flag stands. So the agent records again when what was decided changes.
 - A `success` from the member that writes the goals is refused while a goal is open, naming each; geniro closes none itself. `partial`, `failed` and `abandoned` are never held.
 - Without one, the outcome is derived from the goals once none is open (`threadOutcomeOf`, `utils/run-goals.ts`, the only builder of the served outcome).
 - A pull-request call writes a `run_outcome` row; the newest per pull request is the outcome, compared with the ROWS, never the `Run.runOutcomes` column, whose write may have failed. Questions asked and the team slug are the daemon's, never the agent's.
 
 ## Which message answers
 
-- `answer` marks the message that answers the user, and the card shows exactly that one (user decision). The mark names a message by its place and is resolved when read (twin: `chats/answer-mark.ts`): a stopped or failed turn names none, and an earlier mark still stands.
+- `answer` marks the message that answers the user, and the card shows exactly that one (user decision). Only the thread's own flow has one: a mark from a conversation answering a call writes nothing and answers `in-call`, not an error. The mark names a message by its place and is resolved when read (twin: `chats/answer-mark.ts`): a stopped or failed turn names none, and an earlier mark still stands.
 - `ThreadAnswerService` is the ONE reading of what a thread answered, behind the board card, the Done row, the watched wake and every settle's `summary`. Never pick a thread's text anywhere else. A quiet stretch (a stage reminder, a signal after the work was declared done, bookkeeping tools) never takes the answer's place, earns no unread mark and no banner.
 
 ## `goals`

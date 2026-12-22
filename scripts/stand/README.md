@@ -20,14 +20,14 @@ node scripts/stand/stop.mjs <worktree> [--launch <id>] [--dry-run]
 - It lives under `$TMPDIR/geniro-stands/`, never the real one; `--profile` elsewhere is refused. Onboarding, the Geniro guide, the MCP migration offer and the practice offer are already put away.
 - Every process runs under its own HOME (`<profile>/home`), so the daemon and every agent CLI see only the MCP servers of that folder, never the Mac's. This hides config; it is no sandbox.
 - **No real agent starts by default.** A message, Move stage or Run now that a person presses starts the run's agent, and a team's lead starts its members, so `boot.mjs` pins every agent CLI to a stub that fails each turn with `Geniro stand: real agents are off`. `--real-agents` leaves them real, links the Mac's Keychain folder and codex login into the stand's home (writes through those links reach the real stores), and spends the user's own account: press nothing that sends a turn but a throwaway chat with a minimal message.
-- The daemon runs with `GENIRO_STAND=1`: it continues or wakes no run after a stop, the autopilot starts no card, no schedule fires by itself, no monitor is restored, and every run of a database it did not create is read-only. `--no-stand-mode` drops that, to check what a real profile does.
+- The daemon runs with `GENIRO_STAND=1`: it continues or wakes no run after a stop, the autopilot starts no card, no schedule fires by itself, no monitor is restored, and every run of a database it did not create is read-only. `--no-stand-mode` drops that, to check what a real profile does; the agent CLIs stay stubbed there too, or continued runs, the autopilot and schedules would start real agents by themselves.
 - Headless by default: no window, no Dock icon, no focus taken, yet the page paints and answers every `cdp.mjs` command. A packaged app (`--app`) ignores headless and never passes `GENIRO_STAND` to its daemon.
 
 ## The paired phone
 
 - It needs a stand booted with `--remote-access` and `--built` or `--app`: a dev stand's gateway answers the phone page 403.
 - Read the pairing code with `cdp.mjs <stand launch id> eval "window.geniro.getRemoteAccess().then(a => a.pairingCode)"`, then start every `cdp.mjs` call with the `drive` that `phone.mjs` printed.
-- Never start Chrome, Chromium or Chrome for Testing by hand, or from a script, without `BROWSER_KEYCHAIN_FLAGS` (`lib.mjs`, the one list): macOS then asks the user for their login Keychain ("Chromium Safe Storage").
+- A Chrome started by hand or from a script needs the two Keychain flags (root `AGENTS.md` → _A local stand_); `BROWSER_KEYCHAIN_FLAGS` in `lib.mjs` is their one list.
 
 ## Seeds
 

@@ -12,7 +12,7 @@ geniro's render and card tools. Layout and wiring: `mcp-tools.md`. Brokers live 
 
 - `HostSinkBroker`: the disposer is identity-checked (per entry) and `deliver` never throws. Keep both in the base only. Per-sink facts go in `register`'s options and leave with the sink; never keep a side set beside it.
 - A chat's tools that hold nothing of the turn stay registered past it (`ChatService.keepHostTools`), because the CLI opens a stretch by itself when a background command reports; a team's stay between passes. A card that parks on the user (`ask_user_question`, `propose_plan`, `propose_team`, `save_project_instructions`) dies with its turn. The monitor tools stay only where the call is put to the user first.
-- The lead alone gets chart, metrics, comparison, gallery and `notify_user` sinks, in its own conversation during its own turn (`registerLeadCardSinks`); other members get `show_artifact`, `show_ui` and the non-render tools.
+- No team member, the lead included, gets a chart, metrics, comparison or gallery sink. The lead alone, in its own conversation during its own turn (`registerLeadCardSinks`), gets `notify_user`, the goal writer and the card tools (`read_teams`, `propose_team`, `run_team`, `save_project_instructions`, `save_plugin`, the resource tools; user decision). Every member gets `show_artifact`, `show_ui` and the tools that write only the run's own records.
 - The tool result is a receipt; the row is the only copy of the payload.
 - A card is attributed to a delegate only when the turn is held, exactly one delegate is open and its launching call is known (`attributableDelegate`). Otherwise null; never guess.
 - Descriptions are audited as a set (`mcp-server.service.spec.ts`). A transcript row naming a tool geniro no longer serves renders as an ordinary row.
@@ -28,12 +28,12 @@ geniro's render and card tools. Layout and wiring: `mcp-tools.md`. Brokers live 
 ## `notify_user` and the flag
 
 - For a request only: the user must decide, check, try or do something, never because a monitor, server or command is still running. A flag is drawn as "Needs your decision" everywhere, so no informational flag may exist.
-- It writes one `user_flag` row and the run's standing flag (`Run.userFlag`), announced on `run_status`. Only the user's next message to the thread or the Inbox's Dismiss lowers it; a turn a monitor opens does not. It never moves the thread's column.
+- It writes one `user_flag` row and the run's standing flag (`Run.userFlag`), announced on `run_status`. The user's next message to the thread, the manager's `tell_threads` that reached it, or the Inbox's Dismiss lowers it; a turn a monitor opens does not. It never moves the thread's column.
 
 ## `show_ui` (A2UI v1.0, `utils/a2ui/`)
 
 - One call carries the messages for ONE surface, validated whole before anything is stored; a refusal names a JSON pointer and a reason, never a stack. The card is the `ui_surfaces` row, redrawn in place, and belongs to the member that drew it.
-- Media urls are literal strings, downloaded or copied and judged by bytes; the stored card names `geniro-media:<file>`. A Button `functionCall` other than `openUrl` is refused.
+- Media urls are literal strings, downloaded, or copied from the run's folder or the temp dirs only (`localMediaRoots`), and judged by bytes; the stored card names `geniro-media:<file>`. A Button `functionCall` other than `openUrl` is refused.
 - An obscured TextField's value is never stored: refused as a draft, registered as a secret and masked in a press's stored row. An agent's write to a pointer the user changed wins and is listed in `overriddenDrafts` (user decision).
 - A press sends the event as a user message: its words, the data-not-instructions line and a random-tag fence. A `geniroOneShot` button presses once. A member's card is pressed into its call while it runs, else to the lead.
 
@@ -48,8 +48,8 @@ geniro's render and card tools. Layout and wiring: `mcp-tools.md`. Brokers live 
 - **Components** (`utils/artifact-components.ts`; user decisions): a page is built from `<g-*>` tags, free HTML only inside `<g-custom>`, whose rules are scoped to it. A version older than the set is `legacy` and renders byte for byte as before (`formatFrom` in `meta.json`; an `edits` publish never sets it). The components' own words follow the page's `lang`.
 - The markup check (`utils/artifact-markup-check.ts`) never refuses (user decision: publish and warn): the receipt opens with the warnings; the user sees no mark. The description stays inside the 4096 characters classic claude keeps.
 - `<img>`, `<audio>`, `<video>` and `<source>` are read by the browser's own parser's rules (parse5): only an element built from the markup names a file to read. A page that ends inside such a tag, or nests past the depth limit, is refused. Files go through `openArtifactFile` and are judged by bytes before anything is written; one refused refuses the page.
-- `edits` + `base_version`: applied in order, all or nothing, to that version's source; a base that is not the latest is refused, checked again in the write's synchronous section. A picture named in a script string carries over from its stored copy, reading no file.
+- `edits` + `base_version`: applied in order, all or nothing, to that version's source; a base that is not the latest is refused, checked again in the write's synchronous section. So is the run's removal, after the media copy (the one await in a publish): a deleted run keeps no page. A picture named in a script string carries over from its stored copy, reading no file.
 - `preview: true` publishes nothing: the same checks and page, drawn once per theme in a hidden locked-down window (`main/artifact-preview.ts`) and scanned for unreadable text. The scan leaves what it cannot judge unscored and says so: a missed warning only fails to catch a bad page, a false one makes the agent rework a good one. A frame it cannot find fails the preview.
 - `share: true` shares AFTER the publish and never fails it; `shareForAgent` re-checks the switch itself, because a kept CLI can hold an older description.
 - Wide tables scroll inside their own box and long unbroken runs may break, both marked by the runtime as the page is served; never style the boxes around a table.
-- The page's answers and `data-geniro-open` ride the frame wrapper, never the page runtime (which ships in saved files), acted on only while the frame holds focus, `open-path` only on a fresh click. Answers are MERGED into `answers.json` by name, never written over a file it cannot read, and read by the agent with `artifact_answers`.
+- The page's answers and `data-geniro-open` ride the frame wrapper, never the page runtime (which ships in saved files), acted on as `ui-chats-cards.md` → _Artifacts_ and `network-constraints.md` item 3 say. Answers are MERGED into `answers.json` by name, never written over a file it cannot read, and read by the agent with `artifact_answers`.

@@ -30,10 +30,10 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Thread inspector (user decisions)
 
-- The one side panel of a thread: Agents / Timeline / Pull requests / Notes / Plugins, the last three only while they hold something. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it. Changes, context and processes popups live elsewhere (shelf chip, composer ring, header ⋯ menu).
+- The one side panel of a thread: Agents / Timeline / Pull requests / Notes / Plugins, with Pull requests and Plugins only while the thread has one. It never opens by itself, not even on an artifact, and only its own button and what lives only in it open it. Changes, context and processes popups live elsewhere (shelf chip, composer ring, header ⋯ menu).
 - It is always a column beside the thread, never a sheet over it: the chat list folds first, then a newer side pane replaces the older, then the thread gives up width. On a phone it is a full-screen page.
 - Reads are gated on their section being shown (`onProcessesShown`, `mcpOpen`), never on the inspector being open.
-- A plugin block's timer runs only while the block and the inspector are open and the window is visible; the Plugins tab stays mounted, hidden. A changed file never runs.
+- The Plugins tab stays mounted, hidden, so a block's timer goes on (`plugins.md` → _Renderer_).
 - The Timeline tab is the thread's one overview; there is no timeline popover. A team's notes count is one figure (`teamNoteCount`), never a list's length.
 
 ## Browser pane (`chats/browser/`)
@@ -62,7 +62,7 @@ A line marked (user decision) is not reopened without asking the user.
 
 ## Command center: threads
 
-- Every in-page way to a thread goes through `CommandCenter`'s `showThread`; from the manager's window through `showThreadFromWindow`. Only Go to thread, Open in Chats and the off-board toast leave the page. A thread is open in one place only.
+- Every in-page way to a thread goes through `CommandCenter`'s `showThread`; from the manager's window through `showThreadFromWindow`. The one exception (user decision): the graph corner's working-threads tile only points at its thread (`pointAtThread`: filter, pan, flash) and opens a card on a phone alone, with no other way to open one. Only Go to thread, Open in Chats and the off-board toast leave the page. A thread is open in one place only.
 - A thread opened on the graph turns its node into one card in its own place, any number at once; the card's chat is `Chats` with `hosted`, behind `memo`. On a phone it fills the pane, one at a time. A thread window (`thread-window.tsx`) is a desktop surface only; Escape closes the windows front first.
 - Bands come from `attentionOf` over `threadStateOf` (`ATTENTION_ORDER`): a question is caramel, never blocked; only a failure is crimson. A running thread never moves its card. An order, a pin or a block place the user set by dragging is kept per device until Reset layout.
 - Archiving always asks first and offers Undo, through the one `ThreadArchiveContext`; one archive control per card.
@@ -72,7 +72,7 @@ A line marked (user decision) is not reopened without asking the user.
 ## Command center: the graph
 
 - React Flow laid out by `graph-layout.ts`: the manager on top, one block per project, one wire per block. A project's colour is only a dot, never a frame or a stripe; there is no legend of project colours. Blocks are never React Flow parent nodes: pins, wires and slots are absolute flow coordinates.
-- Opening, resizing or pinning a card never moves the manager, its own block or any block before it. Each node reports its drawn height (`useReportHeight`), so a card never cuts its head.
+- Opening or resizing a card never moves the manager, its own block or any block before it; a pinned block moves only the blocks it would overlap. Each node reports its drawn height (`useReportHeight`), so a card never cuts its head.
 - An open card is drawn by `thread-card-layer.tsx`, a sibling of `<ReactFlow>` and never inside a node or the transformed viewport, which would capture fixed overlays. It scales by CSS `zoom`: overlays undo it with `counterZoomStyle`, and scroll arithmetic divides rect differences by `cssZoomOf`.
 - Layers are `command-center/layers.ts`: wires under blocks and cards, cards over the corner controls, the manager's window over cards, thread windows on top.
 - Every drag or resize runs through `components/use-pointer-gesture.ts`, which ends it on a release the window never saw.

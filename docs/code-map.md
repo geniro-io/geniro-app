@@ -25,7 +25,7 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 <!-- prettier-ignore -->
 | Task | Open first | Rule | Crosses into |
 | --- | --- | --- | --- |
-| Send, the queue and its counter, Send now, not sent | `chats/follow-up-delivery.ts`, `chats/use-message-queue.ts`, `chats/queued-strip.tsx` | `ui-chats-sending.md` | daemon `agents/services/message-send.service.ts` |
+| Send, the queue and its counter, Send now, not sent | `chats/follow-up-delivery.ts`, `chats/use-message-queue.ts`, `chats/queued-strip.tsx` (the counter; `chats/queued-strip.spec.tsx`) | `ui-chats-sending.md` | daemon `agents/services/message-send.service.ts` |
 | Run status, clocks, context ring, money | `chats/run-status.tsx`, `chats/thread-state.ts`, `chats/chat-header.tsx` | `ui-chats-run-status.md` | daemon `runs/runs.types.ts` |
 | The transcript window, scrolling, New messages, jumps | `chats/use-run-stream.ts`, `chats/scroll-follow.ts`, `chats/use-transcript-jump.ts` | `ui-chats-transcript.md` | daemon `agents/dao/item.dao.ts` |
 | Calls, sub-agents, system chats, the waterfall | `chats/call-block.tsx`, `chats/agent-standing.ts`, `chats/subagent-block.tsx`, `chats/run-waterfall.tsx` | `ui-chats-calls.md` | daemon `teams/services/call-broker.service.ts` |
@@ -48,7 +48,7 @@ Base: `apps/ui/src/main/`. Guide: `apps/ui/src/main/AGENTS.md`.
 | Task | Open first | Rule | Crosses into |
 | --- | --- | --- | --- |
 | A new IPC channel | `ipc-registry.ts`, `ipc-schemas.ts`, `../shared/contracts.ts` | the guide | `../preload/index.ts` |
-| Daemon start, replacement, crash recovery | `daemon-supervisor.ts`, `daemon-pidfile.ts` | the guide | daemon `main.ts` |
+| Daemon start, replacement, crash recovery | `daemon-supervisor.ts`, `daemon-pidfile.ts` | the guide | `apps/daemon/src/main.ts` |
 | Phone pairing, the LAN gateway, the tunnel, any new outbound call | `remote/gateway.ts`, `network-lockdown.ts` | `network-constraints.md` | ui `remote/` |
 | Task worktrees, git reads | `worktree-service.ts`, `git-changes.ts` | the guide | daemon `tasks/utils/task-worktree.ts` (its twin) |
 | A settings key | `settings.ts`, `settings-migrations.ts` | `ui-settings.md` | `apps/ui/AGENTS.md` → Settings keys |
@@ -60,8 +60,8 @@ Base: `apps/daemon/src/v1/`. Every file here also follows `daemon-module-structu
 <!-- prettier-ignore -->
 | Task | Open first | Rule | Crosses into |
 | --- | --- | --- | --- |
-| Team calls: the broker, pools, a call rebuilt after a daemon restart | `teams/services/call-broker.service.ts`, `agents/utils/call-seed.ts` | `daemon-team-calls.md` | ui `chats/call-block.tsx` |
-| Team passes, an interrupted run continued after a daemon restart, the run's team copy | `teams/services/team-executor.service.ts`, `teams/services/restart-continuation.service.ts`, `agents/utils/run-restart-continuation.ts`, `teams/services/run-team.service.ts` | `daemon-teams-passes.md` | ui `teams/Teams.tsx` |
+| Team calls: the broker, pools, a call rebuilt after a daemon restart | `teams/services/call-broker.service.ts`; the rebuild is `agents/utils/call-seed.ts` (`agents/utils/call-seed.spec.ts`, and `teams/services/call-broker.service.spec.ts` for the result given once) | `daemon-team-calls.md` | ui `chats/call-block.tsx` |
+| Team passes, an interrupted run continued after a daemon restart, the run's team copy | `teams/services/team-executor.service.ts`, `teams/services/restart-continuation.service.ts`, `teams/services/restart-continuation.service.spec.ts`, `agents/utils/run-restart-continuation.ts`, `teams/services/run-team.service.ts` | `daemon-teams-passes.md` | ui `teams/Teams.tsx` |
 | Agent turns, follow-ups, off-turn work, sub-agent recovery | `agents/services/chat.service.ts`, `agents/services/subagent-recovery.service.ts` | `daemon-agent-turns.md` | ui `chats/use-chat-run.ts` |
 | Runs, items, runtime columns | `agents/dao/run.dao.ts`, `agents/dao/item.dao.ts` | `daemon-run-state.md` | ui `chats/use-run-state.ts` |
 | Processes, kills, idle reap, teardown | `agents/services/run-teardown.service.ts`, `agents/services/run-process-sweep.service.ts` | `daemon-run-processes.md` | |

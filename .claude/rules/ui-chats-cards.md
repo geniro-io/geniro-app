@@ -50,32 +50,34 @@ paths:
 - Each kind has a parser (`*-payload.ts`) that is a twin of the daemon's schema; a row that cannot be parsed falls back to the permission body. `isCardEntry` (`transcript-groups.ts`) is the one predicate over card kinds, never a `'task-list' || …` chain. A new card tool also goes in `GENIRO_TOOL_NAMES`, which the compiler cannot check.
 - A fold derived from data takes a press override (`useThreadOverride`); never seed derived open state into `useState`. Only the latest task-list card shows its rows.
 - An answered card starts folded to one row saying what came of it (user decision 2026-12-03; `useSettledFold`, `SettledCardHeader`), whatever the reader pressed while it waited. A pending card is unchanged, and a card in the gallery or the dock never folds. Only a plain permission for a non-geniro tool keeps `AnsweredReceipt`.
+- A card that stands across turns (a team proposal, `run_team`, a schedule, a new browser host, a relayed thread question) counts as waiting only while no turn streams (`standsAcrossTurns`, twin of the daemon's `PendingApproval.standing`).
 - `VerdictFooter` is the one Approve/Deny footer and `useOneShotVerdict` the one verdict-timing contract. Saved or not saved is the verdict row's `outcome`, never the agent-bound message. An expired card says why (`ExpiredNote`).
 - **Text hazards** (`chats/text-hazards.ts`, on every card that asks approval): bidi or invisible characters gate Approve until acknowledged; the tick resets when the content changes; Deny is never gated. The scan covers every string the card can draw, raw, old side included; the banner names codepoints and never prints the character. Join scanned parts with spaces, never newlines.
 
 ## The dock above the composer (user decisions)
 
 - `PinnedRequests` holds every card that waits on the user: each open question and approval, the run's newest unapplied recommendations card, each lessons card with an unsettled lesson. Never a `show_ui` form, an agent's button, an artifact page or a notice card.
-- The run's sign-ins card stands first and never counts as Needs you; it appears only once this opening's run state is read.
+- The run's sign-ins card stands first and never counts as Needs you; it appears only once this opening's run state is read. Only questions and approvals make a thread Needs you: a docked analysis or lessons card never does.
+- Asking what a run needs signed in never starts a CLI or an MCP server: a CLI's servers are judged per account from their last folderless listing, because a listing in the run's folder would launch them (`NeededSignInsService`). A failed turn's sign-in is for the account that turn ran on (`sign-in-resolver.ts`); where several could be it there is no button, since a pick could sign the wrong one in.
 - Cards come from the window and `RunStateDto.waitingCards`, so one above the loaded page pins too. Its slot in the feed draws a note (`DockedCardsContext`), never a second live card.
 - The dock is as tall as its cards and scrolls beyond what the chat leaves; its action row sticks to its foot (`TranscriptCardFooter`). In a short chat a long draft gives way first (`useDraftRoom`); the composer never leaves the screen, a line of the transcript stays, and the pages and messages above a question never take an option it would otherwise show (`chats/question-context-room.ts`).
 
 ## Questions
 
 - A card is drawn from the row's `questions`, never from a CLI's tool name. `secret` masks the field.
-- What the user picked, typed or pasted is a draft kept per device (`useQuestionDraft`), keyed by the thread and the questions' content, never the request id and never `useState`. Only a verdict clears it. A card holding a `secret` question stays in memory and never reaches `localStorage`.
+- What the user picked, typed or pasted is a draft kept per device (`useQuestionDraft`), keyed by the thread and the questions' content, never the request id and never `useState`. Only a verdict on a request the draft was shown for clears it, never an expiry. A card holding a `secret` question stays in memory and never reaches `localStorage`.
 - Pages: only what the agent passed in `artifacts` is drawn, only for `ask_user_question`, inside the card that asked. A page's key is read from the run's artifact listing at draw time, never stored.
 - A command center thread's request relayed to the manager (`thread_question`) draws the thread's own `ApprovalCard` inside `ThreadQuestionCard`, never a second card body. A picture sent with the answer goes to the thread's own route (`deliverToThread`), never into a manager turn. Its context messages are read through one reader, folded until Show messages; nothing is read for a closed card.
 
 ## Agent buttons and cards an agent draws
 
 - What is pressable is run state's `actions`, never a fold of the window. A press refused `RUN_BUSY` is retried by the hook under the same `clientMessageId`, never through the composer queue. A team run presses through the team routes.
-- A command action opens `CommandConfirmDialog` with the exact argv, one quoted token per argument, and the folder; nothing is sent until "Run command". A stop button lists what it stops before it is pressed.
-- `show_ui` (`a2ui-*`): drawn at its `create` row only, read whole from the surface route. Components are this design system's primitives, never `@a2ui/react`; Text strips links, pictures and HTML. Typed values are saved as drafts, an obscured field's never. Media plays from a `blob:` URL made on Play and revoked on unmount.
+- A command action opens `CommandConfirmDialog`, one quoted token per argument (`daemon-host-tools-actions.md` → _Command actions_). A stop button lists what it stops before it is pressed.
+- `show_ui` (`a2ui-*`): drawn at its `create` row only, read whole from the surface route. Components are this design system's primitives, never `@a2ui/react`; Text strips links, pictures and HTML. Typed values are saved as drafts, an obscured field's never; one refused `UI_SURFACE_CHANGED` is read again and resent without the pointers the agent wrote. Media plays from a `blob:` URL made on Play and revoked on unmount.
 - The gallery and pictures load through `LocalImageLoaderContext`; the renderer never fetches one by URL.
 - Charts key rows by position, never by series name, and `null` stays a gap. Metrics colour a delta by stated sentiment, never by sign.
 - A workflow launch is recognised by a `workflow_info` row, never by tool name.
-- The Script card draws each call's own elements inside it; cards that wait on the user, actions and calls stay in the flow behind a link line. An error that is a failed call's envelope reads as its reason (`chats/call-error.ts`).
+- The Script card draws each call's own elements inside it; approval requests, actions and calls stay in the flow behind a link line (`SCRIPT_LINK_KINDS`). An error that is a failed call's envelope reads as its reason (`chats/call-error.ts`).
 
 ## Recommendations and lessons
 
@@ -90,8 +92,8 @@ paths:
 
 ## Events and thread cards (command center)
 
-- Every agent-interaction event is ONE card, `AgentEventCard`, routed in `transcript-item.tsx` from structured rows (`agent-event-payload.ts`). One card per question: its answer is drawn on it (`pairCallAnswers`).
-- A Done or failure row and the Inbox card are drawn from one record, the board's live card (user decision 2026-12-07). A row's fate line is decided only in `chats/thread-row-fate.ts`, from the row's own facts, and a row keeps its own outcome through later acts on its thread. A plain finish waits on the user too.
+- Every agent-interaction event is ONE card, `AgentEventCard`, routed in `transcript-item.tsx` from structured rows (`agent-event-payload.ts`). One card per question: its answer is drawn on it (`pairCallAnswers`). A monitor's row with no end says running only while run state's `monitors` lists it, and states nothing otherwise.
+- A Done or failure row and the Inbox card are drawn from one record, the board's live card (user decision 2026-12-07). A row's fate line is decided only in `chats/thread-row-fate.ts`, from the row's own facts, and a row keeps its own outcome through later acts on its thread. A plain finish waits on the user too. A Done card whose thread works, asks or failed since says that instead of Done and offers no Dismiss or Archive (`reopenedKindOf`).
 - A thread's report is the board's (`CommandCenterCard.report`), never `RunDto.lastMessage`, which may be the user's.
 - A card's ways into its thread are one component (`ThreadCardActions`), never a per-card Open chat or Go to thread button. New popup is a button of its own, never in the ⋯ menu, absent on a phone.
 - Reply is a card's message box with its own per-device draft, never a second chat.

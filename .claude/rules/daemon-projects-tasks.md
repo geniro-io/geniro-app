@@ -31,7 +31,7 @@ paths:
 - `create_task` defaults a new card to `backlog`; never default one into an intake column — an armed project starts an agent on it within seconds.
 - `Task.position` is allocated past the column's live max, never from a count; only `reorder` renumbers. A card whose start failed goes back to its position, except the autopilot's, which goes to the end so the next card is handed out.
 - Module direction: `TasksModule` imports `ProjectsModule`, never the reverse; the queue split lives in `v1/tasks` because of that. No cascades: `ProjectsService.remove` deletes tasks itself.
-- **Blocked by**: cards of the SAME project; a loop, itself or an unknown card is refused `TASK_BLOCKED_BY_INVALID` with nothing saved. While armed, the queue holds a card with a blocker not in `done`; a Run press is never refused for it (user decision).
+- **Blocked by**: cards of the SAME project; a loop, itself or an unknown card is refused `TASK_BLOCKED_BY_INVALID` with nothing saved. While armed, the queue holds a card with a live blocker not in `done` (a deleted one is ignored); a Run press or a command-center start is never refused for it (user decision).
 - A delete is announced `task_changed` with `reason: 'deleted'`, and the board prunes the card's worktree off it, keeping a dirty tree and the branch.
 - A reported merge moves only a card still `in_review`, only for a URL its run captured.
 - Label instructions go into `Run.taskInstructions`, separate from `customInstructions` (forget must not purge them), re-resolved on resume.
@@ -40,10 +40,14 @@ paths:
 
 - **The daemon runs no git.** The run works where the daemon reads it, never where a caller says: the worktree main cut for the card (`taskRunFolder`, twin of main's `WORKTREES_DIR_NAME`), else the card's folder, else its project's. The start route is desktop only; a paired device presses Run through Electron main.
 - `Task.runId` and `Run.taskId` are written together or not at all; `abandon` deletes the run it created. Two start guards: `TasksService.claimStart` and `assertNotAlreadyRunning`.
-- **A card's team runs in `auto`** (user decision): every start of a card on a team puts every member of the EFFECTIVE team in `auto` (`everyMemberInAuto`) before the run copies it, and so does whatever continues that run; the library team, the overlay and `teamBaseSnapshot` keep their modes. A team run that is no card's, and a thread a card was attached to, keep their members' own modes.
-- A later press continues the card's own run when it is a settled run of the same agent or team, with the press's own words or a continuation note, never the brief again.
+- **A card's team runs in `auto`** (user decision): every start of a card on a team puts every member of the EFFECTIVE team in `auto` (`everyMemberInAuto`) before the run copies it, and so does whatever continues that run; the library team, the overlay and `teamBaseSnapshot` keep their modes. A team run that is no card's, a chat promoted to a team, and a thread a card was attached to keep their members' own modes.
+- A later press continues the card's own run when it is a settled run of the same agent or team, with the press's own words; else, after an interruption, a continuation note and never the brief; else the brief again, since the card may have changed.
 - Run starters are `user`, `autopilot`, `manager`, `schedule`. Only `autopilot` meets the autopilot's gates; `schedule` keeps the approval its schedule names and takes the fire's id, never a folder. A chat opened by the last two is marked `startedUnattended` for good.
-- **Attached cards** (`TaskLinkService`): a card linked to a run already working, marked `Task.runAttachedAt`; nothing is written to `worktrees.json` and the folder is never moved, committed or removed. `detach_task` undoes only such a link. The autopilot continues an attached thread only when it asks nothing, and holds it BEFORE the cap. Both tools are auto-approved and called only on the user's own words.
+- **Attached cards** (`TaskLinkService`): a card linked to a run already working, marked `Task.runAttachedAt`; nothing is written to `worktrees.json` and the folder is never moved, committed or removed. `detach_task` undoes only such a link. A Run press continues the attached thread in its own folder: no worktree, no branch.
+  - Refused: another project's card, a thread that already holds a card, a card a live thread holds (an archived one's is taken over), a card with a start request, a system chat, and an attach or a detach on an armed board from a chat not in `auto`. Both tools are auto-approved, so these refusals are their only gate; they are called only on the user's own words.
+  - Attaching never moves a card into an armed intake and never wakes an idle thread (user decision), and an ending the thread already had never moves the card.
+  - The autopilot continues an attached thread only when it asks nothing, and holds it BEFORE the cap.
+  - Only the command center's manager may name another thread in `thread`: the schema lists it on its turn alone (`TaskLinkBroker.mayNameThread`), and the call checks the caller again and resolves the name on its roster, refusing an ambiguous or unknown one. Any other caller naming a thread is refused and links only its own.
 
 ## The autopilot
 
@@ -56,14 +60,14 @@ paths:
 
 ## Settling
 
-- `TaskSettleService` observes only. A run completing moves nothing and writes no report; never automate that. The settle only maps `failed` → `failed` and `cancelled` → `todo`, and only for a card still `in_progress`. `run_deleted` clears the link, keeps the report and never touches the worktree.
-- `work-finished` is announced only for a card in `done` with no run working and no live work outside a turn (`RunLiveWork`), re-checked when it is free; it closes the run's CLIs gracefully and stops only what `RunLiveWork` does not report.
+- `TaskSettleService` observes only. A run completing moves nothing and writes no report; never automate that. The settle only maps `failed` → `failed`, `cancelled` → `todo` and an interrupted run → the project's intake column, and only for a card still `in_progress`. `run_deleted` clears the link, keeps the report and never touches the worktree.
+- `work-finished` is announced only for a card in `done` with no run working and no live work outside a turn (`RunLiveWork`), re-checked when it is free. Right before the close the card and the run are read again: an archived run, a start in flight or a turn in flight skips both the close and the reap. The CLIs close gracefully, and the reap waits out the kill grace and stops only what `RunLiveWork` does not report.
 - A card whose run starts or settles without the card moving is announced as `task_changed` with no `reason`, only on the live path, never from a reconcile, which every board load runs.
-- Stop cause (`utils/stop-cause.ts`, twin of the UI's `writeStopCause`): read and deleted once at boot, before the reconciles. `crash` / `unknown` mark interrupted cards stopped (`TASK_INTERRUPTED`), a team run's only once the user declines it; `quit` / `self-update` / `restart` continue unattended, so the card stays where it is and no brief is sent again.
+- Stop cause (`utils/stop-cause.ts`, twin of the UI's `writeStopCause`): read and deleted once at boot, before the reconciles. `crash` / `unknown` mark interrupted cards stopped (`TASK_INTERRUPTED`), a team run's only once the user declines it; after a `self-update` or `restart`, and for a team run after a `quit` too, the daemon continues the run and its card stays where it is. A chat's card after a `quit` goes back to the intake column, and the next start continues its thread without the brief.
 
 ## Board tools and files
 
-- Board tools go to every endpoint holder; every write goes through `TasksService`, and run-owned fields are refused. `delete_task` is never auto-approved and refuses the card the calling run works.
+- Board tools go to every endpoint holder; every write goes through `TasksService`, and run-owned fields are refused. `delete_task` is the one board tool the user approves in every mode but `auto`, and it refuses the card the calling run works.
 - A command-center or analysis start request rides the card (`Task.startRequestKind`); only `manager` requests wake a manager.
-- Files an agent names are copied onto the card only through `TaskFilesService.copyOnto`, opened by `openArtifactFile` over `cardFileRoots`, under the caps beside it; every refusal reaches the agent with its reason. A file the USER picks is bound by PATH, never copied, and deleting its reference never deletes the file.
+- Files an agent names are copied onto the card only through `TaskFilesService.copyOnto`, opened by `openArtifactFile` over `cardFileRoots`, under the caps beside it; every refusal reaches the agent with its reason. A file the USER picks is bound by PATH, never copied, and deleting its reference never deletes the file. A copy geniro stored under the card goes with its reference, unless the description or report still shows it.
 - `GET /v1/tasks/:taskId/image` reads only the card's own folder and `cardFileRoots` of its run. Never widen it to the card's picked files: the route that picks them is open to a paired device, so a picked path would read anything.

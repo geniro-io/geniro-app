@@ -14,7 +14,7 @@ paths:
 - One process per conversation; never go back to one per turn, and never tell agents not to background work.
 - `AcpSession` holds only what outlives a turn (transport, protocol ids, latest config reply, delivered instructions); everything else lives on a fresh `AcpTurnDriver`.
 - Every turn emits its `session`; a turn that compacts emits a second (`daemon-auto-compaction.md`). A refused `session/load` degrades to a notice plus `session/new`.
-- Model and parameter frames go ONE AT A TIME, each after the previous reply. cursor's prompt waits for the last reply (`promptAwaitsConfig`). A parameter is skipped only when THIS session's latest reply already reports the value (`skipUnchangedParameters`, cursor only), never because the previous turn asked for it.
+- Model and parameter frames go ONE AT A TIME, each after the previous reply. cursor's prompt waits for the last reply (`promptAwaitsConfig`), and goes out with a notice when a frame is refused or times out. A parameter is skipped only when THIS session's latest reply already reports the value (`skipUnchangedParameters`, cursor only), never because the previous turn asked for it.
 - Pick the model frame from what the agent advertised (`configOptions` / `configId`, or the legacy `models`), never from a version. `cursor-agent models` is never the picker source. `AcpSession.currentModelId` is the agent's confirmed model, never the requested one.
 - Max Mode is written explicitly every turn, ON or OFF; null reads as ON. Never map window sizes in geniro.
 - A turn naming no mode restores the default.
@@ -31,7 +31,7 @@ paths:
 - Each turn runs under a throwaway `CURSOR_CONFIG_DIR` seeded from the user's `cli-config.json` only. Never copy or symlink `mcp.json`. `acp-sessions` links to `<userData>/cursor-sessions`, never nested in `cursor-profiles` (swept at boot).
 - A non-`auto` turn writes `approvalMode: "allowlist"` and `autoAcceptWebSearch: false`; failing to write that fails the turn. Whether a turn asks is part of `sessionKey`.
 - cursor has no `acceptEdits`: a stored one asks exactly like `ask`; never auto-approve under it.
-- **Named configurations** (`utils/cursor-account.utils.ts`): `CURSOR_CONFIG_DIR` never moves the account. Sign-in, sign-out and the login probe run with `HOME=<dir>` and `AGENT_CLI_CREDENTIAL_STORE=file`. A run never moves `HOME`: it gets `AGENT_CLI_CREDENTIAL_STORE=memory` plus that file's token as `CURSOR_AUTH_TOKEN`, never the token alone (outside the memory store the CLI writes it over the Keychain login). A signed-out profile still gets the memory store, so it fails instead of borrowing the default account. The token is registered as a secret. MCP sign-in never takes the profile.
+- **Named configurations** (`utils/cursor-account.utils.ts`): `CURSOR_CONFIG_DIR` never moves the account. Sign-in, sign-out and the login probe run with `HOME=<dir>` and `AGENT_CLI_CREDENTIAL_STORE=file`. A run never moves `HOME`: it gets `AGENT_CLI_CREDENTIAL_STORE=memory` plus that file's token as `CURSOR_AUTH_TOKEN`, never the token alone (outside the memory store the CLI writes it over the Keychain login). A signed-out profile still gets the memory store, so it fails instead of borrowing the default account. The seeded `cli-config.json` takes the profile's `authInfo`, or none, never the default account's. The token is registered as a secret. MCP sign-in never takes the profile.
 
 ## Folder trust
 
@@ -47,7 +47,7 @@ paths:
 - cursor never forwards an MCP call's answer (`{success: true}`). For geniro's own server and gateway servers the daemon files the result in `HostToolResultLedger` and the settle reads it back by endpoint, tool and canonical arguments; when waiting matches disagree nothing is handed out. For a server cursor reaches itself the answer cannot be saved.
 - An MCP error result makes the row an error although the CLI said `completed`; a body without `content` is never read as one.
 - A `pending` tool call with empty arguments is held until refined.
-- Self-reported failures (`AcpAgentFailureProtocol`) need both anchors, prefix and error class; they settle `error` INSTEAD of `turn_complete` and never reach `finalText`. Transient drops resume up to 3 times, re-sending the prompt unless the saved conversation holds it (`requestSaved`).
+- Self-reported failures (`AcpAgentFailureProtocol`) need both anchors, prefix and error class; they settle `error` INSTEAD of `turn_complete` and never reach `finalText`. One the agent then talks past is forgotten (`forgetOutlivedFailure`). Transient drops resume up to 3 times, re-sending the prompt unless the saved conversation holds it (`requestSaved`).
 - On a failed request open tool calls close `CUT_OFF_TOOL_RESULT`; watchable delegations are adopted, never relaunched.
 - `create_plan` / `generate_image` are declined `-32601`; `create_plan` is READ first, since its todos are the plan's `task_list` snapshot. Never reintroduce the `-p` cursor adapter, its `.cursor/mcp.json` merge or its trust probe.
 - `reasoning_delta` and `tool_compose` are ephemeral; `tool_compose` carries a tool name and a byte count, never arguments.

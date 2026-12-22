@@ -15,7 +15,7 @@ One number, `autoCompactPercent` (10–95, null = never), per chat or member. As
 
 ## Inside a turn (ACP driver: cursor)
 
-- `session/cancel`, a summary prompt, `session/new` in the same process, then one prompt with the summary, the turn's own prompt verbatim and the messages that waited. The owner sees one turn.
+- `session/cancel`, a summary prompt, `session/new` in the same process, then one prompt with the summary, the turn's own prompt verbatim, the follow-ups it had already taken and those that waited. The owner sees one turn.
 - Stop the prompt only as the agent starts to speak after a call's end, with no call, card or background sub-agent out: cursor forgets a result whose prompt is cancelled before its next step. After `COMPACTION_SPEECH_PATIENCE` silent ends, stop at a call's end and restate the results.
 - No summary or no new session: the turn goes on in the old one with a warning, tried again only after regrowth. The new `session` id is told only once that session has a reading of its own; a turn stopped before that returns to the old one.
 

@@ -31,8 +31,8 @@ paths:
 ## The preamble
 
 - It names each host tool by the situation it is for and leaves the how to the tool's description: claude lists MCP tools by name only. Name a tool by its `HOST_*_TOOL` name, conditionally, and name no CLI.
-- Every new tool is named there in the same change, or exempted with a reason in `PREAMBLE_EXEMPT`. Each of claude's own tools geniro withholds (`CLAUDE_WITHHELD_TOOLS`) is named beside the tool that replaces it.
-- Every question to the user goes through a question tool, never into the reply text; with none offered the agent takes a default. The preamble and `ask_user_question`'s description say the same.
+- A new tool is named there (`mcp-tools.md` → _Adding or changing a tool_). Each of claude's own tools geniro withholds (`CLAUDE_WITHHELD_TOOLS`) is named beside the tool that replaces it.
+- Questions go through a question tool (`daemon-question-cards.md`); with none offered the agent takes a default. The preamble and `ask_user_question`'s description say the same.
 - "Marking your answer" follows the turn's lane (`utils/answer-lane.ts`): an ordinary reply marks through `record_outcome`, a call returns its report unmarked, a lessons chat ends with its short reply, a turn without the endpoint is told nothing. Never tell a run to call a tool it was not given. After changing these texts, measure on real turns.
 - The background-work note is per CLI and must stay true of its adapter's hold. Never inject a reminder mid-turn instead: it arrives as a user message.
 - Never tell an agent to end its turn only to wait for an `execute` hand-back (user decision 2026-12-18; one wording, `handBackText`).
@@ -42,7 +42,7 @@ paths:
 
 - `Run.replyLanguage`, `Run.customInstructions`, `Run.projectInstructions` and `Run.memoryIndex` are snapshotted when the run is made, never read live: they join `sessionKey`, so a live read would respawn the kept CLI mid-conversation. An edit reaches the next chat; `POST /v1/chats/forget-custom-instructions` is the one purge.
 - claude also gets the reply language in the turn's own `--settings`. A later `--settings` replaces an earlier one, so the last carries every key (`claudeSettingsArgs`).
-- Custom instructions have no length limit and refuse C0 control characters other than tab, LF and CR (a NUL in argv makes `spawn` throw).
-- The memory index opens with `MEMORY_INDEX_PREFACE` (data, not instructions), carries titles only, only entries the user wrote, imported or approved, is masked again on every turn, and is composed only where the MCP tools were delivered.
+- Custom instructions have no length limit. What characters they refuse: `apps/daemon/AGENTS.md` → _Daemon endpoints_.
+- The memory index opens with `MEMORY_INDEX_PREFACE` (data, not instructions), carries titles only, only the entries `daemon-memory.md` lets in, is masked again on every turn, and is composed only where the MCP tools were delivered.
 - A builder chat's brief (`Run.teamInstructions`) is the one part re-composed from live state (`ChatService.rebriefTeamChat`), written only when its text changed. A team whose file is gone keeps the stored brief.
 - Which project's instructions a run gets: `ProjectScopeService.placeNewRun`, the same resolution as shared memory (`daemon-projects-tasks.md`).

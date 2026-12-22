@@ -16,15 +16,15 @@ alwaysApply: false
 - A member working only in calls never opens a block of its own; the transcript's tail is the lead's.
 - A stopped call is the quiet Stopped line with who stopped it and its bill, never the red failure.
 - Never time a wait from the agent's last row.
-- The call-message queue is keyed by call block id, because call ids restart per pass. It retries only `CALL_MESSAGE_REFUSED`; any other failed send stops the queue on that row with Retry. A `user` row is never the block's summary or result.
+- The call-message queue is keyed by call block id, because call ids restart per pass. It retries only `CALL_MESSAGE_REFUSED`. A text the daemon refuses for good goes back into the box with its reason; any other failed send may have arrived, so it keeps its row and id and stops the queue there with Retry, and nothing promises a send until it is retried or removed. A `user` row is never the block's summary or result.
 - The prompt-cache badge threshold is a twin of the daemon's `CACHE_EXPIRED` rule, pinned by a spec.
 
 ## What an agent is doing
 
 - ONE reading, `AgentStanding` (`chats/agent-standing.ts`), in the words a thread says of itself, on every surface that shows an agent: call rows, the inspector, the Agents chip, the conversation dialog, the header's faces (user decision 2026-12-14). Never a second vocabulary.
 - `callStanding` reads the callee's own rows first, else the daemon's (`withDaemonCallActivity`). It reads the callee's own thread, never a sub-agent's. A card over several conversations shows the one that says most.
-- A call that returned with a command still running reads `Waiting on a command`; a callee that works again after its call reads working again.
-- A working or stalled call offers Stop call, asked first (user decision 2026-12-18); a stalled one also Resume.
+- A call that returned with a command still running reads `Waiting on a command`; a failed or stopped one stays so. A callee that works again after its call reads working again on the conversation's newest call card only.
+- A working call offers Stop call under its message box, asked first (user decision 2026-12-18). A stalled call's strip has Resume and Stop call, neither asked first.
 
 ## Surfaces (user decisions)
 
@@ -42,8 +42,8 @@ alwaysApply: false
 
 ## System chats
 
-- An analysis, a team builder chat and a project chat open as ordinary chats, never popups or docks (user decision), told apart by `RunDto.systemKind`. Only the Chats screen passes `includeSystem`; they stand in one **System** section that takes no drop, and their rows never move into a group. The command center's manager stays a hosted dock; lessons reflections are never listed.
-- Entry points go through `openSystemChat`: with earlier ones, the user chooses to continue or start new; an archived one is unarchived only by its own Restore. Starting over deletes this chat only. Header actions are one list, `systemChatActions`, for desktop and phone.
+- An analysis, a team builder chat and a project chat open as ordinary chats, never popups or docks (user decision), told apart by `RunDto.systemKind`. Only the Chats screen passes `includeSystem`; they stand in one **System** section that takes no drop, and their rows never move into a group. The command center's manager stays a hosted dock; lessons reflections are never listed. A system chat offers no Analyze or Reflect.
+- Entry points go through `openSystemChat`. A thread's Analyze opens its analysis when it has one (brought back from the archive first), else the setup dialog. A team's analysis and Change with chat, when there are earlier ones, let the user continue or start new, and there an archived one comes back only by its own Restore. Start over asks first, starts the new chat, and only then deletes this one, never the team's or project's others. Header actions are one list, `systemChatActions`, for desktop and phone.
 - A page whose file a system chat edits follows it (`useFollowedChat`) and registers a before-send guard (`BeforeSendGuardsContext`). Chats awaits that guard before EVERY turn it starts there (typed, queued, a button, an Apply, a Retry), so the agent reads what the page holds.
 
 ## Run waterfall

@@ -32,7 +32,7 @@ No geniro backend, telemetry, account or sync. geniro never holds a credential o
 - The frame's sandbox is `allow-scripts` alone; main cancels any frame navigation off the artifact route. A posted link opens in the user's browser without confirmation (user decision); a click on the page's own inlined picture opens the image viewer.
 - A `data-geniro-open` button shows a path in Finder only on the user's fresh click inside the frame (`navigator.userActivation`), one per click, never from a paired device. A plain folder opens; anything else (a file, a folder with an extension or holding `Contents`, judged on the real path) is only revealed, so nothing is launched.
 - A markdown link to a local absolute path opens by file type or by the agent's `open:` / `reveal:` prefix (user decision 2026-12-17; `chats/file-link.ts`): text and pictures in the app's viewer, read through the daemon; anything else in Finder through the same gates. A `file:` URL or a relative path does not open. Open in editor runs `/usr/bin/open -t` (`denyRemotely`): the default text editor, never the file's own app.
-- Answers a page saves reach the daemon through its host, never from the page itself, and only while the frame holds focus.
+- Answers a page saves reach the daemon through its host, never from the page itself (when the host acts: `ui-chats-cards.md` → _Artifacts_).
 
 ## 4. The public model price catalog
 
@@ -49,7 +49,7 @@ Mechanics: `shares.md`.
 
 - Only the AES-256-GCM envelope leaves the Mac; the key travels in the link's `#fragment` (and, for an agent's own share, in that agent's transcript: `storage-split.md`). Never upload plaintext.
 - The destination is one the user added in Settings → Sharing: `gcloud`, `aws` or their own program as argv, never a shell. geniro holds no credential and runs no host.
-- Only on a press, or by an agent's `show_artifact(share: true)` while "Let agents share pages" is on (off by default). A share that failed because the CLI is signed out is retried once after the user's own sign-in press; nothing else retries. A revoke runs unattended only while `Settings.sharing.autoRevokeAfterDays` is set (off by default).
+- Only on a press, or by an agent's `show_artifact(share: true)` while "Let agents share pages" is on (off by default). The one retry is after the user's own sign-in press (`shares.md` → _Signed out_). A revoke runs unattended only while `Settings.sharing.autoRevokeAfterDays` is set (off by default).
 - A paired device may list shares, share a page, read a link and revoke links one at a time, for any run, only to places the Mac already holds (user decision 2026-12-18). Everything else is desktop only (`DesktopOnlyGuard`): the config (a paired device may not write `Settings.sharing`), a place's check, a destination's sign-in, revoke-all. Accepted by decision: while agents may share, a message from a paired device can still ask an agent to share.
 
 ## 7. A gallery picture or a card's media an agent named by URL
@@ -63,7 +63,7 @@ Mechanics: `shares.md`.
 
 - Any address, for the user and for agents (user decision), only on the user's own press or link click or an agent's tool call. Words in the address bar that are not an address go to the fixed `https://duckduckgo.com/?q=`.
 - Tabs are `WebContentsView`s owned by main (`main/browser/`), never an iframe or `<webview>` in the renderer. Their sessions reach the network only through the loopback egress proxy (`egress-proxy.ts`); the process-wide lockdown stays, so the main window, the renderer and artifact pages still reach no remote host, and `session.defaultSession` keeps its black hole.
-- Outside `auto`, the first open of each new host in a chat raises a card. An agent-caused navigation to an unapproved host is cancelled, and an agent may not read or drive a tab on a host neither approved nor opened by the user in that chat. The user's own navigation never asks and approves the host for that chat in main only; the daemon still asks before an agent's own first open of it.
+- Outside `auto`, the first open of each new host in a chat raises a card. An agent-caused navigation to an unapproved host is cancelled, and an agent may not read or drive a tab on a host neither approved nor opened by the user in that chat. The user's own navigation never asks. A host the user typed, or opened from a transcript link, is approved for that chat in main only, never one reached by a link inside a page or a redirect; the daemon still asks before an agent's own first open of it.
 - Agents drive tabs only through `webContents.debugger` inside main: no remote-debugging port, no second Chromium. The daemon reaches the window through one registered socket, never a room. Every browser IPC channel is `denyRemotely`.
 - Page permissions are denied; downloads go to `~/Downloads`; a certificate error is passed only by the user's "Continue anyway", never by an agent.
 
@@ -71,25 +71,25 @@ Mechanics: `shares.md`.
 
 Mechanics: `plugins.md`.
 
-- Run on this Mac through `/bin/sh -c` in the open thread's folder, under the user's own login, only while the thread's side panel holding its block is open, or on a button press. geniro holds no credential for it and keeps its output in memory only.
-- The exact text is approved: a file that differs from its approved copy, or was never approved, runs nothing. Commands and buttons come only from the approved file, never from command output; data reaches a button only as `PLUGIN_*` env values read from the daemon's own cached result.
-- 30 s default timeout (120 s at most), 1 MB of output, one run per plugin and folder at a time; the timer refreshes at most once a minute.
+- Run on this Mac through `/bin/sh -c` in the open thread's folder, under the user's own login, only while its block is on view (`plugins.md` → _Renderer_), or on a button press. geniro holds no credential for it and keeps its output in memory only.
+- Only the exact text the user approved runs, and a command's output never becomes a command: `plugins.md` → _Approval_, _Buttons_.
+- 30 s default timeout (120 s at most), 1 MB of output, one run per plugin and folder at a time, a timed one at most once a minute.
 - Only a registered secret is masked in the output (`redactSecrets`); an unregistered one can show in the block.
 
 ## 10. An MCP server the user added to Geniro
 
 Mechanics: `mcp-registry.md`.
 
-- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer. One exception (user decision 2026-12-22): a remote server whose last connection got no answer is tried again by itself at most five times, with growing pauses over about nine minutes and only while its last outcome stays no answer (`utils/silent-server-retries.ts`).
+- At whatever address the user gave, loopback and private included (user decision). Reached only for an agent's call in a turn or the user's press (Check, and the check a Move, a Copy key or a new key starts), never on a timer. One exception (user decision 2026-12-22): a remote server whose last connection got no answer is tried again by itself a few times (the schedule and what ends it: `mcp-registry.md` → _The gateway_).
 - Only a server whose file equals its approved copy connects.
 - Its own Keychain values go only to its own URL, never across a redirect to another origin (`redirectPolicy: 'same-origin'`). A command server runs from its approved command in the thread's folder (`McpServerProcesses`).
 - `McpOAuthService.askSignInOffer`: one GET of the server's protected-resource metadata, no redirect, only after a 401 on a Check or a turn's call, and on the Sign in press.
-- OAuth sign-in only on the user's Sign in press (renewal when a call or Check needs it): the server's metadata (RFC 9728), then only the authorization server it names (RFC 8414: registration, token, revocation). The page opens in the user's own browser; the return is the daemon's loopback `/v1/mcp/oauth/callback`, never a geniro host. A request carrying a code, a token or a client secret never follows a redirect. A token is bound to, and sent only to, the server URL it was issued for.
-- Geniro's client metadata document (`site/oauth/client-metadata.json`, published by `pages.yaml`) is a static file; the daemon GETs it at most once per Sign in press, anonymously, without a redirect, only when the server offers no dynamic registration.
+- OAuth sign-in only on the user's Sign in press (renewal when a call or Check needs it): the server's metadata (RFC 9728), then only the authorization server it names (RFC 8414: registration, token, revocation). The page opens in the user's own browser; the return is the daemon's loopback `/v1/mcp/oauth/callback`, never a geniro host. Redirects, and what a token and a client are bound to: `mcp-registry.md` → _Sign-in_.
+- Geniro's client metadata document (`site/oauth/client-metadata.json`, published by `pages.yaml`) is a static file; the daemon GETs it at most once per Sign in press, anonymously, without a redirect, only when the authorization server takes the document (it is tried before dynamic registration).
 
 ## LAN gateway
 
-`main/remote/`, `Settings.remoteAccessEnabled`: the one inbound exception. Mechanics: `apps/ui/src/main/AGENTS.md` → _LAN gateway_.
+`main/remote/`, `Settings.remoteAccessEnabled`: the one inbound exception, off by default on a new install (only a settings migration writes it on, into a file older than the key). Mechanics: `apps/ui/src/main/AGENTS.md` → _LAN gateway_.
 
 - The daemon still binds `127.0.0.1` only; every LAN-facing byte goes through that directory, which reverse-proxies to loopback.
 - Nothing reaches the daemon for an unpaired device: pairing gates `/v1/*`, `/health` and the `/ws` upgrade. Each of them, and the gateway's own routes, also checks `Origin` against the request's `Host`.
@@ -97,7 +97,7 @@ Mechanics: `mcp-registry.md`.
 - The daemon token never leaves the machine: the gateway injects `Authorization`, strips what the browser sent and rewrites the token in a `/ws` upgrade URL. Reading the daemon handle is `denyRemotely`; the status read has the token blanked.
 - Pairing is a 6-digit code shown on the Mac, rate-limited per address and globally; the global limit rotates the code.
 - A `Host` geniro would not hand out is refused (only loopback, private IPv4, link-local/unique-local IPv6, `*.local`).
-- Local files on a paired device (user decision 2026-12-17, `LocalFileService`): the viewer's routes may read a file a chat or card link names. One outside the run's or card's folders, a hard link, or one whose name says it holds a secret (`utils/sensitive-path.ts`) answers a question and a one-time token; only a read carrying that token reads it, for that scope and that very file (device and inode), within ten minutes. This guards the user from an unasked secret; it is no control against the paired device.
+- Local files on a paired device (user decision 2026-12-17, `LocalFileService`): the viewer's routes may read a file a chat or card link names. One outside the run's or card's folders, a hard link, or one whose name says it holds a secret (`utils/sensitive-path.ts`) answers a question and a one-time token; only a read carrying that token reads it, for that scope and that very file (device and inode), within ten minutes. This guards the user from an unasked secret, on the Mac too; it is no control against the paired device.
   - Geniro's own data folder is refused outright (`utils/geniro-own-data.ts`): `daemon.json`, settings, database, logs and plugins never leave the Mac. Files it keeps for chats and cards, `worktrees/`, `practice/` and a work folder the thread runs in are read like any other file.
   - Judged as written and on the real path. Text only, at most 2 MB (or the first 256 KB on request), never binary. Pictures open through the image routes with no question (user decision); one that route refuses is never read as text.
 - A paired device may refresh plugins, press their buttons, approve, edit, re-folder and delete them (user decisions), so it can make an approved command run on the Mac. Only Show file in Finder stays on the Mac.
@@ -107,7 +107,7 @@ Mechanics: `mcp-registry.md`.
 `main/remote/tunnel.ts`: a third-party client the user already has (`cloudflared`, else `ngrok`), pointed at the gateway's loopback side. geniro hosts nothing and holds no credential for it.
 
 - Tunnel requests meet the same Host guard, pairing gate, `Origin` check and injected credential.
-- The Host widening is a `*.suffix` mask that exists only while the tunnel is open, and the exact printed host only while it is checked. Never admit a bare `*` or a one-label suffix.
-- The readiness check runs while starting only, in main's Node, reaching only the user's own tunnel and its zone's nameservers, with no credential. Never ask the system resolver for the new name: an early lookup can leave the address dead on the user's network. When this Mac cannot check, the address is shown with a warning after about 30 s (user decision).
+- The Host widening is a `*.suffix` mask that exists only while the tunnel is open, and the exact printed host only while it is checked. Never admit a bare `*` or a one-label suffix, and match only at a label boundary (`evilngrok-free.app` is not under `*.ngrok-free.app`).
+- The readiness check runs while starting only, in main's Node, reaching only the user's own tunnel and its zone's nameservers, with no credential. Never ask the system resolver for the new name: an early lookup can leave the address dead on the user's network. Once per start the nameservers are first asked for a name outside every zone: where a resolver on the way answers it (port 53 intercepted), the new name is never asked and this Mac cannot check. Only then is the address shown with a warning, after about 30 s (user decision); while the check works and the address does not answer yet, it waits.
 - Opened only by a press at the Mac (`denyRemotely`). A launch starts with no tunnel; turning remote access off closes it.
 - Never: a relay or rendezvous host of geniro's own, a credential for one, a tunnel opened unasked, or reaching the daemon other than through loopback.

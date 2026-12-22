@@ -59,9 +59,9 @@ packages/
 
 ## Releasing
 
-Pushing to `develop` publishes a beta, `v<x.y.z>-beta.<n>`; pushing to `main`
-publishes a stable `v<x.y.z>`. Both run `.github/workflows/release.yaml`. Who
-merges what, and the release note a stable needs:
+A push to `develop` or `main` runs `.github/workflows/release.yaml`. It cuts a
+beta or a stable only when its guards pass, so a push can release nothing. The
+two channels, who merges what and what each guard needs:
 [AGENTS.md → Packaging, changelog and releases](../AGENTS.md#packaging-changelog-and-releases).
 
 `semantic-release` picks the version and tags it, and a draft GitHub Release is
@@ -83,7 +83,9 @@ since the last tag.
 
 **Homebrew tap auto-bump** (optional): the tap repo `geniro-io/homebrew-tap`
 holds the cask ([`packaging/homebrew/geniro.rb`](../packaging/homebrew/geniro.rb)
-is its starting point). To have each release update the cask, set the repo
+is its starting point). To have each stable release update the cask (a beta
+never does), set the repo
 **variable** `HOMEBREW_TAP_REPO=geniro-io/homebrew-tap` and the **secret**
-`HOMEBREW_TAP_TOKEN` (a PAT with write access to the tap). The `bump-cask` job is
-skipped until both are set.
+`HOMEBREW_TAP_TOKEN` (a PAT with write access to the tap). With the
+variable unset the `bump-cask` job is skipped; with it set and the token missing
+or expired, the job fails on purpose.

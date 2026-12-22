@@ -22,7 +22,7 @@ paths:
 
 ## Ledgers
 
-- `usage_events` and `usage_activity` outlive teardown and are append-only, with two exceptions in `usage_activity`: a `run_outcome` row moves forward to a newer outcome by its source item's seq (`upsertRunOutcome`), and a `thread` row carries its team version stamp.
+- `usage_events` and `usage_activity` outlive teardown and are append-only, with three exceptions in `usage_activity`: a `run_outcome` row and a run's one `thread_outcome` row move forward to a newer outcome by their source item's seq (`upsertRunOutcome`, `upsertThreadOutcome`), and a `thread` row carries its team version stamp.
 - Every read by `team_slug` filters `kind = 'thread'`: `run_outcome` rows carry the slug too.
 - Ledger writes are native inserts, not flushes (a flush re-stamps loaded runs' `updated_at`). Boot backfills must stay idempotent (`(runId, seq)` unique, `dedupKey`).
 - `v1/stats` observes `AgentEventBus` and never drives; nothing in `v1/agents` imports it.
@@ -31,9 +31,9 @@ paths:
 
 ## Team versions
 
-- A team run's thread row is stamped with its team and version (`teamVersionOf`) at `run_created`: members, trigger, blocks, stages and `maxActiveTurns` in authored order, never the name, description or a member's `avatar`. A run with no readable team copy is stamped with its team alone; one from before `SNAPSHOT_AT_CREATION_SINCE` is `inferred` and never registered. `TeamLedgerService.sweep()` runs before listen, since the archive sweep deletes team runs too.
+- A team run's thread row is stamped with its team and version (`teamVersionOf`) at `run_created`: members, trigger, blocks, stages and `maxActiveTurns` in authored order, never the name, description or a member's `avatar` or `commitEmail`. An empty stage list hashes as none, and a snapshot from before members hashes as it did then (`legacyGraphVersionOf`), or old runs lose their recorded version. A run with no readable team copy is stamped with its team alone; one from before `SNAPSHOT_AT_CREATION_SINCE` is `inferred` and never registered. `TeamLedgerService.sweep()` runs before listen, since the archive sweep deletes team runs too.
 - The versions table shows only dates, run count, cost, its average and the diff; run status, failed nodes, turns, pull requests, lines and work time are deliberately not shown (user decision).
-- What is current is always the library file's graph. A restore backs the file up first, refuses a `baseHash` the file has moved past (`TEAM_CHANGED`), writes no new version, and records the graph it replaces.
+- What is current is always the library file's graph. A restore backs the file up first, refuses a `baseHash` the file has moved past (`TEAM_CHANGED`), writes no new version, and records the graph it replaces. It keeps the file's current name and description and each member's current avatar, which a version does not hold.
 - A team's own figures (`utils/team-stats-fold.ts`) cover every run stamped with the slug, deleted ones included. A page that shows only runs, cost and worked time reads `…/figures`, never the full read. Count the tool journal inside the engine (`toolCallTallies` through `readOffThread`), never row by row.
 
 ## Usage counters
@@ -41,7 +41,7 @@ paths:
 - One increment-only row per subject × source × agent × origin × project; never per day and never windowed (user decision). Names and counts only: arguments and results are never read past what identifies them.
 - Counting never touches the database on the call's path: `UsageCounterService` merges in memory and flushes in batches; reads flush first. Origin is one rule, live and in the recount (`utils/tool-call-origin.ts`).
 - "What exists" is `UsageRegistryService`: a subject this boot did not register is retired and never listed as never called.
-- The one-time backfill, the analysis reconcile and the origin recount run off the ready path, each window with its cursor in one transaction, so a kill at any point neither loses nor double-counts. The origin recount is the one write that lowers a counter.
+- The one-time backfill and the origin recount run off the ready path, each window with its cursor in one transaction, so a kill at any point neither loses nor double-counts. The analysis reconcile keeps no state and runs on every start; until it commits, live analysis starts are handed to it (`deferLiveUse`), so none is counted twice. The origin recount is the one write that lowers a counter.
 - `tool_call_events` is the only ledger pruned (`ToolCallLogRetentionService`, the user's retention), never before the first settings push nor before the backfill and recount are done. Counters are never pruned.
 - Turns with and without scripts (`utils/script-turns-fold.ts`): never tokens, cost or turns per tool, since the CLIs report them per turn only.
 
@@ -49,5 +49,5 @@ paths:
 
 - The spend fold is `v1/agents/utils/usage-figures.ts`, shared; never copy it. No price means `costUsd: null`, never $0. List prices come only from `ModelPriceCatalog`; never a hand-written price table. Provider is an adapter fact (`usage.listPrice`, `modelPriceOf`).
 - Every reader that counts turns asks `isSpendWithoutTurn` first (polled rows and warm-ups are money, no turn). Polled spend is read only from the ledger rows, never from `runs`. Each prompt-cache warm-up is a `usage_events` row of its own (`purpose: 'cache_warmup'`), never rewritten by the poll.
-- A thread's total never falls: a live running cost comes down only onto a row. An ending no `result` line billed carries it as its own `usage`, a process that dies writes a bill-only row, and the next boot files what a killed daemon left (`InterruptedSpendService`). The adapter is told each time (`noteSpendRecorded`), so the CLI's next total does not bill it again. A row is never priced again.
+- A thread's total never falls: a live running cost comes down only onto a row. An ending no `result` line billed carries it as its own `usage`, a process that dies writes a bill-only row, and the next boot files what a killed daemon left (`InterruptedSpendService`). Such a row beside another ending is stamped `insideTurn` (`billsStopped` after a Stop, `continues` after a killed daemon), so it is never read as an ending of its own. The adapter is told each time (`noteSpendRecorded`), so the CLI's next total does not bill it again. A row is never priced again.
 - `ClaudeSessionCostLedger` persists session totals and never bills less than the process itself measured. A resume's seed is read at the new process's `system/init`, never at spawn (the replaced process writes its line as it exits).

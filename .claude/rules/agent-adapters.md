@@ -46,7 +46,7 @@ Every fact about a specific CLI lives in its `adapters/<name>/` directory, as a 
 
 ## Credentials
 
-- Register `auth.isolatedEnvKeys` through `registerEnvIsolation` (called by `AgentAdapterRegistry`, never the constructor); `buildEnv` hands back only the adapter's own `auth.inheritedEnvKeys`. Never un-strip a credential because geniro merely inherits it from the user's shell.
+- Register `auth.isolatedEnvKeys` through `registerEnvIsolation` (called by `AgentAdapterRegistry`, never the constructor); `buildEnv` hands back only the adapter's own `auth.inheritedEnvKeys`. Never un-strip one because geniro merely inherits it from the user's shell (root `AGENTS.md` → _Constraints_).
 
 ## Questions, approvals, withheld commands
 

@@ -17,7 +17,7 @@ paths:
 
 ## MCP config writes
 
-One of the two exceptions to "geniro writes only its own files" (the other: `daemon-agents-adapters.md` → _Run teardown_). Always through the CLI's own key, lock or mechanism:
+One of the two exceptions to "geniro writes only its own files" (the other: `daemon-agents-adapters.md` → _Run teardown_). Always through the CLI's own key, lock or mechanism, and never with a backup copy, since these files hold keys:
 
 - **claude toggle**: `projects[<claudeProjectKey>].disabledMcpServers` in `~/.claude.json`, under `proper-lockfile` at `~/.claude.json.lock`; atomic, mode-preserving, fsynced (`rewriteHomeConfig`). Refuse an unparseable file.
 - **cursor toggle**: the CLI's own `mcp enable|disable` in the folder.

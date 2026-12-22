@@ -16,6 +16,7 @@ alwaysApply: false
 - A forget keeps the writer's provenance, `approvedAt` and what the entry was; a restore puts it back there, so a pending entry waits for review again.
 - A user's edit makes the entry the user's own. Provenance is a plain copy, never a foreign key.
 - Each write publishes `memory_changed` to EVERY client, naming the entry and what the write did, never its text.
+- Every other memory route than those named desktop only here is open to paired devices (user decision); a desktop-only one goes in a controller of its own, because `DesktopOnlyGuard` sits on the class.
 
 ## Reading
 
@@ -28,29 +29,29 @@ alwaysApply: false
 ## What a run carries
 
 - A new run snapshots the memory once, before its row exists (`runSnapshot` → `Run.memoryIndex`, `Run.nativeMemoryOff`), and every turn reads both off the row, since both join `sessionKey`: nothing saved or switched mid-run restarts it. Until Electron's first push it snapshots nothing. A failed read starts the run without an index.
-- The index lists only entries the user wrote, imported or approved by hand, or an auto lesson promoted by agents' marks: an agent's unreviewed entry is reached only through `memory_search` (user decision: a note an agent was steered into saving must not speak in every later run). `indexable` and `reachExpression` are twins. It is cut on whole lines at `MEMORY_INDEX_MAX_BYTES`, entries matching the first message first.
+- The index lists only entries the user wrote, imported or approved by hand, or an auto lesson promoted by agents' marks: an agent's unreviewed entry is reached only through `memory_search` (user decision: a note an agent was steered into saving must not speak in every later run). Approval is of the text: an agent's rewrite of an entry, the user's own included, clears `approvedAt` and `promotedAt`, so it leaves the index until the user approves it again; only a lesson's automatic `refines` keeps the entry's place. `indexable` and `reachExpression` are twins. It is cut on whole lines at `MEMORY_INDEX_MAX_BYTES`, entries matching the first message first.
 - Each CLI's own memory is switched off per run only while the shared memory is on and the user switched it off (`nativeMemoryOff`; off by default, turned on by a successful import, so the CLIs' notes are never hidden before they are brought over).
 - Settings arrive by push only (desktop only). Off removes the tools from every listing and refuses a kept CLI's call `MEMORY_DISABLED`. No `list_changed` is sent.
 
 ## Teams and import
 
-- Deleting a team settles its entries as the user chose (`settleDeletedTeam`). The user's create and edit refuse a slug the library does not hold (`NO_TEAM`).
-- Import (`MemoryImportService`, desktop only) only READS each CLI's own memory, never a symlink; it never writes, moves or deletes there. A preview key hashes the note's text, so a note edited since is skipped. Ticking a note is the user's review. The AI sort is advice only and writes nothing.
+- Deleting a team settles its entries as the user chose (`settleDeletedTeam`). The user's create and edit refuse a slug the library does not hold (`NO_TEAM`), except an edit that leaves an entry under the deleted team it was kept with.
+- Import (`MemoryImportService`, desktop only) only READS each CLI's own memory, never a symlink; it never writes, moves or deletes there. A preview key hashes the note's text, so a note edited since is skipped. Ticking a note is the user's review. A note two projects could claim is imported as Global. The AI sort is advice only and writes nothing; every note's title, folder and text is masked with `redactSecrets`, before any cut, on its way to the CLI.
 
 ## Clean-up
 
-- Keep (`keptAt`) is the user's only protection (user decision). The least-used list is cold rows only; a row that states a rule, the user wrote, or is `feedback` / `user` is warned, never hidden, and kept out of Select all (`warnedExpression`, twin `warningOf`).
+- Keep (`keptAt`) is the user's only protection (user decision). The least-used list is cold rows only; a row that states a rule, the user wrote, or is `feedback` / `user` is warned, never hidden, and kept out of Select all (`warnedExpression`, twin `warningOf`). A note's file counts as gone only when it is missing, never when it cannot be read.
 - Every forget path stamps through `utils/memory-forget-stamp.ts`, and a batch its own id, so a batch's undo never brings back a row restored or forgotten again by hand. These writes leave `updated_at` alone, so the user's list keeps its order.
 - The check for duplicates and contradictions is one-shot questions on a press, never a chat analysis, and the user decides every pair (user decision). A finding stands only when both verbatim quotes are found in the masked text sent; it is pinned to both texts by hash. Bodies are framed as data with markers tagged per question. The run is desktop only (it bills the Mac's CLI); reading and dismissing findings are open to paired devices.
 - Merge writes the new entry as the user and forgets the sources in one transaction; any outcome but `created` forgets nothing. Restoring the batch forgets the merged entry.
-- Purge (desktop only) takes only a `forgotten` row and leaves a tombstone: text emptied, handle and usage kept, every finding naming it deleted in the same transaction.
-- The automatic sweep (user decision: off by default, forget-only) runs on the daemon's timer only after Electron's first push and once the usage backfill is done, else every entry would look unread; never a kept or warned row, never in a dormant scope. It never purges and never asks a model.
+- Purge (desktop only) takes only a `forgotten` row and leaves a tombstone: text emptied, handle and usage kept, its marks and every finding naming it deleted in the same transaction.
+- The automatic sweep (user decision: off by default, forget-only) runs on the daemon's timer only after Electron's first push and once the usage backfill is done, else every entry would look unread. It takes only `active` rows whose creation, edit, approval, restore, last use and last read are ALL older than the user's window, only while memory is on; never a kept or warned row (one not yet checked for a rule counts as warned), never in a dormant scope. The count the user confirms comes from the same filter. It never purges and never asks a model.
 
 ## Marks (user decisions)
 
-- `memory_feedback` and a reflection's effects are one vote per thread (every member of a team run votes as one), only on an entry the run had in front of it (`NOT_SEEN` otherwise). Allowed while the user reviews agent writes: a mark edits no entry.
-- The fold (`utils/memory-marks-fold.ts`) counts marks newer than the entry's last restore. Enough net not-useful votes forget ANY active entry as its own batch naming why (unless `removeNotUseful` is off); an auto lesson nobody marked helped expires; enough helped votes promote one. What a rule forgot is purged later unless restored.
+- `memory_feedback` and a reflection's effects are one vote per thread (every member of a team run votes as one; the newest mark wins across sources), only on an entry the run had in front of it (`NOT_SEEN` otherwise). Allowed while the user reviews agent writes: a mark edits no entry. `misleading` counts as not useful; `broken` (the agents had the rule and broke it) is no vote at all.
+- The fold (`utils/memory-marks-fold.ts`) counts marks newer than the entry's last restore, and the user's Search only counts as one, so older marks never put a lesson back in the index. Enough net not-useful votes forget ANY active entry as its own batch naming why (unless `removeNotUseful` is off); an auto lesson that is neither approved nor promoted, and that no thread marked helped in `MEMORY_LESSON_EXPIRY_DAYS` since its filing or last restore, expires; enough helped votes with no not-useful one promote it. What a rule forgot is deleted for good after `MEMORY_RULE_PURGE_AFTER_DAYS` unless restored; with `removeNotUseful` off, nothing marks forgot is purged either, while the lesson expiry and its purge go on.
 
 ## The usage backfill
 
-It counts, once and off the ready path, only rows created before a durable cutoff taken at the first launch, each run with its marker in one transaction, so no use is counted twice.
+It counts, once and off the ready path, only rows created before a durable cutoff taken at the first launch, each run with its marker in one transaction, so no use is counted twice. A run it could not count keeps the pass open for the next launch, since the automatic sweep starts on its done marker.

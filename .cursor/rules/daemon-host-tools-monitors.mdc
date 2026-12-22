@@ -15,17 +15,17 @@ alwaysApply: false
 ## Delivery
 
 - Never into a running turn, on any CLI: output is held and goes out when the turn ends, a chat's through `MonitorChatDelivery`, a team conversation's through `TeamExecutorService.wakeConversation`. The opening row is the monitor's `system` row, not a user message.
-- A chat's delivery waits for listen, for a running turn and for a standing card. A failed send is retried at the next settled turn or after a delay, never on new output; the last allowed failure stops the run's monitors, owes the next turn a note with the output it never got, and writes a warning. A turn that failed after its opening row is never retried: a retry would show the output twice. The thread's Stop drops it, and an archived chat stops its monitors.
+- A chat's delivery waits for listen, for a running turn and for a standing card. A failed send is retried at the next settled turn or after a delay, never on new output; the last allowed failure stops the run's monitors, owes the next turn a note with the output it never got, and writes a warning. A failure after the opening row counts as the last one, with the output left out of the note: a retry would show it twice. The settle a failed send announces is not a settled turn to retry at, and a host turn that could not start gives the run back the status it had. The thread's Stop drops it, and an archived chat stops its monitors.
 - The text sits in a `monitor-output-<random>` fence after a line saying it is the command's output, and names the monitors still running, or output that looks final reads as the monitor being over.
 - A turn only the output of still-running monitors woke settles with `hostTurn`, so no banner is posted; a monitor's end, a host wake or no monitor left makes it news.
 
 ## Rows and restarts
 
 - `monitors[]` on a `system` payload is a twin of the renderer's `chats/monitor-payload.ts`. Every start gets exactly one end: `MonitorRowWriter` writes an unannounced one, and a delivery that drops a message writes the end it carried.
-- `MonitorOutcomeSweep` (boot) ends every monitor with no end as `interrupted` and tells its owner: through the run's continuation record where the run continues, else a wake or, after a crash, a note on the next turn. Ids never repeat across launches. A monitor is never started again.
+- `MonitorOutcomeSweep` (boot) ends every monitor with no end as `interrupted` and tells its owner: through the run's continuation record where the run continues, else a wake or, after a crash, a note on the next turn. An archived or cancelled run gets only the end row: no wake, no note. Ids never repeat across launches. A monitor is never started again.
 
 ## The user's Stop (user decision 2026-12-16)
 
-- Stopping a monitor of a member's OWN conversation starts no turn: `stopForUser` announces the end at the press, and `MonitorStopNotes` writes the debt first and the end row second, both before the route answers. The next turn of that conversation carries the note and the unread output once. A callee's monitor wakes it as before, since its call stays open on it.
-- **Tell the agent now** opens a turn at the press through `HostWakeBus` with every stop owed to that conversation; it is withdrawn once another turn carried the notes first.
+- Stopping a monitor of a member's OWN conversation starts no turn: `stopForUser` announces the end at the press, and `MonitorStopNotes` writes the debt first and the end row second, both before the route answers. At boot the owed stops are read back before the reconcile, so one with no end row yet closes as `stopped`, never as `interrupted`, and wakes nobody. The next turn of that conversation carries the note and the unread output once. A callee's monitor wakes it as before, since its call stays open on it.
+- **Tell the agent now** opens a turn at the press through `HostWakeBus` with every stop owed to that conversation; it is withdrawn once another turn carried the notes first. On this press alone a finished team run no pass drives is started again (`continueAsHost`); any other host wake it refuses waits as a note for its next turn.
 - An untold stop is a fact of the run (`monitorsStopped`), announced in one event with `monitorsOpen`. It holds the stage nudge and keeps a flagged thread out of the done column.

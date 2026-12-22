@@ -7,7 +7,7 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 - **The phone page is not a secure context** (the gateway serves plain http): use `renderer/random-id.ts`, never `crypto.randomUUID`, and `renderer/clipboard.ts`, never `navigator.clipboard`. A secure-context-only API passes every test and fails only on the phone.
 - A chunk-load failure reloads the page once (`renderer/stale-bundle.ts`); a second one within 30 s shows the error instead of looping.
 - Phone is below `sm` (640px): pages under `components/bottom-tab-bar.tsx`; above it the rail, the list and the content. A phone surface fixed to the window stands over `visualViewport` while the keyboard is up (`components/use-visible-viewport.ts`): iOS keeps the window as tall under the keyboard and pans the page, Android shrinks the window, so check both. A script never focuses a field when that raises a keyboard nobody asked for (`focusRaisesKeyboard`).
-- Phone history: each detail page holds one marked entry (`components/use-phone-back-entry.ts`), and every way back goes through `history.back()`. Never push an entry after a Back with no press since. The shell's hash sync passes `history.state` through `replaceState`, never `null`.
+- Phone history: each detail page holds one marked entry (`components/use-phone-back-entry.ts`), and every way back goes through `history.back()` (`renderer-overlay-primitives.md` → _Phone history_). The shell's hash sync passes `history.state` through `replaceState`, never `null`.
 - The window never scrolls (`html, body, #root { overflow: clip }`). A full-screen view scrolls an outer pane and caps width with a separate inner column, never one element for both.
 - jsdom computes no layout: a spec pins the DOM fact that decides a layout (which element scrolls, the class, document order), never a measured position.
 - Keyboard shortcuts are rows of `shared/shortcuts.ts`, read by the menu, the matchers, the ⌘/ dialog and every `Kbd`; never spell a chord anywhere else. Window-wide chords go through `useGlobalChord`. A bare key never acts inside a text field, the terminal or the browser pane; Esc stops a turn only from the thread composer with nothing open above it.
@@ -35,7 +35,7 @@ The Electron app: main process, preload and React renderer (electron-vite). This
 ## Stats
 
 - Chart colours come from `stats/charts/chart-theme.tsx` only.
-- Line counts are measured in the renderer against a daemon-held baseline (`use-line-snapshots.ts`), silent on a phone. A git check that merely failed answers `null`; never replace a baseline over a timeout.
+- Line counts are measured in the renderer against a daemon-held baseline (`use-line-snapshots.ts`), silent on a phone. A git check that merely failed answers `null`; never replace a baseline over a timeout. Every path that stops or restarts the daemon first has the windows flush in-flight measurements (`main/line-measurement-flush.ts`).
 - `dayRangeTitle` reads local days, never `iso.slice(0, 10)`. `formatUsd` is pinned to `en-US`. `formatPercent` never rounds up to a whole the value did not reach.
 
 ## Design system

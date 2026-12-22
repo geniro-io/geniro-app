@@ -19,21 +19,21 @@ alwaysApply: false
 
 ## Draining
 
-- A Stop leaves the queue standing on every surface; its head waits for its Send. The one exception is a message written after the Stop while the turn is still ending. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
+- A Stop leaves the queue standing on every surface; its head waits for its Send. Two things still go out after it: a message written after the Stop while the turn is still ending, and a row whose Send now that stopping turn refused, which goes first. Every drain on a settle asks `queueReleasedBy`, never `settleReleasesQueue` alone.
 - The live announce drains once, on the transition into held; `queueMayDrainAfterReplay` treats a held run as drainable. The run row and the composer's holding map follow one rule (`heldAfterAnnounce`).
-- The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect.
+- The drain POSTs `waitForAnswer: true`: `RUN_AWAITS_ANSWER` keeps the message queued with no banner until the answer's own turn ends. `RUN_AWAITS_SIGN_IN` keeps it with the daemon's sentence and tries again on `sign_ins_changed` and after a reconnect, at once when that change was heard while the refused send was out. Its Send now stays live.
 
 ## Send now
 
 - It checks the mid-turn channel of the agent the message lands in (the run's lead), never `activeRun.agentKind` alone, which is null for team runs.
 - It POSTs `backgroundWork: 'ask'` and no `waitForAnswer`: pressing it is the user moving on from the card. A message that would cancel running sub-agents is refused `FOLLOW_UP_CANCELS_SUBAGENTS`, which opens the confirm; confirming POSTs `'cancel'`.
-- A refused row keeps its own sentence and an inert Send now while the refusal stands; a settled turn's drain retires them. A phone shows no tooltip, so an inert press draws its reason on the row.
+- A refused row keeps its own sentence and an inert Send now while the refusal stands; a settled turn's drain retires them. When a `RUN_BUSY` arrives late: after a Stop pressed while the POST was out, or with another run open, it leaves a plain row; with the turn already over and no Stop, the row goes first and is drained at once, since no settle is left to do it. A phone shows no tooltip, so an inert press draws its reason on the row.
 
 ## A send is never lost, doubled or hidden
 
 - The text and attachments stay in the composer until the message is confirmed (user decision; `usePendingSends`): by the daemon's answer, the message's own row coming back, or the queue taking it. `confirmSend` takes out only what was sent. The thread does not read as working meanwhile unless the daemon says so.
 - The message is always in sight in exactly one place: its box, its queue row or the thread. The thread holds back the live row of a send still in flight (`useRunStream`'s `holdRow` / `holdBack`) and draws it in the commit that frees its holder. Never draw the live copy ahead of its box or queue row. After a lost answer `readBackLostSend` reads the row again; only while that read cannot tell may both show.
-- An unconfirmed send keeps its id and first press time (`chats/send-attempts.ts`): the same content sent again reuses the id, so a message the daemon took is replayed, never run twice. A new chat and a team start carry a client `runId` the same way. That id is given up only on the daemon's own refusal, never once a press under it went unanswered.
+- An unconfirmed send keeps its id and first press time (`chats/send-attempts.ts`): the same content sent again reuses the id, so a message the daemon took is replayed, never run twice. A new chat and a team start carry a client `runId` the same way; a new chat's repeat that answers with a chat already written in or archived leaves that one alone and starts another (`startChatFrom`). That id is given up only on the daemon's own refusal, never once a press under it went unanswered.
 - A repeat of a press the daemon may already have run raises no working state of its own, and one the daemon already holds never goes into the queue: it would leave as a send that starts no turn, and the next message would wait for a turn end that never comes.
 - A send from a window parked off the tail goes out first and reads the newest page after.
 - Send waits for `useAttachments().reading` and uploads; each carries its owning thread.

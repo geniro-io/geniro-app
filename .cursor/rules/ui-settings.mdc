@@ -26,7 +26,7 @@ alwaysApply: false
 
 - `use-cli-login.ts` is the one controller for a CLI's sign-in, `use-share-sign-in.ts` for a share destination's, kept apart on purpose; `components/cli-login-progress.tsx` is the one panel. Signing in never opens a terminal.
 - `starting` is set synchronously before the await and cleared in `finally`; buttons are disabled meanwhile, because a second press invalidates the first challenge.
-- A login macOS refuses to read is `loggedIn: null`, "Sign-in unavailable": no Sign in button, no sign-in notice. On `sign_ins_changed` screens read again over the last detection and probe nothing.
+- A login macOS refuses to read is `loggedIn: null`, "Sign-in unavailable": no Sign in button, no sign-in notice. On `sign_ins_changed` screens read again over the last detection and probe nothing; an ended sign-in is read again then too, and its panel goes once the account works (`overtakenBy`).
 - A server sign-in settles when the daemon sees it connect; the renderer never polls the listing.
 
 ## Agents and MCP
@@ -44,18 +44,19 @@ alwaysApply: false
 
 ## Storage
 
-- A clean-up is the daemon's job: the page polls `GET /v1/storage/job` one request at a time, never the measuring `GET /v1/storage`. Compact is scheduled and the page restarts the daemon, which compacts before it serves anything.
+- A clean-up is the daemon's job: the page polls `GET /v1/storage/job` one request at a time, never the measuring `GET /v1/storage`. Compact is scheduled and the page restarts the daemon, which compacts before it serves anything. Main asks again right before that restart and refuses it while any agent works; the marker then waits for the next start. Desktop only.
 - Archived chats are deleted with the daemon's own cutoff posted back verbatim (`archivedBefore`): the page never computes a date and deletes what it showed.
 - A size bar's colour comes from `STORAGE_LARGE_BYTES` / `STORAGE_VERY_LARGE_BYTES` (user decision); only what destroys something is red.
 
 ## Memory and lessons
 
-- An agent's entry not yet approved offers Approve; only approved, user and imported entries reach the memory index.
+- An agent's entry not yet approved offers Approve; which entries the index may list: `daemon-memory.md` → _What a run carries_.
 - Least used draws no filters; its batch Forget asks nothing, since Undo covers it; a row's own Forget asks (user decisions). Arming automatic forgetting confirms with the daemon's figure first. The sweep is the daemon's.
 - A merge keeps the narrower scope by default, so a project's facts never turn global unasked.
-- An import sends only preview keys plus the chosen type and scope; the daemon re-reads the text. AI sorting and checking run only on the user's press, on the Mac, in batches twinned with the daemon's caps (`TRIAGE_BATCH`, `CHECK_BATCH`).
+- An import sends only preview keys plus the chosen type and scope; the daemon re-reads the text. AI sorting and checking run only on the user's press, on the Mac, in batches twinned with the daemon's caps (`TRIAGE_BATCH`, `CHECK_BATCH`); a judged note is never asked again, the first failure stops the rest, and Stop says the batch already asked is still billed.
+- Never ticked by default: a note already imported, forgotten earlier or like an existing entry, one the AI sort did not keep, and in the clean-up any entry with a warning, the AI's suggestion included. A tick is the user's review.
 - A near-duplicate refusal vouches for every handle an earlier refusal of the same text named; the vouch drops once the text or target changes.
-- A lesson's targets, room and scope are the daemon's; `lessons-payload.ts` and `moveUp` are its twins. The archive dialog offers Extract lessons only when the estimate finds signals.
+- A lesson's targets, room and scope are the daemon's; `lessons-payload.ts` and `moveUp` are its twins. The archive dialog offers Extract lessons only when the estimate finds signals; with no box shown (no signals, or the estimate not read) the archive carries no choice, so the settings decide.
 
 ## Knowledge
 
@@ -64,7 +65,7 @@ alwaysApply: false
 
 ## System analysis and tool usage
 
-- The scope and its limit are read from the daemon before Start; a start opens the report as a system chat. It can be started from a paired phone too (user decision).
+- The scope and its limit are read from the daemon before Start; a start opens the report as a system chat, under `SYSTEM_ANALYSIS_TIMEOUT_MS`: cut at the default limit it reads as failed while the paid run goes on. It can be started from a paired phone too (user decision).
 - Errors count every call that ended in an error, refused ones included, everywhere. A group under `minComparedTurns` is marked as not compared, and a figure an agent does not report is a dash.
 
 ## Git & commits

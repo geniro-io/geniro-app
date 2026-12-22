@@ -8,27 +8,27 @@ alwaysApply: false
 
 - Who may (user decisions): every chat, and a team run's LEAD in its own conversation, may read and change any team or project, each change behind the same card; never another member, and never the lead answering a call. What a call leaves unnamed is the chat's own team or project (`proposalTargetOf`), never the model's guess.
 - The write is `TeamProposalService`'s, never the agent's. A NEW team is sent whole; a library team is changed by `edits` + `replaces`, an overlay by `overlay` + `overlayProjectId`, a project's blocks by `project`, together on ONE card with a required `summary` and `reason`.
-- A proposal is checked with the strict `TeamSchema` (never `TeamYamlSchema`, whose default would make an agent `approval: 'auto'`) and `assertRunnable`; one that fails raises no card. The slug and `baseHash` are fixed when the card is raised.
+- A proposal is checked with the strict `TeamSchema` (never `TeamYamlSchema`, whose default would make an agent `approval: 'auto'`) and `assertRunnable`; one that fails raises no card. A builder chat's change to its own team, and an overlay alone, skip `assertRunnable`: a team is built up over several changes. The slug, the file's hash, the overlay's hash and the project's instructions revision are fixed when the card is raised; if one has moved by Approve, nothing at all is written.
 
 ## The card
 
 - DEFERRED: the tool answers at once and the verdict reaches the agent as the run's next message, so no tool-call deadline expires it. One per run in `Run.pendingTeamProposal`, retired only by a newer proposal, an archive or teardown, rehydrated at boot. The boot reconcile never writes it off.
 - On Approve: clear the column, then write (hash re-checked BEFORE the backup), then the verdict row with its `outcome` (twin of the renderer's `readProposalOutcome`), then the message. A project half is written first and put back when the team write fails.
-- It counts as `awaiting` only while no turn runs. A verdict pressed while a turn runs is HELD and sent as a turn of its own.
-- It lists every `approval: 'auto'` agent, worked out by the daemon.
+- It counts as `awaiting` only while no turn runs. A verdict pressed while a turn runs, or while a deferred question, plan or project card stands (a new turn would retire it unanswered), is HELD and sent as a turn of its own.
+- It lists every agent that runs in `auto`, pool members included, worked out by the daemon.
 - A team run lead's cards are owned by `TeamCardsService` (the team twin of the chat's): its verdict wakes the lead; its project card stands in `Run.pendingTeamProjectCard`, never `Run.pendingQuestion`.
 
 ## Reading, the builder and profiles
 
 - A builder chat reads its team through `read_teams`, never with file tools (a library team passes what one tool result carries); every long answer is paged and names the hash. Its `save_team_change` is a check only. It writes YAML itself only to repair a file refused `TEAM_UNREADABLE`.
 - An analysis keeps `save_team_change` for what the user applied from its card; `propose_team` is for a change the user asks for in words.
-- `read_teams` is not auto-approved in an ordinary chat (the user's data outside the chat). It shows every `configDir` as a token, so no profile path reaches the provider; a refusal shows tokens too, and a YAML error its first line only.
+- `read_teams` is not auto-approved in an ordinary chat or for a team's lead (the user's data outside the chat); the lead's `save_plugin` asks too. It shows every `configDir` as a token, so no profile path reaches the provider; a refusal shows tokens too, and a YAML error its first line only.
 - A `configDir` a proposal names must be one the replaced team already records for that CLI or a profile Geniro knows for that CLI (`CliProfilesService`); else no card, never a guess. A board card's profile never counts as known: an agent writes it itself.
 - Pictures are read by a published page's rules and held uncropped; Approve writes only the crop the window made, and nothing when none came. A path never reaches a row or a team file.
 
 ## `run_team` (user decisions)
 
 - `start` is for an ordinary chat, `change` for a team run's lead; both list ONE description and schema, since claude keeps the schema a chat loaded. "Build a team" for a job now goes here, only a team to save to `propose_team`. It is called in plan mode too: the card changes nothing until Start.
-- Start makes the chat's own agent the lead, on its own session. Refused with no card for a missing CLI, a team that cannot run, or open work in the chat (`promotionBlockers`). The press waits for the chat's turn to end, checks again, then promotes by a compare-and-set (`TeamExecutorService.promoteChat`). A chat team is never written to the library.
+- Start makes the chat's own agent the lead, on its own session. A new agent takes the chat's own approval mode (`plan` becomes `ask`), one added later the lead's; the request cannot name one. Refused with no card for a missing CLI, a team that cannot run, or open work in the chat (`promotionBlockers`). The press waits for the chat's turn to end, checks again, then promotes by a compare-and-set (`TeamExecutorService.promoteChat`). A chat team is never written to the library.
 - A note typed on Start allows exactly one `add` or `update` with no card while the opening turn runs; every other edit, and one naming a profile or an agent, goes on a card.
 - A change is applied to the run's own copy, pinned to its hash, never to the library file, an overlay or `teamBaseSnapshot`. Removing the lead is refused.

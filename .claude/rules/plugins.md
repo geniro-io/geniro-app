@@ -32,7 +32,7 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 
 ## Running
 
-- `["/bin/sh", "-c", command]` through `runManagedCommand`, label `plugin:<slug>`, no run-tag env: a plugin's command is not the run's work.
+- `["/bin/sh", "-c", command]` through `runManagedCommand` with `endGroupOnExit` (buttons too: nothing a command started outlives it), label `plugin:<slug>`, no run-tag env: a plugin's command is not the run's work.
 - Single flight per (slug, folder); the last result is in memory only.
 - `force` (↻, Try again) always runs. Otherwise the cached result answers while younger than `refresh_minutes`, counted from when its run STARTED. The refresh after a button press waits for a run in flight, then runs again.
 - stdout must be JSON; a failed run is a result with its `error`, never a thrown error. stderr and errors pass `redactSecrets` and are cut.
@@ -40,20 +40,20 @@ A Geniro Plugin is a block in the chat's right panel: one shell command and a vi
 
 ## Buttons
 
-- Env values are read by the daemon from its own cached result, never from the client. Env names match `^PLUGIN_[A-Z0-9_]{1,57}$` only: `buildChildEnv` merges extra keys last, so any other name would let the data pick what runs.
-- `dataAt` is when the user read the data; a cache that moved on refuses `PLUGIN_DATA_CHANGED`. One press at a time per (slug, button, folder).
+- Commands and buttons come only from the approved file, never from command output; the data reaches a button only as env values, read by the daemon from its own cached result, never from the client. Env names match `^PLUGIN_[A-Z0-9_]{1,57}$` only: `buildChildEnv` merges extra keys last, so any other name would let the data pick what runs.
+- `dataAt` is when the user read the data; a cache that moved on, or that an earlier text of the file produced, refuses `PLUGIN_DATA_CHANGED`. A value the data lacks refuses the press (`PLUGIN_NO_DATA`), never runs it with an empty variable; so does one over 1024 characters or with a NUL. One press at a time per (slug, button, folder).
 - `plugin-button:` counts as work; data runs do not. Confirmation is the renderer's: the daemon runs a press it is sent.
 - Routes carry no `DesktopOnlyGuard` (user decisions); only Show file in Finder is desktop only. There is no run outside a chat (user decision 2026-12-01).
 
 ## `save_plugin`
 
-- Every valid call parks a card in every approval mode; only Approve writes. A refusal answers `INVALID_ARGS` and parks nothing. Cards, updates and deferral follow the project-instructions card.
-- An update keeps what the call leaves out and quotes the hash it was read at. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
+- Offered to a chat and to a team's lead in its own conversation. Every valid call parks a card in every approval mode; only Approve writes. A refusal answers `INVALID_ARGS` and parks nothing. Cards, updates and deferral follow the project-instructions card.
+- A new plugin with no `folders` gets the chat's own folder, never everywhere; a chat with no folder must name them. An update keeps what the call leaves out and quotes the hash it was read at. The preview comes from `sample`; the daemon never runs an unapproved command to make one.
 - `v1/plugins` imports `v1/agents`, never the reverse: the store writer reaches the agent side through a seam.
 - The tool's text says to change plugins only through it and to set `confirm: true` on every button that deploys, deletes or writes. An agent deletes one only through `delete_plugin`'s card.
 
 ## Renderer
 
 - A block draws only through `SurfaceBody` over `plugin-surface.ts`; a link opens only when its resolved URL is http(s).
-- The timer runs only while the section and the inspector are open and the document is visible.
+- The timer runs only while the section and the inspector are open and the window is visible, whichever inspector tab is shown.
 - A saved edit or a changed file opens `PluginReviewDialog` before anything runs; last data stays drawn dimmed.

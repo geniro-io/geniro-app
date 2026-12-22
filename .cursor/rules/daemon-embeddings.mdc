@@ -19,7 +19,7 @@ alwaysApply: false
 ## embeddings.db
 
 - Opened by the child through `node:sqlite`, never through the MikroORM connection; no vector ever goes into `geniro.db`. Rows of another model's `<id>@<revision>` are never compared.
-- Deletions the daemon cannot hand to a running child go into the file's `deletions` table; the child drains it on open.
+- A run's vectors, its team notes' included, are deleted when the run is, and a daily sweep drops those of runs that no longer exist. Deletions the daemon cannot hand to a running child go into the file's `deletions` table; the child drains it on open.
 - `vec0` rowids are bound as `BigInt`: `node:sqlite` binds a JS number as REAL, which vec0 refuses as a key.
 
 ## Searches
@@ -28,6 +28,6 @@ alwaysApply: false
 - Word and meaning lists are fused by reciprocal rank fusion (`utils/rrf.ts`). The output line format of `memory_search` and `knowledge_search` and the JSON keys of `search_chats` never change.
 - Feature modules register what is embedded (`registerDocuments`, `registerChats`); this module imports none of them.
 - Chats embed only user and assistant messages of at least `EMBEDDING_CHAT_MIN_CHARS`, and a chat hit needs a stricter similarity than memory and knowledge: short replies matched nearly any query.
-- A source switched off is never backfilled, enqueued or scored, and its vectors are dropped (`purgeExcluded`). A narrower chat window drops older vectors; a wider one, or a new `chat_reach`, walks the chats again. `meaningNote` is the one sentence a search adds while part of a source is left to words.
+- A source switched off is never backfilled, enqueued or scored, and its vectors are dropped (`purgeExcluded`). Vectors older than the chat window are dropped, on a narrower window and again every day; a wider one, or a new `chat_reach`, walks the chats again. `meaningNote` is the one sentence a search adds while part of a source is left to words.
 - Team notes are covered by the user's `chats` switch, only for threads that worked since the daemon started.
 - Totals are counted in rowid windows with a turn for the event loop between them: one statement over the whole history held the daemon for seconds.

@@ -10,18 +10,19 @@ The Electron main process (`apps/ui/src/main/`): IPC, git and worktrees, daemon 
 - `main/agents/` holds one descriptor per CLI, and no other main file names a CLI; the daemon's twin is that CLI's `AdapterConfig`.
 - Every show, restore and focus of a window goes through `headless.ts`. `toggleDevTools` and `closeWindow` act on `event.sender` only. `navigation-policy.ts` keeps the top frame on the renderer document (`URL.origin` is `null` for every `file:` URL).
 - `stand-launch.ts` answers a stand's launch id only beside a `GENIRO_UI_USER_DATA` of its own; it grants nothing.
-- `artifact-preview.ts` draws a page in a window that is never shown nor focusable, pinned to its one address, and the IPC seam refuses every call from it.
+- `artifact-preview.ts` draws a page in a window that is never shown nor focusable, pinned to its one address, which opens no window and hands no link to the system browser, and the IPC seam refuses every call from it.
 - Main's own failures go to the daemon's log (`reportMainLog`), never to stdout, which a Finder launch discards.
 
 ## Child processes
 
 - `probe-env.ts` is the twin of the daemon's `child-env.ts`: a probe gets its own agent's credentials and never another's; a non-agent child gets `neutralEnv()`.
 - Spawn a binary by bare name only through `resolve-binary.ts`: a Finder launch has launchd's minimal PATH. `login-shell-path.ts` keeps stdin on `/dev/null` and SIGKILLs at its deadline, or a `.zshrc` that reads stdin hangs daemon start and ⌘Q.
-- `cli-detect.ts`: a `loggedIn` of `null` means unknown, never signed out. Every reading goes to the daemon and comes back as the daemon knows it (`account-readings-push.ts`), so every screen gives one reason. Probe children share `CLI_PROBE_CONCURRENCY` slots; wrap only the child itself, never a wait on another probe.
-- `cli-install.ts` runs only on the user's press. `cli-update-service.ts` owns every CLI update, one run per CLI.
-- `reveal-path.ts` and `show-in-finder.ts` never launch anything: only a plain folder opens. `open-in-text-editor.ts` always uses the default text editor and refuses a folder.
-- The practice folder and a new configuration's folder are fixed paths under `<userData>`. The practice folder is kept while any thread works in it, any project is set on it, or the daemon cannot answer.
-- Storage: main sizes only the names the daemon left `unclaimed`, each one path segment (`storageEntryNameSchema`).
+- `cli-detect.ts`: a `loggedIn` of `null` means unknown, never signed out. Every reading goes to the daemon and comes back as the daemon knows it (`account-readings-push.ts`), so every screen gives one reason. Main also sends one on every daemon start, stamped with when it began: the daemon holds queued messages until the first lands. Probe children share `CLI_PROBE_CONCURRENCY` slots; wrap only the child itself, never a wait on another probe.
+- `cli-install.ts` runs only on the user's press. `cli-update-service.ts` owns every CLI update, one run per CLI. Neither trusts an exit code: an install succeeds only when detection's binary answers `--version`, and an update that exits cleanly on the old version while a newer one was known is waited for, then reported as failed.
+- `reveal-path.ts`, `show-in-finder.ts` and `open-in-text-editor.ts` never launch a file's own app (`network-constraints.md`, item 3); the last refuses a folder.
+- The practice folder is one fixed path under `<userData>`, compared with the folders in use under both that path and its resolved one, since the daemon records the resolved one. When it may go: `storage-split.md`.
+- A new configuration's folder (`config-profile-dir.ts`, 0700) is always a new one: an existing folder is never reused, since a removed configuration leaves its login in it.
+- Storage: main sizes only the names the daemon left `unclaimed`, each one path segment (`storageEntryNameSchema`). It clears only the window's HTTP and code caches, never its stored data: drafts and queued messages live there.
 
 ## Git
 
@@ -56,9 +57,11 @@ Every git call this app makes belongs to main; the daemon runs none.
 
 Main hosts them because a renderer timer dies with the window. All are `unref`'d and disposed on `before-quit`.
 
-- **Autopilot** and **command center starts** decide nothing about capacity: the daemon enforces the cap and the breaker. A refusal is ordinary: give the worktree back. A start posts the branch, never a folder. A worktree it cannot prepare is reported, and the daemon decides the retry. A 409, a 5xx or a dropped connection is left for the next tick.
+- **Autopilot** and **command center starts** decide nothing about capacity: the daemon enforces the cap and the breaker. A start posts the branch, never a folder; a card attached to a running thread (`runAttached`) gets no worktree and posts no branch. A refusal is ordinary: give back only the worktree this start made, and only when the daemon says no other start of the card holds it (`mayGiveBack`); when it cannot say, keep it. A 409, a 5xx or a dropped connection is left for the next tick, unreported.
+  - The autopilot's starts always run in `auto`. A worktree it cannot prepare is reported, and the daemon decides the retry.
+  - A command center start names no approval of its own, so the user's default applies, never `auto`. A worktree that cannot be made and a refusal waiting will not change (a 4xx other than 409) are reported to `POST /v1/command-center/starts/:startId/failed`, which ends the request and wakes the manager.
 - **Schedules**: `daemon-schedules.md`.
-- **Agent-changed settings** (`app-settings.ts`): only `APP_SETTINGS_MASK` is pushed, never `cliPaths`, `daemonInspect` or `sharing`. A card's change is applied by the one window that wins it, compared key by key with the card's "was" value in one synchronous write, under the remote policy `updateSettings` has.
+- **Agent-changed settings** (`app-settings.ts`): only `APP_SETTINGS_MASK` is pushed, never `cliPaths`, `daemonInspect` or `sharing`. A card's change is applied by the one window that wins it, compared key by key with the card's "was" value in one synchronous write, under the remote policy `updateSettings` has. Search by meaning goes first, through `searchModel.setEnabled`, and a failure there writes nothing. The window then sends the outcome as `card_report`, which the agent's call waits for.
 - **Daemon keepalive** holds one authenticated socket while a project is armed, a schedule is enabled or an approved start waits, so the idle exit does not fire with every window closed. An unauthenticated client is not counted.
 - **Keep awake** (`keep-awake.ts`) polls `GET /v1/agents/activity`, never a socket, which would hold the daemon off its idle exit. A failed reading never starts a hold; it never holds the display.
 
@@ -67,11 +70,11 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 `daemon-supervisor.ts`. `ensureDaemon()` is the one path that launch, `activate` and Retry take; `start()` joins an in-flight restart.
 
 - A healthy daemon of a prior instance is adopted only after checking pid, `/health/check`, identity, `version` and the `entry` stamp (`mayAdopt`), the only "is this the current build" signal: the same path with a changed mtime or size is a rebuild, a different path (`pnpm daemon:dev`) is left alone.
-- Replace a stale daemon only when it is not busy and its identity is re-confirmed; the check fails toward busy, because replacing one kills its agent children. A live pid that fails health or identity is refused, never signalled, and no second daemon starts.
+- Replace a stale daemon only when it is not busy and its identity is re-confirmed; the check fails toward busy, because replacing one kills its agent children. A live pid that fails health or identity is refused, never signalled, and no second daemon starts. One exception: when its start time was read and proves the pid is another process now, only the pidfile is swept and a new daemon starts. An owned child that is already stopping is waited for first.
 - The root `dev` script stays `turbo run dev --filter=@geniro/ui`, with the otherwise unused `@geniro/daemon` dependency: that is what rebuilds `dist/` before launch.
 - Every spawned daemon gets `GENIRO_IDLE_EXIT_MS` and `GENIRO_SYSTEM_LOCALE`.
-- An unexpected exit is respawned with a capped backoff; stop, restart, quit and idle are not. A migration failure (exit 78) or a scheduled compaction changes the start: `apps/daemon/AGENTS.md` → _Migrations_, _Storage_.
-- Before signalling a daemon, write the cause to `daemon-stop-cause`, only for one seen serving: overwriting an unread `crash` would let the autopilot restart crash-cut cards unattended. Every exit the app did not end itself is recorded in `daemon-exit.json` for the next boot.
+- An unexpected exit is respawned with a capped backoff; stop, restart, quit and idle are not. A migration failure (exit 78) changes the start: `apps/daemon/AGENTS.md` → _Migrations_. A start that compacts the database first waits `COMPACTING_START_TIMEOUT_MS`.
+- Before signalling a daemon, write the cause to `daemon-stop-cause`, only for one seen serving: overwriting an unread `crash` would let the autopilot restart crash-cut cards unattended. Every exit the app did not end itself, and every daemon it had to SIGKILL after the grace, is recorded in `daemon-exit.json` for the next boot.
 - Closing the window on darwin hides it, because notification decisions live in the renderer. `before-quit` runs each step isolated (`quit-teardown.ts`).
 
 ## Terminal panel
@@ -92,17 +95,18 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 - `pairing.ts` compares in constant time; `device-registry.ts` stores only a token hash (0600). Revoking a device, or stopping the gateway, destroys its upgraded sockets and event streams.
 - `remote-routes.ts` answers through the same `ipc-registry.ts` table as IPC. `on*` channels are no-ops remotely except `onSettingsChanged` and `onDaemonStarting`.
 - The page is `no-store`, `/assets/*` are immutable. `serveStatic` answers a missing file 404; only a navigation falls back to `index.html`. Bodies go out through `stream.pipeline`, never `pipe`.
-- Tunnel: the client is spawned with only `PATH` and `HOME`; the Host mask is derived from the URL it printed. An address is `open` only once `tunnel-public-probe.ts` saw it answer, or shown `unchecked` with a warning. An expired tunnel ends as `error`, judged on the wall clock with two agreeing readings. Every address is masked in the log.
+- Tunnel: the client is spawned with only `PATH` and `HOME`; the Host mask is derived from the URL it printed. An address is `open` only once `tunnel-public-probe.ts` saw it answer, or shown `unchecked` with a warning. An expired tunnel ends as `error` and its client is ended with it, judged on the wall clock with two agreeing readings. Every address is masked in the log.
 
 ## App updates
 
 `updater.ts` reads the feed, `update-installer.ts` stages and swaps, `update-service.ts` holds the policy and state. electron-updater is not used.
 
 - Nothing installs unasked: the check may be automatic, the download needs a press.
-- Never replace the running bundle: stage beside the app and swap from `will-quit` as two renames. The old bundle is moved aside, never deleted first; a failed second rename restores it.
+- Never replace the running bundle: stage beside the app and swap from `will-quit` as two renames. The old bundle is moved aside, never deleted first; a failed second rename restores it. The swap records its outcome (`updates/last-attempt.json`), and the next launch shows a failed one.
+- `ready` is an ending: a check never replaces it. Every phase still at work has a deadline that aborts it and disowns a late answer.
 - A release without `SHA256SUMS.txt` is refused.
 - Every `rm` runs inside `withoutAsar`: under Electron `fs.rm` walks into an `app.asar` and never returns. `sweepUpdateDebris` matches only the names this code writes.
-- Channels: pre-releases only on Beta, ordered by semver. An app running a beta takes a stable only when its `release.json` names a contained beta at or above its own version; otherwise it stays (`heldBeta`) and never installs an older version.
+- Channels: every profile is on Stable until the user picks Beta; pre-releases only on Beta, ordered by semver. An app running a beta takes a stable only when its `release.json` names a contained beta at or above its own version; otherwise it stays (`heldBeta`) and never installs an older version.
 - When the API's anonymous limit is spent, the check reads the latest release's checksum file off `github.com`.
 - An automatic check that fails is silent but for `lastFailure`; only a pressed check turns the phase to `error`. A failure is classified once (`shared/update-failure.ts`).
 - `canInstall` is asked of the filesystem on each use; a translocated, read-only or other-account install gets the `brew upgrade` sentence.
@@ -111,12 +115,13 @@ Main hosts them because a renderer timer dies with the window. All are `unref`'d
 
 - **`SAFE_CONFIG`** (`git-safe-config.ts`) applies to every read-side git call: empty every repository `filter.*` driver, `--ignore-submodules=dirty`, `core.hooksPath=/dev/null`, `core.fsmonitor=false` (a repository's fsmonitor is a program git runs on any index read). Refuse a driver name `-c` cannot address. User-pressed actions (switch, pull, stash, the worktree commit) keep the repository's filters and hooks.
 - **The renderer has no network beyond loopback and the artifact CDNs**, WebRTC included (`network-lockdown.ts`). Three measures, all needed: `disable_non_proxied_udp`, a black-hole SOCKS proxy, and `host-resolver-rules` mapping every name to NOTFOUND except loopback and `ARTIFACT_CDN_HOSTS` (twin of the daemon's `ARTIFACT_PAGE_CSP`). Anything new that loads a remote host through Chromium fails to resolve, deliberately.
-- **The in-app browser** (`browser/`) is the one exception. Every tab's session is made by `configureBrowserSession`, which awaits the loopback egress proxy before anything loads, denies every permission and sends downloads to `~/Downloads`. Never create a browser session outside it, and never hand the proxy to `session.defaultSession` or the main window. The proxy refuses an origin-form request, so a page cannot use it as a relay. Every browser channel is `denyRemotely`.
+- **The in-app browser** (`browser/`) is the one exception. Every tab's session is made by `configureBrowserSession`, which awaits the loopback egress proxy before anything loads, denies every permission and sends downloads to `~/Downloads`. Never create a browser session outside it, and never hand the proxy to `session.defaultSession` or the main window. The proxy refuses an origin-form request, so a page cannot use it as a relay.
 
 ### Browser tabs
 
 - Tabs are `WebContentsView`s over the renderer's placeholder (`browserSetBounds`), moved into the pop-out without reloading. A view paints over the renderer, so the renderer swaps it for a still while an overlay is open; for a tooltip it is only held aside, since a view taken off its window loses the page's keyboard.
-- Agents drive tabs only through `webContents.debugger` (`browser-agent.ts`); no remote-debugging port is ever opened. A page's popup becomes a tab guarded by the agent operation that caused it (`operationOf`).
+- How agents may drive tabs (`browser-agent.ts`), and what they may open: `network-constraints.md`, item 8. A page's popup becomes a tab guarded by the operation on its opener, or on the tab that one came from (`operationOf`): always when an agent caused it, for a blank one the user's page opened until its first web page, and never once the user types an address in it. A page that sends another tab on through its window handle or name is guarded too, by the navigation's `initiator`.
 - `beforeunload` asks the user "Leave this page?", never while an agent drives the tab: then the guard wins, unless the call was `browser_navigate` with `force: true`.
-- `browser_navigate` reports success only on a main-frame commit seen during the call. A tab's `error` is cleared only by the next commit, `loadUrl` or `reload`, never by `did-finish-load`, which Chromium's error page fires too.
+- `browser_navigate` reports success only on a main-frame commit seen during the call. A plain-http site the proxy could not reach commits too, as the proxy's own 502 (`proxyConnectFailure`): that is a failure with its cause, for the tab's `error` as well; a site's own 4xx or 5xx is a page. A tab's `error` is cleared only by the next commit, `loadUrl` or `reload`, never by `did-finish-load`, which Chromium's error page fires too.
 - Chromium acknowledges input sent before a page's first paint and drops it, so input waits for `drawn`, and a tab off screen takes the pane's size.
+- An operation that runs out of time says whether its input had already left for the page (`AgentOp.sent`), so an agent never repeats a press that may have worked; a `browser_open` keeps and names the tab it made.

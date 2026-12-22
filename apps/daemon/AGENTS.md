@@ -8,22 +8,22 @@ The NestJS loopback daemon the Electron UI spawns and supervises: CLI agent exec
 - One daemon per userData dir (`instance-lock.ts`). Takeover of a stale lock is rename-then-recheck, never delete-then-claim. The lock and the pidfile are released on Nest's shutdown hook, only after `ProcessRegistry.drain` and `AgentSessionRegistry.closeAll` have resolved.
 - Shutdown is Nest-owned (`enableShutdownHooks`); do not add signal handling to `main.ts`.
 - `utils/process-identity.ts` is the one answer to "is pid N still the process I recorded". Never act on a bare `kill(pid, 0)`: a recycled pid is a stranger.
-- Idle self-exit needs no WS client AND no in-flight or off-turn work, and is off unless `GENIRO_IDLE_EXIT_MS` is set (only `DaemonSupervisor` sets it). `GET /v1/agents/activity`, on which Electron main keeps the Mac awake, is deliberately narrower: a turn blocked on the user does not count.
-- `crash-guards.ts` installs before Nest: an uncaught exception writes `daemon-crashed` and `daemon-last-error.json` (secrets masked), then SIGTERMs itself. Keep it latched (`shuttingDown`) and every handler body non-throwing: Nest runs hooks inside its SIGTERM listener, so a throwing hook re-enters.
+- Idle self-exit needs no WS client AND no in-flight or off-turn work, and is off unless `GENIRO_IDLE_EXIT_MS` is set (only `DaemonSupervisor` sets it). `GET /v1/agents/activity`, on which Electron main keeps the Mac awake, is deliberately narrower: a run counts until every turn it has in flight is blocked on the user (one member's card leaves the others working), a monitor or a command action counts, and a command left running counts only for an hour after its run's last use.
+- `crash-guards.ts` installs before Nest: an uncaught exception writes `daemon-crashed` and `daemon-last-error.json` (secrets masked), then SIGTERMs itself. A failed write to its own stdout or stderr is not one (`guardOutputStreams`): the daemon outlives the app that holds those pipes. Keep it latched (`shuttingDown`) and every handler body non-throwing: Nest runs hooks inside its SIGTERM listener, so a throwing hook re-enters.
 - Node's timers count through a macOS sleep. A silence, idle or waiting deadline uses `awakeTimeout` (`utils/sleep-watch.ts`); a deadline that names an instant (a usage-limit reset, a retry) stays on `setTimeout`.
-- Stranded work is closed before listen (`StrandedWorkReconcileService`), reading only runs whose newest seq differs from `Run.reconciledThroughSeq`. Work cut off by an update or a restart is continued after listen; a crashed team run is held for the user (`daemon-teams-passes.md` → _Restart continuation_).
+- Stranded work is closed before listen (`StrandedWorkReconcileService`), reading only runs whose newest seq differs from `Run.reconciledThroughSeq`. Only a run left with nothing open gets the new mark; one a pass failed on, or whose monitor end still waits for its delivery, is read again next launch. Work cut off by an update or a restart is continued after listen; a crashed team run is held for the user (`daemon-teams-passes.md` → _Restart continuation_).
 - A call token is minted once per RUN, only through `CallTokenRegistry.ensure`: a kept CLI process presents the token it spawned with, so a re-mint locks it out with silent 403s.
 
 ## Database
 
 - better-sqlite3 is synchronous: every statement, and a chain of them, holds the event loop.
   - A request path never reads a whole run's payloads: it reads a kind through its index (`KIND_ROWS_ORDER`), a promoted column, or `RunKindRowsCache`. Ordered by `seq` alone SQLite walks every row of the run.
-  - A read repeated for each call or conversation of a page is one statement, never one per call. A chain of reads, a large fold and a long map yield (`utils/event-loop-slices.ts`). A statement no batching can cut goes through `readOffThread`.
+  - A read repeated for each call or conversation of a page is one statement, never one per call. A chain of reads, a large fold and a long map yield (`utils/event-loop-slices.ts`). One no batching can cut: `daemon-module-structure.md` → _Queries_.
   - A run row carries its team copies, hundreds of KB each: read only the fields needed, or `RunDao.rowsInOrder`.
 - `BoundSqliteConnection` binds values instead of pasting them into SQL, and `GeniroEntityManager` clears its unit of work when a flush fails. Never swap back to the stock driver or manager. `insertMany` is for specs, in chunks.
 - WAL is on: copying `geniro.db` needs `geniro.db-wal` too.
 - A slow statement is logged by its shape only, never a value (`db/slow-statement-log.ts`); keep the timing at the Kysely driver, since the ORM's own threshold never sees a Kysely query.
-- A write a run's event chain loses goes to `WriteFailureNotices`, one `Not saved` warning per burst.
+- A write a run's event chain loses goes to `WriteFailureNotices`, one `Not saved` warning per burst; the next boot closes the members and calls it left `running` in an ended team run (`closeStrayMembers`), keeping the run's own status.
 
 ## Specs
 
@@ -65,21 +65,21 @@ Scenarios and the command: `scripts/stand/README.md`. Seeders live in `src/db/se
 `v1/storage` (Settings → Storage, `DesktopOnlyGuard`).
 
 - Every path it deletes is the data folder joined with a name it listed itself; no route takes a path. One clean-up at a time (`STORAGE_BUSY`).
-- Archived chats go only through `ChatService.sweepArchivedBefore`, the one teardown path, with the cutoff the client was shown posted back; each run is re-read against it right before its purge.
-- A running daemon never compacts: the route writes a marker (refused while an agent works), and the next start runs `VACUUM` before listen. Both ends refuse a disk with less than twice the database's size free.
-- Orphans count soft-deleted rows as existing and must be older than `ORPHAN_MIN_AGE_MS`. A `settings.json.corrupt-*` copy is never a leftover: it is the only copy of what the file held.
+- Archived chats go only through `ChatService.sweepArchivedBefore`, the one teardown path, with the cutoff the client was shown posted back; each run is re-read against it right before its purge. A request that names no cutoff is refused (`STORAGE_CUTOFF_REQUIRED`), never read as all of them, and `sweep-archived` takes 1 to 3650 days, never 0.
+- A running daemon never compacts: the route writes a marker (refused while an agent works), and the next start runs `VACUUM` before listen, removing the marker first, so a crash is not repeated on every start. Both ends refuse a disk with less than twice the database's size free.
+- Orphans count soft-deleted rows as existing and must be older than `ORPHAN_MIN_AGE_MS`. Inside a live card's folder only an old file is taken that neither the card's file list names nor its description or report shows (`cardTextShows`). A `settings.json.corrupt-*` copy is never a leftover: it is the only copy of what the file held.
 
 ## Diagnostics
 
 - Debug lines go to the `debug` room, never a broadcast. `payload-preview` masks the whole payload when two windows disagree; never show a cut secret prefix.
-- A UI freeze record is a closed schema of sizes, screen names and timings, never free text, capped per minute per origin.
+- A UI freeze record is a closed schema (`UiFreezeRecordSchema`); what it holds and its limits: `storage-split.md` → UI freezes.
 
 ## Handoff and sign-in
 
 - `v1/handoff` resolves and never runs; never reintroduce a PTY mirror. `configDir` travels as env. `shell-line.ts` / `open-terminal.ts` are twins. codex uses `fork` while geniro's process may hold the thread.
 - `v1/auth` sign-in runs under `/usr/bin/script`; the reap re-confirms each child before killing its group.
-- `AccountSignIns` (`v1/agents`) is the one record of each account's login, in memory only. The newest evidence wins, judged by when it was taken. Once a refused turn contradicts a status reading, later status readings no longer free the account until a turn or a sign-in does (`statusDoubted`).
-- claude answers "not logged in" both for a missing Keychain item and for one macOS refuses, so a refused turn asks `SavedLoginService`: `security find-generic-password` with its stdout thrown away, never polled. A sign-in for an unreadable account opens no browser.
+- `AccountSignIns` (`v1/agents`) is the one record of each account's login, in memory only. The newest evidence wins, judged by when it was taken. Once a refused turn contradicts a status reading, later status readings no longer free the account until a turn or a sign-in does (`statusDoubted`). What a run needs signed in is answered from what is already known (`ui-chats-cards.md` → _The dock above the composer_).
+- claude answers "not logged in" both for a missing Keychain item and for one macOS refuses, so a refused turn asks `SavedLoginService`: `security find-generic-password` with its stdout thrown away, never polled, reading only its exit status: 0 is handed over, 44 is no such login, anything else is macOS refusing it. A sign-in for an unreadable account opens no browser.
 - An error with `recovery: 'cli-login'` names the account its own turn ran on.
 
 ## Importing CLI conversations
@@ -103,13 +103,12 @@ When adding or changing a route:
 
 - Declare static segments before `:param` routes; the reserved team slugs are `RESERVED_TEAM_SLUGS`.
 - Take query filters through a Zod DTO, never a bare `@Query`: an absent value lists everything. A list `scope` is an enum, never a boolean.
-- Text that reaches a spawned CLI refuses control characters by field: instructions refuse C0 other than tab, LF and CR (`CustomInstructionsSchema`); `replyLanguage` is one clean line; member text and a stage's text refuse NUL only (`argvSafe`), because the same schema reads saved YAML; an MCP server name refuses every control character. `configDir` travels as env, never argv, and must exist.
+- Text that reaches a spawned CLI refuses control characters by field: instructions refuse C0 other than tab, LF and CR (`CustomInstructionsSchema`; a NUL in argv makes `spawn` throw); `replyLanguage` is one clean line; member text and a stage's text refuse NUL only (`argvSafe`), because the same schema reads saved YAML; an MCP server name refuses every control character. `configDir` is snapshotted onto the run, travels as env, never argv, and must exist; a CLI without the mechanism refuses it (`CONFIG_DIR_UNSUPPORTED`), never runs on the default account instead.
 - A mid-turn message is told to the CLI first and written only once delivered, else `409 RUN_BUSY`.
-- `archivedAt` is its own column, never `deletedAt`. An archived run refuses messages.
+- An archived run refuses messages (`archivedAt`: `storage-split.md`).
 - `PATCH /v1/tasks/:taskId` never accepts `runId`, `worktreePath` or `branch`. A status move is a database compare-and-set.
-- One live project per folder, enforced in the service, not by a unique index (soft delete).
-- `GET …/file` (`LocalFileService`): text only, never outside the run's or card's folders without the question and its one-time token, never Geniro's own data folder. `GET …/image` stays an image channel: extension first, regular file, size cap, URLs refused. Never widen the folders or drop the question for a paired device (`network-constraints.md` → _LAN gateway_).
-- Retry refuses a working run BEFORE closing its session. `shell-output` names a tool call, never a path.
+- `GET …/file` (`LocalFileService`): text only, never outside the run's or card's folders without the question and its one-time token, never Geniro's own data folder. `GET …/image` stays an image channel: the path is resolved to its real path before the stat, and the extension is checked again on that real path (a `.png` link to a key file is refused); regular file, size cap, URLs refused. Never widen the folders or drop the question for a paired device (`network-constraints.md` → _LAN gateway_).
+- Retry refuses a working run, and one with no agent session (but for a folder-trust press), BEFORE closing its session. `shell-output` names a tool call, never a path.
 - An unreadable `Run.teamSnapshot` is `409 TEAM_SNAPSHOT_UNREADABLE`, never re-frozen.
-- `/ws` counts are announced on transitions, and every path that ends one announces it. `run_status.status` is nullable: an activity announce asserts none. `task_changed` is a twin of the UI's `parseTaskChanged`.
-- Destructive routes: every `DELETE` on a chat, team, team run, project (its tasks too), task, label instruction or share; `sweep-archived`; `shares/revoke-all`; `stats/team-versions/restore` (the file is backed up first); `forget-custom-instructions` (every run). `archive` cancels a running turn; `retry` closes the kept session; `shells/kill` and `processes/stop` signal processes, the latter explicit pids only, refusing the whole request when one is outside the run's detached set; the MCP config routes write the user's own CLI config. `DELETE /v1/groups/:groupId` only releases what it held, and `DELETE …/files/:attachmentId` drops a reference, never the file.
+- `/ws` counts are announced on transitions, and every path that ends one announces it. A non-terminal status write carries the hold that stands (`ChatService.setRunStatus`), or a waiting turn reads as working. `run_status.status` is nullable: an activity announce asserts none. `task_changed` is a twin of the UI's `parseTaskChanged`.
+- Destructive routes: every `DELETE` on a chat, team, team run, project (its tasks too), task, label instruction or share; `sweep-archived`; `shares/revoke-all`; `stats/team-versions/restore` (the file is backed up first); `forget-custom-instructions` (every run). `archive` cancels a running turn; `retry` closes the kept session; `shells/kill` and `processes/stop` signal processes, the latter explicit pids only, refusing the whole request when one is outside the run's detached set; the MCP config routes write the user's own CLI config. `DELETE /v1/groups/:groupId` only releases what it held, and `DELETE …/files/:attachmentId` drops a reference, never the user's own file.

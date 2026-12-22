@@ -154,7 +154,7 @@ import type { AgentTerminal } from '../terminal/use-terminal-tabs';
 import { useSharedCapabilities } from '../use-capabilities';
 import { useCliLogin } from '../use-cli-login';
 import { readSurfaceRow } from './a2ui-payload';
-import { ChatActionChips } from './action-chip';
+import { ActionAnnouncement, ChatActionChips } from './action-chip';
 import { type ActivityPreset, type ActivityWindow } from './activity-window';
 import {
   type AgentActivity,
@@ -272,7 +272,6 @@ import {
   type PullRequestGroup,
   ResetWakeChip,
   RunningMonitorChips,
-  RunningShellChips,
   RunningSubagentChips,
   TaskListChip,
   TeamNotesChip,
@@ -12829,25 +12828,23 @@ export function Chats({
   );
   const renderComposerShelf = (): React.JSX.Element => (
     <ComposerShelf
+      key={activeRunId ?? ''}
       trailing={queueSummary}
       // The status counters, right-anchored, so they run VOLATILE → DURABLE:
       // a command comes and goes many times a turn, a task list outlives it.
+      shellChip={{
+        shells: sidePanelLive.shells,
+        // Only a TEAM's rows are labelled. A 1:1 chat
+        // has one agent, so the name would be the same word
+        // down every row — and the popover is 22rem, where
+        // a redundant column costs the command its width.
+        agentNameOf: activeRun?.teamId ? sidePanelLive.shellAgents : undefined,
+        leftRunningOf: sidePanelLive.shellsLeftRunning,
+        onOpen: setOpenShell,
+        onKill: handleKillShell,
+      }}
       status={
         <>
-          <RunningShellChips
-            key={activeRunId ?? ''}
-            shells={sidePanelLive.shells}
-            // Only a TEAM's rows are labelled. A 1:1 chat
-            // has one agent, so the name would be the same word
-            // down every row — and the popover is 22rem, where
-            // a redundant column costs the command its width.
-            agentNameOf={
-              activeRun?.teamId ? sidePanelLive.shellAgents : undefined
-            }
-            leftRunningOf={sidePanelLive.shellsLeftRunning}
-            onOpen={setOpenShell}
-            onKill={handleKillShell}
-          />
           <RunningMonitorChips
             monitors={runState.monitors}
             agentNameOf={activeRun?.teamId ? shelfAgentName : undefined}
@@ -12995,7 +12992,13 @@ export function Chats({
     </ComposerShelf>
   );
   const composerShelf = drawShelf ? (
-    renderComposerShelf()
+    <>
+      <ActionAnnouncement
+        actions={chatActions.actions}
+        phases={chatActions.phases}
+      />
+      {renderComposerShelf()}
+    </>
   ) : queueRows.length === 0 ? null : (
     <div data-slot="queue-line" className="flex items-center gap-1.5 px-1">
       {queueSummary}

@@ -474,6 +474,7 @@ export function PullRequestListRow({
   return (
     <ChatLink
       data-slot="pull-request-list-row"
+      data-shelf-leaves=""
       href={pullRequest?.url ?? ref.url}
       title={
         outcome === null ? identity : `${identity}\n${outcomeSentence(outcome)}`
@@ -569,6 +570,7 @@ export function ThreadPullRequestChip({
   return (
     <ChatLink
       data-slot="pull-request-chip"
+      data-shelf-leaves=""
       href={ref.url}
       title={label}
       className={cn(

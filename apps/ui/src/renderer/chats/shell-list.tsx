@@ -116,6 +116,7 @@ function ShellRow({
           <Button
             type="button"
             data-slot="shell-output"
+            data-shelf-leaves=""
             variant="ghost"
             size="sm"
             className="h-[24px] shrink-0 px-[6px] text-[12px] max-sm:h-control text-muted-foreground"

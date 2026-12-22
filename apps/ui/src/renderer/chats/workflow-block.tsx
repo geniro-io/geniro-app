@@ -436,6 +436,7 @@ export function WorkflowChip({
     <button
       type="button"
       data-slot="workflow-chip"
+      data-shelf-leaves=""
       data-workflow={entry.id}
       title={facts === '' ? heading : `${heading} · ${facts}`}
       aria-label={`Show the workflow ${heading} in the transcript`}

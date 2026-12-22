@@ -92,6 +92,7 @@ export function TimelineChip({
     <button
       type="button"
       data-slot="timeline-chip"
+      data-shelf-leaves=""
       aria-label={label}
       title={label}
       onClick={onOpen}

@@ -373,6 +373,24 @@ function announcementOf(
 }
 
 /**
+ * What the newest press reads out. Drawn once beside the shelf and not inside
+ * it: the shelf draws its chips twice while its overflow list is open.
+ */
+export function ActionAnnouncement({
+  actions,
+  phases,
+}: {
+  actions: readonly LiveAction[];
+  phases: ReadonlyMap<number, ActionPressPhase>;
+}): React.JSX.Element | null {
+  return actions.length === 0 ? null : (
+    <span aria-live="polite" className="sr-only">
+      {announcementOf(actions, phases)}
+    </span>
+  );
+}
+
+/**
  * The run's agent-published buttons on the composer shelf, set off from the
  * readings by a divider: a lone button is its own chip, several are one chip
  * with their count and the list behind it.
@@ -412,9 +430,6 @@ export function ChatActionChips({
           onDismiss={onDismiss}
         />
       )}
-      <span aria-live="polite" className="sr-only">
-        {announcementOf(actions, phases)}
-      </span>
     </div>
   );
 }

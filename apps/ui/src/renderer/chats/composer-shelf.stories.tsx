@@ -413,7 +413,7 @@ export const RelayLeadOnTheShelf: Story = {
   ),
 };
 
-/** A shelf narrowed to an iPad column with the browser open: the chips that do not fit wait behind "N more", which unfolds the shelf. */
+/** A shelf narrowed to an iPad column with the browser open: the chips that do not fit wait behind "N more", which opens them as a list. */
 export const ChipsFoldOnANarrowShelf: Story = {
   render: (args) => (
     <div className="w-[320px] bg-background p-5">

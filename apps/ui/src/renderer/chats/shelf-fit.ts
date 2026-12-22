@@ -1,12 +1,15 @@
 import { type RefObject, useLayoutEffect, useState } from 'react';
 
+import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { SHELF_NEEDS_USER_SELECTOR } from './shelf-chip';
 
-/** Marks a shelf item the folded row has no room for: out of flow, invisible and inert. */
+/** Marks a shelf item the row has no room for: out of flow, invisible and inert. */
 export const SHELF_HIDDEN_ATTR = 'data-shelf-hidden';
+/** Marks, in the overflow list, the copy of an item the row itself shows. */
+export const SHELF_MIRRORED_ATTR = 'data-shelf-mirrored';
 /** Marks the one item the row shows although it is wider than the row, so it may give way. */
 export const SHELF_SQUEEZED_ATTR = 'data-shelf-squeezed';
-/** The fold control, which sits among the items but is never one of them. */
+/** The "N more" control, which sits among the items but is never one of them. */
 export const SHELF_MORE_SLOT = 'shelf-more';
 /**
  * Unseen "9 more" and "99 more" chips the fit reserves room by: the one with as
@@ -14,7 +17,7 @@ export const SHELF_MORE_SLOT = 'shelf-more';
  * decides (the figures are tabular).
  */
 export const SHELF_MORE_SIZER_SLOT = 'shelf-more-sizer';
-/** The status counter the folded row always shows, whatever else it hides: who works on the thread. */
+/** The status counter the row always shows, whatever else it hides: who works on the thread. */
 export const SHELF_KEPT_SLOT = 'working-agents-toggle';
 
 export interface ShelfFitInput {
@@ -118,13 +121,47 @@ export function fitShelf({
 }
 
 export interface ShelfFit {
-  /** Items the folded row has no room for. */
+  /** Items the row has no room for. */
   hidden: number;
   /** One of those items wears an attention or destructive fill. */
   needsUser: boolean;
+  /** The keys of the items the row does show (`shelfItemKeys`). */
+  shown: ReadonlySet<string>;
 }
 
-const NO_FIT: ShelfFit = { hidden: 0, needsUser: false };
+const NO_FIT: ShelfFit = { hidden: 0, needsUser: false, shown: new Set() };
+
+/** One name per item, the same for the row and for its copy in the overflow list: its slot and which of that slot it is. */
+export function shelfItemKeys(items: readonly HTMLElement[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const slot = item.dataset.slot ?? item.tagName;
+    const nth = seen.get(slot) ?? 0;
+    seen.set(slot, nth + 1);
+    return `${slot}#${nth}`;
+  });
+}
+
+/**
+ * Leaves in the overflow list only the copies of what the row does not show. A
+ * copy whose panel stands open stays until it closes, so the panel never goes
+ * from under the reader.
+ */
+export function markShelfMirror(
+  list: HTMLElement,
+  shown: ReadonlySet<string>,
+): void {
+  const items = [...list.children].filter(
+    (child): child is HTMLElement => child instanceof HTMLElement,
+  );
+  shelfItemKeys(items).forEach((key, index) => {
+    const item = items[index]!;
+    const mirrored =
+      shown.has(key) && item.querySelector(POPOVER_PANEL_SELECTOR) === null;
+    item.toggleAttribute(SHELF_MIRRORED_ATTR, mirrored);
+    item.toggleAttribute('inert', mirrored);
+  });
+}
 
 function itemsOf(group: Element | null): HTMLElement[] {
   if (group === null) {
@@ -152,15 +189,10 @@ function mark(item: HTMLElement, hidden: boolean, squeezed: boolean): void {
 /**
  * Fits the shelf's items into its one line, read from the row's own geometry:
  * each item's width, the row's content width and its gap. Items with no room
- * are marked (`SHELF_HIDDEN_ATTR`, inert, aria-hidden) while `apply` holds;
- * the count is returned either way, so an unfolded shelf still knows whether
- * folding it would hide anything. Re-measured when the row or any item resizes
- * and when items come and go.
+ * are marked (`SHELF_HIDDEN_ATTR`, inert, aria-hidden). Re-measured when the row
+ * or any item resizes and when items come and go.
  */
-export function useShelfFit(
-  row: RefObject<HTMLElement | null>,
-  apply: boolean,
-): ShelfFit {
+export function useShelfFit(row: RefObject<HTMLElement | null>): ShelfFit {
   const [fit, setFit] = useState<ShelfFit>(NO_FIT);
   useLayoutEffect(() => {
     const shelf = row.current;
@@ -178,7 +210,8 @@ export function useShelfFit(
       const widthOf = (element: Element): number =>
         element.getBoundingClientRect().width / scale;
       const [chips, status] = groups();
-      for (const item of [...itemsOf(chips), ...itemsOf(status)]) {
+      const all = [...itemsOf(chips), ...itemsOf(status)];
+      for (const item of all) {
         item.removeAttribute(SHELF_SQUEEZED_ATTR);
       }
       const content = itemsOf(chips).filter((item) => widthOf(item) > 0);
@@ -212,7 +245,7 @@ export function useShelfFit(
           if (hidden) {
             hiddenItems.push(item);
           }
-          mark(item, apply && hidden, apply && squeezes && !hidden);
+          mark(item, hidden, squeezes && !hidden);
         });
       };
       place(content, result.contentShown, result.squeezed);
@@ -221,6 +254,7 @@ export function useShelfFit(
         result.statusShown,
         result.squeezed && !result.contentShown.some(Boolean),
       );
+      const keys = shelfItemKeys(all);
       const next: ShelfFit = {
         hidden: hiddenItems.length,
         needsUser: hiddenItems.some(
@@ -228,9 +262,15 @@ export function useShelfFit(
             item.matches(SHELF_NEEDS_USER_SELECTOR) ||
             item.querySelector(SHELF_NEEDS_USER_SELECTOR) !== null,
         ),
+        shown: new Set(
+          keys.filter((_, index) => !hiddenItems.includes(all[index]!)),
+        ),
       };
       setFit((prev) =>
-        prev.hidden === next.hidden && prev.needsUser === next.needsUser
+        prev.hidden === next.hidden &&
+        prev.needsUser === next.needsUser &&
+        prev.shown.size === next.shown.size &&
+        [...next.shown].every((key) => prev.shown.has(key))
           ? prev
           : next,
       );
@@ -271,6 +311,6 @@ export function useShelfFit(
         }
       }
     };
-  }, [row, apply]);
+  }, [row]);
   return fit;
 }

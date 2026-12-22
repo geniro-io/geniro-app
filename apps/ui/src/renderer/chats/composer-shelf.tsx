@@ -65,12 +65,9 @@ import {
   SHELF_STATUS_GROUP_CLASS,
   shelfChip,
 } from './shelf-chip';
-import {
-  SHELF_MORE_SIZER_SLOT,
-  SHELF_MORE_SLOT,
-  useShelfFit,
-} from './shelf-fit';
+import { SHELF_MORE_SIZER_SLOT, useShelfFit } from './shelf-fit';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
+import { ShelfOverflow } from './shelf-overflow';
 import { ShelfPanelHeader } from './shelf-panel-header';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
@@ -92,7 +89,7 @@ import { isActiveTeamNote, teamNoteCount } from './team-note-count';
 import { TeamNoteKindBadge, TeamNoteSubjectTag } from './team-note-kind';
 import { teamNoteSubjectLabels } from './team-note-subject';
 import { waitingMessageReasonWords } from './thread-message-payload';
-import { ThreadUiMemoryContext, useThreadFlag } from './thread-ui-memory';
+import { ThreadUiMemoryContext } from './thread-ui-memory';
 import type { WorkflowEntry } from './transcript-groups';
 import type { ChangesReading } from './use-changes-source';
 import { useSteadyShells } from './use-steady-shells';
@@ -106,34 +103,27 @@ import { WorkflowChip, workflowShellStatus } from './workflow-block';
 const SHELF_FOCUS_INSIDE_CLASS =
   '[&_:focus-visible:not([data-slot=popover-panel]_*)]:ring-inset [&_:focus-visible:not([data-slot=popover-panel]_*)]:outline-offset-[-2px]';
 
-/** Whether the reader unfolded the shelf into every chip it holds, per thread. */
-const SHELF_UNFOLDED_KEY = 'shelf:unfolded';
-
 /**
- * An item the folded row has no room for leaves the flow, unseen, so it can
- * still be measured; it stays inside the row, from the edge its group stands at.
+ * An item the row has no room for leaves the flow, unseen, so it can still be
+ * measured; it stays inside the row, from the edge its group stands at.
  */
 const SHELF_HIDDEN_ITEM_CLASS =
   '[&>[data-shelf-hidden]]:pointer-events-none [&>[data-shelf-hidden]]:invisible [&>[data-shelf-hidden]]:absolute [&>[data-shelf-hidden]]:top-0 [&>[data-shelf-hidden]]:w-max [&>[data-shelf-squeezed]]:min-w-0 [&>[data-shelf-squeezed]]:shrink';
 
-/** Unfolded, the groups give their items to the row, which wraps them; a touch line is 44px apart. */
-const SHELF_UNFOLDED_CLASS =
-  'flex-wrap gap-y-1.5 py-1 pointer-coarse:gap-y-[20px] pointer-coarse:py-[10px]';
-
 /**
  * The row of small cards directly above the composer.
  *
- * ONE LINE while folded. What sits here is whatever the thread has produced
- * that the user might want to reach without scrolling the transcript, and
- * anything added later is another chip in this row, not another line above the
- * composer. Each KIND of thing is one short chip — one pull request shows
- * itself, several are one chip with the list behind it.
+ * ONE LINE, always. What sits here is whatever the thread has produced that
+ * the user might want to reach without scrolling the transcript, and anything
+ * added later is another chip in this row, not another line above the composer.
+ * Each KIND of thing is one short chip — one pull request shows itself,
+ * several are one chip with the list behind it.
  *
  * The row shows only WHOLE chips. When they do not all fit, the content chips
  * are kept from the left and the status counters from the right end, and an
  * "N more" chip after the shown content chips counts the rest (`useShelfFit`).
- * Its press unfolds the shelf into wrapped lines holding every chip, each with
- * its own press and panel, until Show less; the choice is the thread's.
+ * Its press opens a list over the row holding the hidden chips, each with its
+ * own press and panel (`ShelfOverflow`).
  *
  * Every item is a `shelfChip` (`shelf-chip.ts`): a COUNTER for a reading, an
  * ACTION for a press, separate, with one gap between any two.
@@ -145,31 +135,41 @@ const SHELF_UNFOLDED_CLASS =
  *
  * `trailing` follows the content chips: the message queue's summary and its
  * Pause, while anything is queued. `status` is the compact counter cluster at
- * the row's right end. It runs VOLATILE → DURABLE left to right: the chip that
- * comes and goes most sits furthest from the edge.
+ * the row's right end, led by the Terminals chip (`shellChip`), whose steady
+ * list is read here once for the row and the overflow list alike. It runs
+ * VOLATILE → DURABLE left to right: the chip that comes and goes most sits
+ * furthest from the edge.
  */
 export function ComposerShelf({
   children,
   trailing,
+  shellChip,
   status,
 }: {
   children: React.ReactNode;
   trailing?: React.ReactNode;
+  shellChip?: React.ComponentProps<typeof RunningShellChips>;
   status?: React.ReactNode;
 }): React.JSX.Element {
   const row = useRef<HTMLDivElement>(null);
-  const [unfoldedFlag, setUnfolded] = useThreadFlag(SHELF_UNFOLDED_KEY, false);
-  const fit = useShelfFit(row, !unfoldedFlag);
-  const unfolded = unfoldedFlag && fit.hidden > 0;
+  const fit = useShelfFit(row);
+  const shells = useSteadyShells(shellChip?.shells ?? NO_SHELLS);
+  const counters =
+    shellChip === undefined && status === undefined ? undefined : (
+      <>
+        {shellChip === undefined ? null : (
+          <ShellsChip {...shellChip} shells={shells} />
+        )}
+        {status}
+      </>
+    );
   return (
     <div
       ref={row}
       data-slot="composer-shelf"
-      data-unfolded={unfolded ? '' : undefined}
       className={cn(
         'flex min-h-7 items-center gap-1.5 px-1 pointer-coarse:min-h-[44px]',
         SHELF_FOCUS_INSIDE_CLASS,
-        unfolded && SHELF_UNFOLDED_CLASS,
       )}>
       <div
         data-slot="composer-shelf-chips"
@@ -177,16 +177,14 @@ export function ComposerShelf({
           'relative flex min-w-0 flex-1 items-center gap-1.5 self-stretch overflow-hidden *:shrink-0',
           SHELF_HIDDEN_ITEM_CLASS,
           '[&>[data-shelf-hidden]]:left-0',
-          unfolded && 'contents',
         )}>
         {children}
         {trailing}
-        <ShelfFoldChip
-          hidden={fit.hidden}
-          needsUser={fit.needsUser}
-          unfolded={unfolded}
-          onToggle={() => setUnfolded(!unfolded)}
-        />
+        <ShelfOverflow fit={fit}>
+          {children}
+          {trailing}
+          {counters}
+        </ShelfOverflow>
         {[9, 99].map((count) => (
           <span
             key={count}
@@ -202,7 +200,7 @@ export function ComposerShelf({
           </span>
         ))}
       </div>
-      {status === undefined ? null : (
+      {counters === undefined ? null : (
         <div
           data-slot="shelf-status"
           className={cn(
@@ -210,53 +208,15 @@ export function ComposerShelf({
             'relative',
             SHELF_HIDDEN_ITEM_CLASS,
             '[&>[data-shelf-hidden]]:right-0',
-            unfolded && 'contents',
           )}>
-          {status}
+          {counters}
         </div>
       )}
     </div>
   );
 }
 
-/** "N more" while the folded row hides chips, Show less while the shelf is unfolded. */
-function ShelfFoldChip({
-  hidden,
-  needsUser,
-  unfolded,
-  onToggle,
-}: {
-  hidden: number;
-  needsUser: boolean;
-  unfolded: boolean;
-  onToggle: () => void;
-}): React.JSX.Element | null {
-  if (hidden === 0) {
-    return null;
-  }
-  const label = unfolded
-    ? 'Fold the shelf to one line'
-    : `Show ${hidden} more ${hidden === 1 ? 'item' : 'items'} on the shelf`;
-  return (
-    <button
-      type="button"
-      data-slot={SHELF_MORE_SLOT}
-      aria-expanded={unfolded}
-      aria-label={label}
-      title={label}
-      onClick={onToggle}
-      className={cn(
-        shelfChip({
-          role: 'action',
-          tone: needsUser && !unfolded ? 'attention' : 'neutral',
-        }),
-        'shrink-0 tabular-nums',
-      )}>
-      <FoldChevron open={unfolded} />
-      {unfolded ? 'Show less' : `${hidden} more`}
-    </button>
-  );
-}
+const NO_SHELLS: readonly ShellRun[] = [];
 
 /** A status counter's face: its glyph, tinted while what it counts is working, and the figure. */
 function StatusFigure({
@@ -437,6 +397,7 @@ export function FolderChangesChip({
     <button
       type="button"
       data-slot="folder-changes-chip"
+      data-shelf-leaves=""
       aria-label={label}
       title={label}
       onClick={onOpen}
@@ -682,6 +643,7 @@ export function ThreadPullRequestChips({
                             variant="ghost"
                             size="icon"
                             data-slot="pull-request-review"
+                            data-shelf-leaves=""
                             aria-label={`Review the changes of ${pullRequestLabel(result.ref, true)}`}
                             title="Review changes"
                             className="max-sm:size-[40px]"
@@ -740,6 +702,7 @@ export function ThreadPullRequestChips({
               type="button"
               variant="ghost"
               size="sm"
+              data-shelf-leaves=""
               className="w-full justify-start px-2 font-normal text-muted-foreground hover:text-foreground"
               onClick={() => {
                 close();
@@ -765,13 +728,14 @@ export function ThreadPullRequestChips({
  * closed under a row being pressed. The panel opens UPWARD — `Popover` does no
  * collision detection, and downward would cover the textarea.
  */
-export function RunningShellChips({
+function ShellsChip({
   shells,
   agentNameOf,
   leftRunningOf,
   onOpen,
   onKill,
 }: {
+  /** Already steady (`useSteadyShells`). */
   shells: readonly ShellRun[];
   /**
    * Which agent started each command — see {@link ShellRows}. This is the ONE
@@ -787,12 +751,11 @@ export function RunningShellChips({
 }): React.JSX.Element | null {
   // The rows cover the whole run — the daemon's own list fills in a command the
   // loaded window started before — so the count is the rows'.
-  const steady = useSteadyShells(shells);
-  const count = steady.length;
+  const count = shells.length;
   if (count === 0) {
     return null;
   }
-  const detached = steady.filter((shell) => shell.background).length;
+  const detached = shells.filter((shell) => shell.background).length;
   return (
     <HoverPopover
       slot="running-shells"
@@ -816,7 +779,7 @@ export function RunningShellChips({
         aside={detached === 0 ? undefined : `${detached} in the background`}
       />
       <ShellRows
-        shells={steady}
+        shells={shells}
         agentNameOf={agentNameOf}
         leftRunningOf={leftRunningOf}
         onOpen={onOpen}
@@ -824,6 +787,13 @@ export function RunningShellChips({
       />
     </HoverPopover>
   );
+}
+
+/** {@link ShellsChip} for a conversation that draws it outside the composer shelf. */
+export function RunningShellChips(
+  props: React.ComponentProps<typeof ShellsChip>,
+): React.JSX.Element {
+  return <ShellsChip {...props} shells={useSteadyShells(props.shells)} />;
 }
 
 /**
@@ -1177,6 +1147,7 @@ export function TeamNotesChip({
                 <li key={note.seq}>
                   <button
                     type="button"
+                    data-shelf-leaves=""
                     onClick={() => {
                       close();
                       onOpen(note.seq);
@@ -1207,6 +1178,7 @@ export function TeamNotesChip({
             type="button"
             variant="ghost"
             size="sm"
+            data-shelf-leaves=""
             onClick={() => {
               close();
               onOpen(null);
@@ -1362,6 +1334,7 @@ export function ActiveWorkflowChips({
         <button
           type="button"
           data-slot="all-workflows"
+          data-shelf-leaves=""
           title="Show every workflow this thread is running"
           aria-label={`Show all ${running.length} workflows this thread is running`}
           // A CHIP of its own, not a segment: the joining was asked for on

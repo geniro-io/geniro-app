@@ -58,6 +58,9 @@ export async function withinHeartbeats(
   }
 }
 
+const asError = (thrown: unknown): Error =>
+  thrown instanceof Error ? thrown : new Error(String(thrown));
+
 /**
  * Makes `vi.waitFor` and `expect.poll` last as long as the test they are in.
  * Vitest gives each a second of the clock, which measures the machine again,
@@ -78,13 +81,14 @@ export function waitAsLongAsTheTest(
     if (test === undefined || named !== undefined) {
       return waitFor(callback, options);
     }
+    test.unmet = new Error('vi.waitFor() has had no answer from its callback');
     const attempt = async (): Promise<Awaited<ReturnType<typeof callback>>> => {
       try {
         const value = await callback();
         test.unmet = undefined;
         return value;
       } catch (error) {
-        test.unmet = error instanceof Error ? error : new Error(String(error));
+        test.unmet = asError(error);
         throw error;
       }
     };
@@ -102,16 +106,26 @@ export function waitAsLongAsTheTest(
     if (test === undefined || options?.timeout !== undefined) {
       return poll(read, options);
     }
-    const unmet = new Error();
+    const unmet = new Error(
+      'expect.poll() has had no answer from its callback',
+    );
+    test.unmet = unmet;
     return poll(
       async (state) => {
-        const value = await Promise.race([read(state), test.ended]);
-        if (test.over) {
-          return new Promise<never>(() => {});
+        try {
+          const value = test.over
+            ? undefined
+            : await Promise.race([read(state), test.ended]);
+          if (test.over) {
+            return new Promise<never>(() => {});
+          }
+          unmet.message = `expect.poll() last read ${inspect(value)}`;
+          test.unmet = unmet;
+          return value as never;
+        } catch (error) {
+          test.unmet = asError(error);
+          throw error;
         }
-        unmet.message = `expect.poll() last read ${inspect(value)}`;
-        test.unmet = unmet;
-        return value as never;
       },
       { ...options, timeout: NEVER_MS },
     );

@@ -88,28 +88,76 @@ describe('a wait inside a test', () => {
     ).rejects.toThrow("expected 'running' to be 'succeeded'");
   });
 
-  it('stops when its test ends, and leaves what it was waiting for', async () => {
-    const { waitFor } = vi;
-    const ended = new TestSpan();
-    const read = vi.fn(() => 'running');
+  const { waitFor } = vi;
+
+  /** A wait of a test of its own, which `end` ends. */
+  function waitIn(begin: () => PromiseLike<unknown>) {
+    const span = new TestSpan();
     const ranOn = vi.fn();
-    const restore = waitAsLongAsTheTest(() => ended);
+    const restore = waitAsLongAsTheTest(() => span);
     try {
-      void vi.waitFor(() => expect(read()).toBe('succeeded')).then(ranOn);
-      await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(1));
-      expect(ended.unmet?.message).toBe(
-        "expected 'running' to be 'succeeded' // Object.is equality",
-      );
+      void begin().then(ranOn);
     } finally {
       restore();
     }
+    return { span, ranOn };
+  }
 
-    ended.end();
-    await turn(60);
-    const reads = read.mock.calls.length;
-    await turn(150);
+  describe.each([
+    {
+      kind: 'vi.waitFor',
+      start: (read: () => unknown) =>
+        vi.waitFor(() => expect(read()).toBe('succeeded')),
+      unmet: "expected 'running' to be 'succeeded'",
+      startSilent: (read: () => unknown) => vi.waitFor(read),
+    },
+    {
+      kind: 'expect.poll',
+      start: (read: () => unknown) => expect.poll(read).toBe('succeeded'),
+      unmet: "expect.poll() last read 'running'",
+      startSilent: (read: () => unknown) => expect.poll(read).toBe('succeeded'),
+    },
+  ])(
+    '$kind, once its test has ended',
+    ({ kind, start, unmet, startSilent }) => {
+      it('reads nothing more, does not run on, and leaves what it last saw', async () => {
+        const read = vi.fn(() => 'running');
+        const { span, ranOn } = waitIn(() => start(read));
+        await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(1));
 
-    expect(read).toHaveBeenCalledTimes(reads);
-    expect(ranOn).not.toHaveBeenCalled();
+        span.end();
+        const reads = read.mock.calls.length;
+        await turn(200);
+
+        expect(read).toHaveBeenCalledTimes(reads);
+        expect(ranOn).not.toHaveBeenCalled();
+        expect(span.unmet?.message).toContain(unmet);
+      });
+
+      it('is named when its callback never answered', async () => {
+        const read = vi.fn(() => new Promise(() => {}));
+        const { span } = waitIn(() => startSilent(read));
+        await waitFor(() => expect(read).toHaveBeenCalled());
+
+        span.end();
+
+        expect(span.unmet?.message).toBe(
+          `${kind}() has had no answer from its callback`,
+        );
+        expect(span.unmet?.stack).toContain('test-limit.spec.ts');
+      });
+    },
+  );
+
+  it('names what an expect.poll callback threw', async () => {
+    const read = vi.fn(() => {
+      throw new Error('no such row');
+    });
+    const { span } = waitIn(() => expect.poll(read).toBe('succeeded'));
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(1));
+
+    span.end();
+
+    expect(span.unmet?.message).toBe('no such row');
   });
 });

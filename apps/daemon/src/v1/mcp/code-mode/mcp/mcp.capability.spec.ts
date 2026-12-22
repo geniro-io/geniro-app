@@ -133,3 +133,61 @@ describe('mcp.call', () => {
     }
   });
 });
+
+describe('mcp.describe', () => {
+  it('fails for a tool the server does not have, and keeps the server it reached working', async () => {
+    const server = await startLoopbackMcpServer({ tools: ['get_issue'] });
+    const pool = new McpClientPool(
+      new McpServerProcesses(),
+      { idleMinutes: 60 } as AgentSessionRegistry,
+      { version: 'test' } as RuntimeInfo,
+    );
+    const view = new McpCapability({
+      offeredNames: () => ['linear'],
+      copiesOff: () => new Map(),
+      use: async (
+        _runId: string,
+        _memberId: string,
+        _name: string,
+        work: Parameters<McpClientPool['use']>[1],
+      ) => ({
+        value: await pool.use(
+          {
+            id: 'global/linear',
+            revision: 'rev-1',
+            definition: 'file-1',
+            key: 'rev-1',
+            remote: {
+              url: server.url,
+              transport: 'streamable-http',
+              headers: {},
+            },
+          },
+          work,
+        ),
+      }),
+    } as unknown as McpGatewayService).forScript(CALLER);
+
+    try {
+      await expect(
+        view?.functions
+          .get('describe')
+          ?.prepare(['linear', 'save_issue'], '/tmp')
+          .run({
+            runId: CALLER.runId,
+            signal: new AbortController().signal,
+            charge: () => undefined,
+          } as unknown as ScriptCallScope),
+      ).rejects.toEqual(
+        new ScriptCapabilityError('linear has no tool save_issue'),
+      );
+      expect(pool.lastOutcome('global/linear')).toMatchObject({
+        ok: true,
+        error: null,
+      });
+    } finally {
+      pool.onApplicationShutdown();
+      await server.close();
+    }
+  });
+});

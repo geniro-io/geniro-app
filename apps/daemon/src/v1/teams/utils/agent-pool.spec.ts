@@ -432,6 +432,10 @@ describe('fallsThroughPool', () => {
     ).toBe(true);
   });
 
+  it('never hands on a turn its CLI refused to start for a cause that passes', () => {
+    expect(fallsThroughPool(failed({ startRefused: true }), false)).toBe(false);
+  });
+
   it('keeps a failure mid-work, and never hands on a success or a cancel', () => {
     expect(fallsThroughPool(failed(), true)).toBe(false);
     expect(

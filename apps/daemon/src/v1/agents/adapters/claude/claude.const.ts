@@ -2038,6 +2038,22 @@ export const CLAUDE_ABORTED_TERMINAL_REASONS: ReadonlySet<string> = new Set([
 
 // ── Messages ──────────────────────────────────────────────────────────────
 
+/**
+ * What `code_mode_refusal` ends with when the CLI could not read the
+ * organization's policy, which it needs to run Code Mode. Measured on 2.1.345,
+ * 2.1.346 and 2.1.354 with no network and no cached policy, resuming a session
+ * started in Code Mode: a `code-mode-opt-in` notification carrying
+ * `admin_unread`, then an error result with no turns and no tokens carrying
+ * `opt_in_refused_admin_unread` and the CLI's sentence in `errors`, then exit 1.
+ */
+export const CLAUDE_POLICY_UNREAD_REFUSAL_SUFFIX = 'admin_unread';
+
+export const CLAUDE_POLICY_UNREAD_CAUSE =
+  "Claude could not read your organization's policy, which Code mode needs.";
+
+export const CLAUDE_POLICY_UNREAD_MESSAGE =
+  "Claude could not read your organization's policy, so it did not continue this conversation in Code mode. Your message was not sent to it. Check the network or VPN, then try again.";
+
 /** Fallback for an error `result` line that carries no text of its own. */
 export const CLAUDE_RUN_FAILED_MESSAGE = 'Claude run failed';
 

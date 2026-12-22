@@ -22,6 +22,7 @@ export function errorDetail(fields: {
   durationMs?: number | null;
   exitCode?: number | null;
   signal?: string | null;
+  cliMessage?: string | null;
 }): AgentErrorDetail | undefined {
   const detail: AgentErrorDetail = {};
   if (fields.code) {
@@ -48,6 +49,9 @@ export function errorDetail(fields: {
   }
   if (fields.signal) {
     detail.signal = fields.signal;
+  }
+  if (fields.cliMessage) {
+    detail.cliMessage = fields.cliMessage;
   }
   return Object.keys(detail).length === 0 ? undefined : detail;
 }

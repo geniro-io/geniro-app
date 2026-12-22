@@ -32,7 +32,11 @@ import {
 } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { isRemoteRuntime } from '../remote/remote-session';
-import { KnowledgeDocHead, KnowledgeEditHead } from './knowledge-doc-head';
+import {
+  type KnowledgeDeleteRefusal,
+  KnowledgeDocHead,
+  KnowledgeEditHead,
+} from './knowledge-doc-head';
 import {
   type DocumentTab,
   KnowledgeDocumentView,
@@ -75,6 +79,15 @@ export interface KnowledgeRequest {
   /** Whose places `handle` is looked up in. */
   runId?: string;
 }
+
+/** The daemon's refusals of a delete whose document no longer stands as it was shown. */
+const CHANGED_CODES: ReadonlySet<string> = new Set([
+  'KNOWLEDGE_STALE',
+  'KNOWLEDGE_CHANGED',
+  'NOT_EDITABLE',
+]);
+const CHANGED_MEANWHILE =
+  'This document changed after you opened it, so nothing was deleted. Look at it again, then try once more.';
 
 type Mode = 'read' | 'edit' | 'new';
 
@@ -164,6 +177,7 @@ export function Knowledge({
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const startForm = useRef<KnowledgeFormValue>(EMPTY_FORM);
   const generation = useRef(0);
+  const deleted = useRef(new Set<string>());
   const threadTitle = useProposalThread(apis, revision?.source.runId ?? null);
 
   const fail = useLatestCallback((err: unknown) => {
@@ -212,6 +226,7 @@ export function Knowledge({
   const openDocument = useLatestCallback(
     async (id: string) => {
       setNotice(null);
+      setError(null);
       try {
         const loaded = await loadDocument(id);
         if (loaded !== null) {
@@ -222,7 +237,11 @@ export function Knowledge({
           setTab(loaded.proposal === null ? 'document' : 'change');
         }
       } catch (err: unknown) {
-        fail(err);
+        if (daemonErrorCode(err) === 'KNOWLEDGE_NOT_FOUND') {
+          setError('This document no longer exists.');
+        } else {
+          fail(err);
+        }
       }
     },
     [loadDocument, fail],
@@ -260,7 +279,10 @@ export function Knowledge({
       onPlaceChange(request.place);
       closeDocument();
     }
-    if (request.documentId !== undefined) {
+    if (
+      request.documentId !== undefined &&
+      !deleted.current.has(request.documentId)
+    ) {
       void openDocument(request.documentId);
     }
     if (request.handle !== undefined) {
@@ -571,14 +593,45 @@ export function Knowledge({
     }
   };
 
-  const deleteForGood = async (): Promise<void> => {
-    if (apis === null || document === null) {
-      return;
+  const deleteForGood = async (
+    shown: KnowledgeDocumentDetailDto,
+  ): Promise<KnowledgeDeleteRefusal | null> => {
+    if (apis === null) {
+      return {
+        error: 'The background service is not running.',
+        document: shown,
+      };
     }
-    const { id, title } = document;
-    await apis.knowledge.deleteKnowledge({ id });
+    const { id, title, rev, place, handle, approvedAt } = shown;
+    deleted.current.add(id);
+    try {
+      if (shown.status === 'archived') {
+        await apis.knowledge.deleteKnowledge({ id });
+      } else {
+        await apis.knowledge.archiveAndDeleteKnowledge({
+          id,
+          archiveAndDeleteKnowledgeDto: {
+            rev,
+            place,
+            handle,
+            indexed: approvedAt !== null,
+          },
+        });
+      }
+    } catch (err: unknown) {
+      deleted.current.delete(id);
+      if (!CHANGED_CODES.has(daemonErrorCode(err) ?? '')) {
+        return { error: describeDaemonError(err), document: shown };
+      }
+      const [current] = await Promise.all([
+        apis.knowledge.readKnowledge({ id }).catch(() => shown),
+        loadDocument(id).catch(() => null),
+      ]);
+      return { error: CHANGED_MEANWHILE, document: current };
+    }
     closeDocument();
     setNotice(`Deleted ${title}.`);
+    return null;
   };
 
   const exportOne = async (): Promise<void> => {
@@ -630,21 +683,23 @@ export function Knowledge({
   const nameOf = (key: string): string => placeLabel(key, places);
   const placeOf = (key: string) => places.find((row) => row.key === key);
 
-  const banners = (
-    <>
-      {error === null ? null : (
-        <ErrorBanner message={error} onDismiss={() => setError(null)} />
-      )}
-      {notice === null ? null : (
-        <p
-          role="status"
-          className="type-description m-0 flex items-center gap-[8px] text-muted-foreground">
-          <Check aria-hidden="true" className="size-[14px] shrink-0" />
-          {notice}
-        </p>
-      )}
-    </>
-  );
+  const failure =
+    error === null ? null : (
+      <ErrorBanner
+        className="mx-[24px] mt-[16px] mb-[8px] flex-none max-sm:mx-[14px]"
+        message={error}
+        onDismiss={() => setError(null)}
+      />
+    );
+  const done =
+    notice === null ? null : (
+      <p
+        role="status"
+        className="type-description m-0 flex items-center gap-[8px] text-muted-foreground">
+        <Check aria-hidden="true" className="size-[14px] shrink-0" />
+        {notice}
+      </p>
+    );
 
   let pane: React.ReactNode;
   if (mode !== 'read') {
@@ -667,9 +722,10 @@ export function Knowledge({
           onReload={() => void reloadStale()}
           moveState={isNew ? undefined : moveState}
         />
+        {failure}
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           <div className="flex flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
-            {banners}
+            {done}
             <KnowledgeForm
               formId={formId}
               draft={form}
@@ -704,7 +760,7 @@ export function Knowledge({
         <KnowledgeDocHead
           document={document}
           place={placeOf(document.place)}
-          placeName={nameOf(document.place)}
+          nameOf={nameOf}
           canExport={!remote}
           phone={phone}
           waitingKind={
@@ -719,9 +775,10 @@ export function Knowledge({
           onIndexed={(indexed) => void setIndexedOf(indexed)}
           onDelete={deleteForGood}
         />
+        {failure}
         <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
           <div className="flex flex-col gap-[14px] px-[24px] pt-[16px] pb-[24px] max-sm:px-[14px]">
-            {banners}
+            {done}
             <KnowledgeDocumentView
               apis={apis}
               document={document}
@@ -765,11 +822,10 @@ export function Knowledge({
   } else {
     pane = (
       <div className="min-h-0 flex-1">
-        {notice !== null || error !== null ? (
-          <div className="flex flex-col gap-[14px] px-[24px] pt-[16px]">
-            {banners}
-          </div>
-        ) : null}
+        {failure}
+        {done === null ? null : (
+          <div className="px-[24px] pt-[16px] max-sm:px-[14px]">{done}</div>
+        )}
         <EmptyState>Pick a document to read it.</EmptyState>
       </div>
     );
@@ -838,6 +894,14 @@ export function Knowledge({
             />
           </div>
         </div>
+      )}
+      {docVisible ? null : (
+        <>
+          {failure}
+          {done === null ? null : (
+            <div className="px-[14px] pt-[8px]">{done}</div>
+          )}
+        </>
       )}
       <div className="flex min-h-0 flex-1">
         {listVisible ? (

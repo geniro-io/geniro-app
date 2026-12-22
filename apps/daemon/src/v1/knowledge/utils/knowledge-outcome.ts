@@ -31,17 +31,24 @@ export function refusalError(refusal: KnowledgeRefusal): Error {
   }
 }
 
-/** The document a user's move left, or the HTTP error its refusal is. */
-export function movedHeadOrThrow(
+/** What a user's step did, or the HTTP error its refusal is. */
+export function writtenOrThrow(
   outcome: KnowledgeManageOutcome,
-): KnowledgeHeadDto {
+): Extract<KnowledgeManageOutcome, { kind: 'done' | 'unchanged' }> {
   if (outcome.kind === 'refused') {
     throw refusalError(outcome);
   }
   if (outcome.kind === 'stale') {
     throw new ConflictException('KNOWLEDGE_STALE', STALE_REASON);
   }
-  const head = firstHeadOf(outcome);
+  return outcome;
+}
+
+/** The document a user's move left, or the HTTP error its refusal is. */
+export function movedHeadOrThrow(
+  outcome: KnowledgeManageOutcome,
+): KnowledgeHeadDto {
+  const head = firstHeadOf(writtenOrThrow(outcome));
   if (head === null) {
     throw new NotFoundException('KNOWLEDGE_NOT_FOUND', 'no document');
   }

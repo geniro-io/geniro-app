@@ -23,11 +23,13 @@ import { KnowledgeRevision } from '../entity/knowledge-revision.entity';
 import type {
   KnowledgeActor,
   KnowledgeChangedEvent,
+  KnowledgeDocumentDto,
   KnowledgeManageInput,
   KnowledgeManageOutcome,
   KnowledgeMovePreview,
   KnowledgeNamedPlan,
   KnowledgeRefusal,
+  KnowledgeShown,
 } from '../knowledge.types';
 import type { KnowledgeService } from './knowledge.service';
 import { KnowledgeProjectRemovalService } from './knowledge-project-removal.service';
@@ -421,6 +423,112 @@ describe('KnowledgeService — moving a document in place', () => {
     expect(await knowledge.get(made.id)).toBeNull();
     expect((await knowledge.revisions(made.id)).revisions).toEqual([]);
     await create('lifecycle', IN_A);
+  });
+
+  describe('archiving and deleting an active document in one step', () => {
+    const shownOf = (document: KnowledgeDocumentDto): KnowledgeShown => ({
+      rev: document.rev,
+      place: document.place,
+      handle: document.handle,
+      indexed: document.approvedAt !== null,
+    });
+    const statusOf = async (id: string) =>
+      (await knowledge.get(id))?.status ?? null;
+
+    it('deletes it at the state the user was shown, and a press sent again finds it gone', async () => {
+      const made = await create('retired', IN_A);
+      const events = watchEvents();
+
+      const deleted = done(
+        await knowledge.archiveAndDelete(made.id, shownOf(made)),
+      );
+
+      expect(deleted.deleted).toBe(true);
+      expect(await statusOf(made.id)).toBeNull();
+      expect(events.map(({ change }) => change)).toEqual(['deleted']);
+      expect(
+        await knowledge.archiveAndDelete(made.id, shownOf(made)),
+      ).toMatchObject({ kind: 'unchanged', gone: [made.id] });
+    });
+
+    it.each([
+      [
+        'was edited',
+        'stale',
+        (id: string) =>
+          knowledge.edit(id, {
+            rev: 1,
+            title: 'Guide',
+            whenToRead: 'Never.',
+            body: 'New.',
+          }),
+        'active',
+      ],
+      [
+        'moved',
+        'refused',
+        (id: string) =>
+          knowledge.manage({ action: 'move', documents: [{ id }], to: TEAM }),
+        'active',
+      ],
+      [
+        'took another handle',
+        'refused',
+        (id: string) =>
+          knowledge.manage({
+            action: 'rename',
+            documents: [{ id }],
+            handle: 'other-name',
+          }),
+        'active',
+      ],
+      [
+        'left the index',
+        'refused',
+        (id: string) => knowledge.setIndexed(id, false),
+        'active',
+      ],
+      [
+        'was archived',
+        'refused',
+        (id: string) => knowledge.setStatus(id, 'archived'),
+        'archived',
+      ],
+    ])(
+      'writes nothing to a document that %s since it was shown',
+      async (_, kind, change, status) => {
+        const made = await create('kept', IN_A);
+        await change(made.id);
+        const events = watchEvents();
+
+        expect(
+          await knowledge.archiveAndDelete(made.id, shownOf(made)),
+        ).toMatchObject({ kind });
+
+        expect(await statusOf(made.id)).toBe(status);
+        expect(events).toEqual([]);
+      },
+    );
+
+    it('leaves it active, never archived, when the delete fails half way', async () => {
+      const made = await create('unlucky', IN_A);
+      const { documents } = knowledge as unknown as {
+        documents: KnowledgeDocumentDao;
+      };
+      const failing = vi
+        .spyOn(documents, 'hardDeleteById')
+        .mockRejectedValueOnce(new Error('disk full'));
+
+      await expect(
+        knowledge.archiveAndDelete(made.id, shownOf(made)),
+      ).rejects.toThrow('disk full');
+
+      expect(failing).toHaveBeenCalledOnce();
+      expect(await statusOf(made.id)).toBe('active');
+      expect((await knowledge.revisions(made.id)).revisions).toHaveLength(1);
+      done(await knowledge.archiveAndDelete(made.id, shownOf(made)));
+      expect(await statusOf(made.id)).toBeNull();
+    });
   });
 
   it('previews who gains and loses a move, the handle conflict, the documents of the same handle, and the references it would break', async () => {

@@ -632,6 +632,15 @@ export const KnowledgeMoveSchema = z
   );
 export type KnowledgeMoveInput = z.infer<typeof KnowledgeMoveSchema>;
 
+/** The active document the user saw as they confirmed its delete; one that stands otherwise is left alone. */
+export const KnowledgeShownSchema = z.object({
+  rev: z.number().int().min(0),
+  place: KnowledgePlaceKeySchema,
+  handle: z.string().min(1).max(KNOWLEDGE_HANDLE_MAX_CHARS),
+  indexed: z.boolean(),
+});
+export type KnowledgeShown = z.infer<typeof KnowledgeShownSchema>;
+
 /** The lifecycle steps the user's card or screen takes on documents. */
 export const KNOWLEDGE_MANAGE_ACTIONS = [
   'move',

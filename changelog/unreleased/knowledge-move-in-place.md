@@ -7,3 +7,8 @@
 - **Knowledge:** ask an agent to move, rename, archive, restore or delete a document
 
   Each step is a card that names every document it touches, where it stands before and after, and who gains or loses it; nothing changes until you press it, and a card whose document changed since writes nothing. An agent asked to copy a document into another place is told to move it instead. Bringing back an earlier version is its own card; agents never read the text of an archived document, and a chat asking for a moved document by its old name is told where it went when it can read it there. Deleting is one Archive and delete card that says it cannot be undone.
+
+### Fixed
+
+- **Knowledge:** deleting an active document from its page now works: **Archive and delete** asks once and does both, and a delete that cannot go through says why in the same window
+- **Knowledge:** when archiving, restoring or exporting a long document fails, the reason is shown even if you scrolled down

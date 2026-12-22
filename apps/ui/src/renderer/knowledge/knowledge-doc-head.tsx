@@ -20,11 +20,11 @@ import { Menu } from '../components/ui/menu';
 import { Row, RowText } from '../components/ui/row';
 import { PHONE_TOUCH_TILE_CLASS } from '../components/ui/touch-reach';
 import { cn } from '../components/ui/utils';
-import { describeDaemonError } from '../daemon-api';
 import { type KnowledgeMoveState, moveHeld } from './knowledge-form';
 import { KnowledgePlaceMark } from './knowledge-place-mark';
 import { indexStateOf, type KnowledgePlace } from './knowledge-text';
 
+const ARCHIVE_AND_DELETE = 'Archive and delete';
 const PHONE_ICON = cn('rounded-full text-foreground', PHONE_TOUCH_TILE_CLASS);
 
 /** A narrow window's way to bring the list back beside the open document. */
@@ -49,6 +49,75 @@ function ToggleButton({ toggle }: { toggle: ListToggle }): React.JSX.Element {
   );
 }
 
+/** Why a delete did not happen, and the document as it stands now. */
+export interface KnowledgeDeleteRefusal {
+  error: string;
+  document: KnowledgeDocumentDetailDto;
+}
+
+/**
+ * Asks before a document goes for good, and stays open with the reason when it
+ * did not. It deletes the document it shows, never a newer one behind it.
+ */
+function DeleteDialog({
+  shown,
+  nameOf,
+  onDelete,
+  onShown,
+}: {
+  /** The document the user is asked about; null while closed. */
+  shown: KnowledgeDocumentDetailDto | null;
+  nameOf: (key: string) => string;
+  onDelete: (
+    shown: KnowledgeDocumentDetailDto,
+  ) => Promise<KnowledgeDeleteRefusal | null>;
+  onShown: (next: KnowledgeDocumentDetailDto | null) => void;
+}): React.JSX.Element {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const archived = shown?.status === 'archived';
+
+  const close = (): void => {
+    setError(null);
+    onShown(null);
+  };
+  const confirm = async (): Promise<void> => {
+    if (shown === null) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const refusal = await onDelete(shown);
+    setBusy(false);
+    if (refusal === null) {
+      close();
+    } else {
+      setError(refusal.error);
+      onShown(refusal.document);
+    }
+  };
+
+  return (
+    <ConfirmDialog
+      open={shown !== null}
+      busy={busy}
+      error={error}
+      title={
+        archived
+          ? `Delete ${shown.title} for good?`
+          : `Archive and delete ${shown?.title ?? ''}?`
+      }
+      confirmLabel={archived ? 'Delete' : ARCHIVE_AND_DELETE}
+      busyLabel="Deleting…"
+      onCancel={close}
+      onConfirm={() => void confirm()}>
+      {archived
+        ? 'Its text and every version go. This cannot be undone.'
+        : `It is filed in ${shown === null ? '' : nameOf(shown.place)}. It goes to the archive, then is deleted for good with its text and every version. This cannot be undone.`}
+    </ConfirmDialog>
+  );
+}
+
 /**
  * The open document's head, 46px: its title once, where it is filed, Edit and
  * the ⋯ menu (Restore instead of Edit for an archived one). A phone draws the
@@ -57,7 +126,7 @@ function ToggleButton({ toggle }: { toggle: ListToggle }): React.JSX.Element {
 export function KnowledgeDocHead({
   document,
   place,
-  placeName,
+  nameOf,
   canExport,
   phone,
   waitingKind,
@@ -72,7 +141,8 @@ export function KnowledgeDocHead({
 }: {
   document: KnowledgeDocumentDetailDto;
   place: KnowledgePlace | undefined;
-  placeName: string;
+  /** What a place is called. */
+  nameOf: (key: string) => string;
   /** False on a paired phone, which has no file dialog. */
   canExport: boolean;
   phone: boolean;
@@ -86,28 +156,19 @@ export function KnowledgeDocHead({
   onArchive: () => void;
   /** Put the document into every new chat's index (true), or keep it to search only. */
   onIndexed: (indexed: boolean) => void;
-  onDelete: () => Promise<void>;
+  /** Deletes the document as shown (an active one through the archive); null once it is gone. */
+  onDelete: (
+    shown: KnowledgeDocumentDetailDto,
+  ) => Promise<KnowledgeDeleteRefusal | null>;
 }): React.JSX.Element {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<KnowledgeDocumentDetailDto | null>(
+    null,
+  );
+  const placeName = nameOf(document.place);
   const state = indexStateOf(document);
   const archived = state === 'archived';
   const proposed = document.status === 'proposed';
-
-  const confirmDelete = async (): Promise<void> => {
-    setBusy(true);
-    setError(null);
-    try {
-      await onDelete();
-      setDeleting(false);
-    } catch (err: unknown) {
-      setError(describeDaemonError(err));
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const menu = (
     <span className="relative">
@@ -142,7 +203,7 @@ export function KnowledgeDocHead({
               ...(archived ? [] : [{ value: 'archive', label: 'Archive' }]),
               {
                 value: 'delete',
-                label: 'Delete',
+                label: archived ? 'Delete' : ARCHIVE_AND_DELETE,
                 tone: 'destructive' as const,
               },
             ],
@@ -159,8 +220,7 @@ export function KnowledgeDocHead({
           } else if (value === 'index') {
             onIndexed(true);
           } else if (value === 'delete') {
-            setError(null);
-            setDeleting(true);
+            setDeleting(document);
           }
         }}
         onClose={() => setMenuOpen(false)}
@@ -169,17 +229,12 @@ export function KnowledgeDocHead({
   );
 
   const deleteDialog = (
-    <ConfirmDialog
-      open={deleting}
-      busy={busy}
-      error={error}
-      title={`Delete ${document.title} for good?`}
-      confirmLabel="Delete"
-      busyLabel="Deleting…"
-      onCancel={() => setDeleting(false)}
-      onConfirm={() => void confirmDelete()}>
-      Its text and every version go. This cannot be undone.
-    </ConfirmDialog>
+    <DeleteDialog
+      shown={deleting}
+      nameOf={nameOf}
+      onDelete={onDelete}
+      onShown={setDeleting}
+    />
   );
 
   if (phone) {

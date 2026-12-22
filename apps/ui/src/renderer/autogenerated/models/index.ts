@@ -2817,6 +2817,37 @@ export interface ApproveKnowledgeRevisionDto {
 /**
  * 
  * @export
+ * @interface ArchiveAndDeleteKnowledgeDto
+ */
+export interface ArchiveAndDeleteKnowledgeDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    rev: number;
+    /**
+     * 
+     * @type {string}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    place: string;
+    /**
+     * 
+     * @type {string}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    handle: string;
+    /**
+     * 
+     * @type {boolean}
+     * @memberof ArchiveAndDeleteKnowledgeDto
+     */
+    indexed: boolean;
+}
+/**
+ * 
+ * @export
  * @interface ArtifactAnswersDto
  */
 export interface ArtifactAnswersDto {

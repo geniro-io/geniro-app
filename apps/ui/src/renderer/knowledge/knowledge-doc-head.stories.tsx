@@ -9,7 +9,7 @@ const meta: Meta<typeof KnowledgeDocHead> = {
   args: {
     document: aKnowledgeDocument(),
     place: { key: 'global', label: 'Global', kind: 'global' },
-    placeName: 'Global',
+    nameOf: () => 'Global',
     canExport: true,
     phone: false,
     waitingKind: null,
@@ -20,7 +20,7 @@ const meta: Meta<typeof KnowledgeDocHead> = {
     onExport: () => {},
     onArchive: () => {},
     onIndexed: () => {},
-    onDelete: async () => {},
+    onDelete: async () => null,
   },
 };
 

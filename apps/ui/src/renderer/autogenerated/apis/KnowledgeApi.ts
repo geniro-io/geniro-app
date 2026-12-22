@@ -16,6 +16,7 @@
 import * as runtime from '../runtime';
 import type {
   ApproveKnowledgeRevisionDto,
+  ArchiveAndDeleteKnowledgeDto,
   CreateKnowledgeDto,
   KnowledgeConfigAckDto,
   KnowledgeConfigDto,
@@ -37,6 +38,11 @@ import type {
 export interface KnowledgeApiApproveKnowledgeRevisionRequest {
     revisionId: string;
     approveKnowledgeRevisionDto?: ApproveKnowledgeRevisionDto;
+}
+
+export interface KnowledgeApiArchiveAndDeleteKnowledgeRequest {
+    id: string;
+    archiveAndDeleteKnowledgeDto: ArchiveAndDeleteKnowledgeDto;
 }
 
 export interface KnowledgeApiArchiveKnowledgeRequest {
@@ -175,6 +181,61 @@ export class KnowledgeApi extends runtime.BaseAPI {
      */
     async approveKnowledgeRevision(requestParameters: KnowledgeApiApproveKnowledgeRevisionRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeDocumentDetailDto> {
         const response = await this.approveKnowledgeRevisionRaw(requestParameters, initOverrides);
+        return await response.value();
+    }
+
+    /**
+     * 
+     */
+    async archiveAndDeleteKnowledgeRaw(requestParameters: KnowledgeApiArchiveAndDeleteKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<KnowledgeRemovedDto>> {
+        if (requestParameters['id'] == null) {
+            throw new runtime.RequiredError(
+                'id',
+                'Required parameter "id" was null or undefined when calling archiveAndDeleteKnowledge().'
+            );
+        }
+
+        if (requestParameters['archiveAndDeleteKnowledgeDto'] == null) {
+            throw new runtime.RequiredError(
+                'archiveAndDeleteKnowledgeDto',
+                'Required parameter "archiveAndDeleteKnowledgeDto" was null or undefined when calling archiveAndDeleteKnowledge().'
+            );
+        }
+
+        const queryParameters: any = {};
+
+        const headerParameters: runtime.HTTPHeaders = {};
+
+        headerParameters['Content-Type'] = 'application/json';
+
+        if (this.configuration && this.configuration.accessToken) {
+            const token = this.configuration.accessToken;
+            const tokenString = await token("bearer", []);
+
+            if (tokenString) {
+                headerParameters["Authorization"] = `Bearer ${tokenString}`;
+            }
+        }
+
+        let urlPath = `/v1/knowledge/{id}/archive-and-delete`;
+        urlPath = urlPath.replace(`{${"id"}}`, encodeURIComponent(String(requestParameters['id'])));
+
+        const response = await this.request({
+            path: urlPath,
+            method: 'POST',
+            headers: headerParameters,
+            query: queryParameters,
+            body: requestParameters['archiveAndDeleteKnowledgeDto'],
+        }, initOverrides);
+
+        return new runtime.JSONApiResponse(response);
+    }
+
+    /**
+     * 
+     */
+    async archiveAndDeleteKnowledge(requestParameters: KnowledgeApiArchiveAndDeleteKnowledgeRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<KnowledgeRemovedDto> {
+        const response = await this.archiveAndDeleteKnowledgeRaw(requestParameters, initOverrides);
         return await response.value();
     }
 

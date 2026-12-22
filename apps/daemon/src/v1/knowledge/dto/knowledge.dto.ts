@@ -21,6 +21,7 @@ import {
   KnowledgeRevisionRestoreSchema,
   KnowledgeRunSearchQuerySchema,
   KnowledgeRunSearchSchema,
+  KnowledgeShownSchema,
 } from '../knowledge.types';
 
 export class KnowledgeListQueryDto extends createZodDto(
@@ -78,6 +79,10 @@ export class KnowledgeMovePreviewDto extends createZodDto(
 ) {}
 
 export class MoveKnowledgeDto extends createZodDto(KnowledgeMoveSchema) {}
+
+export class ArchiveAndDeleteKnowledgeDto extends createZodDto(
+  KnowledgeShownSchema,
+) {}
 
 export class ApproveKnowledgeRevisionDto extends createZodDto(
   KnowledgeApproveSchema,

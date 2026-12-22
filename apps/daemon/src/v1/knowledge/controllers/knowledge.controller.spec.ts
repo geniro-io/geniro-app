@@ -53,6 +53,34 @@ describe('KnowledgeController', () => {
     }
   });
 
+  it('answers a delete of a document that changed since it was shown with 409, never as deleted', async () => {
+    const shown = { rev: 1, place: 'global', handle: 'guide', indexed: true };
+    const outcomes = [
+      { kind: 'stale' as const, document: DOC },
+      refusal('KNOWLEDGE_CHANGED'),
+    ];
+    for (const outcome of outcomes) {
+      const subject = controller({
+        archiveAndDelete: vi.fn(async () => outcome),
+      });
+      await expect(subject.archiveAndDelete('d1', shown)).rejects.toMatchObject(
+        {
+          errorCode:
+            outcome.kind === 'stale' ? 'KNOWLEDGE_STALE' : 'KNOWLEDGE_CHANGED',
+        },
+      );
+    }
+    await expect(
+      controller({
+        archiveAndDelete: vi.fn(async () => ({
+          kind: 'unchanged' as const,
+          documents: [],
+          gone: ['d1'],
+        })),
+      }).archiveAndDelete('d1', shown),
+    ).resolves.toEqual({ deleted: true });
+  });
+
   it('answers what is not there with 404', async () => {
     const subject = controller({
       get: vi.fn(async () => null),

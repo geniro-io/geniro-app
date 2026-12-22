@@ -72,6 +72,7 @@ import {
   type KnowledgeItemWrite,
   type KnowledgeList,
   type KnowledgeListQuery,
+  type KnowledgeManageAction,
   type KnowledgeManageInput,
   type KnowledgeManageOutcome,
   type KnowledgeMovePreview,
@@ -92,6 +93,7 @@ import {
   type KnowledgeSaveInput,
   type KnowledgeSaveOutcome,
   type KnowledgeSearchResult,
+  type KnowledgeShown,
   type KnowledgeStatus,
   type KnowledgeTeamTexts,
   type KnowledgeText,
@@ -897,6 +899,37 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   /**
+   * Archive an active document and delete it for good in one step, as the
+   * user saw it when they confirmed; one that stands otherwise is left alone.
+   */
+  archiveAndDelete(
+    id: string,
+    { rev, place, handle, indexed }: KnowledgeShown,
+  ): Promise<KnowledgeManageOutcome> {
+    return this.manage({
+      action: 'delete',
+      archiveFirst: true,
+      documents: [
+        {
+          id,
+          rev,
+          consent: stepConsent(
+            {
+              id,
+              rev,
+              place,
+              currentHandle: handle,
+              status: 'active',
+              indexed,
+            },
+            'delete',
+          ),
+        },
+      ],
+    });
+  }
+
+  /**
    * One lifecycle step on documents, each pinned at the `rev` it was read at
    * (none pinned reads it as it stands) and, where it carries one, at the
    * `consent` the user approved — its state and what the step does to it:
@@ -1226,11 +1259,7 @@ export class KnowledgeService implements OnModuleInit {
         row,
         change,
         preview: null,
-        consent: consentToken({
-          ...stateOf(headOf(row)),
-          action: input.action,
-          version: input.version ?? null,
-        }),
+        consent: stepConsent(stateOf(headOf(row)), input.action, input.version),
       }));
     }
     const previews = await this.previewsOf(
@@ -2831,7 +2860,25 @@ function inOrder(
 }
 
 /** A document's state as a consent pins it. */
-function stateOf(head: KnowledgeHead) {
+interface PinnedState {
+  id: string;
+  rev: number;
+  place: string;
+  currentHandle: string;
+  status: KnowledgeHead['status'];
+  indexed: boolean;
+}
+
+/** The consent to a step that only its document's own state decides. */
+function stepConsent(
+  state: PinnedState,
+  action: KnowledgeManageAction,
+  version?: number,
+): string {
+  return consentToken({ ...state, action, version: version ?? null });
+}
+
+function stateOf(head: KnowledgeHead): PinnedState {
   return {
     id: head.id,
     rev: head.rev,

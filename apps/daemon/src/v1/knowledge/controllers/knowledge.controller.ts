@@ -15,6 +15,7 @@ import { ZodResponse } from 'nestjs-zod';
 
 import {
   ApproveKnowledgeRevisionDto,
+  ArchiveAndDeleteKnowledgeDto,
   CreateKnowledgeDto,
   KnowledgeCountsDto,
   KnowledgeDocumentDetailDto,
@@ -50,6 +51,7 @@ import {
   movedHeadOrThrow,
   refusalError,
   savedDocumentOrThrow,
+  writtenOrThrow,
 } from '../utils/knowledge-outcome';
 
 /**
@@ -198,6 +200,18 @@ export class KnowledgeController {
     if (refusal !== null) {
       throw refusalError(refusal);
     }
+    return { deleted: true };
+  }
+
+  @Post(':id/archive-and-delete')
+  @HttpCode(200)
+  @ApiOperation({ operationId: 'archiveAndDeleteKnowledge' })
+  @ZodResponse({ status: 200, type: KnowledgeRemovedDto })
+  async archiveAndDelete(
+    @Param('id') id: string,
+    @Body() body: ArchiveAndDeleteKnowledgeDto,
+  ): Promise<{ deleted: boolean }> {
+    writtenOrThrow(await this.knowledge.archiveAndDelete(id, body));
     return { deleted: true };
   }
 

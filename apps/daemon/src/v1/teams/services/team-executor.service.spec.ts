@@ -5564,6 +5564,46 @@ describe('TeamExecutorService', () => {
       expect(claude.starts).toHaveLength(1);
     });
 
+    it('refuses to change a copied run’s team or move a member’s pool slot, writing nothing into it', async () => {
+      const own = profiles();
+      await own.ownId();
+      const { service, runDao, itemDao } = setup(undefined, { profiles: own });
+      const [lead, ...rest] = LINEAR.members;
+      const team: Team = {
+        ...LINEAR,
+        members: [
+          { ...lead!, pool: [{ agent: 'claude', model: 'sonnet' }] },
+          ...rest,
+        ],
+      };
+      const teamSnapshot = JSON.stringify(team);
+      const copied = await runDao.create({
+        teamId: 'linear',
+        status: 'completed',
+        cwd: dir,
+        teamSnapshot,
+        profileId: 'another-profile',
+      });
+
+      await expect(
+        service.changeRunTeam(
+          copied.id,
+          {
+            ...team,
+            members: [{ ...team.members[0]!, autoCompactPercent: 80 }, ...rest],
+          },
+          runTeamHashOf(teamSnapshot),
+          [],
+        ),
+      ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
+      await expect(
+        service.setOwnPoolMember(copied.id, lead!.id, 2),
+      ).rejects.toMatchObject({ errorCode: 'RUN_FROM_ANOTHER_PROFILE' });
+
+      expect(runDao.runs.get(copied.id)?.teamSnapshot).toBe(teamSnapshot);
+      expect(itemDao.items.filter((i) => i.runId === copied.id)).toEqual([]);
+    });
+
     it('leaves a copied running run as it was at boot, and closes its own', async () => {
       const { service, runDao, itemDao } = setup(undefined, {
         profiles: profiles(),

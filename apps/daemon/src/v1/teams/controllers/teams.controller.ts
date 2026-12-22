@@ -78,6 +78,8 @@ import {
   SaveTeamDto,
   SaveTeamOverlayDto,
   SetPoolMemberResultDto,
+  SetRunMemberAutoCompactDto,
+  SetRunMemberAutoCompactResultDto,
   SetRunMemberSettingsDto,
   SetRunMemberSettingsResultDto,
   SetTeamRunPoolMemberDto,
@@ -124,6 +126,7 @@ import type {
   ResetWakesCancelled,
   RunTeamSnapshotWire,
   SetPoolMemberResult,
+  SetRunMemberAutoCompactResult,
   SetRunMemberSettingsResult,
   StageMoveResultWire,
   TeamHealth,
@@ -218,6 +221,21 @@ export class TeamsController {
     @Body() dto: SetRunMemberSettingsDto,
   ): Promise<SetRunMemberSettingsResult> {
     return this.memberSettings.change(runId, memberId, dto);
+  }
+
+  /**
+   * Set one member's auto-compact threshold for this run only, on every slot
+   * of its agent pool, from its next turn. The session and the pool slot stay.
+   */
+  @Put('runs/:runId/members/:memberId/auto-compact')
+  @ApiOperation({ operationId: 'setTeamRunMemberAutoCompact' })
+  @ZodResponse({ status: 200, type: SetRunMemberAutoCompactResultDto })
+  setMemberAutoCompact(
+    @Param('runId') runId: string,
+    @Param('memberId') memberId: string,
+    @Body() dto: SetRunMemberAutoCompactDto,
+  ): Promise<SetRunMemberAutoCompactResult> {
+    return this.memberSettings.changeAutoCompact(runId, memberId, dto);
   }
 
   /**

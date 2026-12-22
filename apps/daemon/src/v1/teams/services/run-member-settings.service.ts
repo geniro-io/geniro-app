@@ -8,17 +8,24 @@ import {
 
 import { RunDao } from '../../agents/dao/run.dao';
 import { AgentAdapterRegistry } from '../../agents/services/agent-adapter.registry';
+import { ProfileIdentityService } from '../../agents/services/profile-identity.service';
 import { readTeamDepartures } from '../../agents/utils/chat-team';
 import { resolveValidConfigDir } from '../../agents/utils/resolve-config-dir';
 import { assertTeamRun } from '../../agents/utils/run-kind';
+import type { Run } from '../../runs/entity/run.entity';
 import type {
+  SetRunMemberAutoCompactRequest,
+  SetRunMemberAutoCompactResult,
   SetRunMemberSettingsRequest,
   SetRunMemberSettingsResult,
+  Team,
+  TeamMember,
 } from '../teams.types';
 import {
   cliSettingsChanged,
   poolMemberPicked,
   sessionMoveOf,
+  withAutoCompact,
   withCliSettings,
 } from '../utils/run-member-settings';
 import { runTeamHashOf } from '../utils/team-snapshot';
@@ -27,8 +34,9 @@ import { TeamExecutorService } from './team-executor.service';
 import { TeamHealthService } from './team-health.service';
 
 /**
- * The user's own change of one member's CLI, model, effort or profile in a
- * running team, for that run only (`PUT /v1/teams/runs/:runId/members/:memberId/settings`):
+ * The user's own change of one member's CLI, model, effort, profile
+ * (`PUT /v1/teams/runs/:runId/members/:memberId/settings`) or auto-compact
+ * threshold (`…/auto-compact`) in a running team, for that run only:
  * the run's team copy through `TeamExecutorService.changeRunTeam`, never the
  * library file, an overlay or the run's base copy. The lead is changed like
  * any member, so a run whose accounts are spent goes on on another one. A
@@ -44,6 +52,7 @@ export class RunMemberSettingsService {
     private readonly executor: TeamExecutorService,
     private readonly health: TeamHealthService,
     private readonly adapters: AgentAdapterRegistry,
+    private readonly profiles: ProfileIdentityService,
   ) {}
 
   async change(
@@ -51,8 +60,72 @@ export class RunMemberSettingsService {
     memberId: string,
     request: SetRunMemberSettingsRequest,
   ): Promise<SetRunMemberSettingsResult> {
+    const { run, team, member } = await this.memberOf(runId, memberId);
+    const picked = {
+      agent: request.agent,
+      model: request.model,
+      effort: request.effort,
+      configDir: this.configDirOf(request),
+    };
+    const updated = withCliSettings(member, picked);
+    const runningOn = member.pool?.length
+      ? await this.executor.ownPoolMember(runId, member)
+      : 1;
+    const other =
+      runningOn === 1 ? null : poolMemberPicked(member, runningOn, picked);
+    if (other !== null) {
+      await this.executor.setOwnPoolMember(runId, memberId, other);
+      return {
+        changed: true,
+        session: 'fresh',
+        reaches: this.executor.hasLivePass(runId) ? 'now' : 'next-pass',
+      };
+    }
+    if (!cliSettingsChanged(member, updated)) {
+      return { changed: false, session: 'same', reaches: 'now' };
+    }
+    const next = replaceMember(team, updated);
+    if ((await this.health.missingClis(next)).includes(request.agent)) {
+      throw new BadRequestException(
+        'CLI_NOT_INSTALLED',
+        `${request.agent} is not installed on this Mac`,
+      );
+    }
+    return {
+      changed: true,
+      session: runningOn === 1 ? sessionMoveOf(member, updated) : 'fresh',
+      reaches: await this.write(run, next),
+    };
+  }
+
+  /**
+   * The threshold is the member's rather than one account's, so every pool slot
+   * of the run's copy takes it and no conversation moves.
+   */
+  async changeAutoCompact(
+    runId: string,
+    memberId: string,
+    request: SetRunMemberAutoCompactRequest,
+  ): Promise<SetRunMemberAutoCompactResult> {
+    const { run, team, member } = await this.memberOf(runId, memberId);
+    const updated = withAutoCompact(member, request.autoCompactPercent);
+    if (updated === member) {
+      return { changed: false, reaches: 'now' };
+    }
+    return {
+      changed: true,
+      reaches: await this.write(run, replaceMember(team, updated)),
+    };
+  }
+
+  /** The member as the run's own team copy holds it, when that copy may still be changed. */
+  private async memberOf(
+    runId: string,
+    memberId: string,
+  ): Promise<{ run: Run; team: Team; member: TeamMember }> {
     const em = this.em.fork();
     const run = assertTeamRun(await this.runDao.getById(runId, em), runId);
+    this.profiles.assertOwns(run);
     if (run.archivedAt !== null) {
       throw new ConflictException(
         'RUN_ARCHIVED',
@@ -77,43 +150,12 @@ export class RunMemberSettingsService {
         `${member.name ?? member.id} has left this run's team`,
       );
     }
-    const picked = {
-      agent: request.agent,
-      model: request.model,
-      effort: request.effort,
-      configDir: this.configDirOf(request),
-    };
-    const updated = withCliSettings(member, picked);
-    const runningOn = member.pool?.length
-      ? await this.executor.ownPoolMember(runId, member)
-      : 1;
-    const other =
-      runningOn === 1 ? null : poolMemberPicked(member, runningOn, picked);
-    if (other !== null) {
-      await this.executor.setOwnPoolMember(runId, memberId, other);
-      return {
-        changed: true,
-        session: 'fresh',
-        reaches: this.executor.hasLivePass(runId) ? 'now' : 'next-pass',
-      };
-    }
-    if (!cliSettingsChanged(member, updated)) {
-      return { changed: false, session: 'same', reaches: 'now' };
-    }
-    const next = {
-      ...team,
-      members: team.members.map((entry) =>
-        entry.id === memberId ? updated : entry,
-      ),
-    };
-    if ((await this.health.missingClis(next)).includes(request.agent)) {
-      throw new BadRequestException(
-        'CLI_NOT_INSTALLED',
-        `${request.agent} is not installed on this Mac`,
-      );
-    }
+    return { run, team, member };
+  }
+
+  private async write(run: Run, next: Team): Promise<'now' | 'next-pass'> {
     const outcome = await this.executor.changeRunTeam(
-      runId,
+      run.id,
       next,
       runTeamHashOf(run.teamSnapshot),
       [],
@@ -124,11 +166,7 @@ export class RunMemberSettingsService {
         `the agent's settings were not changed: ${outcome.reason}`,
       );
     }
-    return {
-      changed: true,
-      session: runningOn === 1 ? sessionMoveOf(member, updated) : 'fresh',
-      reaches: outcome.reaches,
-    };
+    return outcome.reaches;
   }
 
   /** The profile folder asked for, canonical, held to what that CLI can take. */
@@ -143,4 +181,13 @@ export class RunMemberSettingsService {
     }
     return resolveValidConfigDir(request.configDir);
   }
+}
+
+function replaceMember(team: Team, updated: TeamMember): Team {
+  return {
+    ...team,
+    members: team.members.map((entry) =>
+      entry.id === updated.id ? updated : entry,
+    ),
+  };
 }

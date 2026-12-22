@@ -2791,6 +2791,7 @@ export function AgentsTab({
                             ) : null}
                             {pickable && ownSlot !== undefined ? (
                               <PoolSlotControl
+                                key={metricsRunId}
                                 members={pickerMembers}
                                 ownPool={ownSlot}
                                 nameOf={(kind) =>

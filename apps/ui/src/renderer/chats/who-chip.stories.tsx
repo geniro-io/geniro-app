@@ -149,6 +149,7 @@ function WhoDemo({
   defaultOpen = false,
   firstMessageOf = null,
   look = 'flat',
+  failure = null,
 }: {
   /** A CLI kind or `team:<slug>`; ignored in a thread. */
   target?: string;
@@ -157,6 +158,7 @@ function WhoDemo({
   defaultOpen?: boolean;
   firstMessageOf?: string | null;
   look?: React.ComponentProps<typeof WhoChip>['look'];
+  failure?: string | null;
 }): React.JSX.Element {
   const [chosen, setChosen] = useState(target);
   const [model, setModel] = useState<string | null>(null);
@@ -175,6 +177,7 @@ function WhoDemo({
           {...(thread ? { who: 'Mira', model: 'fable' } : {})}
           defaultOpen={defaultOpen}
           look={look}
+          failure={failure}
         />
       </div>
     </AgentIdentityContext.Provider>
@@ -215,3 +218,13 @@ export const Bordered: Story = { args: { look: 'pill' } };
 
 /** In a thread the chip reads who answers · model, with no agents pane. */
 export const ThreadOpen: Story = { args: { thread: true, defaultOpen: true } };
+
+/** A pick the daemon refused: the reason stands under the settings. */
+export const PickRefused: Story = {
+  args: {
+    thread: true,
+    defaultOpen: true,
+    failure:
+      "Couldn't change the agent’s auto-compact: Geniro's background service isn't answering. It usually comes back by itself; try again in a moment.",
+  },
+};

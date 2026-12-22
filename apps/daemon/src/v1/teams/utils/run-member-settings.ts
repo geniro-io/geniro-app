@@ -69,6 +69,35 @@ export function withCliSettings(
   return out;
 }
 
+/**
+ * `member` compacting at `percent` on every pool slot, or `member` itself when
+ * each slot already does.
+ */
+export function withAutoCompact(
+  member: TeamMember,
+  percent: number | null,
+): TeamMember {
+  const slots = [member, ...(member.pool ?? [])];
+  if (slots.every((slot) => (slot.autoCompactPercent ?? null) === percent)) {
+    return member;
+  }
+  const set = <T extends Pick<TeamMember, 'autoCompactPercent'>>(
+    slot: T,
+  ): T => {
+    const out = { ...slot };
+    if (percent === null) {
+      delete out.autoCompactPercent;
+    } else {
+      out.autoCompactPercent = percent;
+    }
+    return out;
+  };
+  return {
+    ...set(member),
+    ...(member.pool === undefined ? {} : { pool: member.pool.map(set) }),
+  };
+}
+
 /** Where a member's CLI session lives: its CLI and its profile. */
 export interface MemberAccount {
   agent: AgentKind;

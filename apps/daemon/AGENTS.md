@@ -43,7 +43,7 @@ Scenarios and the command: `scripts/stand/README.md`. Seeders live in `src/db/se
 ## Whose runs these are
 
 - A profile's id is the one `profile_identity` row (`ProfileIdentityService`, the one place these rules live). A real profile's boot stamps every unstamped run as its own (user decision); every run created after carries `Run.profileId`.
-- Only runs stamped with it are reconciled, continued, held, woken, have their cards put back or are given a turn. Any other is left exactly as it was and its turn refused `409 RUN_FROM_ANOTHER_PROFILE`, so its CLI sessions are never resumed in that profile's folders. A new path that starts or wakes a run asks this first.
+- Only runs stamped with it are reconciled, continued, held, woken, have their cards put back or are given a turn. Any other is left exactly as it was: its turn, and every change of its members' settings or pool slot, is refused `409 RUN_FROM_ANOTHER_PROFILE`, so its CLI sessions are never resumed in that profile's folders. A new path that starts or wakes a run asks this first.
 - The command center writes into its manager chat only through `CommandCenterService.ownedManagerRunId` / `ownsManager`.
 - On a stand (`GENIRO_STAND`) no boot stamps anything it finds, and a database created under another folder gets an id of its own, so every run in it is foreign. A real profile never checks the folder: moving it keeps its runs.
 - Known limit (user decision): the renderer reads a copied `running` run as working, so the refusal shows only after Stop.

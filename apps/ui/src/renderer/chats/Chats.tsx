@@ -440,6 +440,7 @@ import {
   type MemberCliSettings,
   memberRowSeqs,
   type MemberSettingsOffer,
+  memberSettingsSource,
   type RunMemberSettingsTarget,
   runMemberTargetOf,
 } from './run-member-settings';
@@ -1172,6 +1173,9 @@ async function chatGitStamp(cwd: string): Promise<{
 
 /** Draft key for the landing composer, which has no run id of its own. */
 const NEW_CHAT_DRAFT = '__new__';
+
+/** The strip's source for a refused change of a one-agent chat's settings. */
+const CHAT_SETTINGS_SOURCE = 'chat-settings';
 
 const SENT_NOT_SHOWN =
   "Your message was sent, but the newest messages didn't load. Jump to the latest message to see it.";
@@ -5033,6 +5037,35 @@ export function Chats({
     [chatApi],
   );
 
+  /** A refused settings change whose thread was no longer open, by run id: said once that thread opens again. */
+  const lateSettingsFailures = useRef(new Map<string, StripFailure>());
+  /** How a settings change of `runId` ended: the strip belongs to the open thread, so another thread's refusal waits for its own. */
+  const settleSettingsChange = useLatestCallback(
+    (runId: string, source: string, failure: StripFailure | null): void => {
+      if (activeRunIdRef.current === runId) {
+        setError(failure ?? clearFailureFrom(source));
+        return;
+      }
+      const late = lateSettingsFailures.current;
+      if (failure !== null) {
+        late.set(runId, failure);
+      } else if (late.get(runId)?.source === source) {
+        late.delete(runId);
+      }
+    },
+    [setError],
+  );
+  useEffect(() => {
+    if (activeRunId === null) {
+      return;
+    }
+    const late = lateSettingsFailures.current.get(activeRunId);
+    if (late !== undefined) {
+      lateSettingsFailures.current.delete(activeRunId);
+      setError(late);
+    }
+  }, [activeRunId, setError]);
+
   /**
    * Change an open chat's settings, mid-turn included. One path for every
    * chip: the model, the approval mode and the reasoning effort are the same
@@ -5063,12 +5096,20 @@ export function Chats({
           prev.map((run) => (run.id === updated.id ? updated : run)),
         );
         void rememberSystemChatSetup(updated);
+        settleSettingsChange(runId, CHAT_SETTINGS_SOURCE, null);
       } catch (err) {
         // The daemon writes a sentence for each refusal here — a RUN_BUSY
         // approval change mid-turn, a setting the chat's CLI session fixed, a
         // model that cannot continue it — so that is what the user is shown,
         // not the `daemon PATCH … failed (400): {"code":…}` envelope.
-        setError(stripFailureOf(err, { action: 'change the chat’s settings' }));
+        settleSettingsChange(
+          runId,
+          CHAT_SETTINGS_SOURCE,
+          stripFailureOf(err, {
+            action: 'change the chat’s settings',
+            source: CHAT_SETTINGS_SOURCE,
+          }),
+        );
       }
     },
     [chatApi],
@@ -7165,13 +7206,29 @@ export function Chats({
       if (activeRunId === null) {
         throw new Error('no run is open');
       }
-      const answer = await teamApi.setTeamRunPoolMember({
-        runId: activeRunId,
-        memberId,
-        setTeamRunPoolMemberDto: { member },
-      });
-      setNodeReadingsNonce((nonce) => nonce + 1);
-      return answer;
+      try {
+        const answer = await teamApi.setTeamRunPoolMember({
+          runId: activeRunId,
+          memberId,
+          setTeamRunPoolMemberDto: { member },
+        });
+        setNodeReadingsNonce((nonce) => nonce + 1);
+        return answer;
+      } catch (err) {
+        // The picker says it itself while its thread is open.
+        if (activeRunIdRef.current !== activeRunId) {
+          const source = memberSettingsSource(activeRunId, memberId);
+          settleSettingsChange(
+            activeRunId,
+            source,
+            stripFailureOf(err, {
+              action: 'move the agent’s pool slot',
+              source,
+            }),
+          );
+        }
+        throw err;
+      }
     },
     [activeRunId, teamApi],
   );
@@ -8398,7 +8455,10 @@ export function Chats({
   const resetWakes = activeRun?.resetWakes;
   const memberTargetOf = useLatestCallback(
     (memberId: string): RunMemberSettingsTarget | null => {
-      const member = wfNodes.agents.find((node) => node.id === memberId);
+      const member =
+        snapshotRunId === activeRunId
+          ? wfNodes.agents.find((node) => node.id === memberId)
+          : undefined;
       const reading = nodeReadings.get(memberId);
       return member === undefined
         ? null
@@ -8409,7 +8469,7 @@ export function Chats({
             wfNodes.profileNames,
           );
     },
-    [wfNodes, nodeReadings],
+    [wfNodes, nodeReadings, snapshotRunId, activeRunId],
   );
   const applyMemberSettings = useLatestCallback(
     async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {
@@ -8417,6 +8477,7 @@ export function Chats({
       if (runId === null) {
         return false;
       }
+      const source = memberSettingsSource(runId, memberId);
       try {
         await apis.teams.setTeamRunMemberSettings({
           runId,
@@ -8426,10 +8487,45 @@ export function Chats({
         if (activeRunIdRef.current === runId) {
           setNodeReadingsNonce((nonce) => nonce + 1);
         }
+        settleSettingsChange(runId, source, null);
         return true;
       } catch (err) {
-        setError(
-          stripFailureOf(err, { action: 'change the agent’s settings' }),
+        settleSettingsChange(
+          runId,
+          source,
+          stripFailureOf(err, {
+            action: 'change the agent’s settings',
+            source,
+          }),
+        );
+        return false;
+      }
+    },
+    [apis],
+  );
+  const applyMemberAutoCompact = useLatestCallback(
+    async (memberId: string, percent: number | null): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (runId === null) {
+        return false;
+      }
+      const source = memberSettingsSource(runId, memberId);
+      try {
+        await apis.teams.setTeamRunMemberAutoCompact({
+          runId,
+          memberId,
+          setRunMemberAutoCompactDto: { autoCompactPercent: percent },
+        });
+        settleSettingsChange(runId, source, null);
+        return true;
+      } catch (err) {
+        settleSettingsChange(
+          runId,
+          source,
+          stripFailureOf(err, {
+            action: 'change the agent’s auto-compact',
+            source,
+          }),
         );
         return false;
       }
@@ -8440,8 +8536,16 @@ export function Chats({
     (): MemberSettingsOffer | null =>
       activeRun?.teamId && activeRun.archivedAt === null
         ? {
+            runId: activeRun.id,
             targetOf: memberTargetOf,
             apply: applyMemberSettings,
+            applyAutoCompact: applyMemberAutoCompact,
+            failureOf: (memberId) =>
+              error !== null &&
+              typeof error !== 'string' &&
+              error.source === memberSettingsSource(activeRun.id, memberId)
+                ? error.message
+                : null,
             agentsApi: apis.agents,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
@@ -8450,10 +8554,13 @@ export function Chats({
           }
         : null,
     [
+      activeRun?.id,
       activeRun?.teamId,
       activeRun?.archivedAt,
       memberTargetOf,
       applyMemberSettings,
+      applyMemberAutoCompact,
+      error,
       apis.agents,
       cliDetections,
       configDirReasonFor,

@@ -1,6 +1,7 @@
 import { Check, ChevronRight } from 'lucide-react';
 import * as React from 'react';
 
+import { ErrorText } from '../components/error-text';
 import { SearchField, useSearchQuery } from '../components/search-panel';
 import { BottomSheet } from '../components/ui/bottom-sheet';
 import {
@@ -396,6 +397,7 @@ export function ComposerPanel({
   panes,
   side = 'bottom',
   align = 'start',
+  failure = null,
 }: {
   open: boolean;
   onClose: () => void;
@@ -405,6 +407,8 @@ export function ComposerPanel({
   panes: PanelPane[];
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
+  /** Why the last pick was refused, under the last pane's rows and at every level of a phone's sheet. */
+  failure?: string | null;
 }): React.JSX.Element | null {
   const phone = useNarrowViewport();
   const [activeKey, setActiveKey] = React.useState<string | null>(null);
@@ -427,6 +431,20 @@ export function ComposerPanel({
       setDrill([]);
     }
   }, [open]);
+
+  // The line moves the rows, and an open second level stays where its row was.
+  React.useEffect(() => {
+    setActiveKey(null);
+  }, [failure]);
+
+  const failureLine =
+    failure === null ? null : (
+      <ErrorText
+        data-slot="composer-panel-failure"
+        className="px-[9px] py-[6px] text-[12px]/[16px]">
+        {failure}
+      </ErrorText>
+    );
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
@@ -506,6 +524,7 @@ export function ComposerPanel({
               renderRow={renderRow}
             />
           ))}
+          {failureLine}
         </div>
       </BottomSheet>
     );
@@ -556,6 +575,7 @@ export function ComposerPanel({
                 renderRow={renderPaneRow}
               />
             ))}
+            {paneIndex === panes.length - 1 ? failureLine : null}
           </div>
         ))}
       </div>

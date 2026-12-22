@@ -1184,7 +1184,7 @@ describe('KnowledgeService — moving a document in place', () => {
         'was deleted where it stood',
         async (id: string) => {
           await knowledge.setStatus(id, 'archived');
-          expect(await knowledge.remove(id)).toBeNull();
+          done(await knowledge.remove(id));
         },
       ],
       [
@@ -1199,7 +1199,7 @@ describe('KnowledgeService — moving a document in place', () => {
           });
           expect(renamed.kind).toBe('applied');
           await knowledge.setStatus(id, 'archived');
-          expect(await knowledge.remove(id)).toBeNull();
+          done(await knowledge.remove(id));
         },
       ],
     ])(

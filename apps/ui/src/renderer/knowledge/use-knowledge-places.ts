@@ -7,6 +7,7 @@ import type { DaemonApis } from '../daemon-api';
 import type { DaemonClient } from '../daemon-client';
 import { useProjects } from '../projects/use-projects';
 import {
+  DELETED_MARK,
   GLOBAL_PLACE,
   type KnowledgePlace,
   projectPlace,
@@ -74,7 +75,11 @@ export function usePlaceNames(
     }
     const gone: KnowledgePlace =
       last?.key === held
-        ? { ...last, label: `${last.label} (deleted)` }
+        ? {
+            ...last,
+            label: `${last.label}${DELETED_MARK}`,
+            deletedName: last.label,
+          }
         : {
             key: held,
             label: 'Unavailable place',

@@ -316,6 +316,8 @@ beforeEach(() => {
   knowledgeApi.readKnowledge.mockResolvedValue(aKnowledgeDocument());
   knowledgeApi.listKnowledgeRevisions.mockResolvedValue({ revisions: [] });
   knowledgeApi.readKnowledgeRevision.mockResolvedValue(applied(7));
+  knowledgeApi.deleteKnowledge.mockResolvedValue({ deleted: true });
+  knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({ deleted: true });
   projectsApi.listProjects.mockResolvedValue([
     aProject({ id: 'p1', name: 'Atlas' }),
   ]);
@@ -994,6 +996,142 @@ describe('Knowledge — the open document', () => {
       expect(el.textContent).toContain('Deleted Release steps.');
     });
   });
+
+  describe('a document another client deletes', () => {
+    const GONE = refusedWith('KNOWLEDGE_NOT_FOUND', 'no document d1', 404);
+    const deletedElsewhere = async (): Promise<void> => {
+      knowledgeApi.readKnowledge.mockRejectedValue(GONE);
+      await act(async () => {
+        changed.forEach((listener) =>
+          listener({ documentId: 'd1', change: 'deleted', place: 'global' }),
+        );
+      });
+      await settle();
+    };
+    const said = (el: HTMLElement) =>
+      el.querySelector('[role="status"]')?.textContent;
+
+    it.each([
+      ['desktop', 'its delete dialog up'],
+      ['phone', 'its delete dialog up'],
+      ['desktop', 'nothing over it'],
+      ['phone', 'nothing over it'],
+    ] as const)(
+      'names it as already deleted on a %s with %s',
+      async (width, over) => {
+        stubWidth(width);
+        const el = await mount();
+        await openRow(el);
+        if (over === 'its delete dialog up') {
+          await chooseMore(el, 'Archive and delete');
+          expect(dialog()).toBeDefined();
+        }
+        await deletedElsewhere();
+
+        expect(document.querySelector('[role="dialog"]')).toBeNull();
+        expect(el.querySelector('[data-slot="knowledge-doc-head"]')).toBeNull();
+        expect(said(el)).toBe('Release checklist was already deleted.');
+        expect(el.querySelector('[role="alert"]')).toBeNull();
+      },
+    );
+
+    it.each(['desktop', 'phone'] as const)(
+      'keeps the text of an open form on a %s, with nothing left to save, and says it again once the form closes',
+      async (width) => {
+        stubWidth(width);
+        const el = await mount();
+        await openRow(el);
+        await press(pane(el), 'Edit');
+        const body = () =>
+          pane(el).querySelector<HTMLTextAreaElement>('textarea[id$="-body"]')!;
+        await type(body(), 'My unsaved draft.');
+        await deletedElsewhere();
+
+        expect(body().value).toBe('My unsaved draft.');
+        expect(button(pane(el), 'Save').disabled).toBe(true);
+        expect(said(pane(el))).toBe('Already deleted · your text is kept');
+        expect(
+          pane(el).querySelector('[data-slot="knowledge-edit-head"]')
+            ?.textContent,
+        ).toContain('Release checklist');
+        expect(() => button(pane(el), 'Reload')).toThrow();
+        await press(pane(el), 'Cancel');
+
+        expect(said(el)).toBe('Release checklist was already deleted.');
+      },
+    );
+
+    it('says so too when its event was missed and an action finds it gone', async () => {
+      const el = await mount();
+      await openRow(el);
+      knowledgeApi.readKnowledge.mockRejectedValue(GONE);
+      knowledgeApi.archiveKnowledge.mockRejectedValue(GONE);
+      await chooseMore(el, 'Archive');
+
+      expect(said(el)).toBe('Release checklist was already deleted.');
+      expect(el.textContent).not.toContain('no document d1');
+    });
+
+    it.each([
+      ['active', 'Archive and delete'],
+      ['archived', 'Delete'],
+    ] as const)(
+      'never claims the delete of an %s document that was gone before the press',
+      async (status, label) => {
+        knowledgeApi.readKnowledge.mockResolvedValue(
+          aKnowledgeDocument({ status }),
+        );
+        knowledgeApi.deleteKnowledge.mockResolvedValue({ deleted: false });
+        knowledgeApi.archiveAndDeleteKnowledge.mockResolvedValue({
+          deleted: false,
+        });
+        const el = await mount();
+        await openRow(el);
+        await chooseMore(el, label);
+        await press(dialog(), label);
+
+        expect(said(el)).toBe('Release checklist was already deleted.');
+      },
+    );
+  });
+
+  it.each(['deleted', 'rejected'] as const)(
+    'reads nothing of a document its own press %s, though the event comes before the answer',
+    async (change) => {
+      const landed = (answer: unknown) => async () => {
+        changed.forEach((listener) =>
+          listener({ documentId: 'd1', change, place: 'global' }),
+        );
+        return answer;
+      };
+      if (change === 'rejected') {
+        proposeChange({ baseRev: 0 });
+        knowledgeApi.rejectKnowledgeRevision.mockImplementation(
+          landed({ deleted: true }),
+        );
+      }
+      knowledgeApi.archiveAndDeleteKnowledge.mockImplementation(
+        landed({ deleted: true }),
+      );
+      const el = await mount();
+      await openRow(el);
+      knowledgeApi.readKnowledge.mockClear();
+      knowledgeApi.listKnowledgeRevisions.mockClear();
+      if (change === 'rejected') {
+        await press(pane(el), 'Reject');
+        await press(dialog(), 'Reject');
+      } else {
+        await chooseMore(el, 'Archive and delete');
+        await press(dialog(), 'Archive and delete');
+      }
+
+      expect(knowledgeApi.readKnowledge).not.toHaveBeenCalled();
+      expect(knowledgeApi.listKnowledgeRevisions).not.toHaveBeenCalled();
+      expect(el.querySelector('[role="status"]')?.textContent).toMatch(
+        change === 'deleted' ? /^Deleted / : /^Rejected /,
+      );
+    },
+  );
 
   it('says in words, never by its id, that a document it is asked for is gone', async () => {
     knowledgeApi.readKnowledge.mockRejectedValue(
@@ -2081,6 +2219,17 @@ describe('Knowledge — moving a document from its form', () => {
       expect(
         pane(el).querySelector('[data-slot="knowledge-place"]')?.textContent,
       ).toBe('Borealis (deleted)');
+      const marks = [
+        ...pane(el).querySelectorAll('[data-slot="deleted-mark"]'),
+      ];
+      expect(marks.map((mark) => mark.className.includes('shrink-0'))).toEqual([
+        true,
+        true,
+      ]);
+      expect(marks.map((mark) => mark.previousSibling?.textContent)).toEqual([
+        'Borealis',
+        'Borealis',
+      ]);
       expect(placeField(el).getAttribute('aria-invalid')).toBe('true');
       expect(placeError(el)).toBe('This place is gone: pick another.');
       expect(handleField(el).getAttribute('aria-invalid')).toBe('false');

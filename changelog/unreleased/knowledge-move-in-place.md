@@ -12,3 +12,4 @@
 
 - **Knowledge:** deleting an active document from its page now works: **Archive and delete** asks once and does both, and a delete that cannot go through says why in the same window
 - **Knowledge:** when archiving, restoring or exporting a long document fails, the reason is shown even if you scrolled down
+- **Knowledge:** when the document you have open is deleted from another device, the page says so instead of closing it without a word, and text you were editing stays to copy

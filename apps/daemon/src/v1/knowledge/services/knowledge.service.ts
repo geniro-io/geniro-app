@@ -890,12 +890,8 @@ export class KnowledgeService implements OnModuleInit {
   }
 
   /** Permanently delete an archived document and its revisions. */
-  async remove(id: string): Promise<KnowledgeRefusal | null> {
-    const outcome = await this.manage({
-      action: 'delete',
-      documents: [{ id }],
-    });
-    return outcome.kind === 'refused' ? outcome : null;
+  remove(id: string): Promise<KnowledgeManageOutcome> {
+    return this.manage({ action: 'delete', documents: [{ id }] });
   }
 
   /**

@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, Plus, Search } from 'lucide-react';
+import { Check, ChevronLeft, Info, Plus, Search } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import type { DaemonHandle } from '../../shared/contracts';
@@ -89,6 +89,13 @@ const CHANGED_CODES: ReadonlySet<string> = new Set([
 const CHANGED_MEANWHILE =
   'This document changed after you opened it, so nothing was deleted. Look at it again, then try once more.';
 
+/** The one line over the page: what was just done, or the title of a document that was deleted before. */
+type Notice = string | { alreadyDeleted: string };
+
+function isNotFound(err: unknown): boolean {
+  return daemonErrorCode(err) === 'KNOWLEDGE_NOT_FOUND';
+}
+
 type Mode = 'read' | 'edit' | 'new';
 
 const EMPTY_FORM: KnowledgeFormValue = {
@@ -169,15 +176,17 @@ export function Knowledge({
   const recheck = useOwnLiveValue(0);
   const [formErrors, setFormErrors] = useState<KnowledgeFieldErrors>({});
   const [stale, setStale] = useState(false);
+  const [gone, setGone] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [agentsOff, setAgentsOff] = useState(false);
   const [listForced, setListForced] = useState(false);
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const startForm = useRef<KnowledgeFormValue>(EMPTY_FORM);
   const generation = useRef(0);
-  const deleted = useRef(new Set<string>());
+  /** The titles of the documents known to be deleted, and of one this page is deleting now. */
+  const deleted = useRef(new Map<string, string>());
   const threadTitle = useProposalThread(apis, revision?.source.runId ?? null);
 
   const fail = useLatestCallback((err: unknown) => {
@@ -220,8 +229,59 @@ export function Knowledge({
     setRevisions([]);
     setMode('read');
     setStale(false);
+    setGone(false);
     setFormErrors({});
   }, []);
+
+  /** The open document was deleted, and not by a press here: a form keeps its text. */
+  const documentGone = useLatestCallback(
+    ({ id, title }: { id: string; title: string }) => {
+      if (deleted.current.has(id)) {
+        return;
+      }
+      deleted.current.set(id, title);
+      if (mode === 'edit') {
+        setGone(true);
+      } else {
+        closeDocument();
+        setNotice({ alreadyDeleted: title });
+      }
+    },
+    [closeDocument],
+  );
+
+  /** The open document could not be read again. */
+  const lost = useLatestCallback(
+    (id: string, err: unknown) => {
+      if (document?.id !== id) {
+        return;
+      }
+      if (isNotFound(err)) {
+        documentGone(document);
+      } else {
+        fail(err);
+      }
+    },
+    [documentGone, fail],
+  );
+
+  /** An action on the open document failed: it may be gone, which a refusal of its version or export does not tell apart. */
+  const failOnOpen = useLatestCallback(
+    async (err: unknown) => {
+      if (apis !== null && document !== null && isNotFound(err)) {
+        const missing = await apis.knowledge
+          .readKnowledge({ id: document.id })
+          .then(() => false)
+          .catch(isNotFound);
+        if (missing) {
+          documentGone(document);
+          return;
+        }
+      }
+      fail(err);
+    },
+    [apis, documentGone, fail],
+  );
 
   const openDocument = useLatestCallback(
     async (id: string) => {
@@ -233,18 +293,21 @@ export function Knowledge({
           setOpenId(id);
           setMode('read');
           setStale(false);
+          setGone(false);
           setFormErrors({});
           setTab(loaded.proposal === null ? 'document' : 'change');
         }
       } catch (err: unknown) {
-        if (daemonErrorCode(err) === 'KNOWLEDGE_NOT_FOUND') {
+        if (isNotFound(err) && document?.id === id) {
+          documentGone(document);
+        } else if (isNotFound(err)) {
           setError('This document no longer exists.');
         } else {
           fail(err);
         }
       }
     },
-    [loadDocument, fail],
+    [loadDocument, fail, documentGone],
   );
 
   const hasUnsavedEdits = (): boolean =>
@@ -279,11 +342,13 @@ export function Knowledge({
       onPlaceChange(request.place);
       closeDocument();
     }
-    if (
-      request.documentId !== undefined &&
-      !deleted.current.has(request.documentId)
-    ) {
-      void openDocument(request.documentId);
+    if (request.documentId !== undefined) {
+      const title = deleted.current.get(request.documentId);
+      if (title === undefined) {
+        void openDocument(request.documentId);
+      } else {
+        setNotice((standing) => standing ?? { alreadyDeleted: title });
+      }
     }
     if (request.handle !== undefined) {
       void apis.knowledge
@@ -336,15 +401,20 @@ export function Knowledge({
       return;
     }
     return client.onKnowledgeChanged((event) => {
-      if (
-        document !== null &&
-        event.documentId === document.id &&
-        mode === 'read'
+      if (document === null || deleted.current.has(document.id)) {
+        return;
+      }
+      const { id } = document;
+      if (event.documentId === id && event.change === 'deleted') {
+        documentGone(document);
+      } else if (
+        mode === 'read' &&
+        (event.documentId === id || event.documentId === null)
       ) {
-        void loadDocument(document.id).catch(closeDocument);
+        void loadDocument(id).catch((err: unknown) => lost(id, err));
       }
     });
-  }, [client, document, mode, loadDocument, closeDocument]);
+  }, [client, document, mode, loadDocument, documentGone, lost]);
 
   const startNew = (): void => {
     const next = {
@@ -383,6 +453,11 @@ export function Knowledge({
   };
 
   const cancelForm = (): void => {
+    if (gone && document !== null) {
+      closeDocument();
+      setNotice({ alreadyDeleted: document.title });
+      return;
+    }
     setStale(false);
     setFormErrors({});
     setMode('read');
@@ -405,7 +480,7 @@ export function Knowledge({
       });
       recheck.set(recheck.get() + 1);
     } else {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
@@ -439,13 +514,17 @@ export function Knowledge({
       if (apis === null || document === null) {
         return Promise.reject(new Error('No document is open.'));
       }
-      return apis.knowledge.previewKnowledgeMove({
-        id: document.id,
-        to,
-        handle,
-      });
+      return apis.knowledge
+        .previewKnowledgeMove({ id: document.id, to, handle })
+        .catch((err: unknown) => {
+          if (!isNotFound(err)) {
+            throw err;
+          }
+          documentGone(document);
+          throw new Error('This document no longer exists.');
+        });
     },
-    [apis, document],
+    [apis, document, documentGone],
   );
 
   const save = async (): Promise<void> => {
@@ -541,6 +620,9 @@ export function Knowledge({
         await openDocument(documentId);
         setNotice(`Approved. ${done.handle} is now rev ${done.rev}.`);
       } else {
+        if (wasNew) {
+          deleted.current.set(documentId, title);
+        }
         await apis.knowledge.rejectKnowledgeRevision({ revisionId });
         if (wasNew) {
           closeDocument();
@@ -550,6 +632,9 @@ export function Knowledge({
         setNotice(`Rejected ${title}.`);
       }
     } catch (err: unknown) {
+      if (kind === 'reject') {
+        deleted.current.delete(documentId);
+      }
       const code = daemonErrorCode(err);
       if (code === 'PROPOSAL_STALE' || code === 'PROPOSAL_MOVED') {
         setRevision(await apis.knowledge.readKnowledgeRevision({ revisionId }));
@@ -572,7 +657,7 @@ export function Knowledge({
       }
       await openDocument(id);
     } catch (err: unknown) {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
@@ -589,7 +674,7 @@ export function Knowledge({
       }
       await openDocument(id);
     } catch (err: unknown) {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
@@ -603,12 +688,13 @@ export function Knowledge({
       };
     }
     const { id, title, rev, place, handle, approvedAt } = shown;
-    deleted.current.add(id);
+    deleted.current.set(id, title);
+    let answer: { deleted: boolean };
     try {
       if (shown.status === 'archived') {
-        await apis.knowledge.deleteKnowledge({ id });
+        answer = await apis.knowledge.deleteKnowledge({ id });
       } else {
-        await apis.knowledge.archiveAndDeleteKnowledge({
+        answer = await apis.knowledge.archiveAndDeleteKnowledge({
           id,
           archiveAndDeleteKnowledgeDto: {
             rev,
@@ -630,7 +716,7 @@ export function Knowledge({
       return { error: CHANGED_MEANWHILE, document: current };
     }
     closeDocument();
-    setNotice(`Deleted ${title}.`);
+    setNotice(answer.deleted ? `Deleted ${title}.` : { alreadyDeleted: title });
     return null;
   };
 
@@ -647,7 +733,7 @@ export function Knowledge({
         suggestedName: name,
       });
     } catch (err: unknown) {
-      fail(err);
+      void failOnOpen(err);
     }
   };
 
@@ -696,8 +782,17 @@ export function Knowledge({
       <p
         role="status"
         className="type-description m-0 flex items-center gap-[8px] text-muted-foreground">
-        <Check aria-hidden="true" className="size-[14px] shrink-0" />
-        {notice}
+        {typeof notice === 'string' ? (
+          <>
+            <Check aria-hidden="true" className="size-[14px] shrink-0" />
+            {notice}
+          </>
+        ) : (
+          <>
+            <Info aria-hidden="true" className="size-[14px] shrink-0" />
+            {`${notice.alreadyDeleted} was already deleted.`}
+          </>
+        )}
       </p>
     );
 
@@ -713,6 +808,7 @@ export function Knowledge({
           placeName={placeLabel(formPlace, formPlaces)}
           phone={phone}
           stale={stale}
+          gone={gone}
           busy={busy}
           formId={formId}
           isNew={isNew}

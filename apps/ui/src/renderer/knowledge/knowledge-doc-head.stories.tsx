@@ -81,3 +81,24 @@ export const ChangedElsewhere: Story = {
     />
   ),
 };
+
+export const DeletedElsewhere: Story = {
+  render: () => (
+    <KnowledgeEditHead
+      title="Release checklist"
+      place={undefined}
+      placeKey="global"
+      placeName="Global"
+      phone={false}
+      stale={false}
+      gone
+      busy={false}
+      formId="f"
+      isNew={false}
+      handle="release-checklist"
+      listToggle={null}
+      onCancel={() => {}}
+      onReload={() => {}}
+    />
+  ),
+};

@@ -44,7 +44,12 @@ export interface KnowledgePlace {
   color?: ProfileColor;
   /** A team's members, drawn as its avatars. */
   portrait?: readonly TeamPortraitMember[];
+  /** Set once the place is deleted: its last name, without the mark `label` ends in. */
+  deletedName?: string;
 }
+
+/** What a deleted place's name ends in. */
+export const DELETED_MARK = ' (deleted)';
 
 export function placeLabel(
   key: string,

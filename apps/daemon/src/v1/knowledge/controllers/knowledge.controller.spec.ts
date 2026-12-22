@@ -70,15 +70,25 @@ describe('KnowledgeController', () => {
         },
       );
     }
-    await expect(
-      controller({
-        archiveAndDelete: vi.fn(async () => ({
-          kind: 'unchanged' as const,
-          documents: [],
-          gone: ['d1'],
-        })),
-      }).archiveAndDelete('d1', shown),
-    ).resolves.toEqual({ deleted: true });
+  });
+
+  it('says of a document that was gone already that this delete did not take it', async () => {
+    const shown = { rev: 1, place: 'global', handle: 'guide', indexed: true };
+    const outcomes = [
+      [{ kind: 'done' as const, documents: [], deleted: true }, true],
+      [{ kind: 'unchanged' as const, documents: [], gone: ['d1'] }, false],
+    ] as const;
+    for (const [outcome, deleted] of outcomes) {
+      const answer = async () => ({ ...outcome, documents: [] });
+      const subject = controller({
+        archiveAndDelete: answer as never,
+        remove: answer as never,
+      });
+      await expect(subject.archiveAndDelete('d1', shown)).resolves.toEqual({
+        deleted,
+      });
+      await expect(subject.remove('d1')).resolves.toEqual({ deleted });
+    }
   });
 
   it('answers what is not there with 404', async () => {

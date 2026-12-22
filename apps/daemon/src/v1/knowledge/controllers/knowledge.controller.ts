@@ -48,10 +48,10 @@ import type {
 } from '../knowledge.types';
 import { KnowledgeService } from '../services/knowledge.service';
 import {
+  deletedOrThrow,
   movedHeadOrThrow,
   refusalError,
   savedDocumentOrThrow,
-  writtenOrThrow,
 } from '../utils/knowledge-outcome';
 
 /**
@@ -196,11 +196,7 @@ export class KnowledgeController {
   @ApiOperation({ operationId: 'deleteKnowledge' })
   @ZodResponse({ status: 200, type: KnowledgeRemovedDto })
   async remove(@Param('id') id: string): Promise<{ deleted: boolean }> {
-    const refusal = await this.knowledge.remove(id);
-    if (refusal !== null) {
-      throw refusalError(refusal);
-    }
-    return { deleted: true };
+    return deletedOrThrow(await this.knowledge.remove(id));
   }
 
   @Post(':id/archive-and-delete')
@@ -211,8 +207,7 @@ export class KnowledgeController {
     @Param('id') id: string,
     @Body() body: ArchiveAndDeleteKnowledgeDto,
   ): Promise<{ deleted: boolean }> {
-    writtenOrThrow(await this.knowledge.archiveAndDelete(id, body));
-    return { deleted: true };
+    return deletedOrThrow(await this.knowledge.archiveAndDelete(id, body));
   }
 
   @Post(':id/archive')

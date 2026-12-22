@@ -20,6 +20,7 @@ import {
   KnowledgeMoveFailed,
   KnowledgeMovePreview,
 } from './knowledge-move-preview';
+import { DeletedPlaceName } from './knowledge-place-mark';
 import {
   handleFromTitle,
   KNOWLEDGE_BODY_MAX_BYTES,
@@ -407,6 +408,7 @@ export function KnowledgeForm({
     [draft],
   );
   const place = useLiveValue(fields.place);
+  const deletedName = names.find(({ key }) => key === place)?.deletedName;
   const shown = { ...errors, ...local };
 
   const edited = (): void => {
@@ -460,6 +462,11 @@ export function KnowledgeForm({
             side="bottom"
             value={place}
             placeholder={placeLabel(place, names)}
+            triggerLabel={
+              deletedName === undefined ? undefined : (
+                <DeletedPlaceName name={deletedName} />
+              )
+            }
             aria-invalid={shown.place !== undefined}
             aria-describedby={`${id}-place-error`}
             onValueChange={(next) => {

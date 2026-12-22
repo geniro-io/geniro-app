@@ -364,6 +364,7 @@ export function KnowledgeEditHead({
   placeName,
   phone,
   stale,
+  gone = false,
   busy,
   formId,
   isNew,
@@ -379,6 +380,8 @@ export function KnowledgeEditHead({
   placeName: string;
   phone: boolean;
   stale: boolean;
+  /** The document was deleted elsewhere: the form only keeps its text to copy. */
+  gone?: boolean;
   busy: boolean;
   /** Where the check of a move the form asks for stands; Save waits for it. */
   moveState?: LiveValue<KnowledgeMoveState>;
@@ -390,7 +393,10 @@ export function KnowledgeEditHead({
   onCancel: () => void;
   onReload: () => void;
 }): React.JSX.Element {
-  const staleText = 'Changed elsewhere · your text is kept';
+  const held = gone || stale;
+  const heldText = gone
+    ? 'Already deleted · your text is kept'
+    : 'Changed elsewhere · your text is kept';
   const reload = (
     <Button type="button" variant="secondary" onClick={onReload}>
       Reload
@@ -399,7 +405,7 @@ export function KnowledgeEditHead({
   const save = (
     <SaveButton
       formId={formId}
-      stale={stale}
+      stale={held}
       busy={busy}
       moveState={moveState}
     />
@@ -422,17 +428,18 @@ export function KnowledgeEditHead({
         </Button>
         <div className="min-w-0 flex-1">
           <p className="m-0 truncate text-[15px] font-semibold text-foreground">
-            {isNew ? 'New document' : 'Edit document'}
+            {gone ? title : isNew ? 'New document' : 'Edit document'}
           </p>
           <p
+            role={gone ? 'status' : undefined}
             className={cn(
               'type-meta m-0 truncate',
-              stale ? 'text-attention' : 'text-muted-foreground',
+              held ? 'text-attention' : 'text-muted-foreground',
             )}>
-            {stale ? staleText : handle}
+            {held ? heldText : handle}
           </p>
         </div>
-        {stale ? reload : null}
+        {stale && !gone ? reload : null}
         {save}
       </div>
     );
@@ -452,15 +459,15 @@ export function KnowledgeEditHead({
         className="type-meta shrink-0 text-hint"
       />
       <div className="ml-auto flex shrink-0 items-center gap-[8px]">
-        {stale ? (
+        {held ? (
           <>
             <span
               role="status"
               className="type-meta flex items-center gap-[6px] whitespace-nowrap text-attention">
               <TriangleAlert aria-hidden="true" className="size-[14px]" />
-              {staleText}
+              {heldText}
             </span>
-            {reload}
+            {gone ? null : reload}
           </>
         ) : null}
         <Button type="button" variant="ghost" onClick={onCancel}>

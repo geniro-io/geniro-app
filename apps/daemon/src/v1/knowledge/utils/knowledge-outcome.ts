@@ -32,7 +32,7 @@ export function refusalError(refusal: KnowledgeRefusal): Error {
 }
 
 /** What a user's step did, or the HTTP error its refusal is. */
-export function writtenOrThrow(
+function writtenOrThrow(
   outcome: KnowledgeManageOutcome,
 ): Extract<KnowledgeManageOutcome, { kind: 'done' | 'unchanged' }> {
   if (outcome.kind === 'refused') {
@@ -42,6 +42,13 @@ export function writtenOrThrow(
     throw new ConflictException('KNOWLEDGE_STALE', STALE_REASON);
   }
   return outcome;
+}
+
+/** Whether this delete took the document, false when it was already gone, or the HTTP error its refusal is. */
+export function deletedOrThrow(outcome: KnowledgeManageOutcome): {
+  deleted: boolean;
+} {
+  return { deleted: writtenOrThrow(outcome).kind === 'done' };
 }
 
 /** The document a user's move left, or the HTTP error its refusal is. */

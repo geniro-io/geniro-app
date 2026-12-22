@@ -136,6 +136,8 @@ export interface NewMessagesLineInput {
   hasOlder: boolean;
   threadOpening: boolean;
   active: boolean;
+  /** Rows of the thread stand below the ones loaded, so the end of what is loaded is not the thread's. */
+  awayFromTail: boolean;
   catchUp: TailCatchUp | null;
   newestSeq: number;
   newestSeqRef: RefObject<number>;
@@ -180,6 +182,7 @@ export function useNewMessagesLine({
   hasOlder,
   threadOpening,
   active,
+  awayFromTail,
   catchUp,
   newestSeq,
   newestSeqRef,
@@ -330,7 +333,7 @@ export function useNewMessagesLine({
     ) {
       return;
     }
-    const atEnd = isScrolledToBottom(scroller);
+    const atEnd = !awayFromTail && isScrolledToBottom(scroller);
     const seq = atEnd ? newestHeld() : lastSeqOnScreen(scroller, items);
     keepReadingPlace(activeRunId, atEnd ? null : readReadingPlace(scroller));
     if (seq < 0 || catchingUp || !isWindowWatched()) {

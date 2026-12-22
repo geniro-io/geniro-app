@@ -74,6 +74,11 @@ describe('the entry the New messages line stands above', () => {
     expect(firstNewEntry(entries, 1, false)?.entry).toBe(entries[2]);
   });
 
+  it('is the reply after the reader’s own message though rows past the mark may be above the window, and none without that message', () => {
+    expect(firstNewEntry(entries, 0, true)?.entry).toBe(entries[2]);
+    expect(firstNewEntry([entries[0]!, entries[2]!], 0, true)).toBeNull();
+  });
+
   it('is none while nothing but the reader’s own message came', () => {
     expect(firstNewEntry(entries.slice(0, 2), 1, false)).toBeNull();
   });

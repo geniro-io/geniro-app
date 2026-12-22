@@ -279,7 +279,9 @@ export function preferredMemberSkipNote(
  * mid-work is NOT handed on — running half-done work again from the top on
  * another member could repeat whatever it already did. Nor is a failure
  * before work whose working folder is gone (`folderGone`): every member would
- * meet it.
+ * meet it. Nor is a turn the CLI refused to start for a cause that passes
+ * (`startRefused`): the next member would open a new session and lose the
+ * conversation this one still holds.
  */
 export function fallsThroughPool(
   outcome: CalleeTurnOutcome,
@@ -292,7 +294,7 @@ export function fallsThroughPool(
   return (
     outcome.failureClass === 'rate_limited' ||
     outcome.failureClass === 'auth_expired' ||
-    (!madeToolCalls && !folderGone)
+    (!madeToolCalls && !folderGone && outcome.startRefused !== true)
   );
 }
 

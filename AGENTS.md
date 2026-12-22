@@ -58,7 +58,7 @@ geniro-app is a local-first macOS desktop app for composing and running teams of
 - Every fact about one CLI lives in its own adapter: `v1/agents/adapters/<cli>/` in the daemon, `main/agents/<cli>.ts` in Electron main. The renderer reads per-agent facts from `GET /v1/capabilities` and never spells an agent's name.
 - Scope and milestones live in `.geniro/planning/geniro-app-v1/` (local, gitignored).
 
-Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3, React 19 + Tailwind v4 (electron-vite), pnpm 11 + Turbo, swc, Vitest, ESLint + Prettier.
+Stack: TypeScript 6, Node 24.15+, NestJS 12 (Fastify), MikroORM + better-sqlite3, React 19 + Tailwind v4 (electron-vite), pnpm 11 + Turbo, swc, Vitest, ESLint + oxlint + Prettier.
 
 ---
 
@@ -88,9 +88,14 @@ pnpm build              # turbo: swc → dist/ (packages, daemon); electron-vite
                         # swc emits CommonJS with decorator metadata (`legacyDecorator` + `decoratorMetadata`) from one root `.swcrc`; entities and Nest DI depend on it
 pnpm check-types        # tsc --noEmit per workspace (swc does not type-check)
                         # `@packages/*` resolve to TypeScript source via the root tsconfig paths, so packages ship no `.d.ts`; this is the only type-check
-pnpm lint               # eslint, no fixes
-pnpm lint:fix           # eslint + prettier auto-fix
+pnpm lint               # oxlint, then eslint; no fixes
+pnpm lint:fix           # oxlint auto-fix, eslint + prettier auto-fix, then oxlint again to check
 ```
+
+- Two linters, no rule in both. oxlint (`.oxlintrc.json`) runs the rules that need types on TypeScript's Go port, without a Node heap; ESLint (`eslint.config.mjs`) runs everything else and Prettier, and never builds a program. A new type-aware rule goes to `.oxlintrc.json`: in ESLint it fails for want of type information, and turning `projectService` back on costs about 4 GB on the daemon.
+- Silence an oxlint rule with `// oxlint-disable-next-line typescript/<rule> -- <why>` and an ESLint rule with `eslint-disable-next-line`; each linter ignores the other's comments and warns about its own unused ones.
+- `oxlint` runs with `--no-ignore=vcs`: by default it skips what `.gitignore` names, and ESLint does not.
+- `oxlint` and `oxlint-tsgolint` are exact pins, moved together; `oxlint`'s peer range names the oldest `oxlint-tsgolint` it takes.
 
 ### Testing
 
@@ -104,7 +109,7 @@ pnpm test:cov                                    # coverage, vendored packages o
 ```
 
 - `apps/ui/turbo.json` drops `^build` from the UI's `build`, `check-types`, `lint` and test tasks, so a daemon or package edit replays them from turbo's cache. That is sound only while the UI imports no workspace package (`@geniro/daemon`, `@packages/*`), which an eslint `no-restricted-imports` rule enforces; a change that needs an import restores `^build` there and lifts the rule.
-- A cached task is only as honest as its `inputs`: every file outside a workspace's `src/` that one of its tasks reads must be listed there. The root `turbo.json` lists the eslint, prettier and vitest files, `apps/ui/turbo.json` the daemon sources the UI specs read, `apps/daemon/turbo.json` the `site/` and UI files the daemon specs read. A spec that reads a new file outside its workspace adds it to those `inputs`; `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
+- A cached task is only as honest as its `inputs`: every file outside a workspace's `src/` that one of its tasks reads must be listed there. The root `turbo.json` lists the eslint, oxlint, prettier and vitest files, `apps/ui/turbo.json` the daemon sources the UI specs read, `apps/daemon/turbo.json` the `site/` and UI files the daemon specs read. A spec that reads a new file outside its workspace adds it to those `inputs`; `scripts/__tests__/turbo-inputs.test.mjs` fails on a relative path it finds unlisted.
 
 ### Seeding a throwaway profile
 

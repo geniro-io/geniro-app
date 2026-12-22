@@ -1,5 +1,6 @@
 import { awakeTimeout, type AwakeTimer } from '../../../../utils/sleep-watch';
 import { autoCompactDue } from '../../utils/auto-compact';
+import { formatPause } from '../../utils/format-pause';
 import { readHostContext, wrapHostContext } from '../../utils/host-context';
 import { asArray, asNumber, asRecord, asString } from '../../utils/json-util';
 import { mcpToolName } from '../../utils/mcp-tool-name';
@@ -1218,16 +1219,6 @@ function collapseWhitespace(text: string): string {
 function promptProbe(prompt: string): string | null {
   const probe = collapseWhitespace(prompt).slice(0, PROMPT_PROBE_CHARS);
   return probe.length > 0 ? probe : null;
-}
-
-/** A resume pause as the transcript says it: `15s`, `1 min`, `3 min`. */
-export function formatPause(ms: number): string {
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) {
-    return `${seconds}s`;
-  }
-  const minutes = Math.round(seconds / 60);
-  return `${minutes} min`;
 }
 
 /**

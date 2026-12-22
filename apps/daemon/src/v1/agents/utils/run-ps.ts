@@ -20,13 +20,14 @@ const DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
 export function runPs(
   args: readonly string[],
   maxBuffer: number = DEFAULT_MAX_BUFFER,
+  timeoutMs: number = PS_TIMEOUT_MS,
 ): Promise<string | null> {
   return new Promise((resolve) => {
     execFile(
       'ps',
       [...args],
       {
-        timeout: PS_TIMEOUT_MS,
+        timeout: timeoutMs,
         maxBuffer,
         env: { ...process.env, LC_ALL: 'C' },
       },

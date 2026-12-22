@@ -1,8 +1,4 @@
-// The weekday and date fallbacks render in the LOCAL zone; pin it before the
-// first Date formatting.
-process.env.TZ = 'UTC';
-
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { PUBLISHED_IDENTITIES } from '../__fixtures__/agent-identities';
 import { aKnowledgeRevision } from '../__fixtures__/knowledge';
@@ -15,6 +11,10 @@ import {
   timeAgo,
   whoOf,
 } from './knowledge-text';
+
+// The weekday and date fallbacks render in the LOCAL zone; pin it before the
+// first Date formatting.
+vi.stubEnv('TZ', 'UTC');
 
 const agent = { actor: 'agent', runId: 'run-1' } as const;
 

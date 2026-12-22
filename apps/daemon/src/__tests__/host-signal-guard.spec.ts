@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { fakeGroupChild } from '../v1/agents/adapters/__tests__/fake-group-child';
 import { killProcessGroup } from '../v1/agents/utils/kill-tree';
@@ -18,19 +18,6 @@ function alive(pid: number): boolean {
   } catch {
     return false;
   }
-}
-
-async function goneWithin(pid: number, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (Date.now() < deadline) {
-    if (!alive(pid)) {
-      return true;
-    }
-    await new Promise<void>((resolve) => {
-      setTimeout(resolve, 25);
-    });
-  }
-  return !alive(pid);
 }
 
 function strangerProcess(script: string): number {
@@ -125,6 +112,6 @@ describe('the host signal guard of the daemon specs', () => {
     await exited;
     process.kill(grandchild, 'SIGTERM');
 
-    expect(await goneWithin(grandchild, 5_000)).toBe(true);
+    await vi.waitFor(() => expect(alive(grandchild)).toBe(false));
   });
 });

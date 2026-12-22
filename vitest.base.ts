@@ -22,6 +22,13 @@ export const SUITE_ENV = {
   __GENIRO_COMMIT_TRAILERS: '',
 };
 
+/**
+ * Half the cores for each app suite: `pnpm test:unit` runs the daemon's and the
+ * UI's at once, and a full pool for each put twice as many busy workers as cores
+ * on the machine.
+ */
+export const APP_SUITE_WORKERS = '50%';
+
 /** See `vitest.tmpdir.ts`: no suite leaves anything in the system temp directory. */
 export const SUITE_GLOBAL_SETUP = [
   resolve(import.meta.dirname, 'vitest.tmpdir.ts'),

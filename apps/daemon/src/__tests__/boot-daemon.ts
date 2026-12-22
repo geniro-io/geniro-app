@@ -2,9 +2,10 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { inject } from 'vitest';
+
 import type { DaemonInfo } from '../utils/handshake';
 
-const DAEMON_DIR = join(__dirname, '..', '..');
 export const BOOT_TIMEOUT_MS = 90_000;
 const OUTPUT_TAIL = 3000;
 /** How long a daemon may take to leave on SIGTERM before it is killed. */
@@ -20,20 +21,22 @@ export interface BootedDaemon {
   output(): string;
 }
 
-/** How an entry point of the daemon is launched from source, as its package scripts do. */
-function sourceLaunch(
+/** How an entry point of the daemon compiled for this run (`compiled-daemon.ts`) is launched. */
+function compiledLaunch(
   entry: string,
   env: Record<string, string>,
 ): { args: string[]; options: { cwd: string; env: NodeJS.ProcessEnv } } {
+  const cwd = inject('compiledDaemonDir');
   return {
-    args: ['-r', '@swc-node/register', '-r', 'tsconfig-paths/register', entry],
+    args: [join(cwd, 'dist', entry)],
     options: {
-      cwd: DAEMON_DIR,
+      cwd,
       env: {
         ...process.env,
         ELECTRON_RUN_AS_NODE: '1',
         NODE_ENV: 'development',
-        TS_NODE_PROJECT: join(DAEMON_DIR, '..', '..', 'tsconfig.json'),
+        // MikroORM looks for entities in `.ts` files wherever it is set.
+        VITEST: undefined,
         ...env,
       },
     },
@@ -49,7 +52,7 @@ export function seedProfile(
   scenarios: readonly string[],
   cwd: string,
 ): void {
-  const { args, options } = sourceLaunch('./src/db/seed.ts', {
+  const { args, options } = compiledLaunch('db/seed.js', {
     GENIRO_USER_DATA: userData,
     GENIRO_SEED_SCENARIOS: scenarios.join(','),
     GENIRO_SEED_CWD: cwd,
@@ -69,10 +72,11 @@ export function seedProfile(
 }
 
 /**
- * Spawns the REAL daemon from source, exactly as `pnpm daemon:dev` does, on
- * `userData`, and resolves once it prints `GENIRO_DAEMON_READY`. A child process
- * rather than an in-suite container: the suite's transform carries no decorator
- * metadata, and the swc-node loader `daemon:dev` uses does. `env` is laid over
+ * Spawns the REAL daemon, compiled from source for this run the way its build
+ * compiles it, on `userData`, and resolves once it prints
+ * `GENIRO_DAEMON_READY`. A child process rather than an in-suite container: the
+ * suite's transform carries no decorator metadata, and the build's does. It
+ * renders no OpenAPI document unless `apiDocs` asks for it. `env` is laid over
  * the launch's own, as the supervisor's settings (`GENIRO_CLI_PATHS`) or a
  * stand's switch would be. `unreadOutput` closes both of its output pipes at
  * the spawn, as a desktop app that died does; readiness is then its pidfile.
@@ -80,7 +84,10 @@ export function seedProfile(
 export async function bootDaemon(
   userData: string,
   env: Record<string, string> = {},
-  { unreadOutput = false }: { unreadOutput?: boolean } = {},
+  {
+    unreadOutput = false,
+    apiDocs = false,
+  }: { unreadOutput?: boolean; apiDocs?: boolean } = {},
 ): Promise<BootedDaemon> {
   // A test past its timeout runs on: it must not boot onto a profile its
   // cleanup removed, which the daemon would only create again.
@@ -88,11 +95,12 @@ export async function bootDaemon(
     throw new Error(`no profile to boot at ${userData}`);
   }
   let output = '';
-  const { args, options } = sourceLaunch('./src/main.ts', {
+  const { args, options } = compiledLaunch('main.js', {
     GENIRO_USER_DATA: userData,
     GENIRO_PORT: '',
     // An orphan left by a killed test worker shuts itself down.
     GENIRO_IDLE_EXIT_MS: '60000',
+    GENIRO_API_DOCS: String(apiDocs),
     ...env,
   });
   const child = spawn(process.execPath, args, {

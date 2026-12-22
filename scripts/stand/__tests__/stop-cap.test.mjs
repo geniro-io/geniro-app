@@ -13,6 +13,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { KILL_CAP, readProcessTable } from '../lib.mjs';
+import { waitUntil } from './wait-until.mjs';
 
 const STOP = fileURLToPath(new URL('../stop.mjs', import.meta.url));
 
@@ -83,14 +84,13 @@ describe('stop.mjs, end to end', () => {
     await new Promise((done) => shell.on('exit', done));
     const pids = readFileSync(pidFile, 'utf8').trim().split('\n').map(Number);
     pids.forEach((pid) => started.add(pid));
-    for (let tries = 0; tries < 200; tries++) {
+    await waitUntil("the sleepers' command lines", pids[0], () => {
       const table = readProcessTable();
-      if (pids.every((pid) => table.get(pid)?.command.includes('setTimeout'))) {
-        return pids;
-      }
-      await new Promise((done) => setTimeout(done, 50));
-    }
-    throw new Error('the sleepers never showed their command lines');
+      return pids.every((pid) =>
+        table.get(pid)?.command.includes('setTimeout'),
+      );
+    });
+    return pids;
   }
 
   const stop = (...flags) =>

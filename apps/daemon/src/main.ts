@@ -188,11 +188,13 @@ bootstrapper.addExtension(
       // The swagger routes and the Scalar reference never reach the Nest
       // guard, and CORS is `*` — so the launch token is checked where they
       // are mounted, or any web page could read the whole API schema.
-      swagger: {
-        guard: (authorization) =>
-          typeof authorization === 'string' &&
-          safeEqual(authorization, `Bearer ${token}`),
-      },
+      swagger: environment.apiDocs
+        ? {
+            guard: (authorization) =>
+              typeof authorization === 'string' &&
+              safeEqual(authorization, `Bearer ${token}`),
+          }
+        : undefined,
       // Fastify's default is 1MB, which silently under-cut the attachment
       // contract by 40x — see MAX_REQUEST_BODY_BYTES, which is computed from
       // that contract so the two can never again be set independently.

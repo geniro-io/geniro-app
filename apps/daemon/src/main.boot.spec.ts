@@ -24,8 +24,8 @@ import {
 import { MIGRATIONS } from './v1/migrations/utils/migration-registry';
 
 /**
- * Boots the REAL daemon — the whole Nest container, from source, exactly as
- * `pnpm daemon:dev` does — and drives it from outside.
+ * Boots the REAL daemon — the whole Nest container, compiled from source as its
+ * build compiles it — and drives it from outside.
  *
  * Every other spec here builds the instance it tests by hand, so a break in
  * the framework underneath (a DI change, a lifecycle-order change, a library
@@ -78,7 +78,7 @@ beforeAll(async () => {
   userData = mkdtempSync(join(tmpdir(), 'geniro-boot-spec-'));
   // What the UI leaves before it stops a daemon; this boot must consume it.
   writeFileSync(join(userData, DAEMON_STOP_CAUSE_NAME), 'quit');
-  ({ child, info, output } = await bootDaemon(userData));
+  ({ child, info, output } = await bootDaemon(userData, {}, { apiDocs: true }));
 }, BOOT_TIMEOUT_MS + 5_000);
 
 afterAll(() => {

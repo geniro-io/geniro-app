@@ -102,9 +102,18 @@ server.on('upgrade', (req, socket) => {
       note(
         `cdp ${message.method}${message.params?.expression?.includes('standLaunch') ? ' proof' : ''}`,
       );
-      socket.write(
-        frame(JSON.stringify({ id: message.id, result: answer(message) })),
-      );
+      const reply = () =>
+        socket.write(
+          frame(JSON.stringify({ id: message.id, result: answer(message) })),
+        );
+      if (message.params?.expression === 'handOver') {
+        // The session stays open while the port goes to whoever takes it next.
+        process.once('SIGUSR2', reply);
+        server.close();
+        note('released');
+        continue;
+      }
+      reply();
     }
   });
   socket.on('error', () => {});

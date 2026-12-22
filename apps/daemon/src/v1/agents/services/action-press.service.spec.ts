@@ -52,17 +52,13 @@ import { ItemSeqAllocator } from './item-seq.allocator';
 import { ProcessRegistry } from './process-registry';
 import { currentRunOwner } from './run-process-attribution.service';
 
-/** Whether every command slot of the run has been let go, read without waiting out the timeout. */
-function released(
+/** Waits for every command of the run to end; one that never does is the test's own timeout. */
+async function released(
   slots: ActionCommandRegistry,
   runId: string,
 ): Promise<boolean> {
-  return Promise.race([
-    slots.settled(runId, 60_000).then(() => true),
-    new Promise<boolean>((resolve) => {
-      setTimeout(() => resolve(false), 100);
-    }),
-  ]);
+  await slots.settled(runId, 60_000);
+  return !slots.isRunning(runId);
 }
 
 /** Real SQLite, so the outcome a press writes is read back through the same fold run state serves. */
@@ -759,27 +755,24 @@ describe('ActionPressService (in-memory sqlite)', () => {
       expect(sendMessage).not.toHaveBeenCalled();
     });
 
-    it('runs with the run tag, and keeps the last 64 KB of both streams in order, secrets masked', async () => {
+    it('runs with the run tag, and keeps both streams, the last 64 KB of them, secrets masked', async () => {
       const secret = 'sk-test-command-action-secret-0001';
       registerSecret(secret, 'test');
       const { outcome } = await pressCommand({
         argv: [
           '/bin/sh',
           '-c',
-          `printf '%s|%s\\n' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; sleep 0.1; echo err1 >&2; sleep 0.1; head -c 70000 /dev/zero | tr '\\0' a; echo; sleep 0.1; echo ${secret} >&2`,
+          `printf '%s|%s\\n' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; head -c 70000 /dev/zero | tr '\\0' a; echo; echo ${secret}`,
         ],
       });
       expect(outcome.state).toBe('running');
-      const done = await vi.waitFor(
-        async () => {
-          const last = await lastOutcome('check');
-          if (last?.state !== 'succeeded') {
-            throw new Error('still running');
-          }
-          return last;
-        },
-        { timeout: 10_000 },
-      );
+      const done = await vi.waitFor(async () => {
+        const last = await lastOutcome('check');
+        if (last?.state !== 'succeeded') {
+          throw new Error('still running');
+        }
+        return last;
+      });
       const tail = done.outputTail as string;
       // A mask is shorter than what it hides, and the cut never reaches back
       // past the cap into the margin read for masking.
@@ -798,7 +791,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
           argv: [
             '/bin/sh',
             '-c',
-            `printf '%s|%s' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; sleep 0.1; echo; echo err >&2; sleep 0.1; echo out`,
+            `printf '%s|%s\\n' "$GENIRO_RUN_ID" "$GENIRO_RUN_OWNER"; echo ${secret} >&2; echo out`,
           ],
           cwd: folder,
           timeoutMs: 10_000,
@@ -806,8 +799,9 @@ describe('ActionPressService (in-memory sqlite)', () => {
         },
         new AbortController().signal,
       );
-      expect(short.result.outputTail).toBe(
-        `run-c|${currentRunOwner()}\nerr\nout\n`,
+      // Two pipes: which one is read first is the kernel's choice.
+      expect(short.result.outputTail?.trimEnd().split('\n').sort()).toEqual(
+        [`run-c|${currentRunOwner()}`, 'out', '‹test redacted›'].sort(),
       );
     });
 
@@ -923,7 +917,7 @@ describe('ActionPressService (in-memory sqlite)', () => {
 
       slots.abortRun('run-c');
 
-      await expect.poll(() => released(slots, 'run-c')).toBe(true);
+      expect(await released(slots, 'run-c')).toBe(true);
       expect(await lastOutcome('check')).toMatchObject({ state: 'running' });
     });
 

@@ -83,14 +83,12 @@ function fakeRows() {
   return { rows, ends };
 }
 
-function until(check: () => boolean, ms = 5000): Promise<void> {
-  const started = Date.now();
-  return new Promise((resolve, reject) => {
+/** Polls until `check` holds; one that never does ends at the test's own limit. */
+function until(check: () => boolean): Promise<void> {
+  return new Promise((resolve) => {
     const tick = (): void => {
       if (check()) {
         resolve();
-      } else if (Date.now() - started > ms) {
-        reject(new Error('timed out waiting'));
       } else {
         setTimeout(tick, 20);
       }

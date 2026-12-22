@@ -84,9 +84,7 @@ describe('EmbeddingProcessService', () => {
       const pid = service.pid;
       service.closeAll();
       if (pid !== null) {
-        await vi.waitFor(() => expect(isRunning(pid)).toBe(false), {
-          timeout: 5_000,
-        });
+        await vi.waitFor(() => expect(isRunning(pid)).toBe(false));
       }
     }
     for (const subscription of subscriptions) {
@@ -263,13 +261,9 @@ describe('EmbeddingProcessService', () => {
     await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS);
     const pid = service.pid ?? Number.NaN;
 
-    await vi.waitFor(() => expect(events).toContainEqual({ kind: 'stopped' }), {
-      timeout: 3_000,
-    });
+    await vi.waitFor(() => expect(events).toContainEqual({ kind: 'stopped' }));
     expect(service.alive).toBe(false);
-    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), {
-      timeout: 3_000,
-    });
+    await vi.waitFor(() => expect(isRunning(pid)).toBe(false));
     expect(events).not.toContainEqual(
       expect.objectContaining({ kind: 'crashed' }),
     );
@@ -281,12 +275,8 @@ describe('EmbeddingProcessService', () => {
     const first = service.pid ?? Number.NaN;
 
     service.stop();
-    await vi.waitFor(() => expect(events).toContainEqual({ kind: 'stopped' }), {
-      timeout: 3_000,
-    });
-    await vi.waitFor(() => expect(isRunning(first)).toBe(false), {
-      timeout: 3_000,
-    });
+    await vi.waitFor(() => expect(events).toContainEqual({ kind: 'stopped' }));
+    await vi.waitFor(() => expect(isRunning(first)).toBe(false));
 
     expect(
       await service.request({ op: 'getMeta', key: 'pid' }, ANSWER_MS),
@@ -300,12 +290,8 @@ describe('EmbeddingProcessService', () => {
 
     service.closeAll();
 
-    await vi.waitFor(() => expect(events).toContainEqual({ kind: 'stopped' }), {
-      timeout: 3_000,
-    });
-    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), {
-      timeout: 3_000,
-    });
+    await vi.waitFor(() => expect(events).toContainEqual({ kind: 'stopped' }));
+    await vi.waitFor(() => expect(isRunning(pid)).toBe(false));
     await expect(
       service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
     ).rejects.toThrow('the daemon is shutting down');
@@ -330,7 +316,7 @@ describe('EmbeddingProcessService', () => {
           await service.request({ op: 'getMeta', key: 'echo' }, ANSWER_MS),
         ).toBe('echo');
       },
-      { timeout: 6_000, interval: 100 },
+      { interval: 100 },
     );
   }, 20_000);
 
@@ -364,12 +350,9 @@ describe('EmbeddingProcessService', () => {
 
       service.stop();
 
-      await vi.waitFor(
-        () => {
-          expect(readChildJournal(journalPath)?.children ?? []).toEqual([]);
-        },
-        { timeout: 3_000 },
-      );
+      await vi.waitFor(() => {
+        expect(readChildJournal(journalPath)?.children ?? []).toEqual([]);
+      });
     } finally {
       resetChildJournal();
     }

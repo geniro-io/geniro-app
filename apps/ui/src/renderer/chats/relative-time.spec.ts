@@ -1,10 +1,10 @@
-// The short-date fallback renders in the LOCAL zone; pin it so the expected
-// strings hold on any machine. Must be set before the first Date formatting.
-process.env.TZ = 'UTC';
-
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { formatAgo, formatRelativeTime, runDatesTitle } from './relative-time';
+
+// The short-date fallback renders in the LOCAL zone; pin it so the expected
+// strings hold on any machine. Must be set before the first Date formatting.
+vi.stubEnv('TZ', 'UTC');
 
 const NOW = Date.parse('2026-07-18T12:00:00Z');
 

@@ -14,6 +14,7 @@ import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { readProcessTable } from '../lib.mjs';
+import { waitUntil } from './wait-until.mjs';
 
 const STOP = fileURLToPath(new URL('../stop.mjs', import.meta.url));
 
@@ -84,14 +85,10 @@ describe('stop.mjs scoped to a launch, end to end', () => {
     await new Promise((done) => shell.on('exit', done));
     const pid = Number(readFileSync(pidFile, 'utf8').trim());
     started.add(pid);
-    for (let tries = 0; tries < 200; tries++) {
+    return waitUntil("the sleeper's command line", pid, () => {
       const proc = readProcessTable().get(pid);
-      if (proc?.command.includes('setTimeout')) {
-        return proc;
-      }
-      await new Promise((done) => setTimeout(done, 50));
-    }
-    throw new Error('the sleeper never showed its command line');
+      return proc?.command.includes('setTimeout') && proc;
+    });
   }
 
   function record(id, patch) {

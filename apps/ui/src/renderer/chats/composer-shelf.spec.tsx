@@ -1505,6 +1505,68 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
     );
   });
 
+  it('names in the list the chips that are a glyph and a number on the row', () => {
+    slotWidths = { 'pull-request-chip': 70, 'chat-actions': 60 };
+    const actions = [1, 2].map(
+      (seq) =>
+        ({
+          seq,
+          label: `Step ${seq}`,
+          publisher: {},
+          spec: { kind: 'command' },
+        }) as unknown as LiveAction,
+    );
+    const unread = (number: number, kind?: 'gitlab'): PullRequestRefResult => ({
+      ref: {
+        ...(kind === undefined
+          ? {}
+          : { kind, host: 'gitlab.example.com', path: 'acme/web' }),
+        owner: 'acme',
+        repo: 'web',
+        number,
+        url: `https://example.com/acme/web/${number}`,
+      },
+      pullRequest: null,
+    });
+    const shelf = (result: PullRequestRefResult): React.ReactElement => (
+      <ComposerShelf>
+        {item('changes', 250)}
+        <ThreadPullRequestChips results={[result]} />
+        <ChatActionChips
+          actions={actions}
+          phases={new Map()}
+          onPress={() => undefined}
+          onDismiss={() => undefined}
+        />
+      </ComposerShelf>
+    );
+    const el = mount(shelf(unread(9)));
+    const inList = (slot: string): boolean[] =>
+      [...el.querySelectorAll(`[data-slot="${slot}"]`)].map(
+        (node) => node.closest('[data-slot="shelf-overflow"]') !== null,
+      );
+    const faces = (slot: string): string[] =>
+      [...el.querySelectorAll(`[data-slot="${slot}"]`)].map((node) =>
+        (node.querySelector('button') ?? node).textContent.trim(),
+      );
+
+    openList(el);
+
+    expect(inList('chat-actions')).toEqual([false, true]);
+    expect(faces('chat-actions')).toEqual(['2', 'Actions 2']);
+    expect(faces('pull-request-chip')).toEqual([
+      'Status unavailable#9',
+      'Status unavailablePR #9',
+    ]);
+
+    act(() => root.render(shelf(unread(4, 'gitlab'))));
+
+    expect(faces('pull-request-chip')).toEqual([
+      'Status unavailable!4',
+      'Status unavailableMR !4',
+    ]);
+  });
+
   it('counts a short command in the list only when the row would', () => {
     vi.useFakeTimers();
     try {

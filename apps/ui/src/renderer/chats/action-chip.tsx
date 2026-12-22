@@ -24,6 +24,7 @@ import {
   SHELF_CHIP_WRAPPER_CLASS,
   SHELF_YIELD_CLASS,
 } from './shelf-chip';
+import { ShelfListOnly } from './shelf-overflow';
 import { type ActionPressPhase, isActionBusy } from './use-chat-actions';
 
 /** What a press does, said by the glyph: send a message, stop a process, run a command. */
@@ -334,7 +335,10 @@ export function ActionOverflow({
           ) : (
             <Zap aria-hidden="true" className="size-3.5 shrink-0" />
           )}
-          <span className="font-medium tabular-nums">{actions.length}</span>
+          <span className="font-medium tabular-nums">
+            <ShelfListOnly>Actions </ShelfListOnly>
+            {actions.length}
+          </span>
         </>
       }>
       {actions.map((action) => (

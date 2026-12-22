@@ -36,6 +36,7 @@ import {
   outcomeSentence,
 } from './run-outcome';
 import { shelfChip } from './shelf-chip';
+import { ShelfListOnly } from './shelf-overflow';
 
 /**
  * How one state is drawn — the single mapping, so the panel's list, the sidebar
@@ -585,7 +586,12 @@ export function ThreadPullRequestChip({
       ) : (
         <PullRequestStateIcon pullRequest={pullRequest} />
       )}
-      <span className="tabular-nums">{name}</span>
+      <span className="tabular-nums">
+        {pullRequest === null ? (
+          <ShelfListOnly>{ref.kind === 'gitlab' ? 'MR ' : 'PR '}</ShelfListOnly>
+        ) : null}
+        {name}
+      </span>
       {pullRequest === null ? null : (
         <span className="shrink-0 whitespace-nowrap text-muted-foreground">
           {lookOf(pullRequest).word}

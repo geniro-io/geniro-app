@@ -2574,6 +2574,15 @@ describe('Chats transcript auto-scroll', () => {
       .filter((call) => call.runId === runId)
       .map((call) => call.markRunReadDto.seq);
 
+  /** Past the wait a scroll or a press is given before what it shows counts as read. */
+  const settleReading = async (): Promise<void> => {
+    await act(async () => {
+      await new Promise((resolve) => {
+        setTimeout(resolve, 250);
+      });
+    });
+  };
+
   const watchWindow = async (watched: boolean): Promise<void> => {
     vi.mocked(document.hasFocus).mockReturnValue(watched);
     await act(async () => {
@@ -2674,22 +2683,54 @@ describe('Chats transcript auto-scroll', () => {
     expect(newMessagesLine(container)).toBeNull();
   });
 
-  it('keeps the line over rows this window itself has just read', async () => {
+  it('leaves no New messages line over a short thread its reader scrolled to the end of, though the line never left the view', async () => {
     api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
     api.listRunItems.mockResolvedValue([
       msg(1, 'assistant', 'read before'),
       msg(2, 'assistant', 'read now'),
     ]);
-    const { client, emitRunStatus } = makeClient();
+    const container = await mount(makeClient().client);
+    await clickRun(container, 'My chat');
+    await settleReading();
+    expect(readsOf('r1')).toEqual([2]);
+    expect(rowAfterLine(container)).toContain('read now');
+
+    container
+      .querySelector('[data-slot="transcript"]')!
+      .dispatchEvent(new WheelEvent('wheel', { deltaY: 40, bubbles: true }));
+    await settleReading();
+
+    expect(newMessagesLine(container)).toBeNull();
+  });
+
+  it('leaves no New messages line over the rows Latest took the reader to, though a reply lands on the way', async () => {
+    api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 1 }]);
+    api.listRunItems.mockResolvedValue([
+      msg(1, 'assistant', 'read before'),
+      msg(2, 'assistant', 'came since'),
+    ]);
+    const { client, emitItem } = makeClient();
     const container = await mount(client);
     await clickRun(container, 'My chat');
-    expect(readsOf('r1')).toEqual([2]);
+    const box = { scrollHeight: 4000, clientHeight: 400 };
+    await act(async () => {
+      setScrollPosition(container, { scrollTop: 0, ...box });
+    });
+    await settleReading();
+    expect(rowAfterLine(container)).toContain('came since');
 
     await act(async () => {
-      emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 2 });
+      jumpControl(container)!.click();
     });
+    await act(async () => {
+      emitItem(msg(3, 'assistant', 'came on the way'));
+    });
+    await act(async () => {
+      setScrollPosition(container, { scrollTop: 3600, ...box });
+    });
+    await settleReading();
 
-    expect(rowAfterLine(container)).toContain('read now');
+    expect(newMessagesLine(container)).toBeNull();
   });
 
   it('reads nothing in a window without focus, and reads what stands on screen once it has it', async () => {
@@ -3963,23 +4004,26 @@ describe('Chats transcript auto-scroll', () => {
           width: 0,
           height,
         }) as DOMRect;
-      const firstUnder = (): number => {
-        const line = scroller.querySelector(
-          '[data-slot="new-messages-divider"]',
-        );
-        return line === null
-          ? Number.POSITIVE_INFINITY
-          : Number(line.nextElementSibling?.getAttribute('data-row-seq'));
-      };
+      const underMark = (mark: Element): number =>
+        Number(mark.nextElementSibling?.getAttribute('data-row-seq'));
+      /** Where a row or the mark over it starts, below every mark over an earlier one. */
+      const offsetOf = (seq: number, own: boolean): number =>
+        (seq - 1) * ROW +
+        [...scroller.querySelectorAll('[data-new-from]')].filter((mark) =>
+          own ? underMark(mark) <= seq : underMark(mark) < seq,
+        ).length *
+          FOOTPRINT;
       const rows = vi
         .spyOn(Element.prototype, 'getBoundingClientRect')
         .mockImplementation(function (this: Element) {
           if (this === scroller) {
             return rect(SCROLLER_TOP, state.view);
           }
-          const first = firstUnder();
-          if (this.getAttribute('data-slot') === 'new-messages-divider') {
-            return rect(SCROLLER_TOP + (first - 1) * ROW - state.top, 34);
+          if (this.hasAttribute('data-new-from')) {
+            return rect(
+              SCROLLER_TOP + offsetOf(underMark(this), false) - state.top,
+              34,
+            );
           }
           if (this.hasAttribute('data-transcript-seq')) {
             return rect(SCROLLER_TOP - state.top, 10 * ROW);
@@ -3988,8 +4032,7 @@ describe('Chats transcript auto-scroll', () => {
           if (Number.isNaN(seq)) {
             return rect(0, 0);
           }
-          const offset = (seq - 1) * ROW + (seq >= first ? FOOTPRINT : 0);
-          return rect(SCROLLER_TOP + offset - state.top, ROW);
+          return rect(SCROLLER_TOP + offsetOf(seq, true) - state.top, ROW);
         });
       try {
         await body(
@@ -4077,9 +4120,41 @@ describe('Chats transcript auto-scroll', () => {
         await act(async () => {
           readerGoesTo(scroller, state, 600);
         });
+        await settleReading();
         expect(newMessagesLine(container)).toBeNull();
         expect(viewTop(5)).toBe(before - 200);
         expect(state.top).toBe(600 - 44);
+      });
+    });
+
+    it('moves no row on screen, above the line or below it, while the thread is read on another device', async () => {
+      api.listChats.mockResolvedValue([{ ...run1, lastReadRootSeq: 2 }]);
+      api.listRunItems.mockResolvedValue(
+        [1, 2, 3, 4, 5, 6].map((seq) => msg(seq, 'assistant', `row ${seq}`)),
+      );
+      const { client, emitRunStatus } = makeClient();
+      const container = await mount(client);
+      await showUnread(container, 'My chat');
+      vi.mocked(document.hasFocus).mockReturnValue(false);
+      const scroller = scrollerOf(container);
+      scroller.dispatchEvent(new Event('pointerdown'));
+      const state = { top: 50, height: 1000, view: 400 };
+      wireScroller(scroller, state);
+      await withLayoutModel(container, scroller, state, async (viewTop) => {
+        const onScreen = (): number[] => [2, 3, 4].map(viewTop);
+        const before = onScreen();
+        expect(rowAfterLine(container)).toContain('row 3');
+
+        await act(async () => {
+          emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 3 });
+        });
+        expect(onScreen()).toEqual(before);
+
+        await act(async () => {
+          emitRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 6 });
+        });
+        expect(newMessagesLine(container)).toBeNull();
+        expect(onScreen()).toEqual(before);
       });
     });
 
@@ -4269,6 +4344,7 @@ describe('Chats transcript auto-scroll', () => {
           await act(async () => {
             readerGoesTo(scroller, state, 600);
           });
+          await settleReading();
           expect(newMessagesLine(container)).toBeNull();
           state.height = 1000 - 44;
           const before = viewTop(9);

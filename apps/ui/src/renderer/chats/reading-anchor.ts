@@ -43,7 +43,7 @@ export const READING_ANCHOR_MAX_MS = 5_000;
 
 /** Rows that are chrome around the transcript rather than a place to read. */
 const NOT_A_ROW =
-  '[data-slot="older-messages"], [data-slot="thread-loading"], [data-slot="new-messages-divider"]';
+  '[data-slot="older-messages"], [data-slot="thread-loading"], [data-slot="new-messages-divider"], [data-slot="new-messages-space"]';
 const KEY_ATTRIBUTE = 'data-jump-key';
 const JUMP_ANCHOR = `[${KEY_ATTRIBUTE}]`;
 

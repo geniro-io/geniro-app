@@ -362,7 +362,7 @@ import {
   savedConfigurationGroups,
 } from './new-chat-button';
 import { NewChatSetup } from './new-chat-setup';
-import { NewMessagesDivider } from './new-messages-divider';
+import { NewMessagesMark } from './new-messages-divider';
 import { browserImageCodec } from './normalize-image';
 import {
   callTargetOf,
@@ -1798,6 +1798,7 @@ export function Chats({
   /** The thread opened at the place the reader left it, until they move: rows that come in its opening still land on the line. */
   const openedAtKeptPlaceRef = useRef<string | null>(null);
   const landingHeldRef = useRef<LandingHold | null>(null);
+  const onReaderMoveRef = useRef<() => void>(() => {});
   /** Whether the open thread's opening has read all its rows, so a landing may let go. */
   const landingSettledRef = useRef(false);
   /**
@@ -4081,6 +4082,12 @@ export function Chats({
     return () => letGoOfLanding(false);
   }, [activeRunId, letGoOfLanding]);
 
+  /** The reader's own hand moves the transcript, or asks to be moved. */
+  const readerMoves = useLatestCallback((): void => {
+    letGoOfLanding(false);
+    onReaderMoveRef.current();
+  }, [letGoOfLanding]);
+
   /**
    * Keep the tail glued to the bottom when a block grows AFTER it rendered.
    *
@@ -4189,13 +4196,13 @@ export function Chats({
     // `scroll` did on a phone.
     const guard = touchGuardRef.current;
     const onTouchStart = (): void => {
-      letGoOfLanding(false);
+      readerMoves();
       guard.touchStart(Date.now());
     };
     const onTouchEnd = (): void => guard.touchEnd(Date.now());
     const intent = upwardIntentRef.current;
     const onWheel = (event: WheelEvent): void => {
-      letGoOfLanding(false);
+      readerMoves();
       intent.wheel(event.deltaY, Date.now());
     };
     const onFrameGesture = (event: Event): void => {
@@ -4205,7 +4212,7 @@ export function Chats({
       }
     };
     const onPointerDown = (): void => {
-      letGoOfLanding(false);
+      readerMoves();
       intent.press();
     };
     const onPointerUp = (): void => intent.release(Date.now());
@@ -4214,7 +4221,7 @@ export function Chats({
         focusOnNothing(event.target) ||
         (event.target instanceof Node && scroller.contains(event.target))
       ) {
-        letGoOfLanding(false);
+        readerMoves();
         intent.key(event.key, event.shiftKey, Date.now());
       }
     };
@@ -4598,28 +4605,28 @@ export function Chats({
     (
       ...args: Parameters<typeof jumpToSeqOf>
     ): ReturnType<typeof jumpToSeqOf> => {
-      letGoOfLanding(false);
+      readerMoves();
       return jumpToSeqOf(...args);
     },
-    [jumpToSeqOf, letGoOfLanding],
+    [jumpToSeqOf, readerMoves],
   );
   const jumpToLatest = useLatestCallback(
     (
       ...args: Parameters<typeof jumpToLatestOf>
     ): ReturnType<typeof jumpToLatestOf> => {
-      letGoOfLanding(false);
+      readerMoves();
       return jumpToLatestOf(...args);
     },
-    [jumpToLatestOf, letGoOfLanding],
+    [jumpToLatestOf, readerMoves],
   );
   const backToTail = useLatestCallback(
     (
       ...args: Parameters<typeof backToTailOf>
     ): ReturnType<typeof backToTailOf> => {
-      letGoOfLanding(false);
+      readerMoves();
       return backToTailOf(...args);
     },
-    [backToTailOf, letGoOfLanding],
+    [backToTailOf, readerMoves],
   );
 
   useEffect(() => {
@@ -8917,13 +8924,7 @@ export function Chats({
         : items.filter((item) => item.seq > awayFromSeq).length,
     [items, awayFromSeq],
   );
-  const {
-    newMessagesKey,
-    insideBlock: newMessagesInsideBlock,
-    newMessagesInside,
-    landOnNewMessages,
-    syncShown,
-  } = useNewMessagesLine({
+  const { newMessages, landOnNewMessages, syncShown } = useNewMessagesLine({
     activeRunId,
     activeRun,
     items,
@@ -8945,6 +8946,7 @@ export function Chats({
     openedAtKeptPlaceRef,
     pendingScrollRef,
     onRowRef,
+    onReaderMoveRef,
     setAboveTail,
     letGoOfLanding,
     onRead: markRunRead,
@@ -14365,7 +14367,7 @@ export function Chats({
                             rowsShownOnCards={shownOnCards}
                             startFailures={startFailures}
                             stoppedMonitors={stoppedMonitors}
-                            newMessages={newMessagesInside}
+                            newMessages={newMessages}
                             threadArchived={threadArchived}
                             threadReports={hosted?.threadReports ?? null}
                             waitingItems={waitingItems}
@@ -14444,16 +14446,18 @@ export function Chats({
                                       const callSeq = entryStartSeq(
                                         unit.blocks[0]!,
                                       );
-                                      const holdsLine = unit.blocks.some(
-                                        (block) =>
-                                          transcriptEntryKey(block) ===
-                                          newMessagesKey,
-                                      );
                                       return (
                                         <Fragment key={unit.key}>
-                                          {holdsLine ? (
-                                            <NewMessagesDivider />
-                                          ) : null}
+                                          <NewMessagesMark
+                                            marks={newMessages}
+                                            holds={(place) =>
+                                              unit.blocks.some(
+                                                (block) =>
+                                                  transcriptEntryKey(block) ===
+                                                  place.key,
+                                              )
+                                            }
+                                          />
                                           <TranscriptRow
                                             className={cn(
                                               mark?.key ===
@@ -14494,16 +14498,16 @@ export function Chats({
                                     // `revealSeq`'s `:not(:empty)` filters on, so
                                     // what is skipped and what is invisible cannot
                                     // drift apart.
-                                    const holdsLine =
-                                      key === newMessagesKey &&
-                                      !newMessagesInsideBlock;
                                     const wrap = (
                                       children: React.ReactNode,
                                     ): React.JSX.Element => (
                                       <Fragment key={key}>
-                                        {holdsLine ? (
-                                          <NewMessagesDivider />
-                                        ) : null}
+                                        <NewMessagesMark
+                                          marks={newMessages}
+                                          holds={(place) =>
+                                            place.key === key && !place.inside
+                                          }
+                                        />
                                         <TranscriptRow
                                           // `flex flex-col` is LOAD-BEARING, not
                                           // decoration: `align-self` resolves only

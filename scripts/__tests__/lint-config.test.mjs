@@ -233,10 +233,16 @@ export const nameThatMakesTheEntireAssignmentAlmostReachThePrintWidth = text;
       assert.match(fixed.stdout, /no-unnecessary-type-assertion/);
     });
 
-    it('checks a file git ignores, and skips a generated one', () => {
+    it('checks a file git ignores, and skips generated files and node_modules', () => {
       writeFileSync(sample(), 'export const clean = 1;\n');
       writeFileSync(
         join(dir, 'src', 'made.gen.ts'),
+        'Promise.resolve(1);\nexport {};\n',
+      );
+      const dependency = join(dir, 'src', 'node_modules', 'dependency');
+      mkdirSync(dependency, { recursive: true });
+      writeFileSync(
+        join(dependency, 'index.ts'),
         'Promise.resolve(1);\nexport {};\n',
       );
       const clean = run(check);
@@ -247,7 +253,9 @@ export const nameThatMakesTheEntireAssignmentAlmostReachThePrintWidth = text;
       const checked = run(check);
       rmSync(ignored);
       assert.notEqual(checked.status, 0);
+      assert.match(checked.stdout, /src\/out\/ignored\.ts/);
       assert.match(checked.stdout, /no-floating-promises/);
+      assert.doesNotMatch(checked.stdout, /node_modules/);
     });
   });
 }

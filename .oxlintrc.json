@@ -10,6 +10,7 @@
     "correctness": "off"
   },
   "ignorePatterns": [
+    "**/node_modules/**",
     "**/*.gen.ts",
     "**/*.js",
     "**/*.mjs",

@@ -32,6 +32,10 @@ function mount(): { current: ReturnType<typeof useMessageQueue> } {
   return result;
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 describe('useMessageQueue enqueue', () => {
   it('returns the id of the entry it queued', () => {
     const queue = mount();
@@ -252,10 +256,6 @@ function handlersSending(
 }
 
 describe('useMessageQueue drain', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
   it('sends a message whose answer timed out again under the same id, once, and clears its row', async () => {
     const queue = mount();
     const ids: string[] = [];

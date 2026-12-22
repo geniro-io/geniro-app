@@ -55,8 +55,9 @@
       "cache": false
     },
     // `vitest.base.ts` pins the timezone and the transform every suite runs
-    // under, `vitest.tmpdir.ts` its temp directory, and `vitest.test-limit.ts`
-    // the time limit of the app suites' tests; `resolve.tsconfigPaths`
+    // under, `vitest.tmpdir.ts` its temp directory, and `vitest.process-state.ts`
+    // and `vitest.test-limit.ts` what the app suites' setup files hold every
+    // file and test to; `resolve.tsconfigPaths`
     // makes the workspace's tsconfig an input too.
     "test": {
       "dependsOn": ["^build"],
@@ -65,6 +66,7 @@
         "tsconfig*.json",
         "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.process-state.ts",
         "$TURBO_ROOT$/vitest.test-limit.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
@@ -76,6 +78,7 @@
         "tsconfig*.json",
         "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.process-state.ts",
         "$TURBO_ROOT$/vitest.test-limit.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
@@ -87,9 +90,16 @@
         "tsconfig*.json",
         "vitest.*",
         "$TURBO_ROOT$/vitest.base.ts",
+        "$TURBO_ROOT$/vitest.process-state.ts",
         "$TURBO_ROOT$/vitest.test-limit.ts",
         "$TURBO_ROOT$/vitest.tmpdir.ts"
       ]
+    },
+    // The root scripts' own tests, beside the suites. Many of them read the
+    // repository as a whole (every rule path, spec and lint config), so any file
+    // git tracks is an input: the default for a root task.
+    "//#test:scripts": {
+      "outputs": []
     },
     "build:tests": {
       "dependsOn": ["^build"],

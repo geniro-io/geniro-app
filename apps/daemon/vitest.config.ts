@@ -1,6 +1,10 @@
 import { defineConfig } from 'vitest/config';
 
-import { SUITE_ENV, SUITE_GLOBAL_SETUP } from '../../vitest.base';
+import {
+  APP_SUITE_WORKERS,
+  SUITE_ENV,
+  SUITE_GLOBAL_SETUP,
+} from '../../vitest.base';
 
 export default defineConfig({
   test: {
@@ -14,6 +18,7 @@ export default defineConfig({
     isolate: false,
     // The setup file's own limit, which counts the worker's heartbeats.
     testTimeout: 0,
+    maxWorkers: APP_SUITE_WORKERS,
     // Pinned, and not UTC — see `SUITE_TIMEZONE`. The stats module derives a
     // calendar day from LOCAL date parts, and under UTC a UTC-derived
     // implementation passes those assertions too. Spelled here rather than

@@ -205,6 +205,20 @@ const panelHeadings = (): string[] =>
     .map((node) => node.textContent ?? '');
 
 describe('WhoChip', () => {
+  it('draws its note as one readable line under the settings, never wrapping', () => {
+    render({ note: 'Next turn: Work · Opus 5 · low' });
+    const line = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[data-slot="composer-panel-pane"] div',
+      ),
+    ].find((node) => node.title === 'Next turn: Work · Opus 5 · low')!;
+
+    expect(line.classList).toContain('truncate');
+    expect(line.classList).toContain('text-muted-foreground');
+    expect(line.classList).not.toContain('text-hint');
+    expect(line.title).toBe('Next turn: Work · Opus 5 · low');
+  });
+
   it('names the CLI by its published name while its models load, never by its wire id', () => {
     const el = render({
       defaultOpen: false,

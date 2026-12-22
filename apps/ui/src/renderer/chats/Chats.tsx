@@ -442,6 +442,7 @@ import {
   memberRowSeqs,
   type MemberSettingsOffer,
   type RunMemberSettingsTarget,
+  runMemberTargetOf,
 } from './run-member-settings';
 import { lastActivityOf, sortRunsForSidebar } from './run-order';
 import { runOutcomesOf } from './run-outcome';
@@ -8374,24 +8375,17 @@ export function Chats({
   const memberTargetOf = useLatestCallback(
     (memberId: string): RunMemberSettingsTarget | null => {
       const member = wfNodes.agents.find((node) => node.id === memberId);
+      const reading = nodeReadings.get(memberId);
       return member === undefined
         ? null
-        : {
-            id: member.id,
-            name: member.name ?? member.id,
-            settings: {
-              agent: member.agent,
-              model: member.model ?? null,
-              effort: member.effort ?? null,
-              configDir: member.configDir ?? null,
-            },
-            profileName:
-              member.configDir === undefined
-                ? null
-                : (wfNodes.profileNames?.[member.configDir] ?? null),
-          };
+        : runMemberTargetOf(
+            member,
+            reading?.poolMember ?? null,
+            reading?.poolMemberNext ?? null,
+            wfNodes.profileNames,
+          );
     },
-    [wfNodes],
+    [wfNodes, nodeReadings],
   );
   const applyMemberSettings = useLatestCallback(
     async (memberId: string, settings: MemberCliSettings): Promise<boolean> => {

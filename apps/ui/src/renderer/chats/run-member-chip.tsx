@@ -68,7 +68,8 @@ export function RunMemberChip({
           ...target.settings,
           configDir: knownDir ?? target.settings.configDir,
         };
-  const currentKey = current === null ? null : JSON.stringify(current);
+  const currentKey =
+    current === null ? null : JSON.stringify([current, target?.next ?? null]);
   const [picked, setPicked] = useState<MemberCliSettings | null>(null);
   useEffect(() => {
     setPicked(null);
@@ -134,6 +135,22 @@ export function RunMemberChip({
   if (offer === null || target === null) {
     return null;
   }
+  const next = target.next;
+  const note =
+    next !== null
+      ? `Next turn: ${[
+          next.profileName ?? next.settings.configDir ?? 'default profile',
+          next.settings.agent === shown.agent
+            ? (settings.models.find((entry) => entry.id === next.settings.model)
+                ?.label ?? next.settings.model)
+            : next.settings.model,
+          next.settings.effort,
+        ]
+          .filter((part): part is string => part !== null)
+          .join(' · ')}`
+      : target.slot === null
+        ? undefined
+        : `Pool slot ${target.slot.member} of ${target.slot.size}`;
   return (
     <WhoChip
       target={shown.agent}
@@ -154,6 +171,7 @@ export function RunMemberChip({
       }}
       look={look}
       oneLine={oneLine}
+      {...(note === undefined ? {} : { note })}
       openRequest={openRequest}
       {...(trigger === undefined ? {} : { trigger })}
       className={className}

@@ -14934,6 +14934,44 @@ describe('TeamExecutorService — agent calls', () => {
         );
       }
 
+      it('writes one notice, a new session, for a settings change made while pool member 2 holds the conversation', async () => {
+        const harness = setup();
+        const { service, itemDao, runDao } = harness;
+        const runId = await rootOnBackup(harness, 'cursor-session');
+        const before = itemDao.items.filter(
+          (item) => item.runId === runId,
+        ).length;
+        const changed: Team = {
+          ...ROOT_POOL_WF,
+          members: ROOT_POOL_WF.members.map((node) =>
+            node.id === 'orch' ? { ...node, model: 'sonnet' } : node,
+          ),
+        };
+
+        await service.changeRunTeam(
+          runId,
+          changed,
+          runTeamHashOf(runDao.runs.get(runId)!.teamSnapshot),
+          [],
+        );
+
+        const notices = itemDao.items
+          .filter((item) => item.runId === runId)
+          .slice(before)
+          .map((item) => JSON.parse(item.payload) as Record<string, unknown>)
+          .filter((payload) => typeof payload.message === 'string');
+        expect(notices).toHaveLength(1);
+        expect(notices[0]).toMatchObject({
+          nodePoolHandOff: true,
+          member: 1,
+          fromMember: 2,
+          memberSettingsChange: true,
+          sessionMove: 'fresh',
+        });
+        expect(notices[0]!.message).toContain('new session');
+        expect(notices[0]!.message).not.toContain('same session');
+      });
+
       it('moves an idle conversation at once and keeps it there, pinned, on later passes', async () => {
         const harness = setup();
         const { service, claude, cursor, itemDao, nodeDao } = harness;

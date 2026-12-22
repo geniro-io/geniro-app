@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PullRequestRefResult } from '../../shared/contracts';
 import { mountRoots } from '../__tests__/mount-into-document';
+import { stubFocusVisible } from '../__tests__/stub-focus-visible';
 import {
   type LiveAction,
   type OpenMonitor,
@@ -1016,7 +1017,10 @@ describe('WaitingMessagesChip', () => {
 describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
   let shelfWidth = 300;
   let slotWidths: Record<string, number> = {};
+  let focusVisible: ReturnType<typeof stubFocusVisible>;
+  afterEach(() => focusVisible.restore());
   beforeEach(() => {
+    focusVisible = stubFocusVisible();
     shelfWidth = 300;
     slotWidths = {};
     vi.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(
@@ -1210,7 +1214,8 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
 
     openList(el);
 
-    expect(moreOf(el).className).toContain('bg-attention-soft');
+    expect(moreOf(el).className).toContain('aria-expanded:bg-attention-soft');
+    expect(moreOf(el).className).not.toContain('aria-expanded:bg-card');
   });
 
   it('stays one line on a press and lists exactly the hidden chips over the row', () => {
@@ -1364,20 +1369,140 @@ describe('ComposerShelf — whole chips, and the rest behind "N more"', () => {
     expect(listed(el)).toEqual(['project']);
   });
 
-  it('takes the keyboard into the first listed chip and gives it back to "N more"', () => {
-    const el = mount(
-      <ComposerShelf>
-        {panelChip('tasks', 150)}
-        {item('pr', 100)}
-        {panelChip('notes', 60)}
-      </ComposerShelf>,
-    );
+  /** The press as each kind of input makes it: a key, or a finger. */
+  const openWith = (el: HTMLElement, key: boolean): void => {
+    const more = moreOf(el);
+    more.focus();
+    focusVisible.afterKey(key);
+    act(() => {
+      more.dispatchEvent(
+        key
+          ? new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })
+          : new PointerEvent('pointerdown', { bubbles: true }),
+      );
+      more.click();
+    });
+  };
 
-    openList(el);
+  const narrowed = (): React.ReactElement => (
+    <ComposerShelf>
+      {panelChip('tasks', 150)}
+      {item('pr', 100)}
+      {panelChip('notes', 60)}
+    </ComposerShelf>
+  );
+
+  it('takes the keyboard into the first listed chip and gives it back to "N more"', () => {
+    const el = mount(narrowed());
+
+    openWith(el, true);
     expect(document.activeElement).toBe(listTrigger(el, 'notes'));
     escape();
 
     expect(document.activeElement).toBe(moreOf(el));
+  });
+
+  it('leaves focus on "N more" when a tap opened the list', () => {
+    const el = mount(narrowed());
+
+    openWith(el, false);
+
+    expect(listOf(el)).not.toBeNull();
+    expect(document.activeElement).toBe(moreOf(el));
+  });
+
+  /** A chip pressed as a browser does it: the press focuses it first. */
+  const pressListed = (el: HTMLElement, name: string): void => {
+    act(() => {
+      listTrigger(el, name).focus();
+      listTrigger(el, name).click();
+    });
+  };
+  const rowTrigger = (el: HTMLElement, name: string): HTMLButtonElement =>
+    itemOf(el, name).querySelector('button')!;
+
+  it('keeps an open panel once the row has taken every chip back, and leaves focus on the row’s chip as it closes', async () => {
+    const shelf = (extra: boolean): React.ReactElement => (
+      <ComposerShelf>
+        {item('changes', 230)}
+        {panelChip('tasks', 60)}
+        {extra ? item('project', 60) : null}
+      </ComposerShelf>
+    );
+    const el = mount(shelf(true));
+    openList(el);
+    pressListed(el, 'tasks');
+
+    await act(async () => root.render(shelf(false)));
+
+    expect(itemOf(el, 'tasks').hasAttribute('data-shelf-hidden')).toBe(false);
+    expect(panelOf('tasks')).not.toBeNull();
+    expect(listOf(el)).not.toBeNull();
+    expect(moreOf(el).hasAttribute('inert')).toBe(true);
+    expect(moreOf(el).className).toContain('invisible');
+    expect(moreOf(el).textContent).toBe('');
+
+    await act(async () => escape());
+
+    expect(panelOf('tasks')).toBeNull();
+    expect(listOf(el)).toBeNull();
+    expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
+    expect(document.activeElement).toBe(rowTrigger(el, 'tasks'));
+  });
+
+  it('moves focus to the row’s chip when the row takes back the copy that holds it', async () => {
+    const shelf = (first: boolean): React.ReactElement => (
+      <ComposerShelf>
+        {first ? item('changes', 150) : null}
+        {item('pr', 100)}
+        {panelChip('tasks', 60)}
+        {item('project', 200)}
+      </ComposerShelf>
+    );
+    const el = mount(shelf(true));
+    openList(el);
+    act(() => listTrigger(el, 'tasks').focus());
+
+    await act(async () => root.render(shelf(false)));
+
+    expect(listed(el)).toEqual(['project']);
+    expect(document.activeElement).toBe(rowTrigger(el, 'tasks'));
+  });
+
+  it('closes the list when every chip it held leaves the shelf', async () => {
+    const shelf = (chips: boolean): React.ReactElement => (
+      <ComposerShelf>
+        {item('changes', 250)}
+        {chips ? item('project', 60) : null}
+        {chips ? item('pr', 60) : null}
+      </ComposerShelf>
+    );
+    const el = mount(shelf(true));
+    openList(el);
+
+    await act(async () => root.render(shelf(false)));
+
+    expect(listOf(el)).toBeNull();
+    expect(el.querySelector('[data-slot="shelf-more"]')).toBeNull();
+  });
+
+  it('says what each counter counts in the list, and never on the row', () => {
+    slotWidths = { 'open-tasks': 60 };
+    const el = mount(
+      <ComposerShelf
+        status={<TaskListChip done={4} total={7} tasks={[]} live={false} />}>
+        {item('changes', 250)}
+      </ComposerShelf>,
+    );
+    const figureIn = (scope: Element): string =>
+      scope.querySelector('[data-slot="open-tasks"]')!.textContent ?? '';
+
+    openList(el);
+
+    expect(figureIn(listOf(el)!)).toBe('Tasks 4/7');
+    expect(figureIn(el.querySelector('[data-slot="shelf-status"]')!)).toBe(
+      '4/7',
+    );
   });
 
   it('counts a short command in the list only when the row would', () => {

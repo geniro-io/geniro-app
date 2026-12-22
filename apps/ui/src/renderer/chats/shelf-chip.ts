@@ -62,7 +62,9 @@ export const shelfChip = cva(SHELF_CHIP_BASE, {
     {
       role: 'action',
       tone: 'attention',
-      class: `${NEEDS_USER_FILL.attention} is-hover:${NEEDS_USER_FILL.attention}`,
+      // Spelled out: Tailwind reads no class built from a variable.
+      class:
+        'bg-attention-soft is-hover:bg-attention-soft aria-expanded:bg-attention-soft',
     },
     {
       role: 'counter',

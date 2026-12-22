@@ -23,6 +23,7 @@ import {
 } from './goals-list';
 import type { RunGoals } from './goals-section';
 import { shelfChip } from './shelf-chip';
+import { ShelfListOnly } from './shelf-overflow';
 import { type RunStages, StagesSection } from './stages-section';
 import {
   ThreadTimeline,
@@ -88,6 +89,11 @@ export function TimelineChip({
   const figure = goalsFigure(goals.goals);
   const label = timelineLabel(goals.goals, progress);
   const invitesGoals = goals.goals.length === 0 && goals.actions !== undefined;
+  const listName = invitesGoals ? null : (
+    <ShelfListOnly>
+      <span>Timeline</span>
+    </ShelfListOnly>
+  );
   return (
     <button
       type="button"
@@ -113,6 +119,7 @@ export function TimelineChip({
               className="size-3.5 shrink-0 text-info"
             />
           )}
+          {listName}
           <span
             data-slot="timeline-stage-figure"
             className="text-muted-foreground tabular-nums">
@@ -123,6 +130,7 @@ export function TimelineChip({
       {progress !== null && figure === null && !invitesGoals ? null : (
         <Target aria-hidden="true" className="size-3.5 shrink-0" />
       )}
+      {progress === null ? listName : null}
       {figure === null ? null : (
         <span
           data-slot="timeline-goals-figure"

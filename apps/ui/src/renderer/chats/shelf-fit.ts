@@ -1,5 +1,6 @@
 import { type RefObject, useLayoutEffect, useState } from 'react';
 
+import { FOCUSABLE_SELECTOR, tabStops } from '../components/ui/focus-trap';
 import { POPOVER_PANEL_SELECTOR } from '../components/ui/popover';
 import { SHELF_NEEDS_USER_SELECTOR } from './shelf-chip';
 
@@ -143,24 +144,60 @@ export function shelfItemKeys(items: readonly HTMLElement[]): string[] {
 }
 
 /**
- * Leaves in the overflow list only the copies of what the row does not show. A
- * copy whose panel stands open stays until it closes, so the panel never goes
- * from under the reader.
+ * Leaves in the overflow list only the copies of what the row does not show, and
+ * answers how many are left. A copy whose panel stands open is left until it
+ * closes, so the panel never goes from under the reader; focus in a copy about
+ * to go moves to the same chip on the row.
  */
 export function markShelfMirror(
   list: HTMLElement,
   shown: ReadonlySet<string>,
-): void {
+): number {
   const items = [...list.children].filter(
     (child): child is HTMLElement => child instanceof HTMLElement,
   );
+  let left = 0;
   shelfItemKeys(items).forEach((key, index) => {
     const item = items[index]!;
     const mirrored =
       shown.has(key) && item.querySelector(POPOVER_PANEL_SELECTOR) === null;
+    if (mirrored && item.contains(document.activeElement)) {
+      focusRowItem(list, item, key);
+    }
     item.toggleAttribute(SHELF_MIRRORED_ATTR, mirrored);
     item.toggleAttribute('inert', mirrored);
+    left += mirrored ? 0 : 1;
   });
+  return left;
+}
+
+/** An item's controls in Tab order; the item may be one itself. */
+function controlsOf(item: HTMLElement): HTMLElement[] {
+  return item.matches(FOCUSABLE_SELECTOR)
+    ? [item, ...tabStops(item)]
+    : tabStops(item);
+}
+
+function focusRowItem(list: HTMLElement, copy: HTMLElement, key: string): void {
+  const at = controlsOf(copy).indexOf(document.activeElement as HTMLElement);
+  const items = rowItemsOf(list.closest('[data-slot="composer-shelf"]'));
+  const item = items[shelfItemKeys(items).indexOf(key)];
+  if (item !== undefined) {
+    controlsOf(item)[Math.max(at, 0)]?.focus({ preventScroll: true });
+  }
+}
+
+/** The row's content group and its status group. */
+function groupsOf(shelf: Element | null): [Element | null, Element | null] {
+  return [
+    shelf?.querySelector('[data-slot="composer-shelf-chips"]') ?? null,
+    shelf?.querySelector('[data-slot="shelf-status"]') ?? null,
+  ];
+}
+
+/** The row's items, in the order their keys are counted. */
+function rowItemsOf(shelf: Element | null): HTMLElement[] {
+  return groupsOf(shelf).flatMap(itemsOf);
 }
 
 function itemsOf(group: Element | null): HTMLElement[] {
@@ -199,10 +236,7 @@ export function useShelfFit(row: RefObject<HTMLElement | null>): ShelfFit {
     if (shelf === null) {
       return undefined;
     }
-    const groups = (): [Element | null, Element | null] => [
-      shelf.querySelector('[data-slot="composer-shelf-chips"]'),
-      shelf.querySelector('[data-slot="shelf-status"]'),
-    ];
+    const groups = (): [Element | null, Element | null] => groupsOf(shelf);
     const measure = (): void => {
       const box = shelf.getBoundingClientRect();
       // Rects are viewport pixels; layout widths differ from them under a CSS zoom.
@@ -210,7 +244,7 @@ export function useShelfFit(row: RefObject<HTMLElement | null>): ShelfFit {
       const widthOf = (element: Element): number =>
         element.getBoundingClientRect().width / scale;
       const [chips, status] = groups();
-      const all = [...itemsOf(chips), ...itemsOf(status)];
+      const all = rowItemsOf(shelf);
       for (const item of all) {
         item.removeAttribute(SHELF_SQUEEZED_ATTR);
       }

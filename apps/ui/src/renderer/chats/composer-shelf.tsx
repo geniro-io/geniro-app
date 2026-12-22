@@ -67,7 +67,7 @@ import {
 } from './shelf-chip';
 import { SHELF_MORE_SIZER_SLOT, useShelfFit } from './shelf-fit';
 import { MonitorGlyph, SubagentGlyph, TerminalGlyph } from './shelf-glyphs';
-import { ShelfOverflow } from './shelf-overflow';
+import { ShelfListOnly, ShelfOverflow } from './shelf-overflow';
 import { ShelfPanelHeader } from './shelf-panel-header';
 import type { ShellRun } from './shell-activity';
 import { ShellRows } from './shell-list';
@@ -221,10 +221,13 @@ const NO_SHELLS: readonly ShellRun[] = [];
 /** A status counter's face: its glyph, tinted while what it counts is working, and the figure. */
 function StatusFigure({
   icon,
+  name,
   live,
   children,
 }: {
   icon: React.ComponentType<{ className?: string; live?: boolean }>;
+  /** What the figure counts, said in the overflow list. */
+  name: string;
   live?: boolean;
   children: React.ReactNode;
 }): React.JSX.Element {
@@ -236,6 +239,7 @@ function StatusFigure({
         className={cn('size-3.5 shrink-0', live && 'text-info')}
       />
       <span className="shrink-0 whitespace-nowrap text-muted-foreground tabular-nums">
+        <ShelfListOnly>{name} </ShelfListOnly>
         {children}
       </span>
     </>
@@ -769,7 +773,7 @@ function ShellsChip({
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[26rem] max-w-[calc(100vw-2rem)] overflow-y-auto"
       trigger={
-        <StatusFigure icon={TerminalGlyph} live>
+        <StatusFigure name="Terminals" icon={TerminalGlyph} live>
           {count}
         </StatusFigure>
       }>
@@ -854,7 +858,7 @@ export function RunningMonitorChips({
         shownGroups === undefined ? 'max-h-80' : 'max-h-[26rem]',
       )}
       trigger={
-        <StatusFigure icon={MonitorGlyph} live>
+        <StatusFigure name="Monitors" icon={MonitorGlyph} live>
           {count}
         </StatusFigure>
       }>
@@ -952,7 +956,7 @@ export function RunningSubagentChips({
         groups ? 'max-h-[26rem]' : 'max-h-64',
       )}
       trigger={
-        <StatusFigure icon={SubagentGlyph} live>
+        <StatusFigure name="Sub-agents" icon={SubagentGlyph} live>
           {count}
         </StatusFigure>
       }>
@@ -1047,7 +1051,7 @@ export function TaskListChip({
         groups && 'max-h-[26rem] overflow-y-auto',
       )}
       trigger={
-        <StatusFigure icon={TaskIcon}>
+        <StatusFigure name="Tasks" icon={TaskIcon}>
           <TaskCount done={done} total={total} />
         </StatusFigure>
       }>
@@ -1129,7 +1133,11 @@ export function TeamNotesChip({
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="w-[22rem]"
-      trigger={<StatusFigure icon={NotebookPen}>{count.figure}</StatusFigure>}>
+      trigger={
+        <StatusFigure name="Team notes" icon={NotebookPen}>
+          {count.figure}
+        </StatusFigure>
+      }>
       {(close) => (
         <div className="flex flex-col gap-1 text-xs">
           <ShelfPanelHeader
@@ -1221,7 +1229,11 @@ export function WaitingMessagesChip({
       className={SHELF_CHIP_WRAPPER_CLASS}
       triggerClassName={SHELF_COUNTER_TRIGGER_CLASS}
       panelClassName="max-h-80 w-[min(20rem,calc(100vw_-_2rem))] overflow-y-auto"
-      trigger={<StatusFigure icon={Mail}>{count}</StatusFigure>}>
+      trigger={
+        <StatusFigure name="Waiting messages" icon={Mail}>
+          {count}
+        </StatusFigure>
+      }>
       {() => (
         <div className="flex flex-col gap-1 text-xs">
           <ShelfPanelHeader
@@ -1348,7 +1360,10 @@ export function ActiveWorkflowChips({
           )}
           onClick={() => revealWorkflows(runId)}>
           <WorkflowIcon aria-hidden="true" className="size-3.5 shrink-0" />
-          All {running.length}
+          <span>
+            All {running.length}
+            <ShelfListOnly> workflows</ShelfListOnly>
+          </span>
         </button>
       ) : null}
     </>

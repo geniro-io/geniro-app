@@ -99,8 +99,8 @@ export function maskSecrets(value: unknown, depth = 0): unknown {
  * the end from the start of a line after a note; else null.
  *
  * TWIN PARSER: `readScriptResult` in
- * `apps/daemon/src/v1/mcp/code-mode/script-result.ts`, which hands a script
- * the same value.
+ * `apps/daemon/src/v1/mcp/code-mode/script-result.ts`. It reads a tail only
+ * from an answer its tool marked; a row holds no mark, so any tail reads here.
  */
 export function answerValueOf(text: string | null): unknown {
   if (text === null) {

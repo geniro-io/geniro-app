@@ -169,7 +169,9 @@ describe('stop.mjs scoped to a launch, end to end', () => {
     const mine = await sleeper();
     const other = await sleeper();
     const id = 'stand-2000000000000005';
+    // No slot: with one, a port another stand holds fails the stop.
     record(id, {
+      slot: undefined,
       owner: { pid: mine.pid, started: mine.started, browserId: 'x' },
     });
     const dry = stop('--launch', id, '--dry-run');

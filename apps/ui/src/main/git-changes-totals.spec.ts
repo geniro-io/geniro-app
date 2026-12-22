@@ -1,13 +1,4 @@
-import { execFileSync } from 'node:child_process';
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,6 +8,7 @@ import {
   makeRepoDir,
   removeRepoDir,
   runGit,
+  withFakeGit,
 } from './__tests__/git-changes-repo';
 import { countDiffLines, readChangesTotals } from './git-changes';
 
@@ -369,23 +361,15 @@ describe('readChangesTotals', () => {
       // "Unreachable" makes the caller replace the folder's baseline. A git failure is
       // no evidence the folder left it, so it must read as unmeasured.
       const sha = initRepo();
-      const bin = mkdtempSync(join(tmpdir(), 'geniro-fake-git-'));
-      const realGit = execFileSync('sh', ['-c', 'command -v git'], {
-        encoding: 'utf8',
-      }).trim();
-      writeFileSync(
-        join(bin, 'git'),
-        `#!/bin/sh\ncase "$*" in *${failing}*) exit 128;; esac\nexec "${realGit}" "$@"\n`,
-        { mode: 0o755 },
+      await withFakeGit(
+        (_bin, realGit) => [
+          `case "$*" in *"${failing}"*) exit 128;; esac`,
+          `exec ${realGit} "$@"`,
+        ],
+        async () => {
+          expect(await readChangesTotals(dir, sha)).toBeNull();
+        },
       );
-      const path = process.env.PATH;
-      process.env.PATH = `${bin}:${path ?? ''}`;
-      try {
-        expect(await readChangesTotals(dir, sha)).toBeNull();
-      } finally {
-        process.env.PATH = path;
-        rmSync(bin, { recursive: true, force: true });
-      }
     },
   );
 

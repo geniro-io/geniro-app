@@ -43,7 +43,7 @@ export class CheckMcpServerTool extends BaseMcpTool {
     try {
       const answer = await this.servers.check(context.runId, read.query);
       return answer.ok
-        ? this.text(checkMcpServerText(answer.server))
+        ? this.noteThenJson(checkMcpServerText(answer.server))
         : this.text(`${answer.code}: ${answer.message}`, true);
     } catch (error) {
       this.logger.error(

@@ -109,7 +109,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
       deadline + ANSWER_GRACE_MS,
     );
     return answered === RUN_OUT_OF_TIME
-      ? this.text(analyzedThreadResultText(READ_TIME_SPENT))
+      ? this.noteThenJson(analyzedThreadResultText(READ_TIME_SPENT))
       : answered;
   }
 
@@ -128,7 +128,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
     }
     try {
       if (turn.system && read.query.view === 'history') {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             pagedAnswer(
               maskedAnswer({ ...(await this.systemHistory.read(runId)) }),
@@ -143,7 +143,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         read.query.section !== undefined
       ) {
         const frozen = await this.threads.frozenToolUsage(turn);
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             'error' in frozen
               ? frozen.error
@@ -154,12 +154,12 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
       if (read.query.view === 'history' || read.query.view === 'spend') {
         const team = await this.threads.analysedTeamOf(turn);
         if (team === null) {
-          return this.text(analyzedThreadResultText(NOT_A_TEAM));
+          return this.noteThenJson(analyzedThreadResultText(NOT_A_TEAM));
         }
         const analysedRunIds = analysedRunIdsOf(turn);
         // Masked BEFORE any cut: a secret split across two pages matches in
         // neither, and the per-page pass would let both halves out.
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             read.query.view === 'history'
               ? historyAnswer(
@@ -187,7 +187,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         read.query.section !== undefined &&
         turn.team
       ) {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             otherRunsAnswer(
               maskedAnswer({
@@ -202,7 +202,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
         );
       }
       if (read.query.view !== 'team' && read.query.view !== 'instructions') {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             await this.threads.read(
               turn,
@@ -216,14 +216,14 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
       }
       const named = await this.threads.readSourceOf(turn, read.query.runId);
       if ('error' in named) {
-        return this.text(analyzedThreadResultText(named));
+        return this.noteThenJson(analyzedThreadResultText(named));
       }
       const team = await this.threads.analysedTeamOf(turn, named);
       if (team === null) {
-        return this.text(analyzedThreadResultText(NOT_A_TEAM));
+        return this.noteThenJson(analyzedThreadResultText(NOT_A_TEAM));
       }
       if (read.query.view === 'instructions') {
-        return this.text(
+        return this.noteThenJson(
           analyzedThreadResultText(
             instructionsAnswer(
               maskedAnswer(
@@ -238,7 +238,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
           ),
         );
       }
-      return this.text(
+      return this.noteThenJson(
         analyzedThreadResultText(
           pagedAnswer(
             // Masked BEFORE paging: a secret cut across two chunks matches
@@ -261,7 +261,7 @@ export class ReadAnalyzedThreadTool extends BaseMcpTool {
       );
     } catch (error) {
       if (error instanceof ReadTimeSpent) {
-        return this.text(analyzedThreadResultText(READ_TIME_SPENT));
+        return this.noteThenJson(analyzedThreadResultText(READ_TIME_SPENT));
       }
       // A failed read names database and file paths; the model is told a
       // fixed sentence, the rule `HostSinkBroker.deliver` states.

@@ -97,7 +97,7 @@ describe("a failed boot's cleanup", () => {
       await new Promise((done) => setTimeout(done, 50));
     }
     await stopWhatWeStarted({
-      parentPid: app.pid,
+      parent: app,
       ports: { daemon: port, cdp: 1 },
       profile: join(temp, 'profile'),
       worktree,

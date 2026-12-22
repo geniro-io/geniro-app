@@ -628,7 +628,7 @@ const LEFTOVER_QUIET_ROUNDS = 5;
  * Done once nothing is found for a few seconds in a row.
  */
 export async function stopWhatWeStarted({
-  parentPid,
+  parent,
   ports,
   bundle,
   profile,
@@ -639,9 +639,11 @@ export async function stopWhatWeStarted({
   let quiet = 0;
   while (Date.now() < deadline && quiet < LEFTOVER_QUIET_ROUNDS) {
     const table = readProcessTable();
+    // Node has not reaped a child with neither set, so its pid is still ours.
+    const running = parent.exitCode === null && parent.signalCode === null;
     const roots = launchLeftovers({
       table,
-      parentPid,
+      parentPid: running ? parent.pid : undefined,
       listeners: [ports.daemon, ports.cdp].flatMap((port) =>
         listenerPids(port),
       ),
@@ -1015,7 +1017,7 @@ async function main() {
   } catch (error) {
     try {
       await stopWhatWeStarted({
-        parentPid,
+        parent: child,
         ports,
         bundle,
         profile,

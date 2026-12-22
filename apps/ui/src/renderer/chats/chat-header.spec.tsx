@@ -1584,14 +1584,18 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
     for (const token of ['flex-wrap', 'h-[1lh]', 'overflow-hidden']) {
       expect(line.classList).toContain(token);
     }
-    const word = line.querySelector('[data-slot="chat-header-status-word"]')!;
-    expect(word.classList).toContain('shrink-0');
-    expect(word.classList).toContain('truncate');
+    expect(
+      line.querySelector('[data-slot="chat-header-standing"]')!.classList,
+    ).toContain('shrink-0');
+    expect(
+      line.querySelector('[data-slot="chat-header-status-word"]')!.classList,
+    ).toContain('truncate');
     const figures = [
       ...line.querySelector('[data-slot="thread-metrics"]')!.children,
     ];
     expect(figures.map((figure) => figure.textContent)).toEqual([
-      '· 10m 0s',
+      '· 10m',
+      '0s',
       '· $0.42',
     ]);
     for (const figure of figures) {
@@ -1599,6 +1603,30 @@ describe('ChatHeader — the phone header’s waiting count and status line', ()
       expect(figure.classList).toContain('whitespace-nowrap');
     }
   });
+
+  it.each([
+    ['checkout', '· Checkout'],
+    ['worktree', '· Worktree'],
+  ] as const)(
+    'says in words on the phone that a card’s agent works in a %s, and keeps it when the figures do not fit',
+    (workplace, words) => {
+      stubPhoneViewport();
+      const el = render(
+        <ChatHeader
+          {...baseProps}
+          status="running"
+          workplace={workplace}
+          workedMs={600_000}
+        />,
+      );
+      const standing = el.querySelector('[data-slot="chat-header-standing"]')!;
+
+      const place = standing.querySelector('[data-slot="thread-workplace"]')!;
+
+      expect(place.textContent).toBe(words);
+      expect(place.classList).toContain('shrink-0');
+    },
+  );
 
   it('keeps the live word on the phone status line and marks a standing flag with its glyph alone', () => {
     stubPhoneViewport();

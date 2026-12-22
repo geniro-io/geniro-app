@@ -574,7 +574,7 @@ function MetricsReadout({
   );
 }
 
-/** The phone header's status line readout, after the status: each figure drops whole where the line has no room for it. */
+/** The phone header's status line readout, after the status: what the line has no room for goes from the end, the cost first and then the smallest unit of time. */
 function PhoneMetrics({
   inputs,
 }: {
@@ -586,16 +586,19 @@ function PhoneMetrics({
   }
   return (
     <span data-slot="thread-metrics" className="contents">
-      {[reading.worked, reading.spend].map((figure, index) =>
-        figure === null ? null : (
-          <span
-            key={index}
-            title={reading.title ?? undefined}
-            className="shrink-0 whitespace-nowrap tabular-nums">
-            · {figure}
-          </span>
+      {[
+        ...(reading.worked?.split(' ') ?? []).map((unit, index) =>
+          index === 0 ? `· ${unit}` : unit,
         ),
-      )}
+        ...(reading.spend === null ? [] : [`· ${reading.spend}`]),
+      ].map((part, index) => (
+        <span
+          key={index}
+          title={reading.title ?? undefined}
+          className="shrink-0 whitespace-nowrap tabular-nums">
+          {part}
+        </span>
+      ))}
     </span>
   );
 }
@@ -1512,41 +1515,46 @@ export function ChatHeader({
           </h2>
           <div
             data-slot="chat-header-status-line"
-            className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[6px] overflow-hidden text-[12px] text-muted-foreground">
-            <PillGlyph reading={pill} />
-            <span
-              data-slot="chat-header-status-word"
-              className="max-w-[calc(100%-18px)] shrink-0 truncate"
-              title={doneFigures ?? undefined}>
-              <PillWord reading={pill} />
-              {pill.settled ? ` · ${formatRelativeTime(lastActivityAt)}` : null}
+            className="flex h-[1lh] min-w-0 flex-wrap items-center gap-x-[3px] overflow-hidden text-[12px] text-muted-foreground">
+            <span className="flex w-[15px] shrink-0">
+              <PillGlyph reading={pill} />
             </span>
-            {flagBeside ? (
+            <span
+              data-slot="chat-header-standing"
+              className="flex max-w-[calc(100%-18px)] shrink-0 items-center gap-x-[3px]">
               <span
-                data-slot="chat-header-flag"
-                role="img"
-                aria-label={DECIDING_PILL.label}
-                title={DECIDING_PILL.label}
-                className="flex shrink-0 items-center">
-                <Flag
-                  aria-hidden="true"
-                  className="size-[12px] shrink-0 text-attention"
-                />
+                data-slot="chat-header-status-word"
+                className="min-w-0 truncate"
+                title={doneFigures ?? undefined}>
+                <PillWord reading={pill} />
+              </span>
+              {flagBeside ? (
+                <span
+                  data-slot="chat-header-flag"
+                  role="img"
+                  aria-label={DECIDING_PILL.label}
+                  title={DECIDING_PILL.label}
+                  className="ml-[3px] flex shrink-0 items-center">
+                  <Flag
+                    aria-hidden="true"
+                    className="size-[12px] shrink-0 text-attention"
+                  />
+                </span>
+              ) : null}
+              {phoneWorkplace === null ? null : (
+                <span
+                  data-slot="thread-workplace"
+                  title={phoneWorkplace.label}
+                  className="shrink-0 whitespace-nowrap">
+                  · {phoneWorkplace.shortLabel}
+                </span>
+              )}
+            </span>
+            {pill.settled ? (
+              <span className="shrink-0 whitespace-nowrap">
+                · {formatRelativeTime(lastActivityAt)}
               </span>
             ) : null}
-            {phoneWorkplace === null ? null : (
-              <span
-                data-slot="thread-workplace"
-                role="img"
-                aria-label={phoneWorkplace.label}
-                title={phoneWorkplace.label}
-                className="flex shrink-0 items-center">
-                <phoneWorkplace.icon
-                  aria-hidden="true"
-                  className="size-[12px] shrink-0"
-                />
-              </span>
-            )}
             <PhoneMetrics inputs={metrics} />
           </div>
         </div>

@@ -300,3 +300,53 @@ describe('RunMemberSettingsService on a pooled member', () => {
     expect(t.changeRunTeam).toHaveBeenCalledOnce();
   });
 });
+
+describe('RunMemberSettingsService auto-compact', () => {
+  const storedLead = (t: ReturnType<typeof build>) =>
+    (t.changeRunTeam.mock.calls[0] as unknown as [string, Team])[1].members[0]!;
+
+  it('writes the threshold onto every slot of the member’s pool, moving no conversation', async () => {
+    const t = build({}, pooled, 2);
+
+    const result = await t.service.changeAutoCompact('run-1', 'lead', {
+      autoCompactPercent: 80,
+    });
+
+    expect(result).toEqual({ changed: true, reaches: 'now' });
+    expect(storedLead(t)).toEqual({
+      ...pooled.members[0]!,
+      autoCompactPercent: 80,
+      pool: [{ ...pooled.members[0]!.pool![0]!, autoCompactPercent: 80 }],
+    });
+    expect(t.setOwnPoolMember).not.toHaveBeenCalled();
+  });
+
+  it('turns it off on every slot, and writes nothing when each already holds the pick', async () => {
+    const compacting = {
+      ...pooled,
+      members: [
+        {
+          ...pooled.members[0]!,
+          autoCompactPercent: 70,
+          pool: [{ ...pooled.members[0]!.pool![0]!, autoCompactPercent: 90 }],
+        },
+        pooled.members[1]!,
+      ],
+    };
+    const off = build({}, compacting);
+
+    await off.service.changeAutoCompact('run-1', 'lead', {
+      autoCompactPercent: null,
+    });
+
+    expect(storedLead(off)).toEqual(pooled.members[0]);
+
+    const same = build({}, pooled);
+    await expect(
+      same.service.changeAutoCompact('run-1', 'lead', {
+        autoCompactPercent: null,
+      }),
+    ).resolves.toEqual({ changed: false, reaches: 'now' });
+    expect(same.changeRunTeam).not.toHaveBeenCalled();
+  });
+});

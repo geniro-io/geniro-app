@@ -196,6 +196,7 @@ const teamApi = vi.hoisted(() => ({
   // not the library's (`GET /v1/teams/runs/:runId/team`).
   getTeamRunSnapshot: vi.fn(),
   setTeamRunMemberSettings: vi.fn(),
+  setTeamRunMemberAutoCompact: vi.fn(),
   listTeamRuns: vi.fn(),
   // The per-node context readings a team run's rings fall back to
   // (`use-node-context.ts`). Every team case reaches it, so it is reset to
@@ -1480,6 +1481,7 @@ beforeEach(() => {
   }));
   teamApi.listTeamRuns.mockReset().mockResolvedValue([]);
   teamApi.setTeamRunMemberSettings.mockReset().mockResolvedValue({});
+  teamApi.setTeamRunMemberAutoCompact.mockReset().mockResolvedValue({});
   teamApi.listTeamRunNodes.mockReset().mockResolvedValue([]);
   teamApi.startTeamRun.mockReset();
   // Reset like its neighbours: a test asserting a team send has NOT gone
@@ -15694,6 +15696,14 @@ describe('Chats run composer chips', () => {
         effort: null,
         configDir: null,
       },
+    });
+
+    await pickSetting(container, 'Auto-compact', 'at 80%');
+
+    expect(teamApi.setTeamRunMemberAutoCompact).toHaveBeenCalledWith({
+      runId: 'w1',
+      memberId: 'a1',
+      setRunMemberAutoCompactDto: { autoCompactPercent: 80 },
     });
   });
 

@@ -40,6 +40,7 @@ const LEAD: RunMemberSettingsTarget = {
     configDir: '/private/var/profiles/work',
   },
   profileName: 'Work',
+  autoCompactPercent: null,
   next: null,
   slot: null,
 };
@@ -48,6 +49,7 @@ function offerOf(over: Partial<MemberSettingsOffer> = {}): MemberSettingsOffer {
   return {
     targetOf: (id) => (id === LEAD.id ? LEAD : null),
     apply: vi.fn(async () => true),
+    applyAutoCompact: vi.fn(async () => true),
     agentsApi: null as unknown as DaemonApis['agents'],
     cliDetections: null,
     configDirReasonFor: () => null,
@@ -162,6 +164,36 @@ describe('RunMemberChip', () => {
       effort: 'high',
       configDir: null,
     });
+  });
+
+  it('shows the member’s threshold and applies a pick with its own call, leaving its other settings alone', async () => {
+    const offer = offerOf({
+      targetOf: () => ({ ...LEAD, autoCompactPercent: 80 }),
+    });
+    await render(offer);
+    expect(props().settings?.autoCompactPercent).toBe(80);
+
+    await act(async () => {
+      props().settings!.onAutoCompactChange!(60);
+    });
+
+    expect(offer.applyAutoCompact).toHaveBeenCalledWith('lead', 60);
+    expect(offer.apply).not.toHaveBeenCalled();
+    expect(props().settings?.autoCompactPercent).toBe(60);
+  });
+
+  it('shows the member’s own threshold again when the daemon refuses the new one', async () => {
+    const offer = offerOf({ applyAutoCompact: vi.fn(async () => false) });
+    await render(offer);
+
+    await act(async () => {
+      props().settings!.onAutoCompactChange!(60);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(props().settings?.autoCompactPercent).toBeNull();
   });
 
   it('sends nothing for a pick that changes nothing', async () => {

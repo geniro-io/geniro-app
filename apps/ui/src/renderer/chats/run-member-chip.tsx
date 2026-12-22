@@ -27,8 +27,8 @@ function configOf(settings: MemberCliSettings): AnalysisConfig {
 
 /**
  * One member of a running team as the composer's who-answers chip: its CLI,
- * model, effort and profile in the same popover a chat's own chip opens, each
- * pick applied for this run only, from the member's next turn. The saved team
+ * model, effort, profile and auto-compact in the same popover a chat's own chip
+ * opens, each pick applied for this run only, from the member's next turn. The saved team
  * is not touched. With `trigger`, the popover opens from an icon button.
  */
 export function RunMemberChip({
@@ -68,12 +68,19 @@ export function RunMemberChip({
           ...target.settings,
           configDir: knownDir ?? target.settings.configDir,
         };
+  const currentPercent = target?.autoCompactPercent ?? null;
   const currentKey =
-    current === null ? null : JSON.stringify([current, target?.next ?? null]);
+    current === null
+      ? null
+      : JSON.stringify([current, currentPercent, target?.next ?? null]);
   const [picked, setPicked] = useState<MemberCliSettings | null>(null);
+  const [pickedPercent, setPickedPercent] = useState<number | null>();
   useEffect(() => {
     setPicked(null);
+    setPickedPercent(undefined);
   }, [currentKey]);
+  const shownPercent =
+    pickedPercent === undefined ? currentPercent : pickedPercent;
   const shown = configOf(
     picked ??
       current ?? {
@@ -102,6 +109,17 @@ export function RunMemberChip({
     void offer.apply(memberId, settings).then((ok) => {
       if (!ok) {
         setPicked(null);
+      }
+    });
+  };
+  const applyPercent = (percent: number | null): void => {
+    if (offer === null || percent === shownPercent) {
+      return;
+    }
+    setPickedPercent(percent);
+    void offer.applyAutoCompact(memberId, percent).then((ok) => {
+      if (!ok) {
+        setPickedPercent(undefined);
       }
     });
   };
@@ -167,7 +185,8 @@ export function RunMemberChip({
         approvalCapability: undefined,
         windows: [],
         parameters: [],
-        onAutoCompactChange: undefined,
+        autoCompactPercent: shownPercent,
+        onAutoCompactChange: applyPercent,
       }}
       look={look}
       oneLine={oneLine}

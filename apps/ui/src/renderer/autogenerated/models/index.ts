@@ -22391,6 +22391,49 @@ export interface SetRunGroupDto {
 /**
  * 
  * @export
+ * @interface SetRunMemberAutoCompactDto
+ */
+export interface SetRunMemberAutoCompactDto {
+    /**
+     * 
+     * @type {number}
+     * @memberof SetRunMemberAutoCompactDto
+     */
+    autoCompactPercent: number | null;
+}
+/**
+ * 
+ * @export
+ * @interface SetRunMemberAutoCompactResultDto
+ */
+export interface SetRunMemberAutoCompactResultDto {
+    /**
+     * False when every slot already held that threshold
+     * @type {boolean}
+     * @memberof SetRunMemberAutoCompactResultDto
+     */
+    changed: boolean;
+    /**
+     * `now`: the run's pass took the change; `next-pass`: no pass since the daemon started, the next one reads it
+     * @type {string}
+     * @memberof SetRunMemberAutoCompactResultDto
+     */
+    reaches: SetRunMemberAutoCompactResultDtoReachesEnum;
+}
+
+
+/**
+ * @export
+ */
+export const SetRunMemberAutoCompactResultDtoReachesEnum = {
+    Now: 'now',
+    NextPass: 'next-pass'
+} as const;
+export type SetRunMemberAutoCompactResultDtoReachesEnum = typeof SetRunMemberAutoCompactResultDtoReachesEnum[keyof typeof SetRunMemberAutoCompactResultDtoReachesEnum];
+
+/**
+ * 
+ * @export
  * @interface SetRunMemberSettingsDto
  */
 export interface SetRunMemberSettingsDto {

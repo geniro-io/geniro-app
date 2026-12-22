@@ -29819,6 +29819,24 @@ describe('TeamExecutorService — chat teams', () => {
       expect(resumed.input.model).toBe('sonnet');
       expect(claude.carried).toEqual([]);
     });
+
+    it('runs the next turn on a new auto-compact threshold in the same session, writing no settings notice', async () => {
+      const { service, claude, itemDao, run, moveLead } = await settledLead();
+
+      const applied = await moveLead({ autoCompactPercent: 70 });
+      await service.sendMessage(run.id, 'go on');
+      await drain();
+
+      expect(applied).toMatchObject({ status: 'changed', freshSessions: [] });
+      const resumed = claude.starts.at(-1)!;
+      expect(resumed.input.resumeSessionId).toBe('sess-1');
+      expect(resumed.input.autoCompact).toMatchObject({ percent: 70 });
+      expect(
+        itemDao.items.some((item) =>
+          item.payload.includes('memberSettingsChange'),
+        ),
+      ).toBe(false);
+    });
   });
 
   it('puts the members of a settled run in auto for its next turn, in the same session, and leaves its base copy alone', async () => {

@@ -8412,12 +8412,35 @@ export function Chats({
     },
     [apis],
   );
+  const applyMemberAutoCompact = useLatestCallback(
+    async (memberId: string, percent: number | null): Promise<boolean> => {
+      const runId = activeRunIdRef.current;
+      if (runId === null) {
+        return false;
+      }
+      try {
+        await apis.teams.setTeamRunMemberAutoCompact({
+          runId,
+          memberId,
+          setRunMemberAutoCompactDto: { autoCompactPercent: percent },
+        });
+        return true;
+      } catch (err) {
+        setError(
+          stripFailureOf(err, { action: 'change the agent’s auto-compact' }),
+        );
+        return false;
+      }
+    },
+    [apis],
+  );
   const memberSettingsOffer = useMemo(
     (): MemberSettingsOffer | null =>
       activeRun?.teamId && activeRun.archivedAt === null
         ? {
             targetOf: memberTargetOf,
             apply: applyMemberSettings,
+            applyAutoCompact: applyMemberAutoCompact,
             agentsApi: apis.agents,
             cliDetections,
             configDirReasonFor: (agent) => configDirReasonFor(agent) ?? null,
@@ -8430,6 +8453,7 @@ export function Chats({
       activeRun?.archivedAt,
       memberTargetOf,
       applyMemberSettings,
+      applyMemberAutoCompact,
       apis.agents,
       cliDetections,
       configDirReasonFor,

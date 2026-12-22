@@ -1750,6 +1750,25 @@ export type SetRunMemberSettingsResult = z.infer<
   typeof SetRunMemberSettingsResultSchema
 >;
 
+export const SetRunMemberAutoCompactRequestSchema = z.object({
+  autoCompactPercent: AutoCompactPercentSchema.nullable().describe(
+    'Auto-compact threshold (% of the context window) for every pool slot of the member in this run; null = never',
+  ),
+});
+export type SetRunMemberAutoCompactRequest = z.infer<
+  typeof SetRunMemberAutoCompactRequestSchema
+>;
+
+export const SetRunMemberAutoCompactResultSchema = z.object({
+  changed: z
+    .boolean()
+    .describe('False when every slot already held that threshold'),
+  reaches: SetRunMemberSettingsResultSchema.shape.reaches,
+});
+export type SetRunMemberAutoCompactResult = z.infer<
+  typeof SetRunMemberAutoCompactResultSchema
+>;
+
 // ── Agent-to-agent call runtime ─────────────────────────────────────────────
 // The shared contract between the CallBroker (call semantics), the team
 // executor (callee-turn mechanics), and the MCP server (the wire surface).

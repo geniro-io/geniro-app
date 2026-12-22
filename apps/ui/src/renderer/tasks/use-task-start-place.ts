@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 
 import type { TaskStartPlace } from '../../shared/contracts';
 import { useLatestCallback } from '../components/use-latest-callback';
+import { describeDaemonError } from '../daemon-api';
 
 export interface TaskStartPlaceReading {
   /** Where a Run press would start the card, or null until it was read. */
@@ -30,7 +31,7 @@ export function useTaskStartPlace(
       .getTaskStartPlace(taskId)
       .catch((err: unknown) => ({
         ok: false as const,
-        error: err instanceof Error ? err.message : String(err),
+        error: describeDaemonError(err),
       }))
       .then((result) => {
         if (live) {

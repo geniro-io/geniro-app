@@ -46,7 +46,7 @@ import {
   TEAM_APPROVAL_TEXT,
 } from './task-target';
 import { useRunConfigVocabulary } from './use-run-config-vocabulary';
-import { getsWorktree, WORKPLACE_META } from './workplace';
+import { getsWorktree } from './workplace';
 
 /**
  * A card's properties, drawn the SAME way wherever a card is being written.
@@ -796,7 +796,7 @@ export function TaskRunConfigRows({
                 {
                   value: 'skip',
                   label: WORKTREE_WORDS.skip,
-                  hint: WORKPLACE_META.checkout.label,
+                  hint: 'Current checkout',
                 },
               ],
             },

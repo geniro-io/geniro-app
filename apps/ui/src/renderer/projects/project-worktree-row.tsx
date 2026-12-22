@@ -17,7 +17,7 @@ export function ProjectWorktreeRow({
     <div className="flex flex-col gap-[8px]">
       <PropertyGroup>
         <PropertyRow name="Worktrees" dense>
-          <span className="min-w-0 flex-1">{LABEL}</span>
+          <span className="min-w-0 flex-1 max-sm:py-[6px]">{LABEL}</span>
           <Switch
             checked={on}
             aria-label={LABEL}

@@ -28,6 +28,7 @@ Base: `apps/ui/src/renderer/`. Every file here also follows `renderer-components
 | Send, the queue and its counter, Send now, not sent | `chats/follow-up-delivery.ts`, `chats/use-message-queue.ts`, `chats/queued-strip.tsx` (the counter; `chats/queued-strip.spec.tsx`) | `ui-chats-sending.md` | daemon `agents/services/message-send.service.ts` |
 | Run status, clocks, context ring, money | `chats/run-status.tsx`, `chats/thread-state.ts`, `chats/chat-header.tsx` | `ui-chats-run-status.md` | daemon `runs/runs.types.ts` |
 | The transcript window, scrolling, New messages, jumps | `chats/use-run-stream.ts`, `chats/scroll-follow.ts`, `chats/use-transcript-jump.ts` | `ui-chats-transcript.md` | daemon `agents/dao/item.dao.ts` |
+| How far a thread was read | `chats/use-new-messages-line.ts`, `chats/read-marks.ts`, `chats/read-reports.ts` | `ui-chats-transcript.md` | daemon `agents/services/chat.service.ts` (`markRead`), `agents/dao/run.dao.ts` |
 | Calls, sub-agents, system chats, the waterfall | `chats/call-block.tsx`, `chats/agent-standing.ts`, `chats/subagent-block.tsx`, `chats/run-waterfall.tsx` | `ui-chats-calls.md` | daemon `teams/services/call-broker.service.ts` |
 | Cards: approvals, questions, show_ui, artifacts, shells | `chats/approval-card.tsx`, `chats/artifact-frame.tsx`, `chats/a2ui-surface.tsx` | `ui-chats-cards.md` | daemon `mcp/tools/` |
 | Composer chips, model settings, run configurations | `chats/model-settings-select.tsx`, `chats/run-config-picker.tsx` | `ui-chats-composer.md` | daemon `agents/adapters/agent-adapter.ts` |

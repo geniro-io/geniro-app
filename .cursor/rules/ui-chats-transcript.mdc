@@ -1,5 +1,5 @@
 ---
-description: Chats page — the transcript window, a team run's own flow, anchors and run state, jumps, and the one home of each concern
+description: Chats page — the transcript window, how far a thread was read, new messages and scrolling, a team run's own flow, anchors and run state, jumps, and the one home of each concern
 globs: apps/ui/src/renderer/chats/**, apps/ui/src/renderer/run-settings*
 alwaysApply: false
 ---
@@ -18,12 +18,28 @@ alwaysApply: false
 - It draws in ONE frame: "Loading conversation…" until the page, run state, a team's own copy, node readings and the newest rows' pictures have answered (`threadOpening`), once per open. It lands on the tail in a layout effect.
 - The whole-run reads start once the room join has settled and re-read only on rows that ARRIVE after it (`chats/arrival-marks.ts`), never on a fold of the window.
 
+## How far a thread was read
+
+- The daemon holds ONE read position per run for every device, `Run.lastReadRootSeq`: the newest row of the run's own flow the reader saw, null until a device reports one. It only moves forward, in one conditional update (`RunDao.advanceReadSeq`) clamped to the run's newest row. It moves no `updatedAt`, never touches `seenAt` (the sidebar's unread mark), and reaches clients on `run_status` from the gateway-only stream (`AgentEventBus.announceRead`), so the daemon's own status subscribers never see it.
+- A window reports the thread's newest row while the reader is at its tail, else the newest of the run's OWN rows whose top is above the scroller's bottom (`lastSeqOnScreen`): never the live row, nor a member's row inside an earlier card.
+- It measures as the reader follows the tail, once a scroll settles or the reader leaves before it does, at a landing on the line, and when the window gets focus. It reports only while the screen is shown, the page visible and the window focused (`isWindowWatched`), and never while the thread is still opening or a catch-up is under way or has failed, since rows may be missing in between.
+- `chats/read-reports.ts` sends the first report at once, then at most one a second, and the rest when the thread is left or the page hidden. A failed one is sent again on the next leave or reconnect.
+- An opening starts "new" at the position as it found it, or as the listing first gives it when the opening came before the listing named the run. Within the opening it only moves forward (`laterReadFrom`).
+- The mark an older build left on this device (`geniro.readMark.<runId>`) is read only for a run the daemon has no position for, moved past what another device had opened (`newFromOf`). Nothing writes it any more.
+
 ## New messages and scrolling (user decision 2026-12-19)
 
-- A row is new only if it came while the reader was away from THIS thread on screen. The mark is per device (`chats/read-marks.ts`), moved forward only, and past what another device read since (`newFromOf`). The reader's own message, a compaction's rows and rows that only record where a turn or member stands are never news (`isNewToReader`).
+- A row is new only if it came while the reader was away from THIS thread on screen: past the run's read position at an opening, or since they left it and before they were back, never because it came while they looked. The reader's own message, a compaction's rows and rows that only record where a turn or member stands are never news (`isNewToReader`). A thread no device has read opens on the tail with no line.
+- **Another device read further**: "new" moves past it at once, however late the news lands, and no row on screen moves. Once nothing is new the line goes; a line whose next place is in view is drawn there without room of its own (`NewMessagesMarks.flat`), and an opening's landing, which would scroll to it, is over.
+- **Unread from above the newest page** (user decision 2026-12-22): the opening shows half a page either side of the read position (`readUnreadStart`) and lands on the line, so nothing in between is passed over unseen.
+  - It is the window a jump leaves (`awayFromTail`): live rows are not appended, no "Loading newest" pill shows, Latest reads the newest page, and scrolling down reads on until the end, where live rows resume. The page below lands under a reader who stays where they are (`readOn`), and the end of such a window is not the thread's, so the line stays there.
+  - A Retry of an open that failed does the same. When the rows around the position do not load, the open fails; it never opens at its end as read.
+  - The newest page is shown after all when it holds the reader's own message, which reads everything before it. A run known only by an older build's mark, and a reconnect of a thread already open, still go to the newest page.
+- An open that failed with no kept window shows Retry over the composer (`open-retry`), which opens the thread from the start, as a reconnect does (`firstOpenFailedRef`). Until an open succeeds the thread counts as still opening (`openUnfinished`): a live row that lands there is not reported read and moves no line.
 - Only an OPENING lands on the `New messages` line. Coming back moves nothing: the reader is exactly where they were, and nothing scrolls the transcript while they are away (`shownRef`).
 - A reader whom any row that came meanwhile left above the tail no longer follows it (2026-12-20).
-- Whenever the line appears or goes, the text under the reader stays where it was (`chats/reading-anchor.ts`); the line is never a scroll target nor an anchor. A line that stands never moves while the reader is on the thread; it goes once they have scrolled past it to the end.
+- Whenever the line appears or goes, the text under the reader stays where it was (`chats/reading-anchor.ts`); the line is never a scroll target nor an anchor. A line taken from view with rows showing on both sides leaves its room blank (`NewMessagesMarks.spaces`), since no scroll can pay back both; the room closes the next time the line moves or goes while it is out of view, and on the next opening.
+- A line that stands never moves for a row that comes under the reader's eyes. It goes when they send a message, or once this window is read to the thread's newest row and their own touch, wheel, press or key in the transcript, or a jump such as Latest, came since it was drawn (`readerMovedRef`), wherever the line stands. Until that hand moves, a line at the end stays though every row under it is already reported read (user decision 2026-12-22): a short thread that opens whole, and one whose newest rows a Retry just brought, still say what is new. That is not a stale line.
 - A landing holds the line in place while the opening's rows are still being read and laid out (`use-new-messages-line.ts`: bounded by data, never by a timer); the reader's own touch, wheel, press or key, a jump, or leaving lets it go at once. It stays armed through a failed or offline catch-up, so what a Retry reads still lands.
 
 ## A team run's window is its OWN flow

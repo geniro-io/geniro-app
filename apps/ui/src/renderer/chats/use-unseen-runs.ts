@@ -92,6 +92,6 @@ export function useWindowWatched(): boolean {
   return watched;
 }
 
-function isWindowWatched(): boolean {
+export function isWindowWatched(): boolean {
   return document.visibilityState === 'visible' && document.hasFocus();
 }

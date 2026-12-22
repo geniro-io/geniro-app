@@ -657,6 +657,17 @@ describe('parseRunStatus — the run_status twin', () => {
     expect(skewed).not.toHaveProperty('seenAt');
   });
 
+  it('carries how far a device read, and drops a value no row has', () => {
+    expect(
+      parseRunStatus({ runId: 'r1', status: null, lastReadRootSeq: 0 }),
+    ).toMatchObject({ lastReadRootSeq: 0 });
+    for (const skewed of [-1, 1.5, '7', null]) {
+      expect(
+        parseRunStatus({ runId: 'r1', status: null, lastReadRootSeq: skewed }),
+      ).not.toHaveProperty('lastReadRootSeq');
+    }
+  });
+
   it('carries a written row’s time, and drops one that is not an instant', () => {
     expect(
       parseRunStatus({

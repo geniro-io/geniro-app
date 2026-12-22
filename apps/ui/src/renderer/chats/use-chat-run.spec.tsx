@@ -115,6 +115,7 @@ const run1: ChatRun = {
   archivedAt: null,
   attentionAt: null,
   seenAt: null,
+  lastReadRootSeq: null,
   notes: null,
   lastMessage: null,
   lastActivityAt: null,
@@ -3702,6 +3703,119 @@ describe('useChatRun — jumping to a hit outside the loaded window', () => {
   });
 });
 
+describe('useChatRun — opening a thread whose first unread row is above its newest page', () => {
+  const rowsOfR1 = (from: number, to: number): ChatItem[] =>
+    range(from, to).map((seq) => msg('r1', seq, 'assistant', `row ${seq}`));
+  const listR1ReadTo = (seq: number): void => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, lastReadRootSeq: seq },
+      run2,
+    ]);
+  };
+
+  it('shows the rows either side of the read position, reads on to the end, and then takes in live rows', async () => {
+    const { client, emitItem } = makeClient();
+    serveRows(rowsOfR1(0, 39));
+    listR1ReadTo(20);
+    const harness = await mount(client, 10);
+    await open(harness, 'r1');
+
+    expect(seqs(harness)).toEqual(range(16, 25));
+    expect(harness.state().awayFromTail).toBe(true);
+    expect(harness.state().hasOlder).toBe(true);
+    await act(async () => {
+      emitItem(msg('r1', 40, 'assistant', 'live'));
+    });
+    expect(seqs(harness)).toEqual(range(16, 25));
+
+    serveRows(rowsOfR1(0, 40));
+    for (let page = 0; page < 2; page += 1) {
+      await act(async () => {
+        await harness.state().loadNewer();
+      });
+    }
+    expect(seqs(harness)).toEqual(range(16, 40));
+    expect(harness.state().awayFromTail).toBe(false);
+    await act(async () => {
+      emitItem(msg('r1', 41, 'assistant', 'live at the end'));
+    });
+    expect(seqs(harness)).toEqual(range(16, 41));
+  });
+
+  it('goes by the position of a run opened by its address before any listing named it', async () => {
+    const { client } = makeClient();
+    serveRows(rowsOfR1(0, 39));
+    chatApi.listChats.mockResolvedValue([run2]);
+    const harness = await mount(client, 10);
+    listR1ReadTo(20);
+    await open(harness, 'r1');
+
+    expect(seqs(harness)).toEqual(range(16, 25));
+  });
+
+  it('opens at the end when the newest page holds the user’s own message, which reads everything before it', async () => {
+    const { client } = makeClient();
+    serveRows([
+      ...rowsOfR1(0, 34),
+      msg('r1', 35, 'user', 'mine'),
+      ...rowsOfR1(36, 39),
+    ]);
+    listR1ReadTo(20);
+    const harness = await mount(client, 10);
+    await open(harness, 'r1');
+
+    expect(seqs(harness)).toEqual(range(30, 39));
+    expect(harness.state().awayFromTail).toBe(false);
+  });
+
+  it('leaves the thread unopened, never at its end as if read, when the rows around the position do not load', async () => {
+    const { client } = makeClient();
+    const rows = rowsOfR1(0, 39);
+    chatApi.listRunItems.mockImplementation((args: ReadArgs) =>
+      args.beforeSeq === undefined
+        ? Promise.resolve(readRows(rows, args))
+        : Promise.reject(new Error('offline')),
+    );
+    listR1ReadTo(20);
+    const harness = await mount(client, 10);
+    await open(harness, 'r1');
+
+    expect(seqs(harness)).toEqual([]);
+    expect(harness.state().error).not.toBeNull();
+    serveRows(rows);
+    await open(harness, 'r1');
+    expect(seqs(harness)).toEqual(range(16, 25));
+  });
+});
+
+describe('useChatRun — a first open that failed on the rows around the read position', () => {
+  it('opens there once the connection returns, never on the newest page as if read', async () => {
+    const { client, fireDisconnect, fireReconnect } = makeClient();
+    const rows = range(0, 39).map((seq) => msg('r1', seq, 'assistant', 'row'));
+    chatApi.listRunItems.mockImplementation((args: ReadArgs) =>
+      args.beforeSeq === undefined
+        ? Promise.resolve(readRows(rows, args))
+        : Promise.reject(new Error('offline')),
+    );
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, lastReadRootSeq: 20 },
+      run2,
+    ]);
+    const harness = await mount(client, 10);
+    await open(harness, 'r1');
+    expect(seqs(harness)).toEqual([]);
+
+    serveRows(rows);
+    await act(async () => {
+      fireDisconnect();
+      fireReconnect();
+    });
+
+    expect(seqs(harness)).toEqual(range(16, 25));
+    expect(harness.state().error).toBeNull();
+  });
+});
+
 describe('useChatRun — anchors', () => {
   // The live-ask batch is a timer; drive it rather than wait it out.
   beforeEach(() => {
@@ -5459,6 +5573,22 @@ describe('the newest messages after a drop', () => {
 
     expect(harness.drain).toHaveBeenCalledTimes(1);
     expect(harness.state().streaming).toBe(false);
+    expect(harness.state().catchUp).toBeNull();
+  });
+
+  it('shows the rows from the read position on once Retry reaches a re-open with more than a page missed', async () => {
+    chatApi.listChats.mockResolvedValue([
+      { ...run1, lastReadRootSeq: 9 },
+      run2,
+    ]);
+    const rows = (from: number, to: number): ChatItem[] =>
+      range(from, to).map((seq) => msg('r1', seq, 'assistant', `m${seq}`));
+    const { harness } = await failedReopen(rows(0, 9), rows(10, 39), 10);
+
+    await press(() => harness.state().retryCatchUp());
+
+    expect(seqs(harness)).toEqual(range(5, 14));
+    expect(harness.state().awayFromTail).toBe(true);
     expect(harness.state().catchUp).toBeNull();
   });
 
